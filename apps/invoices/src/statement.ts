@@ -9,7 +9,7 @@ import type { Writer } from "./words";
 export const PERIODS = ["this-year", "last-year", "last-3-months", "all"] as const;
 export type StatementPeriod = (typeof PERIODS)[number];
 
-export interface Entry { date: string; kind: "invoice" | "payment"; number: string; id: string; due: string; /** Below 0 for a payment. */ amount: number; balance: number }
+export interface Entry { date: string; kind: "invoice" | "credit" | "payment" | "refund"; number: string; id: string; due: string; /** The number of a credit note. */ note?: string; /** Below 0 for a payment and a credit note. */ amount: number; balance: number }
 export interface Statement {
   currency: string;
   /** The first and the last day it is about. */
@@ -18,11 +18,14 @@ export interface Statement {
   before: number;
   rows: Entry[];
   invoiced: number; paid: number; balance: number;
+  /** What credit notes took back, and what was given back to the client: 0 without one. */
+  credited: number; refunded: number;
   /** Of the balance. Only known for today. */
   overdue: number | null;
 }
 
-/** Everything that counts, in order: on the same day an invoice stands before a payment. */
+const ORDER: Record<Entry["kind"], number> = { invoice: 0, credit: 1, payment: 2, refund: 3 };
+/** Everything that counts, in order: on the same day an invoice stands before its credit note, and that before a payment. */
 function entries(rows: readonly Row[], currency: string, today: string): Omit<Entry, "balance">[] {
   // Nothing is later than today: a day ahead is on an invoice that was sent before its own date, or comes from a clock that was changed.
   const past = (day: string, other = today): string => (day <= today ? day : other < today ? other : today);
@@ -33,8 +36,8 @@ function entries(rows: readonly Row[], currency: string, today: string): Omit<En
       const counted = Math.min(p.amount, left);
       left -= counted;
       return counted ? [{ ...base, row: r, date: past(p.date), kind: "payment" as const, amount: -counted }] : [];
-    })];
-  }).sort((a, b) => a.date.localeCompare(b.date) || Number(a.kind === "payment") - Number(b.kind === "payment") || byNumber(a.row, b.row)).map(({ row: _row, ...e }) => e);
+    }), ...(r.credited ?? []).map((c) => ({ ...base, row: r, date: past(c.date), kind: "credit" as const, note: c.number, amount: -c.total })), ...(r.refunded ?? []).map((p) => ({ ...base, row: r, date: past(p.date), kind: "refund" as const, amount: p.amount }))];
+  }).sort((a, b) => a.date.localeCompare(b.date) || ORDER[a.kind] - ORDER[b.kind] || byNumber(a.row, b.row)).map(({ row: _row, ...e }) => e);
 }
 
 /** The currencies there is something in, the one with the most still to pay first. */
@@ -60,10 +63,11 @@ export const firstDay = (rows: readonly Row[], currency: string, today: string):
 
 export function statementOf(rows: readonly Row[], currency: string, days: { from: string; to: string }, today: string): Statement {
   const { from, to } = days, all = entries(rows, currency, today).filter((e) => e.date <= to), before = all.filter((e) => e.date < from).reduce((n, e) => n + e.amount, 0);
-  let balance = before, invoiced = 0, paid = 0;
-  const shown = all.filter((e) => e.date >= from).map((e) => { balance += e.amount; if (e.kind === "invoice") invoiced += e.amount; else paid -= e.amount; return { ...e, balance }; });
+  let balance = before;
+  const sums: Record<Entry["kind"], number> = { invoice: 0, credit: 0, payment: 0, refund: 0 };
+  const shown = all.filter((e) => e.date >= from).map((e) => { balance += e.amount; sums[e.kind] += e.amount; return { ...e, balance }; });
   const overdue = to === today ? rows.filter((r) => r.currency === currency && stateOf(r, today) === "overdue").reduce((n, r) => n + leftOf(r), 0) : null;
-  return { currency, from, to, before, rows: shown, invoiced, paid, balance, overdue };
+  return { currency, from, to, before, rows: shown, invoiced: sums.invoice, paid: 0 - sums.payment, credited: 0 - sums.credit, refunded: sums.refund, balance, overdue };
 }
 
 // ------------------------------------------------------------------ in words
@@ -71,7 +75,7 @@ export function statementOf(rows: readonly Row[], currency: string, days: { from
 /** A statement with who it is from and for, as the paper and the text read it. */
 export interface StatementSheet extends Statement { me: Pick<Details, "name" | "address" | "taxLabel" | "taxNumber" | "howToPay">; client: Party }
 
-export const entryText = (e: Pick<Entry, "kind" | "number" | "due">): string => (e.kind === "payment" ? `Payment for ${e.number}` : `Invoice ${e.number}, due ${longDay(e.due)}`);
+export const entryText = (e: Pick<Entry, "kind" | "number" | "due" | "note">): string => (e.kind === "payment" ? `Payment for ${e.number}` : e.kind === "credit" ? `Credit note ${e.note} for ${e.number}` : e.kind === "refund" ? `Given back for ${e.number}` : `Invoice ${e.number}, due ${longDay(e.due)}`);
 export const nothingText = (s: Pick<Statement, "rows">): string => (s.rows.length ? "" : "Nothing was invoiced or paid in this time.");
 
 /** The statement as text for an email. */
@@ -83,7 +87,7 @@ export function statementText(s: StatementSheet, w: Writer): string {
     [`To: ${s.client.name}`],
     [`Balance before ${longDay(s.from)}: ${money(s.before)}`],
     s.rows.length ? s.rows.map((e) => `${longDay(e.date)}: ${entryText(e)}: ${money(e.amount)}, balance ${money(e.balance)}`) : [nothingText(s)],
-    [`Invoiced: ${money(s.invoiced)}`, `Paid: ${money(s.paid)}`, `Balance on ${longDay(s.to)}: ${money(s.balance)}`, ...(s.overdue ? [`Overdue: ${money(s.overdue)}`] : [])],
+    [`Invoiced: ${money(s.invoiced)}`, ...(s.credited ? [`Credited: ${money(s.credited)}`] : []), `Paid: ${money(s.paid)}`, ...(s.refunded ? [`Given back: ${money(s.refunded)}`] : []), `Balance on ${longDay(s.to)}: ${money(s.balance)}`, ...(s.overdue ? [`Overdue: ${money(s.overdue)}`] : [])],
     s.me.howToPay && s.balance > 0 ? ["How to pay:", s.me.howToPay] : [],
   ].filter((p) => p.length).map((p) => p.join("\n")).join("\n\n");
 }

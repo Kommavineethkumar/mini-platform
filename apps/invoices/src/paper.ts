@@ -4,7 +4,7 @@
 import { longDay } from "./days";
 import { leftOf } from "./invoice";
 import { rateWords } from "./money";
-import { insideRows, type Sheet, sumRows, taxesWords, type Writer } from "./words";
+import { afterRows, endRow, insideRows, type Sheet, sumRows, taxesWords, type Writer } from "./words";
 
 export const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Text with its line breaks. */
@@ -36,12 +36,13 @@ ${some.map(row).join("\n")}
 </tbody></table>`;
   const top = `${stamp ? `<p class="stamp">${stamp}</p>` : ""}
 <header><div class="from">${logo && LOGO.test(logo) ? `<img src="${logo}" alt="">` : ""}${s.from.name ? `<p class="name">${esc(s.from.name)}</p>` : ""}${s.from.address ? `<p>${lines(s.from.address)}</p>` : ""}${taxId(s.from.taxNumber)}</div>
-<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${fact(s.quote ? "Holds until" : "Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
+<div class="what"><h1>${esc(s.title)}</h1><dl>${fact("Number", s.number)}${fact("Date", longDay(s.date))}${s.credit ? fact("For invoice", s.credit.invoice) : fact(s.quote ? "Holds until" : "Due", longDay(s.due))}${s.corrects ? fact("Replaces", s.corrects) : ""}${many ? fact("Page", `1 of ${pages.length}`) : ""}</dl></div></header>
 <section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>${s.quote?.opening ? `<section class="opening"><p>${lines(s.quote.opening)}</p></section>` : ""}`;
+  const after = afterRows(s);
   // How to pay and the note stand beside the sums, so an ordinary invoice stays on one page.
-  const aside = `${s.from.howToPay && left > 0 && !stamp && (!s.quote || s.quote.pay) ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.quote?.terms ? `<section><h2>Terms</h2><p>${lines(s.quote.terms)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
-  const end = `<div class="end"><table class="sums"><tbody>${sumRows(s, w).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${s.payments.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s, w).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
-${s.payments.map((p) => sum(`Paid ${longDay(p.date)}`, money(-p.amount))).join("")}${s.payments.length ? sum(`Still to pay (${esc(s.currency)})`, money(left), "total") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
+  const aside = `${s.from.howToPay && left > 0 && !stamp && !s.credit && (!s.quote || s.quote.pay) ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.credit?.reason ? `<section><h2>Reason</h2><p>${lines(s.credit.reason)}</p></section>` : ""}${s.quote?.terms ? `<section><h2>Terms</h2><p>${lines(s.quote.terms)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
+  const end = `<div class="end"><table class="sums"><tbody>${sumRows(s, w).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${after.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s, w).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
+${after.map((r) => sum(esc(r.label), money(r.amount))).join("")}${after.length ? sum(`${endRow(s).label} (${esc(s.currency)})`, money(endRow(s).amount), "total") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
   return (taxed ? `<style>${TAX_CSS}</style>\n` : "") + pages.map((n, i) => {
     const from = pages.slice(0, i).reduce((all, x) => all + x, 0), some = s.lines.slice(from, from + n);
     return `<article>${i ? `<p class="again"><span>${esc(s.title)} ${esc(s.number)}</span><span>Page ${i + 1} of ${pages.length}</span></p>` : top}

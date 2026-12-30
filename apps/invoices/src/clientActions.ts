@@ -20,7 +20,7 @@ import type { ClientOut, Did, Undo } from "./worker";
 
 export interface StatementOut {
   currency: string; from: string; to: string;
-  before: number; invoiced: number; paid: number; balance: number; overdue: number | null;
+  before: number; invoiced: number; paid: number; /** Only where there is some. */ credited?: number; givenBack?: number; balance: number; overdue: number | null;
   entries: Entry[];
   /** The whole statement as text, for an email. */
   text: string;
@@ -124,7 +124,7 @@ export function clientActions({ newId, undoing, clientOut }: { newId: (kind: str
       if (ask.currency !== undefined && !currencies.includes(code)) throw refuse(currencies.length ? `Nothing was invoiced to ${who.name} in ${code}. There is ${currencies.join(", ")}.` : `Nothing was sent to ${who.name} yet.`, "not_found");
       const s = statementOf(mine, code, daysFrom(ask, now, firstDay(mine, code, now)), now), dec = (n: number): number => toDecimal(n, code), sheet: StatementSheet = { ...s, me: book.details, client: party };
       return { ...out, statement: {
-        currency: code, from: s.from, to: s.to, before: dec(s.before), invoiced: dec(s.invoiced), paid: dec(s.paid), balance: dec(s.balance), overdue: s.overdue === null ? null : dec(s.overdue),
+        currency: code, from: s.from, to: s.to, before: dec(s.before), invoiced: dec(s.invoiced), paid: dec(s.paid), ...(s.credited ? { credited: dec(s.credited) } : {}), ...(s.refunded ? { givenBack: dec(s.refunded) } : {}), balance: dec(s.balance), overdue: s.overdue === null ? null : dec(s.overdue),
         entries: s.rows.map((e) => ({ ...e, amount: dec(e.amount), balance: dec(e.balance) })), text: statementText(sheet, plainWriter),
       } };
     },

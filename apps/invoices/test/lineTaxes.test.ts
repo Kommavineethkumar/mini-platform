@@ -3,34 +3,22 @@ import { readInvoice, readRows, rowOf } from "../src/invoice";
 import { readRepeat } from "../src/repeat";
 import { type Line, type Priced, shareOut, sumsOf, type Tax } from "../src/sums";
 import { entriesOf, yearCsv, yearSums } from "../src/year";
-import { sumsOf as before } from "./sumsBefore";
+import { anyInvoice, dice } from "./dice";
+import { sumsOf as asBefore } from "./sumsBefore";
 
 const line = (price: number, taxes?: Tax[], quantity = 1): Line => ({ what: "x", quantity: Math.round(quantity * 1000), price, ...(taxes ? { taxes } : {}) });
 const vat = (percent: number): Tax => ({ name: "VAT", rate: Math.round(percent * 1000) });
 const of = (p: Partial<Priced>) => sumsOf({ lines: [], taxes: [], inclusive: false, ...p });
 
-/** The same row of numbers every time. */
-function dice(seed: number): (most: number) => number {
-  let s = seed;
-  return (most) => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor((s / 2147483648) * (most + 1)); };
-}
-const NAMES = ["VAT", "CGST", "SGST", "Levy"], RATES = [0, 5000, 7000, 8875, 9000, 19000, 20000, 25500, 100000];
-function anyInvoice(roll: (most: number) => number, own: boolean): Priced {
-  const taxes = (): Tax[] => Array.from({ length: roll(2) }, () => ({ name: NAMES[roll(3)] ?? "", rate: RATES[roll(8)] ?? 0 })), big = [100, 9999, 1_000_000, 90_000_000_000][roll(3)] ?? 1;
-  const lines = Array.from({ length: roll(7) }, (): Line => ({ what: "x", quantity: roll(4) ? roll(9) * 1000 : roll(9999), price: roll(big), ...(own && roll(1) ? { taxes: taxes() } : {}) }));
-  const off = roll(3);
-  return { lines, taxes: taxes(), inclusive: roll(1) === 1, ...(off === 1 ? { discount: { percent: roll(100_000) } } : off === 2 ? { discount: { amount: roll(big * 2) } } : {}) };
-}
-
 describe("lines with taxes of their own", () => {
   it("adds up what has none of them exactly as before", () => {
     const roll = dice(7);
-    for (let i = 0; i < 6000; i++) { const p = anyInvoice(roll, false); expect(JSON.stringify(sumsOf(p)), JSON.stringify(p)).toBe(JSON.stringify(before(p))); }
+    for (let i = 0; i < 6000; i++) { const p = anyInvoice(roll, false); expect(JSON.stringify(sumsOf(p)), JSON.stringify(p)).toBe(JSON.stringify(asBefore(p))); }
   });
   it("is as before when every line has the same ones, whichever way they are given", () => {
     const roll = dice(11);
     for (let i = 0; i < 2000; i++) {
-      const p = anyInvoice(roll, false), was = JSON.stringify(before(p));
+      const p = anyInvoice(roll, false), was = JSON.stringify(asBefore(p));
       if (p.lines.length) expect(JSON.stringify(sumsOf({ ...p, taxes: [vat(3)], lines: p.lines.map((l) => ({ ...l, taxes: [...p.taxes] })) }))).toBe(was);
     }
   });

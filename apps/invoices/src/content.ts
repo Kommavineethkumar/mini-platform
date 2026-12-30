@@ -47,6 +47,7 @@ function partsOf(v: unknown, where: string, digits: number, read: (text: string)
   return n;
 }
 export const amountFrom = (v: unknown, where: string, code: string): number => partsOf(v, where, digitsOf(code), (t) => readAmount(t, code));
+export const quantityFrom = (v: unknown, where: string): number => partsOf(v, where, 3, readQuantity);
 const rateFrom = (v: unknown, where: string): number => partsOf(v, where, 3, readRate);
 
 function linesFrom(v: unknown, code: string, word: string): Line[] {
@@ -54,7 +55,7 @@ function linesFrom(v: unknown, code: string, word: string): Line[] {
   if (v.length > LINES_MAX) throw refuse(`${word === "quote" ? "A quote" : "An invoice"} can have up to ${LINES_MAX} lines.`);
   return v.map((l: Partial<LineInput> | null, i) => ({
     what: textOf(l?.what ?? "", `Line ${i + 1}: the description`, WHAT_MAX),
-    quantity: partsOf(l?.quantity ?? 1, `Line ${i + 1}, quantity`, 3, readQuantity), price: amountFrom(l?.price, `Line ${i + 1}, price`, code),
+    quantity: quantityFrom(l?.quantity ?? 1, `Line ${i + 1}, quantity`), price: amountFrom(l?.price, `Line ${i + 1}, price`, code),
     ...(l?.taxes === undefined || l.taxes === null ? {} : { taxes: taxesFrom(l.taxes, word, `Line ${i + 1}`) }),
   }));
 }

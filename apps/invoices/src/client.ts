@@ -39,6 +39,7 @@ export function invoicedOf(rows: readonly Row[], today: string): Invoiced[] {
     const s = all.get(r.currency) ?? { currency: r.currency, year: 0, all: 0, count: 0 };
     s.all += r.total; s.count++;
     if (yearOf(r.date) === yearOf(today)) s.year += r.total;
+    for (const c of r.credited ?? []) { s.all -= c.total; if (yearOf(c.date) === yearOf(today)) s.year -= c.total; }
     all.set(r.currency, s);
   }
   return [...all.values()].sort((a, b) => b.count - a.count || a.currency.localeCompare(b.currency));

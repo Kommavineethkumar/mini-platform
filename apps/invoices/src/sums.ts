@@ -51,35 +51,49 @@ export function shareOut(whole: number, sizes: readonly number[]): number[] {
   return parts.map((p) => p.part);
 }
 
-/** The taxes on `left`, each worked out once. */
-function taxed(left: number, rates: readonly Tax[], inclusive: boolean): TaxSum[] {
-  const under = inclusive ? HUNDRED + add(rates.map((t) => t.rate)) : HUNDRED;
-  return rates.map((t) => ({ name: t.name, rate: t.rate, amount: share(left, t.rate, under) }));
+/** Lines with the same taxes, taken together. */
+export interface Group {
+  /** The same for the same taxes, whatever order they stand in. */
+  key: string;
+  /** Which lines: 0 is the first. */
+  lines: number[];
+  /** What they come to, their part of the discount, and what is left to work the taxes out on. */
+  sum: number; off: number; left: number;
+  taxes: Tax[]; amounts: number[];
+  /** Before tax. */
+  before: number;
 }
 
-export function sumsOf({ lines: given, discount: off, taxes: usual, inclusive }: Priced): Sums {
-  const lines = given.map(lineAmount), subtotal = add(lines);
+export function groupsOf({ lines: given, discount: off, taxes: usual, inclusive }: Priced): Group[] {
+  const lines = given.map(lineAmount), subtotal = add(lines), byKey = new Map<string, { taxes: readonly Tax[]; lines: number[] }>();
   const discount = !off ? 0 : Math.min(subtotal, "percent" in off ? share(subtotal, off.percent, HUNDRED) : off.amount);
-  const left = subtotal - discount, byKey = new Map<string, { rates: readonly Tax[]; sum: number }>();
-  for (const [i, l] of given.entries()) {
-    const rates = l.taxes ?? usual, key = setKey(rates), group = byKey.get(key) ?? { rates, sum: 0 };
-    group.sum += lines[i] ?? 0;
-    byKey.set(key, group);
-  }
+  for (const [i, l] of given.entries()) { const taxes = l.taxes ?? usual, key = setKey(taxes), group = byKey.get(key); if (group) group.lines.push(i); else byKey.set(key, { taxes, lines: [i] }); }
+  if (!byKey.size) byKey.set(setKey(usual), { taxes: usual, lines: [] });
   // In an order that is not that of the lines: moving a line changes no amount.
-  const groups = [...byKey].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, g]) => g);
-  const taxes = groups.length > 1 ? together(groups, shareOut(discount, groups.map((g) => g.sum)), usual, inclusive) : taxed(left, groups[0]?.rates ?? usual, inclusive);
-  const tax = add(taxes.map((t) => t.amount));
-  return { lines, subtotal, discount, beforeTax: inclusive ? left - tax : left, taxes, tax, total: inclusive ? left : left + tax };
+  const all = [...byKey].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, g]) => ({ key, ...g, sum: add(g.lines.map((i) => lines[i] ?? 0)) })), offs = shareOut(discount, all.map((g) => g.sum));
+  return all.map((g, i) => {
+    const part = offs[i] ?? 0, left = g.sum - part, under = inclusive ? HUNDRED + add(g.taxes.map((t) => t.rate)) : HUNDRED, amounts = g.taxes.map((t) => share(left, t.rate, under));
+    return { key: g.key, lines: g.lines, sum: g.sum, off: part, left, taxes: g.taxes.map((t) => ({ name: t.name, rate: t.rate })), amounts, before: inclusive ? left - add(amounts) : left };
+  });
 }
 
-/** One entry for each tax there is in the groups, the invoice's own first. Two of the same name and rate on one line stay two. */
-function together(groups: readonly { rates: readonly Tax[]; sum: number }[], off: readonly number[], usual: readonly Tax[], inclusive: boolean): TaxSum[] {
+/** The taxes of all groups. With more than one there is an entry for each tax with what it is on, the invoice's own first; two of the same name and rate on one line stay two. */
+export function taxSums(groups: readonly Pick<Group, "taxes" | "amounts" | "before">[], usual: readonly Tax[]): TaxSum[] {
+  const [only, more] = groups;
+  if (only && !more) return only.taxes.map((t, i) => ({ ...t, amount: only.amounts[i] ?? 0 }));
   const all = new Map<string, Required<TaxSum>>(), nth = (list: readonly Tax[], i: number): string => { const key = taxKey(list[i] as Tax); return `${list.slice(0, i).filter((t) => taxKey(t) === key).length} ${key}`; };
-  for (const [i, g] of groups.entries()) {
-    const left = g.sum - (off[i] ?? 0), taxes = taxed(left, g.rates, inclusive), on = inclusive ? left - add(taxes.map((t) => t.amount)) : left;
-    for (const [k, t] of taxes.entries()) { const key = nth(taxes, k), was = all.get(key); all.set(key, { ...(was ?? t), amount: (was?.amount ?? 0) + t.amount, on: (was?.on ?? 0) + on }); }
-  }
+  for (const g of groups) for (const [i, t] of g.taxes.entries()) { const key = nth(g.taxes, i), was = all.get(key); all.set(key, { ...(was ?? t), amount: (was?.amount ?? 0) + (g.amounts[i] ?? 0), on: (was?.on ?? 0) + g.before }); }
   const first = usual.map((_t, i) => nth(usual, i)), at = (key: string): number => { const i = first.indexOf(key); return i < 0 ? first.length : i; };
   return [...all].sort(([a, x], [b, y]) => at(a) - at(b) || y.rate - x.rate || (a < b ? -1 : 1)).map(([, t]) => t);
+}
+
+/** What some groups come to: those of an invoice, or what a credit note takes back of each. */
+export function totalOf(groups: readonly Pick<Group, "taxes" | "amounts" | "before" | "off">[], usual: readonly Tax[]): Pick<Sums, "discount" | "beforeTax" | "taxes" | "tax" | "total"> {
+  const tax = add(groups.flatMap((g) => g.amounts)), beforeTax = add(groups.map((g) => g.before));
+  return { discount: add(groups.map((g) => g.off)), beforeTax, taxes: taxSums(groups, usual), tax, total: beforeTax + tax };
+}
+
+export function sumsOf(p: Priced): Sums {
+  const lines = p.lines.map(lineAmount);
+  return { lines, subtotal: add(lines), ...totalOf(groupsOf(p), p.taxes) };
 }

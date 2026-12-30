@@ -9,12 +9,13 @@ import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import { type PastedLine, sentLines } from "./pasted";
-import { DetailsDialog, YearDialog, Editor, ClientPage, InvoicePage, QuotesView, StatementView } from "./later";
+import { DetailsDialog, YearDialog, Editor, ClientPage, CreditDialog, CreditPage, InvoicePage, QuotesView, RefundDialog, StatementView } from "./later";
 import { ClientsDialog, type Payable, PaymentDialog, SentDialog } from "./dialogs";
 import { isOpen, type Party } from "./invoice";
 import { InvoiceList } from "./InvoiceList";
 import type { ClientPageOut } from "./clientActions";
 import { STATEMENT } from "./ClientPage";
+import { creditSheet } from "./creditAnswers";
 import { useScreen } from "./motion";
 import { paperHtml, paperName, paperPage } from "./paper";
 import { isPlace, type Place, Places } from "./Places";
@@ -41,13 +42,13 @@ const TOAST_MS = 8000;
 const FIND_FROM = 6;
 const FIND_MS = 160;
 
-type Where = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number; /** Whom a new one is for, from their page. */ whom?: Party };
+type Where = { at: "list" } | { at: "one"; id: string } | { at: "credit"; id: string; /** The id of its invoice. */ invoice: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number; /** Whom a new one is for, from their page. */ whom?: Party };
 /** A client's page or statement stands over the place it was opened from. `land`: what was opened from it. */
 type ClientWhere = { name: string; statement?: true; land?: string };
 /** Where the person was before a client's page, or before what they opened from it. */
 interface Spot { place: Place; where: Where; quote: QuoteWhere; repeat: RepeatWhere; client: ClientWhere | null }
 const SPOTS = 20;
-type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "repeat"; of: InvoiceOut } | { kind: "remind"; of: InvoiceOut };
+type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "repeat"; of: InvoiceOut } | { kind: "remind"; of: InvoiceOut } | { kind: "credit"; of: InvoiceOut } | { kind: "back"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
 
 /** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
@@ -155,6 +156,7 @@ export function App() {
     if (first) { e.preventDefault(); first.focus(BY_KEY); }
   }
   const toOne = (id: string): void => { setClient(null); setPlace("invoices"); setWhere({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
+  const toCredit = (id: string, invoice: string): void => { setWhere({ at: "credit", id, invoice }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setWhere(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
 
   const newFor = (c: ClientPageOut): void => { setPlace("invoices"); setWhere({ at: "form", whom: { name: c.name, address: c.address, taxNumber: c.taxNumber } }); };
@@ -215,9 +217,10 @@ export function App() {
       tell("Saved as a web page", "The print window cannot open here. Open the file in a browser to print it or save a PDF.", extra(also));
     } catch (e) { desk.fail(e); }
   }
-  async function copy(o: InvoiceOut): Promise<void> {
-    if (!(await copyText(invoiceText(sheetIn(o), w)))) { desk.fail(new Error("The text could not be copied from this window.")); return; }
-    handed(o);
+  const copy = (o: InvoiceOut): Promise<void> => copySheet(sheetIn(o), o.id);
+  async function copySheet(sheet: Sheet, id: string): Promise<void> {
+    if (!(await copyText(invoiceText(sheet, w)))) { desk.fail(new Error("The text could not be copied from this window.")); return; }
+    handed({ id });
     desk.say("Copied as text");
   }
   async function remind(o: InvoiceOut): Promise<void> {
@@ -233,7 +236,7 @@ export function App() {
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
   const inTeam = isTeamWorkspace(mini.context), repeating = !!repeats && repeats.repeats.length > 0, any = !!setup && (setup.invoices + setup.quotes.count > 0 || repeating);
   const places = any || place !== "invoices" ? <Places place={place} setPlace={(to) => { tabbed.current = true; leaveClient(); setPlace(to); setWhere({ at: "list" }); setQuote({ at: "list" }); setRepeat({ at: "list" }); }} repeating={repeating} /> : null;
-  useScreen(page, !shown ? "" : client ? `client ${client.name} ${client.statement ? "statement" : ""}` : place === "repeating" ? `repeating ${repeat.at} ${repeat.at === "one" ? repeat.id : ""}` : place === "quotes" ? `quotes ${quote.at} ${quote.at === "form" ? quote.of?.id ?? "" : ""}` : where.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${where.at} ${where.at === "form" ? where.of?.id ?? where.turn ?? "" : ""}`, !!client || (place === "quotes" ? quote.at === "one" : place === "invoices" && where.at === "one"));
+  useScreen(page, !shown ? "" : client ? `client ${client.name} ${client.statement ? "statement" : ""}` : place === "repeating" ? `repeating ${repeat.at} ${repeat.at === "one" ? repeat.id : ""}` : place === "quotes" ? `quotes ${quote.at} ${quote.at === "form" ? quote.of?.id ?? "" : ""}` : where.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${where.at} ${where.at === "credit" ? where.id : where.at === "form" ? where.of?.id ?? where.turn ?? "" : ""}`, !!client || (place === "quotes" ? quote.at === "one" : place === "invoices" && (where.at === "one" || where.at === "credit")));
   /** A place that goes back to its own list goes back to the client it was opened from. */
   const listOr = <T extends { at: string; id?: string },>(now: T, go: (to: T) => void) => (to: T): void => { if (to.at === "list") back(now.id ?? "", () => go(to)); else go(to); };
   return (
@@ -249,7 +252,9 @@ export function App() {
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }, where.of && r.invoice.repeat && isRepeating(r.invoice.repeat.id) ? { label: "Use these for the ones that follow", run: () => forNext(r.invoice) } : undefined); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} repeats={repeats?.repeats.map((r) => r.id) ?? []} onRepeat={(of) => setDialog({ kind: "repeat", of })} onRepeating={(id) => toRepeat({ at: "one", id })} onForNext={forNext} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onRemindMe={(of) => setDialog({ kind: "remind", of })} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
-            onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={fromQuote} onClient={toClient} />
+            onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={fromQuote} onClient={toClient}
+            onCredit={(of) => setDialog({ kind: "credit", of })} onCreditNote={(id) => toCredit(id, where.id)} onGivenBack={(of) => setDialog({ kind: "back", of })} onNotGivenBack={(o, refund) => void attempt(() => api.call("invoices.refund.remove.v1", { id: o.id, refund }))} />
+        : where.at === "credit" ? <CreditPage id={where.id} version={shown.version} onBack={() => toOne(where.invoice)} onPrint={(c, logo) => void printSheet(creditSheet(c), logo, c.id)} onCopyText={(c) => void copySheet(creditSheet(c), c.id)} onDelete={(c) => void attempt(() => api.call("invoices.credit.delete.v1", { id: c.id }), () => toOne(where.invoice))} onClient={toClient} />
         : (
           <div class="column">
             {places}
@@ -294,6 +299,8 @@ export function App() {
       {dialog?.kind === "remind" && <RemindMeDialog what={{ text: `Look at invoice ${dialog.of.number}`, about: { app: mini.app.id, params: { invoice: dialog.of.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
         invoke={mini.invoke} onClose={() => setDialog(null)} onSet={(said) => desk.say(said)} />}
       {dialog?.kind === "pay" && <PaymentDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "credit" && <CreditDialog of={dialog.of} desk={desk} onMade={(c) => toCredit(c.id, c.invoice.id)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "back" && <RefundDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "sent" && <SentDialog of={dialog.of} onClose={() => setDialog(null)} onAnyway={() => { setDialog(null); toForm(dialog.of); }} onCorrect={() => { setDialog(null); void again(dialog.of, true); }} />}
       {dialog?.kind === "repeat" && <RepeatDialog of={dialog.of} onClose={() => setDialog(null)} onSaved={(r) => { setDialog(null); sayDone(desk, r, { label: "Show it", run: () => toRepeat({ at: "one", id: r.repeat.id }) }); void reload(); }} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={gone} />

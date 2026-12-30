@@ -6,6 +6,8 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
 import { keptAt, nameKey } from "./client";
 import { type ClientActions, clientActions, partyOf, unkeep } from "./clientActions";
+import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCreditId, setupOfCredits, stillGivenBack, uncredited } from "./creditActions";
+import { Credits, creditsBack } from "./creditStore";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
@@ -41,13 +43,15 @@ export interface SetupOut {
   clients: ClientOut[];
   invoices: number;
   quotes: QuoteSetup;
+  /** Only there with a credit note. */
+  creditNotes?: CreditSetup;
 }
-export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; nextQuoteNumber?: string; logo?: string | null }
+export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; nextQuoteNumber?: string; nextCreditNumber?: string; logo?: string | null }
 export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
-export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
-export type Filter = "open" | "overdue" | "draft" | "paid" | "cancelled";
+export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
+export type Filter = "open" | "overdue" | "draft" | "paid" | "credited" | "cancelled";
 
-export type Actions = QuoteActions & {
+export type Actions = QuoteActions & CreditActions & {
   "invoices.create.v1": { input: Content; output: Added };
   "invoices.list.v1": { input: { query?: string; state?: Filter; year?: number; limit?: number }; output: ListOut };
   "invoices.get.v1": { input: Which; output: InvoiceOut };
@@ -92,11 +96,11 @@ const undoing = (token: string, title: string): Undo => ({ action: "invoices.und
 const same = (r: Pick<Row, "number" | "client">, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
 
 /** The id meant by an id, a number, or a client's name that fits only one invoice, or quote. */
-function pick(rows: readonly Pick<Row, "id" | "number" | "client">[], which: Which | undefined, word: "invoice" | "quote" = "invoice"): string {
+function pick(rows: readonly Pick<Row, "id" | "number" | "client">[], which: Which | undefined, word: "invoice" | "quote" | "credit note" = "invoice"): string {
   const { id, number } = which ?? {};
   if (typeof id === "string" && id) { if (rows.some((r) => r.id === id)) return id; throw refuse(`That ${word} is not here any more.`, "not_found"); }
-  if (typeof number !== "string" || !number.trim()) throw refuse(`Say which ${word}: give its id or its number, like ${word === "quote" ? "Q-0001" : "2026-001"}.`);
-  const exact = rows.filter((r) => same(r, number)), found = exact.length ? exact : rows.filter(matcher(number)), [only, ...others] = found;
+  if (typeof number !== "string" || !number.trim()) throw refuse(`Say which ${word}: give its id or its number, like ${word === "quote" ? "Q-0001" : word === "credit note" ? "CN-001" : "2026-001"}.`);
+  const fits = matcher(number), exact = rows.filter((r) => same(r, number)), found = exact.length ? exact : rows.filter((r) => fits({ number: r.number, client: r.client })), [only, ...others] = found;
   if (!only) throw refuse(`No ${word} has the number ${number.trim()}.`, "not_found");
   if (others.length) throw refuse(`Several ${word}s fit “${number.trim()}”. Say which one: ${found.slice(0, 6).map((r) => `${r.number} for ${r.client || "no client yet"}`).join(", ")}${found.length > 6 ? ` or ${found.length - 6} more` : ""}.`, "conflict");
   return only.id;
@@ -151,6 +155,7 @@ async function unreplace(d: Draft, by: Invoice): Promise<void> {
 async function replacedBy(d: Draft, inv: Invoice): Promise<Invoice | null> {
   const old = inv.corrects && !inv.sent ? await d.get(inv.corrects.id) : null;
   if (!old || old.over) return null;
+  uncredited(old);
   if (old.payments.length && old.currency !== inv.currency) throw refuse(`${plainMoney(paidOf(old), old.currency)} is paid on ${old.number}, and ${inv.number} is in another currency. Remove what was paid from ${old.number}, then write it down on ${inv.number} in ${currencyOf(inv.currency).name}.`, "conflict");
   return old;
 }
@@ -161,23 +166,24 @@ function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
 
 const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive, ...(c.before ? { before: c.before } : {}) });
 const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 }));
-function setupOut(d: Pick<Draft, "book" | "clients">, nextNumber: string, invoices: number, quotes: QuoteSetup): SetupOut {
+function setupOut(d: Pick<Draft, "book" | "clients">, nextNumber: string, invoices: number, quotes: QuoteSetup, credits: Pick<SetupOut, "creditNotes"> = {}): SetupOut {
   const { book } = d, { code, name, symbol, digits } = currencyOf(book.currency);
   return {
     details: book.details, dueDays: book.dueDays, nextNumber, currency: { code, name, symbol, decimals: digits, decided: book.decided },
-    taxes: ratesOut(book.taxes), pricesIncludeTax: book.inclusive, clients: d.clients.map(clientOut), invoices, quotes,
+    taxes: ratesOut(book.taxes), pricesIncludeTax: book.inclusive, clients: d.clients.map(clientOut), invoices, quotes, ...credits,
   };
 }
 
-const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (s) => s === "overdue", draft: (s) => s === "draft", paid: (s) => s === "paid", cancelled: (s) => s === "cancelled" || s === "replaced" };
+const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (s) => s === "overdue", draft: (s) => s === "draft", paid: (s) => s === "paid", credited: (s) => s === "credited", cancelled: (s) => s === "cancelled" || s === "replaced" };
 
 /** How a linked invoice stands, as a color beside its words. */
-const LINKED_TONE: Record<State, "neutral" | "ok" | "progress" | "warn"> = { draft: "neutral", waiting: "progress", partly: "progress", overdue: "warn", paid: "ok", cancelled: "neutral", replaced: "neutral" };
+const LINKED_TONE: Record<State, "neutral" | "ok" | "progress" | "warn"> = { draft: "neutral", waiting: "progress", partly: "progress", overdue: "warn", paid: "ok", credited: "neutral", cancelled: "neutral", replaced: "neutral" };
 
 export default defineWorker<Actions>({
   ...repeatActions({ blank, count, keepClient, around, pick, newId, undoing, assists }),
   ...quoteActions({ pick, newId, assists, undoing, keepClient, blank, around, count }),
   ...clientActions({ newId, undoing, clientOut }),
+  ...creditActions({ pick, newId, assists, undoing }),
 
   async "invoices.create.v1"(input, ctx) {
     const now = today();
@@ -218,6 +224,7 @@ export default defineWorker<Actions>({
     if (typeof input?.set !== "object" || input.set === null) throw refuse("set must hold what to change, like {\"note\": \"Thank you\"}.");
     return onOne(ctx, whichOf(input), (d, was) => {
       if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}, so it stays as it is. Use it for a new invoice instead.`, "conflict");
+      uncredited(was);
       if (was.sent && input.changeSent !== true) throw refuse(`${was.number} was sent, so the client has it as it is. Make a corrected copy, or ask the person first and then give changeSent.`, "conflict");
       const next = withContent(was, input.set, around(d, was.id)), missing = was.sent ? needsBeforeSending(next) : null;
       if (missing) throw refuse(missing);
@@ -236,6 +243,7 @@ export default defineWorker<Actions>({
       if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}.`, "conflict");
       if (input?.sent === false) {
         if (!was.sent) throw refuse(`${was.number} is a draft already.`, "conflict");
+        uncredited(was);
         if (was.payments.length) throw refuse("Something is paid on it. Remove the payments first.", "conflict");
         const { sent: _sent, from: _from, ...rest } = was, inv = d.put({ ...rest, out: true });
         await unreplace(d, inv);
@@ -273,7 +281,9 @@ export default defineWorker<Actions>({
       const gone = was.payments.find((p) => p.id === input.payment);
       if (!gone) throw refuse("That payment is not here any more.", "not_found");
       if (was.over) throw refuse(`${was.number} no longer counts, so it stays as it is.`, "conflict");
-      const inv = d.put({ ...was, payments: was.payments.filter((p) => p !== gone) });
+      const next = { ...was, payments: was.payments.filter((p) => p !== gone) };
+      stillGivenBack(next, was);
+      const inv = d.put(next);
       return { inv, message: `Removed ${plainMoney(gone.amount, was.currency)} from ${was.number}.`, back: `Put the payment on ${was.number} back` };
     });
   },
@@ -283,6 +293,7 @@ export default defineWorker<Actions>({
       const corrected = input.corrected === true;
       if (corrected && !was.sent) throw refuse(`${was.number} is still a draft. Change it instead.`, "conflict");
       if (corrected && was.over) throw refuse(`${was.number} is ${was.over.by ? `replaced by ${was.over.by.number} already` : "cancelled"}.`, "conflict");
+      if (corrected) uncredited(was);
       const start = blank(d, now), { client, currency, lines, discount, taxes, inclusive, note } = was, link: Link = { id: was.id, number: was.number };
       const { due } = withContent(start, { date: now }, around(d, start.id));
       const inv = d.put({ ...start, client, currency, lines, ...(discount ? { discount } : {}), taxes, inclusive, note, due, ...(corrected ? { corrects: link, ...(was.quote ? { quote: was.quote } : {}) } : {}) });
@@ -295,6 +306,7 @@ export default defineWorker<Actions>({
     return onOne(ctx, input, async (d, was, now) => {
       if (!was.sent) throw refuse(`${was.number} is still a draft. Delete it instead.`, "conflict");
       if (was.over) throw refuse(`${was.number} no longer counts already.`, "conflict");
+      uncredited(was);
       const inv = d.put({ ...was, over: { on: now } });
       return { inv, message: `Cancelled ${inv.number}.`, detail: "It stays in the list with its number and no longer counts. Tell the client yourself.", back: `Bring ${inv.number} back` };
     });
@@ -305,6 +317,7 @@ export default defineWorker<Actions>({
     return change(ctx, now, async (d) => {
       const inv = await d.get(pick(d.rows(), input));
       if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+      uncredited(inv);
       await unreplace(d, inv);
       const { detail } = remove(d, inv), back = `Bring back ${inv.number}`;
       return { message: `Deleted ${inv.number}${forWhom(inv)}.`, detail, undo: undoing(d.remember(), back) };
@@ -319,7 +332,7 @@ export default defineWorker<Actions>({
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
       let renumbered = "", made = 0;
-      const free = d.book.next === back.next.now, quotes = readBack(back.quotes), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
+      const free = d.book.next === back.next.now, quotes = readBack(back.quotes), credits = creditsBack(back.credits), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
         if ((inv?.rev ?? null) !== rev) throw refuse(`${inv?.number ?? was?.number ?? "The invoice"} was changed since, so this can no longer be taken back.`, "conflict");
@@ -343,6 +356,11 @@ export default defineWorker<Actions>({
         renumbered ||= await all.takeBack(quotes);
         all.write();
       }
+      if (credits) {
+        const notes = await Credits.open(ctx, d);
+        renumbered ||= await notes.takeBack(credits);
+        notes.write();
+      }
       if (back.kept) unkeep(d, back.kept);
       // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
       const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
@@ -356,6 +374,7 @@ export default defineWorker<Actions>({
 
   async "invoices.handed.v1"(input, ctx) {
     if (isQuoteId(input?.id)) return quoteHanded(ctx, input.id);
+    if (isCreditId(input?.id)) return creditHanded(ctx, input.id);
     const now = today(), inv = typeof input?.id === "string" ? await invoice(ctx, input.id) : null;
     if (!inv) throw refuse("That invoice is not here any more.", "not_found");
     // Its rev stays, so what was done just before can still be taken back.
@@ -365,7 +384,7 @@ export default defineWorker<Actions>({
 
   async "invoices.setup.v1"(_input, ctx) {
     const now = today(), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
-    return setupOut({ book, clients: list }, upcoming(book.next, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes);
+    return setupOut({ book, clients: list }, upcoming(book.next, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes, await setupOfCredits(ctx, rows, now, book.currency));
   },
 
   async "invoices.setup.save.v1"(input, ctx) {
@@ -398,8 +417,16 @@ export default defineWorker<Actions>({
         all.book.next = nextQuote;
         all.write();
       }
-      const quotes = await setupOfQuotes(ctx, now, code), token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}) });
-      return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
+      const notes = given.nextCreditNumber === undefined ? null : await Credits.open(ctx, d);
+      if (notes) {
+        const nextCredit = textOf(given.nextCreditNumber, "The number", NUMBER_MAX);
+        if (!canCount(nextCredit)) throw refuse("Type a number the app can count on from, like CN-001 or CR-012.");
+        if (notes.used().has(numberKey(nextCredit))) throw refuse(`${nextCredit} is used already. Type a number that no credit note had before.`, "conflict");
+        notes.book.next = nextCredit;
+        notes.write();
+      }
+      const quotes = await setupOfQuotes(ctx, now, code), credits = await setupOfCredits(ctx, d.rows(), now, code), token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}), ...(notes ? { credits: notes.back() } : {}) });
+      return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes, notes && credits.creditNotes ? { creditNotes: { ...credits.creditNotes, nextNumber: notes.upcoming() } } : credits), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
   },
 
@@ -422,7 +449,7 @@ export default defineWorker<Actions>({
     const entries = entriesOf(rows, year, by);
     return {
       year, by, years: yearsOf(rows, now), count: entries.length,
-      totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
+      totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, ...(s.notes ? { takenBack: s.notes } : {}), beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
       ...(input?.file === true ? { file: { name: `invoices-${year}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
     };
   },

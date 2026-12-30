@@ -94,6 +94,18 @@ body { margin: 0; overflow: hidden; }
 .total-name { color: var(--muted); font-size: var(--fs-meta); }
 .total > b { font-size: var(--fs-lead); }
 
+/* ---------------------------------------------------------------- a credit note */
+.credit-lines { display: grid; gap: var(--sp-2); }
+.credit-lines ul { display: grid; list-style: none; }
+.credit-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.credit-line { display: grid; grid-template-columns: calc(80px * var(--text-scale, 1)) minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-2); padding-block: var(--sp-2); }
+.credit-line + .credit-line { border-top: 1px solid var(--hair-0); }
+.credit-what { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.credit-of, .credit-line > output { line-height: var(--field-h); }
+.credit-sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+.credit-sum > b { font-size: var(--fs-lead); }
+.credit-after { grid-column: 1 / -1; font-size: var(--fs-sm); }
+
 /* ---------------------------------------------------------------- dialogs */
 .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-35); }
 .logo { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2) var(--sp-3); }

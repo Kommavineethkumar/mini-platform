@@ -1,6 +1,6 @@
 // What other parts of Mini show: the widget with what waits to be paid, and the launcher's list. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
-import { type Row, byUrgency, isOpen, leftOf, stateOf, waitingOf } from "./invoice";
+import { creditedOf, type Row, byUrgency, isOpen, leftOf, stateOf, waitingOf } from "./invoice";
 import { longDay } from "./days";
 import { joined, plainWriter as w, STATE_NAME, standsText } from "./words";
 
@@ -34,7 +34,7 @@ function item(r: Row, today: string): LauncherItem {
   return {
     id: r.id, title: `${r.number} · ${nameOf(r)}`, subtitle: standsText(r, today, w), icon: s === "overdue" ? "bell" : "doc", tags: [{ text: w.say(r.total, r.currency) }],
     detail: { facts: [
-      { label: "Client", value: nameOf(r) }, { label: "Total", value: w.full(r.total, r.currency) }, ...(isOpen(s) && r.payments.length ? [{ label: "Still to pay", value: w.full(leftOf(r), r.currency) }] : []),
+      { label: "Client", value: nameOf(r) }, { label: "Total", value: w.full(r.total, r.currency) }, ...(r.credited?.length ? [{ label: "Credited", value: w.full(creditedOf(r), r.currency) }] : []), ...(isOpen(s) && (r.payments.length || r.credited?.length) ? [{ label: "Still to pay", value: w.full(leftOf(r), r.currency) }] : []),
       { label: "Date", value: longDay(r.date) }, { label: "Due", value: longDay(r.due) }, { label: "Where it stands", value: STATE_NAME[s] },
     ] },
     actions: [open, ...(isOpen(s) ? [{ do: "run" as const, title: "Mark as paid", icon: "check", action: "invoices.paid.v1", input: { id: r.id }, after: "refresh" as const }] : [])],

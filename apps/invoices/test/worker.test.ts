@@ -322,7 +322,7 @@ describe("finding and adding up", () => {
     expect(await refusal("invoices.get.v1", { id: "x" })).toBe("That invoice is not here any more.");
     expect(await run("invoices.list.v1", { query: "lind 003" })).toMatchObject({ count: 1 });
     expect(await run("invoices.list.v1", { state: "draft", limit: 2 })).toMatchObject({ count: 3, more: 1 });
-    expect(await refusal("invoices.list.v1", { state: "late" })).toBe("state must be one of open, overdue, draft, paid, cancelled.");
+    expect(await refusal("invoices.list.v1", { state: "late" })).toBe("state must be one of open, overdue, draft, paid, credited, cancelled.");
   });
   it("adds up a year and hands out its file", async () => {
     const o = await sent("Lindgren", { taxes: [{ name: "VAT", rate: 25 }] });

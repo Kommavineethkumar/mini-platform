@@ -4,19 +4,19 @@ import { fileCheckGlyph, filePenGlyph, receiptGlyph } from "@mini/kit/src/parts/
 import { useRef } from "preact/hooks";
 import { rowIn, type RowOut } from "./answers";
 import { dayOf } from "./days";
-import { isOpen, type State } from "./invoice";
+import { dueOf, isOpen, leftOf, type State } from "./invoice";
 import { w } from "./shared";
-import { standsText, whenText } from "./words";
+import { creditText, standsText, whenText } from "./words";
 
 interface Group { id: string; title: string; rows: RowOut[] }
 
 export function groupsOf(rows: readonly RowOut[]): Group[] {
-  const done = rows.filter((r) => !isOpen(r.state) && r.state !== "draft"), all = done.every((r) => r.state === "paid");
+  const done = rows.filter((r) => !isOpen(r.state) && r.state !== "draft"), all = done.every((r) => r.state === "paid"), credited = done.some((r) => r.state === "credited"), over = done.some((r) => r.state === "cancelled" || r.state === "replaced");
   return [
     { id: "overdue", title: "Overdue", rows: rows.filter((r) => r.state === "overdue") },
     { id: "waiting", title: "Waiting to be paid", rows: rows.filter((r) => r.state === "waiting" || r.state === "partly") },
     { id: "draft", title: "Drafts", rows: rows.filter((r) => r.state === "draft") },
-    { id: "done", title: all ? "Paid" : "Paid and cancelled", rows: done },
+    { id: "done", title: all ? "Paid" : !credited ? "Paid and cancelled" : over ? "Paid, credited and cancelled" : "Paid and credited", rows: done },
   ].filter((g) => g.rows.length);
 }
 
@@ -35,16 +35,16 @@ export function moveRows(e: KeyboardEvent): void {
 /** What an invoice looks like by how it stands. One that is over is grey. */
 const STATE_LOOK: Record<State, Partial<KindPicture> & { glyph: string }> = {
   draft: { glyph: filePenGlyph, tone: "violet" }, waiting: { glyph: receiptGlyph, tone: "blue" }, partly: { glyph: receiptGlyph, tone: "blue" }, overdue: { glyph: receiptGlyph, tone: "red" },
-  paid: { glyph: fileCheckGlyph, tone: "green" }, cancelled: { glyph: receiptGlyph }, replaced: { glyph: receiptGlyph },
+  paid: { glyph: fileCheckGlyph, tone: "green" }, credited: { glyph: receiptGlyph }, cancelled: { glyph: receiptGlyph }, replaced: { glyph: receiptGlyph },
 };
 
 function Row({ row, one, onOpen, onPaid }: { row: RowOut; one: boolean; onOpen: (id: string) => void; onPaid: (r: RowOut) => void }) {
-  const it = rowIn(row), open = isOpen(row.state), money = w.say(open ? it.total - (it.payments[0]?.amount ?? 0) : it.total, row.currency);
-  const today = dayOf(new Date()), partly = open && row.paid > 0, name = row.client || "No client yet", over = row.state === "cancelled" || row.state === "replaced";
+  const it = rowIn(row), open = isOpen(row.state), taken = row.state === "credited", money = w.say(open ? leftOf(it) : taken ? it.total : dueOf(it), row.currency);
+  const today = dayOf(new Date()), partly = open && row.paid > 0, name = row.client || "No client yet", over = taken || row.state === "cancelled" || row.state === "replaced", credit = creditText(it, today, w);
   return (
     <li data-id={row.id} data-flip-key={row.id}>
       <ListRow size="lg" wrap lead={<KindTile {...STATE_LOOK[row.state]} />} title={one ? row.number : name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${one ? "" : `${name}, `}${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
-        sub={<>{!one && <><span class="fact">{row.number} ·</span> </>}<span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly && ","}</span>{partly && <> <span class="fact">partly paid</span></>}</>}
+        sub={<>{!one && <><span class="fact">{row.number} ·</span> </>}<span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly ? "," : credit && " ·"}</span>{partly && <> <span class="fact">partly paid{credit && " ·"}</span></>}{credit && <> <span class="fact">{credit}</span></>}</>}
         actions={<>
           {open && <span data-col="paid"><Button size="sm" haspopup="dialog" label={`Mark ${row.number} as paid`} onClick={() => onPaid(row)}>Paid</Button></span>}
           <span class="money" data-over={over ? "" : undefined} aria-hidden="true">{money}</span>

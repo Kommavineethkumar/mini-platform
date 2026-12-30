@@ -278,13 +278,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -317,6 +318,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -432,6 +472,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -600,6 +663,7 @@
        "overdue",
        "draft",
        "paid",
+       "credited",
        "cancelled"
       ]
      },
@@ -722,13 +786,14 @@
         },
         "state": {
          "type": "string",
-         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
          "enum": [
           "draft",
           "waiting",
           "partly",
           "overdue",
           "paid",
+          "credited",
           "cancelled",
           "replaced"
          ]
@@ -761,6 +826,45 @@
           "id",
           "number"
          ]
+        },
+        "creditNotes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "number": {
+            "type": "string"
+           },
+           "date": {
+            "type": "string"
+           },
+           "total": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "id",
+           "number",
+           "date",
+           "total"
+          ]
+         },
+         "description": "The credit notes for it. Only there with one, as the three beside it"
+        },
+        "credited": {
+         "type": "number",
+         "description": "What they took back"
+        },
+        "givenBack": {
+         "type": "number",
+         "description": "What was given back to the client so far"
+        },
+        "toGiveBack": {
+         "type": "number",
+         "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
         }
        },
        "required": [
@@ -884,13 +988,14 @@
      },
      "state": {
       "type": "string",
-      "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+      "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
       "enum": [
        "draft",
        "waiting",
        "partly",
        "overdue",
        "paid",
+       "credited",
        "cancelled",
        "replaced"
       ]
@@ -923,6 +1028,45 @@
        "id",
        "number"
       ]
+     },
+     "creditNotes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "date",
+        "total"
+       ]
+      },
+      "description": "The credit notes for it. Only there with one, as the three beside it"
+     },
+     "credited": {
+      "type": "number",
+      "description": "What they took back"
+     },
+     "givenBack": {
+      "type": "number",
+      "description": "What was given back to the client so far"
+     },
+     "toGiveBack": {
+      "type": "number",
+      "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
      },
      "clientAddress": {
       "type": "string"
@@ -1038,6 +1182,29 @@
         "amount"
        ]
       }
+     },
+     "refunds": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "date",
+        "amount"
+       ]
+      },
+      "description": "What was given back to the client, by day"
      },
      "from": {
       "type": "object",
@@ -1382,13 +1549,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -1421,6 +1589,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -1536,6 +1743,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -1776,13 +2006,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -1815,6 +2046,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -1930,6 +2200,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -2173,13 +2466,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -2212,6 +2506,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -2327,6 +2660,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -2566,13 +2922,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -2605,6 +2962,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -2720,6 +3116,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -2955,13 +3374,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -2994,6 +3414,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -3109,6 +3568,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -3518,6 +4000,7 @@
              "partly",
              "overdue",
              "paid",
+             "credited",
              "cancelled",
              "replaced"
             ]
@@ -4041,6 +4524,7 @@
             "partly",
             "overdue",
             "paid",
+            "credited",
             "cancelled",
             "replaced"
            ]
@@ -4572,6 +5056,7 @@
             "partly",
             "overdue",
             "paid",
+            "credited",
             "cancelled",
             "replaced"
            ]
@@ -4746,7 +5231,7 @@
   {
    "id": "invoices.cancel.v1",
    "title": "Cancel an invoice",
-   "description": "Calls off an invoice that was sent. It stays in the list with its number and no longer counts. The client is not told.",
+   "description": "Calls off an invoice that was sent. It stays in the list with its number and no longer counts. The client is not told. When the client has it already, a credit note (invoices.credit.v1) is usually better.",
    "input": {
     "type": "object",
     "properties": {
@@ -4830,13 +5315,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -4869,6 +5355,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -4984,6 +5509,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -5132,7 +5680,7 @@
   {
    "id": "invoices.delete.v1",
    "title": "Delete an invoice",
-   "description": "Deletes an invoice. The number of one that was sent, printed or copied is never given again; that of an untouched draft is free. For one that was sent, invoices.cancel.v1 is usually better.",
+   "description": "Deletes an invoice. The number of one that was sent, printed or copied is never given again; that of an untouched draft is free. For one that was sent, invoices.cancel.v1 is usually better. One with a credit note stays until that is deleted.",
    "input": {
     "type": "object",
     "properties": {
@@ -5187,6 +5735,2580 @@
    "preview": {
     "kind": "text",
     "template": "Deletes invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.credit.v1",
+   "title": "Make a credit note",
+   "description": "Takes back all or part of an invoice that was sent, with a credit note of its own number: fewer hours, something returned, a mistake. Use this when the client has the invoice already and should owe less. Without lines it takes back all that is left. For a draft, use invoices.update.v1. It sends nothing and moves no money: toGiveBack says what the person has to give back.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "integer",
+         "description": "Its place on the invoice: 1 is the first line"
+        },
+        "quantity": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "How much of it to take back, up to 3 decimals. All that is left of it without one"
+        }
+       },
+       "required": [
+        "line"
+       ]
+      },
+      "description": "Only what is to be taken back. Without it, everything that is left"
+     },
+     "reason": {
+      "type": "string",
+      "description": "Why, in a few words. It stands on the credit note",
+      "maxLength": 200
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "already": {
+      "type": "boolean",
+      "description": "The same one was there already, so none was made. undo is null then."
+     },
+     "creditNote": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "client": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "total": {
+        "type": "number"
+       },
+       "invoice": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The invoice that it takes something back of"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "Its part of the discount"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "reason": {
+        "type": "string"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole credit note as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "date",
+       "client",
+       "currency",
+       "total",
+       "invoice",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "beforeTax",
+       "taxes",
+       "reason",
+       "from",
+       "text"
+      ]
+     },
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "credited",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "repeat": {"type": "object", "description": "The repeating invoice that made it, and for which date", "properties": {"id": {"type": "string"}, "on": {"type": "string"}}, "required": ["id", "on"]},
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "creditNote",
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a credit note for invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.credit.preview.v1",
+   "title": "See what a credit note would come to",
+   "description": "Works out what taking back all or some lines of a sent invoice would come to, and how much of each line can still be taken back. It makes nothing. Use this before invoices.credit.v1 when the person wants to know the amount first.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "integer",
+         "description": "Its place on the invoice: 1 is the first line"
+        },
+        "quantity": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "How much of it to take back, up to 3 decimals. All that is left of it without one"
+        }
+       },
+       "required": [
+        "line"
+       ]
+      },
+      "description": "As for invoices.credit.v1"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code of every amount beside it"
+     },
+     "nextNumber": {
+      "type": "string",
+      "description": "What the credit note would be called"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "integer"
+        },
+        "what": {
+         "type": "string"
+        },
+        "quantity": {
+         "type": "number",
+         "description": "On the invoice"
+        },
+        "left": {
+         "type": "number",
+         "description": "Of that, what can still be taken back"
+        },
+        "takes": {
+         "type": "number",
+         "description": "What is taken back here"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "line",
+        "what",
+        "quantity",
+        "left",
+        "takes",
+        "amount"
+       ]
+      }
+     },
+     "discount": {
+      "type": "number"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "name",
+        "rate",
+        "amount"
+       ]
+      }
+     },
+     "pricesIncludeTax": {
+      "type": "boolean"
+     },
+     "total": {
+      "type": "number"
+     },
+     "toPay": {
+      "type": "number",
+      "description": "What the client would still have to pay on the invoice"
+     },
+     "toGiveBack": {
+      "type": "number",
+      "description": "What would be to give back to them"
+     }
+    },
+    "required": [
+     "number",
+     "currency",
+     "nextNumber",
+     "lines",
+     "discount",
+     "taxes",
+     "pricesIncludeTax",
+     "total",
+     "toPay",
+     "toGiveBack"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.credit.list.v1",
+   "title": "List credit notes",
+   "description": "Returns credit notes, the newest first, each with its invoice. Use this when the person asks what they credited, or for the number of a credit note.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Words of the client, or a number of the credit note or the invoice",
+      "maxLength": 200
+     },
+     "year": {
+      "type": "integer",
+      "description": "Only those of this year"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "creditNotes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "client": {
+         "type": "string"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code of every amount beside it"
+        },
+        "total": {
+         "type": "number"
+        },
+        "invoice": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ],
+         "description": "The invoice that it takes something back of"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "date",
+        "client",
+        "currency",
+        "total",
+        "invoice"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer"
+     },
+     "more": {
+      "type": "integer",
+      "description": "How many more there are than were answered"
+     }
+    },
+    "required": [
+     "creditNotes",
+     "count",
+     "more"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.credit.get.v1",
+   "title": "Read a credit note",
+   "description": "Returns one credit note with its lines and sums, the invoice it is for, and all of it as plain text for an email.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The credit note's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like CN-004, or a client's name that fits only one credit note"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD"
+     },
+     "client": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code of every amount beside it"
+     },
+     "total": {
+      "type": "number"
+     },
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ],
+      "description": "The invoice that it takes something back of"
+     },
+     "clientAddress": {
+      "type": "string"
+     },
+     "clientTaxNumber": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "quantity": {
+         "type": "number"
+        },
+        "price": {
+         "type": "number",
+         "description": "Of one"
+        },
+        "amount": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+        }
+       },
+       "required": [
+        "what",
+        "quantity",
+        "price",
+        "amount"
+       ]
+      }
+     },
+     "subtotal": {
+      "type": "number",
+      "description": "The lines together"
+     },
+     "discount": {
+      "type": "number",
+      "description": "Its part of the discount"
+     },
+     "discountPercent": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "pricesIncludeTax": {
+      "type": "boolean"
+     },
+     "usualTaxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "What the lines without taxes of their own have. Only there when a line has its own"
+     },
+     "beforeTax": {
+      "type": "number"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        },
+        "amount": {
+         "type": "number"
+        },
+        "on": {
+         "type": "number",
+         "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+        }
+       },
+       "required": [
+        "name",
+        "rate",
+        "amount"
+       ]
+      }
+     },
+     "reason": {
+      "type": "string"
+     },
+     "from": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "address": {
+        "type": "string"
+       },
+       "taxLabel": {
+        "type": "string"
+       },
+       "taxNumber": {
+        "type": "string"
+       },
+       "howToPay": {
+        "type": "string"
+       },
+       "logo": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "title",
+       "name",
+       "address",
+       "taxLabel",
+       "taxNumber",
+       "howToPay",
+       "logo"
+      ],
+      "description": "The person's own details. A sent invoice keeps the ones that were on it"
+     },
+     "text": {
+      "type": "string",
+      "description": "The whole credit note as plain text, for an email"
+     }
+    },
+    "required": [
+     "id",
+     "number",
+     "date",
+     "client",
+     "currency",
+     "total",
+     "invoice",
+     "clientAddress",
+     "clientTaxNumber",
+     "lines",
+     "subtotal",
+     "discount",
+     "discountPercent",
+     "pricesIncludeTax",
+     "beforeTax",
+     "taxes",
+     "reason",
+     "from",
+     "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.credit.delete.v1",
+   "title": "Delete a credit note",
+   "description": "Deletes a credit note, so its invoice comes to what it did before. The answer holds a way back. Refused while money that was given back for it is written down: take that off first with invoices.refund.remove.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The credit note's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like CN-004, or a client's name that fits only one credit note"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "credited",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "repeat": {"type": "object", "description": "The repeating invoice that made it, and for which date", "properties": {"id": {"type": "string"}, "on": {"type": "string"}}, "required": ["id", "on"]},
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "destructive",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Deletes credit note {number}"
+   }
+  },
+  {
+   "id": "invoices.refunded.v1",
+   "title": "Note that money was given back",
+   "description": "Writes down that the person gave money back to a client, after a credit note left less to pay than was paid. It moves no money. Use this when the person says that they paid it back. Without an amount it is all that is to be given back.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "amount": {
+      "type": [
+       "number",
+       "string"
+      ],
+      "description": "What was given back, when it was not all of it"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "credited",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "repeat": {"type": "object", "description": "The repeating invoice that made it, and for which date", "properties": {"id": {"type": "string"}, "on": {"type": "string"}}, "required": ["id", "on"]},
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Notes that money was given back on invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.refund.remove.v1",
+   "title": "Remove money given back",
+   "description": "Takes a note that money was given back off an invoice again. invoices.get.v1 has the ids in refunds.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "refund": {
+      "type": "string",
+      "description": "The id of what was given back, from refunds"
+     }
+    },
+    "required": [
+     "refund"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "credited",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "repeat": {"type": "object", "description": "The repeating invoice that made it, and for which date", "properties": {"id": {"type": "string"}, "on": {"type": "string"}}, "required": ["id", "on"]},
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "quote": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ],
+        "description": "The quote it was made from"
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Removes what was given back on invoice {number}"
    }
   },
   {
@@ -7633,13 +10755,14 @@
        },
        "state": {
         "type": "string",
-        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
         "enum": [
          "draft",
          "waiting",
          "partly",
          "overdue",
          "paid",
+         "credited",
          "cancelled",
          "replaced"
         ]
@@ -7672,6 +10795,45 @@
          "id",
          "number"
         ]
+       },
+       "creditNotes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "total": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "number",
+          "date",
+          "total"
+         ]
+        },
+        "description": "The credit notes for it. Only there with one, as the three beside it"
+       },
+       "credited": {
+        "type": "number",
+        "description": "What they took back"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client so far"
+       },
+       "toGiveBack": {
+        "type": "number",
+        "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
        },
        "clientAddress": {
         "type": "string"
@@ -7787,6 +10949,29 @@
           "amount"
          ]
         }
+       },
+       "refunds": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        },
+        "description": "What was given back to the client, by day"
        },
        "from": {
         "type": "object",
@@ -8380,7 +11565,7 @@
   {
    "id": "invoices.undo.v1",
    "title": "Take back a change to invoices or quotes",
-   "description": "Takes back one of the last changes, by the token its answer gave. Works for invoices and quotes. Refused once the invoice or quote was changed again.",
+   "description": "Takes back one of the last changes, by the token its answer gave. Works for invoices, quotes and credit notes. Refused once the invoice or quote was changed again.",
    "input": {
     "type": "object",
     "properties": {
@@ -8414,7 +11599,7 @@
   {
    "id": "invoices.handed.v1",
    "title": "Note that an invoice left the app",
-   "description": "For the app's own window: notes that a draft invoice or quote was printed or copied, so its number is not given again. Nothing else changes.",
+   "description": "For the app's own window: notes that a draft invoice, a quote or a credit note was printed or copied, so its number is not given again. Nothing else changes.",
    "input": {
     "type": "object",
     "properties": {
@@ -8649,6 +11834,22 @@
        "showHowToPay"
       ],
       "description": "Quotes, which have numbers of their own"
+     },
+     "creditNotes": {
+      "type": "object",
+      "description": "Only there with a credit note",
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "nextNumber": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "count",
+       "nextNumber"
+      ]
      }
     },
     "required": [
@@ -8725,6 +11926,11 @@
      "nextQuoteNumber": {
       "type": "string",
       "description": "What the next quote gets, like Q-0001. Quotes count by themselves",
+      "maxLength": 40
+     },
+     "nextCreditNumber": {
+      "type": "string",
+      "description": "Of the next credit note, like CN-001",
       "maxLength": 40
      }
     }
@@ -8929,6 +12135,22 @@
          "showHowToPay"
         ],
         "description": "Quotes, which have numbers of their own"
+       },
+       "creditNotes": {
+        "type": "object",
+        "description": "Only there with a credit note",
+        "properties": {
+         "count": {
+          "type": "integer"
+         },
+         "nextNumber": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "count",
+         "nextNumber"
+        ]
        }
       },
       "required": [
@@ -9246,13 +12468,14 @@
         },
         "state": {
          "type": "string",
-         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; credited: credit notes took all of it back; replaced: a corrected one took its place",
          "enum": [
           "draft",
           "waiting",
           "partly",
           "overdue",
           "paid",
+          "credited",
           "cancelled",
           "replaced"
          ]
@@ -9285,6 +12508,45 @@
           "id",
           "number"
          ]
+        },
+        "creditNotes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "number": {
+            "type": "string"
+           },
+           "date": {
+            "type": "string"
+           },
+           "total": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "id",
+           "number",
+           "date",
+           "total"
+          ]
+         },
+         "description": "The credit notes for it. Only there with one, as the three beside it"
+        },
+        "credited": {
+         "type": "number",
+         "description": "What they took back"
+        },
+        "givenBack": {
+         "type": "number",
+         "description": "What was given back to the client so far"
+        },
+        "toGiveBack": {
+         "type": "number",
+         "description": "What was paid beyond what is owed now: the person gives it back to the client themselves"
         }
        },
        "required": [
@@ -9529,6 +12791,14 @@
         "type": "number",
         "description": "In this time"
        },
+       "credited": {
+        "type": "number",
+        "description": "What credit notes took back. Only there when some did"
+       },
+       "givenBack": {
+        "type": "number",
+        "description": "What was given back to the client. Only there when some was"
+       },
        "balance": {
         "type": "number",
         "description": "Owed on the last day"
@@ -9552,12 +12822,19 @@
            "type": "string",
            "enum": [
             "invoice",
-            "payment"
-           ]
+            "credit",
+            "payment",
+            "refund"
+           ],
+           "description": "credit: a credit note; refund: given back to the client"
           },
           "number": {
            "type": "string",
            "description": "Of the invoice"
+          },
+          "note": {
+           "type": "string",
+           "description": "The number of the credit note"
           },
           "id": {
            "type": "string",
@@ -9568,7 +12845,7 @@
           },
           "amount": {
            "type": "number",
-           "description": "Below 0 for a payment"
+           "description": "Below 0 for a payment and a credit note"
           },
           "balance": {
            "type": "number",
@@ -9828,7 +13105,7 @@
   {
    "id": "invoices.year.v1",
    "title": "Add up a year of invoices",
-   "description": "Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. Drafts and cancelled invoices do not count. Use this for a tax return, and say which of the two it is: which one applies is the person's to know.",
+   "description": "Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. Drafts and cancelled invoices do not count, and credit notes are taken off on their own day. Use this for a tax return, and say which of the two it is: which one applies is the person's to know.",
    "input": {
     "type": "object",
     "properties": {
@@ -9879,6 +13156,10 @@
         },
         "count": {
          "type": "integer"
+        },
+        "takenBack": {
+         "type": "integer",
+         "description": "Credit notes, or by paid what was given back: they are taken off the amounts. Only there with one"
         },
         "beforeTax": {
          "type": "number"

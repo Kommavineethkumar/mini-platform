@@ -64,7 +64,7 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
   // As they were when the window opened: only what is changed here is saved, so what changes elsewhere meanwhile stays.
   const [setup] = useState(given), was = setup.details;
-  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber });
+  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber, nextCreditNumber: setup.creditNotes?.nextNumber ?? "" });
   const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;
   useEffect(() => { if (was.logo) void api.call("invoices.logo.v1", { logo: was.logo }).then((r) => setKept(r.image), () => { /* the dialog works without it */ }); }, [was.logo]);
@@ -75,7 +75,7 @@ export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut
     if (image) { setBad(""); setLogo(image); } else setBad("That picture cannot be opened here. Try a PNG or JPEG.");
   };
   const save = (): void => run(async () => {
-    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber };
+    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber, nextCreditNumber: setup.creditNotes?.nextNumber ?? "" };
     const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
@@ -104,6 +104,7 @@ export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut
               <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />
             </div>
             {setup.quotes.count > 0 && <Field label="Next number of a quote" value={now.nextQuoteNumber} onInput={put("nextQuoteNumber")} />}
+            {setup.creditNotes && <Field label="Next number of a credit note" value={now.nextCreditNumber} onInput={put("nextCreditNumber")} />}
             <Select label="Currency" value={now.currency} onChange={put("currency")} options={currencyOptions} />
             <Field label="Title on the paper" value={now.title} onInput={put("title")} hint="Some countries ask for another word, like Tax invoice." />
           </div>
@@ -164,7 +165,7 @@ export function YearDialog({ desk, onClose }: { desk: Desk; onClose: () => void 
             const money = (n: number): string => w.full(minorOf(n, t.currency), t.currency);
             return (
               <table key={t.currency}>
-                <caption>{`${got.by === "paid" ? `${t.count} payment${t.count === 1 ? "" : "s"}` : invoicesWord(t.count)} in ${currencyOf(t.currency).name}`}</caption>
+                <caption>{`${got.by === "paid" ? `${t.count} payment${t.count === 1 ? "" : "s"}` : invoicesWord(t.count)}${t.takenBack ? (got.by === "paid" ? ", less what was given back," : ` and ${t.takenBack} credit note${t.takenBack === 1 ? "" : "s"}`) : ""} in ${currencyOf(t.currency).name}`}</caption>
                 <tbody>
                   {t.taxes.length > 0 && <tr><th scope="row">Before tax</th><td>{money(t.beforeTax)}</td></tr>}
                   {t.taxes.map((x) => <tr key={`${x.name} ${x.rate}`}><th scope="row">{`${x.name} ${x.rate}%`}</th><td>{money(x.amount)}</td></tr>)}
