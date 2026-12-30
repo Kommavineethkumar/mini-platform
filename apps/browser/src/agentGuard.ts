@@ -30,8 +30,15 @@ export function assertNotBlocked(t: Pick<Tab, "id">) {
   if (promptsOf(t.id).some(isBlocking)) throw new BlockedByDialog(t.id);
 }
 
+/** The tab a task works in: its latest one, or undefined when it has none open. */
+export function tabOfRun(runId: unknown): Tab | undefined {
+  // As a tab keeps it (agent.ts `runOf`).
+  const id = typeof runId === "string" ? runId.trim().slice(0, 80) : "";
+  return id ? agentTabs().filter((t) => t.run?.id === id).sort((a, b) => b.lastActive - a.lastActive)[0] : undefined;
+}
+
 /**
- * The tab an action works on. Without `tabId`: the agent's latest tab. With one: an agent tab, or a personal tab once the person
+ * The tab an action works on. Without `tabId`: the task's own latest tab, else the agent's latest. With one: an agent tab, or a personal tab once the person
  * has said yes for this run (asked here, on first use). Private tabs of the person are never available.
  */
 export async function pickTab(input: TabInput | undefined): Promise<Tab> {
@@ -45,7 +52,7 @@ export async function pickTab(input: TabInput | undefined): Promise<Tab> {
     noteTab(input, t.id);
     return t;
   }
-  const t = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0];
+  const t = tabOfRun(input?.runId) ?? [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0];
   if (!t) throw new MiniApiError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
   noteTab(input, t.id);
   return t;

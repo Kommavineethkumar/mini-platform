@@ -17,7 +17,7 @@ import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
 import { assertMayChange } from "./agentReadPages";
-import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
+import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab, tabOfRun } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
 import { STORAGE_ACTIONS } from "./agentStorage";
@@ -41,7 +41,9 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   assertLinkSafe(url);
   let tab: Tab | undefined;
   if (!input.newTab) {
-    try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
+    // Several tasks can work at once: one that names no tab goes on in its own and never takes another's, so its first page is a new tab.
+    const firstPage = !input.tabId && !!runOf(input) && !tabOfRun(input.runId);
+    if (!firstPage) try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
     if (tab) { mustBeDriving(tab, { navigating: true }); assertNotBlocked(tab); }
     // A per-task Incognito run needs a private agent tab: a normal one is left alone and a new private one is opened.
     if (tab && input.incognito === true && !tab.private) tab = undefined;

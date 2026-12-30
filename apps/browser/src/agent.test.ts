@@ -510,6 +510,17 @@ describe("browser.search.v1", () => {
     expect(c.tabId).not.toBe(a.tabId);
   });
 
+  it("leaves another task's tab alone, and opens the task a tab of its own", async () => {
+    reads(page(cand(1)));
+    const a = await call("browser.search.v1", { query: "one", runId: "r1" });
+    const b = await call("browser.search.v1", { query: "two", runId: "r2" });
+    expect(b.tabId).not.toBe(a.tabId);
+    expect(S.tabs.value.tabs.find((t) => t.id === a.tabId)?.url).toBe("https://duckduckgo.com/?q=one");
+    // Each goes on in its own, without naming it.
+    expect((await call("browser.search.v1", { query: "three", runId: "r1" })).tabId).toBe(a.tabId);
+    expect((await call("browser.search.v1", { query: "four", runId: "r2" })).tabId).toBe(b.tabId);
+  });
+
   it("cleans the query and refuses an empty one before touching a tab", async () => {
     await expect(call("browser.search.v1", {})).rejects.toMatchObject({ code: "invalid_input", message: "Say what to search for." });
     await expect(call("browser.search.v1", { query: "  \n\t\u202E " })).rejects.toMatchObject({ code: "invalid_input" });
