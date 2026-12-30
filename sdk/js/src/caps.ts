@@ -299,7 +299,9 @@ export type FsEventSource = (type: "fs.changed", cb: (e: MiniEvent) => void) => 
 export interface Fs {
   /**
    * Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen.
-   * Resolves once the watch is live, with the function that ends it. An app may hold 16 watches.
+   * Resolves once the watch is live, with the function that ends it. An app may hold 16 watches; a page's own end when it goes.
+   * When Mini went away and came back, the watch is set up again and `onChange` gets one change with no `name`: anything there may
+   * have changed meanwhile, so read it again.
    */
   watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>;
   read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
@@ -318,7 +320,10 @@ const changesOf = (raw: unknown): FsChange[] => (Array.isArray(raw) ? raw : []).
   const name = (r as { name?: unknown }).name;
   return [typeof name === "string" ? { name, kind } : { kind }];
 });
-export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
+/** A watch that could not be set up again (Mini is still starting) is tried once more after this long. */
+const REWATCH_MS = 3000;
+/** `onBack`: calls back when Mini was away and answers again (`mini.onResync`). */
+export const makeFs = (c: CapCaller, events: FsEventSource, onBack?: (cb: () => void) => () => void): Fs => {
   function read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   function read(path: string, opts: { offset: number; length: number; encoding?: "utf8" | "base64" }): Promise<FsReadRange>;
   async function read(path: string, opts?: { encoding?: "utf8" | "base64"; offset?: number; length?: number }): Promise<string | FsReadRange> {
@@ -332,31 +337,47 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
   }
   async function watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void> {
     // The host starts reporting the moment it answers, so listen first and hold what arrives before the id is known.
-    let id: string | null = null;
+    let id: string | null = null, ended = false, turn = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const early: MiniEvent[] = [];
     const deliver = (e: MiniEvent) => { const changes = changesOf(e.changes); if (changes.length) onChange(changes); };
     const off = events("fs.changed", (e) => { if (id === null) early.push(e); else if (e.watchId === id) deliver(e); });
+    const unwatch = (watchId: string) => c.cap("host.fs", "unwatch", { watchId }).catch(() => {});
     try {
       const r = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
       id = r.watchId;
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
     early.length = 0;
-    let ended = false;
-    const end = (tell: () => Promise<unknown>) => {
-      if (ended) return;
+    // The host keeps its watches in memory: one that started again has none, and says nothing more for the ids it gave out before.
+    const again = async (last: boolean): Promise<void> => {
+      const mine = ++turn, was = id;
+      clearTimeout(retry);
+      if (was !== null) await unwatch(was); // only the connection was lost: that one still counts
+      if (ended || mine !== turn) return;
+      try {
+        const { watchId } = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
+        if (ended || mine !== turn) { void unwatch(watchId); return; }
+        id = watchId;
+      } catch { if (!ended && mine === turn && !last) retry = setTimeout(() => void again(true), REWATCH_MS); return; }
+      onChange([{ kind: "created" }]);
+    };
+    const offBack = onBack?.(() => void again(false));
+    const finish = (): boolean => {
+      if (ended) return false;
       ended = true;
-      off();
+      clearTimeout(retry);
+      off(); offBack?.();
       globalThis.removeEventListener?.("pagehide", hide);
-      void tell().catch(() => {});
+      return id !== null;
     };
     // A view that closes or loads again ends its watches: the host counts them for the whole app, and would keep these until Mini restarts.
     // `keepalive`: the page is gone before an ordinary call leaves.
     const hide = (e: Event) => {
-      if (!(e as PageTransitionEvent).persisted) end(() => c.fetch("/api/v1/cap/host.fs/unwatch", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ watchId: id }) }));
+      if (!(e as PageTransitionEvent).persisted && finish()) void c.fetch("/api/v1/cap/host.fs/unwatch", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ watchId: id }) }).catch(() => {});
     };
     globalThis.addEventListener?.("pagehide", hide);
-    return () => end(() => c.cap("host.fs", "unwatch", { watchId: id }));
+    return () => { if (finish() && id !== null) void unwatch(id); };
   }
   return {
     read,

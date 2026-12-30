@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { MiniEvent } from "@mini/types";
 import { makeFs } from "../src/caps";
 
@@ -65,4 +65,51 @@ it("ends its watch when the view closes, with a call that outlives the page, and
     expect(later).not.toHaveBeenCalled();
     expect(cap.mock.calls.filter((c) => c[1] === "unwatch")).toEqual([]);
   } finally { vi.unstubAllGlobals(); }
+});
+
+/** A host that numbers its watches, and loses them all when it starts again. */
+function setupBack() {
+  const subs = new Set<(e: MiniEvent) => void>(), back = new Set<() => void>(), live = new Map<string, string>();
+  let n = 0, down = false;
+  const cap = vi.fn(async (_c: string, op: string, input: { path: string; watchId: string }) => {
+    if (down) throw new Error("Mini is not answering");
+    if (op === "unwatch") return { ok: live.delete(input.watchId) };
+    const watchId = `fsw_${++n}`;
+    live.set(watchId, input.path);
+    return { watchId };
+  });
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) => new Response("{}"));
+  const fs = makeFs({ cap, fetch } as never, (_t, cb) => { subs.add(cb); return () => { subs.delete(cb); }; }, (cb) => { back.add(cb); return () => { back.delete(cb); }; });
+  const change = (name: string) => { for (const [watchId] of live) for (const cb of subs) cb({ type: "fs.changed", at: 0, watchId, changes: [{ name, kind: "created" }] }); };
+  return { fs, live, fetch, change, back, restart: () => { live.clear(); }, setDown: (v: boolean) => { down = v; }, returned: async () => { for (const cb of back) cb(); await vi.advanceTimersByTimeAsync(0); } };
+}
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("goes on reporting after Mini started again, and says that anything may have changed", async () => {
+  vi.useFakeTimers();
+  const h = setupBack(), seen: unknown[] = [];
+  const stop = await h.fs.watch(DIR, (c) => seen.push(...c));
+  h.restart(); await h.returned();
+  expect(seen).toEqual([{ kind: "created" }]);
+  h.change("b.txt");
+  expect(seen).toEqual([{ kind: "created" }, { name: "b.txt", kind: "created" }]);
+  // Only the connection was lost: the host still had the watch, and must not hold two.
+  await h.returned();
+  expect([...h.live.values()]).toEqual([DIR]);
+  stop(); await vi.advanceTimersByTimeAsync(0);
+  expect(h.live.size).toBe(0);
+  expect(h.back.size).toBe(0);
+});
+
+it("tries once more when Mini is not ready yet, and not after the watch was ended", async () => {
+  vi.useFakeTimers();
+  const h = setupBack(), seen: unknown[] = [];
+  const stop = await h.fs.watch(DIR, (c) => seen.push(...c));
+  h.restart(); h.setDown(true); await h.returned();
+  expect(seen).toEqual([]);
+  h.setDown(false); await vi.advanceTimersByTimeAsync(3000);
+  expect(seen).toEqual([{ kind: "created" }]);
+  h.restart(); h.setDown(true); await h.returned();
+  stop(); h.setDown(false); await vi.advanceTimersByTimeAsync(10_000);
+  expect(h.live.size).toBe(0);
 });

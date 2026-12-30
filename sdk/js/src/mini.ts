@@ -1431,7 +1431,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     actions: { list: (only?: ActionsWanted) => http().request<any[]>("GET", actionsPath(only)), ...actionDid },
 
     kv: kvApi,
-    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
+    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb), onResync),
     /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
     /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */
