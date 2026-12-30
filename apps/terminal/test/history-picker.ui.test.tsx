@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { HistoryPicker } from "../src/HistoryPicker";
+import { maskedText } from "../src/secretCover";
 
 const root = document.createElement("div");
 afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -134,4 +135,14 @@ it("goes by pages in a long list", async () => {
   await act(() => { for (const key of ["PageDown", "PageDown", "PageUp", "Enter"]) root.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
   expect(pick).toHaveBeenCalledExactlyOnceWith("cmd 10");
   expect(root.querySelector('[role="option"] button')).toBeNull();
+});
+
+it("with secrets covered, a line reads covered and the command itself is inserted", async () => {
+  document.body.append(root);
+  const pick = vi.fn(), line = "gh release download --with ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+  await act(() => render(<HistoryPicker search={() => [line]} ended={false} onPick={pick} onClose={() => {}} cover={maskedText} />, root));
+  expect(root.innerHTML).not.toContain("ghp_");
+  expect(root.querySelector('[role="option"]')?.textContent).toContain("gh release download --with");
+  await act(() => root.querySelector<HTMLElement>('[role="option"]')?.click());
+  expect(pick).toHaveBeenCalledExactlyOnceWith(line);
 });

@@ -23,6 +23,8 @@ export function SnippetPicker(props: {
   history?: readonly string[];
   /** Text to prefill a new snippet with (the selection). */
   draft?: string;
+  /** Secrets are covered in this session (Labs): how a line reads in the lists. What is inserted, run or edited is the snippet itself. */
+  cover?: ((text: string) => string) | undefined;
   /** Type the snippet's expanded text; `run` presses Enter after it. */
   onPick(text: string, run: boolean): void;
   /** False when it could not be kept: the person has been told, and a new one is in its form again. */
@@ -58,6 +60,7 @@ export function SnippetPicker(props: {
   };
   // One "new" control at a time: the bar's New once snippets exist, the empty list's New snippet before that.
   const startNew = (text = "") => setAdding({ id: "", name: "", text, run: false });
+  const read = (text: string) => props.cover?.(text) ?? text;
   const offers = useMemo(() => (props.ended || q.trim() ? [] : worthSaving(props.history ?? [], props.snippets)), [props.history, props.snippets, props.ended, q]);
   type Fill = { s: Snippet | TeamSnippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
@@ -164,7 +167,7 @@ export function SnippetPicker(props: {
       <span class="snipname"><span title={s.name}>{s.name}</span>
         {isTeams(s) ? <span class="snipmore by">{s.mine ? "by you" : `by ${s.by}`}{s.waiting && ", not sent yet"}</span> : s.run && <Chip size="sm">runs</Chip>}
         {moreLines(s.text) > 0 && <span class="snipmore">{moreLines(s.text) === 1 ? "and 1 more line" : `and ${moreLines(s.text)} more lines`}</span>}</span>
-      <code class="cmd" title={s.text}>{s.text.trim().split("\n")[0]}</code>
+      <code class="cmd" title={read(s.text)}>{read(s.text.trim().split("\n")[0] ?? "")}</code>
       {/* The arrows pick a row; Tab then reaches that row's own buttons, not every row's. */}
       <span class="snipedit">{tools(s, n === i ? 0 : -1)}</span>
     </div>
@@ -244,7 +247,7 @@ export function SnippetPicker(props: {
           {offers.length > 0 && (
             <div class="snipoffers" role="group" aria-label="Save a command you ran">
               <div class="histn">Save a command you ran</div>
-              {offers.map((c) => <button key={c} type="button" class="hrow snipoffer" title={c} onClick={() => startNew(c)}><code class="cmd">{c}</code><Icon name="plus" size={13} /></button>)}
+              {offers.map((c) => <button key={c} type="button" class="hrow snipoffer" title={read(c)} onClick={() => startNew(c)}><code class="cmd">{read(c)}</code><Icon name="plus" size={13} /></button>)}
             </div>
           )}
           <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>

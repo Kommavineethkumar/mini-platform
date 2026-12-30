@@ -18,6 +18,8 @@ const SECRET_ASSIGN = new RegExp(`(?:${NAMES})[A-Za-z0-9_.-]*\\s*=`, "i");
 const SECRET_FLAG = /(?:^|\s)--(?:password|passwd|token|secret|api-?key)(?:[=\s]|$)/i;
 const SECRET_HEADER = /\bauthorization\s*:|\bbearer\s/i;
 const URL_CREDS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i;
+/** A whole private key in one line: `echo '-----BEGIN … PRIVATE KEY-----…' > key.pem`. */
+const PRIVATE_KEY = /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/;
 const PROMPT = /\b(?:password|passphrase|passcode|pin|verification code|security code|token|secret)\b[^:\n]*:\s*$/i;
 /** The same as sudo, ssh and passwd ask it in the language of the computer. */
 const PROMPT_ELSEWHERE = /(?:passwort|kennwort|passphrase|mot de passe|phrase secrète|contraseña|contrasenya|frase de contraseña|senha|palavra-passe|parola|wachtwoord|lösenord|løsenord|passord|adgangskode|salasana|hasło|heslo|jelszó|пароль|κωδικ|şifre|סיסמ|كلمة (?:ال)?(?:سر|مرور)|पासवर्ड|รหัสผ่าน|mật khẩu|kata sandi|密码|密碼|口令|パスワード|パスフレーズ|암호|비밀번호)[^:：\n]*[:：]\s*$/i;
@@ -35,7 +37,7 @@ export const saysSecret = (line: string): boolean => SECRET_ASSIGN.test(line) ||
 
 /** True when the line looks like it carries a secret: it says so, or it holds a password that a command takes bare, or a key known by its first letters. Never kept on disk, or handed on. */
 export function isSecretLine(line: string): boolean {
-  return saysSecret(line) || SECRET_NAMED_HEADER.test(line) || OF_COMMAND.test(line) || SECRET_SET.test(line) || knownKeys(line).length > 0;
+  return saysSecret(line) || SECRET_NAMED_HEADER.test(line) || OF_COMMAND.test(line) || SECRET_SET.test(line) || PRIVATE_KEY.test(line) || knownKeys(line).length > 0;
 }
 
 /** True when the line looks like an echo-off prompt ("Password:", "Enter passphrase for key:"): what is typed next is not history. */

@@ -3,14 +3,14 @@ import { CommandHistory, HISTORY_LIMIT, HistoryFeed, isSecretLine, isSecretPromp
 
 describe("isSecretLine", () => {
   it("flags secret assignments, flags, headers and URL credentials", () => {
-    for (const l of ["GITHUB_TOKEN=x", "export AWS_SECRET_ACCESS_KEY=abc", "db_password=1", "API_KEY = z", "mysql --password hunter2", "cli --token=abc", "x --api-key k", "curl -H 'Authorization: Basic abc'", "curl -H 'x: Bearer abc'", "git clone https://me:pw@github.com/a/b"]) expect(isSecretLine(l), l).toBe(true);
+    for (const l of ["GITHUB_TOKEN=x", "export AWS_SECRET_ACCESS_KEY=abc", "db_password=1", "API_KEY = z", "mysql --password hunter2", "cli --token=abc", "x --api-key k", "curl -H 'Authorization: Basic abc'", "curl -H 'x: Bearer abc'", "git clone https://me:pw@github.com/a/b", "printf -- '-----BEGIN RSA PRIVATE KEY-----\\nMIIEpAIB\\n' > key.pem"]) expect(isSecretLine(l), l).toBe(true);
   });
   it("flags a password that a command takes without a name for it, and a key that says what it is", () => {
     for (const l of ["curl -u ava:hunter2 https://api.example", "curl --user=ava:hunter2 https://api.example", "mysql -uroot -phunter2 shop", "sshpass -p hunter2 ssh box", "gh auth login --with-token <<< ghp_abcdefghijklmnopqrstuvwxyz0123456789", "export GH=ghp_abcdefghijklmnopqrstuvwxyz0123456789", "aws configure set k AKIAIOSFODNN7EXAMPLE", "cli --pass hunter2", "openssl pkcs12 -passphrase hunter2", "docker login -u ava -p hunter2 registry.example", "redis-cli -a hunter2 ping", "set -gx API_KEY hunter2", "setx DB_PASSWORD hunter2", "curl -H 'Cookie: sid=hunter2' https://api.example", 'curl --header "X-Api-Key: hunter2" https://api.example']) expect(isSecretLine(l), l).toBe(true);
     for (const l of ["curl -u ava https://api.example", 'curl -u "$NAME:$PASS" https://api.example', "mysql -p shop", "mysql -u root -p", "mysql -P3306 -h db shop", "mkdir -p src/app", "ssh -p 2222 box", "git commit -m 'fix token: refresh it'", "docker run -p 80:80 web", 'curl -H "X-Api-Key: $KEY" https://api.example', "curl -H 'Accept: text/html' https://api.example", "pass show mail"]) expect(isSecretLine(l), l).toBe(false);
   });
   it("leaves ordinary commands alone", () => {
-    for (const l of ["ls -la", "git push origin main", "echo token", "cat tokens.txt", "curl https://github.com/a/b", "git clone git@github.com:a/b"]) expect(isSecretLine(l), l).toBe(false);
+    for (const l of ["ls -la", "git push origin main", "echo token", "grep -r 'BEGIN CERTIFICATE' .", "cat tokens.txt", "curl https://github.com/a/b", "git clone git@github.com:a/b"]) expect(isSecretLine(l), l).toBe(false);
   });
 });
 

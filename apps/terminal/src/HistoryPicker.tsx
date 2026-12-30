@@ -76,6 +76,8 @@ export function HistoryPicker(props: {
   onEverywhere?(command: string): void;
   /** Take a command out of the list (one mistyped, or that says too much). The shell's own history keeps it. */
   onForget?(command: string): void;
+  /** Secrets are covered in this session (Labs): how a line reads here. What goes to the prompt is the command itself. */
+  cover?: ((text: string) => string) | undefined;
 }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
@@ -146,12 +148,12 @@ export function HistoryPicker(props: {
   const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
 
   const row = (r: PastRow) => {
-    const c = r.command, n = results.indexOf(r), project = past?.project(r.ran), away = n === active ? elsewhere(r) : null;
+    const c = r.command, shown = props.cover?.(c) ?? c, n = results.indexOf(r), project = past?.project(r.ran), away = n === active ? elsewhere(r) : null;
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents: the arrows and Enter work from the search field, which keeps the focus
       // biome-ignore lint/a11y/useFocusableInteractive: the same; the field names this row with aria-activedescendant
-      <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} title={c} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
-        <code class="cmd"><Marked text={c} query={q} /></code>
+      <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} title={shown} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
+        <code class="cmd"><Marked text={shown} query={q} /></code>
         {past && r.ran && (
           <span class="ran">
             {/* The arrows pick a row; Tab then reaches that row's own button. */}

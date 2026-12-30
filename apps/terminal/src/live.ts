@@ -16,6 +16,7 @@ import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
 import { columns, SecretCovers } from "./coverSecrets";
+import { maskedText } from "./secretCover";
 import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
@@ -1023,7 +1024,9 @@ export class LiveSession {
     // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
     if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
     const after = row.translateToString(false, x);
-    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, this.o.os);
+    const view = copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, this.o.os);
+    // The grey text lies beside the covers, not under them: with secrets covered, a suggestion that would show one is not made.
+    return this.covering && view?.ghost && maskedText(typed + view.ghost) !== typed + view.ghost ? null : view;
   }
 
   private cellGeometry(): CellGeometry | null {

@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SnippetPicker } from "../src/SnippetPicker";
+import { maskedText } from "../src/secretCover";
 import { worthSaving, type Snippet } from "../src/profiles";
 
 const saved: Snippet = { id: "s1", name: "Tests", text: "pnpm vitest run --watch", run: true };
@@ -35,6 +36,11 @@ describe("the offers", () => {
     await type(root.querySelector('input[placeholder="Run the tests"]')!, "Start it all");
     await act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(save.mock.calls[0][0]).toMatchObject([{ name: "Start it all", text: "docker compose up -d --build", run: false }]);
+  });
+  it("read covered while secrets are covered", async () => {
+    await mount({ history: ["gh auth login ghp_abcdefghijklmnopqrstuvwxyz0123456789"], snippets: [{ ...saved, text: "deploy ghp_zyxwvutsrqponmlkjihgfedcba9876543210" }], cover: maskedText });
+    expect(root.innerHTML).not.toContain("ghp_");
+    expect(offers()).toHaveLength(1);
   });
   it("step aside while you search and when the session has ended", async () => {
     await mount();

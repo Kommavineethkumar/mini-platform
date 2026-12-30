@@ -24,7 +24,7 @@ class FakeWs implements LinkSocket {
 const flush = () => vi.advanceTimersByTimeAsync(20);
 const RIGHT = "\x1b[C";
 
-async function setup(opts: { on?: boolean; history?: string[] } = {}) {
+async function setup(opts: { on?: boolean; history?: string[]; cover?: boolean } = {}) {
   const ws = new FakeWs();
   const open = () => new PtyLink("ws://host/api/v1/ws/pty/7", () => ws);
   const commands: string[] = [];
@@ -37,7 +37,7 @@ async function setup(opts: { on?: boolean; history?: string[] } = {}) {
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const settings: TermSettings = { ...DEFAULTS, renderer: "dom", labsCopilot: opts.on ?? true };
+  const settings: TermSettings = { ...DEFAULTS, renderer: "dom", labsCopilot: opts.on ?? true, labsCoverSecrets: opts.cover ?? false };
   const session = new LiveSession(host, { dark: true, settings, os: "mac", hooks });
   session.show();
   session.bind("7", open());
@@ -55,6 +55,18 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
 
 describe("co-pilot in a live pane", () => {
+  it("with secrets covered, does not write one in grey beside the covers", async () => {
+    const history = ["gh auth login ghp_abcdefghijklmnopqrstuvwxyz0123456789"];
+    const open = await setup({ history });
+    await open.type("gh a");
+    expect(open.ghost()).toContain("ghp_");
+    const covered = await setup({ history, cover: true });
+    await covered.type("gh a");
+    expect(covered.ghost()).toBeNull();
+    const plain = await setup({ cover: true });
+    await plain.type("git s");
+    expect(plain.ghost()).toBe("tatus --short");
+  });
   it("shows a ghost from history after the echo, with what it does", async () => {
     const t = await setup();
     await t.type("git");
