@@ -1,6 +1,7 @@
 // Labs: Run again when you save. How Terminal hears of a save, only while something repeats: the Editor's own word for it
-// (`editor.saved`, apps/editor/src/saved.ts) and, for other editors and agents, the host's watch on the command's folder and the few
-// usual ones right below it. A watch is one folder deep and an app may hold 16, so deeper folders are not followed.
+// (`editor.saved`, apps/editor/src/saved.ts) and, for other editors and agents, the host's watch on the command's folder, the few
+// usual ones right below it and what is in those, nearest first. A watch is one folder deep and an app may hold 16, so a large
+// project is not followed to its end; saves in the Editor count everywhere.
 import { mini } from "@mini/sdk";
 import { onEditorSave } from "@mini/sdk/editor-saved";
 import { WORKSPACE, type FolderStat, insideWorkspace } from "@mini/kit/src/workspacePath";
@@ -10,6 +11,8 @@ export { parseSaved } from "@mini/sdk/editor-saved";
 
 /** For all repeats together; the rest of the host's 16 stay free. */
 const MAX_WATCHES = 12;
+/** Folders in folders are followed only while no more than this are, so a second command that repeats finds room for its own. */
+const MAX_DEEP = 9;
 
 /** Hear each save in the Editor. */
 export const editorSaves = (onSave: () => void): (() => void) => onEditorSave(mini.link, onSave);
@@ -34,7 +37,15 @@ export function folderSaves(rel: string, onSave: () => void): () => void {
   void (async () => {
     await follow(top);
     const there = await mini.fs.list(top).catch(() => []);
-    for (const name of NEAR_FOLDERS) if (there.some((e) => e.name === name && e.kind === "dir")) await follow(`${top}/${name}`);
+    const near = NEAR_FOLDERS.filter((name) => there.some((e) => e.name === name && e.kind === "dir")).map((name) => `${top}/${name}`);
+    for (const path of near) await follow(path);
+    for (let at = 0; at < near.length && held < MAX_DEEP && !over; at++) {
+      for (const e of await mini.fs.list(near[at] ?? "").catch(() => [])) {
+        if (e.kind !== "dir" || !countsAsSave([e.name]) || held >= MAX_DEEP || over) continue;
+        near.push(`${near[at]}/${e.name}`);
+        await follow(`${near[at]}/${e.name}`);
+      }
+    }
   })();
   return () => { over = true; for (const off of offs) off(); };
 }

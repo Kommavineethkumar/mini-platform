@@ -12,6 +12,7 @@ const f = vi.hoisted(() => ({
   handlers: new Map<string, (input: unknown, ctx: unknown) => Promise<unknown>>(),
   toast: vi.fn<(m: string) => void>(),
   consumed: new Map<string, { state?: (v: unknown) => void; status?: (v: unknown) => void }>(),
+  folders: { shop: ["src", "docs"], src: ["parts", "node_modules", ".cache"], parts: ["small"] } as Record<string, string[]>,
   watched: new Map<string, (c: { name?: string; kind: string }[]) => void>(),
 }));
 vi.mock("@mini/sdk", () => ({
@@ -23,7 +24,7 @@ vi.mock("@mini/sdk", () => ({
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     fs: {
       stat: async (p: string) => { const full = p.replace(/^\$\{workspace\}/, "/w"); if (!`${full}/`.startsWith("/w/")) throw new Error("outside"); return { exists: true, kind: "dir", name: full.split("/").pop() }; },
-      list: async () => [{ name: "src", kind: "dir", size: 0, mtime: 0 }, { name: "docs", kind: "dir", size: 0, mtime: 0 }],
+      list: async (p: string) => (f.folders[p.slice(p.lastIndexOf("/") + 1)] ?? []).map((name) => ({ name, kind: "dir", size: 0, mtime: 0 })),
       watch: async (p: string, cb: (c: { name?: string; kind: string }[]) => void) => { f.watched.set(p, cb); return () => { f.watched.delete(p); }; },
     },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), kill: vi.fn(), list: async () => [{ id: "one", customName: "First", status: "running", cwd: "/w/shop" }, { id: "two", customName: "Second", status: "running", cwd: "/w/shop" }],
@@ -91,7 +92,8 @@ const arm = async () => {
 
 it("runs the command again in that session after a save in the Editor, and the pill says how it went", async () => {
   await arm();
-  expect(f.watched.size).toBe(2); // the folder itself and src, not docs
+  // The folder itself, src and what is in it: not docs, and nothing a tool writes for itself.
+  expect([...f.watched.keys()].map((p) => p.slice(WORKSPACE.length))).toEqual(["/shop", "/shop/src", "/shop/src/parts", "/shop/src/parts/small"]);
   await pause(500);
   expect(socket().typed()).toBe(""); // the press alone runs nothing
   expect(document.querySelector('[role=tab] [aria-label="Repeats on save"]')).not.toBeNull();
@@ -168,3 +170,19 @@ it("Mini's bar: the person's own press only, and the same press stops it", async
   await act(async () => { expect(await call({}, undefined)).toEqual({ repeats: false }); });
   expect(pillText()).toBeNull();
 }, 20_000);
+
+it("follows only so many folders, so a second command that repeats finds room", async () => {
+  const was = f.folders.src;
+  f.folders.src = Array.from({ length: 30 }, (_, i) => `part${i}`);
+  try {
+    const { folderSaves } = await import("../src/repeatSaves");
+    const first = folderSaves("shop", () => {});
+    await vi.waitFor(() => expect(f.watched.size).toBe(9));
+    await pause(30);
+    expect(f.watched.size).toBe(9);
+    const second = folderSaves("other", () => {});
+    await vi.waitFor(() => expect(f.watched.has(`${WORKSPACE}/other`)).toBe(true));
+    first(); second();
+    expect(f.watched.size).toBe(0);
+  } finally { f.folders.src = was; }
+});
