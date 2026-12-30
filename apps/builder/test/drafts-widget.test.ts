@@ -3,10 +3,10 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
-import { draftOf } from "../src/core/blueprints";
+import { BLUEPRINTS, draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import worker from "../src/worker";
-import { MAX_ROWS, PROJECTS_KEY, draftsWidget, nextStep, projectRows } from "../src/widgets";
+import { MAX_ROWS, PROJECTS_KEY, draftsWidget, nextStep, projectRows, TEMPLATE_NAMES } from "../src/widgets";
 
 function fakeKv(initial: Record<string, unknown> = {}, failMany = false) {
   const store = new Map(Object.entries(initial));
@@ -125,6 +125,10 @@ describe("Drafts widget worker", () => {
     expect(w.glance?.text).toBe("1 draft");
     expect(JSON.stringify(await worker["builder.launcher.apps.v1"]({}, ctx))).not.toContain("legacy:");
     expect((await worker["builder.apps.list.v1"]({}, ctx)).apps.map((a) => a.name)).toEqual(["Release tracker"]);
+    // One that was made into something by an earlier Builder is still theirs.
+    await s.save({ ...draftOf("live"), name: "Packing" });
+    expect((await worker["builder.widget.drafts.v1"](undefined, ctx)).items?.map((i) => i.title).sort()).toEqual(["Packing", "Release tracker"]);
+    expect([...TEMPLATE_NAMES].sort()).toEqual(BLUEPRINTS.map((b) => b.draft.name).sort());
   });
   it("is empty on a fresh install and reads at most MAX_ROWS drafts", async () => {
     expect((await worker["builder.widget.drafts.v1"](undefined, fakeKv().ctx)).kind).toBe("empty");

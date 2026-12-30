@@ -112,7 +112,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
           )}
           <Banner class="note" tone="warn" role="note">
             {p.diff.replaces
-              ? `Applying opens ${target} and replaces any earlier draft of it. Your current project stays saved under its own template.`
+              ? "Applying opens this as an app of its own. The project you have open stays as it is."
               : "Applying replaces the code and details of the project you have open."}
           </Banner>
           {stale && <Banner class="note" tone="warn" role="status">The project changed since this proposal was requested. Draft again and review the new proposal.</Banner>}

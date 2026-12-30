@@ -82,7 +82,7 @@ describe("Draft with Agent", () => {
     const fields = [...sheet()!.querySelectorAll(".db-diff tbody th")].map((t) => t.textContent);
     expect(fields).toEqual(expect.arrayContaining(["Template", "id", "name", "actions", "widgets", "capabilities"]));
     expect(sheet()!.querySelector('[aria-label="Files that change"]')!.textContent).toContain("src/worker.ts");
-    expect(sheet()!.querySelector('[data-tone="warn"]')!.textContent).toContain("replaces any earlier draft");
+    expect(sheet()!.querySelector('[data-tone="warn"]')!.textContent).toContain("The project you have open stays as it is.");
     expect(await pickedNow()).toContain(blueprint("focus").title); // nothing applied yet
     await go("Code");
     await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
@@ -104,6 +104,40 @@ describe("Draft with Agent", () => {
     expect(root.querySelector('.draftbar [role="status"]')!.textContent).toBe("Applied: Release checklist tracker.");
     expect(input().value).toBe("");
     expect(save.mock.calls[0][0]).toMatchObject({ blueprint: "focus" }); // what was open is kept first
+  });
+
+  it("an accepted proposal is an app of the person's own, or takes the place of the one it was drafted for, never a draft in no list", async () => {
+    const store = new Store(null);
+    await open("focus", { store });
+    await describeIt(PROMPT);
+    await act(async () => { button("Accept").click(); });
+    await vi.waitFor(async () => expect((await store.projects()).filter((p) => !p.id.startsWith("legacy:")).map((p) => p.name)).toEqual(["Release checklist tracker"]));
+    const [mine] = (await store.projects()).filter((p) => !p.id.startsWith("legacy:"));
+    // The same template again: this project changes, and Undo brings back what it was.
+    await describeIt("Packing checklist with a dashboard widget");
+    expect(sheet()?.textContent).toContain("replaces the code and details of the project you have open");
+    await act(async () => { button("Accept").click(); });
+    await vi.waitFor(async () => expect((await store.project(mine?.id ?? "")).name).toBe("Packing checklist"));
+    expect((await store.projects()).filter((p) => !p.id.startsWith("legacy:"))).toHaveLength(1);
+    await act(async () => { button("Undo").click(); });
+    await vi.waitFor(async () => expect((await store.project(mine?.id ?? "")).name).toBe("Release checklist tracker"));
+  });
+
+  it("a template that is changed is an app of the person's own, which Start lists; one that is only looked at is not", async () => {
+    const store = new Store(null);
+    await open("focus", { store });
+    const template = [...root.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.includes(blueprint("live").title));
+    await act(async () => { template?.click(); });
+    await settle();
+    expect((await store.projects()).filter((p) => !p.id.startsWith("legacy:"))).toEqual([]);
+    const name = [...root.querySelectorAll<HTMLInputElement>(".bd-cols input")].find((i) => i.value === "Pulse");
+    if (!name) throw new Error("no name field");
+    for (const text of ["P", "Pa", "Packing"]) await act(async () => { name.value = text; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(async () => expect((await store.projects()).filter((p) => !p.id.startsWith("legacy:")).map((p) => p.name)).toEqual(["Packing"]), { timeout: 3000 });
+    // Undo goes back to the template as it was, a step at a time.
+    for (let i = 0; i < 3; i++) await act(async () => { button("Undo").click(); });
+    expect(name.value).toBe("Pulse");
+    expect(button("Undo").disabled).toBe(true);
   });
 
   it("rejects a proposal if the editor changes while the agent is responding, then allows a new review", async () => {

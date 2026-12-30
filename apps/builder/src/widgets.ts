@@ -28,8 +28,10 @@ export function projectRows(raw: unknown): ProjectRow[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** The ones the person made. A template that was only looked at is kept as `legacy:<template>`, and Start doesn't list it either. */
-export const madeRows = (rows: readonly ProjectRow[]): ProjectRow[] => rows.filter((p) => !p.id.startsWith("legacy:"));
+/** What the templates call themselves (core/blueprints.ts, which is not imported here). */
+export const TEMPLATE_NAMES: ReadonlySet<string> = new Set(["Focus", "Quick commands", "Watchdog", "Triage", "Pulse", "Support desk"]);
+/** Without the templates that were only looked at: they are kept as `legacy:<template>`, still under the template's own name. */
+export const madeRows = (rows: readonly ProjectRow[]): ProjectRow[] => rows.filter((p) => !p.id.startsWith("legacy:") || !TEMPLATE_NAMES.has(p.name));
 
 /** What is next for a draft, in words, from the draft as stored (any shape: one that is not a draft says nothing). */
 export function nextStep(raw: unknown): string {

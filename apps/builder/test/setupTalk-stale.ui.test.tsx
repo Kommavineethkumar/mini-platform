@@ -102,7 +102,8 @@ it.each([false, true])("creates from the reviewed conversation, warning first if
 
     // Unchanged drafts need one click. A newer edit may be replaced only after the visible warning.
     await press("Create app", conversation);
-    expect(panel()).toBeNull();
+    // What was open is kept first when the new one is an app of its own.
+    await vi.waitFor(() => expect(panel()).toBeNull());
     expect(composeName().value).toBe(proposal);
     await vi.waitFor(async () => expect((await reread()).name).toBe(proposal));
   } finally {

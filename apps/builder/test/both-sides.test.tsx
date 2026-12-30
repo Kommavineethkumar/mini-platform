@@ -125,6 +125,7 @@ describe("in the open view", () => {
     await type(box, "// the last line");
     hide();
     await wait(20);
-    expect((await store.load("focus")).files.view).toBe("// the last line");
+    const [kept] = await store.projects();
+    expect((await store.project(kept?.id ?? "")).files.view).toBe("// the last line");
   });
 });

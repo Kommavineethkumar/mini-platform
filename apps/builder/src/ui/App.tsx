@@ -968,6 +968,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     edited.current = true;
     setDraft(d);
   }, []);
+  /** What the person changes on the studio's pages. The first change to a template makes it an app of theirs, which Start lists. */
+  const edit = useCallback((d: Draft) => {
+    const was = currentDraft.current;
+    if (!was || was.projectId || d.projectId || d.blueprint !== was.blueprint) { update(d); return; }
+    const projectId = uniqueId();
+    update({ ...was, projectId }); // Undo comes back to this
+    update({ ...d, projectId });
+  }, [update]);
   useEffect(() => {
     if (pane !== "workshop" || workshopStore || !host.loadWorkshop) return;
     let cancelled = false;
@@ -1008,28 +1016,31 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const onFix = useCallback((f: Fix) => {
     const next = applyFix(draft, f);
     fixed.current = next;
-    update(next);
-  }, [draft, update]);
+    edit(next);
+  }, [draft, edit]);
   const onImprove = useCallback((id: ImprovementId) => {
     const next = applyImprovement(draft, id);
     if (next === draft) return;
     fixed.current = next;
-    update(next);
-  }, [draft, update]);
+    edit(next);
+  }, [draft, edit]);
   const onFixAll = useCallback((fs: Fix[]) => {
     const next = fs.reduce(applyFix, draft);
     fixed.current = next;
-    update(next);
-  }, [draft, update]);
+    edit(next);
+  }, [draft, edit]);
   // A drafted project opens as its blueprint's draft. What was open is saved first, under its own blueprint.
   const applyDrafted = async (next: Draft, base: Draft): Promise<boolean> => {
     if (currentDraft.current !== base) return false;
-    if (next.blueprint !== base.blueprint) {
+    // It takes the place of the project it was drafted for, or is one of its own. Kept as neither, it was in no list.
+    const inPlace = next.blueprint === base.blueprint && !base.app ? base.projectId : undefined;
+    const own = next.projectId ? next : { ...next, projectId: inPlace ?? uniqueId() };
+    if (own.projectId !== base.projectId) {
       cancelPendingSave();
       await keepNow(base);
     }
     if (currentDraft.current !== base) return false;
-    update(next);
+    update(own);
     setFile(next.surfaces.includes("main") ? "view" : "worker");
     return true;
   };
@@ -3559,7 +3570,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           )}
 
           {pane === "visual" && draft.app && <EmptyPanel title="This app is changed in the chat" body="Say what should change, or press Edit above the app to change a part by hand." action={{ label: "Back to chat", onClick: () => setWorking(true) }} />}
-          {pane === "visual" && !draft.app && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
+          {pane === "visual" && !draft.app && <VisualStudio draft={draft} set={edit} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
@@ -3577,8 +3588,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this template does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>}
-                    <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
-                    {!draft.app && <div class="panel"><h2 class="cap-t">Where it shows up</h2><composeMod.Surfaces draft={draft} set={update} /></div>}
+                    <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={edit} issues={issues} /></div>
+                    {!draft.app && <div class="panel"><h2 class="cap-t">Where it shows up</h2><composeMod.Surfaces draft={draft} set={edit} /></div>}
                   </div>
                   <div class="bd-col">
                     <div class="panel">
@@ -3591,7 +3602,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   <div class="bd-col">
                     <div class="panel">
                       <div class="ph"><h2 class="cap-t">What it can access</h2></div>
-                      {!draft.app && <composeMod.Permissions draft={draft} set={update} />}
+                      {!draft.app && <composeMod.Permissions draft={draft} set={edit} />}
                       <composeMod.ReviewCard draft={draft} />
                     </div>
                     <div class="row-gap"><span class="grow" /><Button size="sm" onClick={() => setPane("ship")}>Export a copy…</Button></div>
@@ -3635,7 +3646,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     </div>
                   )
                   : codeMod
-                    ? <codeMod.CodeEditor draft={draft} set={update} issues={issues} file={file} onFile={setFile} />
+                    ? <codeMod.CodeEditor draft={draft} set={edit} issues={issues} file={file} onFile={setFile} />
                     : <Loading what="Loading editor…" />}
                 {draft.app?.lastReply !== undefined && (
                   <details class="bd-last">
@@ -3655,12 +3666,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {showWidget && (draft.app
             ? <EmptyPanel title="Its widget is made in the chat" body="Say what the Dashboard should show of this app. About this app lists what it shows there now." action={{ label: "Back to chat", onClick: () => setWorking(true) }} />
             : offered.includes("widget")
-            ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <Loading what="Loading preview…" />}</div>
-            : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a template that does in Set up your app.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
+            ? <div class="panel"><WidgetDesigner draft={draft} set={edit} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <Loading what="Loading preview…" />}</div>
+            : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a template that does in Set up your app.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => edit(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
           {showBot && (offered.includes("simulator")
             ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <Loading what="Loading preview…" />}</div>
-            : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn the bot on to try its conversation here." : `${b.title} does not offer a bot. Pick a template that does in Set up your app.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
+            : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn the bot on to try its conversation here." : `${b.title} does not offer a bot. Pick a template that does in Set up your app.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => edit(toggleSurface(draft, "bot", true)) } : undefined} />)}
 
           {pane === "problems" && <div class="panel">
             {composeMod && <composeMod.ReviewCard draft={draft} />}
@@ -3672,7 +3683,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {showShip && (
             <div class="panel">
               {shipMod
-                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined}
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? edit : undefined}
                     onTaken={takeFolder} openLibrary={openLibrary} onImportBot={host.importBot}
                     openAgent={host.openView ? () => host.openView?.({ app: "dev.mini.agent", view: "main", params: { tab: "bots" } }) : undefined} />
                 : <Loading what="Loading export…" />}

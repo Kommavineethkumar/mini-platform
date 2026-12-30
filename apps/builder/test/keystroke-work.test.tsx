@@ -186,7 +186,7 @@ describe("typing the project name", () => {
   it("does not read the project list or post the title on every key, and ends on the typed name", async () => {
     const store = new Store(null);
     const setTitle = vi.fn();
-    await mount(draftOf("focus"), { store, setTitle });
+    await mount({ ...draftOf("focus"), projectId: "p1" }, { store, setTitle });
     await click("Edit the page");
     await vi.waitFor(() => nameInput());
     await wait(350);
