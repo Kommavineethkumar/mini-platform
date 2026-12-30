@@ -51,7 +51,7 @@
 // a record another view has claimed or thrown away. App views are sandboxed frames with opaque origins, where a
 // BroadcastChannel reaches no other frame: the announcement that crosses them goes through the host (`hostSignal`, the
 // app's own `app.event`), and a slow refresh that backs off covers events missed while the host's socket reconnects.
-import { sha256Hex, unsupportedAtomic as noAtomic } from "../core/store";
+import { jsonBytes, sha256Hex, unsupportedAtomic as noAtomic } from "../core/store";
 import type { ContextAttachment, KvStore } from "../core/types";
 import type { RecoveredDraft } from "./uiState";
 
@@ -61,8 +61,8 @@ export const UNSENT_KEY = "ui:recoveredDrafts";
 export const LEASE_MS = 30_000;
 /** How often a view renews its leases while it holds any record (a view holding none runs no timer at all). */
 export const HEARTBEAT_MS = 10_000;
-/** One storage value holds 1 MiB: past this, the records being written keep their image chips without the image data. */
-const MAX_CHARS = 700_000;
+/** One storage value holds 1 MiB, in UTF-8: past this, the records being written keep their image chips without the image data. */
+export const UNSENT_MAX_BYTES = 700_000;
 const ATTEMPTS = 50;
 /** A record held by another view is looked at again this long after its lease lapses (its view may have crashed). */
 const EXPIRY_SLACK_MS = 250;
@@ -662,7 +662,7 @@ export class UnsentStore {
           transfer: { convId: from.convId, journalId: from.journalId },
         };
         const next = [...list, rec];
-        return JSON.stringify(next).length > MAX_CHARS ? [...list, slimmed(rec)] : next;
+        return jsonBytes(next) > UNSENT_MAX_BYTES ? [...list, slimmed(rec)] : next;
       }, landed);
       this.host.changed();
       return out;
@@ -837,7 +837,7 @@ export class UnsentStore {
           // the image data, counted (`lostImages`) so a restore says which must be attached again. The message itself
           // goes out whole: its session gets every image from memory, never from this copy.
           dropped = 0;
-          if (JSON.stringify(next).length > MAX_CHARS) {
+          if (jsonBytes(next) > UNSENT_MAX_BYTES) {
             const own = new Set([fence?.id, attempt?.id]);
             next = next.map((x) => {
               if (!own.has(x.id)) return x;
@@ -1160,7 +1160,7 @@ export class UnsentStore {
       };
       for (const [id, c] of owned) if (!isEmpty(c)) put(id, c, true);
       for (const [id, c] of free) if (!owned.has(id)) put(id, c, false);
-      if (JSON.stringify(out).length <= MAX_CHARS) return out;
+      if (jsonBytes(out) <= UNSENT_MAX_BYTES) return out;
       // Too large for one value: the records written here keep their image chips without the image data.
       const written = new Set([...owned.keys(), ...free.keys(), ...fresh.values()]);
       return out.map((r) => (written.has(r.id) ? slimmed(r) : r));

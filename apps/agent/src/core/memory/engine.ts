@@ -13,7 +13,7 @@
 import { deepCopy } from "../copy";
 import type { KvStore } from "../types";
 import { stableStringify } from "../stall";
-import { swapOrSet, updateKv } from "../store";
+import { jsonBytes, swapOrSet, updateKv } from "../store";
 import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
 import { dayLabel, dropParts, rollDigests, shadowed } from "./digest";
@@ -259,7 +259,7 @@ export class MemoryEngine {
     const key = locKey(l), known = this.read.has(shard);
     let next = stored, was = this.read.get(shard), atomic = !!store.compareExchange;
     for (let tries = 0; tries < 20; tries++) {
-      if (JSON.stringify(next).length > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
+      if (jsonBytes(next) > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
       const now = atomic && tries === 0 ? was : JSON.stringify((await store.get(key)) ?? undefined);
       if (known && now !== was) {
         next = mergeShard(was === undefined ? undefined : JSON.parse(was), next, now === undefined ? undefined : JSON.parse(now));

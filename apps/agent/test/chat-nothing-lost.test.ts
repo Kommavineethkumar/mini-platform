@@ -252,3 +252,19 @@ it("a list read that began before a chat was deleted, or made, does not undo tha
   await listing;
   expect(c.state.convs.map((x) => x.id)).toEqual([second]);
 });
+
+it("a message with pages in another script and a picture goes out, and its saved copy fits the host's 1 MiB", async () => {
+  const { c, kv, requests, id, hold } = await chat();
+  // Three bytes a letter in storage: 600 kB of pages that count as 200,000 characters.
+  const pages = Array.from({ length: 5 }, (_, i) => ({ kind: "page" as const, label: `Page ${i + 1}`, text: "नमस्तेदुनिया".repeat(3_330), refId: `p${i}` }));
+  const picture = { kind: "image" as const, label: "Map", text: "", mediaType: "image/png", data: "A".repeat(480_000) };
+  c.set({ attachments: [...pages, picture] });
+  c.saveDraft(id, "Sum these up");
+  await c.flushDrafts();
+  const go = hold();
+  expect({ sent: await c.send("Sum these up", { fromDraft: true }), error: c.state.error }).toEqual({ sent: true, error: expect.stringContaining("too large to keep") });
+  expect(kept(kv).find((r) => r.kind === "sending")).toMatchObject({ text: "Sum these up", lostImages: 1 });
+  go();
+  await c.session.idle();
+  expect(requests).toHaveLength(2);
+});

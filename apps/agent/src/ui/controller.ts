@@ -97,7 +97,7 @@ import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, checkSteps, draftRequest, pa
 import { notInUse } from "../core/skillChoices";
 import { canTeach, chatRequest, chatTemplate, cleanDraft, finishedRuns, leftOutLine, lessonOf, withoutPrivate } from "../core/skillFromChat";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, jsonBytes, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
@@ -212,7 +212,7 @@ import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell"
 import { NOTES_TRASH_ACTION, NOTES_TRASH_PAGE, spotView } from "./stainSpot";
 import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMovedHeard";
 import { watchStainShellForgot } from "./stainShellForgot";
-import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
+import { UNSENT_EVENT, UNSENT_MAX_BYTES, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
 import { placesOf } from "./places";
@@ -229,8 +229,6 @@ export const STREAM_NOTIFY_MS = 120;
 /** Said when a kept message was admitted into a run that may have taken it: only the person can say what happened. */
 const UNRESPONSIVE_SEND = "The view that handed that message to a run stopped responding without letting it go: it may still be running it, and would go on when it wakes. Restoring it may send it twice; saying it was sent may lose it if that run fails. Check the chat, then confirm with “Restore anyway” or “It was sent” under its warning.";
 const UNCERTAIN_SEND = "That message was handed to a run that may have sent it (or may still be sending it, in a view that is not responding). Check the chat, then choose “It was sent” or “Not sent: restore”.";
-/** A bot's unsent-message journal keeps its images only while it stays this small (one storage value holds 1 MiB). */
-const OUTBOX_MAX_CHARS = 700_000;
 /** The new chat's typed words are saved this long after the last keystroke (structural changes are saved at once). */
 const SLOT_SAVE_MS = 400;
 /** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
@@ -4779,10 +4777,10 @@ export class Controller {
     if (convId && conv?.bot) {
       journalId = `out_${globalThis.crypto.randomUUID()}`;
       const q: Queued = { id: journalId, text, attachments, interactionMode: sendMode };
-      // The run gets every image; the journal (one storage value for all unsent messages) keeps them only while it is small.
+      // The run gets every image; the journal (one storage value of 1 MiB for all unsent messages) keeps them only while it is small.
       const slim: Queued = { ...q, attachments: attachments.map(({ data, ...a }) => (a.kind === "image" ? a : { ...a, ...(data !== undefined ? { data } : {}) })) };
       try {
-        await this.store.updateOutbox<Queued>(convId, (items) => (JSON.stringify([...items, q]).length > OUTBOX_MAX_CHARS ? [...items, slim] : [...items, q]));
+        await this.store.updateOutbox<Queued>(convId, (items) => (jsonBytes([...items, q]) > UNSENT_MAX_BYTES ? [...items, slim] : [...items, q]));
       } catch {
         this.set({ error: "Could not safely save this message; it was not sent." });
         return;

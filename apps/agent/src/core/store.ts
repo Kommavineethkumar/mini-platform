@@ -585,8 +585,8 @@ export const MAX_DRAFT_CHARS = 300_000;
 
 const PRUNED_BLOCK = { type: "text", text: PRUNED_IMAGE } as const;
 const encoder = new TextEncoder();
-/** UTF-8 size of a value as storage keeps it (never less than its JSON length). */
-const jsonBytes = (v: unknown): number => encoder.encode(JSON.stringify(v)).byteLength;
+/** UTF-8 size of a value as storage keeps it. Most letters outside English take two or three bytes, so its length says too little. */
+export const jsonBytes = (v: unknown): number => encoder.encode(JSON.stringify(v)).byteLength;
 
 /** Where the latest turn starts in the history: the person's last message (the run's tool results and steering follow it). */
 function latestTurnStart(history: readonly ModelMessage[]): number {
