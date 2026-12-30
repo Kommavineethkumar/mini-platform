@@ -72,6 +72,8 @@ const byName = (a: { name: string }, b: { name: string }) => fold(a.name) < fold
 export function tidyPlan(ask: TidyAsk, entries: readonly Entry[], now: number, hash: (text: string) => string): { plan: TidyPlan; moves: TidyMove[] } {
   const left = new Map<string, number>(), leave = (reason: string) => { left.set(reason, (left.get(reason) ?? 0) + 1); };
   const moves: TidyMove[] = [];
+  // Looked up once for each folder, not once for each file: tens of thousands of files go into a few folders.
+  const known = new Map<string, Entry | undefined>(), stands = (name: string) => { if (!known.has(name)) known.set(name, standing(entries, name)); return known.get(name); };
   const days = ask.olderThanDays, home = fold(ask.path.split("/").at(-1) ?? "");
   for (const entry of entries) if (entry.kind === "file" && !entry.hidden && !entry.name.startsWith(".")) {
     if (entry.blocked) leave("Files keeps these closed");
@@ -82,7 +84,7 @@ export function tidyPlan(ask: TidyAsk, entries: readonly Entry[], now: number, h
     if (ask.by !== "month" && !kind) { leave("Not a kind Files sorts"); continue; }
     if ((ask.by !== "kind" || days) && !month) { leave("No date to go by"); continue; }
     if (days && now - (file.mtime ?? now) < days * DAY_MS) { leave(`Changed in the last ${days === 1 ? "day" : `${days} days`}`); continue; }
-    const top = ask.by === "month" ? month : kind, there = standing(entries, top);
+    const top = ask.by === "month" ? month : kind, there = stands(top);
     // A picture in "Pictures" is where it belongs. By both, the month alone would be a new idea, so it stays too.
     if (fold(top) === home) { leave(`${first(placeWords(ask.path))} is its folder already`); continue; }
     if (there && (there.kind !== "dir" || there.blocked)) { leave(`Something else here is called “${line(there.name)}”`); continue; }

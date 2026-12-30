@@ -1,7 +1,7 @@
 // The tidy actions, against the real worker on a fake disk.
 import { expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { MAX_TIDY_FILES } from "../src/tidy";
+import { MAX_TIDY_FILES, tidyPlan } from "../src/tidy";
 import { TIDY_KEPT, TIDY_KEPT_MS, TIDY_PREFIX } from "../src/tidyActions";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -234,4 +234,13 @@ it("finds the biggest files, or the longest untouched, outside installed and hid
   expect((await large({ minMb: 100 })).text).toBe("No files of 100 MB or more in “D”.");
   expect((await large({ path: "" })).files.map((file) => file.path)).toEqual(["D/a.mov", "D/in/b.zip", "e.mov", "D/c.md"]);
   await expect(large({ limit: "x" })).rejects.toThrow('"limit" must be');
+});
+
+it("looks a folder up once, however many files go into it", () => {
+  let looked = 0;
+  const entries = Array.from({ length: 2000 }, (_, i) => ({ path: `D/${i}.png`, get name() { looked++; return `${i}.png`; }, kind: "file", size: 1, mtime: 1 }));
+  const { plan: all } = tidyPlan({ path: "D", by: "kind" }, entries, Date.now(), (text) => text);
+  expect(all).toMatchObject({ count: MAX_TIDY_FILES });
+  // A folder of 50,000 files took minutes when each file went through all the names.
+  expect(looked / entries.length).toBeLessThan(100);
 });
