@@ -248,9 +248,20 @@ export function App() {
     } finally { clearTimeout(slow); }
     await refresh();
   }
+  /** Everything in one file. When that is more than the worker can hold at once, it is put together here from its months, the oldest first. */
+  async function everything(months: readonly string[]): Promise<{ name: string; csv: string; rows: number }> {
+    try { return await spending.call("spending.export.v1", {}); } catch (e) { if ((e as { code?: string } | null)?.code !== "conflict") throw e; }
+    let csv = "", rows = 0;
+    for (const month of [...months].reverse()) {
+      const f = await spending.call("spending.export.v1", { month });
+      csv += csv ? f.csv.slice(f.csv.indexOf("\n") + 1) : f.csv;
+      rows += f.rows;
+    }
+    return { name: "spending.csv", csv, rows };
+  }
   async function download(only?: string): Promise<void> {
     try {
-      const f = await spending.call("spending.export.v1", only ? { month: only } : {});
+      const f = only ? await spending.call("spending.export.v1", { month: only }) : await everything(setup?.months ?? []);
       if (saveFile(f.name, f.csv)) tell(`Saved ${entriesWord(f.rows)} as ${f.name}.`); else fail(new Error("The file could not be saved from this window."));
     } catch (e) { fail(e); }
   }

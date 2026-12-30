@@ -81,6 +81,22 @@ it("takes back an import of many months in a script that needs more room", async
   expect((await run("spending.import.undo.v1", { id })).removed).toBe(13_800);
 });
 
+it("reads many very full months a few at a time, as a script has only so much room", async () => {
+  const months = Array.from({ length: 30 }, (_x, i) => `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+  const fill = (n: number): void => { for (const m of months) host.kv.set(`month:${m}`, { v: 1, scale: 2, entries: Array.from({ length: n }, (_x, i) => ({ id: `${m}-${i}`, date: `${m}-01`, amount: 100 + i, what: i ? "Shop" : "First", cat: "food", at: i })) }); };
+  /** How many months each reading of storage brings, for a search and for all as a file. */
+  const reads = async (): Promise<number[]> => {
+    const before = host.calls.length;
+    expect((await run("spending.search.v1", { query: "first" })).count).toBe(30);
+    expect((await run("spending.export.v1", {})).csv.match(/First/g)).toHaveLength(30);
+    return host.calls.slice(before).flatMap((c) => (c.op === "getMany" ? [(c.args as { keys: string[] }).keys.filter((k) => k.startsWith("month:")).length] : []));
+  };
+  fill(1600);
+  expect(Math.max(...await reads())).toBe(3);
+  fill(10);
+  expect(Math.max(...await reads())).toBe(12);
+});
+
 it("imports thirty years at once, a few payments a month", async () => {
   const days = Array.from({ length: 360 }, (_x, i) => `${1996 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-15`);
   const done = await run("spending.import.v1", { text: ["Date,Description,Amount", ...days.map((d) => `${d},Rent,500`)].join("\n"), name: "rent.csv" });

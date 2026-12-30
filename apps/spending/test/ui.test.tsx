@@ -439,6 +439,17 @@ describe("behind More", () => {
     await more("Export everything");
     expect(saved).toEqual(["spending-2026-12.csv", "spending.csv"]);
   });
+  it("puts everything together from its months where that is more than one answer holds", async () => {
+    for (const [what, date] of [["bus", "2026-10-02"], ["tea", "2026-11-03"], ["net", "2026-11-20"]]) await host.run(worker, "spending.add.v1", { amount: 5, what, date } as never);
+    const whole = (await host.run(worker, "spending.export.v1", {})) as { csv: string }, real = shell.call, files: Blob[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { files.push(b as Blob); return "blob:x"; });
+    shell.call = async (action, input) => { if (action === "spending.export.v1" && !(input as { month?: string }).month) throw Object.assign(new Error("That is more than fits one file."), { code: "conflict" }); return real?.(action, input); };
+    await open();
+    await more("Export everything");
+    expect(told()).toContain("Saved 4 entries as spending.csv.");
+    expect(await files[0]?.text()).toBe(whole.csv);
+  });
   it("shows what a file would add and why rows are left out, adds it, and takes it back", async () => {
     await open();
     await more("Import a file");

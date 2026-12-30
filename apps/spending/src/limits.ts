@@ -9,6 +9,8 @@ export const PART_BYTES = 640_000;
 export const STEP_BYTES = 1_300_000;
 /** The same for an import: what is there now, both ways, and what is added. */
 export const IMPORT_STEP = 2_400_000;
+/** The most characters of a file that is written: a script has 64 MB for all it holds, and the answer is made of the file once more. */
+export const FILE_BYTES = 12_000_000;
 /** What one step of a large delete takes out: it is kept in one value. */
 export const BIN_BYTES = 900_000;
 /** How many deletes can be taken back, several at once counting as one, and the room they have together, well under the 1 MB of a stored value. */

@@ -25,14 +25,16 @@ const textCell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` 
 const unguard = (text: string): string => (/^''*[=+\-@\t\r]/.test(text) ? text.slice(1) : text);
 
 /** The entries as a CSV file, oldest first. Money back has a minus, so the column adds up to the total. */
-export function toCsv(entries: readonly Entry[], book: Book): string {
+export const toCsv = (entries: readonly Entry[], book: Book): string => csvOf([csvRows(entries, book)]);
+/** The rows of some entries, the oldest first. */
+export function csvRows(entries: readonly Entry[], book: Book): string {
   const { cash } = book;
-  const rows = [...entries].reverse().map((e) => [
+  return [...entries].reverse().map((e) => `${[
     e.date, textCell(e.what), textCell(categoryName(book, e.cat)), (signed(e) / 10 ** cash.scale).toFixed(decimalsToShow(e.amount, cash)), cash.code, textCell(e.note ?? ""),
-  ].join(","));
-  // A byte-order mark, so a spreadsheet reads accents and currency signs as they are.
-  return `\uFEFF${[HEADER.join(","), ...rows].join("\r\n")}\r\n`;
+  ].join(",")}\r\n`).join("");
 }
+/** A file of such rows. A byte-order mark comes first, so a spreadsheet reads accents and currency signs as they are. */
+export const csvOf = (rows: readonly string[]): string => `\uFEFF${HEADER.join(",")}\r\n${rows.join("")}`;
 
 // ------------------------------------------------------------------ in: cells
 

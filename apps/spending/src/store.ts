@@ -54,11 +54,27 @@ export async function listMonths(ctx: WorkerCtx): Promise<string[]> {
   return (r.keys ?? []).map((k) => k.slice(MONTH.length)).filter(isMonth).sort().reverse();
 }
 
+/** How many months are read at a time: the few when they hold a lot, as a script has only so much room, and the many when they hold little. */
+const FEW = 3, MANY = 24, A_LOT = 4000;
+
+/** Reads the months in their order, some at a time, until `see` answers true: "done". Answers with the book. */
+async function inTurn(ctx: WorkerCtx, months: readonly string[], see: (month: string, entries: Entry[]) => unknown): Promise<Book> {
+  let book: Book | undefined, n = FEW;
+  for (let i = 0; !book || i < months.length;) {
+    const some = months.slice(i, i + n), values = await load(ctx, book ? [] : [BOOK], some);
+    book ??= readBook(values[BOOK], firstGuess());
+    let count = 0;
+    for (const m of some) { const { entries } = readParts(values, m, book.cash); count += entries.length; if (see(m, entries) === true) return book; }
+    i += n;
+    n = count > A_LOT ? FEW : Math.min(MANY, n * 2);
+  }
+  return book;
+}
+
 /** The book, and the entries of the months asked for. */
 export async function read(ctx: WorkerCtx, months: readonly string[] = []): Promise<{ book: Book; months: Map<string, Entry[]> }> {
-  const values = await load(ctx, [BOOK], months);
-  const book = readBook(values[BOOK], firstGuess());
-  return { book, months: new Map(months.map((m) => [m, readParts(values, m, book.cash).entries])) };
+  const out = new Map<string, Entry[]>(), book = await inTurn(ctx, months, (m, entries) => { out.set(m, entries); });
+  return { book, months: out };
 }
 
 export interface Imported {
@@ -330,16 +346,10 @@ export async function change<T>(ctx: WorkerCtx, months: readonly string[], work:
   throw refuse("Your entries were changed from another place at the same moment. Try again.", "conflict");
 }
 
-/** How many months are read at a time when all of them are looked through. */
-const STEP = 24;
-
 /** Goes through all months, or those `wanted`, newest first, until `see` answers true: "done". */
 export async function eachMonth(ctx: WorkerCtx, see: (month: string, entries: Entry[]) => unknown, wanted: (month: string) => boolean = () => true): Promise<void> {
   const all = (await listMonths(ctx)).filter(wanted);
-  for (let i = 0; i < all.length; i += STEP) {
-    const { months } = await read(ctx, all.slice(i, i + STEP));
-    for (const [m, entries] of months) if (see(m, entries) === true) return;
-  }
+  if (all.length) await inTurn(ctx, all, see);
 }
 
 /** The entry that fits, wherever it is. */

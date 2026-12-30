@@ -11,7 +11,7 @@ import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, withCurrency, withNew,
 } from "./book";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
-import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
+import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, csvOf, csvRows, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, dayTitle, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { type BudgetsOut, budgets, carriedFor, crossed } from "./budgetsOut";
@@ -26,7 +26,7 @@ import { daysOfYear, type DaysOut, type Find, insights, type InsightsIn, type In
 import { shopKey } from "./insights";
 import { planIn, setPlan } from "./plans";
 import { asWholes, intact } from "./split";
-import { IMPORT_STEP, PART_BYTES } from "./limits";
+import { FILE_BYTES, IMPORT_STEP, PART_BYTES } from "./limits";
 import { bytesOf } from "./parts";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 import { changeAll, deleteMany, idsOf, joinParts, largeWith, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry, whyOf } from "./tidy";
@@ -512,10 +512,11 @@ export default defineWorker<Actions>({
       if (!some.length) throw refuse("Those entries are not here any more.", "not_found");
       return { name: "spending-selected.csv", csv: toCsv(some, book), rows: some.length };
     }
-    const { book, months } = await read(ctx, input?.month === undefined ? [] : [input.month]);
-    const entries = [...(months.get(input?.month ?? "") ?? [])];
-    if (input?.month === undefined) await eachMonth(ctx, (_m, list) => { entries.push(...list); });
-    return { name: input?.month === undefined ? "spending.csv" : `spending-${input.month}.csv`, csv: toCsv(entries, book), rows: entries.length };
+    // Written month by month, the newest read first: all entries of many years at once would be more than a script has room for.
+    const { book } = await read(ctx), months: string[] = [];
+    let rows = 0, size = 0;
+    await eachMonth(ctx, (_m, list) => { rows += list.length; const some = csvRows(list, book); months.unshift(some); size += some.length; if (size > FILE_BYTES) throw refuse("That is more than fits one file. Export it a month at a time.", "conflict"); }, (m) => input?.month === undefined || m === input.month);
+    return { name: input?.month === undefined ? "spending.csv" : `spending-${input.month}.csv`, csv: csvOf(months), rows };
   },
 
   async "spending.import.preview.v1"(input, ctx) {
