@@ -89,6 +89,10 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Late
     }
     if let Some(key) = &input.client_id {
         if let Some(was) = tx.later_by_client_id(&user.id, key)? {
+            if was.conversation_id != o.conv.id {
+                // Answered with the other one, the app would take this one for planned.
+                return Err(MiniError::new(ErrorCode::Conflict, "This clientId was already used for another message.").with_detail(json!({"code": "client_id_reused"})));
+            }
             return Ok((json!({"later": later_json(&was)}), o.conv.org_id));
         }
     }

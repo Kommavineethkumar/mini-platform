@@ -263,3 +263,15 @@ fn what_is_saved_is_read_as_it_is_now_by_who_may_read_it() {
     assert!(row["message"].is_null() && row["id"] == m.as_str());
     assert_eq!(r.save(&r.c.rahul, &m, json!({"on": true})).0, 400);
 }
+
+#[test]
+fn a_retried_message_is_the_one_from_before_only_in_its_own_conversation() {
+    let r = room();
+    let key = json!({"clientId": "tap-1"});
+    let first = r.waits(&r.c.rahul, key.clone());
+    assert_eq!(r.waits(&r.c.rahul, key), first, "asked again, it waits once");
+    let other = r.p.ok(r.p.post(&r.all, &r.c.rahul, json!({"kind": "dm", "members": [format!("user:{}", r.vik_id)]})))["conversation"]["id"].as_str().unwrap().to_string();
+    let refused = r.p.post(&format!("{}/{other}/later", r.all), &r.c.rahul, json!({"body": "Only for Vik", "sendAt": now() + HOUR, "clientId": "tap-1"}));
+    assert_eq!((refused.0, refused.1["error"]["detail"]["code"].as_str()), (409, Some("client_id_reused")));
+    assert_eq!(r.waiting(&r.c.rahul).len(), 1);
+}
