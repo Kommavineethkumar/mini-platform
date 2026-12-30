@@ -209,6 +209,14 @@ export function inviteWhen(i: { state?: string; expiresAt?: number | null; accep
   }
 }
 
+/** Refused because their role is no longer the one the change was made from (docs/PORTAL_API.md, Changing access from a list); nothing for any other failure. */
+export function accessChangedFirst(e: unknown, name: string, label: (role: string) => string = (r) => r): string | undefined {
+  const d = (e as { detail?: { code?: unknown; role?: unknown } | null } | null | undefined)?.detail;
+  if (d?.code !== "access_changed") return undefined;
+  const now = typeof d.role === "string" ? label(d.role).toLowerCase() : "";
+  return `Not done: a teammate changed this first. ${name} is ${now ? `${/^[aeiou]/.test(now) ? "an" : "a"} ${now} now` : "not here any more"}.`;
+}
+
 /** One plain sentence for why a restore was refused, or undefined when the failure is something else (the caller then shows the usual message). Reads the portal's code, status or wording; never shows a code. */
 export function restoreRefusal(e: unknown): string | undefined {
   const x = e as { code?: unknown; status?: unknown; message?: unknown; detail?: { code?: unknown } | null } | null | undefined;

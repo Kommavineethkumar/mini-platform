@@ -6,7 +6,7 @@ import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusP
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, canOpenSection, roleChangeReview, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession, type Session } from "../session";
-import { bare, badEmails, fmtDate, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
+import { accessChangedFirst, bare, badEmails, fmtDate, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { MemberPage, RoleSelect } from "./MemberPage";
 import { OffboardSheet } from "./Offboarding";
@@ -158,7 +158,10 @@ export function Members() {
     if (next === m.role) return;
     // Every change asks first and says what the new role lets them do (PTL-26). The portal still refuses a last owner.
     if (!(await confirmMember(m, { ...roleChangeReview(memberLabel(m), m.role, next), confirmLabel: "Change role", danger: false }))) return;
-    const saved = await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
+    const saved = await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}`, fail: (e) => accessChangedFirst(e, m.name || m.email, (r) => ROLE_LABEL[r as OrgRole] ?? r) },
+      () => api.setMemberRole(org, m.userId, next, m.role), refresh));
+    // The list may be older than what refused it.
+    if (!saved) await refresh().catch(() => {});
     // A list filtered by role may no longer hold them: their open page keeps what was just saved.
     if (saved) setOpened((o) => (o?.userId === m.userId ? { ...o, role: next } : o));
   };

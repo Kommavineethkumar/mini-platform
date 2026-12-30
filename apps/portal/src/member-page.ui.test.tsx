@@ -26,7 +26,7 @@ vi.mock("./sections/BetweenYou", () => ({ BetweenYou: () => null }));
 vi.mock("./sections/StatusSays", () => ({ StatusSays: () => null }));
 
 const { Members } = await import("./sections/Members");
-const { ConfirmHost } = await import("./kitx");
+const { ConfirmHost, ToastHost } = await import("./kitx");
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => {
   world.role = "owner"; world.benRole = "member"; world.tablet = "pending"; world.phone = "";
@@ -40,7 +40,7 @@ const dialogs = () => [...document.body.querySelectorAll<HTMLElement>('[role="di
 const sheet = () => dialogs().find((d) => d.textContent?.includes("Reports to"));
 const press = (label: string) => act(async () => { dialogs().flatMap((d) => [...d.querySelectorAll("button")]).find((b) => b.textContent === label)?.click(); });
 const open = async (name: string) => {
-  await act(async () => { render(<><Members /><ConfirmHost /></>, root); });
+  await act(async () => { render(<><Members /><ConfirmHost /><ToastHost /></>, root); });
   const row = () => [...root.querySelectorAll<HTMLElement>("tbody tr")].find((r) => r.textContent?.includes(`${name.toLowerCase()}@`) || r.textContent?.includes(name));
   await vi.waitFor(() => expect(row()).toBeDefined());
   await act(async () => { row()?.click(); });
@@ -70,7 +70,7 @@ it("asks before a role is saved, and keeps the old one when the answer is no", a
   await choose("approver");
   await vi.waitFor(() => expect(dialogs().some((d) => d.textContent?.includes("an approver?"))).toBe(true));
   await press("Change role");
-  await vi.waitFor(() => expect(world.setRole).toHaveBeenCalledExactlyOnceWith("org_1", "ben", "approver"));
+  await vi.waitFor(() => expect(world.setRole).toHaveBeenCalledExactlyOnceWith("org_1", "ben", "approver", "member"));
   await vi.waitFor(() => expect(roles()?.value).toBe("approver"));
 });
 
@@ -144,4 +144,15 @@ it("approves every waiting device of theirs after one question that names them, 
   await vi.waitFor(() => expect(world.approve.mock.calls).toEqual([["org_1", "d4"], ["org_1", "d2"]]));
   await vi.waitFor(() => expect(labelled("Approve all devices for Ben")).toBeNull());
   expect(world.badges).toHaveBeenCalled();
+});
+
+it("does not take back a role that another admin gave meanwhile: it says which, and shows it", async () => {
+  await open("Ben");
+  world.setRole.mockImplementation(async () => { world.benRole = "admin"; throw Object.assign(new Error("Someone else changed their access in the meantime."), { code: "conflict", status: 409, detail: { code: "access_changed", role: "admin" } }); });
+  await choose("approver");
+  await vi.waitFor(() => expect(dialogs().some((d) => d.textContent?.includes("an approver?"))).toBe(true));
+  await press("Change role");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Not done: a teammate changed this first. Ben is an admin now."));
+  expect(world.setRole).toHaveBeenCalledExactlyOnceWith("org_1", "ben", "approver", "member");
+  await vi.waitFor(() => expect(roles()?.value).toBe("admin"));
 });

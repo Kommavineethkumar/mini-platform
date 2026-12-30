@@ -181,7 +181,7 @@ it("does not fetch a roster at boot, pages Members, and loads complete options o
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("They will use org apps and publish apps and recipes."));
   expect(state.requests.some((r) => r.method === "PATCH")).toBe(false);
   await act(async () => { need([...document.querySelectorAll("button")].find((b) => b.textContent === "Change role"), "Change role").click(); });
-  await vi.waitFor(() => expect(state.requests).toContainEqual({ method: "PATCH", path: "/orgs/alpha/members/alpha-second", body: { role: "developer" } }));
+  await vi.waitFor(() => expect(state.requests).toContainEqual({ method: "PATCH", path: "/orgs/alpha/members/alpha-second", body: { role: "developer", from: "member" } }));
   expect(state.requests.filter((r) => r.method === "GET" && r.path.split("?")[0].endsWith("/members")).every(({ path }) => path.includes("limit=50"))).toBe(true);
   click("Open audit");
   await findText("alpha-picker@example.test");
@@ -357,7 +357,7 @@ it("dismisses the Owner role confirmation on page change and requires a new revi
   await vi.waitFor(() => expect(confirm()).toBeDefined());
   await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
   expect(state.requests.filter(r => r.method === "PATCH")).toEqual([
-    { path: "/orgs/alpha/members/alpha-second", method: "PATCH", body: { role: "owner" } },
+    { path: "/orgs/alpha/members/alpha-second", method: "PATCH", body: { role: "owner", from: "member" } },
   ]);
 });
 
@@ -472,7 +472,7 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
     await act(async () => { const fresh = need(confirm(), "second confirmation"); fresh.click(); fresh.click(); });
     await vi.waitFor(async () => expect(await rolesForFixtures()).toEqual(["member", "owner"]), waits);
     expect(state.requests.filter(r => r.method === "PATCH")).toEqual([
-      { method: "PATCH", path: `${membersPath}/${second.id}`, body: { role: "owner" } },
+      { method: "PATCH", path: `${membersPath}/${second.id}`, body: { role: "owner", from: "member" } },
     ]);
 
     // A stale removal review also leaves both memberships untouched on the real server.

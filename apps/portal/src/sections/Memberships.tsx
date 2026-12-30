@@ -7,6 +7,7 @@ import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource, useWidth } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES, can } from "../perms";
 import { useSession } from "../session";
+import { accessChangedFirst } from "../util";
 import { AddPeople } from "./AddPeople";
 import { ROLE_OPTIONS } from "./common";
 import type { ScopeMember } from "../types";
@@ -41,13 +42,18 @@ export function MembershipEditor({ kind, id, editable, workspace, leadUserId, on
       {(members) => {
         const available = s.people.filter((p) => p.status === "active" && !members.some((m) => m.userId === p.userId));
         const list = (m: ScopeMember[] = members) => m.map((x) => ({ userId: x.userId, role: x.role }));
-        const change = (done: string, one: () => Promise<ScopeMember[] | null>, all: () => { userId: string; role: string }[]) =>
-          wrap(() => run({ done }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); }));
+        const change = (done: string, name: string, one: () => Promise<ScopeMember[] | null>, all: () => { userId: string; role: string }[]) =>
+          wrap(async () => {
+            const ok = await run({ done, fail: (e) => accessChangedFirst(e, name) }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); });
+            // The list may be older than what refused it.
+            if (!ok) await res.reload();
+            return ok;
+          });
         const setRole = async (m: ScopeMember, role: string) => {
           if (changingRole.current || adding.current || !canRemove() || m.role === role) return;
           changingRole.current = true;
           try {
-            await change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role, m.role),
+            await change(`${m.name} is now ${role}`, m.name, () => api.addScopeMember(kind, id, m.userId, role, m.role),
               () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
           } finally { changingRole.current = false; }
         };
@@ -56,7 +62,7 @@ export function MembershipEditor({ kind, id, editable, workspace, leadUserId, on
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
           const loses = workspace && stillOpens(m, workspace.name, around.data, s.people.find((p) => p.userId === m.userId)?.role) || `They lose access to this ${kind} straight away.`;
           if (!(await confirmDialog({ title: `Remove ${m.name}?`, body: `${loses}${lead} They stay in the organisation.`, confirmLabel: "Remove", signal: removal.signal })) || !canRemove()) return;
-          await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal }, async () => {
+          await wrap(() => run({ done: `${m.name} removed`, signal: removal.signal, fail: (e) => { void res.reload(); return accessChangedFirst(e, m.name); } }, async () => {
             const removed = await api.removeScopeMember(kind, id, m.userId, m.role);
             if (!canRemove()) {
               removal.abort();
@@ -72,7 +78,7 @@ export function MembershipEditor({ kind, id, editable, workspace, leadUserId, on
           if (!p) return;
           adding.current = true;
           try {
-            if (await change(`${p.name || p.email || "Person"} added`, () => api.addScopeMember(kind, id, user, role, null), () => [...list(), { userId: user, role }])) {
+            if (await change(`${p.name || p.email || "Person"} added`, p.name || p.email || "Person", () => api.addScopeMember(kind, id, user, role, null), () => [...list(), { userId: user, role }])) {
               selection.current.user = "";
               setAddUser("");
             }

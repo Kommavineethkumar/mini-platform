@@ -1040,7 +1040,8 @@ export async function removedMembers(o: string): Promise<Member[]> {
 }
 /** Brings a removed person back with the role they had. Doing it for someone already back is not an error. */
 export const restoreMember = (o: string, user: string) => req<any>("POST", `/orgs/${enc(o)}/members/${enc(user)}/restore`).then((r) => normMember(r?.member ?? r));
-export const setMemberRole = (o: string, user: string, role: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role });
+/** `from`: the role on show when it was changed. When a teammate gave them another one meanwhile, the portal refuses (`access_changed`). */
+export const setMemberRole = (o: string, user: string, role: string, from?: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role, ...(from ? { from } : {}) });
 export const offboardMember = (o: string, user: string, body: { transferTo: string; at?: number }) => req("POST", `/orgs/${enc(o)}/members/${enc(user)}/offboard`, body);
 export const removeMember = (o: string, user: string) => req("DELETE", `/orgs/${enc(o)}/members/${enc(user)}`);
 /** A one-time code an owner hands to a member who forgot their password; nothing changes until they use it. */
