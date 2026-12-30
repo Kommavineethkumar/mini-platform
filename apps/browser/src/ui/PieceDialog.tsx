@@ -25,22 +25,22 @@ export function PieceDialog({ piece, onClose }: { piece: Piece | KeptPiece; onCl
   const toWindow = async () => { if (moved && !(await dropPiece(piece.id))) { setError("That could not be saved. Try again."); return; } onClose(); openPieceWindow(piece); };
   return (
     <Dialog title={moved ? `Move “${piece.name}”` : `Use “${piece.name}”`} sub={`From ${siteOf(piece.url)}. It keeps working and stays signed in.`} width={440} onClose={onClose}>
-      <div class="pc-places">
-        <button type="button" class="pc-place" disabled={busy} onClick={() => void toWindow()}><Icon name="pip" size={16} /><span><b>In a small window</b><small>It stays on top of other windows.</small></span></button>
-        {moved?.in !== "side" && <button type="button" class="pc-place" disabled={busy} onClick={() => void put({ in: "side" }, () => {})}><Icon name="sidebar" size={16} /><span><b>In the sidebar</b><small>There in every app.</small></span></button>}
+      <div class="lp-places">
+        <button type="button" class="lp-place" disabled={busy} onClick={() => void toWindow()}><Icon name="pip" size={16} /><span><b>In a small window</b><small>It stays on top of other windows.</small></span></button>
+        {moved?.in !== "side" && <button type="button" class="lp-place" disabled={busy} onClick={() => void put({ in: "side" }, () => {})}><Icon name="sidebar" size={16} /><span><b>In the sidebar</b><small>There in every app.</small></span></button>}
         {mayGoOnPage(piece.url)
           ? <>
             <div class="sec-title">On another website</div>
             {sites.map((s) => (
-              <button type="button" class="pc-place" key={s.site} disabled={busy} onClick={() => void put({ in: "page", site: s.site, edge: "top" }, () => {
+              <button type="button" class="lp-place" key={s.site} disabled={busy} onClick={() => void put({ in: "page", site: s.site, edge: "top" }, () => {
                 const t = tabs.peek().tabs.find((x) => x.url === s.url);
                 if (t) void activate(t.id);
               })}><Icon name="globe" size={16} /><span><b>{s.site}</b><small>{s.title}</small></span></button>
             ))}
-            {!sites.length && <p class="pc-none">Open the website you want it on in a tab, then come back here.</p>}
+            {!sites.length && <p class="lp-none">Open the website you want it on in a tab, then come back here.</p>}
           </>
-          : <p class="pc-none">Mail and health pages stay off other websites.</p>}
-        {error && <p class="pc-error" role="alert">{error}</p>}
+          : <p class="lp-none">Mail and health pages stay off other websites.</p>}
+        {error && <p class="lp-error" role="alert">{error}</p>}
       </div>
     </Dialog>
   );

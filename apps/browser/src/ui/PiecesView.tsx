@@ -22,7 +22,7 @@ export function PiecesView({ params }: { params: unknown }) {
   const given = (params as { piece?: unknown } | undefined)?.piece;
   const [mine] = useState(() => pieceOf(given));
   useEffect(() => startPieces(), []);
-  if (given !== undefined) return mine && mayBePiece(mine.url) ? <OnePiece piece={mine} /> : <p class="pc-none">This piece can’t be shown.</p>;
+  if (given !== undefined) return mine && mayBePiece(mine.url) ? <OnePiece piece={mine} /> : <p class="lp-none">This piece can’t be shown.</p>;
   return piecesLabOn.value ? <SidePieces /> : null;
 }
 
@@ -41,7 +41,7 @@ function OnePiece({ piece }: { piece: Piece }) {
     });
   }), []);
   return (
-    <div class="pc-window">
+    <div class="lp-window">
       <PieceSpot piece={piece} most={WINDOW_MOST} fill open={(u) => openUrl(piece, u)} say={(t) => mini.ui.toast(t)}
         area={() => ({ x: 0, y: 0, w: 4000, h: 4000 })}
         onNow={(n) => {
@@ -70,10 +70,10 @@ function SidePieces() {
   }, []);
   const area = (): Box | null => { const w = windowRoom.peek(); return w && { x: 0, y: 0, ...w }; };
   return (
-    <div ref={box} class="pc-side">
+    <div ref={box} class="lp-side">
       {list.map((p) => (
-        <section key={p.id} class="pc-card" aria-label={p.name}>
-          <header class="pc-head"><span class="pc-name" title={siteOf(p.url) ?? ""}>{p.name}</span>
+        <section key={p.id} class="lp-card" aria-label={p.name}>
+          <header class="lp-head"><span class="lp-name" title={siteOf(p.url) ?? ""}>{p.name}</span>
             <IconButton icon="more" size={13} label={`${p.name} options`} haspopup="menu" onClick={(e) => void menu(p, (e.currentTarget as HTMLElement).getBoundingClientRect())} />
           </header>
           <PieceSpot piece={p} most={sideMost(windowRoom.value?.h ?? 0, list.length)} area={area} open={(u) => openUrl(p, u)} say={(t) => mini.ui.toast(t)} />

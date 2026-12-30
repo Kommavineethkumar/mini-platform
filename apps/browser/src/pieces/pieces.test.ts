@@ -126,7 +126,7 @@ describe("a piece in its own page", () => {
     expect(JSON.stringify(run(PIECE_STATE))).not.toContain("secret");
   });
   it("takes no answer it can't check", () => {
-    expect(readPieceState({ state: "shown", w: 1e9, h: "9", go: "javascript:alert(1)" })).toEqual({ state: "shown", w: 4000, h: 0, near: false, busy: false, still: 0, touched: Number.POSITIVE_INFINITY });
+    expect(readPieceState({ state: "shown", w: 1e9, h: "9", go: "javascript:alert(1)" })).toEqual({ state: "shown", w: 4000, h: 0, room: 0, near: false, busy: false, still: 0, touched: Number.POSITIVE_INFINITY });
     expect(readPieceState({ state: "ready" })).toBeNull();
   });
 });
@@ -234,6 +234,8 @@ describe("running a piece", () => {
     expect(w.of("setBounds").at(-1)?.a).toMatchObject({ h: 240 });
   });
   it("draws a part too wide for its place smaller", async () => {
+    const early = world(); early.answers["piece-1"] = S({ w: 1003, room: 1003 }); await wait();
+    expect(early.of("zoom")).toEqual([]); early.r.close();
     const w = world(); w.answers["piece-1"] = S({ w: 730 }); await wait();
     expect(w.of("zoom")[0]).toEqual({ op: "zoom", id: "piece-1", a: 0.8 });
   });

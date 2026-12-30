@@ -44,11 +44,11 @@ export function PieceStrip({ url, edge }: { url: string; edge: "top" | "bottom" 
   const list = piecesOn(pieces.value, url).filter((p) => p.place.in === "page" && p.place.edge === edge);
   if (!list.length) return null;
   return (
-    <section class="pc-strip" data-edge={edge} aria-label="Pieces of other pages">
+    <section class="lp-strip" data-edge={edge} aria-label="Pieces of other pages">
       {list.map((p) => (
-        <div class="pc-row" key={p.id}>
-          <span class="pc-site" title={p.url}>{siteOf(p.url)}</span>
-          <div class="pc-hold" style={{ maxWidth: `${Math.max(320, p.size.w)}px` }}>
+        <div class="lp-row" key={p.id}>
+          <span class="lp-site" title={p.url}>{siteOf(p.url)}</span>
+          <div class="lp-hold" style={{ maxWidth: `${Math.max(320, p.size.w)}px` }}>
             <PieceSpot piece={p} most={240} open={(u) => openPiecePage(p, u)} say={(t) => quietToast(t)} />
           </div>
           <IconButton icon="more" label={`${p.name} options`} haspopup="menu" onClick={(e) => void menu(p, url, (e.currentTarget as HTMLElement).getBoundingClientRect())} />

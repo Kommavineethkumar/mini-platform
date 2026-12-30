@@ -72,9 +72,9 @@ export function PieceSpot({ piece, most, area, fill, open, say, onNow, ops }: Pi
 
   const height = fill ? undefined : `${now.is === "shown" || now.is === "asleep" ? now.rest : now.is === "opening" ? Math.min(piece.size.h, most) : 64}px`;
   return (
-    <div ref={spot} class="pc-spot" data-now={now.is} data-fill={fill ? "" : undefined} style={{ height }} aria-label={`${piece.name}, ${site}`} role="group">
-      {now.is === "opening" && <span class="pc-wait">Opening {site}</span>}
-      {now.is === "asleep" && <button type="button" class="pc-still" onClick={() => run.current?.wake()} aria-label={`Wake ${piece.name}`}><img src={now.picture} alt="" draggable={false} /></button>}
+    <div ref={spot} class="lp-spot" data-now={now.is} data-fill={fill ? "" : undefined} style={{ height }} aria-label={`${piece.name}, ${site}`} role="group">
+      {now.is === "opening" && <span class="lp-wait">Opening {site}</span>}
+      {now.is === "asleep" && <button type="button" class="lp-still" onClick={() => run.current?.wake()} aria-label={`Wake ${piece.name}`}><img src={now.picture} alt="" draggable={false} /></button>}
       {now.is === "missing" && <Note text="This part isn’t on the page now." act="Try again" run={() => run.current?.wake()} open={() => open(piece.url)} />}
       {now.is === "failed" && <Note text={`${site} didn’t open.`} act="Try again" run={() => run.current?.wake()} open={() => open(piece.url)} />}
       {now.is === "secret" && <Note text="This part asks for a password or card, so it stays on its own page." open={() => open(piece.url)} />}
@@ -84,7 +84,7 @@ export function PieceSpot({ piece, most, area, fill, open, say, onNow, ops }: Pi
 
 function Note({ text, act, run, open }: { text: string; act?: string; run?: () => void; open: () => void }) {
   return (
-    <div class="pc-note" role="status">
+    <div class="lp-note" role="status">
       <span>{text}</span>
       {act && <Button size="sm" onClick={run}>{act}</Button>}
       <Button size="sm" kind="ghost" onClick={open}>Open the page</Button>

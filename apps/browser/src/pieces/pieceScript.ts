@@ -10,6 +10,8 @@ export interface PieceState {
   state: "waiting" | "shown" | "missing" | "secret";
   /** The height it takes now, and the width it can't go under. */
   h: number; w: number;
+  /** How wide its view is, in the page's own measure. Out of sight it may still be wider than its place. */
+  room: number;
   /** The person pressed something that leads here. `left`: the page has already changed its own address to it. */
   go?: string; left?: boolean;
   /** Milliseconds since the person last pressed or typed in it, and since anything in it changed. */
@@ -174,7 +176,7 @@ export function pieceScript(piece: Pick<Piece, "find" | "size">, waitMs = 15_000
 
 /** How the piece is, and once each, where it would go. Sizes, times and an address: nothing the page says. */
 export const PIECE_STATE = `(function(){ var s = window.__miniPiece; if (!s) return null; var go = s.go, left = s.left, now = Date.now(); s.go = null; s.left = false;
-  return { state: s.state, w: s.w, h: s.h, go: go, left: left, touched: s.touched ? now - s.touched : -1, still: now - s.changed, near: s.near || (document.hasFocus() && !!document.activeElement && document.activeElement !== document.body), busy: s.busy() }; })()`;
+  return { state: s.state, w: s.w, h: s.h, room: innerWidth, go: go, left: left, touched: s.touched ? now - s.touched : -1, still: now - s.changed, near: s.near || (document.hasFocus() && !!document.activeElement && document.activeElement !== document.body), busy: s.busy() }; })()`;
 
 /** Whether the part is taller than its place, and so scrolls in it. */
 export const pieceCap = (on: boolean): string => `(function(){ var s = window.__miniPiece; if (s) s.cap(${on}); return true; })()`;
@@ -186,7 +188,7 @@ export function readPieceState(v: unknown): PieceState | null {
   const n = (x: unknown, most: number, or = 0) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? Math.min(most, Math.round(x)) : or);
   const go = typeof s.go === "string" && s.go.length <= 8192 && isWebUrl(s.go) ? s.go : undefined;
   return {
-    state: s.state, w: n(s.w, 4000), h: n(s.h, 4000), touched: n(s.touched, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY), still: n(s.still, Number.MAX_SAFE_INTEGER),
+    state: s.state, w: n(s.w, 4000), h: n(s.h, 4000), room: n(s.room, 10_000), touched: n(s.touched, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY), still: n(s.still, Number.MAX_SAFE_INTEGER),
     near: s.near === true, busy: s.busy === true, ...(go ? { go, ...(s.left === true ? { left: true } : {}) } : {}),
   };
 }

@@ -62,7 +62,7 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 describe("where a piece goes", () => {
   it("offers a window, the sidebar and the other open sites, never its own", async () => {
     await show(<PieceDialog piece={BAR} onClose={() => {}} />);
-    const text = [...document.querySelectorAll(".pc-place b")].map((b) => b.textContent);
+    const text = [...document.querySelectorAll(".lp-place b")].map((b) => b.textContent);
     expect(text).toEqual(["In a small window", "In the sidebar", "news.example", "docs.example"]);
   });
   it("puts it on a site, goes to that tab and closes", async () => {
@@ -88,7 +88,7 @@ describe("where a piece goes", () => {
   });
   it("keeps mail and health pages off other websites", async () => {
     await show(<PieceDialog piece={{ ...BAR, url: "https://mail.google.com/mail/" }} onClose={() => {}} />);
-    expect(document.querySelectorAll(".pc-place")).toHaveLength(2);
+    expect(document.querySelectorAll(".lp-place")).toHaveLength(2);
     expect(document.body.textContent).toContain("Mail and health pages stay off other websites.");
   });
 });
@@ -98,7 +98,7 @@ describe("a piece on another site's page", () => {
   it("is on every page of the site and its own edge, and on no other site", async () => {
     await put(on("docs.example"));
     await show(<PieceStrip url="https://docs.example/b?x=1" edge="top" />); expect(root.querySelectorAll(".spot")).toHaveLength(1);
-    expect(root.querySelector(".pc-site")?.textContent).toBe("search.example");
+    expect(root.querySelector(".lp-site")?.textContent).toBe("search.example");
     await show(<PieceStrip url="https://docs.example/b?x=1" edge="bottom" />); expect(root.innerHTML).toBe("");
     await show(<PieceStrip url="https://news.example/" edge="top" />); expect(root.innerHTML).toBe("");
   });

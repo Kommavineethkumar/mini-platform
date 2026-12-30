@@ -2,7 +2,7 @@
 // in it leads. The page is not a tab: it has no history, no agent reaches it and no other app hears of it. The page a piece lies on
 // is told nothing, runs nothing for it and is not changed.
 import type { WebviewEvent } from "../webview";
-import { fitWidth, grown, type Box, type Piece } from "./piece";
+import { fitWidth, grown, SMALLEST, type Box, type Piece } from "./piece";
 import { PIECE_STATE, pieceCap, pieceScript, readPieceState } from "./pieceScript";
 
 /** The page operations a piece uses: the Browser's own `wv` (webview.ts) has them, so it needs no new permission. */
@@ -125,7 +125,9 @@ export function runPiece(ops: PageOps, o: PieceRun): RunningPiece {
     last = s.touched;
     if (s.state === "secret" || s.state === "missing") { if (shown) { shown = false; quiet(ops.hide(asked)); } tell({ is: s.state }); later(HIDDEN_MS); return; }
     if (s.state === "shown") {
-      const p = o.place(), fit = p ? fitWidth(s.w * zoom, p.at.w) : zoom;
+      // Against the view's own width, not the place's: before it is first shown some engines lay it out as wide as a window, and a part
+      // that fills that was drawn at its smallest for good.
+      const p = o.place(), fit = p ? Math.max(SMALLEST, Math.floor(zoom * fitWidth(s.w, s.room || p.at.w / zoom) * 100) / 100) : zoom;
       if (p && fit < zoom) { zoom = fit; quiet(ops.zoom(asked, fit)); later(NEAR_MS); return; }
       want = Math.max(24, Math.round(s.h * zoom));
       // Its own height is what it takes while nobody is in it; what opens under a press comes on top of that.
