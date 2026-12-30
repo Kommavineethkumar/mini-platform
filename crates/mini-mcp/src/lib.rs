@@ -22,7 +22,7 @@ mod prompts;
 mod resources;
 mod stdio;
 
-pub use client::{connect_external, connect_external_with, run_mcp_command, slug, HttpGateway};
+pub use client::{connect_external, connect_external_with, run_mcp_command, run_mcp_command_over, slug, HttpGateway, Pace};
 pub use http::{http_router, http_router_with, AuthFn};
 pub use mini_contract;
 pub use stdio::{run_stdio, serve_io};

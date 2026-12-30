@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncWrite};
 
 const SHORT: Duration = Duration::from_secs(15);
 /// How long an action may run once it started: the most a manifest's `timeoutMs` may say, and a minute for the answer's way
@@ -184,27 +185,50 @@ pub struct HttpGateway {
     base: String,
     token: String,
     agent: reqwest::Client,
+    /// The profile whose `runtime.json` says where Mini is now: it may start again on another port.
+    profile: Option<PathBuf>,
 }
 
 impl HttpGateway {
     /// `base_url` like `http://127.0.0.1:7410`.
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Self {
-        Self { base: base_url.into().trim_end_matches('/').to_string(), token: token.into(), agent: agent() }
+        Self { base: base_url.into().trim_end_matches('/').to_string(), token: token.into(), agent: agent(), profile: None }
+    }
+
+    /// Look in `profile_dir` before each call for where Mini is, so a Mini that was started again is found. While the file is
+    /// half written, the last known address is tried.
+    fn following(mut self, profile_dir: &Path) -> Self {
+        self.profile = Some(profile_dir.to_path_buf());
+        self
     }
 
     pub fn base_url(&self) -> &str {
         &self.base
     }
 
-    fn unreachable(&self, why: &str) -> MiniError {
-        MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {}: {why}", self.base))
+    /// Where Mini is now. `Err` when it is not running: its old address is not tried then, because another program may have
+    /// it by now and the call carries the token.
+    fn base_now(&self) -> MiniResult<String> {
+        let Some(profile) = &self.profile else { return Ok(self.base.clone()) };
+        match discover(profile) {
+            Ok(base) => Ok(base),
+            Err(_) if profile.join("runtime.json").exists() => Ok(self.base.clone()),
+            Err(_) => Err(MiniError::new(ErrorCode::UpstreamError, "Mini is not running. Start Mini, then try again.")),
+        }
+    }
+
+    /// One call to Mini, and its answer as received.
+    async fn text(&self, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> MiniResult<(u16, String)> {
+        let base = self.base_now()?;
+        let answer = send_text(&self.agent, method, &format!("{base}{path}"), Some(&self.token), body, timeout).await;
+        answer.map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {base}: {e}")))
     }
 
     fn call(&self, method: &'static str, path: String, body: Option<Value>, timeout: Duration) -> BoxFuture<'static, MiniResult<(u16, Value)>> {
         let this = self.clone();
         Box::pin(async move {
-            let url = format!("{}{}", this.base, path);
-            send(&this.agent, method, &url, Some(&this.token), body.as_ref(), timeout).await.map_err(|e| this.unreachable(&e))
+            let (status, text) = this.text(method, &path, body.as_ref(), timeout).await?;
+            Ok((status, body_value(text)))
         })
     }
 
@@ -485,8 +509,7 @@ impl ListChanges for HttpGateway {
     fn list_if_changed(&self, _actor: Actor, known: Option<u64>) -> BoxFuture<'static, MiniResult<(u64, Option<Vec<ActionInfo>>)>> {
         let this = self.clone();
         Box::pin(async move {
-            let url = format!("{}{}", this.base, ACTIONS_PATH);
-            let (status, text) = send_text(&this.agent, "GET", &url, Some(&this.token), None, SHORT).await.map_err(|e| this.unreachable(&e))?;
+            let (status, text) = this.text("GET", ACTIONS_PATH, None, SHORT).await?;
             if !(200..300).contains(&status) {
                 return Err(error_from(status, &body_value(text)));
             }
@@ -553,6 +576,30 @@ impl RequestWaiter for LazyGateway {
 /// `mini mcp [--name "Claude Code"]`: connect to the running host (approval on first use) and serve
 /// MCP on stdin/stdout. Diagnostics go to stderr only.
 pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> anyhow::Result<()> {
+    run_mcp_command_over(profile_dir, name, compact, tokio::io::stdin(), tokio::io::stdout(), Pace::default()).await
+}
+
+/// How often [`run_mcp_command`] looks at things.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// Between two looks at a connection that waits for the person.
+    pub connect: Duration,
+    /// Between two looks at the tool list.
+    pub list: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self { connect: CONNECT_POLL, list: Duration::from_secs(15) }
+    }
+}
+
+/// [`run_mcp_command`] over any reader and writer, at a pace of the caller's.
+pub async fn run_mcp_command_over<R, W>(profile_dir: &Path, name: &str, compact: bool, reader: R, writer: W, pace: Pace) -> anyhow::Result<()>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
     let name = name.trim();
     let name = if name.is_empty() { "MCP agent" } else { name };
     let kind = kind_for(name);
@@ -573,7 +620,7 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> a
     };
     let lazy = Arc::new(LazyGateway {
         state: RwLock::new(match &first {
-            Ok(t) => LazyState::Ready(Arc::new(HttpGateway::new(url.clone(), t.clone()))),
+            Ok(t) => LazyState::Ready(Arc::new(HttpGateway::new(url.clone(), t.clone()).following(profile_dir))),
             Err(_) => LazyState::Waiting(format!("Approve “{name}” in Mini (Requests) first, then try again.")),
         }),
     });
@@ -581,16 +628,16 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> a
 
     if let Err(rid) = first {
         eprintln!("Approve “{name}” in Mini (Requests)");
-        let (lazy, server, name, url) = (lazy.clone(), server.clone(), name.to_string(), url.clone());
+        let (lazy, server, profile, name, url) = (lazy.clone(), server.clone(), profile_dir.to_path_buf(), name.to_string(), url.clone());
         tokio::spawn(async move {
-            let res = match poll_connect(&agent, &url, &name, &rid, CONNECT_POLL, CONNECT_MAX).await {
+            let res = match poll_connect(&agent, &url, &name, &rid, pace.connect, CONNECT_MAX).await {
                 Ok(t) => save_token(&path, &t).map(|()| t),
                 Err(e) => Err(e),
             };
             let new_state = match res {
                 Ok(t) => {
                     eprintln!("“{name}” is connected to Mini.");
-                    LazyState::Ready(Arc::new(HttpGateway::new(url, t)))
+                    LazyState::Ready(Arc::new(HttpGateway::new(url, t).following(&profile)))
                 }
                 Err(e) => {
                     eprintln!("{e}");
@@ -607,7 +654,7 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> a
     }
 
     let actor = Actor::External { agent_id: slug(name), name: name.to_string() };
-    serve_io(server, actor, tokio::io::stdin(), tokio::io::stdout(), Some(Duration::from_secs(15))).await?;
+    serve_io(server, actor, reader, writer, Some(pace.list)).await?;
     Ok(())
 }
 

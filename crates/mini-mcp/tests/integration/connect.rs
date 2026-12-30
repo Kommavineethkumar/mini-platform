@@ -5,12 +5,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mini_contract::{ActionGateway, Actor, InvokeRequest, InvokeResponse};
-use mini_mcp::{connect_external_with, HttpGateway, McpServer, RequestWaiter, WaitOutcome};
+use mini_mcp::{connect_external_with, run_mcp_command_over, HttpGateway, McpServer, Pace, RequestWaiter, WaitOutcome};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Default)]
 struct Host {
@@ -18,6 +19,8 @@ struct Host {
     polls: Mutex<u32>,
     connects: Mutex<Vec<Value>>,
     deny: Mutex<bool>,
+    /// An app that brings `tables.read.v1` was added.
+    tables: Mutex<bool>,
     invoked: Mutex<Vec<InvokeRequest>>,
     /// Callers of `notes.hold.v1` that went away before Mini answered.
     gone: Arc<AtomicUsize>,
@@ -46,8 +49,13 @@ async fn actions(State(h): State<Arc<Host>>, headers: HeaderMap) -> (StatusCode,
         return unauth();
     }
     // Same shape a flattened ActionInfo produces (duplicate "id").
-    (StatusCode::OK, Json(json!([{ "id": "notes.create.v1", "appId": "dev.mini.notes", "appName": "Notes", "title": "Create a note",
-        "input": {"type": "object", "properties": {"text": {"type": "string"}}}, "sideEffect": "local", "handler": "worker" }])))
+    let mut list = vec![json!({ "id": "notes.create.v1", "appId": "dev.mini.notes", "appName": "Notes", "title": "Create a note",
+        "input": {"type": "object", "properties": {"text": {"type": "string"}}}, "sideEffect": "local", "handler": "worker" })];
+    if *h.tables.lock().unwrap() {
+        list.push(json!({ "id": "tables.read.v1", "appId": "dev.mini.tables", "appName": "Tables", "title": "Read a table",
+            "input": {"type": "object"}, "sideEffect": "none", "handler": "worker" }));
+    }
+    (StatusCode::OK, Json(Value::Array(list)))
 }
 
 async fn invoke(State(h): State<Arc<Host>>, headers: HeaderMap, Json(req): Json<InvokeRequest>) -> (StatusCode, Json<Value>) {
@@ -119,6 +127,13 @@ async fn connect_poll(State(h): State<Arc<Host>>, Path(id): Path<String>) -> (St
 
 async fn start_host() -> (Arc<Host>, u16) {
     let host = Arc::new(Host::default());
+    let (port, stop) = serve(&host).await;
+    std::mem::forget(stop); // up until the test ends
+    (host, port)
+}
+
+/// The host on a free port. Sending or dropping what comes back stops it, and closes its connections.
+async fn serve(host: &Arc<Host>) -> (u16, tokio::sync::oneshot::Sender<()>) {
     let app = Router::new()
         .route("/api/v1/actions", get(actions))
         .route("/api/v1/actions/invoke", post(invoke))
@@ -130,8 +145,83 @@ async fn start_host() -> (Arc<Host>, u16) {
         .with_state(host.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (host, port)
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move { axum::serve(listener, app).with_graceful_shutdown(async { drop(stopped.await) }).await.unwrap() });
+    (port, stop)
+}
+
+/// `mini mcp` as a client has it: lines in, lines out.
+struct Client {
+    to: tokio::io::DuplexStream,
+    from: tokio::io::Lines<BufReader<tokio::io::DuplexStream>>,
+    next: u64,
+    /// Methods of the notifications that came so far.
+    told: Vec<String>,
+}
+
+impl Client {
+    fn start(profile: &std::path::Path, name: &'static str) -> Self {
+        let (to, input) = tokio::io::duplex(1024 * 1024);
+        let (output, from) = tokio::io::duplex(1024 * 1024);
+        let profile = profile.to_path_buf();
+        let pace = Pace { connect: Duration::from_millis(10), list: Duration::from_millis(20) };
+        tokio::spawn(async move {
+            if let Err(e) = run_mcp_command_over(&profile, name, false, input, output, pace).await {
+                eprintln!("mini mcp ended: {e}");
+            }
+        });
+        Self { to, from: BufReader::new(from).lines(), next: 0, told: vec![] }
+    }
+
+    async fn line(&mut self) -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(5), self.from.next_line()).await.expect("mini mcp answers").unwrap();
+        serde_json::from_str(&line.expect("mini mcp is still running")).unwrap()
+    }
+
+    async fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params});
+        self.to.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        loop {
+            let v = self.line().await;
+            if v["id"] == self.next {
+                return v;
+            }
+            self.told.push(v["method"].as_str().unwrap_or_default().to_string());
+        }
+    }
+
+    async fn initialize(&mut self) {
+        self.ask("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}})).await;
+        self.to.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
+    }
+
+    async fn call(&mut self, name: &str) -> Value {
+        self.ask("tools/call", json!({"name": name, "arguments": {}})).await["result"].clone()
+    }
+
+    async fn tools(&mut self) -> Vec<String> {
+        let v = self.ask("tools/list", json!({})).await;
+        v["result"]["tools"].as_array().into_iter().flatten().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// Reads until the client hears that the tool list changed.
+    async fn until_list_changed(&mut self) {
+        while !self.told.iter().any(|m| m == "notifications/tools/list_changed") {
+            let v = self.line().await;
+            self.told.push(v["method"].as_str().unwrap_or_default().to_string());
+        }
+        self.told.clear();
+    }
+}
+
+fn write_runtime(profile: &std::path::Path, port: u16) {
+    std::fs::write(profile.join("runtime.json"), json!({"port": port, "pid": 1}).to_string()).unwrap();
+}
+
+fn saved(profile: &std::path::Path, slug: &str, token: &str) {
+    std::fs::create_dir_all(profile.join("agents")).unwrap();
+    std::fs::write(profile.join(format!("agents/{slug}.token")), token).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -273,4 +363,34 @@ async fn a_call_waits_as_long_as_an_action_may_take() {
         Ok(InvokeResponse::Ok { output, .. }) => assert_eq!(output, json!({"done": true})),
         other => panic!("{other:?}"),
     }
+}
+
+/// Mini quits and starts again while Claude Code is open, and gets another port. The tools must keep working: Claude
+/// Code starts `mini mcp` once and never looks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mini_mcp_follows_mini_to_another_port() {
+    let host = Arc::new(Host::default());
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let (port, stop) = serve(&host).await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    saved(profile.path(), "claude-code", "tok");
+    let mut client = Client::start(profile.path(), "Claude Code");
+    client.initialize().await;
+    assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+
+    // Mini is closed: the call says so in words a person can act on.
+    drop(stop);
+    std::fs::remove_file(profile.path().join("runtime.json")).unwrap();
+    let away = client.call("notes__create__v1").await;
+    assert_eq!(away["isError"], true, "{away}");
+    let text = away["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Mini is not running"), "{text}");
+
+    // It is back, on another port, and its file is caught half written: neither ends the connection.
+    let (port, _stop) = serve(&host).await;
+    std::fs::write(profile.path().join("runtime.json"), "{\"port\": ").unwrap();
+    assert_eq!(client.call("notes__create__v1").await["isError"], true);
+    write_runtime(profile.path(), port);
+    assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
 }
