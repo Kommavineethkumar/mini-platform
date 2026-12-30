@@ -29,6 +29,8 @@ const withChanges = (t: Tool): Tool => {
 export interface Outcome { result: RunResult; printed: string[]; inspected: unknown[]; ms: number }
 
 export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
+/** A view's name without what a person does not count: capitals, spaces, dashes. "C" and "C++" are two names, and so are two in Hindi. */
+const nameOf = (title: string): string => title.normalize("NFKC").toLowerCase().replace(/[\s\-_.,:;!?]+/g, " ").trim();
 
 const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
 // One and the same for every script, like the built-ins (lang/builtins.ts).
@@ -243,7 +245,10 @@ export class Session {
     if (!whenSrc || !buildSrc) throw new TypeError("defineView needs functions written in the script, not built-in ones");
     const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n${together ? "" : `  when: ${whenSrc},\n`}  ${together ? "together" : "build"}: ${buildSrc},\n});`;
     // Defining the view again from Play keeps the changes the person accepted by talking, and what it is to the team.
-    const id = slug(title);
+    // The id is made of Latin letters only, so many names come to the same one: the name says which view it is.
+    const base = slug(title), same = [...this.tools.values()].filter((t) => nameOf(t.title) === nameOf(title));
+    let id = (same.find((t) => t.id === base) ?? same[0])?.id ?? base;
+    if (!same.length) for (let n = 2; this.tools.has(id); n++) id = `${base}-${n}`;
     const { changes, shareId, from } = this.tools.get(id) ?? {};
     this.saving.push(this.saveTool({ id, title, source, enabled: true, ...(changes && { changes }), ...(shareId && { shareId }), ...(from && { from }) }));
   }
