@@ -56,7 +56,7 @@ describe("checkin.list.v1", () => {
     expect(out.checkins.map(c => [c.id, c.day, c.health, c.mine, c.author])).toEqual([["c", "2026-12-23", "on_track", true, "You"], ["b", "2026-12-20", "at_risk", true, "You"], ["a", "2026-12-01", "on_track", true, "You"]]);
     expect(out.checkins[0]?.text).toBe(body("- Sent the invoice"));
     expect(out).toMatchObject({ more: 0, canChange: true });
-    expect(ops).toEqual(["get"]);
+    expect(new Set(ops)).toEqual(new Set(["get", "getMany"]));
     expect(await list(undefined, own().ctx)).toEqual({ checkins: [], more: 0, canChange: true });
   });
   it("narrows by day, words and how many, and says how many more there are", async () => {
@@ -103,6 +103,16 @@ describe("checkin.list.v1", () => {
     const many = Array.from({ length: 200 }, (_, i) => said(`r${i}`, "2026-12-22", "u1", body("- A")));
     expect(await list({ limit: 2 }, team(many, { me: "u1" }).ctx)).toMatchObject({ more: 198, older: true });
     await expect(list({}, team([], { me: "u1", status: 404 }).ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("one's own from before the newest 200", () => {
+  it("are listed and found, and said to be too old for a change", async () => {
+    const { ctx, store } = own(three());
+    store.set("checkin:local:local%3Aone::updates-past:2025", [row("z", "2025-03-04", body("- Opened the shop"))]);
+    expect((await list({}, ctx)).checkins.map(c => c.id)).toEqual(["c", "b", "a", "z"]);
+    expect((await list({ query: "shop" }, ctx)).checkins).toMatchObject([{ id: "z", day: "2025-03-04" }]);
+    await expect(update({ id: "z", next: "- More" }, ctx)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("too old") });
   });
 });
 

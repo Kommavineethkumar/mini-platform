@@ -2,11 +2,12 @@
 // The Calendar view: a team by day, a person's own month, the day beside it, a history, the filters and the keyboard.
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { body, button, click, fake, local, mount, must, post, request, reset, root, saveLocal, send, settle, SHARED, state } from "./labsHarness";
+import { body, button, click, fake, local, LOCAL, mount, must, post, request, reset, root, saveLocal, send, settle, SHARED, state } from "./labsHarness";
 import { joinRooms, makeRoom } from "./roomHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
 import type { DaysValue } from "../src/checkinDays";
+import { key as keyOf } from "../src/service";
 
 // A Wednesday.
 const NOW = local(2026, 12, 16, 15), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -106,7 +107,7 @@ it("filters by health, by what is in the way and by words", async () => {
 });
 
 it("asks for the earlier check-ins by itself when somebody goes back past them", async () => {
-  const many = Array.from({ length: 50 }, (_, i) => post(`x${i}`, local(2026, 12, 16, 9) - i * 3_600_000, body("- Work", "", ""), asha));
+  const many = Array.from({ length: 50 }, (_, i) => post(`x${i}`, local(2026, 12, 16, 9) - i * 4 * 3_600_000, body("- Work", "", ""), asha));
   state.updates = many;
   await mount(App); await calendar();
   const asked = () => request.mock.calls.filter(c => String(c[2]).includes("limit=200")).length;
@@ -138,6 +139,19 @@ it("reads on past the newest 200, a page at a time and only as far as the days t
   const before = pages();
   await act(async () => { tab("Check-ins").click(); }); await settle(); await calendar();
   expect(pages()).toBe(before);
+});
+
+it("goes back past the newest 200 of one's own, to the first one kept here", async () => {
+  state.context = LOCAL;
+  const all = lots(300).map(u => ({ ...u, author: { name: "You" } }));
+  saveLocal(all.slice(0, 200));
+  state.store.set(`${keyOf(LOCAL, "updates")}-past:2026`, all.slice(200));
+  await mount(App); await calendar();
+  await goTo("2026-10-05");
+  expect(square("Monday, October 5").getAttribute("aria-label")).toContain("3 check-ins");
+  expect(root.textContent).not.toContain("The first check-in kept here");
+  await goTo("2026-09-16");
+  expect(root.textContent).toContain("The first check-in kept here is from Sep 8.");
 });
 
 it("says where it stops with a portal that cannot look further back", async () => {

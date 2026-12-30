@@ -1,7 +1,8 @@
 // Deleting one of your own check-ins, and putting it back. Only in a workspace that is the person's own, where this app keeps the
 // list on this device and nobody else reads it: what is posted to a shared project has been read and answered by others.
 import { personal, type Context, type Update } from "./core";
-import { key, savedHistory, type Client } from "./service";
+import { pastOwn } from "./pastOwn";
+import { key, OWN_LISTED, savedHistory, type Client } from "./service";
 
 /** Change the list as it is stored now. Another window can post meanwhile; only a confirmed conflict is tried again. */
 async function change(client: Client, c: Context, next: (list: Update[]) => Update[]): Promise<void> {
@@ -11,8 +12,11 @@ async function change(client: Client, c: Context, next: (list: Update[]) => Upda
     const read = await client.history("getMany", { keys: [k], expectedWorkspace }).catch(() => null);
     const list = read?.values && Object.hasOwn(read.values, k) ? savedHistory(read.values[k]) : null;
     if (!list) throw new Error("Could not read your check-ins. Nothing was changed.");
-    const value = next(list);
-    if (value === list) return;
+    const kept = next(list), last = kept.at(-1);
+    if (kept === list) return;
+    // A full list stays full while there are earlier ones: a shorter one says that nothing came before it, and what was marked in or
+    // shown with those would count as taken back.
+    const value = last && list.length >= OWN_LISTED && kept.length < OWN_LISTED ? [...kept, ...(await pastOwn(client, c, last)).slice(0, OWN_LISTED - kept.length)] : kept;
     const result = await client.history("compareExchange", {
       key: k, expectedWorkspace, expected: { present: true, value: list }, replacement: { present: true, value },
     }).catch(() => null);

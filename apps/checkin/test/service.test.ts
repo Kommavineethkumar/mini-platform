@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { makeDraft, post, snapshot, updates, type Client } from "../src/service";
-import type { Context } from "../src/core";
+import { earlierThan, makeDraft, post, snapshot, updates, type Client } from "../src/service";
+import type { Context, Update } from "../src/core";
+import { deleteOwn } from "../src/deleteOwn";
 const context: Context = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/p_1" };
 describe("portal requests", () => {
   it("drafts from the active board using the signed-in user's tasks", async () => {
@@ -127,15 +128,59 @@ describe("local check-in history", () => {
     await expect(updates(client, ctx)).rejects.toThrow("history is invalid");
   });
 
-  it.each([0, 200])("compares a present history of %i posts and caps it at 200", async count => {
+  it.each([0, 199])("compares a present history of %i posts and adds to it", async count => {
     const previous = Array.from({ length: count }, (_, i) => ({ id: String(i), body: "Earlier", createdAt: i, health: "on_track" }));
     const history = vi.fn().mockResolvedValueOnce({ values: { [key]: previous } }).mockResolvedValueOnce({ swapped: true });
     const update = await submit(history);
     expect(history).toHaveBeenCalledWith("getMany", { keys: [key], expectedWorkspace: ctx.workspace });
     expect(history).toHaveBeenCalledWith("compareExchange", {
       key, expectedWorkspace: ctx.workspace, expected: { present: true, value: previous },
-      replacement: { present: true, value: [update, ...previous.slice(0, 199)] },
+      replacement: { present: true, value: [update, ...previous] },
     });
+  });
+
+  /** The app's storage, as the host keeps it. `fails`: keys that cannot be written. */
+  const device = (list: unknown[], fails = /^$/) => {
+    const store = new Map<string, unknown>([[key, list]]);
+    const history = (async (op: string, a: any) => {
+      if (op === "getMany") return { values: Object.fromEntries(a.keys.filter((k: string) => store.has(k)).map((k: string) => [k, structuredClone(store.get(k))])) };
+      if (fails.test(a.key)) throw new Error("disk");
+      const swapped = a.expected.present === store.has(a.key) && JSON.stringify(a.expected.value) === JSON.stringify(store.get(a.key));
+      if (swapped) store.set(a.key, structuredClone(a.replacement.value));
+      return { swapped };
+    }) as Client["history"];
+    return { store, history, client: { history } as Client, ids: () => (store.get(key) as Update[]).map(u => u.id) };
+  };
+  const old = (n: number, last = Date.UTC(2026, 11, 30)) => Array.from({ length: n }, (_, i): Update => ({ id: `u${String(n - i).padStart(3, "0")}`, health: "on_track", body: "## Completed\n- A\n\n## Up next\nNone\n\n## Blockers\nNone", createdAt: last - i * 86_400_000 }));
+
+  it("loses nobody's oldest check-in when the list is full: it is put away, and read on from there", async () => {
+    const all = old(400), d = device(all.slice(0, 200));
+    d.store.set(`${key}-past:2026`, [...all.slice(200, 364), { id: "newer", kind: "something else" }]);
+    d.store.set(`${key}-past:2025`, all.slice(364));
+    const posted = [await submit(d.history), await submit(d.history)];
+    expect(d.ids()).toEqual([posted[1]?.id, posted[0]?.id, ...all.slice(0, 198).map(u => u.id)]);
+    const first = all[197] as Update, next = await earlierThan(d.client, ctx, first);
+    expect(next?.map(u => u.id)).toEqual(all.slice(198, 398).map(u => u.id));
+    expect((await earlierThan(d.client, ctx, next?.at(-1) as Update))?.map(u => u.id)).toEqual(all.slice(398).map(u => u.id));
+    // What could not be read stays there.
+    expect(d.store.get(`${key}-past:2026`)).toContainEqual({ id: "newer", kind: "something else" });
+  });
+
+  it("fills a full list up again from there when one is deleted", async () => {
+    const all = old(205), d = device(all.slice(0, 200));
+    d.store.set(`${key}-past:2026`, all.slice(200));
+    await deleteOwn(d.client, ctx, all[3] as Update);
+    expect(d.ids()).toEqual(all.slice(0, 201).filter((_, i) => i !== 3).map(u => u.id));
+    const few = device(old(3));
+    await deleteOwn(few.client, ctx, old(3)[2] as Update);
+    expect(few.ids()).toHaveLength(2);
+  });
+
+  it("keeps the list longer for a while when the oldest cannot be put away", async () => {
+    const all = old(200), d = device(all, /-past/);
+    await submit(d.history);
+    expect(d.ids()).toHaveLength(201);
+    expect(d.ids().at(-1)).toBe(all.at(-1)?.id);
   });
 
   it("leaves unreadable history alone, including present null and damaged entries", async () => {

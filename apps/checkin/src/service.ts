@@ -5,6 +5,7 @@ import { sinceToday, withoutTaskTimes } from "./fromDay";
 import { readPeople, type Member } from "./whosin";
 import { readTasks, type BoardTasks, type Column } from "./boardTasks";
 import { lastOwn } from "./leftOff";
+import { pastOwn, putAway } from "./pastOwn";
 import { boardCandidates, draftSince, readPicks, sinceOf, sinceWords, type Since, type SinceDraft } from "./sinceLast";
 export interface Client {
   get<T>(key: string): Promise<T | null>;
@@ -119,6 +120,8 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
   }
   return value;
 }
+/** How many of a person's own stand in the list of this device. Those before them are in pastOwn.ts. */
+export const OWN_LISTED = 200;
 /** How many of a project's check-ins the portal sends by itself, and the most it ever sends. */
 export const FEED_FIRST = 50, FEED_MOST = 200;
 /** `most`: ask a project for up to this many. */
@@ -135,8 +138,9 @@ export const readFurther = async (client: Client, c: Context, near: Update[], en
 export const updatesUntil = async (client: Client, c: Context, enough: (feed: Update[]) => boolean): Promise<Update[]> => readFurther(client, c, await updates(client, c), enough);
 /** Whether they go back to a moment. */
 export const reachesBack = (feed: readonly Update[], to: number): boolean => feed.some(u => u.createdAt <= to);
-/** The page of a project's check-ins that comes before this one, newest first. Null from a portal that cannot look back that far yet: it sends the newest ones again. */
+/** The page of check-ins that comes before this one, newest first: a project's, or one's own that were put away (pastOwn.ts). Null from a portal that cannot look back that far yet: it sends the newest ones again. */
 export async function earlierThan(client: Client, c: Context, u: Pick<Update, "id" | "createdAt">): Promise<Update[] | null> {
+  if (personal(c) || !c.project) return (await pastOwn(client, c, u)).slice(0, FEED_MOST);
   const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates?limit=${FEED_MOST}&before=${u.createdAt}&beforeId=${encodeURIComponent(u.id)}`);
   const list = savedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
   return list.some(x => x.id === u.id || x.createdAt > u.createdAt) ? null : list;
@@ -154,10 +158,12 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
     const values = read?.values;
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Could not read check-in history. Check the workspace and try again.");
     const present = Object.hasOwn(values, k);
-    const previous = present ? savedHistory(values[k]) : [];
+    const previous = present ? savedHistory(values[k]) : [], over = previous.slice(OWN_LISTED - 1);
+    // The oldest make room, once they are kept elsewhere. Until then the list is a little longer, and the next one tries again.
+    const away = !over.length || await putAway(client, c, over).then(() => true, () => false);
     const result = await client.history("compareExchange", {
       key: k, expectedWorkspace, expected: present ? { present, value: previous } : { present },
-      replacement: { present: true, value: [u, ...previous.slice(0, 199)] },
+      replacement: { present: true, value: [u, ...(away ? previous.slice(0, OWN_LISTED - 1) : previous)] },
     }).catch(() => null);
     if (result?.swapped === true) return u;
     if (result?.swapped !== false) throw new Error("Could not confirm the check-in. Review recent posts before trying again.");

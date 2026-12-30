@@ -1,5 +1,5 @@
 // The check-ins from before the ones the page has. The list stays at a project's newest 200, so it opens quickly; the calendar reads on
-// from there, a page at a time, as somebody goes back. A person's own are all on this device, so there is nothing to ask for.
+// from there, a page at a time, as somebody goes back. A person's own go on in what this device has put away (pastOwn.ts).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain, type Context, type Update } from "./core";
 import { earlierThan, FEED_MOST, type Client } from "./service";

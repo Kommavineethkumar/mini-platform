@@ -14,6 +14,7 @@ import { EntryMore, EntryWent } from "./EntryMore";
 import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
 import { checkinsMarkdown, ownCheckins } from "./ownCheckins";
+import { pastOwn } from "./pastOwn";
 import { useKeepFocus } from "./keepFocus";
 import { blank, UNREAD, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
@@ -884,7 +885,8 @@ export function App() {
     const me = sharedFeed ? await signedIn(client) : "only-me";
     if (activeContext.current !== ctx) return;
     if (!me) throw new Error("Could not tell which check-ins are yours. Try again.");
-    const own = ownCheckins(all, me);
+    const first = all.reduce<Update | null>((o, u) => !o || u.createdAt < o.createdAt ? u : o, null);
+    const own = ownCheckins(!sharedFeed && first ? [...all, ...await pastOwn(client, ctx, first)] : all, me);
     if (!own.length) { setNotice("None of these check-ins is yours."); return; }
     const saved = saveMarkdown(`Check-ins ${dayStamp()}.md`, checkinsMarkdown(own, at => new Date(at).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })));
     setNotice(saved ? `Saved ${own.length} ${own.length === 1 ? "check-in" : "check-ins"} as a Markdown file.` : "The file could not be saved.");

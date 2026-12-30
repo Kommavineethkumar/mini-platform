@@ -6,6 +6,7 @@ import { personal, type Context, type Health, type Update } from "./core";
 import { dayString } from "./days";
 import { deleteOwn, putBackOwn } from "./deleteOwn";
 import { boxesOf, changeOwn } from "./ownEdit";
+import { pastOwn } from "./pastOwn";
 import { matches } from "./recent";
 import { healthValues, keep, key, savedHistory, signedIn, updates, type Client } from "./service";
 
@@ -33,7 +34,8 @@ export async function listCheckins(client: Client, c: Context, input: ListIn | u
   if (since && until && since > until) throw problem('"since" must not be after "until".');
   const limit = Math.max(1, Math.min(Math.floor(Number(input?.limit)) || LIST_USUAL, LIST_MOST));
   const shared = !personal(c) && !!c.project;
-  const [feed, me] = await Promise.all([updates(client, c, READ_MOST), shared ? signedIn(client).catch(() => null) : null]);
+  const [newest, me] = await Promise.all([updates(client, c, READ_MOST), shared ? signedIn(client).catch(() => null) : null]);
+  const first = newestFirst(newest).at(-1), past = !shared && first ? await pastOwn(client, c, first).catch(() => null) : [], feed = [...newest, ...(past ?? [])];
   // Nobody is told that none of them is theirs because it could not be asked who they are.
   if (input?.mine === true && shared && !me) throw problem("Mini could not tell which of these check-ins are yours. Try again, or ask for everyone's.", "upstream_error");
   /** What Mini put together from others is nobody's own check-in, whoever's name it carries. */
@@ -48,7 +50,7 @@ export async function listCheckins(client: Client, c: Context, input: ListIn | u
       ...(u.title ? { title: u.title } : {}), text: u.body.length > TEXT_MOST ? `${u.body.slice(0, TEXT_MOST)}…` : u.body,
       ...(u.body.length > TEXT_MOST ? { cut: true as const } : {}), ...(isAutomatic(u) ? { automatic: true as const } : {}),
     })),
-    more: Math.max(0, fits.length - limit), ...(feed.length >= READ_MOST ? { older: true as const } : {}), canChange: personal(c),
+    more: Math.max(0, fits.length - limit), ...(!past || (newest.length >= READ_MOST && !past.length) ? { older: true as const } : {}), canChange: personal(c),
   };
 }
 
@@ -74,6 +76,7 @@ function idIn(v: unknown): string {
 /** The check-in as it reads now, and as `expectedMark` says it did when that is given. */
 async function find(client: Client, c: Context, id: string, expectedMark: unknown): Promise<Update> {
   const u = (await updates(client, c)).find(x => x.id === id);
+  if (!u && (await pastOwn(client, c, { id: "", createdAt: Date.now() }).catch(() => [])).some(x => x.id === id)) throw problem("That check-in is too old to be changed or deleted: only the newest 200 can be.", "conflict");
   if (!u) throw problem("There is no check-in with that id here. checkin.list.v1 lists them.", "not_found");
   if (expectedMark !== undefined && expectedMark !== markOf(u)) throw problem("That check-in changed since, so it was left as it is.", "conflict");
   return u;
