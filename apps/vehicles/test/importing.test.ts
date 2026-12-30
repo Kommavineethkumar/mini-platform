@@ -73,7 +73,52 @@ describe("files of other apps", () => {
   });
 });
 
+describe("numbers of other countries", () => {
+  const fills = async (text: string, more: Record<string, unknown> = {}) => { const id = await car("Golf", { currency: "EUR", ...more }); await run("vehicles.import.v1", { text, vehicle: id }); return (await run("vehicles.get.v1", { vehicle: id })).fills.map((f) => [f.odometer, f.amount, f.cost]); };
+  it("reads points for thousands and a comma for decimals, all through the file", async () => {
+    expect(await fills("Date;Odometer;Litres;Total cost\n01.12.2026;12.345;35,125;1.234,50\n02.12.2026;12.845;40,5;62,10 €\n05.12.2026;13.456,5;41;1.062\n")).toEqual([[13456.5, 41, 1062], [12845, 40.5, 62.1], [12345, 35.125, 1234.5]]);
+  });
+  it("knows an odometer in thousands where nothing else in the file tells", async () => {
+    expect(await fills("Date;Odometer;Litres;Total cost\n01.12.2026;12.345;35;60\n02.12.2026;12.845;41;62\n")).toEqual([[12845, 41, 62], [12345, 35, 60]]);
+  });
+  it("still reads a point before the decimals where the file writes one", async () => {
+    expect(await fills('Date,Odometer,Litres,Total cost\n2026-12-01,950.000,35.125,45.123\n2026-12-02,1200.500,40.5,"1,062"\n')).toEqual([[1200.5, 40.5, 1062], [950, 35.125, 45.12]]);
+  });
+  it("reads a cost with its currency beside it, and says when one was not understood", async () => {
+    const text = 'Date,Odometer,Litres,Cost\n2026-12-01,1000,30,"Rs. 3,000"\n2026-12-02,1100,30,Rs.3100.50\n2026-12-03,1200,30,free\n2026-12-04,1300,30,-\n', id = await car();
+    expect((await run("vehicles.import.preview.v1", { text, vehicle: id })).notes).toEqual(["1 row has a cost that was not understood. It comes without it."]);
+    await run("vehicles.import.v1", { text, vehicle: id });
+    expect((await run("vehicles.get.v1", {})).fills.map((f) => f.cost)).toEqual([undefined, undefined, 3100.5, 3000]);
+  });
+});
+
 describe("what is here already", () => {
+  it("brings back what cost nothing, an odometer at 0, three decimals and the order of a day", async () => {
+    await car("Leaf", { currency: "KWD" });
+    await run("vehicles.work.v1", { what: "Recall", odometer: 0, cost: 0 });
+    await run("vehicles.fill.v1", { odometer: 100, amount: 30, cost: 1.255 });
+    await run("vehicles.fill.v1", { odometer: 300, amount: 10, cost: 2.125, full: false });
+    await run("vehicles.fill.v1", { odometer: 300, amount: 10 });
+    const plain = async () => { const b = await run("vehicles.get.v1", {}); return [b.economy, b.fills.map(({ id: _, ...f }) => f), b.works.map(({ id: _, ...w }) => w)]; };
+    const was = await plain(), { csv } = await run("vehicles.export.v1", {}), [v] = (await run("vehicles.list.v1", {})).vehicles;
+    expect(was[0]).toBe(10);
+    expect((await run("vehicles.import.preview.v1", { text: csv, vehicle: v?.id ?? "" })).adds).toBe(0);
+    restore();
+    start();
+    await run("vehicles.import.v1", { text: csv });
+    expect(await plain()).toEqual(was);
+  });
+  it("brings back a cost from before the currency was changed", async () => {
+    const id = await car("Civic", { currency: "USD" });
+    await run("vehicles.fill.v1", { odometer: 100, amount: 30, cost: 12.55 });
+    await run("vehicles.vehicle.v1", { id, currency: "JPY" });
+    const { csv } = await run("vehicles.export.v1", {});
+    expect((await run("vehicles.import.preview.v1", { text: csv, vehicle: id })).adds).toBe(0);
+    restore();
+    start();
+    await run("vehicles.import.v1", { text: csv });
+    expect((await run("vehicles.get.v1", {})).fills[0]?.cost).toBe(12.55);
+  });
   it("brings back everything this app saved, as it was", async () => {
     await car("My, car");
     await run("vehicles.fill.v1", { odometer: 100.5, amount: 12.25, cost: 1200.5, day: "2026-12-01", full: false, missed: true });

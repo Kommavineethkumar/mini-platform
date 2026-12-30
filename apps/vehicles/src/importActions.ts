@@ -4,6 +4,7 @@ import { type Found, leftParts } from "@mini/bring/found";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Fill, type Given, makeFill, makePaper, makeVehicle, makeWork, type Paper, problem, rowOf, type Vehicle, type Work, ENTRIES_MAX, VEHICLES_MAX, cleanText } from "./core";
 import { currencyOf } from "@mini/types/currencies";
+import { toKept } from "./money";
 import { type FileRead, type LeftReason, readFile } from "./fromFile";
 import { type Kept, partsWord, planImport, sampleOf } from "./importPlan";
 
@@ -56,7 +57,7 @@ export async function preview(hands: Hands, i: FileInput, today: string): Promis
   const parts = partsWord({ fills: plan.fills.length, works: plan.works.length, papers: plan.papers.length }, v.fuel === "kwh");
   return {
     adds, message: adds ? `${parts} to add to ${made ? `a new vehicle, ${v.name}` : v.name}.` : "Nothing to add.", sample: sampleOf(plan, v, today),
-    notes: [...(plan.known ? [plan.known === 1 ? "1 row is already here, so it is not added again." : `${plan.known} rows are already here, so they are not added again.`] : []), ...(file.from === "Fuelio" ? ["Places, pictures and reminders do not come along."] : [])],
+    notes: [...(plan.known ? [plan.known === 1 ? "1 row is already here, so it is not added again." : `${plan.known} rows are already here, so they are not added again.`] : []), ...(file.costless ? [file.costless === 1 ? "1 row has a cost that was not understood. It comes without it." : `${file.costless} rows have a cost that was not understood. They come without it.`] : []), ...(file.from === "Fuelio" ? ["Places, pictures and reminders do not come along."] : [])],
     ...leftParts(plan.left, REASONS), newName: made ? v.name : cleanText(file.name) || "My vehicle", ...(file.from ? { from: file.from } : {}), dayFirst: file.dayFirst, ...(file.dayExample ? { dayExample: file.dayExample } : {}),
   };
 }
@@ -72,8 +73,10 @@ export async function run(ctx: WorkerCtx, hands: Hands, i: FileInput & { name?: 
   const entries: [string, Fill | Work | Paper][] = [];
   // The order inside a day is the file's own. Every value passes the same checks as one that was typed.
   const put = (type: "fill" | "work" | "paper", n: number, make: (key: string, moment: number) => Fill | Work | Paper): void => { const key = `${type}:${at}:${id}${n.toString(36).padStart(4, "0")}`; entries.push([key, make(key, now + n / 1000)]); };
-  plan.fills.forEach((f, n) => { put("fill", n, (key, t) => makeFill(f as unknown as Given, undefined, key, t, today, v)); });
-  plan.works.forEach((w, n) => { put("work", n, (key, t) => makeWork(w as unknown as Given, undefined, key, t, today, v)); });
+  // A cost is checked by the file's reader already, and can be from before the vehicle's currency was changed (core.ts).
+  const costed = <T extends Fill | Work>(e: T, cost: number | undefined): T => (cost === undefined ? e : { ...e, cost: toKept(cost) });
+  plan.fills.forEach(({ cost, ...f }, n) => { put("fill", n, (key, t) => costed(makeFill(f as unknown as Given, undefined, key, t, today, v), cost)); });
+  plan.works.forEach(({ cost, ...w }, n) => { put("work", n, (key, t) => costed(makeWork(w as unknown as Given, undefined, key, t, today, v), cost)); });
   plan.papers.forEach((p, n) => { put("paper", n, (key, t) => makePaper(p as unknown as Given, undefined, key, t, today)); });
   const leftOut = plan.left.length, answer = { id, vehicle: v.id, alreadyHere: plan.known, leftOut };
   if (!entries.length) return { ...answer, added: 0, message: "Nothing was added." };

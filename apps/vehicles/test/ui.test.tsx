@@ -79,6 +79,17 @@ describe("with a car", () => {
     expect(rows()[0]).toBe("30 L · ₹3,12024 Dec · 23,010 km".replace("30 L · ₹3,120", "25 L · ₹2,612.50").replace("23,010 km", "23,460 km18 km/L"));
     expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/LFuel cost₹5.81 per kmOdometer23,460 kmSpent in 2026₹5,732.50");
   });
+  it("takes an odometer with a point for the thousands and litres with three decimals after a comma", async () => {
+    await mount();
+    await press("Add fill-up");
+    await type("Odometer", "23.010"); await type("Litres", "35,125"); await press("Add fill-up", top());
+    expect(rows()).toEqual(["35.125 L24 Dec · 23,010 km"]);
+    // A number that was kept before with decimals stays as it is while nobody types over it.
+    const { id } = await run("vehicles.fill.v1", { odometer: 100.125, amount: 1.5, day: "2026-12-01" });
+    await act(async () => { for (const f of shell.listeners.get("visibility") ?? []) f(true); }); await settle(100);
+    await press("1.5 L"); await type("Litres", "2"); await press("Save changes", top());
+    expect((await run<{ fills: { id: string; odometer: number; amount: number }[] }>("vehicles.get.v1", {})).fills.find((f) => f.id === id)).toMatchObject({ odometer: 100.125, amount: 2 });
+  });
   it("keeps the form open with what is wrong, and what was typed", async () => {
     await mount();
     await press("Add fill-up");

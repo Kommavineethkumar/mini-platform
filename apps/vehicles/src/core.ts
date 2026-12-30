@@ -47,13 +47,26 @@ export function numberText(n: number, currency = ""): string {
 /** A figure that was worked out: one decimal, and none from 100 on. */
 const worked = (n: number): string => numberText(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 
-/** A number as a person types it: "23,410", "1,23,456", "35.2", or "35,2" with a decimal comma. Null when it is not one. */
-export function readNumber(text: string): number | null {
-  const t = text.trim().replace(/[\s\u00a0'’]/g, "");
-  if (/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return Number(t);
-  if (/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
-  return /^\d+,\d{1,2}$/.test(t) ? Number(t.replace(",", ".")) : null;
+export type Mark = "." | ",";
+/**
+ * A number as a person types it: "23,410", "1,23,456", "35.2", or "35,2" with a decimal comma. Null when it is not one. Of two marks the
+ * last one begins the decimals, and one that stands there more than once groups thousands. Only a single mark with three digits after it
+ * can be either: `three` says for that one whether decimals begin there.
+ */
+export function numberIn(text: string, three: (mark: Mark, head: string) => boolean): number | null {
+  const t = text.trim().replace(/[\s\u00a0\u202f'’]/g, "");
+  if (/^\d+$/.test(t)) return Number(t);
+  if (!/^\d*(?:[.,]\d+)+$/.test(t)) return null;
+  const at = Math.max(t.lastIndexOf("."), t.lastIndexOf(",")), mark = t[at] as Mark, head = t.slice(0, at), tail = t.slice(at + 1), other = mark === "." ? "," : ".";
+  const single = !head.includes(mark), open = single && !head.includes(other) && tail.length === 3 && /^[1-9]\d{0,2}$/.test(head);
+  const decimals = open ? three(mark, head) : single, whole = decimals ? head : t, group = decimals ? other : mark;
+  if (/[.,]/.test(whole) && !new RegExp(`^\\d{1,3}(?:\\${group}\\d{2,3})*\\${group}\\d{3}$`).test(whole)) return null;
+  return Number(`${whole.replace(/[.,]/g, "") || "0"}${decimals ? `.${tail}` : ""}`);
 }
+export const readNumber = (text: string): number | null => numberIn(text, (mark) => mark === ".");
+/** No odometer shows thousandths and nobody fills up a thousand litres, so "23.410" is 23410 km and "35,125" is 35.125 litres. */
+export const readOdometer = (text: string): number | null => numberIn(text, () => false);
+export const readAmount = (text: string): number | null => numberIn(text, () => true);
 
 export const economyUnit = (v: VehicleRow): string => `${v.distance}/${FUEL_WORDS[v.fuel].unit}`;
 export const economyText = (n: number, v: VehicleRow): string => `${worked(n)} ${economyUnit(v)}`;

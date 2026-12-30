@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookOf, checkOdometer, dueOf, type Fill, figures, findVehicle, numberText, type Paper, paperRows, rateOf, readFill, readNumber, readPaper, readVehicle, readWork, type Vehicle, type Work } from "../src/core";
+import { bookOf, checkOdometer, dueOf, type Fill, figures, findVehicle, numberText, type Paper, paperRows, rateOf, readAmount, readFill, readNumber, readOdometer, readPaper, readVehicle, readWork, type Vehicle, type Work } from "../src/core";
 
 const TODAY = "2026-12-24";
 const car: Vehicle = { v: 1, id: "car:a", name: "Swift", kind: "car", distance: "km", fuel: "l", currency: "INR", at: 1 };
@@ -12,6 +12,11 @@ describe("numbers", () => {
   it("reads what people type", () => {
     expect(["23410", "23,410", "1,23,456", "35.2", "35,2", "35,25", " 1 200 ", "35.125", ".5"].map(readNumber)).toEqual([23410, 23410, 123456, 35.2, 35.2, 35.25, 1200, 35.125, 0.5]);
     expect(["", "abc", "-5", "1,2,3", "12 l", "1.2.3"].map(readNumber)).toEqual([null, null, null, null, null, null]);
+  });
+  it("reads an odometer and an amount as they are written in other countries", () => {
+    expect(["23.410", "1.234.567", "12.345,6", "23,410", "12345.678", "1.500", "900,5", "0.250"].map((t) => readOdometer(t))).toEqual([23410, 1234567, 12345.6, 23410, 12345.678, 1500, 900.5, 0.25]);
+    expect(["35,125", "35.125", "1.040,5", "1,040.5", "40,5", ",5"].map((t) => readAmount(t))).toEqual([35.125, 35.125, 1040.5, 1040.5, 40.5, 0.5]);
+    expect(["12.34.567,1", "1.23,4.5", "12.", "1,,5", "1..5"].flatMap((t) => [readOdometer(t), readAmount(t)]).filter((n) => n !== null)).toEqual([1234567.1, 1234567.1]);
   });
   it("writes every decimal that was typed, and groups as in India beside rupees", () => {
     expect([numberText(1234567.125), numberText(1234567.5, "INR"), numberText(0), numberText(100000, "INR")]).toEqual(["1,234,567.125", "12,34,567.5", "0", "1,00,000"]);

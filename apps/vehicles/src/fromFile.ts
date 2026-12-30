@@ -4,9 +4,9 @@
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import type { Book, Distance, Fuel } from "./core";
-import { cleanText, distanceWord, fuelWords, NOTE_MAX, NUMBER_MAX, readNumber, TEXT_MAX } from "./core";
-import { isCurrency } from "@mini/types/currencies";
-import { MAX_WHOLE } from "./money";
+import { cleanText, distanceWord, fuelWords, type Mark, NOTE_MAX, NUMBER_MAX, numberIn, TEXT_MAX } from "./core";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { MAX_WHOLE, SCALE } from "./money";
 
 export const FILE_MAX = 2_000_000, ROWS_MAX = 10_000;
 
@@ -24,6 +24,8 @@ export interface FileRead {
   left: Left[];
   dayFirst: boolean;
   dayExample?: { text: string; date: string };
+  /** Rows with a cost that was not understood: they come without it. */
+  costless: number;
 }
 
 // ------------------------------------------------------------------ out
@@ -80,6 +82,19 @@ function tablesOf(text: string): { name: string; table: Table }[] | { help: stri
   return out;
 }
 
+/** A number without what is written around it: "€ 45,10", "Rs. 1,200", "12.345 km". */
+const bare = (v: string): string => v.replace(/^[^\d-]*\p{L}\.?\s*/u, "").replace(/^\p{Sc}\s*/u, "").replace(/\s*[\p{L}\p{Sc}/][^\d]*$/u, "");
+/** Which mark begins the decimals in this table, where its numbers say so ("35,2", "1.234,50", "12345.678", "1.234.567"), or undefined. */
+function decimalMark(numbers: readonly string[]): Mark | undefined {
+  const said = new Set(numbers.flatMap((n): Mark[] => {
+    const [, head = "", mark, tail = ""] = /^([\d.,]*)([.,])(\d+)$/.exec(n.replace(/[\s'’]/g, "")) ?? [];
+    if (!mark) return [];
+    if (head.includes(mark)) return [mark === "." ? "," : "."];
+    return /[.,]/.test(head) || tail.length !== 3 || head.length > 3 || Number(head) === 0 ? [mark as Mark] : [];
+  }));
+  return said.size === 1 ? [...said][0] : undefined;
+}
+
 const YES = /^(?:1|true|yes|y|x)$/i;
 const distanceIn = (unit: string): Distance | undefined => (/^(?:km|kilomet(?:er|re)s?)$/.test(unit) ? "km" : /^(?:mi|miles?)$/.test(unit) ? "mi" : undefined);
 const fuelIn = (word: string): Fuel | undefined => (/^(?:l|lit(?:er|re)s?)$/.test(word) ? "l" : /gal/.test(word) ? "gal" : /^kwh$/.test(word) ? "kwh" : /^kgs?$/.test(word) ? "kg" : undefined);
@@ -93,9 +108,8 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
   if (text.includes("\u0000")) return { help: "This file can’t be read. Export your fill-ups as CSV, then choose that file." };
   const tables = tablesOf(text);
   if ("help" in tables) return tables;
-  const out: FileRead = { entries: [], left: [], dayFirst: dayFirst ?? usual }, kinds = new Map<string, string>();
-  const money = (n: number): number => Math.round(n * 10 ** digits) / 10 ** digits;
-  let found = false;
+  const out: FileRead = { entries: [], left: [], dayFirst: dayFirst ?? usual, costless: 0 }, kinds = new Map<string, string>();
+  let found = false, newestFirst = false;
 
   for (const { name, table: t } of tables) {
     // Fuelio: the vehicle's name, and what its kinds of cost are called.
@@ -105,6 +119,7 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
     const fills = own || (t.at.odometer >= 0 && t.at.amount >= 0 && !/cost|expense|service|income/.test(name)), works = own || (!fills && (t.at.cost >= 0 && t.at.what >= 0));
     if (t.at.date < 0 || (!fills && !works)) continue;
     found = true;
+    newestFirst ||= own;
     const cell = (r: readonly string[], c: Column): string => { const v = (r[t.at[c]] ?? "").trim(); return own ? unguard(v) : v; };
     if (fills) {
       out.distance ??= distanceIn(t.units[t.at.odometer] ?? "") ?? (t.keys.includes("miles") ? "mi" : undefined);
@@ -117,6 +132,11 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
     }
     // Fuelly's "price" is for one litre or gallon.
     const perOne = t.keys.includes("fuelupdate") || (t.at.per >= 0 && t.at.cost < 0);
+    // This app writes its own costs down as they are kept; the others may work one out from a price.
+    const places = own ? SCALE : out.currency ? currencyOf(out.currency).digits : digits, money = (n: number): number => Math.round(n * 10 ** places) / 10 ** places;
+    const mark = decimalMark(t.cells.flatMap((r) => (["odometer", "amount", "cost", "per", "due"] as const).map((c) => bare(cell(r, c))))) ?? (own ? "." : undefined);
+    /** Where no number of the file tells, "12.345" is 12345 km, 12.345 litres, and 12345 of a money without three decimals; "1.789" is a price. */
+    const decimals: Partial<Record<Column, (mark: Mark, head: string) => boolean>> = { amount: () => true, cost: (m) => places === 3 && m === ".", per: (_m, head) => head.length === 1 };
     const days = readDays(t.cells.map((r) => cell(r, "date")), dayFirst, usual);
     out.dayFirst = days.dayFirst;
     if (days.unclear) out.dayExample ??= days.unclear;
@@ -125,7 +145,7 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
       if (!r.some((c) => c.trim())) continue;
       const line = t.lines[i] ?? 0, day = days.days[i] ?? null, raw = cell(r, "date"), entry = cell(r, "entry").toLowerCase();
       const drop = (reason: LeftReason, about = raw): void => { out.left.push({ line, reason, text: cleanText(about).slice(0, 60) }); };
-      const number = (c: Column): number | undefined => { const v = cell(r, c).replace(/^\p{Sc}\s*/u, ""); return v ? readNumber(v) ?? Number.NaN : undefined; };
+      const number = (c: Column): number | undefined => { const all = cell(r, c), v = bare(all); return all && !/^[-–—]+$/.test(all) ? numberIn(v, (m, head) => (mark ? m === mark : decimals[c]?.(m, head) ?? false)) ?? Number.NaN : undefined; };
       const odometer = number("odometer"), given = number(perOne && t.at.per >= 0 ? "per" : "cost"), note = cell(r, "note").slice(0, NOTE_MAX);
       if (own && entry === "runs out") {
         const what = cleanText(cell(r, "what")).slice(0, TEXT_MAX), atOdometer = number("due");
@@ -139,6 +159,7 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
         const amount = number("amount");
         if (odometer === undefined || !(odometer < NUMBER_MAX)) { drop("odometer"); continue; }
         if (!amount || amount >= NUMBER_MAX) { drop("amount"); continue; }
+        if (given !== undefined && !(given < MAX_WHOLE)) out.costless++;
         const cost = given === undefined || !(given < MAX_WHOLE) ? undefined : perOne ? given * amount : given;
         out.entries.push({
           type: "fill", line, day, odometer, amount, ...(cost === undefined ? {} : { cost: money(cost) }),
@@ -149,12 +170,16 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
       if (YES.test(cell(r, "income"))) { drop("income", cell(r, "what")); continue; }
       const what = cleanText(cell(r, "what") || kinds.get(cell(r, "category"))).slice(0, TEXT_MAX);
       if (!what) { drop("empty"); continue; }
-      // Fuelio writes 0 where nothing was typed.
-      const cost = given && given < MAX_WHOLE ? money(given) : undefined;
-      out.entries.push({ type: "work", line, day, what, ...(odometer && odometer < NUMBER_MAX ? { odometer } : {}), ...(cost === undefined ? {} : { cost }), ...(note ? { note } : {}) });
+      // Fuelio writes 0 where nothing was typed; here it is a 0 that was.
+      const cost = (given || (own && given === 0)) && given < MAX_WHOLE ? money(given) : undefined, shown = (odometer || (own && odometer === 0)) && odometer < NUMBER_MAX;
+      if (given !== undefined && !(given < MAX_WHOLE)) out.costless++;
+      out.entries.push({ type: "work", line, day, what, ...(shown ? { odometer } : {}), ...(cost === undefined ? {} : { cost }), ...(note ? { note } : {}) });
     }
   }
   if (!found) return { help: "No fill-ups were found in this file. Mini reads what Fuelio, Drivvo and Fuelly export, and any table with a date, an odometer and how much went in in each row." };
+  // The first of a day was first. This app and many others write the newest on top.
+  const days = out.entries.flatMap((e) => (e.type === "paper" ? [] : [e.day]));
+  if (newestFirst || (days[0] ?? "") > (days[days.length - 1] ?? "")) out.entries.reverse();
   if (!out.entries.length && !out.left.length) return { help: "This file has column names and nothing under them." };
   return out;
 }

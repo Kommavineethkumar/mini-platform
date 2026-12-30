@@ -3,7 +3,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
-import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readNumber, type VehicleRow, type WorkRow } from "./core";
+import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readAmount, readOdometer, type VehicleRow, type WorkRow } from "./core";
 import { CURRENCIES } from "@mini/types/currencies";
 import { addMonths, isDay } from "./days";
 import { odometerHint, offered } from "./known";
@@ -39,7 +39,8 @@ function details(id: string | undefined, all: Input): Input {
   for (const [k, v] of Object.entries(all)) if (v === null || v === "") without.push(k); else out[k] = v;
   return id ? { id, ...out, ...(without.length ? { without } : {}) } : out;
 }
-const typedNumber = (text: string): number | null | undefined => (text.trim() ? readNumber(text) ?? undefined : null);
+/** What is in a box: nothing (null), a number, or what is none. A number that was there stays as it is while nobody types over it. */
+const typedNumber = (text: string, was: number | undefined, read: (text: string) => number | null): number | null | undefined => (was !== undefined && text === String(was) ? was : text.trim() ? read(text) ?? undefined : null);
 /** The cost that was typed. One kept in a currency with more decimals stays as it is unless it is typed again. */
 function typedCost(text: string, was: number | undefined, code: string): { minor: number | null } | { help: string } {
   if (!text.trim()) return { minor: null };
@@ -54,10 +55,10 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
   const v = book.vehicle, words = fuelWords(v.fuel);
   const [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [amount, setAmount] = useState(shownNumber(row?.amount)), [cost, setCost] = useState(shownNumber(row?.cost));
   const [full, setFull] = useState(row?.full ?? true), [missed, setMissed] = useState(row?.missed ?? false), [day, setDay] = useState(row?.day ?? today);
-  const paid = typedCost(cost, row?.cost, v.currency), much = typedNumber(amount);
+  const paid = typedCost(cost, row?.cost, v.currency), much = typedNumber(amount, row?.amount, readAmount);
   const rate = "minor" in paid && paid.minor && much ? `${sayMoney(rateOf(paid.minor, much, v.currency), v.currency)} for each ${words.one}` : "";
   const read = () => {
-    const at = typedNumber(odometer);
+    const at = typedNumber(odometer, row?.odometer, readOdometer);
     if (at === null) return "Type what the odometer shows.";
     if (at === undefined) return "Type the odometer as a number, like 23410.";
     if (!much) return "Type how much went in as a number, like 32.5.";
@@ -66,7 +67,7 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
   };
   return (
     <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>
-      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={row ? undefined : odometerHint(typedNumber(odometer), much, { full, missed }, book)} />
+      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={row ? undefined : odometerHint(typedNumber(odometer, undefined, readOdometer), much, { full, missed }, book)} />
       <div class="vh-pair">
         <Field label={words.many} value={amount} onInput={setAmount} />
         <Field label={costLabel(v)} value={cost} onInput={setCost} hint={rate || undefined} />
@@ -95,7 +96,7 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
   const v = book.vehicle;
   const [what, setWhat] = useState(row?.what ?? ""), [day, setDay] = useState(row?.day ?? today), [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [cost, setCost] = useState(shownNumber(row?.cost)), [note, setNote] = useState(row?.note ?? "");
   const read = () => {
-    const at = typedNumber(odometer), paid = typedCost(cost, row?.cost, v.currency);
+    const at = typedNumber(odometer, row?.odometer, readOdometer), paid = typedCost(cost, row?.cost, v.currency);
     if (!what.trim()) return "Say what was done, like Service or Tyres.";
     if (at === undefined) return "Type the odometer as a number, like 23410.";
     if ("help" in paid) return paid.help;
@@ -121,7 +122,7 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
   // A renewal runs on from the day it ends, or from today once that has passed.
   const from = done && until === (row?.until ?? "") ? done : isDay(until) && until >= today ? until : today, on = !!until && from !== done;
   const read = () => {
-    const due = typedNumber(at);
+    const due = typedNumber(at, row?.atOdometer, readOdometer);
     if (!what.trim()) return "Say what runs out, like Insurance or Next service.";
     if (due === undefined) return "Type the odometer as a number, like 30000.";
     if (!until && due === null) return byOdometer ? "Give the day it is due, or what the odometer shows then." : "Give the last day.";
