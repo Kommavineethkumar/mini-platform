@@ -33,11 +33,12 @@ function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onHistory,
   );
 }
 
-/** What a box holds, laid out for the worker: a left-out detail is named, so a change can take it away. */
-function details(id: string | undefined, all: Input): Input {
-  const out: Input = {}, without: string[] = [];
-  for (const [k, v] of Object.entries(all)) if (v === null || v === "") without.push(k); else out[k] = v;
-  return id ? { id, ...out, ...(without.length ? { without } : {}) } : out;
+/** What the boxes hold, laid out for the worker: a left-out detail is named, so a change can take it away. Of an entry that is there only
+ *  what was changed goes along, so what the Agent or another window changed in it meanwhile stays. */
+function details(row: object | undefined, all: Input): Input {
+  const out: Input = {}, without: string[] = [], was = row as Input | undefined;
+  for (const [k, v] of Object.entries(all)) if (v === null || v === "") { if (was?.[k] !== undefined) without.push(k); } else if (was?.[k] !== v) out[k] = v;
+  return was ? { id: was.id, ...out, ...(without.length ? { without } : {}) } : out;
 }
 /** What is in a box: nothing (null), a number, or what is none. A number that was there stays as it is while nobody types over it. */
 const typedNumber = (text: string, was: number | undefined, read: (text: string) => number | null): number | null | undefined => (was !== undefined && text === String(was) ? was : text.trim() ? read(text) ?? undefined : null);
@@ -63,7 +64,7 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
     if (at === undefined) return "Type the odometer as a number, like 23410.";
     if (!much) return "Type how much went in as a number, like 32.5.";
     if ("help" in paid) return paid.help;
-    return { ...details(row?.id, { odometer: at, amount: much, cost: paid.minor === null ? null : toDecimal(paid.minor), day }), full, missed };
+    return details(row, { odometer: at, amount: much, cost: paid.minor === null ? null : toDecimal(paid.minor), day, full, missed });
   };
   return (
     <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>
@@ -100,7 +101,7 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
     if (!what.trim()) return "Say what was done, like Service or Tyres.";
     if (at === undefined) return "Type the odometer as a number, like 23410.";
     if ("help" in paid) return paid.help;
-    return details(row?.id, { what, day, odometer: at, cost: paid.minor === null ? null : toDecimal(paid.minor), note });
+    return details(row, { what, day, odometer: at, cost: paid.minor === null ? null : toDecimal(paid.minor), note });
   };
   return (
     <Form title={row ? "Change the work" : "Add work done"} sub={v.name} typed={[what, day, odometer, cost, note]} saveLabel={row ? "Save changes" : "Add work"} read={read} {...rest}>
@@ -126,7 +127,7 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
     if (!what.trim()) return "Say what runs out, like Insurance or Next service.";
     if (due === undefined) return "Type the odometer as a number, like 30000.";
     if (!until && due === null) return byOdometer ? "Give the day it is due, or what the odometer shows then." : "Give the last day.";
-    return details(row?.id, { what, until, atOdometer: due });
+    return details(row, { what, until, atOdometer: due });
   };
   return (
     <Form title={done ? "When is the next one?" : row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>
@@ -146,7 +147,7 @@ const KIND_WORDS: { value: Kind; label: string }[] = [{ value: "car", label: "Ca
 export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { row?: VehicleRow; currency: string; kind?: Kind; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(row?.name ?? ""), [kind, setKind] = useState<Kind>(row?.kind ?? first), [distance, setDistance] = useState(row?.distance ?? "km"), [fuel, setFuel] = useState(row?.fuel ?? "l"), [code, setCode] = useState(row?.currency ?? currency);
   const label = (c: (typeof CURRENCIES)[number]) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})`;
-  const read = () => (name.trim() ? { ...(row ? { id: row.id } : {}), name, kind, distance, fuel, currency: code } : "Give it a name, like Swift or Activa.");
+  const read = () => (name.trim() ? details(row, { name, kind, distance, fuel, currency: code }) : "Give it a name, like Swift or Activa.");
   return (
     <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>
       <Segmented kind="choice" label="Kind" value={kind} onChange={setKind} items={KIND_WORDS} />

@@ -147,8 +147,8 @@ export function App() {
     : !common ? null
     : dialog.kind === "costs" ? <CostsDialog {...common} onFill={(row) => setDialog({ kind: "fill", row })} onWork={(row) => setDialog({ kind: "work", row })} />
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, `Fill-up, ${dateText(dialog.row.day, today)}`), onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
-    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
-    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
+    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
   );
 
   const year = today.slice(0, 4), spent = v && book ? spentIn(book, year) : null;

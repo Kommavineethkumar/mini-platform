@@ -99,6 +99,20 @@ describe("with a car", () => {
     expect(top().textContent).toContain("Type the odometer as a number, like 23410.");
     expect(field("Odometer").value).toBe("12a");
   });
+  it("keeps what was changed elsewhere in an entry that is open", async () => {
+    const f = await run("vehicles.fill.v1", { odometer: 1000, amount: 30 }), w = await run("vehicles.work.v1", { what: "Service", note: "At Raj's" });
+    await mount();
+    await press("30 L");
+    await run("vehicles.fill.v1", { id: f.id, cost: 3000, missed: true });
+    await type("Litres", "31"); await press("Save changes", top());
+    await press("Service");
+    await run("vehicles.work.v1", { id: w.id, cost: 5400 });
+    await type("Note", ""); await press("Save changes", top());
+    expect(text()).toContain("Changed: Service");
+    const book = await run<{ fills: object[]; works: object[] }>("vehicles.get.v1", {});
+    expect(book).toMatchObject({ fills: [{ odometer: 1000, amount: 31, cost: 3000, missed: true }], works: [{ what: "Service", cost: 5400 }] });
+    expect(book.works[0]).not.toHaveProperty("note");
+  });
   it("changes, deletes and undoes", async () => {
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 });
     await mount();
