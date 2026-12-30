@@ -13,7 +13,7 @@ import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
 import { nextRunAt } from "./bots/roster";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -36,6 +36,7 @@ import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
 import { ProfileTab } from "./bots/ProfileTab";
 import { SaveBar } from "./bots/SaveBar";
+import { NEW_WHEN, ScheduleEditor, WhenFields, madeOf, schedulesToSave, whenMissing } from "./bots/ScheduleEditor";
 import { ScopePicker } from "./bots/ScopePicker";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
@@ -372,23 +373,15 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   );
 }
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const SCHEDULE_KINDS: { value: ScheduleDraft["kind"]; label: string }[] = [{ value: "every", label: "Repeating" }, { value: "daily", label: "Daily" }, { value: "weekdays", label: "Weekdays" }, { value: "days", label: "Custom days" }];
-
 /** A schedule made right here: how often, when, what to say; the words it will read as; one button to turn it on. */
 function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
-  const [kind, setKind] = useState<ScheduleDraft["kind"]>("weekdays");
-  const [n, setN] = useState("30");
-  const [unit, setUnit] = useState<"minutes" | "hours">("minutes");
-  const [at, setAt] = useState("09:00");
-  const [days, setDays] = useState<number[]>([1, 3, 5]);
+  const [form, setForm] = useState(NEW_WHEN);
   const [prompt, setPrompt] = useState("");
   const [tz, setTz] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [tzError, setTzError] = useState<string | undefined>();
-  const draft: ScheduleDraft = kind === "every" ? { kind, n: Number(n), unit } : kind === "days" ? { kind, at, days } : { kind, at };
-  const made = scheduleFromDraft(draft);
+  const made = madeOf(form);
   const create = async () => {
     if (!made || busy) return;
     setBusy(true);
@@ -413,24 +406,11 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
   return (
     <section class="bs-card bs-schedule" aria-label="Schedule builder">
       <div class="bs-card-title">Schedule</div>
-      <Segmented kind="choice" label="How often" items={SCHEDULE_KINDS} value={kind} onChange={(v) => { setKind(v); setNote(undefined); }} />
-      <div class="bs-row">
-        {kind === "every" ? (
-          <>
-            <NumberField ariaLabel="Every" min={1} step={1} steppers={false} value={n.trim() === "" || !Number.isFinite(Number(n)) ? null : Number(n)} onInput={(v) => setN(v === null ? "" : String(v))} />
-            <Select ariaLabel="Unit" value={unit} options={[{ value: "minutes", label: "minutes" }, { value: "hours", label: "hours" }]} onChange={setUnit} />
-          </>
-        ) : <TimeField ariaLabel="Time of day" value={at} onInput={setAt} />}
-        {kind === "days" && (
-          <div class="bs-days" role="group" aria-label="Days of the week">
-            {DAYS.map((d, i) => <button type="button" class="bs-day" aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d}</button>)}
-          </div>
-        )}
-      </div>
+      <WhenFields form={form} onChange={(f) => { if (f.kind !== form.kind) setNote(undefined); setForm(f); }} />
       <input class="inp" aria-label="Schedule prompt" value={prompt} maxLength={2000} placeholder="What to tell the bot each time (optional)" onInput={(e) => setPrompt(e.currentTarget.value)} />
       <div class={`bs-preview-card${made ? "" : " off"}`} role="status">
         <Icon name="clock" size={14} />
-        <span>{made ? <><b>{made.when}</b>{prompt.trim() ? ` — “${prompt.trim()}”` : ""}</> : kind === "days" && !days.length ? "Pick at least one day." : "Enter a valid time or interval."}</span>
+        <span>{made ? <><b>{made.when}</b>{prompt.trim() ? ` — “${prompt.trim()}”` : ""}</> : whenMissing(form)}</span>
       </div>
       <TimeZoneSelect value={tz} onChange={(v) => { setTz(v); setTzError(undefined); }} error={tzError} />
       {made && <NextRuns hint={made.when} timeZone={tz || undefined} />}
@@ -461,8 +441,9 @@ const NEW_TRIGGER_KINDS: { value: NewTriggerKind; label: string }[] = [{ value: 
 type EditTriggers = (change: (list: BotTrigger[]) => BotTrigger[]) => void;
 type EditHandoffs = (change: (list: BotHandoffRule[]) => BotHandoffRule[]) => void;
 
-/** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
+/** One trigger: what it is, when it fires, the switch, and the way to take it away; a schedule can be changed in place. */
 function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
+  const [editing, setEditing] = useState(false);
   return (
     <div class="bsx-trigger" data-flip-key={t.id}>
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
@@ -478,8 +459,10 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
           ].filter(Boolean).join(" · ")}</span>
         </span>
         <Toggle on={t.enabled} label={`${t.enabled ? "Turn off" : "Turn on"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
+        {t.kind === "schedule" && <IconButton icon="edit" label={`Edit schedule: ${t.label}`} expanded={editing} disabled={busy} onClick={() => setEditing(!editing)} />}
         <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
+      {editing && <ScheduleEditor t={t} busy={busy} onChange={(change) => edit((list) => list.map((x) => (x.id === t.id ? change(x) : x)))} />}
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
       {t.kind === "schedule" && <TriggerPrecheck c={c} botId={conv.id} triggerId={t.id} label={t.label} saved={(conv.botTriggers ?? []).some((x) => x.id === t.id)} />}
       <TriggerSnippet botId={conv.id} trigger={t} />
@@ -543,7 +526,7 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
   );
 }
 
-/** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
+/** The schedules a bot keeps (the builder above adds them): when each next runs, and the ways to change, stop and delete it. */
 function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
   const card = useRef<HTMLElement>(null);
@@ -734,7 +717,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
       if (!fresh?.bot) throw new Error("This bot no longer exists.");
       const triggers = listToWrite(edits.triggers, fresh.botTriggers ?? [], BOT_LIMITS.triggers, "triggers");
       const handoffs = listToWrite(edits.handoffs, fresh.botHandoffs ?? [], BOT_LIMITS.handoffs, "handoffs");
-      if (triggers) await c.saveBotTriggers(conv.id, triggers);
+      if (triggers) await c.saveBotTriggers(conv.id, schedulesToSave(triggers, fresh.botTriggers ?? []));
       if (handoffs) await c.saveBotHandoffs(conv.id, handoffs);
       onChanged();
     });
@@ -744,7 +727,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
   // A handoff changes what follows a run, never its answer, so only a change to the triggers can be checked.
   const check = useChangeCheck(c, conv, dirty && listChanged(draft.triggers, nowTriggers), JSON.stringify(draft.triggers), (bot) => {
     const next = listToWrite(draft.triggers, bot.botTriggers ?? [], BOT_LIMITS.triggers, "triggers");
-    return next ? { ...bot, ...botExtras({ triggers: next }, true, bot.botTriggers) } : bot;
+    return next ? { ...bot, ...botExtras({ triggers: schedulesToSave(next, bot.botTriggers ?? []) }, true, bot.botTriggers) } : bot;
   });
   // A trigger, schedule or handoff that is deleted hands the keyboard to the next one, or to the button that adds one.
   const root = useRef<HTMLDivElement>(null);

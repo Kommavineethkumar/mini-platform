@@ -3,9 +3,11 @@
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { BotAvatarState } from "@mini/kit";
 import { botIconFor } from "@mini/types";
-import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
+import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, ChatSchedule, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
+import { scheduleTriggerOf } from "../core/bot-schedules";
+import { nextRun, scheduleExpression } from "../core/scheduler";
 import { handedGoing } from "./bots/startedWork";
 import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
@@ -653,6 +655,35 @@ export function scheduleFromDraft(d: ScheduleDraft): { when: string; args: Sched
   if (days.length === 7) return { when: `Daily at ${at}`, args: { daily: at } };
   if (days.join(",") === "1,2,3,4,5") return { when: `Weekdays at ${at}`, args: { daily: at, weekdays: true } };
   return { when: `${listWords(days.map((x) => DAY_SHORT[x]))} at ${at}`, args: { daily: at, days } };
+}
+
+/** The form's schedule for a schedule in words, or undefined when the form cannot make it ("first Monday of the month", cron). */
+export function draftFromHint(when: string | undefined): ScheduleDraft | undefined {
+  const args = scheduleArgsFromHint(when);
+  if (!args) return undefined;
+  if ("every" in args) return { kind: "every", n: Number.parseInt(String(args.every), 10), unit: String(args.every).endsWith("h") ? "hours" : "minutes" };
+  return args.weekdays ? { kind: "weekdays", at: args.daily } : args.days ? { kind: "days", at: args.daily, days: args.days } : { kind: "daily", at: args.daily };
+}
+
+/**
+ * A time in words, or as `/schedule` takes it (`every 30m`, five cron fields), as the expression a schedule's row keeps
+ * (core/scheduler.ts). Undefined for one a row cannot say ("first Monday of the month") or that never comes.
+ */
+export function expressionOf(when: string): string | undefined {
+  const said = when.trim(), args = scheduleArgsFromHint(said);
+  const expression = args ? scheduleExpression(args) : said;
+  try {
+    nextRun(expression, Date.now());
+    return expression;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The expression for a bot's schedule on its row: the row's own while the time is the same (`every 2h` stays that). */
+export function rowExpression(t: BotTrigger, row?: ChatSchedule): string | undefined {
+  const hint = (t.scheduleHint ?? t.label).trim();
+  return row && scheduleTriggerOf(row).scheduleHint === hint ? row.expression : expressionOf(hint);
 }
 
 /** What a scheduled check-in says to the bot when neither a blueprint nor the bot gave a message. */

@@ -21,7 +21,7 @@ import { errMessage } from "../core/session";
 import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
-import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, configExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, configExtras, lockAt, routinesFor, rowExpression, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { freshRefusalText } from "./bots/pastChatWords";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
@@ -457,10 +457,14 @@ export class BotActions {
     }
     for (const trigger of triggers.filter(t => t.kind === "schedule")) {
       const previous = stored.find(s => s.id === trigger.id);
-      const args = scheduleArgsFromHint(trigger.scheduleHint ?? trigger.label);
-      if (!args) continue;
-      const expression = scheduleExpression(args);
-      await this.h.store.saveSchedule({ ...previous, id: trigger.id, chatId: convId, bot: true, expression, prompt: trigger.prompt ?? DEFAULT_CHECKIN_PROMPT, enabled: trigger.enabled, timeZone: trigger.timeZone, nextRunAt: previous?.nextRunAt ?? nextRun(expression, Date.now(), trigger.timeZone) });
+      const expression = rowExpression(trigger, previous);
+      // a time a row cannot say ("first Monday of the month") has none: one left from before would say the old time
+      if (!expression) {
+        if (previous) await this.h.store.deleteSchedule(previous.id);
+        continue;
+      }
+      const same = previous?.expression === expression && previous.timeZone === trigger.timeZone;
+      await this.h.store.saveSchedule({ ...previous, id: trigger.id, chatId: convId, bot: true, expression, prompt: trigger.prompt ?? DEFAULT_CHECKIN_PROMPT, enabled: trigger.enabled, timeZone: trigger.timeZone, nextRunAt: same ? previous.nextRunAt : nextRun(expression, Date.now(), trigger.timeZone) });
     }
     // the host fires them from now on, with no window open (the rows above only show them)
     const registered = await registerBotSchedules(this.h.mini);
