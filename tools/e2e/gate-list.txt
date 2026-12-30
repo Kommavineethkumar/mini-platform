@@ -316,7 +316,7 @@ widgets-team.e2e.mjs
 action-errors.e2e.mjs
 
 # Added 2026-12-30 with the four ways to build a bigger app (docs/design/advanced-apps.md). Each starts from `mini app new`, fetches no
-# package and asks no model. An app with its own server, in Python and in Node: 8 checks each, about 40 seconds together. Needs Linux 6.12
+# package and asks no model. An app with its own server, in Python and in Node: 9 checks each, about 40 seconds together. Needs Linux 6.12
 # or newer, python3 and Node 22.18 or newer; `--stack react-node` runs one of the two.
 advanced-server.e2e.mjs
 # The database in the page: 7 checks, about 25 seconds.

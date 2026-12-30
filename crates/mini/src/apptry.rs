@@ -35,6 +35,10 @@ fn held(project: &Path, what: &str, port: Option<u16>, args: &[String]) -> Resul
     if std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some() {
         return Ok(false);
     }
+    // Inside the limits another port than this one is out of reach, and the person would read "Permission denied".
+    if let Some(p) = port.filter(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_err()) {
+        bail!("Port {p} is in use by another program. Choose another one, or leave out --port and Mini finds a free one.");
+    }
     // The held one has no network, so what the app's server needs is brought first.
     mini_caps::runtimes::init(&mini_host::default_profile_dir());
     let project = &project.canonicalize()?;
@@ -46,11 +50,21 @@ fn held(project: &Path, what: &str, port: Option<u16>, args: &[String]) -> Resul
             mini_caps::runtimes::ensure(r).await?;
         }
         let (mut cmd, _) = mini_caps::process::in_project("mini", project, false, port)?;
-        let mut child = cmd.args(["app", what]).arg(project).args(args).current_dir(project).stdin(std::process::Stdio::null()).kill_on_drop(true).spawn()?;
+        cmd.args(["app", what]).arg(project).args(args).current_dir(project).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        // The held one has a session of its own, so it hears nothing when this one is killed: without this a whole Mini stays behind.
+        #[cfg(target_os = "linux")]
+        // SAFETY: a plain system call between fork and exec. This thread waits for the child, so it lives as long as this program.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn()?;
         let pid = child.id();
         tokio::select! {
             s = child.wait() => Ok::<_, anyhow::Error>(s?.code().unwrap_or(1)),
-            _ = tokio::signal::ctrl_c() => {
+            _ = told_to_stop() => {
                 #[cfg(unix)]
                 if let Some(pid) = pid {
                     // SAFETY: a plain system call; the program leads its own group.
@@ -67,6 +81,23 @@ fn held(project: &Path, what: &str, port: Option<u16>, args: &[String]) -> Resul
         std::process::exit(done);
     }
     Ok(true)
+}
+
+/// Ctrl-C, a closed terminal, or an agent that ends what it started.
+async fn told_to_stop() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let (Ok(mut term), Ok(mut hangup)) = (signal(SignalKind::terminate()), signal(SignalKind::hangup())) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+                _ = hangup.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Installs the built app with all it asks for. Returns its id, first view and version.

@@ -4,6 +4,7 @@
 //   CHROME=/path/to/chromium node tools/e2e/advanced-server.e2e.mjs [--binary target/debug/mini] [--stack react-python|react-node]
 // Needs Linux 6.12 or newer (Mini holds the server to its own files), python3 and Node 22.18 or newer. No package is fetched and no model
 // is asked. Not exercised: Mini downloading Python or Node.
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { check, done } from "./lib.mjs";
@@ -41,6 +42,18 @@ for (const [stack, it] of Object.entries(EACH).filter(([s]) => !only || s === on
       first = p.pack("0.1.0");
       const out = JSON.parse(p.run(m.host.binary, ["app", "call", ".", `${ns}.items.list.v1`, "{}"]));
       must(out.status === "ok" && out.output.total === 0, out);
+    });
+
+    await check("the throwaway Mini to look at it in is gone when it is stopped, and says so when its port is taken", async () => {
+      const trial = spawn(m.host.binary, ["app", "try", "."], { cwd: p.dir, stdio: ["ignore", "pipe", "ignore"] });
+      let said = "";
+      trial.stdout.on("data", (d) => { said += d; });
+      const { url } = JSON.parse(await until("its address", () => said.includes("\n") && said, 20_000)), { origin, port } = new URL(url);
+      must((await fetch(origin)).status === 200, "it does not answer");
+      const second = spawnSync(m.host.binary, ["app", "try", ".", "--port", port], { cwd: p.dir, encoding: "utf8", timeout: 10_000 });
+      must(second.status === 1 && second.stderr.includes(`Port ${port} is in use`), second.stderr);
+      trial.kill("SIGTERM");
+      await until("it to be gone", () => fetch(origin).then(() => false, () => true));
     });
 
     await check("it is added after a review that says what its server may do, and keeps what is typed", async () => {
