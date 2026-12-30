@@ -18,6 +18,8 @@ const call = <O extends { repo?: string }, R>(op: string, run: (h: Host, o: O) =
 vi.mock("@mini/sdk", () => ({ mini: {
   git: {
     status: call("status", (h) => h.git.status()), diff: call("diff", (h, o) => h.git.diff(o)), log: call("log", (h, o: { repo?: string; paths?: string[] }) => h.git.log(o)),
+    blame: call("blame", (_h, o: { repo?: string; path?: string }) => ({ path: o.path, rev: null, sha: "s", state: "ok", truncated: false, ranges: [{ start: 1, end: 1, commit: "s", path: "src/was.ts" }], commits: [{ sha: "s", previous: { sha: "p", path: "src/was.ts" } }] })),
+    commitInfo: call("commitInfo", (_h, o: { repo?: string; rev?: string }) => ({ sha: o.rev })),
     stage: call("stage", (h, o: { repo?: string; paths?: string[] }) => h.run("add", "--", ...(o.paths ?? []))),
     commit: call("commit", (h, o: { repo?: string; paths?: string[]; message?: string }) => { h.run("commit", "-qm", o.message ?? "", "--", ...(o.paths ?? [])); return { short: "x" }; }),
   },
@@ -114,4 +116,26 @@ it("a patch keeps its lines: only the names of files move", () => {
   expect([sql?.now, sql?.hunks[0]?.lines.map((l) => l.text)]).toEqual(["b/shop/x.sql", ["-- a/x", "++ b/x", "c"]]);
   expect([moved?.old, moved?.now, odd?.now]).toEqual(["shop/o.ts", "shop/n.ts", "b/shop/é"]);
   expect(patchUnder(p, "")).toBe(p);
+});
+
+it("a line's history is asked of the project its file is in, also when nothing has looked for projects yet", async () => {
+  add("api"); add("web");
+  const said = await gitHere.blame({ path: "web/src/cart.ts", startLine: 1, endLine: 1 });
+  expect(asked.filter((a) => a.op === "blame").map((a) => a.o)).toEqual([
+    { path: "web/src/cart.ts", startLine: 1, endLine: 1 },
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's own placeholder
+    { path: "src/cart.ts", startLine: 1, endLine: 1, repo: "${workspace}/web" },
+  ]);
+  expect([said.path, said.ranges[0]?.path, said.commits[0]?.previous?.path]).toEqual(["web/src/cart.ts", "web/src/was.ts", "web/src/was.ts"]);
+  await gitHere.commitInfo({ rev: "s" }, "api/src/cart.ts");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's own placeholder
+  expect(asked.at(-1)).toEqual({ op: "commitInfo", o: { rev: "s", repo: "${workspace}/api" } });
+});
+
+it("a workspace folder that is the repository is asked as before, and one with none says so", async () => {
+  await expect(gitHere.blame({ path: "a.ts" })).rejects.toMatchObject({ detail: { reason: "not_a_repository" } });
+  repos[""] = top;
+  asked.length = 0;
+  expect((await gitHere.blame({ path: "a.ts" })).ranges[0]?.path).toBe("src/was.ts");
+  expect(asked.map((a) => a.o)).toEqual([{ path: "a.ts" }]);
 });

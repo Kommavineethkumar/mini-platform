@@ -8,6 +8,7 @@ import { fileLines, findCode } from "../codenotes/find";
 import { bodyWords, sameTitle, tasksIn } from "../commit/trailer";
 import { fsx } from "../files";
 import { specOf } from "../gitchanges/model";
+import { gitHere, repoHere } from "../repos/here";
 import { askBoard, type BoardTask } from "../tasks/board";
 import type { TaskRef } from "../tasks/model";
 import { daysBefore, isMine, lineBefore, type Me, meetingsBefore, meIn, NO_HISTORY, type NoteRef, notesIn, whyNone } from "./words";
@@ -72,7 +73,7 @@ export class Story {
   }
 
   private async blame(path: string, line: number, rev: string | undefined, text?: string): Promise<Head> {
-    const b = await mini.git.blame({ path, startLine: line, endLine: line, ...(rev ? { rev } : text !== undefined ? { text } : {}) });
+    const b = await gitHere.blame({ path, startLine: line, endLine: line, ...(rev ? { rev } : text !== undefined ? { text } : {}) });
     if (b.state !== "ok") return { is: "none", why: NO_HISTORY[b.state] };
     const at = blameAt(b, line);
     if (!at) return { is: "none", why: NO_HISTORY.end };
@@ -85,7 +86,7 @@ export class Story {
   private async fill(key: number, c: Pick<Commit, "sha"> & Partial<Commit>, own: TaskRef | null): Promise<void> {
     if (c.was) void this.before(c as Commit).then((older) => this.tell(key, { older: some(older) })); else this.tell(key, { older: NONE });
     let info: GitCommitInfo;
-    try { info = await mini.git.commitInfo({ rev: c.sha }); } catch (e) {
+    try { info = await gitHere.commitInfo({ rev: c.sha }, c.path); } catch (e) {
       this.tell(key, { day: NONE, ...(c.subject ? {} : { head: { is: "none", why: whyNone(e) } }) });
       this.tell(key, { task: await this.task([], own) });
       return;
@@ -100,7 +101,7 @@ export class Story {
     try {
       const { was, path, line } = c;
       if (!was || !path || !line) return null;
-      const before = lineBefore(await mini.git.diff({ base: was.sha, to: c.sha, paths: [specOf(path)], context: 0 }), path, line);
+      const before = lineBefore(await gitHere.diff({ base: was.sha, to: c.sha, paths: [specOf(path)], context: 0 }), path, line);
       return before ? { ...was, line: before } : null;
     } catch { return null; }
   }
@@ -170,4 +171,4 @@ export class Story {
 
 const read = (path: string): Promise<string> => fsx.stat(path).then((s) => (s.exists === false || s.kind === "dir" || s.size > MAX_STEPS ? "" : fsx.read(path))).catch(() => "");
 /** The person's name and address in this folder, from git's own files. A linked copy of a repository has none here: then nobody is taken for them. */
-const who = async (): Promise<Me | null> => meIn(await read(".git/config"), await read(".git/logs/HEAD"));
+const who = async (): Promise<Me | null> => meIn(await read(repoHere.git("config")), await read(repoHere.git("logs/HEAD")));

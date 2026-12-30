@@ -9,7 +9,7 @@ import { gitFolders, holderOf } from "@mini/kit/src/gitFolders";
 import { patchUnder } from "@mini/kit/src/gitPatchUnder";
 import { mini } from "@mini/sdk";
 import type { Git } from "@mini/sdk";
-import type { GitBranch, GitDiff, GitDiffOptions, GitFileCommit, GitLogOptions, GitStatus } from "@mini/types";
+import type { GitBlame, GitBlameOptions, GitBranch, GitCommitInfo, GitDiff, GitDiffOptions, GitFileCommit, GitLogOptions, GitStatus } from "@mini/types";
 import { fsx } from "../files";
 import { basename, dirname, IGNORE_DIRS, join, toHostPath } from "../paths";
 
@@ -58,7 +58,8 @@ class RepoHere {
   /** The person's choice; it holds until a file of another project comes to the front. */
   pick(dir: string): void { if (this.all.includes(dir)) this.move(dir); }
 
-  private async holder(path: string): Promise<string | null> {
+  /** The project a file is in, or null. */
+  async holder(path: string): Promise<string | null> {
     // A repository inside another one is found from the file, and so is one further down than was looked.
     for (let d = dirname(path); d; d = dirname(d)) {
       if (this.all.includes(d)) return d;
@@ -147,12 +148,29 @@ async function branches(again = true): Promise<{ dir: string; branches: GitBranc
   }
 }
 
+/** Asked in the repository of the file at `path`, or in the one here when there is none. The workspace folder itself is tried first; only when that is not in git is a project looked for. */
+async function inRepoOf<T>(path: string | undefined, ask: (dir: string) => Promise<T>): Promise<T> {
+  const at = async () => (repoHere.dir ? (path && await repoHere.holder(path)) || repoHere.dir : ""), dir = await at();
+  try { return await ask(dir); } catch (e) {
+    if (dir || !noRepo(e) || (await repoHere.find()) === null) throw e;
+    return ask(await at());
+  }
+}
+const blameUnder = (dir: string, b: GitBlame): GitBlame => ({
+  ...b, path: join(dir, b.path), ranges: b.ranges.map((r) => (r.path ? { ...r, path: join(dir, r.path) } : r)),
+  commits: b.commits.map((c) => (c.previous ? { ...c, previous: { ...c.previous, path: join(dir, c.previous.path) } } : c)),
+});
+
 /** `mini.git` with every path from the workspace folder, for the repository here. */
-export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> & { branches(): ReturnType<typeof branches>; show(path: string, at: string | null, top: string): ReturnType<Git["show"]> } = {
+export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> & { branches(): ReturnType<typeof branches>; show(path: string, at: string | null, top: string): ReturnType<Git["show"]>; blame(o: GitBlameOptions): Promise<GitBlame>;
+  /** `path`: a file of the repository the commit is in; without it, the one here. */
+  commitInfo(o: { rev: string }, path?: string): Promise<GitCommitInfo> } = {
   status: () => status(),
   branches: () => branches(),
   async diff(o: GitDiffOptions = {}) { const t = to(o), d = await mini.git.diff(t.o); return t.dir ? diffUnder(t.dir, d) : d; },
-  async log(o: GitLogOptions = {}): Promise<GitFileCommit[]> { return mini.git.log(to(o).o); },
+  log: (o: GitLogOptions = {}): Promise<GitFileCommit[]> => inRepoOf(o.paths?.[0], async () => mini.git.log(to(o).o)),
+  blame: (o) => inRepoOf(o.path, async (dir) => { const b = await mini.git.blame(dir ? { ...o, repo: toHostPath(dir), path: from(dir, o.path) } : o); return dir ? blameUnder(dir, b) : b; }),
+  commitInfo: (o, path) => inRepoOf(path, async (dir) => mini.git.commitInfo(dir ? { ...o, repo: toHostPath(dir) } : o)),
   stage: (o) => mini.git.stage(to(o).o),
   unstage: (o) => mini.git.unstage(to(o).o),
   discard: (o) => mini.git.discard(to(o).o),

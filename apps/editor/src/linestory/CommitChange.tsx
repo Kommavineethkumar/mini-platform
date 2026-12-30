@@ -3,12 +3,12 @@
 import type { EditorView } from "@codemirror/view";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
 import { parsePatch } from "@mini/types";
 import { Empty, Icon, IconButton, Spinner } from "@mini/kit";
 import { type FileDiff, rowsOf } from "../commit/model";
 import { DiffView } from "../DiffView";
 import { specOf } from "../gitchanges/model";
+import { gitHere } from "../repos/here";
 import "../gitchanges/review.css";
 import type { Commit } from "./story";
 import { ago, exact, whyNone } from "./words";
@@ -17,7 +17,7 @@ const MOST_FILES = 50;
 interface Shown { files: { path: string; diff: FileDiff }[]; more: number }
 
 async function changeOf({ sha, path }: Commit): Promise<Shown> {
-  const d = await mini.git.diff({ commit: sha, ...(path ? { paths: [specOf(path)] } : {}) }), files = parsePatch(d.patch ?? "");
+  const d = await gitHere.diff({ commit: sha, ...(path ? { paths: [specOf(path)] } : {}) }), files = parsePatch(d.patch ?? "");
   return { files: files.slice(0, MOST_FILES).map((f, i) => ({ path: f.path, diff: rowsOf(f.text, d.truncated && i === files.length - 1) })), more: Math.max(0, d.files.length - MOST_FILES) };
 }
 

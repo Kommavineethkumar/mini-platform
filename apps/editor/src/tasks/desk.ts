@@ -8,6 +8,7 @@ import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
 import { basename, MAX_OPEN_BYTES } from "../paths";
 import { lightPlace } from "../placeLight";
+import { gitHere } from "../repos/here";
 import { find, type Marks, marksOf } from "./anchor";
 import { askBoard, type Board, madeTask } from "./board";
 import { addByHand, afterSave, byFile, heard, hueOf, inHand, type Kept, type KeptTask, linesWords, mayKeep, type Place, putBack, type Range, readRef, renamed, takeOff, type TaskRef, taskOf } from "./model";
@@ -373,7 +374,7 @@ export class TaskDesk {
   // ---------------------------------------------------------------- the list
 
   /** The commits that name the task, asked of git each time; none without git. */
-  commits(task: TaskRef): Promise<TaskCommit[]> { return commitsOf(mini.git, task.title).then((c) => c ?? []); }
+  commits(task: TaskRef): Promise<TaskCommit[]> { return commitsOf(gitHere, task.title).then((c) => c ?? []); }
   showCommit(sha: string): void { this.closePanel(); this.host.commit(sha); }
 
   /** The task's places as they are now, each file read once. */

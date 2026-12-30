@@ -10,6 +10,7 @@ import { formatShortcut } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx, walkFiles } from "../files";
 import { basename, langOf } from "../paths";
+import { gitHere } from "../repos/here";
 import { askBoard, type Board, madeTask } from "../tasks/board";
 import type { TaskDesk } from "../tasks/desk";
 import { isShared, offered } from "../tasks/done";
@@ -356,7 +357,7 @@ export class TodoDesk {
       for (let f = files.shift(); f && mine === this.reads && !this.ui.noAges; f = files.shift()) {
         const lines = f.map((r) => r.todo.line), path = f[0]?.path ?? "", text = this.host.unsaved(path);
         try {
-          const b = await mini.git.blame({ path, startLine: Math.min(...lines), endLine: Math.max(...lines), ...(text === undefined ? {} : { text }) });
+          const b = await gitHere.blame({ path, startLine: Math.min(...lines), endLine: Math.max(...lines), ...(text === undefined ? {} : { text }) });
           if (mine !== this.reads) return;
           this.say({ ages: new Map([...this.ui.ages, ...f.flatMap((r) => (b.state === "ok" ? [[r.id, blameAt(b, r.todo.line)?.commit?.at ?? null] as const] : b.state === "untracked" ? [[r.id, null] as const] : []))]) });
         } catch (e) { if ((e as { code?: unknown } | null)?.code !== "timeout" && mine === this.reads && !this.ui.ages.size) this.say({ noAges: true }); }
