@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -57,8 +57,7 @@ try {
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -229,7 +228,7 @@ try {
     const NEW = `mini call notes.new.v1 '{}'`;
     const CREATE = `mini call notes.create.v1 '{"text":"Pasted by round twenty-five"}'`;
     const listed = async () => JSON.stringify(await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {}, waitMs: 20000 }));
-    const runIt = async () => { await palette.locator(".pal-confirm").getByRole("button", { name: /^Run / }).click(); };
+    const runIt = async () => { await palette.locator(".pal-confirm").getByRole("button", { name: /^Run (?!it on the button)/ }).click(); };
 
     await check("copycall on: the confirm step names the top-bar button that sends the same call, and nothing has run", async () => {
       await setLab("copycall", true);

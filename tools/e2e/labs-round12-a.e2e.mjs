@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, shots, startRealHost, openLabsMore } from "./lib.mjs";
+import { appInAllApps, frameWithButton, check, done, shots, startRealHost, openLabsMore, openLabsTab } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), resolve(arg("--packages-dir", "packages/.local")));
@@ -68,10 +68,9 @@ async function boot() {
 const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role="switch"]`);
 async function openLabs() {
   await page.setViewportSize(WIDE);
-  if (await page.locator('[data-setting="lab-tabletrooms"]').count()) return;
+  if (await page.locator('[data-setting="lab-tabletrooms"]').count()) { await openLabsMore(page); return; }
   await page.locator('.sb-foot button[aria-label="Settings"]').click();
-  await page.getByText("Labs", { exact: true }).first().click();
-  await openLabsMore(page);
+  await openLabsTab(page);
   await page.waitForSelector('[data-setting="lab-tabletrooms"]', { timeout: 15000 });
 }
 /** Turn a lab on or off in Settings > Labs and wait until the switch says so. */
@@ -95,7 +94,7 @@ async function openApp(name) {
   if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
   else {
     await page.getByRole("button", { name: /All apps/ }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
+    await appInAllApps(page, name).click({ timeout: 15000 });
   }
 }
 /** The app frame that holds `selector`. */
@@ -257,7 +256,7 @@ try {
   });
 
   await step("Rooms on a tablet survives a reload, and a card takes you to its room", async () => {
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload();
     await roomsButton().waitFor({ timeout: 30000 });
     assert.equal(await tabletAttr(), true);
     await openSheet();
@@ -276,8 +275,9 @@ try {
   await step("a phone pairs over a direct link; with the labs off it has no Capture tab and no Pocket button", async () => {
     await page.setViewportSize(WIDE);
     await openApp("Remote");
-    const remote = await frameWith('button[aria-label="Connect a phone"]');
+    let remote = await frameWith('button[aria-label="Connect a phone"]');
     await remote.getByRole("button", { name: "Connect a phone" }).click();
+    remote = await frameWithButton(page, "dev.mini.remote", "Connect on this network");
     await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
@@ -351,7 +351,7 @@ try {
   await step("Say it, land it off: the Capture tab leaves the phone", async () => {
     await setLab("sayland", false);
     await until("no Capture tab", async () => !(await tabNames()).some((t) => /Capture/.test(t)), 45000);
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload();
     await openLabs();
     await page.waitForFunction(() => document.querySelector('[data-setting="lab-sayland"] [role="switch"]')?.disabled === false, null, { timeout: 15000 });
     assert.equal(await labSwitch("sayland").getAttribute("aria-checked"), "false");
@@ -506,7 +506,7 @@ sales`;
     await mold.locator(`${KEPT} li`).first().waitFor();
     assert.match(flat(await talk.locator(".sf-talk-status").textContent()), /^Accepted: /);
     await snap("labs-round12-a-moldtalk-bars-accepted");
-    await page.reload({ waitUntil: "networkidle" });
+    await page.reload();
     await openApp("Moldable");
     const again = await frameWith('textarea[aria-label="Script"]');
     await toTools(again);

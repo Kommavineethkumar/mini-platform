@@ -188,6 +188,17 @@ export async function setPanes(page, count) {
   if (count === 2) await two.click();
 }
 
+/** An app's button in All apps, which is open: its name may stand beside a shortcut and a line about the app. */
+export const appInAllApps = (page, name) => page.getByRole("dialog").locator("button").filter({ hasText: new RegExp(`^\\s*(Ctrl\\+\\d)?\\s*${name}`) }).last();
+
+/** The frame of `app` that shows a button called `name`. An app can have two, a bar in the dock and a pane, and a press in the bar opens its dialog in the pane. */
+export async function frameWithButton(page, app, name, ms = 15000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+    for (const f of page.frames()) if (f.url().includes(`/apps/${app}/`) && (await f.getByRole("button", { name }).first().isVisible().catch(() => false))) return f;
+  }
+  throw new Error(`${app}: no frame shows a button called ${name}`);
+}
+
 /** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
  *  the frame of its `view` (not the hidden session view the shell may also mount for it). */
 async function openInShell(page, url, app, name, view) {

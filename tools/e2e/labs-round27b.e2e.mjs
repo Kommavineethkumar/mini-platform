@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { appInAllApps, frameWithButton, check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -128,8 +128,7 @@ try {
   const openLabs = async (p = side) => {
     await openShell(p);
     await p.locator('.sb-foot button[aria-label="Settings"]').click();
-    await p.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(p);
+    await openLabsTab(p);
     await p.locator('[data-setting^="lab-"] button[role="switch"]:not([disabled])').first().waitFor();
   };
   const setLab = async (id, on, p = side) => {
@@ -147,7 +146,7 @@ try {
     if (await pinned.count()) await pinned.first().click();
     else {
       await page.getByRole("button", { name: /All apps/ }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click();
+      await appInAllApps(page, name).click();
     }
     return until(`the ${name} pane`, async () => {
       const f = appFrame(appId, view);
@@ -183,6 +182,7 @@ try {
     assert.equal(await labSwitch("runcard").getAttribute("aria-checked"), "false", "the lab is off by default");
     remote = await openApp(REMOTE, "Remote");
     await remote.getByRole("button", { name: "Connect a phone" }).first().click();
+    remote = await frameWithButton(page, "dev.mini.remote", "Connect on this network");
     await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
     const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
