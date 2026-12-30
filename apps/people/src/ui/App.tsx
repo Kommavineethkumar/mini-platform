@@ -174,7 +174,9 @@ export function App() {
     ];
     const day = () => setToday(isoDay(new Date()));
     window.addEventListener("focus", day);
-    return () => { live = false; window.clearTimeout(soon); window.removeEventListener("focus", day); for (const off of offs) off(); };
+    // Midnight comes while People stays open and in sight too. A look each minute also holds after the computer slept.
+    const minute = window.setInterval(day, 60_000);
+    return () => { live = false; window.clearTimeout(soon); window.clearInterval(minute); window.removeEventListener("focus", day); for (const off of offs) off(); };
   }, []);
   useLayoutEffect(() => {
     const el = root.current;

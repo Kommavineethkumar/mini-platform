@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Why someone was found, the way back up to the search, days beyond the first twelve, a wish from the row, several tags at once,
 // and a whole card copied or saved with a word that it was.
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../src/ui/TogetherSection", () => ({ TogetherSection: () => null }));
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./uiHarness")).mini }));
@@ -77,4 +78,13 @@ it("says that a file was saved, and what it is called", async () => {
   await flush(20);
   expect(says()).toContain("Saved as a file");
   expect(says()).toContain("contacts.vcf");
+});
+it("moves on to the new day at midnight while it stays open", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date(2026, 11, 31, 23, 58) });
+  await mount(App, [person("Asha Rao", { birthday: { month: 1, day: 1, year: 1990 } })]);
+  const when = () => root.querySelector(".pp-soon-row .pp-soon-when")?.textContent;
+  expect(when()).toMatch(/^Tomorrow/);
+  await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
+  expect(when()).toMatch(/^Today/);
 });
