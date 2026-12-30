@@ -19,6 +19,8 @@ put("node_modules/dep/index.js", "module.exports = 1;\n");
 put(".git/config", "[core]\n");
 writeFileSync(join(ws, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 0, 9]));
 const api = async (action, input) => (await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) })).json();
+/** Away from the Editor and back, as when another app was shown: a view that is shown already is not told so again. */
+const backAgain = (page) => page.evaluate(() => { for (const visible of [false, true]) window.__shell.send({ type: "visibility", visible }); });
 const text = (frame) => frame.locator(".cm-content").innerText();
 
 // The console lines this script allows: the browser's "Failed to load resource ... 400" for the Editor's text read of
@@ -33,7 +35,11 @@ const EXPECTED_400 = "[dev.mini.editor] error: Failed to load resource: the serv
 const EXPECTED_400_READS = [{ view: "main", during: "binary" }, { view: "narrow", during: "narrow" }];
 let during = null; // which check is running: "binary", "narrow" or null
 const seen400 = { console: [], responses: [] };
+// The dev host has no host.fs/watch; the Editor asks for it and looks by itself when it is shown. Each 404 for that alone is allowed.
+const MISSING_WATCH = "[dev.mini.editor] error: Failed to load resource: the server responded with a status of 404 (Not Found)";
+let noWatch = 0;
 const watch400 = (view) => (page) => {
+  page.on("response", (r) => { if (r.status() === 404 && r.url().endsWith("/api/v1/cap/host.fs/watch")) noWatch++; });
   page.on("console", (m) => { if (m.type() === "error" && m.text().includes("status of 400")) seen400.console.push({ view, url: m.location().url, during }); });
   page.on("response", (r) => { if (r.status() === 400) seen400.responses.push({ view, url: r.url(), body: r.request().postData() ?? "", during }); });
 };
@@ -148,7 +154,7 @@ try {
     await page.waitForTimeout(30);
     const w = await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {\n    println!(\"changed by agent\");\n}\n" });
     assert.equal(w.status, "ok");
-    await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
+    await backAgain(page);
     await frame.waitForFunction(() => document.querySelector(".cm-content")?.textContent.includes("changed by agent"), null, { timeout: 5000 });
   });
 
@@ -157,7 +163,7 @@ try {
     await page.keyboard.type("// mine ");
     await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {}\n" });
-    await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
+    await backAgain(page);
     await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');
     assert.match(await text(frame), /mine/);
     // Both versions can be read side by side, and the draft goes on where it was.
@@ -173,6 +179,11 @@ try {
     await frame.getByText("Your draft is still open and has not overwritten it").first().waitFor();
     assert.equal(readFileSync(join(ws, "src/main.rs"), "utf8"), "fn main() {}\n");
     assert.match(await text(frame), /mine/);
+    await frame.click('button:has-text("Compare versions")');
+    await frame.click('button:has-text("Save your draft over it")');
+    await frame.waitForSelector('.mini-banner-text:has-text("changed on disk")', { state: "detached" });
+    await frame.waitForSelector('.tab[data-on="true"] .dirty', { state: "detached" });
+    assert.match(readFileSync(join(ws, "src/main.rs"), "utf8"), /mine/);
   });
 
   await check("headless actions: read, write, and open-in-view", async () => {
@@ -258,5 +269,9 @@ if (isExpected400()) {
   }
 } else if (seen400.responses.length || seen400.console.length) {
   console.log(`  400s seen, not the ${EXPECTED_400_READS.length} expected logo.bin reads: ${JSON.stringify(seen400)}`);
+}
+for (; noWatch > 0; noWatch--) {
+  const i = t.errors.indexOf(MISSING_WATCH);
+  if (i >= 0) t.errors.splice(i, 1);
 }
 done(t.errors);
