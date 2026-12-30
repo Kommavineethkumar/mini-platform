@@ -9,7 +9,7 @@ import { sendTo } from "../ui/sendTo";
 import { keepAs } from "../ui/WriteDown";
 import { decodeWith, fileName, md, soundExt, soundFile, TEXT_TYPES, textFile, type TextKind } from "./exports";
 import type { Library } from "./library";
-import { clock, COLOR_NAMES, COLORS, type Color, lasts, type Mark, MARKS_MAX, nameOf, newId, NOTE_MAX, type Recording, textState } from "./model";
+import { addMore, clock, COLOR_NAMES, COLORS, type Color, lasts, type Mark, MARKS_MAX, nameOf, newId, NOTE_MAX, type Recording, textState } from "./model";
 import { backTo, type Passage, passageTo } from "./passage";
 import { Player, type Sound } from "./player";
 import { openModels, type Open } from "./Recordings";
@@ -35,7 +35,7 @@ const save = (name: string, blob: Blob) => {
 /** What the bar over some words is about: words just selected, or a highlight. */
 interface Picked { from: number; to: number; mark: Mark | null; x: number; y: number; under: boolean }
 
-export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, onRename, onRemove }: { r: Recording; t: Transcript | undefined; rec: Recordings; library: Library; sentTo: string | null; open: Open; onBack: () => void; onRename: () => void; onRemove: () => void }) {
+export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, onMore, onRename, onRemove }: { r: Recording; t: Transcript | undefined; rec: Recordings; library: Library; sentTo: string | null; open: Open; onBack: () => void; onMore: () => void; onRename: () => void; onRemove: () => void }) {
   const t = useMemo(() => read ?? transcriptOf(r.parts, () => null), [read]);
   const player = useMemo(() => new Player(r.parts, {
     make: () => new Audio() as unknown as Sound,
@@ -198,7 +198,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
   useEffect(() => { if (finding && !open.query) root.current?.querySelector<HTMLInputElement>(".rc-find input")?.focus(); }, [finding]);
 
   const away = () => { if (following && state.playing) setFollowing(false); setPicked(null); };
-  const text = textState(r), writing = rec.now.writing.includes(r.id), done = r.parts.filter((p) => p.text === "done").length, setup = sentTo === null;
+  const text = textState(r), writing = rec.now.writing.includes(r.id), done = r.parts.filter((p) => p.text === "done").length, setup = sentTo === null, add = addMore(r, rec.now.phase !== "off", Date.now());
   const marks = [...r.marks].sort((a, b) => a.start - b.start);
   const highlights = <Highlights marks={marks} onOpen={openMark} onRemove={(m) => void removeMark(m)} onNote={(m, note) => void setMarks((x) => x.map((y) => (y.id === m.id ? { ...y, note } : y)))} onSend={(to, m) => void send(to, m)} />;
   return (
@@ -211,6 +211,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: b.right - 220, y: b.bottom + 4 }); }} />
       </header>
       {menu && <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
+        {add && <MenuItem icon="mic" disabled={!!add.why} sub={add.why || undefined} onClick={() => { setMenu(null); onMore(); }}>Record more</MenuItem>}
         <MenuItem icon="edit" onClick={() => { setMenu(null); onRename(); }}>Rename…</MenuItem>
         {t.words.length > 0 && <MenuItem icon="copy" onClick={() => { setMenu(null); void copyWords(textOf(t.words)).then((ok) => tell(ok ? "Copied the transcript." : "It could not be copied.")); }}>Copy the transcript</MenuItem>}
         {t.words.length > 0 && <MenuItem icon="send" onClick={() => { setMenu(null); void sendTo(nameOf(r), md(r, t), backTo(r.id, 0)); }}>Send the transcript to…</MenuItem>}
@@ -227,7 +228,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
           : text !== "written" ? <Banner tone={text === "failed" ? "warn" : "info"} role="status" action={<span class="btns">{setup && <Button size="sm" onClick={openModels}>Open Models</Button>}<Button size="sm" onClick={() => void rec.ask("write", r.id)}>{text === "failed" ? "Try again" : "Write it down"}</Button></span>}>
               {text === "failed" ? `${(r.problem || "Some of it could not be written down.").replace(/[^.?!…]$/, "$&.")} The recording is safe.` : done ? `${done} of ${r.parts.length} parts are written down.` : `It is not written down yet.${sentTo ? ` Its sound goes to ${sentTo} for that.` : ""}`}
             </Banner>
-          : <Banner role="status">Mini closed while this was being recorded, so the last seconds may be missing.</Banner>}
+          : <Banner role="status" action={add && <Button size="sm" icon="mic" disabled={!!add.why} onClick={onMore}>Record more</Button>}>Mini closed while this was being recorded, so the last seconds may be missing.</Banner>}
       </div>}
       <div class="rc-body">
         <div class="rc-words-wrap">

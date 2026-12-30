@@ -32,7 +32,7 @@
 .voice .rc-time { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .voice .rc-live { display: block; width: 100%; height: 64px; color: var(--danger); }
 .voice .rc-on:not([data-phase="recording"]) .rc-live { color: var(--faint); }
-.voice .rc-why { margin: 0; }
+.voice :is(.rc-why, .rc-adds) { margin: 0; }
 .voice .rc-tail { margin: 0; min-height: 3lh; max-height: 3lh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: var(--fs-lg); line-height: var(--lh); overflow-wrap: anywhere; }
 .voice .rc-tail[data-none] { justify-content: center; font-size: var(--fs-body); color: var(--muted); }
 

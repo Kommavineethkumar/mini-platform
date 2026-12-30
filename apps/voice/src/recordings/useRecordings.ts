@@ -68,7 +68,7 @@ export function useRecordings(v: VoiceView): Recordings {
   askRef.current = ask;
   useEffect(() => {
     if (!up) { setNow(IDLE); return; }
-    void askRef.current("state");
+    void askRef.current("look");
     let last = "";
     const t = setInterval(() => {
       const [, , phase, writing] = v.recording?.current ?? [], sig = `${phase ?? ""} ${writing ?? ""}`;

@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+// "Record more" in the library: from a row's menu, from an open recording, and from the line that says Mini closed in the middle of it.
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ errors: [] as string[] }));
+vi.mock("@mini/sdk", async (load) => ({ ...(await load<object>()), mini: { context: {}, on: () => () => {}, ui: { toast: () => {}, toastError: (s: string) => h.errors.push(s), openView: () => {} },
+  collab: { teamScope: () => ({ role: "member", capabilities: { canWrite: true } }) } } }));
+import { DEFAULTS } from "../src/core/settings";
+import type { Library } from "../src/recordings/library";
+import { ADD_MS, MAX_MS, type Recording } from "../src/recordings/model";
+import { type Open, RecordingsPage } from "../src/recordings/Recordings";
+import { IDLE, type RecState } from "../src/recordings/service";
+import type { Recordings } from "../src/recordings/useRecordings";
+import type { VoiceView } from "../src/ui/useVoice";
+
+const part = { ms: 20_000, mime: "audio/webm", size: 10, levels: "z", text: "done" as const };
+const rec = (o: Partial<Recording> = {}): Recording => ({ id: "standup1", at: Date.now() - 60_000, title: "Standup", parts: [part], marks: [], live: false, cut: false, gone: 0, problem: "", ms: 20_000, size: 10, ...o });
+const host = document.createElement("div");
+document.body.append(host);
+afterEach(async () => { await act(async () => { render(null, host); }); h.errors.length = 0; });
+
+/** The page as Voice draws it, with a session that answers `start` as service.ts does. */
+async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>; answers?: boolean; refuses?: string } = {}) {
+  const asked: unknown[][] = [];
+  const Page = () => {
+    const [open, setOpen] = useState<Open | null>(o.open ?? null), [now, setNow] = useState<RecState>({ ...IDLE, ...o.now });
+    const r = { list, transcripts: new Map(), library: {} as Library, read: "ready", now, gone: null, ask: async (...a: string[]) => {
+      asked.push(a);
+      if (o.answers === false) return false;
+      if (a[0] === "start") setNow(o.refuses ? { ...IDLE, problem: o.refuses } : { ...IDLE, phase: "recording", id: a[1] ?? "", ms: 20_000, more: !!a[1] });
+      return true;
+    } } as unknown as Recordings;
+    return <RecordingsPage v={{ status: { state: "up" }, recording: { current: undefined } } as unknown as VoiceView} host={{ speech: async () => ({ listeners: [], speakers: [] }) } as never} cfg={DEFAULTS} rec={r} open={open} onOpen={setOpen} />;
+  };
+  await act(async () => { render(<Page />, host); });
+  return asked;
+}
+const click = async (el: Element | null | undefined) => { if (!el) throw new Error("not there"); await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await Promise.resolve(); }); };
+const item = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((x) => x.textContent?.startsWith(text));
+const row = async () => { await click(host.querySelector('[aria-label="More for “Standup”"]')); return item("Record more"); };
+
+it("goes on with that recording from its menu in the list, with the keyboard on the recorder", async () => {
+  const asked = await page([rec()]);
+  await click(await row());
+  expect(asked).toEqual([["start", "standup1"]]);
+  expect(host.querySelector(".rc-on")?.textContent).toContain("Added to “Standup”");
+  expect(document.activeElement?.textContent).toContain("Pause");
+});
+
+it("goes on from an open recording that Mini closed in the middle of, where the recorder is", async () => {
+  const asked = await page([rec({ cut: true })], { open: { id: "standup1" } });
+  await click([...host.querySelectorAll(".rc-notes button")].find((b) => b.textContent === "Record more"));
+  expect(asked).toEqual([["start", "standup1"]]);
+  expect([!!host.querySelector(".rc-one"), !!host.querySelector(".rc-on")]).toEqual([false, true]);
+});
+
+it("is offered in the menu of an open recording, and waits while another one is recorded", async () => {
+  await page([rec({ cut: true })], { open: { id: "standup1" }, now: { phase: "recording", id: "another1" } });
+  await click(host.querySelector('[aria-label="More"]'));
+  expect(item("Record more")?.disabled).toBe(true);
+  expect(item("Record more")?.textContent).toContain("Finish the recording that is going on first");
+  expect([...host.querySelectorAll<HTMLButtonElement>(".rc-notes button")].map((b) => [b.textContent, b.disabled])).toEqual([["Record more", true]]);
+});
+
+it("says why at two hours, and is not there once a day has passed, when the beginning would go before the rest", async () => {
+  await page([rec({ ms: MAX_MS })]);
+  const full = await row();
+  expect([full?.disabled, full?.textContent?.includes("two hours")]).toEqual([true, true]);
+  await act(async () => { render(null, host); });
+  const old = rec({ at: Date.now() - ADD_MS, cut: true });
+  await page([old]);
+  expect(await row()).toBeUndefined();
+  expect(item("Rename…")).toBeDefined();
+  await act(async () => { render(null, host); });
+  await page([old], { open: { id: "standup1" } });
+  expect(host.querySelector(".rc-notes")?.textContent).toContain("Mini closed while this was being recorded");
+  expect(host.querySelector(".rc-notes button")).toBeNull();
+});
+
+it("shows why it did not begin, and says so when Voice does not answer", async () => {
+  await page([rec()], { refuses: "Some of the sound of that recording is deleted already. Start a new one." });
+  await click(await row());
+  expect(host.querySelector(".rc-record")?.textContent).toContain("deleted already");
+  await act(async () => { render(null, host); });
+  await page([rec()], { answers: false });
+  await click(await row());
+  expect(h.errors).toEqual(["Voice did not answer. Try again in a moment."]);
+});

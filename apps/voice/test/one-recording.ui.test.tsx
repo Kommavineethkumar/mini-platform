@@ -19,7 +19,7 @@ document.body.append(host);
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
 const menu = async () => {
-  await act(async () => { render(<OneRecording r={r} t={undefined} rec={{ now: { phase: "off", writing: [] } } as unknown as Recordings} library={{} as Library} sentTo={null} open={{ id: "r1" } as never} onBack={() => {}} onRename={() => {}} onRemove={() => {}} />, host); });
+  await act(async () => { render(<OneRecording r={r} t={undefined} rec={{ now: { phase: "off", writing: [] } } as unknown as Recordings} library={{} as Library} sentTo={null} open={{ id: "r1" } as never} onBack={() => {}} onMore={() => {}} onRename={() => {}} onRemove={() => {}} />, host); });
   await act(async () => { host.querySelector<HTMLElement>('[aria-label^="More for the highlight"]')?.click(); });
   return [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent);
 };

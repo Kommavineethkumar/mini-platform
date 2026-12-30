@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Banner, Button, Icon, reducedMotion, Spinner } from "@mini/kit";
 import type { VoiceView } from "../ui/useVoice";
-import { clock, MAX_MS, spokenClock, textState } from "./model";
+import { clock, MAX_MS, nameOf, spokenClock, textState } from "./model";
 import { readSignal, type RecState } from "./service";
 import type { Recordings } from "./useRecordings";
 import { textOf } from "./timing";
@@ -87,6 +87,7 @@ export function RecordCard({ v, rec, sentTo, first, onOpen }: { v: VoiceView; re
         <span class="rc-state" role="status"><i class="rc-dot" aria-hidden="true" />{on ? "Recording" : now.phase === "paused" ? "Paused" : now.phase === "saving" ? "Saving" : "Starting"}</span>
         <Clock v={v} now={now} />
       </div>
+      {now.more && r && <p class="sub ell rc-adds" dir="auto">Added to “{nameOf(r)}”</p>}
       <LiveWave v={v} on={on} />
       {why && !on && <p class="sub rc-why" role="status">{why}</p>}
       <p class="rc-tail" dir="auto" data-none={words.length ? undefined : ""}>{words.length ? textOf(words, Math.max(0, words.length - 34)) : failed ? r?.problem : sentTo === null ? "It is kept, and can be written down later." : "The words show here after a few seconds."}</p>

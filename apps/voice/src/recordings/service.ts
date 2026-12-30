@@ -9,15 +9,15 @@ import { isNonSpeech } from "../core/narration";
 import { chooseEngine, type SpeechProvider } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import type { PartClip, PartsEnd, PartsOptions, PartsRecording } from "../platform/shellmic";
-import { type Info, isId, keyOf, kindKey, lengthOf, levelDigit, LEVELS_PER_S, MAX_BYTES, MAX_MS, newId, type Part, PART_MS, readInfo, readMine, sizeOf } from "./model";
+import { ADD_MS, type Info, isId, keyOf, kindKey, lengthOf, levelDigit, LEVELS_PER_S, MAX_BYTES, MAX_MS, newId, type Part, PART_MS, readInfo, readMine, sizeOf } from "./model";
 import { type Heard, retime, timeWords, tokensOf } from "./timing";
 
 export type Phase = "off" | "starting" | "recording" | "paused" | "saving";
 const PHASES: readonly Phase[] = ["off", "starting", "recording", "paused", "saving"];
 /** Why it is not recording when the person did not stop it. */
 export type Why = "" | "talking" | "hidden" | "taken" | "mic" | "long" | "full" | "store";
-export interface RecState { id: string; phase: Phase; ms: number; why: Why; /** In plain words, when there is more to say. */ problem: string; /** The recordings being turned into text now. */ writing: readonly string[] }
-export const IDLE: RecState = { id: "", phase: "off", ms: 0, why: "", problem: "", writing: [] };
+export interface RecState { id: string; phase: Phase; ms: number; /** It goes on with a recording that was finished. */ more: boolean; why: Why; /** In plain words, when there is more to say. */ problem: string; /** The recordings being turned into text now. */ writing: readonly string[] }
+export const IDLE: RecState = { id: "", phase: "off", ms: 0, more: false, why: "", problem: "", writing: [] };
 
 /** Level, seconds and phase as the numbers of a link signal, for a meter and a clock that move without a message each. */
 export const signalOf = (s: RecState, level: number): number[] => [level, Math.floor(s.ms / 1000), PHASES.indexOf(s.phase), s.writing.length];
@@ -93,6 +93,7 @@ export class RecordingService {
     const { op, id } = (args ?? {}) as { op?: unknown; id?: unknown };
     switch (op) {
       case "state": return this.state;
+      case "look": void this.inTurn(() => this.expire()).catch(() => { /* the view shows it all the same */ }); return this.state;
       case "start": await this.start(isId(id) ? id : undefined); return this.state;
       case "pause": await this.pause(""); return this.state;
       case "resume": if (this.state.phase === "paused") await this.listen(); return this.state;
@@ -110,23 +111,39 @@ export class RecordingService {
     if (who === null) { this.set({ ...IDLE, why: "store", problem: "Voice does not know yet whose recording this would be. Try again in a moment." }); return; }
     this.who = who; this.workspace = this.d.workspace();
     this.set({ ...IDLE, phase: "starting" });
-    try {
-      const all = (await this.d.kv.getPrefix(kindKey("info", who))).flatMap((e) => readInfo(e.value) ?? []);
-      const more = id ? all.find((r) => r.id === id) : undefined, now = this.d.now();
-      this.others = all.reduce((a, r) => a + (r.id === more?.id ? 0 : sizeOf(r.parts)), 0);
-      this.info = more ? { ...more, live: true } : { id: newId(now), at: now, live: true, cut: false, parts: [], problem: "" };
-      this.before = lengthOf(this.info.parts);
-      this.state = { ...this.state, id: this.info.id, ms: this.before };
-      if (this.others + sizeOf(this.info.parts) >= MAX_BYTES) { this.info = null; this.set({ ...IDLE, why: "full", problem: FULL }); return; }
-      if (this.before >= MAX_MS - 1000) { this.info = null; this.set({ ...IDLE, why: "long", problem: "This recording is as long as one may be. Start a new one." }); return; }
-    } catch (e) { this.info = null; this.set({ ...IDLE, why: "store", problem: said(e) }); return; }
-    await this.listen();
+    // In turn: the words of its first part may be on their way, and the list that is held from here on has to say that they came.
+    try { await this.inTurn(() => this.take(who, id)); } catch (e) { this.info = null; this.set({ ...IDLE, why: e instanceof Refused ? e.why : "store", problem: said(e) }); return; }
+    // Stopped, or the person began to talk to Mini, before it was known what to record into.
+    const { phase } = this.state as RecState;
+    if (phase !== "starting") { this.info = null; if (phase === "paused") this.set({ ...IDLE, why: this.state.why }); return; }
+    await this.listen(true);
+  }
+  /** Hold a new recording, or the one with that id, and see that there is room in it. */
+  private async take(who: string, id?: string): Promise<void> {
+    const all = (await this.d.kv.getPrefix(kindKey("info", who))).flatMap((e) => readInfo(e.value) ?? []), now = this.d.now();
+    const more = id ? all.find((r) => r.id === id) : undefined;
+    if (id) await this.mayAdd(who, more, now);
+    this.others = all.reduce((a, r) => a + (r.id === more?.id ? 0 : sizeOf(r.parts)), 0);
+    // One that is there stays as it is until the first new part is kept.
+    this.info = more ?? { id: newId(now), at: now, live: true, cut: false, parts: [], problem: "" };
+    this.before = lengthOf(this.info.parts);
+    this.state = { ...this.state, id: this.info.id, ms: this.before, more: !!more };
+    if (this.others + sizeOf(this.info.parts) >= MAX_BYTES) throw new Refused("full", FULL);
+    if (this.before >= MAX_MS - 1000) throw new Refused("long", "This recording is as long as one may be. Start a new one.");
+  }
+  private async mayAdd(who: string, r: Info | undefined, now: number): Promise<void> {
+    if (!r || this.deleted.has(r.id) || readMine(await this.d.kv.get(keyOf("mine", who, r.id))).gone) throw new Refused("", "That recording is no longer kept in Voice.");
+    if (r.live) throw new Refused("", "That recording is still going on in another window of Mini. Finish it there first.");
+    if (now - r.at >= ADD_MS) throw new Refused("", "You can add to a recording for a day. Start a new one.");
+    const kept = new Set(await this.d.kv.list(`${keyOf("sound", who, r.id)}:`));
+    if (!r.parts.every((_, n) => kept.has(keyOf("sound", who, r.id, n)))) throw new Refused("", "Some of the sound of that recording is deleted already. Start a new one.");
   }
 
-  private async listen(): Promise<void> {
+  /** `first`: nothing of this was recorded yet, so when it cannot begin there is nothing to go on with. */
+  private async listen(first = false): Promise<void> {
     const info = this.info;
     if (!info) return;
-    if (this.d.talking()) { this.failStart("talking", "Voice is in the middle of something. Record when it has finished."); return; }
+    if (this.d.talking()) { this.failStart(first, "talking", "Voice is in the middle of something. Record when it has finished."); return; }
     this.d.stopReading();
     this.set({ phase: "starting", why: "", problem: "" });
     this.stopFor = "stop"; this.levels = [];
@@ -141,11 +158,11 @@ export class RecordingService {
       this.set({ phase: "recording" });
     } catch (e) {
       this.freed();
-      this.failStart(isMicTaken(e) ? "taken" : "mic", explainMic(e).message);
+      this.failStart(first, isMicTaken(e) ? "taken" : "mic", explainMic(e).message);
     }
   }
-  private failStart(why: Why, problem: string) {
-    if (this.info?.parts.length) { this.set({ phase: "paused", why, problem }); return; }
+  private failStart(first: boolean, why: Why, problem: string) {
+    if (!first && this.info?.parts.length) { this.set({ phase: "paused", why, problem }); return; }
     this.info = null;
     this.set({ ...IDLE, why, problem });
   }
@@ -185,7 +202,8 @@ export class RecordingService {
       // Its number once those before it are settled: one that could not be kept has left the list.
       const n = info.parts.findIndex((x) => x === part);
       try {
-        await this.d.kv.setMany({ [keyOf("sound", who, info.id, n)]: { mime: p.mime, audio: p.audio }, [keyOf("info", who, info.id)]: { ...info, live: true } }, ws);
+        await this.d.kv.setMany({ [keyOf("sound", who, info.id, n)]: { mime: p.mime, audio: p.audio }, [keyOf("info", who, info.id)]: { ...info, live: true, cut: false } }, ws);
+        info.live = true; info.cut = false;
       } catch (e) {
         if (this.info !== info) return;
         info.parts = info.parts.filter((x) => x !== part);
@@ -313,11 +331,10 @@ export class RecordingService {
     const who = this.d.who();
     if (who === null) return;
     await this.inTurn(async () => {
-      const heard = new Set((await this.d.kv.list(kindKey("sound", who))).map((k) => k.slice(kindKey("sound", who).length).split(":")[0])), known = new Set<string>();
+      await this.expire();
+      const known = new Set<string>();
       for (const e of await this.d.kv.getPrefix(kindKey("info", who))) {
         const info = readInfo(e.value);
-        // Mini deletes by age, key by key. A recording whose sound went that way goes whole, not as a name that cannot be played.
-        if (info && info.id !== this.info?.id && !heard.has(info.id)) { await this.d.kv.deleteMany([e.key, keyOf("mine", who, info.id), ...info.parts.map((_, n) => keyOf("words", who, info.id, n))]); continue; }
         if (info) known.add(info.id);
         if (info?.live && info.id !== this.info?.id) await this.d.kv.setMany({ [e.key]: { ...info, live: false, cut: true } });
       }
@@ -325,6 +342,28 @@ export class RecordingService {
       if (alone.length) await this.d.kv.deleteMany(alone);
     }).catch(() => { /* the view shows it all the same */ });
     await this.purge();
+  }
+  /**
+   * Mini deletes by age, key by key and the oldest first. A recording goes whole with its first piece: not as a name that cannot be
+   * played, nor as the part that was added later, without its beginning.
+   */
+  private async expire(): Promise<void> {
+    const who = this.d.who();
+    if (who === null) return;
+    const at = kindKey("sound", who), kept = new Map<string, Set<string>>();
+    // The recordings first: one that begins in between has its sound by the time the sounds are listed.
+    const infos = (await this.d.kv.getPrefix(kindKey("info", who))).flatMap((e) => readInfo(e.value) ?? []);
+    for (const k of await this.d.kv.list(at)) { const [id = "", n = ""] = k.slice(at.length).split(":"); kept.set(id, (kept.get(id) ?? new Set()).add(n)); }
+    for (const { id, parts } of infos) {
+      const sound = kept.get(id);
+      if (id !== this.info?.id && (!sound || (!sound.has("0") && sound.size < parts.length))) await this.drop(who, id);
+    }
+  }
+  /** Its name goes last: were this cut short, the next start of Mini would find it here and finish. */
+  private async drop(who: string, id: string): Promise<void> {
+    const parts = [...(await this.d.kv.list(`${keyOf("sound", who, id)}:`)), ...(await this.d.kv.list(`${keyOf("words", who, id)}:`))];
+    for (let i = 0; i < parts.length; i += 200) await this.d.kv.deleteMany(parts.slice(i, i + 200));
+    await this.d.kv.deleteMany([keyOf("info", who, id), keyOf("mine", who, id)]);
   }
   /** Take away the pieces of the recordings the person deleted. */
   private async purge(): Promise<void> {
@@ -335,13 +374,10 @@ export class RecordingService {
       if (!isId(id) || !readMine(e.value).gone || id === this.info?.id) continue;
       this.deleted.add(id);
       this.queue = this.queue.filter((q) => q.id !== id);
-      await this.inTurn(async () => {
-        const parts = [...(await this.d.kv.list(`${keyOf("sound", who, id)}:`)), ...(await this.d.kv.list(`${keyOf("words", who, id)}:`))];
-        for (let i = 0; i < parts.length; i += 200) await this.d.kv.deleteMany(parts.slice(i, i + 200));
-        // Its name goes last: were this cut short, the next start of Mini would find it here and finish.
-        await this.d.kv.deleteMany([keyOf("info", who, id), keyOf("mine", who, id)]);
-      }).catch(() => { this.deleted.delete(id); });
+      await this.inTurn(() => this.drop(who, id)).catch(() => { this.deleted.delete(id); });
     }
   }
 }
 class NoEngine extends Error {}
+/** Nothing is recorded, for a reason the person is told. */
+class Refused extends Error { constructor(readonly why: Why, message: string) { super(message); } }

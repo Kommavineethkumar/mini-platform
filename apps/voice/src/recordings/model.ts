@@ -40,6 +40,8 @@ export const LEVELS_PER_S = 8;
 export const PART_MS = 15_000;
 /** The longest one recording may be. */
 export const MAX_MS = 2 * 60 * 60_000;
+/** How long more can be added to one. Mini deletes the oldest pieces first, and a recording goes whole when its first piece does (service.ts), so what is added may not be much younger than the beginning. */
+export const ADD_MS = 24 * 60 * 60_000;
 /** All of them together: about 20 hours. */
 export const MAX_BYTES = 300 * 1024 * 1024;
 export const TITLE_MAX = 120;
@@ -103,6 +105,12 @@ export function startsOf(parts: readonly Pick<Part, "ms">[]): number[] {
 /** "written": every part is. "waiting": some were never tried. "failed": some did not work. */
 export function textState(r: Pick<Info, "parts">): "written" | "waiting" | "failed" {
   return r.parts.some((p) => p.text === "failed") ? "failed" : r.parts.some((p) => p.text === "todo") ? "waiting" : "written";
+}
+
+/** Whether "Record more" is offered: null when it is not, else why it has to wait, "" when it does not. `going`: something is being recorded. */
+export function addMore(r: Pick<Recording, "at" | "live" | "ms">, going: boolean, now: number): { why: string } | null {
+  if (r.live || now - r.at >= ADD_MS) return null;
+  return { why: r.ms >= MAX_MS - 1000 ? "It is two hours long, the most one may be" : going ? "Finish the recording that is going on first" : "" };
 }
 
 /** What it is called until the person names it: the day and the time, as they say them. */

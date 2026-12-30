@@ -6,7 +6,7 @@ import { recordingGoesTo, chooseEngine, type SpeechProvider } from "../core/prov
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import type { VoiceView } from "../ui/useVoice";
-import { clock, lasts, MAX_BYTES, megabytes, nameFor, nameOf, type Recording, textState, TITLE_MAX } from "./model";
+import { addMore, clock, lasts, MAX_BYTES, megabytes, nameFor, nameOf, type Recording, textState, TITLE_MAX } from "./model";
 import { OneRecording } from "./OneRecording";
 import { RecordCard } from "./Record";
 import { around, findIn, type Found } from "./search";
@@ -45,9 +45,21 @@ export function RecordingsPage({ v, host, cfg, rec, open, onOpen }: { v: VoiceVi
     if (!open && from) (page.current?.querySelector<HTMLElement>(`[data-flip-key="${from}"] .rc-open`) ?? page.current?.querySelector<HTMLElement>(".rc-tools input"))?.focus({ preventScroll: true });
   }, [open?.id]);
   const remove = async (x: Recording) => { if (open?.id === x.id) onOpen(null); await rec.remove(x); };
+  // The recorder is at the top of the list, so more of a recording is recorded there, wherever it was asked for.
+  const [asked, setAsked] = useState(0);
+  const more = async (x: Recording) => {
+    if (open) { was.current = undefined; onOpen(null); }
+    if (!(await rec.ask("start", x.id))) mini.ui.toastError("Voice did not answer. Try again in a moment.");
+    setAsked((n) => n + 1);
+  };
+  useEffect(() => {
+    const card = asked ? page.current?.querySelector<HTMLElement>(".rc-record") : null;
+    card?.scrollIntoView?.({ block: "nearest" });
+    card?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true });
+  }, [asked]);
   const rename = renaming && <Rename r={renaming} onClose={() => setRenaming(null)} onSave={async (title) => { if (await rec.change(renaming, (m) => ({ ...m, title }))) setRenaming(null); }} />;
   if (open && r && rec.library) {
-    return <div ref={page} class="rc-page"><OneRecording key={r.id} r={r} t={rec.transcripts.get(r.id)} rec={rec} library={rec.library} sentTo={sentTo} open={open} onBack={() => onOpen(null)} onRename={() => setRenaming(r)} onRemove={() => void remove(r)} />{rename}</div>;
+    return <div ref={page} class="rc-page"><OneRecording key={r.id} r={r} t={rec.transcripts.get(r.id)} rec={rec} library={rec.library} sentTo={sentTo} open={open} onBack={() => onOpen(null)} onMore={() => void more(r)} onRename={() => setRenaming(r)} onRemove={() => void remove(r)} />{rename}</div>;
   }
   return (
     <div ref={page} class="rc-page">
@@ -56,14 +68,14 @@ export function RecordingsPage({ v, host, cfg, rec, open, onOpen }: { v: VoiceVi
         <RecordCard v={v} rec={rec} sentTo={sentTo} first={rec.read === "ready" && !rec.list.length} onOpen={(id) => onOpen({ id })} />
         {rec.read === "failed" && <Banner tone="warn" role="alert" action={<Button size="sm" onClick={rec.again}>Try again</Button>}>Your recordings could not be read. They are still kept.</Banner>}
         {rec.read === "loading" && <div class="note" role="status"><Spinner size={14} /><span>Loading your recordings…</span></div>}
-        {rec.read === "ready" && <Shelf rec={rec} query={query} onQuery={setQuery} onOpen={onOpen} onRename={setRenaming} onRemove={(x) => void remove(x)} />}
+        {rec.read === "ready" && <Shelf rec={rec} query={query} onQuery={setQuery} onOpen={onOpen} onMore={(x) => void more(x)} onRename={setRenaming} onRemove={(x) => void remove(x)} />}
       </div>
       {rename}
     </div>
   );
 }
 
-function Shelf({ rec, query, onQuery, onOpen, onRename, onRemove }: { rec: Recordings; query: string; onQuery: (q: string) => void; onOpen: (o: Open) => void; onRename: (r: Recording) => void; onRemove: (r: Recording) => void }) {
+function Shelf({ rec, query, onQuery, onOpen, onMore, onRename, onRemove }: { rec: Recordings; query: string; onQuery: (q: string) => void; onOpen: (o: Open) => void; onMore: (r: Recording) => void; onRename: (r: Recording) => void; onRemove: (r: Recording) => void }) {
   const list = rec.list.filter((r) => r.id !== rec.now.id || rec.now.phase === "off"), now = Date.now();
   const found = useMemo(() => (query.trim() ? findIn(list.map((r) => ({ id: r.id, name: nameOf(r), words: rec.transcripts.get(r.id)?.words ?? [], marks: r.marks })), query) : null), [query, rec.list, rec.transcripts, rec.now.id]);
   const ul = useRef<HTMLDivElement>(null);
@@ -90,7 +102,7 @@ function Shelf({ rec, query, onQuery, onOpen, onRename, onRemove }: { rec: Recor
           {list.map((r) => {
             const g = dayGroup(r.at, now), head = g !== group;
             group = g;
-            return [head && <h3 key={`g-${g}`} class="cap rc-group">{g}</h3>, <Row key={r.id} r={r} words={rec.transcripts.get(r.id)?.words.slice(0, 24).map((w) => w.text).join(" ") ?? ""} writing={rec.now.writing.includes(r.id)} onOpen={() => onOpen({ id: r.id })} onRename={() => onRename(r)} onRemove={() => onRemove(r)} />];
+            return [head && <h3 key={`g-${g}`} class="cap rc-group">{g}</h3>, <Row key={r.id} r={r} words={rec.transcripts.get(r.id)?.words.slice(0, 24).map((w) => w.text).join(" ") ?? ""} writing={rec.now.writing.includes(r.id)} going={rec.now.phase !== "off"} onOpen={() => onOpen({ id: r.id })} onMore={() => onMore(r)} onRename={() => onRename(r)} onRemove={() => onRemove(r)} />];
           })}
         </div>
       )}
@@ -99,8 +111,8 @@ function Shelf({ rec, query, onQuery, onOpen, onRename, onRemove }: { rec: Recor
   );
 }
 
-function Row({ r, words, writing, onOpen, onRename, onRemove }: { r: Recording; words: string; writing: boolean; onOpen: () => void; onRename: () => void; onRemove: () => void }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), state = textState(r), name = nameOf(r);
+function Row({ r, words, writing, going, onOpen, onMore, onRename, onRemove }: { r: Recording; words: string; writing: boolean; /** Something is being recorded. */ going: boolean; onOpen: () => void; onMore: () => void; onRename: () => void; onRemove: () => void }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), state = textState(r), name = nameOf(r), add = menu && addMore(r, going, Date.now());
   const when = r.title ? new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const act = (fn: () => void) => () => { setMenu(null); fn(); };
   return (
@@ -116,6 +128,7 @@ function Row({ r, words, writing, onOpen, onRename, onRemove }: { r: Recording; 
       <IconButton icon="more" label={`More for “${name}”`} haspopup="menu" expanded={!!menu} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: b.right - 200, y: b.bottom + 4 }); }} />
       {menu && <Popover x={menu.x} y={menu.y} width={200} label={`More for ${name}`} onClose={() => setMenu(null)}>
         <MenuItem icon="play" onClick={act(onOpen)}>Open</MenuItem>
+        {add && <MenuItem icon="mic" disabled={!!add.why} sub={add.why || undefined} onClick={act(onMore)}>Record more</MenuItem>}
         <MenuItem icon="edit" onClick={act(onRename)}>Rename…</MenuItem>
         <MenuSep />
         <MenuItem icon="trash" danger onClick={act(onRemove)}>Delete</MenuItem>
