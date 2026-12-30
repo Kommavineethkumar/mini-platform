@@ -452,6 +452,16 @@ function checked(b: Bill, today: string): Bill {
   return b;
 }
 
+/** `after` with every payment before `until` at what it came to in `before`: from the first that would say otherwise on, each has its own amount written down. */
+function withPast(before: Bill, after: Bill, until: string): Bill {
+  const first = (before.terms[0] as Term).from, day = addDays(until, -1);
+  if (day < first) return after;
+  const now = new Map(paymentsIn(after, first, day).map((p) => [p.date, p.amount])), was = paymentsIn(before, first, day), at = was.findIndex((p) => now.get(p.date) !== p.amount);
+  const log = { ...after.log };
+  if (at >= 0) for (const p of was.slice(at).slice(-LOG_MAX)) log[p.date] = { ...log[p.date], amount: p.amount };
+  return trimmed({ ...after, log });
+}
+
 /** The bill with the given fields changed; the others stay. */
 export function changeBill(was: Bill, i: BillInput & PriceInput, cash: Cash, today: string): Bill {
   if (isCancelled(was)) throw problem(`“${was.name}” is marked as cancelled. Use it again first, then change it.`, "conflict");
@@ -460,7 +470,7 @@ export function changeBill(was: Bill, i: BillInput & PriceInput, cash: Cash, tod
   if (i.changesEachTime !== undefined && flag(i.changesEachTime, "“changesEachTime”") !== !!b.varies) {
     const { varies: _was, ...rest } = b;
     // From here on it costs the same each time: what it last came to.
-    b = i.changesEachTime ? { ...rest, varies: true } : priced(rest, now?.amount ?? termNow(b, today).amount, now?.date ?? today);
+    b = withPast(b, i.changesEachTime ? { ...rest, varies: true } : priced(rest, now?.amount ?? termNow(b, today).amount, now?.date ?? today), now?.date ?? today);
   }
   if (i.howOften !== undefined || i.next !== undefined || i.lastDayOfMonth !== undefined) b = scheduled(b, i, today);
   if (amount !== undefined) {

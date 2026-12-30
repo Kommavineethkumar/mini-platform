@@ -13,6 +13,7 @@ const make = (i: BillInput = {}, today = TODAY, cash = INR) => newBill("b1", { n
 const edit = (b: Bill, i: BillInput & PriceInput, today = TODAY) => changeBill(b, i, INR, today);
 const dates = (b: Bill, from: string, to: string) => paymentsIn(b, from, to).map((p) => p.date);
 const amounts = (b: Bill, from: string, to: string) => paymentsIn(b, from, to).map((p) => p.amount / 100);
+const priced = (b: Bill, priceFrom: string, amount: number) => edit(b, { amount, priceFrom });
 const row = (b: Bill, today = TODAY) => billOut(b, INR, today);
 const say: Say = (n, about) => `${about ? "about " : ""}${plainMoney(Math.round(n * 100), INR)}`;
 
@@ -310,6 +311,30 @@ describe("cancelling in time", () => {
     const off = readBill(JSON.parse(JSON.stringify(cancelBill(make({ next: TODAY }), TODAY))), INR);
     expect(off && row(off)).toMatchObject({ cancelled: true, amount: 119, howOften: "every month" });
     expect(off && dates(resumeBill(off, TODAY), TODAY, "2027-01-31")).toEqual([TODAY, "2027-01-24"]);
+  });
+});
+
+describe("whether it changes each time", () => {
+  const was = (b: Bill) => amounts(b, "2026-09-01", "2026-12-24");
+  it("leaves what was paid before as it was when it is turned on", () => {
+    // 119 every month, but 150 once in October.
+    let b = make({ next: "2026-09-20" });
+    b = payBill(b, { date: "2026-10-20", amount: 150 }, INR, TODAY).bill;
+    const on = edit(b, { changesEachTime: true });
+    expect([was(b), was(on)]).toEqual([[119, 150, 119, 119], [119, 150, 119, 119]]);
+    expect(row(on)).toMatchObject({ amount: 119, estimated: true });
+  });
+  it("does so for a price that went up and one payment that was different", () => {
+    let b = priced(make({ next: "2026-09-20" }), "2026-12-20", 150);
+    b = payBill(b, { date: "2026-10-20", amount: 150 }, INR, TODAY).bill;
+    expect(was(edit(b, { changesEachTime: true }))).toEqual([119, 150, 119, 150]);
+  });
+  it("leaves what was paid before as it was when it is turned off", () => {
+    let b = make({ next: "2026-09-20", changesEachTime: true });
+    b = payBill(b, { date: "2026-10-20", amount: 150 }, INR, TODAY).bill;
+    const off = edit(b, { changesEachTime: false });
+    expect([was(b), was(off)]).toEqual([[119, 150, 150, 150], [119, 150, 150, 150]]);
+    expect(row(off)).toMatchObject({ amount: 150, estimated: false });
   });
 });
 
