@@ -119,9 +119,9 @@ function whenInput(r: PhoneReminder): Record<string, unknown> | null {
 }
 const dayOf = (t: number, days = 0, hour = 0): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); };
 const clockOf = (t: number): string => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-/** "Today, 5:00 PM", "Tomorrow, 9:00 AM", "Fri, Mar 6, 5:00 PM". */
+/** "Today, 5:00 PM", "Tomorrow, 9:00 AM", "Fri, Mar 6, 5:00 PM"; one that has been, "Yesterday, 11:00 PM". */
 export function momentLabel(at: number, now = Date.now()): string {
-  const day = at < dayOf(now, 1) ? "Today" : at < dayOf(now, 2) ? "Tomorrow" : new Date(at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  const day = at >= dayOf(now, -1) && at < dayOf(now) ? "Yesterday" : at >= dayOf(now) && at < dayOf(now, 1) ? "Today" : at >= dayOf(now, 1) && at < dayOf(now, 2) ? "Tomorrow" : new Date(at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   return `${day}, ${clockOf(at)}`;
 }
 /** When a reminder shows, as the Reminders page on the computer says it. */
