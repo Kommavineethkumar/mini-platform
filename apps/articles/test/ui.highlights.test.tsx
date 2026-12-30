@@ -67,6 +67,14 @@ it("takes the words that the pointer cut whole, whichever way it was drawn, and 
   await key("h", must(document.querySelector(".pane .scroll")));
   expect(marks()).toEqual(["and went home. That night the tide"]);
 });
+it("keeps words that stand 40 letters from an emoji, half of which the host does not take", async () => {
+  await start({ change: (s) => { s.bodies.limpet = `<p>\u{1f41a}${"a".repeat(39)} the tide came ${"b".repeat(39)}\u{1f41a} and went.</p>`; } });
+  await limpet();
+  await select("the tide came");
+  await key("h", must(document.querySelector(".pane .scroll")));
+  const { highlight } = calls("articles.highlight.add.v1")[0] as { highlight: { text: string; before: string; after: string } };
+  expect(highlight).toMatchObject({ text: "the tide came", before: "a".repeat(39), after: "b".repeat(39) });
+});
 it("asks for words when none are chosen, and leaves other fields and keys alone", async () => {
   await open();
   await key("h", must(document.querySelector(".pane .scroll")));

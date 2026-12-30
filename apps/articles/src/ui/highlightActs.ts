@@ -10,10 +10,14 @@ export interface ArticleOf { url: string; title: string; site?: string; post?: {
 
 const show = (store: Store, a: MarkedArticle) => store.set({ marked: [...(a.items.length ? [a] : []), ...store.state.marked.filter((x) => x.id !== a.id)].sort((x, y) => y.changedAt - x.changedAt) });
 
+/** The letters beside a passage are counted out, so the first and the last can be half an emoji, which the host takes for no text at all. */
+const withoutHalves = (s: string): string => s.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+
 /** Answers the new highlight's id, or null when it was not kept. */
 export async function addHighlight(store: Store, of: ArticleOf, highlight: Anchor & { color?: HighlightColor }, instead: string[]): Promise<{ article: string; id: string } | null> {
   try {
-    const { article, id } = await call("articles.highlight.add.v1", { url: of.url, title: of.title, ...(of.site ? { site: of.site } : {}), ...(of.post ? { fromPost: of.post } : {}), highlight, ...(instead.length ? { instead } : {}) });
+    const beside = { before: withoutHalves(highlight.before), after: withoutHalves(highlight.after) };
+    const { article, id } = await call("articles.highlight.add.v1", { url: of.url, title: of.title, ...(of.site ? { site: of.site } : {}), ...(of.post ? { fromPost: of.post } : {}), highlight: { ...highlight, ...beside }, ...(instead.length ? { instead } : {}) });
     show(store, article);
     store.say("Highlighted");
     return { article: article.id, id };
