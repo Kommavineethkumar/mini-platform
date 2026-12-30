@@ -38,6 +38,11 @@ export interface CollabRoomOptions<_T = unknown> {
   maxEntryBytes?: number;
   /** Verify an exact existing team room without presence, shared writes, or automatic recovery. */
   previewExisting?: { expected: CollabScope; accept: (snapshot: Record<string, unknown>) => boolean };
+  /**
+   * A personal room whose app also writes entries from its worker (an action of the agent): which ids those are. The room then hears
+   * of them as it does of another window's. Left out, what a worker stored shows when the room is opened again.
+   */
+  workerWrites?: (id: string) => boolean;
   /** Transport seam (tests, custom backends). Default: `personalDriver` in personal scope, `teamDriver` otherwise. */
   driver?: CollabDriver | ((ctx: CollabDriverContext) => CollabDriver);
 }
@@ -478,14 +483,16 @@ function kvDocStore(kv: Kv, prefix: string, ws: string) {
   };
 }
 
-type RelayHost = Pick<CollabHost, "kv" | "post" | "onLocal">;
+type RelayHost = Pick<CollabHost, "kv" | "post" | "onLocal" | "hostEvent">;
+/** How long after a worker's write the room reads it: an action writes its entries one after another. */
+const WORKER_WRITE_MS = 150;
 
 /**
  * Personal rooms: kv only, `collab/v1/p/<room>/…`, guarded by the workspace. No network. Changes reach this app's other
  * windows through the shell's `collab.local` relay under the personal key `p:<workspace>`, never a team key.
  */
-export function personalDriver(host: RelayHost, ctx: CollabDriverContext): CollabDriver {
-  const store = kvDocStore(host.kv, `collab/v1/p/${ctx.room}`, ctx.workspace);
+export function personalDriver(host: RelayHost, ctx: CollabDriverContext, workerWrites?: (id: string) => boolean): CollabDriver {
+  const prefix = `collab/v1/p/${ctx.room}`, store = kvDocStore(host.kv, prefix, ctx.workspace);
   const relayKey = collabScopeKey("personal", { workspaceId: ctx.scope.workspaceId });
   const by = ctx.scope.self?.id ?? "me";
   const listeners = new Set<(m: CollabDriverEvent) => void>();
@@ -516,6 +523,34 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       listeners.forEach((cb) => { cb({ ...p, origin: "window" }); });
     } else listeners.forEach((cb) => { cb(p); });
   });
+
+  // What the app's worker stored, once it is stored: its own saves come by here too, and are what the doc already has.
+  const written = new Set<string>();
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  const readWritten = async () => {
+    soon = undefined;
+    const ids = [...written];
+    written.clear();
+    const recs = await Promise.all(ids.map(async (id) => [id, await host.kv.get(`${prefix}/e/${id}`, ctx.workspace)] as const));
+    if (closed || !doc) return;
+    const d = doc, ops: WireOp[] = [];
+    for (const [id, r] of recs) {
+      if (!isRecord(r) || !num(r.seq) || r.seq <= (d.entries[id]?.seq ?? 0)) continue;
+      const from = { id, seq: r.seq, by: typeof r.by === "string" ? r.by : by, at: num(r.at) ? r.at : 0 };
+      const op: WireOp = "value" in r ? { op: "set", value: r.value, ...from } : { op: "del", ...from };
+      if (applyOp(d, op)) ops.push(op);
+    }
+    if (ops.length) listeners.forEach((cb) => { cb({ k: "ops", head: d.head, session: "", ops, origin: "window" }); });
+  };
+  let offStored: (() => void) | undefined;
+  if (workerWrites) try {
+    offStored = host.hostEvent?.("storage.changed", (e) => {
+      const { key, workspace } = e as { key?: unknown; workspace?: unknown }, at = `${prefix}/e/`;
+      if (closed || typeof key !== "string" || !key.startsWith(at) || (workspace !== undefined && workspace !== ctx.workspace) || !workerWrites(key.slice(at.length))) return;
+      written.add(key.slice(at.length));
+      soon ??= setTimeout(() => { readWritten().catch(() => { /* read again when the room opens */ }); }, WORKER_WRITE_MS);
+    });
+  } catch { /* no event socket yet: what the worker stores shows when the room opens again */ }
 
   return {
     async load() { doc = null; const d = await ensure(); return { doc: clone(d), head: d.head, ...(origin ? { origin } : {}) }; },
@@ -565,7 +600,7 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
     },
     listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
     async setOrigin(o) { const d = await ensure(); origin = o; await store.setMeta(meta(d)); },
-    close() { closed = true; off?.(); listeners.clear(); },
+    close() { closed = true; off?.(); offStored?.(); clearTimeout(soon); listeners.clear(); },
   };
 }
 
@@ -1825,7 +1860,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const session = newSession();
   const workspace = host.workspace?.() ?? scope.workspaceId;
   const ctx: CollabDriverContext = { room: name, scope, session, workspace, appId: host.appId?.(), renew: (op) => { rebase(op); } };
-  const driver: CollabDriver = preview ? existingTeamPreviewDriver(host, ctx, preview) : opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : teamDriver(host, ctx);
+  const driver: CollabDriver = preview ? existingTeamPreviewDriver(host, ctx, preview) : opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx, opts.workerWrites) : teamDriver(host, ctx);
   const me = scope.self?.id ?? "me";
   const maxBytes = Math.max(1, Math.min(opts.maxEntryBytes ?? COLLAB_LIMITS.entryBytes, COLLAB_LIMITS.entryBytesMax));
 

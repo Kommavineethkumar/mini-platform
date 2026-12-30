@@ -6,7 +6,7 @@ import { CollabConflictError, mini, type MiniCollab } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CHAT_BOARD_TITLE, isChatBoard } from "./chatBoard";
 import { CANVAS_ROOM, ROOM_MAX, conversion, fullMessage, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
-import { emptyHistory, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
+import { emptyHistory, isAgentShape, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
 import { isTeamBoard } from "./teamBoards";
 import type { Mode } from "./tools";
@@ -137,7 +137,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       try {
         if (h.makeWay && copyBoard) { await h.makeWay(copyBoard); if (gen !== openGen.current) return; }
         // A copy board is the person's own room on this device, whatever scope the pane is in. A team board is a room there.
-        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, onDevice ? { validate: validShape, scope: "personal" } : { validate: validShape });
+        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, { validate: validShape, workerWrites: isAgentShape, ...(onDevice ? { scope: "personal" } : {}) });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
         const s0 = onDevice ? c.scope() : r.scope;

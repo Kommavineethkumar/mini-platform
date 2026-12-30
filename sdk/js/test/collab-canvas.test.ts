@@ -209,6 +209,27 @@ describe("canvas edits", () => {
     room.close();
   });
 
+  it("shows what the app's worker stores in an open personal room, and what it takes away again", async () => {
+    const kv = fakeKv("ws_1"), h = fakeCollabHost(personalScope("ws_1"), { kv });
+    const room = await createCollabRoom<Shape>(h.host, "canvas", { workerWrites: (id) => id.startsWith("ag") }), changes: unknown[] = [];
+    await room.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    room.subscribe("change", (c) => changes.push([c.entries.map((e) => e.id), c.removed, c.origin]));
+    const worker = async (id: string, rec: unknown, workspace = "ws_1") => { await kv.set(`collab/v1/p/canvas/e/${id}`, rec, "ws_1"); h.hostEmit("storage.changed", { workspace, key: `collab/v1/p/canvas/e/${id}` }); };
+    await worker("ag1:1", { value: shape(), seq: 2, by: "me", at: 5 });
+    await worker("ag1:2", { value: shape({ fill: "blue" }), seq: 3, by: "me", at: 5 });
+    await worker("b:1", { value: shape(), seq: 4, by: "me", at: 5 }); // not a worker's id: nobody else writes those
+    await vi.waitFor(() => expect(room.get("ag1:2")?.value).toEqual(shape({ fill: "blue" })));
+    expect([room.get("ag1:1")?.seq, room.get("b:1")]).toEqual([2, undefined]);
+    // The person goes on with one of them, and the worker takes the other back.
+    await room.update("ag1:1", shape({ fill: "mine" }));
+    await worker("ag1:2", { tomb: true, seq: 9, by: "me", at: 6 });
+    h.hostEmit("storage.changed", { workspace: "ws_1", key: "collab/v1/p/canvas/e/ag1:1" });
+    await vi.waitFor(() => expect(room.get("ag1:2")).toBeUndefined());
+    expect(room.get("ag1:1")?.value).toEqual(shape({ fill: "mine" }));
+    expect(changes).toEqual([[["ag1:1", "ag1:2"], [], "window"], [["ag1:1"], [], "local"], [[], ["ag1:2"], "window"]]);
+    room.close();
+  });
+
   it("another person's write to the same property between my create and my update is still a conflict (team room)", async () => {
     const portal = mergingPortal();
     const a = await createCollabRoom<Shape>(portal.host("Asha").host, "canvas", { presenceMs: 0 });
