@@ -367,6 +367,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work.with-people > .pour-dock { right: calc(288px + var(--sp-6)); }
   .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
 }
+/* What searches the board (Find, Find groups: Labs) stands over the lanes in rows of its own, never in a column beside them. */
+@media not all and (max-width: 760px) {
+  .creative-app .work:not(.on-timeline):has(> :is(.find-slot, .find-groups)) { grid-template-rows: auto auto minmax(0, 1fr) auto; row-gap: 0; }
+  .creative-app .work > .find-slot { grid-area: 1 / 1; }
+  /* The Add pill rests where they stand: it waits until they close. */
+  .creative-app .work:has(> :is(.find-slot, .find-groups)) > .pour-dock { visibility: hidden; }
+  .creative-app .work > .find-groups { grid-area: 2 / 1; }
+  .creative-app .work:has(> :is(.find-slot, .find-groups)) > .lanes-frame[data-wide], .creative-app .work:has(> :is(.find-slot, .find-groups)) > .lanes-frame > :is(.lanes, .board-frame) { grid-area: 3 / 1; }
+  .creative-app .work:has(> :is(.find-slot, .find-groups)) > .people { grid-area: 1 / 2 / 4; }
+  .creative-app .work:has(> :is(.find-slot, .find-groups)) > .picked-bar { grid-row: 4; margin-block-start: var(--sp-3); }
+}
 /* In a middling window the people column gives the lanes some of its width, so a card's words are not cut to a word a line. */
 @media (min-width: 761px) and (max-width: 1000px) {
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(224px + var(--sp-3)); }

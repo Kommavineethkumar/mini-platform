@@ -74,7 +74,8 @@
   animation: creative-find-drop var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }
 .creative-app .lanes[data-finding] .lane > h2[data-find-n="0"]::after { content: none; }
-.creative-app .lanes[data-finding] .lane > h2[data-find-n] .count { opacity: 0.5; }
+.creative-app .lanes[data-finding] .lane > h2[data-find-n]:not([data-find-n="0"]) .count { display: none; }
+.creative-app .lanes[data-finding] .lane > h2[data-find-n="0"] .count { opacity: 0.5; }
 .creative-app ::highlight(creative-find) { background-color: color-mix(in oklab, var(--k) 30%, transparent); color: var(--ink); }
 
 @keyframes creative-find-drop { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
