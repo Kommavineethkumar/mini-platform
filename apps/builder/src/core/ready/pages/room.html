@@ -621,8 +621,11 @@ function removeRoom() {
 /** Where the finger is on the floor, in centimetres. */
 const onFloor = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform($("floor").getScreenCTM().inverse());
 $("floor").addEventListener("pointerdown", (e) => {
-  const g = e.target.closest("[data-id]");
+  const id = e.target.closest("[data-id]") && idOf(e.target.closest("[data-id]"));
   if (e.button) return;
+  // A size or name that is still being typed counts for the piece it was typed for.
+  if (document.activeElement && document.activeElement.closest("#chosen")) document.activeElement.blur();
+  const g = id && pieceNode(id);
   if (!g) { choose(null); return; }
   choose(idOf(g));
   g.focus({ preventScroll: true });

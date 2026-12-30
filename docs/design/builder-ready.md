@@ -112,6 +112,8 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+  `ticks` is for a tick that is a record of its own: in Members and fees one under Fees is a payment with its amount, so a fee that changes
+  later changes nothing that came in.
   Two are for what happens outside the app: `hands` (the field that says whose a record is, by table: it follows when the record is handed over
   in Mini, whoever had it before, and goes back when the hand-over is taken back; Mini tells the app only for whoever may change the record), and
   `others` on a page (what another app keeps about this record, found by the names it goes by, only read, and asked for once).
