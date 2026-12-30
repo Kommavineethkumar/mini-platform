@@ -63,10 +63,29 @@ try {
     await p.close();
   });
 
+  // The real host puts a detail of its own around what a worker threw, so this is worth asking of it and not of a stand-in.
+  for (const permanent of [false, true]) await check(`words typed into a note that was ${permanent ? "deleted for good" : "moved to Trash"} meanwhile can be kept`, async () => {
+    const id = (await act("notes.create.v1", { text: "Packing\n\n- boots" })).id;
+    const { page: p, frame: f } = await t.open(APP, { w: 1100, h: 700, params: { noteId: id } });
+    await f.waitForSelector("textarea.body");
+    await act("notes.delete.v1", { id, permanent });
+    await f.locator("textarea.body").press("ControlOrMeta+End");
+    await f.locator("textarea.body").pressSequentially(" and socks");
+    await f.locator("#conflict-title", { hasText: permanent ? "This note was deleted for good" : "This note was moved to Trash" }).waitFor();
+    await snap(p, `gone-${permanent ? "for-good" : "trash"}`);
+    await f.getByRole("button", { name: "Keep mine" }).click();
+    for (let i = 0; i < 40 && !(await act("notes.search.v1", { query: "socks" })).notes.length; i++) await p.waitForTimeout(100);
+    const [kept] = (await act("notes.search.v1", { query: "socks" })).notes;
+    assert.equal(kept?.text, "Packing\n\n- boots and socks");
+    await act("notes.delete.v1", { id: kept.id, permanent: true });
+    await p.close();
+  });
+
   await check("one that is really gone is still said to be gone", async () => {
     const { page: p, frame: f } = await t.open(APP, { w: 1100, h: 700, params: { noteId: "n_nosuchnote" } });
     await f.getByText("That note no longer exists.").waitFor();
     await p.close();
   });
 } finally { await t.close(); }
-done(t.errors);
+// The notes that went away answer so.
+done(t.errors.filter((e) => !/status of 40[49]/.test(e)));
