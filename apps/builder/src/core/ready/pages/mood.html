@@ -519,10 +519,12 @@ document.addEventListener("keydown", (e) => {
   const mood = BEST_FIRST[Number(e.key) - 1];
   if (e.key !== " " && mood !== undefined) choose(mood);
 });
-/** After midnight the page asks about the new day, unless another day is open. */
+/** After midnight the page asks about the new day, unless another day is open. Whoever is writing about the day finishes first. */
+let wrote = 0;
+$("note").addEventListener("input", () => { wrote = Date.now(); });
 function newDay() {
   const now = todayKey();
-  if (now === today) return;
+  if (now === today || Date.now() - wrote < 90000) return;
   if (chosen === today) { chosen = now; shownMonth = startOfMonth(now); }
   today = now;
   draw();
