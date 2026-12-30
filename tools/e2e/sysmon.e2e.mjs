@@ -15,7 +15,13 @@ writeFileSync(join(cacheDir, "data_1"), Buffer.alloc(300_000, 7));
 try {
   const { page, frame } = await t.open(APP, { w: 900, h: 900 });
   const body = () => frame.evaluate(() => document.body.textContent);
-  const tile = (label) => frame.locator(".tile", { hasText: label }).first();
+  // The numbers' own cards: the page before the first numbers has grey ones in their places.
+  const tile = (label) => frame.locator("dl.tiles .tile", { hasText: label }).first();
+  /** Refresh and the page's quieter actions are under More. */
+  const more = async (name) => { await frame.getByRole("button", { name: "More", exact: true }).first().click(); await frame.getByRole("menuitem", { name, exact: true }).click(); };
+  /** What is said at once to a screen reader: the kit's banner is a live region, not a role (ui/kit/src/parts/banner.tsx). */
+  const trouble = frame.locator('[role="alert"], [aria-live="assertive"]');
+  const updated = async () => (await body()).match(/Updated (\d{1,2}:\d\d:\d\d(?:\s?[AP]M)?)/)?.[1];
 
   await check("shows live processor, memory, disk and health from the real host", async () => {
     await frame.getByText("Mini only, never your other programs.").waitFor();
@@ -23,31 +29,40 @@ try {
     assert.match(await tile("Processor").textContent(), /\d+(\.\d+)?%/);
     assert.match(await tile("Memory").textContent(), /\d+(\.\d+)? (B|KB|MB|GB)/);
     await frame.waitForFunction(() => /Mini's own folders/.test(document.body.textContent) && !/Measuring/.test(document.querySelector(".tiles")?.textContent ?? ""));
-    // The host process itself is listed by name, with its process row.
+    // The host process itself is listed by name, with its process row, and how quickly it answers: under Technical details.
+    await frame.getByText("Technical details", { exact: true }).click();
     await frame.getByText("mini · main").waitFor();
-    assert.match(await body(), /Event loop lag/);
+    assert.match(await frame.getByRole("region", { name: "Health" }).textContent(), /Response delay\s*\d+(\.\d+)? ms now/);
     await snap(page, "sysmon-diagnostics");
   });
 
   await check("Refresh takes a fresh sample and leaves no error", async () => {
-    const before = (await body()).match(/Updated (\d\d:\d\d:\d\d)/)?.[1];
+    // Paused, so that only the press can move the clock.
+    await more("Pause updates");
+    await frame.getByText(/\(paused\)/).waitFor();
+    await page.waitForTimeout(1200);
+    const before = await updated();
     assert.ok(before, "no Updated clock");
     await page.waitForTimeout(1200);
-    await frame.getByRole("button", { name: "Refresh", exact: true }).click();
-    await frame.waitForFunction((b) => { const m = document.body.textContent.match(/Updated (\d\d:\d\d:\d\d)/); return m && m[1] !== b; }, before);
-    assert.equal(await frame.getByRole("alert").count(), 0);
+    assert.equal(await updated(), before, "paused, and still counting");
+    await more("Refresh");
+    await frame.waitForFunction((b) => /Updated \d/.test(document.body.textContent) && !document.body.textContent.includes(`Updated ${b}`), before);
+    assert.equal(await trouble.count(), 0);
+    await frame.getByRole("button", { name: "Resume", exact: true }).click();
   });
 
   await check("charts can be shown as a table and back", async () => {
-    const toggle = frame.getByRole("button", { name: "Show as table" }).first();
-    await toggle.click();
-    await frame.locator("table").first().waitFor();
-    await frame.getByRole("button", { name: "Show as chart" }).first().waitFor().catch(async () => { await frame.getByRole("button", { pressed: true }).first().waitFor(); });
+    const tables = [/^Processor use by part of Mini/, /^Memory use by part of Mini/].map((name) => frame.getByRole("table", { name }));
+    for (const t of tables) assert.equal(await t.count(), 0);
+    await more("Show charts as tables");
+    for (const t of tables) await t.getByRole("columnheader", { name: "Time" }).waitFor();
+    await more("Show charts as tables");
+    for (const t of tables) await t.waitFor({ state: "detached" });
+    await frame.getByRole("slider", { name: /^Processor use by part of Mini/ }).waitFor();
   });
 
   await check("Copy diagnostics gives a privacy-safe report (copied, or a select-and-copy fallback)", async () => {
-    await frame.getByRole("button", { name: "More", exact: true }).click();
-    await frame.getByRole("menuitem", { name: "Copy diagnostics" }).click();
+    await more("Copy diagnostics");
     const copied = frame.getByText("Diagnostics copied.");
     const manual = frame.getByRole("textbox", { name: "Diagnostics report" });
     await Promise.race([copied.waitFor(), manual.waitFor()]);
@@ -91,14 +106,15 @@ try {
 
   await check("after clearing, Clear cache is unavailable again", async () => {
     await frame.getByText("Nothing Mini can clear right now").waitFor({ timeout: 20000 });
-    assert.equal(await frame.getByRole("button", { name: "Clear cache…" }).isDisabled(), true);
+    assert.equal(await frame.getByRole("button", { name: "Clear cache…" }).count(), 0);
   });
 
   await check("a host that stops answering shows a readable error, not a blank or raw failure", async () => {
     await t.host.stop();
-    await frame.getByRole("button", { name: "Refresh", exact: true }).click();
-    const alert = frame.getByRole("alert").first();
+    await more("Refresh");
+    const alert = trouble.first();
     await alert.waitFor({ timeout: 15000 });
+    await frame.getByRole("button", { name: "Try again", exact: true }).waitFor();
     const text = ((await alert.textContent()) ?? "").trim();
     assert.ok(text.length > 0 && !/TypeError|\[object|undefined/.test(text), `unreadable error: ${text}`);
   });
