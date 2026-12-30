@@ -24,7 +24,7 @@ order: everyone who opens the app sees the same.
   does not get to see them, and they go where the record goes: to the team, to a workspace's copy, out and back in with Undo.
 - The place sorts as text. A record moved between two gets a text between theirs, so **a move writes that one record**. Two people who
   move different ones at once both have what they wanted. If they move the same one, the first stays, and nobody is asked about it
-  (`PLACED` in sdk/js/src/teamJoin.ts), because it is not worth a question.
+  (`PLACED` in sdk/js/src/teamJoin.ts), because it is not worth a question. Nor is it news, and it keeps no record that somebody else removed.
 - One that nobody has moved goes by when it was added, the newest first, worked out and not written. So turning the order on writes nothing.
 - Two who put different records in the same place at once: a letter by chance after the text keeps the two apart.
 - Its neighbour is looked up in the whole table, also where a search hides it.

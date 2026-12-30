@@ -287,6 +287,10 @@ describe("what teammates changed", () => {
     expect(row({ table: "other" })).toBe("Asha added a record");
     expect(row({ value: { name: "x".repeat(99) } })).toHaveLength("Asha added ".length + 60);
   });
+  it("says that one was archived or brought back, where nothing else about it is another", () => {
+    const old = { "~:old": { at: 1, by: "Asha" } }, text = (was: object, now: object) => newsRow(change({ added: false, was: { name: "Acme", ...was }, value: { name: "Acme", ...now } }), words, Date.now()).text;
+    expect([text({}, old), text(old, {}), text({}, {})].map((t) => t.replace(/^\S+ /, ""))).toEqual(["archived Acme", "brought back Acme", "changed Acme"]);
+  });
   it("says which fields are different now, in a person's words", () => {
     const w = { deals: { one: "deal", title: "name", fields: [["name", "text"], ["stage", "choice"], ["dueDate", "date"], ["paid", "yesno"], ["notes", "long"], ["customer", "link"], ["value", "number"]].map(([name = "", type = ""]) => ({ name, type })) } };
     const was = { name: "Acme", stage: "New", dueDate: "2027-01-04", paid: false, notes: "a", customer: "c1", value: 1 };

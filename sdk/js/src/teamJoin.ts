@@ -6,6 +6,7 @@ import type { Acted } from "@mini/types/recordRules";
 import { STEP_KEY } from "@mini/types/recordSteps";
 import { mergeFields } from "./collab";
 import { isRecord, sameData } from "./protocol";
+import { ASK_MARK, NUMBER_MARK } from "./teamNumbers";
 import type { RecordValue } from "./teamRecords";
 
 /** One shared record two people changed at once. What is asked about it follows from this and from how the record is now. */
@@ -112,11 +113,20 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   const send = part.ok ? tidy(part.value) : undefined;
   // What the app set by itself is nobody's wish: beside what the other has there it is not worth a question. Nor is where a record
   // stands in the order they gave by hand, or that it is pinned: the first one stays.
-  const itself = new Set([...bySelf(mine), ...PLACED]);
+  const itself = new Set([...bySelf(mine), ...LIGHT]);
   return { ...(send && !sameData(send, tidy(theirs)) ? { send } : {}), fields: fields.filter((f) => !own(f) && !itself.has(f)) };
 }
 /** What a record says of its place in a list (Builder, hand.ts). */
 export const PLACED: readonly string[] = ["~:at", "~:pin"];
+/** What says nothing of the record itself: its place, a pin, and the number that Mini gave it. */
+const LIGHT: readonly string[] = [...PLACED, NUMBER_MARK, ASK_MARK];
+/** Of these fields, the ones worth a question where somebody removed the record: neither its place nor that it was archived is. */
+export const weighty = (fields: readonly string[]): string[] => fields.filter((f) => f !== ARCHIVED && !LIGHT.includes(f));
+/** Whether a record was only moved, pinned or given its number: nobody is told of that as a change. */
+export function onlyLight(was: RecordValue, now: RecordValue): boolean {
+  const all = changedIn(was, now);
+  return all.length > 0 && all.every((f) => LIGHT.includes(f));
+}
 
 /** The most records that wait for an answer. Older ones go first. */
 const MOST = 100;
@@ -154,7 +164,7 @@ export const wantedIn = (base: RecordValue | undefined, mine: RecordValue): stri
 export function asksOf(c: Clash, now: RecordValue | undefined, name: string, as: TeamReads = AS_STORED): TeamClash[] {
   const shown = (names: readonly string[]) => [...new Set(names.map((n) => (n.startsWith(STEP_KEY) ? "steps" : as.field(n))))];
   const at = { table: c.table, id: c.id, by: name || c.name, at: c.at };
-  if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: shown(changedIn(c.mine, now)) }] : [];
+  if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: shown(weighty(changedIn(c.mine, now))) }] : [];
   if (!now) return c.fields.length ? [{ ...at, key: keyOf(c), kind: "gone", value: c.mine, mine: c.mine, changed: shown(c.fields) }] : [];
   const mine = as.read(c.mine), theirs = as.read(now), stored = Object.keys({ ...now, ...c.mine });
   return shown(c.fields).filter((f) => !sameData(theirs[f] ?? null, mine[f] ?? null)).map((field) => ({

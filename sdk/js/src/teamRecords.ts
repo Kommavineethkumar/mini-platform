@@ -9,7 +9,6 @@
 // to join counts for that round only, so turning sharing on again asks everyone again.
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
-import { ARCHIVED } from "@mini/types/archivedRecords";
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
 import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, recordKeyOf, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
@@ -20,11 +19,11 @@ import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
 import { joinedFrom, joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
-import { askNumber, type NumberWords, onlyNumbered, teamNumbers } from "./teamNumbers";
+import { askNumber, type NumberWords, teamNumbers } from "./teamNumbers";
 import { teamKept, type TeamKept } from "./teamKept";
 import { MEET_LIMITS, teamMeets, type TeamMeets } from "./teamMeet";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
-import { addClash, asksOf, readClashes, takeApart, wantedIn, withMine, type Clash, type TeamClash, type TeamReads } from "./teamJoin";
+import { addClash, asksOf, onlyLight, readClashes, takeApart, wantedIn, weighty, withMine, type Clash, type TeamClash, type TeamReads } from "./teamJoin";
 import { teamPast, type TeamPast } from "./teamPast";
 import { teamReports, type TeamReports } from "./teamReports";
 import { atLeast, everyoneSees, isLevel, isOwn, levelOf, readRoles, ROLE, ROLES, type TeamLevel, type TeamRoles } from "./teamRoles";
@@ -753,8 +752,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
 
   /** Each shared record as this device last had it, and what became of those others touched. By `<table>/<id>`. */
   let shown = new Map<string, RecordValue>(), was = new Map<string, Was>(), wasIn = "";
-  /** When a record that was here got its number, which is no news. */
-  const numbered = new Map<string, number>();
+  /** When a record that was here got its number, or another place in the list, which is no news. */
+  const light = new Map<string, number>();
   /** The copy on this device was read, so what is not in `shown` was never here. */
   let recalled = false;
   let keeping: ReturnType<typeof setTimeout> | null = null;
@@ -803,15 +802,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const by = there?.by ?? room.removedBy?.(id)?.by ?? "", who = { by, name: nameOf(by, there?.value), at: Date.now() };
     if (!value || !base) {
       if (!there) return true;
-      // Only this person changed it since, on another device: they wanted it gone.
-      if (by === self) { room.remove(id, { seen: true }).catch(() => {}); return true; }
+      // Only this person changed it since, on another device: they wanted it gone. Nor is it kept for a new place in the list.
+      if (by === self || !weighty(wantedIn(gone.get(k), there.value)).length) { room.remove(id, { seen: true }).catch(() => {}); return true; }
       void keepClashes(addClash(clashing, { table: t, id, op: "del", mine: gone.get(k) ?? there.value, fields: [], ...who }));
       return true;
     }
     if (!there) {
-      // Archiving something that somebody removed meanwhile has nothing left to do.
-      const wanted = wantedIn(base, value);
-      if (wanted.some((f) => f !== ARCHIVED)) void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wanted, ...who }));
+      // Archiving or pinning something that somebody removed meanwhile has nothing left to do.
+      const wanted = weighty(wantedIn(base, value));
+      if (wanted.length) void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wanted, ...who }));
       return true;
     }
     const { send, fields } = takeApart(base, value, there.value), tried = joins.get(k), times = tried && Date.now() - tried.at < 60_000 ? tried.times + 1 : 1;
@@ -879,9 +878,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (now) {
         // One's own change starts from what one saw: nothing about the record is new any more.
         if (now.pending || now.by === self) changed = was.delete(k) || changed;
-        // Mini gave it its number: that is nobody's change, whoever's Mini it was.
-        else if (had && onlyNumbered(had, now.value, sameData)) {
-          if (old) { was.set(k, { ...old, at: now.at }); changed = true; } else if (!madeSince(had, since)) numbered.set(k, now.at);
+        // Mini gave it its number, or somebody put the list in order: that says nothing of the record.
+        else if (had && onlyLight(had, now.value)) {
+          if (old) { was.set(k, { ...old, at: now.at }); changed = true; } else if (!madeSince(had, since)) light.set(k, now.at);
         }
         else if (old?.gone) { was.set(k, { at: now.at, value: old.value, by: [now.by], back: true }); changed = true; }
         else if (old && old.at !== now.at) {
@@ -967,7 +966,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (using !== "team" || !rooms || !v || v.round !== known.sharing?.at) return [];
     const out: TeamChange[] = [];
     for (const [table, room] of rooms) for (const e of room.entries()) {
-      if (e.at <= v.since || !e.by || e.by === self || e.pending || numbered.get(`${table}/${e.id}`) === e.at) continue;
+      if (e.at <= v.since || !e.by || e.by === self || e.pending || light.get(`${table}/${e.id}`) === e.at) continue;
       const w = was.get(`${table}/${e.id}`), maker = typeof e.value.addedById === "string" ? e.value.addedById : e.by;
       // New to this person only when a teammate made it: one's own that Sam changed is a change by Sam.
       const added = maker !== self && !w?.back && (w?.fresh === true || madeSince(e.value, v.since)), first = added ? maker : e.by;
@@ -1257,8 +1256,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           for (let times = 0; ; times++) try { await room.remove(id, { seen: true }); break; }
           catch (e) {
             const there = room.get(id);
-            if (!(e instanceof CollabConflictError) || (there && (times > 2 || there.by !== team?.self?.id))) throw e;
-            // What stands in the way is their own last change: as they see it now, then. Or somebody else removed it too: it is gone, as this person wants it.
+            const mine = !there || there.by === team?.self?.id || (!!had && !weighty(wantedIn(had.value, there.value)).length);
+            if (!(e instanceof CollabConflictError) || (there && (times > 2 || !mine))) throw e;
+            // What stands in the way is their own last change, or only its place in the list: as they see it now, then. Or somebody else removed it too: it is gone, as this person wants it.
             if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
             if (!there) break;
           }

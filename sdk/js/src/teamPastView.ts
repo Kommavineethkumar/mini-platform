@@ -1,8 +1,10 @@
 // Who changed what and when in the records an app shares, and the way back (docs/design/builder-team-data.md, "What a record was
 // before"). Mini draws it in a window of its own over the app, in the app's colours, so every app has the same one and none has to
 // be made with it. What goes back is said field by field before anything is changed, and a teammate's newer change stays.
+import { isArchived } from "@mini/types/archivedRecords";
 import { changedFields, pastReader, putFields, putValue, rowsOf, type PastChange, type PastField, type PastPut, type PastReader, type PutField } from "./teamPast";
 import { PLACED } from "./teamJoin";
+import { numberIn } from "./teamNumbers";
 import { fieldName, fieldValue, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
 import { isOwn } from "./teamRoles";
 import type { RecordValue, TeamRecords } from "./teamRecords";
@@ -185,8 +187,12 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   };
   const DID = { add: "added", edit: "changed", gone: "removed", back: "put back" } as const;
 
-  /** A change of its place in the list alone: moved by hand, or pinned. */
-  const placed = (c: PastChange): string => PLACED.filter((k) => JSON.stringify(c.before?.[k] ?? null) !== JSON.stringify(c.after?.[k] ?? null)).map((k) => (k === "~:pin" ? (c.after?.[k] === true ? "Pinned to the top." : "Unpinned.") : "Moved in the order the team gave by hand.")).join(" ");
+  /** A change beside its fields: archived, given its number, moved by hand, or pinned. */
+  const placed = (c: PastChange): string => [
+    isArchived(c.before) === isArchived(c.after) ? "" : isArchived(c.after) ? "Archived." : "Brought back from the archived ones.",
+    numberIn(c.before) || !numberIn(c.after) ? "" : `Numbered ${numberIn(c.after)}.`,
+    ...PLACED.filter((k) => JSON.stringify(c.before?.[k] ?? null) !== JSON.stringify(c.after?.[k] ?? null)).map((k) => (k === "~:pin" ? (c.after?.[k] === true ? "Pinned to the top." : "Unpinned.") : "Moved in the order the team gave by hand.")),
+  ].filter(Boolean).join(" ");
 
   /** One change to the record that is open. */
   const recordRow = (c: PastChange, later: PastChange[]): HTMLElement => {

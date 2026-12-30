@@ -124,6 +124,37 @@ describe("a copy that is put back", () => {
   }, 30_000);
 });
 
+const offline = (p: Person) => { p.portal = "down"; p.win.dispatchEvent(new p.win.Event("offline") as never); };
+const online = (p: Person) => { p.portal = "up"; p.win.dispatchEvent(new p.win.Event("online") as never); };
+describe("a pin or a place in the list, and somebody else who removes the record", () => {
+  it("is not worth a question: it is gone, whoever of the two had no connection", async () => {
+    const { sam, kim } = await team([job("a"), job("b"), job("c")]);
+    for (const p of [sam, kim]) await wait(() => expect(p.el("#list").textContent).toContain("J-0003 c"));
+    offline(sam);
+    api(sam).mini.hand("jobs").pin("a", true);
+    api(sam).jobs.remove("b");
+    await pause(200);
+    api(kim).jobs.remove("a");
+    api(kim).mini.hand("jobs").pin("b", true);
+    await pause(200);
+    online(sam);
+    for (const p of [sam, kim]) await wait(() => expect(api(p).jobs.all().map((j) => j.what)).toEqual(["c"]));
+    await pause(300);
+    for (const p of [sam, kim]) expect(p.bar()).not.toContain("both changed");
+  }, 30_000);
+  it("is no news either", async () => {
+    const { sam, kim } = await team([job("a"), job("b")]);
+    await wait(() => expect(kim.el("#list").textContent).toContain("J-0002 b"));
+    await pause(3300); // on screen for three seconds: seen
+    api(sam).mini.hand("jobs").pin("a", true);
+    await wait(() => expect(api(kim).mini.hand("jobs").pinned("a")).toBe(true));
+    await pause(200);
+    expect(kim.bar()).not.toContain("new change");
+    api(sam).jobs.update("a", { status: "Doing" });
+    await says(kim, "1 new change");
+  }, 30_000);
+});
+
 describe("Undo in the Records window", () => {
   it("leaves a step that was ticked and a pin that was set since", async () => {
     const p = await alone([job("a"), job("b")]), h = hand(p);

@@ -1,8 +1,7 @@
 // Numbers for shared records against a pretend Portal (docs/design/builder-record-numbers.md): what two devices do at once, somebody
 // else's record that nobody numbers, and putting old entries together.
 import { afterEach, describe, expect, it } from "vitest";
-import { askNumber, type NumberRow, numberIn, onlyNumbered, teamNumbers, type TeamNumbers } from "../src/teamNumbers";
-import { sameData } from "../src/protocol";
+import { askNumber, type NumberRow, numberIn, teamNumbers, type TeamNumbers } from "../src/teamNumbers";
 import { fakePortal, tick } from "./harness";
 
 const WORDS = { lead: "INV-", width: 4, first: 1 };
@@ -122,9 +121,6 @@ describe("numbers in a team", () => {
   });
 });
 
-it("a number alone is no change, and goes along as a wish when private records are shared", () => {
-  expect(onlyNumbered({ a: 1 }, { a: 1, "~:no": "INV-0001" }, sameData)).toBe(true);
-  expect(onlyNumbered({ a: 1 }, { a: 2, "~:no": "INV-0001" }, sameData)).toBe(false);
-  expect(onlyNumbered({ a: 1 }, { a: 1 }, sameData)).toBe(false);
+it("a number goes along as a wish when private records are shared", () => {
   expect(askNumber({ a: 1, "~:no": "INV-0001" })).toEqual({ a: 1, "~:ask": "INV-0001" });
 });

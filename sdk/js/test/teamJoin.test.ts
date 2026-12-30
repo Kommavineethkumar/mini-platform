@@ -1,6 +1,6 @@
 // What becomes of two people's changes to one record, and the words the line has for it (src/teamJoin.ts, src/teamJoinView.ts).
 import { describe, expect, it, vi } from "vitest";
-import { addClash, asksOf, readClashes, takeApart, type Clash, type TeamClash } from "../src/teamJoin";
+import { addClash, asksOf, onlyLight, readClashes, takeApart, weighty, type Clash, type TeamClash } from "../src/teamJoin";
 import { clashLine, clashRow, connectionWords, together, waitingRow, type JoinWords } from "../src/teamJoinView";
 import type { TeamState } from "../src/teamRecords";
 
@@ -25,6 +25,13 @@ describe("taking two changes apart", () => {
     expect(takeApart(away, base, { ...base, ...old(5, "Sam") })).toEqual({ send: base, fields: [] });
     // What else both changed is still asked.
     expect(takeApart(base, { ...base, ...old(1, "Kim"), stage: "Won" }, { ...base, ...old(2, "Sam"), stage: "Lost" })).toEqual({ fields: ["stage"] });
+  });
+  it("a number that Mini gave, another place in the list and a pin say nothing of the record", () => {
+    expect([{ "~:no": "INV-0001" }, { "~:at": "k" }, { "~:pin": true, "~:at": "k" }].map((x) => onlyLight(base, { ...base, ...x }))).toEqual([true, true, true]);
+    expect([{}, { "~:no": "INV-0001", stage: "Won" }, { "~:old": { at: 1, by: "" } }].map((x) => onlyLight(base, { ...base, ...x }))).toEqual([false, false, false]);
+    expect(weighty(["~:pin", "~:old", "stage", "~:no"])).toEqual(["stage"]);
+    // Nobody reads "You changed: :pin".
+    expect(asksOf(clash({ op: "del", fields: [] }), { name: "Acme", stage: "Lost", "~:pin": true }, "Sam")).toMatchObject([{ kind: "removed", changed: ["stage"] }]);
   });
   it("keeps the photos both added to one field, without what either took away", () => {
     const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 }));

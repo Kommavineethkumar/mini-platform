@@ -227,7 +227,9 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
   if (c.said) return { key: `said/${c.said.key}`, text: `${c.by || "Someone"} ${c.said.settled ? "resolved what you said on" : c.said.answer ? "answered you on" : c.said.decided ? "wrote down a decision about" : "commented on"} ${title}`, when: whenOf(c.at, now), more: short(c.said.text, 200) };
   const more = fieldsOf(c, w, me, linked);
   const also = c.also ?? [], who = c.by || "Someone";
-  const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
+  // Out of the way, or back: nothing about it is another, so that is what is said.
+  const did = c.was && !more && isArchived(c.was) !== isArchived(c.value) ? (isArchived(c.value) ? "archived" : "brought back") : "changed";
+  const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} ${did} ${title}`;
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
 }
 /** One spreadsheet in words: "Asha brought in 120 leads and 3 firms from a spreadsheet". The names of some of them stand under it. */

@@ -13,11 +13,6 @@ export interface NumberWords { lead: string; width: number; first: number }
 export const NUMBER_MARK = "~:no", ASK_MARK = "~:ask";
 /** The number of a record, "" while it has none. */
 export const numberIn = (value: unknown): string => { const no = isRecord(value) ? value[NUMBER_MARK] : undefined; return typeof no === "string" ? no.slice(0, 40) : ""; };
-/** Whether a record is the same but for its number: Mini gave it one, and nobody changed it. */
-export function onlyNumbered(was: RecordValue, now: RecordValue, same: (a: unknown, b: unknown) => boolean): boolean {
-  const bare = ({ [NUMBER_MARK]: _no, [ASK_MARK]: _ask, ...rest }: RecordValue) => rest;
-  return numberIn(was) !== numberIn(now) && same(bare(was), bare(now));
-}
 /** A private record on its way to the team: its number is asked for there, for somebody else's may have it already. */
 export function askNumber(value: RecordValue): RecordValue {
   if (!(NUMBER_MARK in value)) return value;

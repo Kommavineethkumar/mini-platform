@@ -73,6 +73,13 @@ describe("the past of a record", () => {
     expect(text()).not.toContain("does not show here");
     expect(root?.querySelectorAll("[data-key^='put ']")).toHaveLength(0);
   });
+  it("says that one was archived, brought back or numbered", async () => {
+    const was = { name: "Acme", stage: "New" }, no = { ...was, "~:no": "INV-0001" }, old = { ...no, "~:old": { at: 1, by: "Ben" } };
+    const s = setup({ a: no }, [ben(1, { before: was, after: no }), ben(2, { before: no, after: old }), ben(3, { before: old, after: no })]);
+    s.win.open({ table: "deals", id: "a" }); await settle();
+    for (const words of ["Numbered INV-0001.", "Archived.", "Brought back from the archived ones."]) expect(text()).toContain(words);
+    expect(text()).not.toContain("does not show here");
+  });
   it("tells two files with one name apart, and says when an old one may be gone", async () => {
     const photo = (id: string) => ({ id, name: "door.jpg", type: "image/jpeg", size: 9 }), week = 8 * 86_400_000;
     const words = { deals: { ...WORDS.deals, fields: [...WORDS.deals.fields, { name: "photo", type: "file" }] } };
