@@ -79,7 +79,12 @@ export function Dock(p: DockProps) {
   // handled from the moment the card is on screen (a passive effect runs a frame later: a quick Escape would be lost).
   useLayoutEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // The keyboard goes back to what opened the card, not away with it.
+      if (cardBox.current?.contains(document.activeElement)) face.current?.focus();
+      setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
@@ -144,6 +149,17 @@ export function Dock(p: DockProps) {
     faceKey.current = top?.key;
     if (face.current && personActed()) settle(face.current, SETTLE_SM);
   }, [top?.key]);
+  // Dismiss and "Keep off the island" go with their row: the keyboard goes on to the row that took its place, else to the pill.
+  const goneFrom = useRef<number | null>(null);
+  const goes = (i: number) => { goneFrom.current = cardBox.current?.contains(document.activeElement) ? i : null; };
+  useLayoutEffect(() => {
+    const at = goneFrom.current;
+    if (at === null) return;
+    goneFrom.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const left = open ? cardBox.current?.querySelectorAll<HTMLElement>(".row:not([data-exit]) button.x") : null;
+    (left?.[Math.min(at, left.length - 1)] ?? face.current)?.focus();
+  }, [cardKeys.join("\u0001")]);
   const revealFocus = useRef<{ from: HTMLButtonElement; key: string; shown: number } | null>(null);
   const revealed = useRef<HTMLButtonElement>(null);
   const reveal = (event: MouseEvent) => {
@@ -223,8 +239,8 @@ export function Dock(p: DockProps) {
                   {hasDetail && i > 0 && (
                     <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}
-                  {p.onKeepOff && a.priority !== "urgent" && <button type="button" class="row-more" aria-label={`Keep ${a.appName} off the island`} title={`Keep ${a.appName} off the island`} onClick={() => p.onKeepOff?.(a)}><Icon name="eyeoff" size={12} /></button>}
-                  <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
+                  {p.onKeepOff && a.priority !== "urgent" && <button type="button" class="row-more" aria-label={`Keep ${a.appName} off the island`} title={`Keep ${a.appName} off the island`} onClick={() => { goes(i); p.onKeepOff?.(a); }}><Icon name="eyeoff" size={12} /></button>}
+                  <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => { goes(i); act("dismiss", a); }}><Icon name="x" size={12} /></button>
                   {detail && a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
                   {detail && a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}
                 </div>

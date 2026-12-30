@@ -167,3 +167,34 @@ it("stays open for a timer's own buttons, and closes for any other", async () =>
   await press("Stop");
   expect(root.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it("keeps the keyboard on the island: Escape goes back to the pill, a dismissed entry leads to the next one and the last to the pill", async () => {
+  let items = entries().slice(0, 3);
+  const props: DockProps = { items, max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn(), onKeepOff: vi.fn() };
+  const show = () => act(() => render(<Dock {...props} items={items} />, root));
+  const pill = () => root.querySelector("button.pill"), press = (label: string) => act(() => { const b = need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)); b.focus(); b.click(); });
+  await show();
+  await act(() => need(pill() as HTMLButtonElement | null).click());
+  need(rows()[1] ?? null).focus();
+  await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(pill());
+  await act(() => need(pill() as HTMLButtonElement | null).click());
+  await press("Dismiss Run 2");
+  items = [items[0], items[2]].filter((x) => x !== undefined);
+  await show();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Dismiss Run 3");
+  await press("Dismiss Run 3");
+  items = items.slice(0, 1);
+  await show();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Dismiss Run 1");
+  // One that ends by itself takes no keyboard from anywhere.
+  other.focus();
+  items = entries().slice(3, 5);
+  await show();
+  expect(document.activeElement).toBe(other);
+  await press("Dismiss Run 4");
+  items = [];
+  await act(() => render(<Dock {...props} items={items} timers />, root));
+  expect(document.activeElement).toBe(pill());
+});
