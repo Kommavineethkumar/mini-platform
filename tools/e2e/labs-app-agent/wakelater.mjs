@@ -136,7 +136,7 @@ export default async function wakelater(t) {
     await openBot();
     await openAutomation();
     await card().waitFor();
-    await until("the card to say none are waiting", async () => /No wake-ups waiting\./.test(await t.text(card())));
+    await until("the card to say none are waiting", async () => /No wake-ups waiting/.test(await t.text(card())));
     await snap(page, "labs-app-agent-wakelater-fired");
     await closeStudio();
 
@@ -148,7 +148,7 @@ export default async function wakelater(t) {
     await openAutomation();
     await card().getByText(/ring the south quay/).first().waitFor();
     await card().getByRole("button", { name: /^Cancel the wake-up at / }).click();
-    await until("the card to empty after Cancel", async () => /No wake-ups waiting\./.test(await t.text(card())));
+    await until("the card to empty after Cancel", async () => /No wake-ups waiting/.test(await t.text(card())));
     await until("the cancelled wake-up to leave the host", async () => (await hostWakes()).length === 0);
     await closeStudio();
 

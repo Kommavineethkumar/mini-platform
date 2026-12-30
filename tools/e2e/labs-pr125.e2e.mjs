@@ -157,7 +157,8 @@ try {
     seen.push(`${kind}: ${text}`);
     errors.push(`${kind}: ${text}`);
   };
-  page.on("console", (m) => { if (m.type() === "error") note("console", m.text()); });
+  // The Agent asks for its messages from a phone, which this profile has no service for.
+  page.on("console", (m) => { if (m.type() === "error" && !(/\b502\b/.test(m.text()) && m.location().url.endsWith("/api/v1/messages/me"))) note("console", m.text()); });
   page.on("pageerror", (e) => note("page", e.message));
   /** Every `actions.invoke/own` the page asked the host, with the host's answer. */
   const ownAsked = [];
@@ -289,6 +290,12 @@ try {
     ownAsked.length = 0;
     // The app's frame has no storage of its own in Mini's shell (a sandboxed frame), so a press lives for the open view.
     const reopened = await openAgent();
+    // The Agent opens on a new chat; the waiting one is the first of its list.
+    if (!(await reopened.locator(".stain-values").first().waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+      const show = reopened.getByRole("button", { name: "Show chats", exact: true });
+      if (await show.isVisible().catch(() => false)) await show.click();
+      await reopened.locator(".row button").filter({ hasText: "Ask the ferry company" }).first().click();
+    }
     await reopened.getByRole("button", { name: `Wash ${OWN}` }).waitFor();
     assert.equal(await reopened.getByRole("button", { name: `Wash ${OTHER}` }).count(), 0, "still no Wash for the stranger's address");
     assert.deepEqual(ownAsked.map((a) => [a.value, a.own]).sort(), [[OWN, true], [OTHER, false]].sort(), "asked afresh, once per address");

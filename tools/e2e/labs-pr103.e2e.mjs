@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, shots, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
+import { browserMenuRow, check, done, shots, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const host = await startRealHost(resolve(arg("--binary", "target/release/mini")), resolve(arg("--packages-dir", "packages/.local")));
@@ -104,7 +104,7 @@ try {
   await step("Labs lists the four switches, all off", async () => {
     await openLabs();
     await page.waitForFunction(() => !document.querySelector('[data-setting="lab-surface"] [role="switch"]')?.disabled, null, { timeout: 15000 });
-    for (const id of ["surface", "moldtalk", "rewrite", "fork"]) {
+    for (const id of ["surface", "moldtalk", "typeset", "fork"]) {
       assert.equal(await labSwitch(id).getAttribute("aria-checked"), "false", `${id} starts off`);
       assert.equal(await labSwitch(id).isDisabled(), false, `${id} can be turned on`);
     }
@@ -132,7 +132,7 @@ try {
     await notes.getByText("Shared plan").first().click();
     // Notes keeps "Put on a canvas" and "Make a separate copy" in its toolbar's More → "Also on…" menu.
     await notes.getByRole("button", { name: "More", exact: true }).click({ timeout: 15000 });
-    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await (await browserMenuRow(notes, "Also on…")).click(); // behind the menu's own More…
     await notes.getByRole("menuitem", { name: /^Put on a canvas/ }).click();
     await notes.locator(".surface-strip", { hasText: "Also on:" }).waitFor({ timeout: 20000 });
     assert.match(flat(await notes.locator(".surface-strip").first().textContent()), /Also on:.+Open on/);
@@ -146,12 +146,12 @@ try {
     await openApp("Notes");
     notes = await frameWith(".surface-strip");
     await notes.getByRole("button", { name: "More", exact: true }).click();
-    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await (await browserMenuRow(notes, "Also on…")).click(); // behind the menu's own More…
     await notes.getByRole("menuitem", { name: /^Make a separate copy/ }).click();
     await notes.locator(".surface-strip").waitFor({ state: "detached", timeout: 15000 });
     assert.equal(await notes.getByLabel("Note text").inputValue(), "Shared plan\n\nBuy oat milk");
     await notes.getByRole("button", { name: "More", exact: true }).click();
-    await notes.getByRole("menuitem", { name: "Also on…" }).click();
+    await (await browserMenuRow(notes, "Also on…")).click(); // behind the menu's own More…
     await notes.getByRole("menuitem", { name: /^Put on a canvas/ }).click();
     await notes.locator(".surface-strip", { hasText: "Also on:" }).waitFor({ timeout: 20000 });
   });
@@ -244,22 +244,23 @@ tasks`;
     await page.waitForTimeout(3000);
     return web;
   };
+  // An article rewritten is one part of Reader extras now, with one switch (apps/browser/src/core/joinedSwitches.ts).
   await step("Rewritten for you: the switch is taken and kept across a reload", async () => {
-    await setLab("rewrite", true);
+    await setLab("typeset", true);
     assert.equal(await page.getByText(/Unknown setting/).count(), 0);
     await page.reload({ waitUntil: "networkidle" });
     await openLabs();
-    await page.waitForFunction(() => document.querySelector('[data-setting="lab-rewrite"] [role="switch"]')?.getAttribute("aria-checked") === "true", null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('[data-setting="lab-typeset"] [role="switch"]')?.getAttribute("aria-checked") === "true", null, { timeout: 15000 });
     await snap("labs-pr103-rewrite-switch");
   });
   await step("Rewritten for you on, in a browser: Reader says it cannot read the page and shows no Rewrite control", async () => {
     const web = await openPage();
     await page.getByRole("button", { name: "More", exact: true }).first().click();
-    await page.getByRole("menuitem", { name: /Reader mode/ }).first().click();
+    await (await browserMenuRow(page, /Reader mode/)).click();
     await web.getByText(/can't be read in the browser preview/).first().waitFor({ timeout: 15000 });
     assert.equal(await web.locator(".rw-entry").count(), 0);
     await snap("labs-pr103-rewrite-preview");
-    await setLab("rewrite", false);
+    await setLab("typeset", false);
   });
 
   // ── Fork the moment ──────────────────────────────────────────────────────────────────────────────────────────────────

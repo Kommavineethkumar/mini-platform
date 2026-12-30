@@ -1,6 +1,6 @@
 // Labs round twenty-one (PR #122), against the real host and the built shell: Recent answers in the bar (the new
 // switch `baranswers`), Half-remembered's sketch (`recall`), Living seams' living source and Take the change (`seams`),
-// and What it can touch's map of every app in Privacy and data (`touch`). Each is switched from Settings > Labs as a
+// and What it can touch's map of every app in Privacy and security (`touch`). Each is switched from Settings > Labs as a
 // person would, shown doing what its sentence says, reloaded, and shown gone when it is off.
 // Not here: Replay's "Take back this step" and Customs' walled messages need an Agent run, so a model engine with a key.
 // Build the shell and the apps first, then:
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab, pressApp, setPanes } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -96,7 +96,7 @@ try {
     }
     return out;
   };
-  const panes = async (n) => { await page.getByRole("button", { name: n === 1 ? "1 pane" : `${n} panes`, exact: true }).click(); await settle(900); };
+  const panes = async (n) => { await setPanes(page, n); await settle(900); };
   const storedKeys = (re) => page.evaluate((src) => Object.keys(localStorage).filter((k) => new RegExp(src, "i").test(k)), re.source);
 
   await page.goto(host.url);
@@ -335,10 +335,10 @@ try {
   // ---------------------------------------------------------------- touch
   if (wants("touch")) {
     const across = page.locator('[data-setting="touch-across"], #touch-across, [data-testid="touch-across-summary"]');
-    await check("touch on (as shipped): Privacy and data shows every installed app on one map", async () => {
+    await check("touch on (as shipped): Privacy and security shows every installed app on one map", async () => {
       await openLabs();
       assert.equal(await labSwitch("touch").getAttribute("aria-checked"), "true", "on by default");
-      await openSettings("Privacy and data");
+      await openSettings("Privacy and security");
       await page.locator('[data-testid="touch-across-summary"]').waitFor();
       await page.locator('[data-testid="touch-across-summary"]').scrollIntoViewIfNeeded();
       await snap(page, "labs-pr122-touch-map");
@@ -368,14 +368,14 @@ try {
       const after = await api("GET", "/api/v1/grants");
       assert.equal(after.length, grants.length, "looking grants and revokes nothing");
     });
-    await check("touch off: the map is gone from Privacy and data, over a reload too", async () => {
+    await check("touch off: the map is gone from Privacy and security, over a reload too", async () => {
       await setLab("touch", false);
-      await openSettings("Privacy and data");
+      await openSettings("Privacy and security");
       assert.equal(await page.locator('[data-testid="touch-across-summary"]').count(), 0, "no map");
       assert.equal(await across.count(), 0, "no section");
       await snap(page, "labs-pr122-touch-off");
       assert.equal(await reloaded("touch"), false, "switch off after reload");
-      await openSettings("Privacy and data");
+      await openSettings("Privacy and security");
       assert.equal(await page.locator('[data-testid="touch-across-summary"]').count(), 0, "no map after reload");
       await setLab("touch", true);
     });

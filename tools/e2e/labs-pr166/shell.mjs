@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= process.env.CHROME || chromePath();
-const { check, done, snap, startRealHost, openLabsTab, pressApp } = await import("../lib.mjs");
+const { check, done, snap, startRealHost, openLabsTab, pressApp, setPanes } = await import("../lib.mjs");
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -120,7 +120,7 @@ try {
     }
     return out;
   };
-  const panes = async (n) => { await page.getByRole("button", { name: n === 1 ? "1 pane" : `${n} panes`, exact: true }).click(); await settle(900); };
+  const panes = async (n) => { await setPanes(page, n); await settle(900); };
   const browserFrame = async () => frameTitled("Browser").catch(async () => { for (const f of page.frames()) if (await f.locator("form.start-search").count().catch(() => 0)) return f; throw new Error("no Browser frame"); });
   const tabsNow = async () => (await invoke("browser.tabs.group.v1", {})).output;
   const storedKeys = (re) => page.evaluate((src) => Object.keys(localStorage).filter((k) => new RegExp(src, "i").test(k)), re.source);

@@ -101,7 +101,11 @@ function plan(body) {
   if (/\bFORMCUE\b/.test(user)) return first && has(SHOW_UI) ? { tool: [SHOW_UI, FORM] } : { text: first ? "I have no way to show a form." : "Thank you, the form is in." };
   if (/\bLATERCUE\b/.test(user)) return first && has(SHOW_UI) ? { tool: [SHOW_UI, LATER] } : { text: first ? "I have no way to show a choice." : "Choose above when you are ready." };
   if (/\bBROKENCUE\b/.test(user)) return first && has(SHOW_UI) ? { tool: [SHOW_UI, BROKEN] } : { text: first ? "I have no way to show that." : "That could not be shown." };
-  if (/\bDRAFTCUE\b/.test(user)) return first && has(DRAFT_TOOL) ? { tool: [DRAFT_TOOL, DRAFT] } : { text: first ? "Builder is not among my tools." : "The draft is in Builder." };
+  if (/\bDRAFTCUE\b/.test(user)) {
+    // Builder's actions come in when the model asks for them.
+    if (!has(DRAFT_TOOL)) return first ? { tool: ["activate_tools", { namespaces: ["builder"] }] } : { text: "Builder is not among my tools." };
+    return results.some((r) => /draftId/.test(r)) ? { text: "The draft is in Builder." } : { tool: [DRAFT_TOOL, DRAFT] };
+  }
   return { text: "Hello from the scripted model." };
 }
 
@@ -409,11 +413,10 @@ try {
     await snap(page, "genui-draft-approval");
     await approve.click();
     await page.getByRole("button", { name: "Allow once", exact: true }).click();
-    await until("the model to get the tool's result", () => asked(/DRAFTCUE please/).length > 1);
+    await until("the model to get the tool's result", () => asked(/DRAFTCUE please/).length > 2);
     await idle();
-    const [first] = asked(/DRAFTCUE please/);
-    assert.equal(toolsOf(first).includes(DRAFT_TOOL), true, "the action is among the model's tools");
-    const [raw] = turn(asked(/DRAFTCUE please/).at(-1)).results;
+    assert.ok(asked(/DRAFTCUE please/).some((b) => toolsOf(b).includes(DRAFT_TOOL)), "the action is among the model's tools");
+    const raw = turn(asked(/DRAFTCUE please/).at(-1)).results.at(-1);
     trace("draft, the tool result:", raw.slice(0, 600));
     const got = JSON.parse(raw.slice(raw.indexOf("{")));
     const out = got.output ?? got;

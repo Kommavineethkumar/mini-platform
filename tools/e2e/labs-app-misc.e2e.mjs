@@ -532,7 +532,13 @@ async function portalLabs(browser) {
     }, 30000);
     await call("PUT", "/api/v1/contexts/active", { account: acct.id, org: portal.org, workspace: wsId });
     await install("dev.mini.portal");
-    const section = async (f, name) => { await f.getByRole("navigation").getByText(name, { exact: true }).first().click(); await page.waitForTimeout(600); };
+    const section = async (f, name) => {
+      // The admin pages stand folded under Admin until it is pressed.
+      const admin = f.getByRole("navigation").getByRole("button", { name: "Admin", exact: true });
+      if ((await admin.count()) && (await admin.getAttribute("aria-expanded")) === "false") { await admin.click(); await page.waitForTimeout(400); }
+      await f.getByRole("navigation").getByText(name, { exact: true }).first().click();
+      await page.waitForTimeout(600);
+    };
 
     await check("Policy you can read: off shows no sentences; on, Home says what the organisation sets and the admin's editor rewrites as fields change, sending nothing", async () => {
       let f = await openApp("dev.mini.portal", "Portal");
