@@ -80,7 +80,9 @@ export function useFill(d: FillDeps, s: DocState): FillApi {
     setFound(null); setOpening(true);
     try {
       const m = await import("./open");
-      const next = await m.openDesk(session, { say: (t) => deps.current.say(t), show: (page, y, x) => { deps.current.pages.current?.scrollToPage(page, { x, y }); session.observe(page); } });
+      const next = await m.openDesk(session, { say: (t) => deps.current.say(t),
+        // The last of it may be refused after the PDF is closed, when nothing of it is here any more.
+        problem: (t) => deps.current.problem(session.state.generation === generation ? t : "What you filled in last could not be kept on this device."), show: (page, y, x) => { deps.current.pages.current?.scrollToPage(page, { x, y }); session.observe(page); } });
       if (session.state.generation !== generation) return;
       if (typeof next === "string") { deps.current.problem(next); return; }
       setHeld({ generation, desk: next.desk });

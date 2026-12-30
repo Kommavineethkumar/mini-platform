@@ -1,6 +1,9 @@
 // Fill in and sign: what connects a PDF open in the Reader to a desk to fill it in on, and the filled copy to the disk.
+import { mini } from "@mini/sdk";
 import { base64, FILES_KEEP, keepBeside, keepProblem, MOST } from "../keepBeside";
 import type { ReaderSession } from "../session";
+import { loadHome } from "../home/home";
+import type { PlacesKv } from "../place";
 import { copyName, saveCopy } from "../view/save";
 import { looksLikeForm } from "./blanks";
 import { drawing, measure } from "./canvas";
@@ -12,6 +15,14 @@ import type { SaveTo } from "./SaveDialog";
 
 export interface Found { why: "form" | "draft"; when?: string }
 const keyOf = (s: ReaderSession): string => documentKey(s.state.path, s.state.name, s.doc?.fingerprints[0] ?? "", s.size() ?? 0);
+/** A form that was begun before the PDF was renamed or moved goes on at its new path (home/). */
+async function bringDraft(s: ReaderSession, store: FillStore, key: string): Promise<void> {
+  const { path } = s.state, ws = mini.context?.workspace;
+  if (!path || !ws || !s.inThisWorkspace()) return;
+  const { moved } = await loadHome(mini.kv as unknown as PlacesKv, ws), print = s.doc?.fingerprints[0] ?? "", size = s.size() ?? 0;
+  const before = moved.filter((m) => m.to === path).map((m) => documentKey(m.from, "", print, size));
+  if (before.length) await store.moved(key, before);
+}
 /** "today", "yesterday", or the day. */
 function day(at: number): string {
   if (!at) return "";
@@ -23,6 +34,7 @@ function day(at: number): string {
 export async function lookFor(session: ReaderSession, stop: () => boolean): Promise<Found | null> {
   const { doc } = session, store = FillStore.here(), key = keyOf(session);
   if (!doc) return null;
+  await bringDraft(session, store, key);
   const draft = await store.draft(key, await store.signatures());
   if (draft) return { why: "draft", when: day(draft.at) };
   if (stop() || / \(filled in\)( \d+)?\.pdf$/i.test(session.state.name) || await store.quiet(key)) return null;
@@ -41,7 +53,7 @@ export { FILES_KEEP, keepProblem };
 export const hush = (session: ReaderSession): Promise<void> => FillStore.here().hush(keyOf(session));
 
 /** A desk with everything this PDF asks for on it; or, in words, why it cannot be filled in. */
-export async function openDesk(session: ReaderSession, to: { say(t: string): void; show(page: number, y: number, x: number): void }): Promise<{ desk: FillDesk; note: string } | string> {
+export async function openDesk(session: ReaderSession, to: { say(t: string): void; problem?(t: string): void; show(page: number, y: number, x: number): void }): Promise<{ desk: FillDesk; note: string } | string> {
   const { doc } = session;
   if (!doc) return "Open a PDF first.";
   const store = FillStore.here(), key = keyOf(session), whole = session.wholeBytes();
@@ -51,9 +63,10 @@ export async function openDesk(session: ReaderSession, to: { say(t: string): voi
   if (standing?.problem === "locked") return "This PDF is locked in a way Mini cannot add to, so a filled copy could not be saved.";
   if (standing?.problem) return "This PDF is damaged in a way that would stop a filled copy from being saved.";
   if (!permits.place && !fields.some((f) => !f.locked)) return "Whoever made this PDF allows only its own boxes to be filled in, and it has none.";
+  await bringDraft(session, store, key);
   const draft: Draft | null = await store.draft(key, signatures);
-  const desk = new FillDesk({ doc, store, key, measure, read: (n) => pageRead(doc, n), say: to.say, show: (page, y, x) => { const p = desk.pages.get(page); to.show(page, Math.max(0, (y - 90) / (p?.height ?? 842)), Math.max(0, (x - 70) / (p?.width ?? 595))); } },
-    { fields, filled: draft?.filled, signatures, details, permits, signed: !!standing?.signed });
+  const desk = new FillDesk({ doc, store, key, measure, read: (n) => pageRead(doc, n), say: to.say, problem: to.problem, show: (page, y, x) => { const p = desk.pages.get(page); to.show(page, Math.max(0, (y - 90) / (p?.height ?? 842)), Math.max(0, (x - 70) / (p?.width ?? 595))); } },
+    { fields, filled: draft?.filled, places: draft?.places, signatures, details, permits, signed: !!standing?.signed });
   const note = draft?.unsigned ? "Your signature was not kept, so put it on the page again." : !permits.place ? "This PDF only allows its own boxes to be filled in." : "";
   return { desk, note };
 }

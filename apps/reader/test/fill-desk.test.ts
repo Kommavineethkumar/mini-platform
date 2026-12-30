@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Blank } from "../src/fill/blanks";
-import { FillDesk, type DeskStart } from "../src/fill/desk";
+import { FillDesk, NOT_KEPT, type DeskStart } from "../src/fill/desk";
 import type { Field } from "../src/fill/fields";
 import type { Look } from "../src/fill/look";
 import type { PageRead } from "../src/fill/read";
@@ -159,11 +159,57 @@ describe("what is kept on this device", () => {
     expect(openDraft({ values: { a: { b: 1 } }, items: [null, { id: "x" }, { id: "t", page: 1, x: 0, y: 0, w: 0, h: 0, kind: "text", text: "a", size: 9e9 }] }, {})).toBeNull();
     expect(openDraft(packDraft({ values: { a: true }, items: [] }, {}, new Set()), {})).toMatchObject({ filled: { values: { a: true } } });
   });
+  it("says so once when it cannot be kept, and goes on trying", async () => {
+    const box = kvOf(), set = box.kv.set, said: string[] = [];
+    let full = true;
+    box.kv.set = async (k, v) => { if (full) throw new Error("database or disk is full"); return set(k, v); };
+    const { d } = await desk([], [field("a", 100)], {}, box);
+    d.deps.problem = (t) => { said.push(t); };
+    d.answer(d.fields[0] as Field, "Z"); await d.keep();
+    d.answer(d.fields[0] as Field, "Zo"); await d.keep();
+    expect(said).toEqual([NOT_KEPT]);
+    full = false;
+    d.answer(d.fields[0] as Field, "Zoë"); expect(await d.keep()).toBe(true);
+    expect((await box.store.draft("doc", {}))?.filled.values).toEqual({ a: "Zoë" });
+  });
+  it("two windows on one form keep each other's answers, and one that filled in nothing takes nothing away", async () => {
+    const box = kvOf(), fields = [field("a", 100), field("b", 140)], one = (await desk([line("Name", 200)], fields, {}, box)).d, two = (await desk([line("Name", 200)], fields, {}, box)).d, idle = (await desk([], fields, {}, box)).d;
+    one.answer(fields[0] as Field, "Zoë"); one.setTool("text"); one.press({ page: 1, x: 150, y: 195 }); one.type("Room 4"); one.commit(); await one.keep();
+    await idle.keep(); // put out of sight
+    two.answer(fields[1] as Field, "Berlin"); await two.keep();
+    one.answer(fields[0] as Field, "Zoë Ray"); await one.keep();
+    const got = (await box.store.draft("doc", {}))?.filled;
+    expect(got?.values).toEqual({ a: "Zoë Ray", b: "Berlin" }); expect(got?.items).toMatchObject([{ text: "Room 4" }]);
+    // Taken out in the window that wrote it, it is out.
+    one.remove(one.filled.items[0]?.id as string); await one.keep();
+    expect((await box.store.draft("doc", {}))?.filled).toEqual({ values: { a: "Zoë Ray", b: "Berlin" }, items: [] });
+  });
+  it("a place where a signature stood is not asked for again once the form was signed anew", async () => {
+    const box = kvOf(), first = (await desk([line("Signature", 400)], [], {}, box)).d;
+    first.press({ page: 1, x: 150, y: 390 }); await first.take("signature", INK, false); await first.keep();
+    const was = await box.store.draft("doc", {}), next = (await desk([line("Signature", 400)], [], { filled: was?.filled, places: was?.places }, box)).d;
+    next.press({ page: 1, x: 150, y: 390 }); await next.take("signature", INK, true); await next.keep();
+    expect(await box.store.draft("doc", await box.store.signatures())).toMatchObject({ unsigned: 0, filled: { items: [{ kind: "sign" }] } });
+  });
+  it("does not take what storage would not read for nothing", async () => {
+    const box = kvOf();
+    box.kv.get = async () => { throw new Error("storage is away"); };
+    await expect(box.store.draft("doc", {})).rejects.toThrow(); await expect(box.store.signatures()).rejects.toThrow(); await expect(box.store.details()).rejects.toThrow();
+    expect(await box.store.quiet("doc")).toBe(false); expect(await box.store.learns()).toBe(false);
+  });
+  it("goes along to the name the PDF has now, and not over one begun there", async () => {
+    const { store } = kvOf(), form = (a: string) => ({ values: { a }, items: [] });
+    await store.keepDraft("old", form("begun"));
+    await store.moved("new", ["older", "old"]);
+    expect((await store.draft("new", {}))?.filled.values).toEqual({ a: "begun" }); expect(await store.draft("old", {})).toBeNull();
+    await store.keepDraft("old", form("again")); await store.moved("new", ["old"]);
+    expect((await store.draft("new", {}))?.filled.values).toEqual({ a: "begun" }); expect((await store.draft("old", {}))?.filled.values).toEqual({ a: "again" });
+  });
   it("keeps the newest drafts and lets the oldest go", async () => {
     const { store, m } = kvOf();
-    for (let i = 0; i < 34; i++) { await store.keepDraft(`d${i}`, { values: { a: "x" }, items: [] }, i + 1); await new Promise((r) => setTimeout(r, 0)); }
+    for (let i = 0; i < 204; i++) { await store.keepDraft(`d${i}`, { values: { a: "x" }, items: [] }, i + 1); await new Promise((r) => setTimeout(r, 0)); }
     await new Promise((r) => setTimeout(r, 20));
-    expect([...m.keys()].filter((k) => k.includes(":draft:")).length).toBe(30);
+    expect([...m.keys()].filter((k) => k.includes(":draft:")).length).toBe(200);
     expect(await store.draft("d0", {})).toBeNull();
   });
 });

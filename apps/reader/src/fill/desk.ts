@@ -8,7 +8,7 @@ import { NOTHING, blankAt, changed, dateWords, extent, fitted, isEmpty, kept, ma
 import type { Look } from "./look";
 import type { PageRead } from "./read";
 import type { Permits } from "./save";
-import { packDraft, type FillStore, type Signatures, type Which } from "./store";
+import { packDraft, type FillStore, type Packed, type Signatures, type Which } from "./store";
 import { BASE, cleanText, type Measure } from "./text";
 
 /** What a press on the page does. `auto`: what the place asks for: a square is ticked, a line written on, a place to sign signed. */
@@ -26,14 +26,17 @@ export interface DeskDeps {
   read(n: number): Promise<PageRead>;
   measure: Measure;
   say(text: string): void;
+  /** Something went wrong that the person has to know of. */
+  problem?(text: string): void;
   /** Bring a place on a page into view, and put the keyboard on what was asked for once it is there. */
   show(page: number, y: number, x: number): void;
 }
-export interface DeskStart { fields: Field[]; filled?: Filled; signatures: Signatures; details: Detail[]; permits: Permits; signed: boolean }
+export interface DeskStart { fields: Field[]; filled?: Filled; /** What else was kept of it (store.ts `Draft.places`). */ places?: readonly unknown[]; signatures: Signatures; details: Detail[]; permits: Permits; signed: boolean }
 
 const SIGNS = /\b(sign(ed|ature)?|unterschrift|firma|signature de|assinatura|podpis)\b/i, INITIALS = /\binitials?\b/i;
 export const wantsSign = (label: string): Which | null => (INITIALS.test(label) ? "initials" : SIGNS.test(label) && !asksToday(label) ? "signature" : null);
 const DRAFT_MS = 500, READ_AHEAD = 40;
+export const NOT_KEPT = "What you fill in could not be kept on this device. It is here while this PDF is open. Save a filled copy to be sure of it.";
 const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 2 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 2;
 
 export class FillDesk {
@@ -62,6 +65,11 @@ export class FillDesk {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private over = false;
+  /** What was filled in when it was last kept. */
+  private base: Packed;
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Storage refused it, and that has been said. */
+  private refused = false;
 
   constructor(readonly deps: DeskDeps, start: DeskStart) {
     this.past = starting(start.filled ?? NOTHING);
@@ -72,7 +80,11 @@ export class FillDesk {
     this.permits = start.permits;
     this.signed = start.signed;
     this.dirty = !isEmpty(this.past.now);
+    const packed = this.packed(this.past.now);
+    this.base = { ...packed, items: [...packed.items, ...(start.places ?? [])] };
   }
+  /** As storage has it: no password, and no signature that is not kept here. */
+  private packed(f: Filled): Packed { return packDraft(f, this.signatures, new Set(this.fields.filter((x) => x.secret).map((x) => x.key))); }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   tell(): void { for (const fn of this.listeners) fn(); }
   get filled(): Filled { return this.past.now; }
@@ -339,9 +351,16 @@ export class FillDesk {
   async keep(): Promise<boolean> {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const t = this.typing, now = t?.text.trim() ? withItem(this.filled, t) : this.filled;
-    const secret = new Set(this.fields.filter((f) => f.secret).map((f) => f.key));
-    return this.deps.store.keepDraft(this.deps.key, isEmpty(now) || !this.dirty ? null : packDraft(now, this.signatures, secret));
+    const t = this.typing, now = t?.text.trim() ? withItem(this.filled, t) : this.filled, next = isEmpty(now) || !this.dirty ? null : this.packed(now);
+    const run = this.writing.then(async () => {
+      const ok = await this.deps.store.keepDraft(this.deps.key, next, undefined, this.base);
+      if (ok) this.base = next ?? { values: {}, items: [] };
+      else if (next && !this.refused) this.deps.problem?.(NOT_KEPT);
+      this.refused = !ok;
+      return ok;
+    });
+    this.writing = run;
+    return run;
   }
   /** A copy was saved: there is nothing to come back to until something changes. */
   saved(): void { this.dirty = false; void this.keep(); this.tell(); }

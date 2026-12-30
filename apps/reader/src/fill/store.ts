@@ -11,29 +11,48 @@ import { cleanText, MAX_SIZE, MIN_SIZE } from "./text";
 
 export type Which = "signature" | "initials";
 export type Signatures = Partial<Record<Which, Look>>;
-export interface Draft { filled: Filled; at: number; /** Places a signature stood that is not kept here, so it has to be put there again. */ unsigned: number }
+export interface Draft { filled: Filled; at: number; /** Places a signature stood that is not kept here, so it has to be put there again. */ unsigned: number; /** Those places as they were kept: they go once the form is kept again. */ places: readonly unknown[] }
+/** A form as storage has it. */
+export interface Packed { values: Record<string, unknown>; items: readonly unknown[] }
 
-const PREFIX = "mini.reader.fill.v1", MAX_DRAFTS = 30, MAX_QUIET = 200, MAX_BYTES = 900_000;
+const PREFIX = "mini.reader.fill.v1", MAX_DRAFTS = 200, MAX_QUIET = 200, MAX_BYTES = 900_000;
 export interface FillKv {
   get<T>(key: string, workspace?: string): Promise<T | undefined>;
   set(key: string, value: unknown, workspace?: string): Promise<void>;
   delete(key: string, workspace?: string): Promise<void>;
   list(prefix?: string, workspace?: string): Promise<string[]>;
+  compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
 }
 const same = (a: Look, b: Look | undefined) => !!b && JSON.stringify(a) === JSON.stringify(b);
 
 /** What goes into storage for a form being filled in. */
-export function packDraft(filled: Filled, kept: Signatures, secret: ReadonlySet<string>): unknown {
+export function packDraft(filled: Filled, kept: Signatures, secret: ReadonlySet<string>): Packed {
   const items = filled.items.map((i) => (i.kind === "sign" ? { ...i, look: same(i.look, kept[i.as]) ? "kept" : null } : i));
   return { values: Object.fromEntries(Object.entries(filled.values).filter(([k]) => !secret.has(k))), items };
 }
+const canon = (v: unknown): string => JSON.stringify(v, (_, o: unknown) => (o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))) : o)) ?? "";
+const idOf = (i: unknown): unknown => (i as { id?: unknown } | null)?.id;
+/**
+ * What is stored next where another window fills in the same form. `base`: what `ours` was when it was last kept, so what changed since is
+ * ours and goes on top, and what the other window did meanwhile stays. Null: nothing is left.
+ */
+export function joined(stored: unknown, base: Packed, ours: Packed): Packed | null {
+  const r = (stored && typeof stored === "object" ? stored : {}) as Partial<Packed>, theirs: Packed = { values: r.values && typeof r.values === "object" ? r.values : {}, items: Array.isArray(r.items) ? r.items : [] };
+  const pick = <T,>(o: T | undefined, b: T | undefined, t: T | undefined): T | undefined => (canon(o) === canon(b) ? t : o);
+  const values = Object.fromEntries([...new Set([...Object.keys(theirs.values), ...Object.keys(ours.values)])].flatMap((k) => { const v = pick(ours.values[k], base.values[k], theirs.values[k]); return v === undefined ? [] : [[k, v]]; }));
+  const by = (all: readonly unknown[]) => new Map(all.map((i) => [idOf(i), i])), [o, b, t] = [by(ours.items), by(base.items), by(theirs.items)];
+  const items = [...new Set([...o.keys(), ...t.keys()])].flatMap((id) => { const i = pick(o.get(id), b.get(id), t.get(id)); return i === undefined ? [] : [i]; });
+  return Object.keys(values).length || items.length ? { values, items } : null;
+}
+const NONE: Packed = { values: {}, items: [] };
+
 /** A draft read back: anything not shaped as one is left out. */
 export function openDraft(raw: unknown, kept: Signatures): Draft | null {
   const { values, items, at } = (raw ?? {}) as { values?: unknown; items?: unknown; at?: unknown };
   if (!raw || typeof raw !== "object") return null;
   const good: Record<string, Value> = {};
   if (values && typeof values === "object") for (const [k, v] of Object.entries(values).slice(0, 5000)) if (typeof v === "string" || typeof v === "boolean" || (Array.isArray(v) && v.every((s) => typeof s === "string"))) good[k] = v as Value;
-  let unsigned = 0;
+  const places: unknown[] = [];
   const list = (Array.isArray(items) ? items.slice(0, MAX_ITEMS) : []).flatMap((raw): Item[] => {
     const i = raw as Record<string, unknown> | null;
     if (!i || typeof i.id !== "string" || !Number.isInteger(i.page) || ![i.x, i.y, i.w, i.h].every((n) => Number.isFinite(n))) return [];
@@ -46,11 +65,11 @@ export function openDraft(raw: unknown, kept: Signatures): Draft | null {
     if (i.kind === "sign") {
       const as: SignItem["as"] = i.as === "initials" ? "initials" : "signature", look = i.look === "kept" ? kept[as] : undefined;
       if (look) return [{ ...base, kind: "sign", as, look }];
-      unsigned++;
+      places.push(raw);
     }
     return [];
   });
-  return Object.keys(good).length || list.length || unsigned ? { filled: { values: good, items: list }, at: typeof at === "number" ? at : 0, unsigned } : null;
+  return Object.keys(good).length || list.length || places.length ? { filled: { values: good, items: list }, at: typeof at === "number" ? at : 0, unsigned: places.length, places } : null;
 }
 
 export class FillStore {
@@ -66,7 +85,9 @@ export class FillStore {
     const room = MOST_KEY - this.key("draft:").length;
     return `draft:${doc.length <= room ? doc : pathPart(decodeURIComponent(doc), room)}`;
   }
-  private async read(part: string): Promise<unknown> { try { return await this.kv?.get(this.key(part), this.workspace || undefined); } catch { return undefined; } }
+  /** Rejects when storage does not answer: a form, a signature or details that were not read must not be written over as if there were none. */
+  private async read(part: string): Promise<unknown> { return this.kv?.get(this.key(part), this.workspace || undefined); }
+  private readonly known = new Set<string>();
   private async write(part: string, v: unknown): Promise<boolean> {
     if (!this.kv) return false;
     try { if (v === undefined) await this.kv.delete(this.key(part), this.workspace || undefined); else await this.kv.set(this.key(part), v, this.workspace || undefined); return true; } catch { return false; }
@@ -82,18 +103,40 @@ export class FillStore {
   async details(): Promise<Detail[]> { return readDetails(await this.read("details")); }
   keepDetails(d: readonly Detail[]): Promise<boolean> { return this.write("details", d.length ? d : undefined); }
   /** Whether details are kept when a copy is saved: only once the person has ticked it. */
-  async learns(): Promise<boolean> { return (await this.read("learn")) === true; }
+  async learns(): Promise<boolean> { return (await this.read("learn").catch(() => false)) === true; }
   setLearns(on: boolean): Promise<boolean> { return this.write("learn", on ? true : undefined); }
 
   async draft(doc: string, kept: Signatures): Promise<Draft | null> { return doc ? openDraft(await this.read(this.draftPart(doc)), kept) : null; }
-  /** Keeps a form as far as it is filled in; false when it could not be. */
-  async keepDraft(doc: string, packed: unknown | null, now = Date.now()): Promise<boolean> {
-    if (!doc) return false;
-    if (packed === null) return this.write(this.draftPart(doc), undefined);
-    if (JSON.stringify(packed).length > MAX_BYTES) return false;
-    const ok = await this.write(this.draftPart(doc), { ...(packed as object), at: now });
-    if (ok) void this.tidy();
-    return ok;
+  /** Keeps a form as far as it is filled in, on top of what another window kept of it since `base`; false when it could not be. */
+  async keepDraft(doc: string, packed: Packed | null, now = Date.now(), base: Packed = NONE): Promise<boolean> {
+    const { kv } = this, ws = this.workspace || undefined;
+    if (!doc || !kv) return false;
+    const key = this.key(this.draftPart(doc));
+    try {
+      for (let i = 0; i < 6; i++) {
+        const raw = await kv.get<unknown>(key, ws), left = joined(raw, base, packed ?? NONE), next = left && { ...left, at: now };
+        if (next && new TextEncoder().encode(JSON.stringify(next)).length > MAX_BYTES) return false;
+        if (!next && (raw === undefined || raw === null)) return true;
+        const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, next ?? undefined, ws) : undefined;
+        if (swapped === false) continue;
+        if (swapped === undefined) { if (next) await kv.set(key, next, ws); else await kv.delete(key, ws); }
+        if (next && !this.known.has(doc)) { this.known.add(doc); void this.tidy(); }
+        return true;
+      }
+    } catch { /* storage is full, or away */ }
+    return false;
+  }
+  /** The form's draft at the first of these names that has one: a PDF that was moved had another name. It is at `doc` from now on. */
+  async moved(doc: string, before: readonly string[]): Promise<void> {
+    const ws = this.workspace || undefined;
+    if (!this.kv || !doc || await this.read(this.draftPart(doc))) return;
+    for (const old of before) {
+      const raw = await this.read(this.draftPart(old));
+      if (!raw) continue;
+      await this.kv.set(this.key(this.draftPart(doc)), raw, ws);
+      await this.kv.delete(this.key(this.draftPart(old)), ws);
+      return;
+    }
   }
   /** Only the newest drafts stay. */
   private async tidy(): Promise<void> {
@@ -106,8 +149,8 @@ export class FillStore {
   }
 
   /** PDFs whose offer the person put away. */
-  async quiet(doc: string): Promise<boolean> { const q = await this.read("quiet"); return Array.isArray(q) && q.includes(doc); }
-  async hush(doc: string): Promise<void> { const q = await this.read("quiet"); await this.write("quiet", [doc, ...(Array.isArray(q) ? q.filter((d) => typeof d === "string" && d !== doc) : [])].slice(0, MAX_QUIET)); }
+  async quiet(doc: string): Promise<boolean> { const q = await this.read("quiet").catch(() => null); return Array.isArray(q) && q.includes(doc); }
+  async hush(doc: string): Promise<void> { const q = await this.read("quiet").catch(() => null); await this.write("quiet", [doc, ...(Array.isArray(q) ? q.filter((d) => typeof d === "string" && d !== doc) : [])].slice(0, MAX_QUIET)); }
 }
 
 /** One PDF, by where it is and what it is: the same form in another folder is another form to fill in. */
