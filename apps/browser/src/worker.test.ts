@@ -14,6 +14,7 @@ function ctx(initial: Record<string, unknown> = {}) {
       expect(capability).toBe("storage.kv");
       if (op === "get") return { value: kv.get(args.key) ?? null };
       if (op === "set") { kv.set(args.key, JSON.parse(JSON.stringify(args.value))); return {}; }
+      if (op === "delete") { kv.delete(args.key); return {}; }
       if (op === "compareExchange") {
         const expected = args.expected.present ? args.expected.value : undefined;
         if (JSON.stringify(kv.get(args.key)) !== JSON.stringify(expected)) return { swapped: false };
@@ -538,6 +539,43 @@ it("browser.tabs.group.v1 keeps a group whose tabs are all in another part of a 
   });
   await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["ag"] }] }, c);
   expect((c.kv.get(KV.tabs) as TabsState).groups.map((g) => g.name)).toEqual(["Research", "Far away", "Reading"]);
+});
+
+describe("a tab in another part of a very long list", () => {
+  const part = `${KV.tabs}.shard.1`, far = { ...tabsState.tabs[0], id: "z", url: "https://z.example/", title: "Far", group: null, private: false, pinned: false };
+  const long = (z: object) => ctx({
+    [KV.tabs]: { ...tabsState, shards: 1, parts: [part] },
+    [part]: { tabs: [{ ...far, id: "y", url: "https://y.example/" }, { ...far, ...z }], groups: [], activeId: null, rev: 3 },
+  });
+  const whole = (c: ReturnType<typeof ctx>) => {
+    const root = c.kv.get(KV.tabs) as TabsState & { parts?: string[] };
+    return [...root.tabs, ...(root.parts ?? []).flatMap((k) => (c.kv.get(k) as TabsState).tabs)];
+  };
+  it("is put in a group", async () => {
+    const c = long({}), before = whole(c).map((t) => t.id);
+    expect(await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["z"] }] }, c)).toMatchObject({ applied: { grouped: 1, skipped: [] } });
+    const group = (c.kv.get(KV.tabs) as TabsState).groups.find((g) => g.name === "Reading")?.id;
+    expect(whole(c).find((t) => t.id === "z")?.group).toBe(group);
+    expect(whole(c).map((t) => t.id)).toEqual(before);
+    // The part it was in made way for a new one.
+    expect([...c.kv.keys()].filter((k) => k.startsWith(`${KV.tabs}.shard.`))).toHaveLength(1);
+  });
+  it("comes back from snooze when its time has come", async () => {
+    const c = long({ snoozedUntil: Date.now() - 1000 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toMatchObject({ woken: 1 });
+    expect(whole(c).find((t) => t.id === "z")?.snoozedUntil ?? null).toBeNull();
+  });
+  it("keeps its part when another window saves a new list in between", async () => {
+    const c = long({ snoozedUntil: Date.now() - 1000 }), cap = c.cap;
+    let once = true;
+    c.cap = async (a, op, args) => {
+      if (once && op === "compareExchange" && args?.key === KV.tabs) { once = false; c.kv.set(KV.tabs, { ...(c.kv.get(KV.tabs) as object), rev: 99 }); }
+      return cap(a, op, args);
+    };
+    await worker["browser.snooze.wake.v1"]({}, c);
+    expect(whole(c).map((t) => t.id).slice(-2)).toEqual(["y", "z"]);
+    expect([...c.kv.keys()].filter((k) => k.startsWith(`${KV.tabs}.shard.`))).toHaveLength(1);
+  });
 });
 
 describe("browser.tabs.group.v1 edit and dissolve", () => {

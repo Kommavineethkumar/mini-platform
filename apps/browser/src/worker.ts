@@ -68,18 +68,18 @@ interface Ctx {
 const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
 
-/** Export needs the whole shared tab list; old unsharded sessions need only their original read. */
-async function readExportTabs(ctx: Ctx): Promise<TabsState | undefined> {
-  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs);
+/** The saved list with the tabs of every part of it, and which part each of those is in. Throws when a part can't be read. */
+async function readWholeTabs(ctx: Ctx): Promise<{ stored: TabsState | undefined; whole: TabsState | undefined; parts: Map<string, TabsState["tabs"]> }> {
+  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs), parts = new Map<string, TabsState["tabs"]>();
   const count = root?.shards ?? 0;
-  if (count === 0) return root;
+  if (count === 0) return { stored: root, whole: root, parts };
   const incomplete = () => new Error("Couldn’t read all saved tabs for export.");
   const keys = tabPartKeys(root, KV.tabs);
   if (!root || !Array.isArray(root.tabs) || !keys.length || keys.length !== count) throw incomplete();
   const shards = await Promise.all(keys.map((k) => get<Pick<TabsState, "tabs">>(ctx, k).catch(() => undefined)));
   const tabs = root.tabs.slice();
   const seen = new Set(tabs.map(t => t?.id));
-  for (const shard of shards) {
+  shards.forEach((shard, i) => {
     if (!Array.isArray(shard?.tabs) || !shard.tabs.length) throw incomplete();
     for (const tab of shard.tabs) {
       if (!tab || typeof tab.id !== "string" || !tab.id || seen.has(tab.id) || typeof tab.url !== "string" ||
@@ -87,17 +87,54 @@ async function readExportTabs(ctx: Ctx): Promise<TabsState | undefined> {
       seen.add(tab.id);
       tabs.push(tab);
     }
-  }
-  return { ...root, tabs };
+    parts.set(keys[i] as string, shard.tabs);
+  });
+  return { stored: root, whole: { ...root, tabs }, parts };
 }
+const readExportTabs = async (ctx: Ctx): Promise<TabsState | undefined> => (await readWholeTabs(ctx)).whole;
 
+/** A list in parts goes back as it came: each tab to the part it was in, a new one to that of the tab before it. A part that changed gets a new key. */
+async function saveParts(ctx: Ctx, stored: TabsState, state: TabsState, parts: ReadonlyMap<string, TabsState["tabs"]>): Promise<{ root: TabsState; added: string[]; gone: string[] }> {
+  const home = new Map(stored.tabs.map((t) => [t.id, ""])), lists = new Map<string, TabsState["tabs"]>([["", []]]);
+  for (const [key, list] of parts) { lists.set(key, []); for (const t of list) home.set(t.id, key); }
+  let at = "";
+  for (const t of state.tabs) { at = home.get(t.id) ?? at; lists.get(at)?.push(t); }
+  const keys: string[] = [], added: string[] = [], gone: string[] = [];
+  for (const [key, had] of parts) {
+    const list = lists.get(key) ?? [];
+    if (list.length === had.length && list.every((t, i) => t === had[i])) { keys.push(key); continue; }
+    gone.push(key);
+    if (!list.length) continue;
+    const next = `${KV.tabs}.shard.${id("p")}`;
+    await set(ctx, next, { tabs: list, groups: [], activeId: null, rev: state.rev });
+    keys.push(next); added.push(next);
+  }
+  const { shards: _s, parts: _p, ...rest } = state as TabsState & { shards?: number; parts?: string[] };
+  return { root: { ...rest, tabs: lists.get("") ?? [], ...(keys.length ? { shards: keys.length, parts: keys } : {}) } as TabsState, added, gone };
+}
+const dropParts = (ctx: Ctx, keys: readonly string[]) => Promise.all(keys.map((key) => ctx.cap("storage.kv", "delete", { key }).catch(() => {})));
+
+/** Change the saved tab list, over what a Browser view saved meanwhile. When a part of a long list can't be read, `plan` gets its first part only. */
 async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { state: TabsState; result: T }) {
   const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+  let unread = 0;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-    const stored = await get<TabsState>(ctx, KV.tabs);
-    const current = stored ?? emptyTabs();
+    // A view that saves just now takes the parts that were about to be read: look again once.
+    const read = await readWholeTabs(ctx).catch(async (e) => {
+      if (!unread++) return null;
+      const stored = await get<TabsState>(ctx, KV.tabs);
+      if (!stored) throw e;
+      return { stored, whole: stored, parts: new Map<string, TabsState["tabs"]>() };
+    });
+    if (!read) continue;
+    const { stored, whole, parts } = read, current = whole ?? emptyTabs();
     const update = plan(current);
-    if (update.state === current || await write(KV.tabs, stored, update.state)) return update;
+    if (update.state === current) return update;
+    if (!stored || !parts.size) { if (await write(KV.tabs, stored, update.state)) return update; continue; }
+    // The parts go first and the first value, exchanged last, names them. After a failure without an answer nothing is deleted.
+    const { root, added, gone } = await saveParts(ctx, stored, update.state, parts), swapped = await write(KV.tabs, stored, root);
+    await dropParts(ctx, swapped ? gone : added);
+    if (swapped) return update;
   }
   throw new Error("The tab list kept changing while saving.");
 }
@@ -410,7 +447,7 @@ export default {
         }
       }
       if ((grouped || ungrouped) && !tabPartKeys(current, KV.tabs).length) {
-        // A group nobody is in any more is not worth keeping. With more parts to the list than this one, its tabs may be in those.
+        // A group nobody is in any more is not worth keeping. With more parts to the list, one of them may not have been read.
         const usedGroups = new Set<string>();
         for (const t of state.tabs) if (t.group) usedGroups.add(t.group);
         for (const grp of state.groups) if (!usedGroups.has(grp.id)) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
@@ -507,10 +544,10 @@ export default {
     const hasSnoozed = (state: TabsState | undefined) => !!state?.sets?.length || state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {
       try {
-        if (!hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
+        if (!hasSnoozed(await readExportTabs(ctx))) {
           await ctx.cap("schedule", "remove", { id: "snooze.wake" });
           // A pane may have added a snooze (and renewed this same schedule) while the remove was in flight.
-          if (hasSnoozed(await get<TabsState>(ctx, KV.tabs))) {
+          if (hasSnoozed(await readExportTabs(ctx))) {
             await keepWakeSchedule(ctx);
           }
         }

@@ -6,7 +6,7 @@ import { KV, type Tab, type TabsState } from "./core/types";
 import worker from "./worker";
 
 /** What the host is asked, whatever the capability. */
-interface Args { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown }; entries: { id: string; title: string }[]; ids: string[] }
+interface Args { key: string; value: unknown; expected: { present: boolean; value?: unknown }; replacement: { value: unknown }; entries: { id: string; title: string }[]; ids: string[] }
 type Run = (input: unknown, ctx: unknown) => Promise<unknown>;
 const receive = worker["browser.tabs.receive.v1"] as unknown as Run;
 const undo = worker["browser.tabs.receive.undo.v1"] as unknown as Run;
@@ -30,6 +30,8 @@ function host(initial: Record<string, unknown> = {}, who: object = person, befor
       }
       expect(capability).toBe("storage.kv");
       if (op === "get") return { value: clone(kv.get(args.key)) ?? null };
+      if (op === "set") { kv.set(args.key, clone(args.value)); return {}; }
+      if (op === "delete") { kv.delete(args.key); return {}; }
       if (op !== "compareExchange") throw new Error(`unexpected op ${op}`);
       const go = first; first = undefined; go?.(kv);
       if (JSON.stringify(kv.get(args.key)) !== JSON.stringify(args.expected.present ? args.expected.value : undefined)) return { swapped: false };
@@ -60,16 +62,15 @@ describe("browser.tabs.receive.v1", () => {
   });
   it("keeps every tab of a list saved in several parts, and that it is one", async () => {
     const parts = { [KV.tabs]: list([tab("r1"), tab("r2")], { shards: 2 }), [`${KV.tabs}.shard.1`]: list([tab("s1")]), [`${KV.tabs}.shard.2`]: list([tab("s2")]) };
-    const h = host(parts);
+    const h = host(parts), all = () => { const root = saved(h) as TabsState & { parts: string[] }; return [root, ...root.parts.map((k) => saved(h, k))].map((x) => x.tabs.map((t) => t.title)); };
     const r = await receive(two, h) as AcrossReceipt;
-    expect(saved(h).shards).toBe(2);
-    expect(saved(h).tabs.map((t) => t.title)).toEqual(["r1", "r2", "One", "Two"]);
+    expect(all()).toEqual([["r1", "r2"], ["s1"], ["s2", "One", "Two"]]);
     expect(saved(h, `${KV.tabs}.shard.1`)).toEqual(parts[`${KV.tabs}.shard.1`]);
-    expect(saved(h, `${KV.tabs}.shard.2`)).toEqual(parts[`${KV.tabs}.shard.2`]);
-    // The undo too; the group made for it stays, since a tab of it could be in a part that was not read.
+    expect(h.kv.has(`${KV.tabs}.shard.2`)).toBe(false);
+    // The undo too; the group made for it stays, as a tab of it could be in a part that was not read.
     expect(await undo(r, h)).toEqual({ removed: [0, 1], kept: [], gone: [] });
+    expect(all()).toEqual([["r1", "r2"], ["s1"], ["s2"]]);
     expect(saved(h).shards).toBe(2);
-    expect(saved(h).tabs.map((t) => t.title)).toEqual(["r1", "r2"]);
     expect(saved(h).groups.map((g) => g.name)).toEqual(["Trip"]);
   });
   it("adds to what another view saved meanwhile, never over it", async () => {
