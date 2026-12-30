@@ -125,6 +125,11 @@ const HELD_OUT: [string, string[]][] = [
   ["who have I not talked to in a while", ["keepintouch.coming.v1"]],
 ];
 
+it("finds the answer that joins Spending, Bills and Shared costs, also when the request takes the last places", () => {
+  const found = findAll(realActions(), ["what is left this month after the bills"], undefined, "What do I have left this month?").map((a) => a.id);
+  expect(found).toContain("spending.overview.v1");
+});
+
 describe("find_tools", () => {
   const all = realActions();
   const offered = [...buildTools(all, { mode: "ask" }).byName.values()];

@@ -690,7 +690,7 @@
     },
     {
       "id": "spending.overview.v1",
-      "title": "See what is left, with bills and shared costs",
+      "title": "See what is left this month, after bills and shared costs",
       "description": "Answers money questions that need more than one app: what is left this month or of a budget, whether something still fits in it, what was spent in all, what is still to pay, and who owes what. Joins Spending, Bills and Shared costs, counts a payment that stands in two of them once, takes only the person's own part of a shared cost, and keeps each currency apart. The sums are worked out here: give them as they are with their parts from “text”, never add or convert yourself, and say what is in “notIncluded” and “maybeSame”. It only reads. It gives no advice about saving or investing.",
       "input": {
         "type": "object",
