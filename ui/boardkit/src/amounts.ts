@@ -43,10 +43,13 @@ export function written(v: string, how: { mark?: Mark; money?: boolean; big?: bo
   const right = !more.length && (/^\d+$/.test(whole) || (mark === "," ? /^\d{1,3}(\.\d{3})+$/ : /^\d{1,3}(,\d{2,3})*,\d{3}$/).test(whole));
   return { n: right ? Number(`${whole.replace(/\D/g, "")}.${rest || "0"}${power}`) : Number.NaN, unsure: right && (spaced || (both && (mark === "," || (dot && !known)))) };
 }
-/** The amounts of a split, from the card's facts. */
-export function shares(facts: Record<string, unknown> | undefined): { list: number[]; sum: number } {
-  const list = Object.values(facts ?? {}).map(amount).filter((n) => n >= 0);
-  return { list, sum: list.reduce((a, b) => a + b, 0) };
+/** The amounts of a split, from the card's facts, read together: "1.200,50 €" beside "800 €" is money with a decimal comma. `comma`: they are written with one. */
+export function shares(facts: Record<string, unknown> | undefined): { list: number[]; sum: number; comma?: true } {
+  const all = Object.values(facts ?? {}), money = all.some((v) => /\p{Sc}|\bEUR\b/iu.test(String(v ?? "")));
+  const mark = markOf(all) ?? (money && all.some((v) => { const n = numberIn(String(v ?? "")); return !!n && open(n.body) && n.body.includes("."); }) ? "," : undefined);
+  const read = (v: unknown): number => { const n = amount(v), as = n >= 0 ? written(String(v), { mark, money }).n : n; return Number.isFinite(as) ? as : n; };
+  const list = all.map(read).filter((n) => n >= 0);
+  return { list, sum: list.reduce((a, b) => a + b, 0), ...(mark === "," ? { comma: true } : {}) };
 }
 
 /** A real day, with its time if it has one. Null for words, and for a day no calendar has. */

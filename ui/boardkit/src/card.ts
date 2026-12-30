@@ -117,10 +117,10 @@ function when(card: CardFace, look: Look): { text: string; late: boolean } | nul
 function left(card: CardFace): [string, string, boolean] | null {
   const total = card.object?.is === "split" ? num(card.object.total, Number.NaN, 0) : Number.NaN;
   if (!Number.isFinite(total)) return null;
-  const rest = Number((total - shares(card.facts).sum).toFixed(2)), first = Object.values(card.facts ?? {})[0] ?? "";
+  const { sum, comma } = shares(card.facts), rest = Number((total - sum).toFixed(2)), first = Object.values(card.facts ?? {})[0] ?? "";
   if (!rest) return null;
-  const unit = /^[^\d\s-]{1,2}/.exec(first)?.[0] ?? "", end = /^[^\d-]{0,2}[\d,.]+(\s*[a-z%]+)?$/i.exec(first)?.[1] ?? "";
-  return [rest < 0 ? "Over by" : "Left", `${unit}${Math.abs(rest).toLocaleString("en-US")}${end}`, rest < 0];
+  const unit = /^[^\d\s-]{1,2}/.exec(first)?.[0] ?? "", end = /^[^\d-]{0,2}[\d,.]+(\s*(?:[a-z%]+|\p{Sc}))?$/iu.exec(first)?.[1] ?? "";
+  return [rest < 0 ? "Over by" : "Left", `${unit}${Math.abs(rest).toLocaleString(comma ? "de-DE" : "en-US")}${end}`, rest < 0];
 }
 
 function body(card: CardFace, at: Words, ink: Ink, look: Look, titleSize: number): void {

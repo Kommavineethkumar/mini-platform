@@ -50,6 +50,13 @@ describe("a card as drawn", () => {
     expect(say({ when: "2027-04-02 14:00" })).toMatch(/2.*14:00$/);
     expect(say({ when: "after the review" })).toContain("after the review");
   });
+  it("reads the shares of a split as they are written, with a decimal comma too", () => {
+    const say = (total: number, facts: Record<string, string>) => lines(svg(part({ object: { is: "split", total }, facts })).svg).map((l) => l.t).join(" ");
+    expect(say(3000, { Halle: "1.200,50 €", Essen: "800 €" })).toContain("Left 999,5 €");
+    expect(say(3000, { Halle: "1.200 €", Essen: "800 €" })).toContain("Left 1.000 €");
+    expect(say(10, { Reading: "2,5 h", Writing: "4 h" })).toContain("Left 3,5 h");
+    expect(say(3000, { Hall: "$1,200", Food: "$800.50" })).toContain("Left $999.5");
+  });
   it("says what is left of a split, or how far it is over", () => {
     const say = (total: number) => lines(svg(part({ object: { is: "split", total }, facts: { Hall: "$2,000", Food: "$1,500" } })).svg).map((l) => l.t).join(" ");
     expect(say(4000)).toContain("Left $500");
