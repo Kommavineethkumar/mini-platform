@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Choice } from "../src/core/providers";
 import { initial, reduce, face as faceOf, type Event } from "../src/core/session";
+import { SETUP } from "../src/core/errors";
 import type { Session } from "../src/core/types";
 import { activityFor, SessionProvider, snapshot, type ActivityApi, type SessionSource } from "../src/session/provider";
 
@@ -57,6 +58,22 @@ describe("the voice activity", () => {
 });
 
 describe("SessionProvider", () => {
+  it("says what is wrong in the island, and shows neither Recording nor a clock while nothing is recorded", async () => {
+    const r = rig();
+    r.ctl.dispatch({ type: "open", source: "t" }); await tick();
+    r.ctl.dispatch({ type: "fail", error: SETUP }); await tick();
+    const [shown] = r.act.start.mock.calls.at(-1) as unknown as [Record<string, unknown>];
+    expect(shown).toMatchObject({ id: "voice.session", kind: "generic", title: "Voice needs a speech model", priority: "urgent", actions: [{ id: "end", label: "Close" }] });
+    expect(String(shown.subtitle).replace(/\u00a0/g, " ")).toContain("Add one in Settings › Agent › Models.");
+    expect(String(shown.subtitle).length).toBeLessThanOrEqual(120);
+    expect(shown).not.toHaveProperty("startedAt");
+    // it listens again: a recording once more, from now
+    r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" }); await tick();
+    expect(r.act.start).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "recording", title: "Listening", startedAt: 5000 }));
+    const long = activityFor("error", null, false, { kind: "transcribe", message: "The service said no. ".repeat(20) })!;
+    expect(long.title).toBe("Your words were not turned into text");
+    expect(long.subtitle!.length).toBeLessThanOrEqual(120);
+  });
   it("starts a call when asked to, and refuses one it cannot place", async () => {
     const r = rig();
     const called = vi.fn(async () => {});

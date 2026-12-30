@@ -7,6 +7,7 @@ import type { LinkProvider, ProvideOptions } from "@mini/sdk/link";
 import type { ActivitySpec } from "@mini/sdk/activities";
 import { parseCall, type Call, type CallWith } from "../core/call";
 import { copyFor } from "../core/copy";
+import { errorCard } from "../core/errors";
 import { historyId } from "../core/liveBits";
 import { isOwnCall, VOICE_APP, type AskResult, type DictateResult, type OwnCall } from "../core/ownCalls";
 import type { RecentTranscript } from "../core/recent";
@@ -107,7 +108,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
 }
 
 /** The activity for a face: never carries what was said (other presenters, and the built-in island, are not the person's transcript). */
-export function activityFor(face: Face, call: Pick<Call, "title" | "since"> | null = null, dictating = false): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
+export function activityFor(face: Face, call: Pick<Call, "title" | "since"> | null = null, dictating = false, error: Session["error"] = null): { title: string; subtitle?: string; compactText: string; priority: "normal" | "high" | "urgent" } | null {
   if (call && face !== "off" && face !== "error") {
     const doing = face === "muted" ? "The microphone is off" : face === "listening" ? "The microphone is on" : face === "thinking" ? "Working on it" : face === "answering" ? "Talking" : "Waiting for you";
     return call.since ? { title: `On a call with ${call.title}`, subtitle: doing, compactText: face === "muted" ? "Muted" : "", priority: "high" } : { title: `Calling ${call.title}`, compactText: "", priority: "high" };
@@ -120,7 +121,11 @@ export function activityFor(face: Face, call: Pick<Call, "title" | "since"> | nu
     case "listening": return { title: "Listening", subtitle: "The microphone is on", compactText: "", priority: "high" };
     case "thinking": return { title: dictating ? "Writing down what you said" : "Sending to the Agent", compactText: "", priority: "high" };
     case "answering": return { title: "Mini is answering", compactText: "", priority: "normal" };
-    case "error": return { title: "Voice needs attention", compactText: "", priority: "urgent" };
+    case "error": {
+      if (!error) return { title: "Voice needs attention", compactText: "", priority: "urgent" };
+      const { title, text } = errorCard(error), words = text.replace(/\s+/g, " ");
+      return { title: error.kind === "setup" ? "Voice needs a speech model" : title === "Needs attention" ? "Voice needs attention" : title, subtitle: words.length > 120 ? `${words.slice(0, 119).trimEnd()}…` : words, compactText: "", priority: "urgent" };
+    }
   }
 }
 
@@ -136,6 +141,8 @@ export class SessionProvider {
   /** Numbers the later turns of a session, so each has a row id of its own. */
   private turns = 0;
   private activityOn = false;
+  /** What is shown now is a trouble, not a microphone that listens. */
+  private trouble = false;
   private lastActivity = "";
   private lastPublished = "";
   private startedAt = 0;
@@ -205,15 +212,18 @@ export class SessionProvider {
     const api = this.d.activities;
     if (!api) return;
     const { s, face } = this.d.ctl;
-    const a = activityFor(face, s.call, s.dictating);
+    const a = activityFor(face, s.call, s.dictating, s.error);
     try {
       if (!a) {
         if (this.activityOn) { this.activityOn = false; this.lastActivity = ""; await api.end(VOICE_ACTIVITY_ID, { dismissAfterMs: 0 }); }
         return;
       }
-      if (!this.activityOn || s.n !== this.lastN) {
-        this.lastN = s.n; this.startedAt = this.d.now(); this.activityOn = true; this.lastActivity = "";
-        await api.start({ id: VOICE_ACTIVITY_ID, kind: "recording", title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), priority: a.priority, startedAt: this.startedAt, icon: "mic", compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) }, actions: [{ id: "end", label: s.call ? "Hang up" : "End" }] });
+      const trouble = face === "error";
+      if (!this.activityOn || s.n !== this.lastN || trouble !== this.trouble) {
+        this.lastN = s.n; this.startedAt = this.d.now(); this.activityOn = true; this.lastActivity = ""; this.trouble = trouble;
+        // Nothing is recorded while an error stands: no "Recording" and no clock over it. A kind cannot change, so it is another entry in the
+        // place of this one.
+        await api.start({ id: VOICE_ACTIVITY_ID, kind: trouble ? "generic" : "recording", title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), priority: a.priority, ...(trouble ? {} : { startedAt: this.startedAt }), icon: "mic", compact: { icon: "mic", ...(a.compactText ? { text: a.compactText } : {}) }, actions: [{ id: "end", label: trouble ? "Close" : s.call ? "Hang up" : "End" }] });
         this.lastActivity = a.title + (a.subtitle ?? "");
         return;
       }
