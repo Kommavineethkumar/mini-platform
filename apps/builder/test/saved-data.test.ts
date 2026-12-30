@@ -160,6 +160,19 @@ describe("data in your Mini", () => {
     const older = new MiniData(async (_action, input) => { const { skip } = input as { skip: number }; asked.push(skip); return { items: rows.slice(skip, skip + 200), total: rows.length }; }, "local.jobs", tables);
     expect([(await older.load(clients)).length, asked.length]).toEqual([5000, 25]);
   });
+  it("changes many in one call, empties too, and says which one the app did not take", async () => {
+    const { data, kv, called } = mini();
+    for (let i = 0; i < 40; i++) kv.set(`tb:jobs:j${i}`, { id: `j${i}`, name: `Job ${i}`, status: "To do", client: null, price: i, notes: "", createdAt: i + 1, updatedAt: i + 1 });
+    const rows = await data.load(jobs);
+    const done = await data.apply(rows.map((r, i) => move("jobs", r, { ...r, status: "Done", ...(i === 3 ? { price: null } : i === 4 ? { status: "To do", price: "a lot" } : {}) })));
+    expect(called.filter((a) => !a.includes(".list."))).toEqual(["local.jobs.jobs.import.v1"]);
+    expect([done.moves.length, done.left]).toEqual([39, [{ name: "Job 4", message: "The price must be a number." }]]);
+    const now = await data.load(jobs);
+    expect(now.map((r) => r.status)).toEqual(rows.map((_, i) => (i === 4 ? "To do" : "Done")));
+    expect([now[3]?.price, now[5]?.price]).toEqual([null, 5]);
+    await data.apply(undoMoves(tables, done.moves, await read(data)).moves);
+    expect((await data.load(jobs)).map((r) => [r.status, r.price])).toEqual(rows.map((_, i) => ["To do", i]));
+  });
   it("a record goes into an app that was made before it took a number along", async () => {
     const { kv } = mini();
     const calls: unknown[] = [];

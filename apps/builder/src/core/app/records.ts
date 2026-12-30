@@ -3465,6 +3465,12 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     /** A record in a sentence: by its name, where it is named in words. */
     const nameOf = (r: AppRecord) => (t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long" || f.type === "record")) && tools.text(tools.title(t, r), 60, false)) || `the ${t.one}`;
 
+    /** The record with this id, without reading a table that may hold thousands. Null: it is named in words, or not there. */
+    const byId = async (ctx: WorkerCtx, wanted: unknown): Promise<AppRecord | null> => {
+      const id = tools.text(wanted ?? "", 200, false);
+      return id ? tools.read(t, ((await ctx.cap("storage.kv", "get", { key: key(id) })) as { value?: unknown } | null)?.value ?? null) : null;
+    };
+
     table[ids.add] = async (input, ctx) => {
       const q = given(input);
       known(q, []);
@@ -3493,8 +3499,10 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       await mayChange(ctx, t, "change");
       const rows = reader(ctx);
       const linked = await rows.linked(linkedTo);
-      const own = await rows.whole(t.name);
-      const from = tools.pick(t, own, q.id);
+      const direct = await byId(ctx, q.id);
+      // The others are read only where they matter for this one: who has what only one may have, what it links to, what came after it.
+      const own = direct && !t.repeats && !t.fields.some((f) => f.unique || (f.type === "link" && f.table === t.name)) ? [direct] : await rows.whole(t.name);
+      const from = direct ?? tools.pick(t, own, q.id);
       const { id: _id, ...patch } = q;
       await linkOthers(ctx, t, [patch], true, from);
       const to = { ...from, ...tools.rules(t, tools.make(cfg.tables, t, patch, from, (name) => (name === t.name ? own : tools.over(linked.get(name) ?? none))), from), updatedAt: Date.now() } as AppRecord;
@@ -3511,7 +3519,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     table[ids.remove] = async (input, ctx) => {
       await mayChange(ctx, t, "remove");
       const rows = reader(ctx);
-      const r = tools.pick(t, await rows.whole(t.name), given(input).id);
+      const wanted = given(input).id;
+      const r = (await byId(ctx, wanted)) ?? tools.pick(t, await rows.whole(t.name), wanted);
       const needing = cfg.tables.filter((o) => o.name !== t.name && o.fields.some((f) => f.type === "link" && f.required && f.table === t.name)).map((o) => o.name);
       const linked = await rows.linked(Array.from(new Set([...linkedTo, ...needing])));
       const why = tools.needed(cfg.tables, t, r, (name) => tools.over(linked.get(name) ?? none));

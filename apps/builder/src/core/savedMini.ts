@@ -179,7 +179,9 @@ export class MiniData {
     }
   }
 
-  private async change(t: TableSpec, edits: Move[], values: (t: TableSpec, r: AppRecord, only?: readonly string[]) => Record<string, unknown>, done: Applied, tick: (k?: number) => void) {
+  private async change(t: TableSpec, all: Move[], values: (t: TableSpec, r: AppRecord, only?: readonly string[]) => Record<string, unknown>, done: Applied, tick: (k?: number) => void) {
+    // For each change the app reads its whole table, so many go in one call. An app that was made before it took them so gets them one by one.
+    const edits = all.length > FEW ? await this.changeMany(t, all, values, done, tick) : all;
     await each(edits, async (m) => {
       const from = m.from as AppRecord, to = m.to as AppRecord;
       const fields = changedFields(t, m).filter((f) => f.type !== "file");
@@ -197,6 +199,30 @@ export class MiniData {
       } catch (e) { this.refused(e, name, done); }
       tick();
     });
+  }
+
+  /** Changes many records by their id, a part at a time. Answers the ones the app does not take that way. */
+  private async changeMany(t: TableSpec, edits: Move[], values: (t: TableSpec, r: AppRecord, only?: readonly string[]) => Record<string, unknown>, done: Applied, tick: (k?: number) => void): Promise<Move[]> {
+    for (let at = 0; at < edits.length; ) {
+      const from = at, records: Record<string, unknown>[] = [];
+      for (let size = 0; at < edits.length && at - from < IMPORT_ROWS && (size < PART_MAX || at === from); at++) {
+        const m = edits[at] as Move, to = m.to as AppRecord, fields = changedFields(t, m).filter((f) => f.type !== "file").map((f) => f.name);
+        // What is empty now is said as nothing: a field that is left out stays as it is.
+        const row = { id: to.id, ...Object.fromEntries(Object.entries(values(t, to, fields)).map(([k, v]) => [k, tools.blank(v) ? null : v])) };
+        size += JSON.stringify(row).length;
+        records.push(row);
+      }
+      const answer = (await this.call(this.ids(t.name).import, { records })) as { problems?: { row?: unknown; message?: unknown }[] } | null;
+      const odd = new Map((Array.isArray(answer?.problems) ? answer.problems : []).map((p) => [Number(p.row), String(p.message ?? "It did not fit.")]));
+      if ([...odd.values()].some((why) => why.startsWith('There is no "id"'))) return edits.slice(from);
+      for (const [i, m] of edits.slice(from, at).entries()) {
+        const why = odd.get(i + 1);
+        if (why === undefined) done.moves.push(m);
+        else done.left.push({ name: nameOf(t, m.to as AppRecord), message: why });
+      }
+      tick(at - from);
+    }
+    return [];
   }
 
   private async clear(t: TableSpec, r: AppRecord, fields: string[]) {
