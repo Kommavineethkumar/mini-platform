@@ -15,6 +15,7 @@
 import type { CollabEntry } from "@mini/types";
 import { type Recipe, type Routine, type RunRecord, type ScheduleForm, validZone } from "./core";
 import { readRoutineStart } from "./offer";
+import { runsMonthsApart } from "./recipeFile";
 import { isRecord, personName } from "./suggestions";
 import type { TeamLinks, TeamRecipe } from "./teamRecipes";
 import { recipesFor, whenOf } from "./teamRuns";
@@ -32,7 +33,8 @@ const ITEM = /^[a-z0-9-]+~./, ID = /^[\w-]{1,40}$/;
 /** When a covered recipe runs: the asker's own times, with the zone they are in. */
 export interface Times { schedule: ScheduleForm; tz: number }
 export interface CoverValue extends Times {
-  v: 1; kind: "cover"; id: string; by: string;
+  /** 2 only for one every 2, 3, 6 or 12 months: an older Recipes would cover it every month, so it does not see the ask. */
+  v: 1 | 2; kind: "cover"; id: string; by: string;
   /** The moment their own runs go on again: `day` ("2026-12-28") as it begins where they are. */
   until: number; day: string;
   /** Their own runs are skipped until then. */
@@ -84,11 +86,13 @@ export const timesWords = (t: Times): string => whenOf([{ enabled: true, schedul
 // ---------------------------------------------------------------- the entries
 
 export function readCover(v: unknown): CoverValue | null {
-  if (!isRecord(v) || v.v !== 1 || v.kind !== "cover" || typeof v.id !== "string" || !ID.test(v.id) || typeof v.until !== "number" || typeof v.day !== "string") return null;
+  if (!isRecord(v) || (v.v !== 1 && v.v !== 2) || v.kind !== "cover" || typeof v.id !== "string" || !ID.test(v.id) || typeof v.until !== "number" || typeof v.day !== "string") return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.day), utc = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN, times = timesOf(v.schedule, v.tz);
+  const v2 = !!times && runsMonthsApart(times.schedule);
+  if (v.v === 2 && !v2) return null;
   // The day people read and the moment it ends have to be the same thing, somewhere on earth.
   if (!times || !(v.until - utc >= -14 * HOUR && v.until - utc <= 12 * HOUR) || new Date(utc).toISOString().slice(0, 10) !== v.day) return null;
-  return { v: 1, kind: "cover", id: v.id, by: personName(v.by) || "A teammate", until: v.until, day: v.day, ...times, ...(v.skips === true ? { skips: true } : {}) };
+  return { v: v2 ? 2 : 1, kind: "cover", id: v.id, by: personName(v.by) || "A teammate", until: v.until, day: v.day, ...times, ...(v.skips === true ? { skips: true } : {}) };
 }
 export function readCovers(v: unknown): CoversValue | null {
   if (!isRecord(v) || v.v !== 1 || v.kind !== "covers" || typeof v.to !== "string" || !ID.test(v.to)) return null;

@@ -241,9 +241,14 @@
             "maximum": 52,
             "description": "Every N weeks at at, counted from the day from, on that weekday."
           },
+          "months": {
+            "type": "integer",
+            "enum": [1, 2, 3, 6, 12],
+            "description": "With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from."
+          },
           "from": {
             "type": "string",
-            "description": "The day weeks counts from, like 2027-01-04."
+            "description": "The day weeks counts from, or any day in the month months counts from, like 2027-01-04."
           },
           "once": {
             "type": "string",
@@ -1828,9 +1833,14 @@
             "maximum": 52,
             "description": "Every N weeks at at, counted from the day from, on that weekday."
           },
+          "months": {
+            "type": "integer",
+            "enum": [1, 2, 3, 6, 12],
+            "description": "With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from."
+          },
           "from": {
             "type": "string",
-            "description": "The day weeks counts from, like 2027-01-04."
+            "description": "The day weeks counts from, or any day in the month months counts from, like 2027-01-04."
           },
           "once": {
             "type": "string",
@@ -2034,9 +2044,14 @@
             "maximum": 52,
             "description": "Every N weeks at at, counted from the day from, on that weekday."
           },
+          "months": {
+            "type": "integer",
+            "enum": [1, 2, 3, 6, 12],
+            "description": "With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from."
+          },
           "from": {
             "type": "string",
-            "description": "The day weeks counts from, like 2027-01-04."
+            "description": "The day weeks counts from, or any day in the month months counts from, like 2027-01-04."
           },
           "once": {
             "type": "string",

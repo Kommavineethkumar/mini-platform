@@ -1,8 +1,8 @@
-// "More choices" in the schedule of a routine or a chat routine: every month, every few weeks, or once (../calendar.ts), their
+// "More choices" in the schedule of a routine or a chat routine: every month (or every few), every few weeks, or once (../calendar.ts), their
 // fields, and the next dates in words so that a person can check what they chose.
 import { DateField, LinkButton, Segmented, Select, TimeField } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type CalendarKind, type MonthOn, type Nth, calendarNote, dayName, dayWords, isCalendarKind, ordinal, readDay, readMonthOn, writeMonthOn } from "../calendar";
+import { type CalendarKind, type Day, type MonthOn, type Nth, calendarNote, dayName, dayWords, daysFrom, isCalendarKind, MONTH_NAMES, MONTH_STEPS, monthStep, monthsIn, ordinal, readDay, readMonthOn, writeMonthOn } from "../calendar";
 import { type ScheduleForm, deviceTzOffset, deviceZone, effectiveZone, localParts, nextRuns, runsFrom, zonedParts } from "../core";
 import { onceOver } from "../once";
 import { dayField } from "../skip";
@@ -10,7 +10,7 @@ import type { ScheduleKind, useScheduleFields } from "./scheduleFields";
 import { usePaused } from "./PauseAll";
 
 const MORE: { value: CalendarKind; label: string }[] = [
-  { value: "monthly", label: "Every month" },
+  { value: "monthly", label: "Monthly or yearly" },
   { value: "weeks", label: "Every few weeks" },
   { value: "once", label: "Once" },
 ];
@@ -34,15 +34,30 @@ const onKind = (on: MonthOn): OnKind => (on.by === "workday" ? (on.nth === 1 ? "
 export function useCalendarFields(sug: ScheduleForm) {
   const [on, setOn] = useState<MonthOn>(() => readMonthOn(sug.on) ?? { by: "date", day: 1 });
   const [weeks, setWeeks] = useState(() => (sug.kind === "weeks" && Number(sug.every) >= 1 ? String(sug.every) : "2"));
+  const [months, setMonths] = useState(() => (sug.kind === "monthly" && MONTH_STEPS.includes(monthStep(sug)) ? monthStep(sug) : 1));
+  // Which months those are, by one of them: the routine's own, else the one its next day falls in.
+  const [chosen, setFirst] = useState<number | undefined>(() => (sug.kind === "monthly" ? readDay(sug.date)?.m : undefined));
+  const first = chosen ?? daysFrom({ kind: "monthly", on: writeMonthOn(on) }, day(1), 1)[0]?.m ?? 1;
   // A new date starts at tomorrow: today's time may be over already.
   const [date, setDate] = useState(() => (sug.date && readDay(sug.date) ? sug.date : dayField({ zone: deviceZone(), tz: deviceTzOffset() }, Date.now(), 1)));
   const form = (kind: CalendarKind): Partial<ScheduleForm> =>
-    kind === "monthly" ? { on: writeMonthOn(on) } : kind === "weeks" ? { every: Number(weeks), date } : { date };
+    kind === "monthly" ? { on: writeMonthOn(on), ...(months > 1 ? { every: months, date: countsFrom(sug, months, first) } : {}) } : kind === "weeks" ? { every: Number(weeks), date } : { date };
   /** What was chosen, for telling whether anything changed. */
-  const words = `${writeMonthOn(on)} ${weeks} ${date}`;
-  return { on, setOn, weeks, setWeeks, date, setDate, form, words };
+  const words = `${writeMonthOn(on)} ${months} ${months > 1 ? monthsIn(months, first)[0] : ""} ${weeks} ${date}`;
+  return { on, setOn, months, setMonths, first, setFirst, weeks, setWeeks, date, setDate, form, words };
 }
 
+/** The day `days` from today, where this device is. */
+const day = (days: number) => readDay(dayField({ zone: deviceZone(), tz: deviceTzOffset() }, Date.now(), days)) as Day;
+/** The day kept as the start of the count: the routine's own while it still names these months, else the first of the latest such month. */
+function countsFrom(was: ScheduleForm, step: number, month: number): string {
+  const kept = was.kind === "monthly" ? readDay(was.date) : null, now = day(0);
+  if (kept && (kept.m - month) % step === 0) return was.date ?? "";
+  const back = (((now.m - month) % step) + step) % step;
+  return new Date(Date.UTC(now.y, now.m - 1 - back, 1)).toISOString().slice(0, 10);
+}
+/** "Jan, Apr, Jul, Oct", "January and July", "May". */
+const monthsWords = (step: number, m: number): string => { const all = monthsIn(step, m).map((x) => MONTH_NAMES[x - 1] ?? ""); return step < 6 ? all.map((x) => x.slice(0, 3)).join(", ") : all.join(" and "); };
 const WEEKS = ["2", "3", "4", "6", "8"];
 
 export function CalendarFields({ s, kind }: { s: ReturnType<typeof useScheduleFields>; kind: CalendarKind }) {
@@ -52,6 +67,12 @@ export function CalendarFields({ s, kind }: { s: ReturnType<typeof useScheduleFi
   return (
     <>
       {kind === "monthly" ? <>
+        <div class="rc-two">
+          <Select label="Every" value={String(cal.months)} onChange={(v) => cal.setMonths(Number(v))}
+            options={MONTH_STEPS.map((n) => ({ value: String(n), label: n === 1 ? "Month" : n === 12 ? "Year" : `${n} months` }))} />
+          {cal.months > 1 && <Select label="In" value={String(monthsIn(cal.months, cal.first)[0])} onChange={(v) => cal.setFirst(Number(v))}
+            options={Array.from({ length: cal.months }, (_, i) => ({ value: String(i + 1), label: monthsWords(cal.months, i + 1) }))} />}
+        </div>
         <Select<OnKind> label="On" value={onKind(cal.on)} onChange={(v) => cal.setOn(ON_START[v])} options={[
           { value: "date", label: "A date" },
           { value: "last", label: "The last day" },

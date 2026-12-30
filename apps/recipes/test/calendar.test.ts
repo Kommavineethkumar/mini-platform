@@ -10,6 +10,7 @@ import { planWeek } from "../src/week";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
 const once: ScheduleForm = { kind: "once", date: "2027-01-05", at: "09:00" };
 const NY = "America/New_York";
 const monthly = (on: string, o: Partial<ScheduleForm> = {}): ScheduleForm => ({ kind: "monthly", on, at: "09:00", ...o });
@@ -76,6 +77,85 @@ describe("next runs", () => {
   });
 });
 
+describe("every 2, 3, 6 or 12 months", () => {
+  const apart = (on: string, every: number, date: string, o: Partial<ScheduleForm> = {}) => monthly(on, { every, date, ...o });
+  it("leaves out the months between, over a year's end, from a month long past", () => {
+    expect(dates(apart("first monday", 3, "2025-01-20"), Date.UTC(2026, 11, 24), 5)).toEqual(["2027-01-04", "2027-04-05", "2027-07-05", "2027-10-04", "2028-01-03"]);
+    expect(dates(apart("4", 12, "2020-05-01"), Date.UTC(2027, 4, 4, 9), 2)).toEqual(["2028-05-04", "2029-05-04"]); // this year's is just over
+    expect(dates(apart("4", 12, "2020-05-01"), Date.UTC(2027, 4, 4, 8), 1)).toEqual(["2027-05-04"]);
+    expect(dates(apart("1", 2, "2026-12-24"), Date.UTC(2026, 11, 24), 3)).toEqual(["2027-02-01", "2027-04-01", "2027-06-01"]);
+    expect(dates(apart("1", 6, "2026-03-01"), Date.UTC(2026, 11, 24), 2)).toEqual(["2027-03-01", "2027-09-01"]);
+  });
+  it("starts in the month it counts from when that is still to come, and has no run before it", () => {
+    const f = apart("15", 3, "2027-08-31");
+    expect(dates(f, Date.UTC(2026, 11, 24), 2)).toEqual(["2027-08-15", "2027-11-15"]);
+    expect(prevRun(f, 0, Date.UTC(2027, 7, 15, 8))).toBeUndefined();
+    expect(prevRun(f, 0, Date.UTC(2027, 7, 15, 9))).toBe(Date.UTC(2027, 7, 15, 9));
+  });
+  it("month ends: the 31st, 29 February, the last weekday", () => {
+    expect(dates(apart("31", 3, "2026-11-01"), Date.UTC(2026, 11, 1), 4)).toEqual(["2027-02-28", "2027-05-31", "2027-08-31", "2027-11-30"]);
+    expect(dates(apart("29", 12, "2024-02-29"), Date.UTC(2026, 11, 1), 2)).toEqual(["2027-02-28", "2028-02-29"]);
+    expect(dates(apart("last friday", 6, "2027-01-01"), Date.UTC(2026, 11, 24), 3)).toEqual(["2027-01-29", "2027-07-30", "2028-01-28"]);
+  });
+  it("keeps 09:00 at 09:00 across daylight saving, and gives the host sixteen dates years ahead", () => {
+    const f = apart("last day", 3, "2027-02-01", { timeZone: NY }), from = Date.UTC(2027, 1, 20);
+    expect(nextRuns(f, 0, from, 2).map((t) => { const p = zonedParts(t, NY); return [p.m, p.d, p.h, new Date(t).getUTCHours()]; })).toEqual([[2, 28, 9, 14], [5, 31, 9, 13]]);
+    const slots = hostSchedule(f, 0, from).args.calendarSlots as number[];
+    expect(slots).toHaveLength(16);
+    expect(zonedParts(must(slots[15]), NY)).toMatchObject({ y: 2030, m: 11, d: 30, h: 9 });
+  });
+  it("knows the run it missed: the last month it runs in, not the month before", () => {
+    expect(prevRun(apart("5", 3, "2026-01-01"), 0, Date.UTC(2027, 2, 20))).toBe(Date.UTC(2027, 0, 5, 9));
+    expect(prevRun(apart("5", 12, "2026-12-01"), 0, Date.UTC(2027, 0, 1))).toBe(Date.UTC(2026, 11, 5, 9));
+  });
+  it("skipping its next run comes back a quarter later, and a year on for one that runs once a year", () => {
+    const skipped = (f: ScheduleForm, nextAt: number, now: number) => nextRunOf({ enabled: true, schedule: f, tzOffsetMinutes: 0, skipUntil: nextAt + 1, host: { nextAt } }, now);
+    expect(skipped(apart("1", 3, "2027-01-01"), Date.UTC(2027, 0, 1, 9), Date.UTC(2026, 11, 24))).toBe(Date.UTC(2027, 3, 1, 9));
+    expect(skipped(apart("1", 12, "2027-01-01"), Date.UTC(2027, 0, 1, 9), Date.UTC(2026, 11, 24))).toBe(Date.UTC(2028, 0, 1, 9));
+  });
+  it("says it plainly, with what a short month does only where one is among its months", () => {
+    expect(describeSchedule(apart("first monday", 3, "2027-01-01"))).toBe("Every 3 months on the first Monday at 09:00");
+    expect(describeSchedule(apart("4", 12, "2027-05-20"))).toBe("Every year on 4 May at 09:00");
+    expect(describeSchedule(apart("last working day", 12, "2027-06-01"))).toBe("Every year on the last working day of June at 09:00");
+    expect(describeSchedule(monthly("15", { every: 1 }))).toBe("On the 15th of each month at 09:00");
+    expect(calendarNote(apart("31", 6, "2027-01-01"))).toBeNull(); // January and July have one
+    expect(calendarNote(apart("31", 3, "2027-01-01"))).toBe("In shorter months it runs on the last day.");
+    expect(calendarNote(apart("29", 3, "2027-01-01"))).toBeNull();
+    expect(calendarNote(apart("29", 3, "2027-02-01"))).toContain("not in a leap year");
+    expect(calendarNote(apart("29", 12, "2024-02-01"))).toBe("In a year without 29 February it runs on the 28th.");
+    expect(calendarNote(apart("31", 12, "2027-06-01"))).toBe("June is shorter, so it runs on its last day.");
+    expect(calendarNote(apart("31", 12, "2027-05-01"))).toBeNull();
+  });
+  it("refuses another number of months, and one that does not say which it counts from", () => {
+    expect(validateSchedule(apart("1", 5, "2027-01-01"))).toBe("Every 1, 2, 3, 6 or 12 months.");
+    expect(validateSchedule(monthly("1", { every: 3 }))).toBe("Choose the month it counts from.");
+    expect([nextRuns(apart("1", 0, "2027-01-01"), 0, 0), prevRun(monthly("1", { every: 3 }), 0, 0), describeSchedule(monthly("1", { every: 3 }))]).toEqual([[], undefined, "Not set"]);
+  });
+  it("takes an agent's months, and says what is missing", () => {
+    expect(scheduleFromArgs({ monthly: "first monday", months: 3, from: "2027-01-01" })).toEqual({ kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2027-01-01" });
+    expect(scheduleFromArgs({ monthly: "4", months: 1, from: "2027-01-01" })).toEqual({ kind: "monthly", on: "4", at: "09:00" });
+    expect(() => scheduleFromArgs({ monthly: "4", months: 12 })).toThrow("give from");
+    expect(() => scheduleFromArgs({ monthly: "4", months: 4, from: "2027-01-01" })).toThrow("Every 1, 2, 3, 6 or 12 months.");
+    expect(() => scheduleFromArgs({ daily: "09:00", months: 3 })).toThrow("goes with monthly");
+  });
+  it("runs, missed, once: a window two months after it is not one of its own", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 24), toFake: ["Date"] });
+    const f = fakeCtx({ cas: true, actions: [{ id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" }], invoke: () => ({ id: "n_1" }) });
+    await worker["recipes.save.v1"]({ recipe: { title: "Tax", mode: "ask", actions: ["notes.create.v1"], steps: [{ action: "notes.create.v1", input: { text: "x" } }] } as never }, f.ctx);
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "tax", monthly: "5", months: 3, from: "2027-01-01", tzOffsetMinutes: 0 } as never, f.ctx);
+    expect(routine.schedule).toEqual({ kind: "monthly", on: "5", at: "09:00", every: 3, date: "2027-01-01" });
+    expect(f.sched.get(routine.id)).toMatchObject({ missed: "once", catchUp: true });
+    expect(f.sched.get(routine.id).calendarSlots.slice(0, 2)).toEqual([Date.UTC(2027, 0, 5, 9), Date.UTC(2027, 3, 5, 9)]);
+    // Mini was closed over its day: the host starts that window late, and the routine goes on in April.
+    vi.setSystemTime(Date.UTC(2027, 1, 20, 12));
+    const fire = () => worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: Date.UTC(2027, 0, 5, 9) }, f.ctx);
+    expect((await fire()).status).toBe("ok");
+    expect((await fire()).status).toBe("skipped");
+    expect(f.invoked).toHaveLength(1);
+    expect(f.sched.get(routine.id).calendarSlots[0]).toBe(Date.UTC(2027, 3, 5, 9));
+  });
+});
+
 describe("words and checks", () => {
   it("says the schedule plainly", () => {
     expect(describeSchedule(monthly("15"))).toBe("On the 15th of each month at 09:00");
@@ -111,13 +191,15 @@ describe("words and checks", () => {
 });
 
 describe("a recipe offered with a schedule", () => {
-  const kinds: ScheduleForm[] = [monthly("last working day"), { kind: "weeks", every: 2, date: "2027-01-05", at: "08:00" }, once];
+  const kinds: ScheduleForm[] = [monthly("last working day"), monthly("first monday", { every: 3, date: "2027-01-01" }), { kind: "weeks", every: 2, date: "2027-01-05", at: "08:00" }, once];
   it("carries the calendar choices there and back, and drops one that is not whole", () => {
     for (const f of kinds) {
       expect(scheduleFromArgs(whenArgs(f) as Record<string, unknown>)).toEqual(f);
       expect(readRoutineStart({ schedule: { ...f, extra: "x" } })).toEqual({ schedule: f });
     }
     expect(readRoutineStart({ schedule: { kind: "monthly", on: "someday", at: "09:00" } })).toEqual({});
+    // Every 3 months, of what: dropped rather than taken for every month.
+    expect(readRoutineStart({ schedule: { kind: "monthly", on: "1", at: "09:00", every: 3 } })).toEqual({});
   });
 });
 

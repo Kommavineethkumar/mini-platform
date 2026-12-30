@@ -39,7 +39,7 @@ import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./q
 import type { RunAnswerInput } from "./waitingRuns";
 import type { Retry, RunRetryInput } from "./retryRun";
 import type { RunHistoryInput, RunHistoryOutput } from "./runHistory";
-import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
+import { MONTH_STEPS, calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readDay, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
  * `note` holds a note's id, `folder` a folder's path inside the workspace ("." is the workspace itself), `task` a Board task's id and
@@ -90,14 +90,14 @@ export type OnFail = "retry" | "carry";
 export interface ScheduleForm {
   /** `monthly`, `weeks` and `once` are read from the calendar (calendar.ts). `event`: no times at all; the routine runs only when its `triggerOnEvent` happens, or what its `when` waits for. */
   kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron" | "monthly" | "weeks" | "once" | "event";
-  /** Minutes, hours or (kind `weeks`) weeks between two runs. */
+  /** Minutes, hours, (kind `weeks`) weeks or (kind `monthly`) months between two runs. A `monthly` one without it runs each month. */
   every?: number;
   at?: string;
   days?: number[];
   cron?: string;
   /** Which day of the month (kind `monthly`): "15", "last day", "first monday", "last working day" (calendar.ts `readMonthOn`). */
   on?: string;
-  /** "2027-01-04": the day `weeks` counts from, or the day `once` runs. */
+  /** "2027-01-04": the day `weeks` counts from, a day in the month `monthly` counts from (with `every` above 1), or the day `once` runs. */
   date?: string;
   /**
    * IANA zone ("America/Los_Angeles") the wall-clock `at` and the weekdays are read in, so a daily 09:00 stays 09:00 across
@@ -1470,7 +1470,9 @@ export interface RoutineCreateInput {
   monthly?: string | number;
   /** Every N weeks from the day `from`, at `at`. */
   weeks?: number;
-  /** "2027-01-04": the day `weeks` counts from. */
+  /** With `monthly`: only every 2, 3, 6 or 12 months, counted from the month `from` is in. */
+  months?: number;
+  /** "2027-01-04": the day `weeks` counts from, or any day in the month `months` counts from. */
   from?: string;
   /** "2027-01-04": run on that day at `at`, then never again. */
   once?: string;
@@ -1658,10 +1660,11 @@ function everyForm(v: unknown): ScheduleForm {
 /** Whether any time was given: an event routine needs none. */
 export const hasSchedule = (a: Record<string, unknown>): boolean => SCHEDULE_KEYS.some((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
 
-/** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`), `cron`, `monthly`, `weeks` (+ `from`) or `once`; the last three take `at`. */
+/** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`), `cron`, `monthly` (+ `months` and `from`), `weeks` (+ `from`) or `once`; the last three take `at`. */
 export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
   const given = SCHEDULE_KEYS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
   if (given.length !== 1) throw Object.assign(new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays), monthly (like 15 or first monday), weeks (with from), once (a date) or cron."), { code: "invalid_input" });
+  if (given[0] !== "monthly" && a.months !== undefined && a.months !== null && a.months !== "") throw Object.assign(new Error('"months" goes with monthly, which says the day of the month.'), { code: "invalid_input" });
   let form: ScheduleForm;
   if (given[0] === "every") form = everyForm(a.every);
   else if (given[0] === "cron") form = { kind: "cron", cron: String(a.cron).trim() };
@@ -1670,7 +1673,9 @@ export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
     if (given[0] === "monthly") {
       const on = readMonthOn(a.monthly);
       if (!on) throw Object.assign(new Error('"monthly" is a day of the month: a date like 15, "last day", "first monday" or "last working day".'), { code: "invalid_input" });
-      form = { kind: "monthly", on: writeMonthOn(on), at };
+      const step = a.months === undefined || a.months === null || a.months === "" ? 1 : Number(a.months);
+      if (step !== 1 && MONTH_STEPS.includes(step) && !readDay(a.from)) throw Object.assign(new Error('"months" counts from a month: give from, any day in the first one, like 2027-01-01.'), { code: "invalid_input" });
+      form = { kind: "monthly", on: writeMonthOn(on), at, ...(step === 1 ? {} : { every: step, date: String(a.from ?? "").trim() }) };
     } else if (given[0] === "weeks") form = { kind: "weeks", every: Number(a.weeks), date: String(a.from ?? "").trim(), at };
     else form = { kind: "once", date: String(a.once).trim(), at };
   } else {

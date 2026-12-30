@@ -3,7 +3,7 @@
 // is checked field by field here and anything else is dropped; nothing is saved and nothing runs until the person presses Save or
 // Run there. Pure.
 import { type Recipe, type RoutineCreateInput, type ScheduleForm, allowed, hasSchedule, resolveInputs, scheduleDays, scheduleFromArgs, validateSchedule } from "./core";
-import { CALENDAR_KINDS, isCalendarKind } from "./calendar";
+import { CALENDAR_KINDS, isCalendarKind, monthStep } from "./calendar";
 import { PAGE_EVENT, fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
 import type { RecordStart } from "./recordStart";
 import type { AfterRef } from "./chainWords";
@@ -18,7 +18,7 @@ const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 const line = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\s\p{Cc}\u200b\u202a-\u202e\u2066-\u2069\ufeff]+/gu, " ").trim().slice(0, max).trim() : "");
 
 /** When, as an agent gives it to `recipes.routine.create.v1`. */
-export type OfferWhen = Pick<RoutineCreateInput, "every" | "daily" | "days" | "weekdays" | "cron" | "monthly" | "weeks" | "from" | "once" | "at">;
+export type OfferWhen = Pick<RoutineCreateInput, "every" | "daily" | "days" | "weekdays" | "cron" | "monthly" | "months" | "weeks" | "from" | "once" | "at">;
 export function whenArgs(f: ScheduleForm): OfferWhen {
   switch (f.kind) {
     case "minutes": return { every: `${f.every}m` };
@@ -27,7 +27,7 @@ export function whenArgs(f: ScheduleForm): OfferWhen {
     case "weekdays": return { daily: f.at, weekdays: true };
     case "days": return { daily: f.at, days: scheduleDays(f) };
     case "cron": return { cron: f.cron };
-    case "monthly": return { monthly: f.on, at: f.at };
+    case "monthly": return { monthly: f.on, ...(monthStep(f) > 1 ? { months: f.every, from: f.date } : {}), at: f.at };
     case "weeks": return { weeks: f.every, from: f.date, at: f.at };
     case "once": return { once: f.date, at: f.at };
     default: return {};
@@ -43,7 +43,9 @@ const KINDS: readonly ScheduleForm["kind"][] = ["minutes", "hours", "daily", "we
 function scheduleOf(v: unknown): ScheduleForm | undefined {
   const o = rec(v), kind = KINDS.find((k) => k === o.kind);
   if (!kind) return undefined;
-  const form: ScheduleForm = isCalendarKind(kind) ? { kind, at: line(o.at, 5), ...(kind === "monthly" ? { on: line(o.on, 40) } : { date: line(o.date, 10) }), ...(kind === "weeks" ? { every: Number(o.every) } : {}) } : kind === "minutes" || kind === "hours" ? { kind, every: Number(o.every) } : kind === "cron" ? { kind, cron: line(o.cron, 100) }
+  // What a routine every 3 months is given: without its months it would run every month.
+  const apart = kind === "monthly" && o.every !== undefined && Number(o.every) !== 1;
+  const form: ScheduleForm = isCalendarKind(kind) ? { kind, at: line(o.at, 5), ...(kind === "monthly" ? { on: line(o.on, 40) } : {}), ...(kind !== "monthly" || apart ? { date: line(o.date, 10) } : {}), ...(kind === "weeks" || apart ? { every: Number(o.every) } : {}) } : kind === "minutes" || kind === "hours" ? { kind, every: Number(o.every) } : kind === "cron" ? { kind, cron: line(o.cron, 100) }
     : { kind, at: line(o.at, 5), ...(kind === "days" ? { days: Array.isArray(o.days) ? o.days.map(Number) : [] } : {}) };
   return validateSchedule(form) ? undefined : form;
 }

@@ -44,6 +44,16 @@ describe("saving", () => {
     ]);
   });
 
+  it("a routine every 3 months keeps its months, and a Mini that would run it every month does not open the file", () => {
+    const schedule = { kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2027-01-01" } as const;
+    const quarterly: Routine = { id: "rt_1", kind: "recipe", recipeId: "digest", createdBy: "you", label: "Quarter", inputs: {}, schedule: { ...schedule, timeZone: "Asia/Kolkata" }, notify: "toast", allow: [], tzOffsetMinutes: 330, enabled: true, createdAt: 1, updatedAt: 2 };
+    const f = makeRecipeFile(RECIPE, { defaults: true, routines: [quarterly] });
+    expect(JSON.parse(f.text).version).toBe(5);
+    expect(readRecipeFile(f.text).routines[0]?.schedule).toEqual(schedule);
+    expect(JSON.parse(makeRecipeFile({ ...RECIPE, suggested: schedule }, { defaults: true }).text).version).toBe(5);
+    expect(JSON.parse(makeRecipeFile({ ...RECIPE, suggested: { kind: "monthly", on: "1", at: "09:00" } }, { defaults: true }).text).version).toBe(1);
+  });
+
   it("carries shareable routines without personal timeZone, secrets, Bots, or personal event triggers", () => {
     const routines: Routine[] = [
       {
@@ -64,7 +74,7 @@ describe("saving", () => {
     ];
     const f = makeRecipeFile(RECIPE, { defaults: true, routines, routineValues: true });
     const parsed = JSON.parse(f.text);
-    expect(parsed.version).toBe(FILE_VERSION);
+    expect(parsed.version).toBe(4); // an older Mini reads these schedules as they are
     expect(parsed.routines).toEqual([{
       label: "Morning digest",
       schedule: { kind: "daily", at: "08:30" },

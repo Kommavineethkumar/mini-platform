@@ -9,6 +9,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [List recipes](#list-recipes) | The recipes in this workspace: built-in ones and your own, with their inputs, steps, prompt, apps and mode. | Reads |
 | [Find a ready-made recipe](#find-a-ready-made-recipe) | The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. | Reads |
 | [Offer a recipe, filled in](#offer-a-recipe-filled-in) | Checks a recipe with the inputs and the time or event you give, and answers with what it will do and the way to open it filled in. | Reads |
+| [See how a recipe's runs went](#see-how-a-recipes-runs-went) | The kept runs of one recipe, latest first: when, how each step went and how long it took, why it stopped, and whether the recipe is working. | Reads |
 | [List routines (older name)](#list-routines-older-name) | The older name of recipes.routine.list.v1, with the same answer. | Reads |
 | [Summarise a day of activity](#summarise-a-day-of-activity) | What happened in Mini today or yesterday, grouped by app, as short plain text. | Reads |
 | [Turn a list into text](#turn-a-list-into-text) | For a recipe's step: turns a list that a step before it found into plain Markdown text, one line for each thing, ready to save in a note or a file. | Reads |
@@ -36,6 +37,8 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `recipe.run` (Run a recipe on it).
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
+
+**It answers `linked.items`**: its things that can be linked to another app's ([how](../linked-items.md)).
 
 ## List recipes
 
@@ -131,7 +134,8 @@ const out = await ctx.invoke("recipes.offer.v1", { recipeId: "<its id>" });
 | `weekdays` | boolean |  |
 | `monthly` | string | Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day. |
 | `weeks` | integer | Every N weeks at at, counted from the day from, on that weekday. 1 to 52. |
-| `from` | string | The day weeks counts from, like 2027-01-04. |
+| `months` | 1, 2, 3, 6, 12 | With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from. |
+| `from` | string | The day weeks counts from, or any day in the month months counts from, like 2027-01-04. |
 | `once` | string | One day like 2027-01-04, at at. The routine turns itself off after it ran. |
 | `at` | string | Time of day like 09:00 for monthly, weeks and once. 09:00 if left out. |
 | `cron` | string | Five fields, only for a time the others can't say. |
@@ -154,6 +158,37 @@ const out = await ctx.invoke("recipes.offer.v1", { recipeId: "<its id>" });
 | `leftOut` | list | What did not fit, and why. |
 | `open` | object | The view that opens it filled in: app, view and params. |
 | `text` | string |  |
+
+## See how a recipe's runs went
+
+`recipes.run.history.v1`
+
+The kept runs of one recipe, latest first: when, how each step went and how long it took, why it stopped, and whether the recipe is working. Use this when the person asks why a recipe failed, or how often it does. It never says what a step gave. For what runs by itself, use recipes.routine.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("recipes.run.history.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | Recipe id from recipes.find.v1. |
+| `failed` | boolean | Only the runs that did not finish or were partly done. |
+| `limit` | integer | How many, 1 to 50. Default 10. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `recipe` | object |  |
+| `recipe.id` | string |  |
+| `recipe.title` | string |  |
+| `health` | string | How its last runs went, in words. |
+| `total` | integer | How many runs are kept. |
+| `runs` | list of objects |  |
 
 ## List routines (older name)
 
@@ -426,6 +461,7 @@ const out = await ctx.invoke("recipes.run.v1", { id: "<its id>" });
 | `inputs` | object | Input values by name. |
 | `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
+| `startedBy` | "person", "other", "app" | Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else. |
 | `headless` | boolean | Run the agent part in the background instead of handing it to the Agent view. |
 | `tzOffsetMinutes` | integer | Minutes east of UTC for dates in templates. |
 | `confirmed` | list of integers | Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view) |
@@ -573,7 +609,8 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `catchUp` | boolean | Run once after waking if a scheduled run was missed. |
 | `monthly` | string | Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day. |
 | `weeks` | integer | Every N weeks at at, counted from the day from, on that weekday. 1 to 52. |
-| `from` | string | The day weeks counts from, like 2027-01-04. |
+| `months` | 1, 2, 3, 6, 12 | With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from. |
+| `from` | string | The day weeks counts from, or any day in the month months counts from, like 2027-01-04. |
 | `once` | string | One day like 2027-01-04, at at. The routine turns itself off after it ran. |
 | `at` | string | Time of day like 09:00 for monthly, weeks and once. 09:00 if left out. |
 | `cron` | string | Five fields, minute hour day month weekday, like 0 9 * * 1-5. Only when the others do not fit. |
@@ -581,7 +618,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `mode` | "read", "ask", "full" | For a chat: the most the agent may do in a run. ask at most when an agent or an app makes the routine. |
 | `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer. |
 | `enabled` | boolean | false to make it paused. On when left out. |
-| `triggerOnEvent` | string | Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine. |
+| `triggerOnEvent` | string | Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its budget), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine. |
 | `after` | object | With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row. |
 | `after.recipeId` | string |  |
 | `after.routineId` | string |  |
@@ -605,6 +642,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routine` | object |  |
+| `schedule` | object or null | Mini's own record of when it runs. Left out while it waits to be switched on. |
 | `timeZone` | object | The time zone the schedule uses and where it came from: given, device or assumed-utc. |
 | `note` | string |  |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
@@ -634,7 +672,8 @@ const out = await ctx.invoke("recipes.routine.update.v1", { id: "<its id>" });
 | `every` | any | Minutes as a number, or text like 15m, 2h, 1d. |
 | `monthly` | string | Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day. |
 | `weeks` | integer | Every N weeks at at, counted from the day from, on that weekday. 1 to 52. |
-| `from` | string | The day weeks counts from, like 2027-01-04. |
+| `months` | 1, 2, 3, 6, 12 | With monthly: only every N months (3 for each quarter, 12 for once a year), counted from the month from. |
+| `from` | string | The day weeks counts from, or any day in the month months counts from, like 2027-01-04. |
 | `once` | string | One day like 2027-01-04, at at. The routine turns itself off after it ran. |
 | `cron` | string | Five fields, minute hour day month weekday, like 0 9 * * 1-5. Only when the others do not fit. |
 | `timeZone` | string | IANA time zone for its time of day, like Europe/Berlin. The one it has when left out. |
@@ -651,6 +690,7 @@ const out = await ctx.invoke("recipes.routine.update.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `routine` | object |  |
+| `schedule` | object or null | Mini's own record of when it runs. Left out while it waits to be switched on. |
 | `runs` | string | When it runs now, in words. |
 | `note` | string | What to tell the person: it is paused, or nothing was changed. |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
@@ -810,6 +850,7 @@ const out = await ctx.invoke("recipes.routine.run.v1", { id: "<its id>" });
 | `id` (needed) | string |  |
 | `since` | integer | When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out. |
 | `alone` | boolean | Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for. |
+| `startedBy` | "person", "other", "app" | Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else. |
 | `wait` | boolean | Answer once the run has finished, with its record. Off: answer as soon as it starts. |
 
 **What comes back**

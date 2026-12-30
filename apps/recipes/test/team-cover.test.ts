@@ -50,6 +50,13 @@ describe("what counts", () => {
     expect(readOffer({ v: 1, kind: "offer" })).toEqual({ v: 1, kind: "offer", by: "A teammate" });
     expect(timesWords(times)).toBe("Every day at 9:00 AM (India Standard Time)");
   });
+  it("a routine every 3 months is covered every 3 months, and an older Recipes, which would run it every month, is not asked", () => {
+    const quarterly = { schedule: { kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2027-01-01", timeZone: "Asia/Kolkata" }, tz: 330 };
+    const c = readCover({ ...ask(), ...quarterly });
+    expect(c).toMatchObject({ v: 2, schedule: quarterly.schedule });
+    expect(readCover(JSON.parse(JSON.stringify(c)))).toEqual(c);
+    expect(readCover(ask())?.v).toBe(1);
+  });
   it("goes by who the portal says wrote it, and a yes only for the ask it was said to", () => {
     const asked = entry(coverId(ITEM, "usr_sam"), "usr_sam", ask()), yes = (to = "c_1", by = "usr_kim") => entry(coversId(ITEM, "usr_sam"), by, { v: 1, kind: "covers", by: "Kim", to }, 2);
     expect(coverList([asked], "usr_sam")).toMatchObject([{ item: ITEM, person: "usr_sam", mine: true, skips: false }]);

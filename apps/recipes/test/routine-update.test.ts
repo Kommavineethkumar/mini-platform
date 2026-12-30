@@ -21,6 +21,7 @@ const recipe: Recipe = {
   inputs: [{ name: "folder", label: "Folder", type: "folder", required: true }, { name: "how", label: "How", type: "choice", options: ["by kind", "by month"], default: "by kind" }],
   steps: [{ action: "files.list.v1", input: { path: "{{folder}}" } }],
 };
+const QUARTER = { kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2027-01-01" };
 type Out = { routine: Routine; runs: string; note?: string; schedule?: unknown; undo?: { action: string; input: Record<string, unknown>; title: string } };
 
 async function made(actor: unknown = PERSON, more: object = {}, o: Parameters<typeof fakeCtx>[0] = {}) {
@@ -59,6 +60,14 @@ describe("what is given changes and the rest stays", () => {
     [{ kind: "weekdays", at: "08:00" }, { daily: "07:00" }, { kind: "daily", at: "07:00" }],
     [{ kind: "monthly", on: "last day", at: "17:00" }, { at: "16:00" }, { kind: "monthly", on: "last day", at: "16:00" }],
     [{ kind: "monthly", on: "last day", at: "17:00" }, { monthly: "first monday" }, { kind: "monthly", on: "first monday", at: "17:00" }],
+    // a quarter stays a quarter when only the time, the day or the first month changes, until months says otherwise
+    [{ ...QUARTER }, { at: "16:00" }, { ...QUARTER, at: "16:00" }],
+    [{ ...QUARTER }, { monthly: "last friday" }, { ...QUARTER, on: "last friday" }],
+    [{ ...QUARTER }, { from: "2027-02-10" }, { ...QUARTER, date: "2027-02-10" }],
+    [{ ...QUARTER }, { months: 6 }, { ...QUARTER, every: 6 }],
+    [{ ...QUARTER }, { months: 1 }, { kind: "monthly", on: "first monday", at: "09:00" }],
+    [{ ...QUARTER }, { monthly: "4", months: 12, from: "2027-05-04", at: "08:00" }, { kind: "monthly", on: "4", every: 12, date: "2027-05-04", at: "08:00" }],
+    [{ kind: "monthly", on: "4", at: "09:00" }, { months: 12, from: "2027-05-04" }, { kind: "monthly", on: "4", every: 12, date: "2027-05-04", at: "09:00" }],
     [{ kind: "weeks", every: 2, date: "2027-01-04", at: "09:00" }, { weeks: 3 }, { kind: "weeks", every: 3, date: "2027-01-04", at: "09:00" }],
     [{ kind: "weeks", every: 2, date: "2027-01-04", at: "09:00" }, { from: "2027-01-05" }, { kind: "weeks", every: 2, date: "2027-01-05", at: "09:00" }],
     [{ kind: "minutes", every: 15 }, { every: "2h" }, { kind: "hours", every: 2 }],
@@ -69,6 +78,10 @@ describe("what is given changes and the rest stays", () => {
     [{ kind: "minutes", every: 15 }, { at: "10:00" }, "no time of day"],
     [{ kind: "minutes", every: 15 }, { days: [1] }, "days of the week"],
     [{ kind: "daily", at: "08:00" }, { from: "2027-01-04" }, "goes with weeks"],
+    [{ kind: "monthly", on: "4", at: "08:00" }, { from: "2027-01-04" }, "goes with weeks"],
+    [{ kind: "monthly", on: "4", at: "08:00" }, { months: 3 }, "give from"],
+    [{ kind: "daily", at: "08:00" }, { months: 3 }, "goes with monthly"],
+    [{ kind: "daily", at: "08:00" }, { days: [1], months: 3 }, "goes with monthly"],
     [{ kind: "daily", at: "08:00" }, { every: 5, daily: "09:00" }, "exactly one"],
     [{ kind: "daily", at: "08:00" }, { every: 5, weekdays: true }, "go with daily"],
     [{ kind: "daily", at: "08:00" }, { every: 5, at: "09:00" }, "at goes with"],

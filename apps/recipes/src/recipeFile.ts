@@ -10,6 +10,7 @@
 //
 // Pure: no DOM, nothing stored, nothing called.
 import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type Routine, type ScheduleForm, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, defaultCatchUp, mayRun, newId, OWN_THINGS, slugify, validateRecipe, validateSchedule } from "./core";
+import { monthStep } from "./calendar";
 import { knownEvent, FINISHED, RECORD, PAGE_EVENT } from "./events";
 import { listedOf, practiceRight } from "./practice";
 import { type QuestionInput, answerWords, isQuestion } from "./question";
@@ -21,8 +22,9 @@ export const FILE_FORMAT = "mini.recipe";
  * 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
  * 3 only for one with a question to the person (question.ts), which an older Mini could not ask.
  * 4 for a recipe file that carries routines alongside the recipe.
+ * 5 only for one with a schedule every 2, 3, 6 or 12 months: an older Mini would read it as every month.
  */
-export const FILE_VERSION = 4;
+export const FILE_VERSION = 5;
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -63,6 +65,9 @@ export function cleanScheduleForFile(raw: unknown): ScheduleForm | undefined {
   // Never export or trust a personal IANA time zone (location privacy); the recipient's own device zone applies.
   return validateSchedule(form) === null ? form : undefined;
 }
+
+/** Every 3 months, or once a year: what a Mini from before there was a choice takes for every month. */
+export const runsMonthsApart = (f: ScheduleForm | undefined): boolean => f?.kind === "monthly" && monthStep(f) > 1;
 
 // ---------------------------------------------------------------- writing
 
@@ -188,7 +193,7 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
   }
   const out = {
     format: FILE_FORMAT,
-    version: sharedRoutines.length > 0 ? FILE_VERSION : recipe.steps.some(isQuestion) ? 3 : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
+    version: [suggested, ...sharedRoutines.map((r) => r.schedule)].some(runsMonthsApart) ? FILE_VERSION : sharedRoutines.length > 0 ? 4 : recipe.steps.some(isQuestion) ? 3 : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,

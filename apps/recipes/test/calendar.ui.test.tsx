@@ -51,11 +51,11 @@ const nextDates = (root: Element) => [...root.querySelectorAll(".rc-next li")].m
 it("keeps the calendar choices behind More choices, and goes there with the focus", async () => {
   const s = await sheet();
   try {
-    expect(s.root.textContent).not.toContain("Every month");
+    expect(s.root.textContent).not.toContain("Monthly or yearly");
     expect(nextDates(s.root)).toEqual([]);
     await press(s.root, "More choices");
-    expect([...s.root.querySelectorAll('[aria-label="More choices"] button')].map((b) => b.textContent)).toEqual(["Every month", "Every few weeks", "Once"]);
-    expect(document.activeElement?.textContent).toBe("Every month");
+    expect([...s.root.querySelectorAll('[aria-label="More choices"] button')].map((b) => b.textContent)).toEqual(["Monthly or yearly", "Every few weeks", "Once"]);
+    expect(document.activeElement?.textContent).toBe("Monthly or yearly");
     expect(s.root.querySelector('[aria-label="How often"] [aria-checked="true"]')?.textContent).toBe("Daily");
   } finally { await s.close(); }
 });
@@ -64,7 +64,7 @@ it("sets a day of the month, says what a short month does, and shows three dates
   const s = await sheet();
   try {
     await press(s.root, "More choices");
-    await press(s.root, "Every month");
+    await press(s.root, "Monthly or yearly");
     await set(field(s.root, "Day of the month"), "31");
     await set(field(s.root, "At"), "09:00");
     expect(s.root.textContent).toContain("In shorter months it runs on the last day.");
@@ -80,6 +80,33 @@ it("sets a day of the month, says what a short month does, and shows three dates
     expect(s.saved[0]?.schedule).toMatchObject({ kind: "monthly", on: "last working day", at: "09:00" });
     expect(s.saved[0]?.schedule).not.toHaveProperty("date");
   } finally { await s.close(); }
+});
+
+it("sets every 3 months, on the months of its next day until others are chosen, and keeps them when only the time changes", async () => {
+  const s = await sheet();
+  try {
+    await press(s.root, "More choices");
+    await press(s.root, "Monthly or yearly");
+    await set(field(s.root, "On"), "weekday");
+    expect([...(field(s.root, "Every") as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Month", "2 months", "3 months", "6 months", "Year"]);
+    await set(field(s.root, "Every"), "3");
+    expect([...(field(s.root, "In") as HTMLSelectElement).selectedOptions].map((o) => o.textContent)).toEqual(["Jan, Apr, Jul, Oct"]);
+    await set(field(s.root, "At"), "09:00");
+    expect(nextDates(s.root)).toEqual(["Monday 4 January 2027 at 09:00", "Monday 5 April 2027 at 09:00", "Monday 5 July 2027 at 09:00"]);
+    await set(field(s.root, "In"), "2");
+    expect(nextDates(s.root)[0]).toBe("Monday 1 February 2027 at 09:00");
+    await press(s.root, "Save");
+    expect(s.saved[0]?.schedule).toMatchObject({ kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2026-11-01" });
+  } finally { await s.close(); }
+  const kept = { kind: "monthly", on: "4", at: "09:00", every: 12, date: "2030-05-04" } as const;
+  const edit = await sheet(row({ schedule: kept }));
+  try {
+    expect(field(edit.root, "Every").value).toBe("12");
+    expect(nextDates(edit.root)[0]).toBe("Saturday 4 May 2030 at 09:00");
+    await set(field(edit.root, "At"), "10:00");
+    await press(edit.root, "Save");
+    expect(edit.saved[0]?.schedule).toEqual({ ...kept, at: "10:00" });
+  } finally { await edit.close(); }
 });
 
 it("sets every few weeks from a day", async () => {
@@ -140,7 +167,7 @@ it("offers the same in the sheet that continues a chat", async () => {
   await act(() => render(<HeartbeatSheet routine={row({ kind: "heartbeat", heartbeat: { conversationId: "c1", prompt: "Hello" } })} onSaved={vi.fn()} onClose={vi.fn()} />, root));
   try {
     await press(root, "More choices");
-    await press(root, "Every month");
+    await press(root, "Monthly or yearly");
     expect(nextDates(root)).toHaveLength(3);
     await press(root, "Save");
     expect(saved[0]?.schedule).toMatchObject({ kind: "monthly", on: "1" });

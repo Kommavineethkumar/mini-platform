@@ -21,22 +21,24 @@ import {
   type Creator, type Recipe, type Routine, type RoutineCreateInput, type ScheduleForm,
   APP_ID, effectiveZone, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
 } from "./core";
+import { monthStep } from "./calendar";
 import { fillFor } from "./events";
 import { waitsOn } from "./when";
 import { overProblem } from "./once";
 import { type ExpectedRoutine, KEPT_DAYS, type RecipesUndo, keptExpired, routineName, standsAt } from "./undo";
 
 export type RoutineUpdateInput = Pick<RoutineCreateInput,
-  "label" | "inputs" | "prompt" | "every" | "daily" | "days" | "weekdays" | "monthly" | "weeks" | "from" | "once" | "at" | "cron" | "timeZone" | "tzOffsetMinutes" | "catchUp" | "notify" | "cooldownSec">
+  "label" | "inputs" | "prompt" | "every" | "daily" | "days" | "weekdays" | "monthly" | "months" | "weeks" | "from" | "once" | "at" | "cron" | "timeZone" | "tzOffsetMinutes" | "catchUp" | "notify" | "cooldownSec">
   & { id: string; expectedRoutine?: ExpectedRoutine };
 
 const fail = (code: string, message: string, id?: string) => Object.assign(new Error(message), { code, ...(id ? { detail: { routine: id } } : {}) });
 const bad = (message: string) => fail("invalid_input", message);
 
-const TIMES = ["every", "daily", "days", "weekdays", "monthly", "weeks", "from", "once", "at", "cron"] as const;
+const TIMES = ["every", "daily", "days", "weekdays", "monthly", "months", "weeks", "from", "once", "at", "cron"] as const;
 export const FIELDS: ReadonlySet<string> = new Set([...TIMES, "id", "expectedRoutine", "label", "inputs", "prompt", "timeZone", "tzOffsetMinutes", "catchUp", "notify", "cooldownSec"]);
 const NOTIFY: ReadonlySet<unknown> = new Set(["toast", "island", "when-needed", "none"]);
 const PROMPT_MAX = 8000;
+const FROM = "from goes with weeks, or with months above 1.", MONTHS = "months goes with monthly, on a routine that runs on a day of the month.";
 
 /** `false` and an empty list say no days, which is the same as not saying any. */
 const given = (a: Record<string, unknown>, k: string): boolean => {
@@ -55,7 +57,7 @@ export const aimProblem = (r: Pick<Routine, "createdBy">, who: Creator): string 
 
 /**
  * The times a change asks for, or undefined when it asks for none. A whole new schedule is given as for a new routine; a part of one
- * (`at`, `days`, `weekdays`, `from`) changes only that part of what is there.
+ * (`at`, `days`, `weekdays`, `months`, `from`) changes only that part of what is there.
  */
 export function newTimes(was: ScheduleForm, a: Record<string, unknown>): ScheduleForm | undefined {
   const asked = TIMES.filter((k) => given(a, k));
@@ -67,20 +69,25 @@ export function newTimes(was: ScheduleForm, a: Record<string, unknown>): Schedul
   let args: Record<string, unknown>;
   if (hasSchedule(a)) {
     if (picksDays && !has("daily")) throw bad("days and weekdays go with daily.");
-    if (has("from") && !has("weeks")) throw bad("from goes with weeks.");
+    if (has("from") && !has("weeks") && !has("monthly")) throw bad(FROM);
     if (has("at") && !has("monthly") && !has("weeks") && !has("once")) throw bad("at goes with monthly, weeks and once, or alone to change only the time of day.");
-    args = { ...a, ...(at !== undefined ? { at } : {}), ...(has("weeks") && !has("from") && was.kind === "weeks" ? { from: was.date } : {}) };
+    // Another day of the month on one that runs every 3 months: it still runs every 3 months, until months says otherwise.
+    const kept = has("monthly") && was.kind === "monthly" ? { months: was.every, from: was.date } : has("weeks") && was.kind === "weeks" ? { from: was.date } : {};
+    args = { ...kept, ...Object.fromEntries(Object.entries(a).filter(([k]) => given(a, k))), ...(at !== undefined ? { at } : {}) };
   } else if (picksDays) {
-    if (has("from")) throw bad("from goes with weeks.");
+    if (has("from")) throw bad(FROM);
+    if (has("months")) throw bad(MONTHS);
     if (was.kind !== "daily" && was.kind !== "weekdays" && was.kind !== "days") throw bad("This routine does not run on days of the week. Give daily with days or weekdays.");
     args = { daily: at, days: a.days, weekdays: a.weekdays };
-  } else if (has("from")) {
-    if (was.kind !== "weeks") throw bad("from goes with weeks.");
-    args = { weeks: was.every, from: a.from, at };
+  } else if (has("months") || has("from")) {
+    if (has("months") && was.kind !== "monthly") throw bad(MONTHS);
+    if (was.kind !== "weeks" && (was.kind !== "monthly" || (!has("months") && monthStep(was) === 1))) throw bad(FROM);
+    const from = has("from") ? a.from : was.date;
+    args = was.kind === "weeks" ? { weeks: was.every, from, at } : { monthly: was.on, months: has("months") ? a.months : was.every, from, at };
   } else {
     if (!hasTimeOfDay(was)) throw bad("This routine has no time of day to change. Give a whole schedule, like daily 08:30.");
     // As it is, with another time: written back through the same check, whatever its kind.
-    args = was.kind === "monthly" ? { monthly: was.on, at } : was.kind === "weeks" ? { weeks: was.every, from: was.date, at } : was.kind === "once" ? { once: was.date, at }
+    args = was.kind === "monthly" ? { monthly: was.on, months: was.every, from: was.date, at } : was.kind === "weeks" ? { weeks: was.every, from: was.date, at } : was.kind === "once" ? { once: was.date, at }
       : { daily: at, days: old.days, weekdays: was.kind === "weekdays" };
   }
   try { return scheduleFromArgs(args); } catch (e) { throw bad((e as Error).message); }

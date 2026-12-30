@@ -45,7 +45,7 @@ export function useScheduleFields(
   const sug: ScheduleForm = none ? { kind: "weekdays", at: defaults.at } : given;
   const routine = none ? undefined : saved;
   const [kind, setKind] = useState<ScheduleKind>(sug.kind === "event" ? "weekdays" : sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
-  const [every, setEvery] = useState(String(sug.every ?? defaults.every));
+  const [every, setEvery] = useState(String((sug.kind === "minutes" || sug.kind === "hours" ? sug.every : undefined) ?? defaults.every));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
   const [at, setAt] = useState(sug.at ?? defaults.at);
   const [days, setDays] = useState<number[]>(sug.days ?? defaults.days ?? [1, 2, 3, 4, 5]);

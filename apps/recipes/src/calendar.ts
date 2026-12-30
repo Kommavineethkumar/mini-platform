@@ -1,5 +1,6 @@
 // Schedules read from the calendar rather than the week (core.ts `ScheduleForm`): "monthly" (a date, the last day, the first
-// Monday, the last working day), "weeks" (every N weeks, counted from a date) and "once" (one date). Here a form becomes days;
+// Monday, the last working day; of each month, or of every 2nd, 3rd, 6th or 12th counted from one), "weeks" (every N weeks, counted
+// from a date) and "once" (one date). Here a form becomes days;
 // core.ts turns a day and a time into an instant in the routine's zone, so 09:00 stays 09:00 across daylight saving, and the
 // host is given the exact dates (`calendarSlots`). Pure: no DOM, no storage, no clock.
 import { sayDate } from "@mini/sdk/days";
@@ -27,6 +28,8 @@ const nthName = (n: Nth): string => [...NTH].find(([, k]) => k === n)?.[0] ?? ""
 export const dayName = (wd: number): string => DAY_NAMES[wd] ?? "";
 /** The most weeks between two runs: a year. */
 export const MAX_WEEKS = 52;
+/** The months between two runs of `monthly`: only what a year divides into, so it is the same months every year. */
+export const MONTH_STEPS: readonly number[] = [1, 2, 3, 6, 12];
 const DAY_MS = 86_400_000;
 
 /** The day of the month as a routine keeps it, in words an agent can write too: "15", "last day", "first monday", "last working day". */
@@ -63,6 +66,8 @@ export function readDay(v: unknown): Day | null {
   return c.y >= 2000 && c.y <= 2199 && c.m >= 1 && c.m <= 12 && c.d >= 1 && c.d <= monthLength(c.y, c.m) ? c : null;
 }
 
+/** The most days a month can have: 29 for February. */
+const longest = (m: number) => monthLength(2028, m);
 const monthLength = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 const num = (c: Day) => Math.floor(Date.UTC(c.y, c.m - 1, c.d) / DAY_MS);
 const dayOf = (n: number): Day => { const t = new Date(n * DAY_MS); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; };
@@ -88,10 +93,29 @@ export function dayInMonth(on: MonthOn, y: number, m: number): number {
   }
 }
 
+/** How many months apart the runs of a `monthly` form are. One made before there was a choice has no `every`: each month. */
+export const monthStep = (f: ScheduleForm): number => (f.every === undefined ? 1 : Number(f.every));
+/** The months counted from year 0, so that they can be stepped through over a year's end. */
+const monthNo = (c: Pick<Day, "y" | "m">): number => c.y * 12 + c.m - 1;
+/** The first month a (valid) `monthly` form may run in, and how many lie between two. A form for each month has no first one. */
+function monthsOf(f: ScheduleForm): { step: number; start: number } {
+  const step = monthStep(f), day = step > 1 ? readDay(f.date) : null;
+  return { step, start: day ? monthNo(day) : 0 };
+}
+/** The months of the year that a form with more than one month between two runs has: [1, 4, 7, 10]. */
+export function monthsIn(step: number, m: number): number[] {
+  return Array.from({ length: 12 / step }, (_, i) => ((m - 1) % step) + 1 + i * step);
+}
+
 /** Why the form cannot be used, in plain words; null when it can. The time is checked by core.ts, for every kind that has one. */
 export function calendarProblem(f: ScheduleForm): string | null {
   switch (f.kind) {
-    case "monthly": return readMonthOn(f.on) ? null : "Choose which day of the month.";
+    case "monthly": {
+      if (!readMonthOn(f.on)) return "Choose which day of the month.";
+      const n = monthStep(f);
+      if (!MONTH_STEPS.includes(n)) return "Every 1, 2, 3, 6 or 12 months.";
+      return n === 1 || readDay(f.date) ? null : "Choose the month it counts from.";
+    }
     case "weeks": {
       const n = Number(f.every);
       if (!Number.isInteger(n) || n < 1 || n > MAX_WEEKS) return `Every 1 to ${MAX_WEEKS} weeks.`;
@@ -102,15 +126,15 @@ export function calendarProblem(f: ScheduleForm): string | null {
   }
 }
 
+const dayAt = (on: MonthOn, month: number): Day => { const y = Math.floor(month / 12), m = (month % 12) + 1; return { y, m, d: dayInMonth(on, y, m) }; };
+
 /** The first `n` days on or after `from` that the (valid) form names. */
 export function daysFrom(f: ScheduleForm, from: Day, n: number): Day[] {
   const out: Day[] = [];
   if (f.kind === "monthly") {
-    const on = readMonthOn(f.on);
-    for (let i = 0; on && out.length < n; i++) {
-      const first = new Date(Date.UTC(from.y, from.m - 1 + i, 1));
-      const [y, m] = [first.getUTCFullYear(), first.getUTCMonth() + 1];
-      const c = { y, m, d: dayInMonth(on, y, m) };
+    const on = readMonthOn(f.on), { step, start } = monthsOf(f);
+    for (let at = start + Math.max(0, Math.ceil((monthNo(from) - start) / step)) * step; on && out.length < n; at += step) {
+      const c = dayAt(on, at);
       if (num(c) >= num(from)) out.push(c);
     }
     return out;
@@ -129,11 +153,9 @@ export function daysFrom(f: ScheduleForm, from: Day, n: number): Day[] {
 export function daysBack(f: ScheduleForm, upTo: Day, n: number): Day[] {
   const out: Day[] = [];
   if (f.kind === "monthly") {
-    const on = readMonthOn(f.on);
-    for (let i = 0; on && out.length < n; i++) {
-      const first = new Date(Date.UTC(upTo.y, upTo.m - 1 - i, 1));
-      const [y, m] = [first.getUTCFullYear(), first.getUTCMonth() + 1];
-      const c = { y, m, d: dayInMonth(on, y, m) };
+    const on = readMonthOn(f.on), { step, start } = monthsOf(f);
+    for (let at = start + Math.floor((monthNo(upTo) - start) / step) * step; on && at >= start && out.length < n; at -= step) {
+      const c = dayAt(on, at);
       if (num(c) <= num(upTo)) out.push(c);
     }
     return out;
@@ -159,10 +181,17 @@ export function monthOnWords(on: MonthOn): string {
   return `the ${nthName(on.nth)} ${dayName(on.wd)}`;
 }
 
-/** A calendar form in words, with its time: "On the 15th of each month at 09:00", "Every 2 weeks on Tuesday at 09:00". */
+/** A calendar form in words, with its time: "On the 15th of each month at 09:00", "Every 3 months on the first Monday at 09:00", "Every year on 4 May at 09:00", "Every 2 weeks on Tuesday at 09:00". */
 export function calendarWords(f: ScheduleForm): string {
   const on = readMonthOn(f.on), day = readDay(f.date);
-  if (f.kind === "monthly") return on ? `On ${monthOnWords(on)} of each month at ${saidAt(f.at)}` : "Not set";
+  if (f.kind === "monthly") {
+    if (!on || calendarProblem(f)) return "Not set";
+    const n = monthStep(f);
+    if (n === 1 || !day) return `On ${monthOnWords(on)} of each month at ${saidAt(f.at)}`;
+    if (n < 12) return `Every ${n} months on ${monthOnWords(on)} at ${saidAt(f.at)}`;
+    const month = MONTH_NAMES[day.m - 1] ?? "";
+    return `Every year on ${on.by === "date" ? sayDate(Math.min(on.day, longest(day.m)), month) : `${monthOnWords(on)} of ${month}`} at ${saidAt(f.at)}`;
+  }
   if (!day || calendarProblem(f)) return "Not set";
   if (f.kind === "once") return `Once, on ${dayWords(day)} at ${saidAt(f.at)}`;
   const n = Number(f.every);
@@ -172,7 +201,12 @@ export function calendarWords(f: ScheduleForm): string {
 /** What a choice means where a month or a week does not fit it, said under the choice; null when there is nothing to say. */
 export function calendarNote(f: ScheduleForm): string | null {
   if (f.kind === "monthly") {
-    const on = readMonthOn(f.on);
+    const on = readMonthOn(f.on), n = monthStep(f), day = n > 1 && !calendarProblem(f) ? readDay(f.date) : null;
+    if (day && on?.by === "date") {
+      const month = MONTH_NAMES[day.m - 1] ?? "";
+      if (n === 12) return on.day <= 28 || (day.m !== 2 && on.day <= longest(day.m)) ? null : day.m === 2 ? "In a year without 29 February it runs on the 28th." : `${month} is shorter, so it runs on its last day.`;
+      if (!monthsIn(n, day.m).some((m) => (m === 2 ? 28 : longest(m)) < on.day)) return null;
+    }
     if (on?.by === "date" && on.day > 28) return `In shorter months it runs on the last day${on.day === 29 ? ". That is only February, and not in a leap year." : "."}`;
     if (on?.by === "workday") return "Counts Monday to Friday, public holidays included.";
     return null;
