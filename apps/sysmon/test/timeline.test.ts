@@ -171,6 +171,20 @@ describe("recording while the page is closed", () => {
     expect((await tick(8 * 60 + 5)).recorded).toBe(true);
     expect(must((await load(h.cap)).record).gaps).toMatchObject([{ closed: true }]);
   });
+  it("goes on when the computer's clock is put back", async () => {
+    const { h, tick } = host();
+    for (let i = 0; i < 8; i++) await tick();
+    // Set a day ahead for a while, and put right.
+    h.now += DAY;
+    // The last look before that wrote everything it knew.
+    while (!(await tick()).recorded || must((await load(h.cap)).record).last < h.now) { /* once more */ }
+    h.now -= DAY;
+    const right = h.now;
+    for (let i = 0; i < 8; i++) await tick();
+    const r = must((await load(h.cap)).record);
+    expect(must(r.slots.at(-1)).to).toBeGreaterThan(right);
+    expect(r.slots.every((s) => s.to <= h.now)).toBe(true);
+  });
   it("takes its turn again when another window wrote first", async () => {
     const { h, tick } = host();
     h.lose = 1;

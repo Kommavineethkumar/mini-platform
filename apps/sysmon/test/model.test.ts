@@ -21,6 +21,21 @@ describe("history", () => {
   });
 });
 
+describe("a clock that was put right", () => {
+  const H = 3_600_000, at = (t: number) => ({ t, cpu: 1, rssBytes: 2, g: {} });
+  it("the charts go on, and what was read by the wrong clock goes", () => {
+    let h = append(append([], snapshot({ t: 1 * H })), snapshot({ t: 9 * H }));
+    h = append(h, snapshot({ t: 2 * H }));
+    expect(h.map((p) => p.t / H)).toEqual([1, 2]);
+    // A reading that is only a moment older is the one before, come late.
+    expect(append(h, snapshot({ t: 2 * H - 2000 }))).toBe(h);
+  });
+  it("a page opened afterwards ends on the newest reading too", () => {
+    const m = merge([], { intervalMs: 2000, capacity: 150, samples: [at(1 * H), at(9 * H), at(2 * H), at(3 * H)] });
+    expect(m.map((p) => p.t / H)).toEqual([1, 2, 3]);
+  });
+});
+
 describe("series and colours", () => {
   it("gives each group the same colour slot for as long as the view lives, the host first", () => {
     const colors = new ColorMap();

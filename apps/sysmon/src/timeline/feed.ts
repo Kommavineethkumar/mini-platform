@@ -66,8 +66,9 @@ export class Feed {
   private step(): void {
     if (!this.kept || !this.on || this.live.taken || !this.live.snap) return;
     const now = this.now();
-    if (now - this.lookedAt >= WRITE_OPEN) void this.write(now);
-    else if (now - this.drawnAt >= MINUTE / 2 || (this.record?.slots.length ?? 0) < 3) this.draw();
+    // Both ways, for a clock that was put back.
+    if (Math.abs(now - this.lookedAt) >= WRITE_OPEN) void this.write(now);
+    else if (Math.abs(now - this.drawnAt) >= MINUTE / 2 || (this.record?.slots.length ?? 0) < 3) this.draw();
   }
 
   private draw(): void {

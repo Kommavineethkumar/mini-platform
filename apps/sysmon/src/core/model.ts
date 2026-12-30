@@ -10,9 +10,13 @@ export const pointOf = (s: MetricsSnapshot): Point => ({
   g: Object.fromEntries(s.groups.map((g) => [g.id, [g.cpu, g.rssBytes] as [number, number]])),
 });
 
-/** Adds a sample. A cached answer (same time as the last one) adds nothing. */
+/** A reading older than the last one by more than this did not come late: the computer's clock was put back in between. */
+const PUT_BACK = 60_000;
+
+/** Adds a sample. A cached answer (same time as the last one) adds nothing. What was read before the clock was put back, at times still to come, goes. */
 export function append(hist: readonly Point[], s: MetricsSnapshot): Point[] {
   const last = hist[hist.length - 1];
+  if (last && s.t < last.t - PUT_BACK) return [...hist.filter((p) => p.t < s.t), pointOf(s)];
   if (last && s.t <= last.t) return hist as Point[];
   return [...hist, pointOf(s)].slice(-HISTORY_CAP);
 }
@@ -27,7 +31,13 @@ export function recent(hist: readonly Point[]): Point[] {
 /** Merges the host's own history (so a view that has just opened is not empty) under what this view has seen. */
 export function merge(local: readonly Point[], host: MetricsHistory | null | undefined): Point[] {
   const byT = new Map<number, Point>();
-  for (const p of host?.samples ?? []) byT.set(p.t, { t: p.t, cpu: p.cpu, rss: p.rssBytes, g: p.g });
+  let before = 0;
+  for (const p of host?.samples ?? []) {
+    // The host gives them in the order it took them.
+    if (p.t < before - PUT_BACK) for (const t of [...byT.keys()]) if (t >= p.t) byT.delete(t);
+    before = p.t;
+    byT.set(p.t, { t: p.t, cpu: p.cpu, rss: p.rssBytes, g: p.g });
+  }
   for (const p of local) byT.set(p.t, p);
   return [...byT.values()].sort((a, b) => a.t - b.t).slice(-HISTORY_CAP);
 }

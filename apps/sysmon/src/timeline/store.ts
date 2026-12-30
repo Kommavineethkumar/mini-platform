@@ -44,8 +44,10 @@ export async function look(cap: Cap, o: { now: number; every: number; disk?: { b
   for (let attempt = 0; ; attempt++) {
     const { record, turn } = await load(cap), was = record ?? emptyRecord();
     if (was.off) return { record: was, wrote: false };
-    const h = await cap<HostHistory>("host.metrics", "history", was.last ? { since: was.last } : {});
-    const samples: Sample[] = (h.samples ?? []).map((s) => ({ t: s.t, cpu: s.cpu, mem: s.rssBytes, g: s.g ?? {} })).filter((s) => s.t > was.last);
+    // A record that ends later than now was written before the clock was put back: what came since is older than its end.
+    const after = was.last > o.now + MINUTE ? 0 : was.last;
+    const h = await cap<HostHistory>("host.metrics", "history", after ? { since: after } : {});
+    const samples: Sample[] = (h.samples ?? []).map((s) => ({ t: s.t, cpu: s.cpu, mem: s.rssBytes, g: s.g ?? {} })).filter((s) => s.t > after);
     const due = !record || o.now - was.savedAt >= o.every || was.savedAt > o.now + MINUTE || samples.length >= ALMOST_FULL;
     if (!samples.length && record) return { record, wrote: false };
     if (!due) return { record: fold(was, samples, o.now), wrote: false };
