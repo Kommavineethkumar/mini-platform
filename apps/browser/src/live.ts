@@ -349,26 +349,49 @@ export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) =>
 // Personal entries use the origin. Project entries use an unambiguous (profile, origin) pair.
 export const permissionSiteKey = (origin: string, profile?: string) => profile ? JSON.stringify([profile, origin]) : origin;
 export const rememberedAnswer = (origin: string, permission: string, profile?: string) => remembered(sitePerms.value, permissionSiteKey(origin, profile), permission);
+type PermChange = (p: SitePerms) => SitePerms;
+const readPerms = (v: unknown): SitePerms | undefined => (v && typeof v === "object" && !Array.isArray(v) ? v as SitePerms : undefined);
+/** Changes this view shows that are not stored yet. One that can't be stored goes with the next, or holds until the Browser closes. */
+let permChanges: PermChange[] = [];
+let permQueue: Promise<unknown> = Promise.resolve();
+const permsInLine = <T>(fn: () => Promise<T>): Promise<T> => { const p = permQueue.then(fn, fn); permQueue = p.catch(() => {}); return p; };
+const showPerms = (stored: SitePerms) => { sitePerms.value = permChanges.reduce((p, fn) => fn(p), stored); };
+/** Change the kept answers as they are stored now: another window may have been given one, or had one taken back, since this one read them. */
+function changePerms(fn: PermChange): void {
+  const workspace = mini.context?.workspace;
+  permChanges.push(fn);
+  sitePerms.value = fn(sitePerms.value);
+  void permsInLine(async () => {
+    if (mini.context?.workspace !== workspace) { permChanges = permChanges.filter((c) => c !== fn); return; }
+    const mine = permChanges.slice(0, permChanges.indexOf(fn) + 1);
+    if (!mine.length) return;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const raw = await mini.kv.get<unknown>(KV.sitePerms, workspace);
+      const next = mine.reduce((p, c) => c(p), readPerms(raw) ?? {});
+      const swapped = await mini.kv.compareExchange?.(KV.sitePerms, raw, next, workspace);
+      if (swapped === false) continue;
+      if (swapped === undefined) await mini.kv.set(KV.sitePerms, next, workspace);
+      if (mini.context?.workspace !== workspace) return;
+      permChanges = permChanges.filter((c) => !mine.includes(c));
+      showPerms(next);
+      return;
+    }
+  }).catch(() => {});
+}
 /** `from` (Labs, Ask from where it asked) is where on the page the request asked from; an answer given without one keeps none. */
 export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny", profile?: string, from?: AskFrom) {
-  sitePerms.value = remember(sitePerms.value, permissionSiteKey(origin, profile), permission, decision);
-  void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+  changePerms((p) => remember(p, permissionSiteKey(origin, profile), permission, decision));
   setAskedFrom(permissionSiteKey(origin, profile), permission, from);
 }
 /** Take back one remembered answer; the page is asked again next time. */
 export function forgetAnswer(origin: string, permission: string, profile?: string) {
-  sitePerms.value = forgetOne(sitePerms.value, permissionSiteKey(origin, profile), permission);
-  void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+  changePerms((p) => forgetOne(p, permissionSiteKey(origin, profile), permission));
   setAskedFrom(permissionSiteKey(origin, profile), permission, undefined);
 }
 /** Take back every remembered answer for a site (site information's "Forget this site"); each is asked again next time. */
 export function forgetSiteAnswers(origin: string, profile?: string) {
   const key = permissionSiteKey(origin, profile);
-  if (sitePerms.value[key]) {
-    const { [key]: _gone, ...rest } = sitePerms.value;
-    sitePerms.value = rest;
-    void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
-  }
+  changePerms((p) => { const { [key]: _gone, ...rest } = p; return key in p ? rest : p; });
   if (askedFrom.value[key]) {
     const { [key]: _gone, ...rest } = askedFrom.value;
     askedFrom.value = rest;
@@ -414,27 +437,28 @@ export async function loadAskedFrom() {
     askedFrom.value = out;
   } catch { /* none */ }
 }
-export async function loadSitePerms() {
-  try {
-    const v = await mini.kv.get<SitePerms>(KV.sitePerms);
-    if (v != null) {
-      if (typeof v === "object" && !Array.isArray(v)) sitePerms.value = v;
-      return;
-    }
-    const legacy = await mini.kv.get<unknown>("browser.sitePerms");
-    if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return;
-    const migrated: SitePerms = {};
-    for (const [origin, answers] of Object.entries(legacy)) {
-      try { if (new URL(origin).origin !== origin) continue; } catch { continue; }
-      if (!answers || typeof answers !== "object" || Array.isArray(answers)) continue;
-      // Legacy entries have no profile provenance; grants must be requested again.
-      const denies: SitePerms[string] = Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer === "deny") as [string, "deny"][]);
-      if (Object.keys(denies).length) migrated[origin] = denies;
-    }
-    sitePerms.value = migrated;
-    await mini.kv.set(KV.sitePerms, migrated);
-  } catch { /* none */ }
-}
+export const loadSitePerms = (): Promise<void> => permsInLine(async () => {
+  const workspace = mini.context?.workspace;
+  const v = await mini.kv.get<unknown>(KV.sitePerms, workspace);
+  if (mini.context?.workspace !== workspace) return;
+  if (v != null) {
+    const kept = readPerms(v);
+    if (kept) showPerms(kept);
+    return;
+  }
+  const legacy = await mini.kv.get<unknown>("browser.sitePerms", workspace);
+  if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return;
+  const migrated: SitePerms = {};
+  for (const [origin, answers] of Object.entries(legacy)) {
+    try { if (new URL(origin).origin !== origin) continue; } catch { continue; }
+    if (!answers || typeof answers !== "object" || Array.isArray(answers)) continue;
+    // Legacy entries have no profile provenance; grants must be requested again.
+    const denies: SitePerms[string] = Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer === "deny") as [string, "deny"][]);
+    if (Object.keys(denies).length) migrated[origin] = denies;
+  }
+  showPerms(migrated);
+  await mini.kv.set(KV.sitePerms, migrated, workspace);
+}).catch(() => { /* none */ });
 
 // ---------------------------------------------------------------- quiet toasts (inside the Browser; over a native page, the shell's)
 

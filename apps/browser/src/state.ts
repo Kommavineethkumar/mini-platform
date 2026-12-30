@@ -967,9 +967,10 @@ export async function boot(opts: { wipePrivate: boolean }) {
     settingsWired = true;
     mini.on("settings", (s: Record<string, unknown>) => { applySettings(s); });
     mini.on("storage.changed", (event) => {
-      if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
-        void loadBookmarks().catch(() => {});
-      }
+      if (event.appId !== mini.app?.id || event.workspace !== mini.context?.workspace) return;
+      if (event.key === KV.bookmarks) void loadBookmarks().catch(() => {});
+      // A permission taken back (or given) in another window counts in this one too.
+      if (event.key === KV.sitePerms) void loadSitePerms();
     });
   }
   if (opts.wipePrivate) {
