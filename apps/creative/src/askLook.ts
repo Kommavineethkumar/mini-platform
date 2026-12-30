@@ -11,6 +11,7 @@
 // - A Creative that does not know asks leaves them out: its board is as it was.
 //
 // Everything here is pure; useLooks.tsx writes, CardLooks.tsx draws.
+import { NOT_LATE } from "./late";
 import { askLookProblem, type AskLook } from "./lookItems";
 import type { Entry, Item, Person } from "./model";
 
@@ -71,9 +72,9 @@ export function askedText(mine: readonly LookView[]): string {
 /** Why someone who has not answered yet is not asked twice. */
 export const already = (l: AskLook, me: string): string => `${l.by.id === me ? "You" : l.by.name} already asked ${l.to.name} to look at this.`;
 
-/** The answers to this person's asks that came in after `since`, first one first. */
-export const answersSince = (l: Looks, me: string, since: number): LookView[] =>
-  [...l.on.values()].flat().filter((v) => v.value.by.id === me && v.value.to.id !== me && (v.value.answer?.at ?? 0) > since)
+/** The answers to this person's asks that came in after `since`, first one first. `late`: written before it, but came after (late.ts). */
+export const answersSince = (l: Looks, me: string, since: number, late: ReadonlySet<string> = NOT_LATE): LookView[] =>
+  [...l.on.values()].flat().filter((v) => v.value.by.id === me && v.value.to.id !== me && !!v.value.answer && (v.value.answer.at > since || late.has(v.id)))
     .sort((a, b) => (a.value.answer?.at ?? 0) - (b.value.answer?.at ?? 0));
 /** What the list says to the one who asked: "2 answers in since you looked". */
 export const answersText = (n: number): string => `${n} ${n === 1 ? "answer" : "answers"} in since you looked`;

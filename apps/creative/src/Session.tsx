@@ -193,6 +193,7 @@ import { doneOnBoard, doneOnBoardText, moveDoneLabel } from "./doneOnBoard";
 import { CARD_GONE, takeLanding } from "./landing";
 import { useKeepCameTo } from "./cameTo";
 import { useLanding, useLooked } from "./WaitingLine";
+import { lateIn, lookedTo, numbered } from "./late";
 import { lookedAt } from "./waitingFor";
 import { ASK_TO_LOOK, CardLooks, SessionLooks, useAskToLook } from "./CardLooks";
 import { LooksProvider, useLooks } from "./useLooks";
@@ -4943,7 +4944,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!catchUpOn || !ready || !room || seenRead.current) return;
     seenRead.current = true;
     const since = lastSeen(room.scope.key, opening.session);
-    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled, mineAnonRef.current));
+    if (since !== null) setCaught(catchUpOf(entries, board, me.id, since, veiled, mineAnonRef.current, lateIn(numbered(entries, room), lookedTo(room.scope.key, opening.session), me.id)));
     markSeen(room.scope.key, opening.session);
   }, [catchUpOn, ready, room]);
   useEffect(() => {
@@ -5010,7 +5011,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   // Waiting for you (waitingFor.ts): when this person last had the session open, for the list; and, opened from a row there that
   // says something waits, that card or comment is shown first (landing.ts).
-  useLooked(ready ? room.scope.key : undefined, opening.session);
+  useLooked(ready ? room.scope.key : undefined, opening.session, rs.entries);
   // What it came to, for its row in Mini's sidebar (cameTo.ts).
   useKeepCameTo({ scope: ready ? room.scope.key : undefined, session: opening.session, entries: rs.entries, kind, me: me.id });
   const [landing] = useState(() => takeLanding(opening.session));

@@ -23,6 +23,7 @@ import { lastSeen } from "./catchUp";
 import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
+import { lateIn, lookedTo, NOT_LATE, numbered } from "./late";
 import { answersSince, answersText, askedText, looksOf } from "./askLook";
 import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
@@ -50,6 +51,8 @@ export interface WaitingIn {
   kind: Kind; me: string;
   /** When this person last had the session open on this device, or null. */
   looked: number | null;
+  /** What was written before that, but came after it (late.ts). */
+  late?: ReadonlySet<string>;
   now: number;
 }
 
@@ -72,17 +75,17 @@ function mention(pins: readonly PinEntry<unknown>[], me: string, read: Readonly<
   let best: { at: number; name: string; to: Landing } | null = null;
   for (const t of threadsOf(pins, me, read)) {
     if (t.done || !t.forMe) continue;
-    const wrote = Math.max(read[t.id] ?? 0, ...t.messages.filter((m) => m.by.id === me).map((m) => m.at));
+    const wrote = Math.max(read[t.id] ?? 0, ...t.messages.filter((m) => m.by.id === me).map((m) => m.came));
     for (const m of t.messages) {
-      if (m.by.id === me || m.at <= wrote || !m.to.some((p) => p.id === me) || (best && best.at >= m.at)) continue;
-      best = { at: m.at, name: m.by.name, to: { pin: t.id, on: t.on } };
+      if (m.by.id === me || m.came <= wrote || !m.to.some((p) => p.id === me) || (best && best.at >= m.came)) continue;
+      best = { at: m.came, name: m.by.name, to: { pin: t.id, on: t.on } };
     }
   }
   return best && { text: `${best.name} mentioned you`, to: best.to };
 }
 
 /** What waits in one session for this person; null when nothing does. */
-export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now }: WaitingIn): Waiting | null {
+export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, late = NOT_LATE, now }: WaitingIn): Waiting | null {
   const mentioned = mention(pins, me, read);
   if (mentioned) return mentioned;
   const since = lastThere(entries, me, looked);
@@ -90,22 +93,22 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   const up = withoutDown([...entries], downOf(entries, roundOf(entries), me, now));
   const looks = looksOf(up, me), first = looks.mine[0]?.value;
   if (first) return { text: askedText(looks.mine), ...(first.card ? { to: { card: first.card } } : {}) };
-  const came = since === null ? [] : answersSince(looks, me, since), seen = came.find((l) => l.value.card)?.value.card;
+  const came = since === null ? [] : answersSince(looks, me, since, late), seen = came.find((l) => l.value.card)?.value.card;
   if (came.length) return { text: answersText(came.length), ...(seen ? { to: { card: seen } } : {}) };
   const q = questionsOf(up, kind, me);
   const cards = entries.filter((e): e is Entry<Extract<Item, { t: "card" }>> => e.value.t === "card");
   const answered: { card: string; at: number }[] = [];
   for (const { id, value } of cards) {
     if (value.by?.id !== me || !q.asks.has(id)) continue;
-    const at = Math.max(0, ...(q.answers.get(id) ?? []).filter((a) => !a.mine).map((a) => a.value.at));
-    if (since !== null && at > since) answered.push({ card: id, at });
+    const theirs = (q.answers.get(id) ?? []).filter((a) => !a.mine), at = Math.max(0, ...theirs.map((a) => a.value.at));
+    if (since !== null && (at > since || theirs.some((a) => late.has(a.id)))) answered.push({ card: id, at });
   }
   const newest = answered.sort((a, b) => b.at - a.at)[0];
   if (newest) return { text: answered.length === 1 ? "Your question was answered" : `${answered.length} of your questions were answered`, to: { card: newest.card } };
   const theirs = cards.filter((e) => e.value.by?.id !== me).sort((a, b) => a.value.at - b.value.at);
   const open = openIn(q, theirs), ask = theirs.find((e) => openIn(q, [e]) > 0);
   if (ask) return { text: count(open, "question open", "questions open"), to: { card: ask.id } };
-  const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since).length;
+  const fresh = since === null ? 0 : theirs.filter((e) => e.value.at > since || late.has(e.id)).length;
   if (fresh > 0) return { text: `${count(fresh, "new card", "new cards")} since you looked` };
   // Cards still face down are nobody's result yet.
   const result = saidOf(up, kind, me);
@@ -151,7 +154,7 @@ async function entriesOf<T>(pane: WaitingPane, name: string, validate: (id: stri
     if (room.scope.key !== pane.scope) return null;
     await roomSettled(room as never);
     if (room.status === "loading" || room.status === "closed" || room.status === "access-removed") return null;
-    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T })), live: room.status === "live", me: (room.scope.self ?? ME).id };
+    return { entries: room.entries().map((e) => ({ id: e.id, value: e.value as T, at: e.at })), live: room.status === "live", me: (room.scope.self ?? ME).id, made: numbered(room.entries() as unknown as Entry<Item>[], room) };
   } catch {
     return null;
   } finally {
@@ -173,7 +176,7 @@ export async function readWaiting(rows: readonly Pick<Listed, "session" | "kind"
       // Offline a session can look empty because it was never read here: that takes nothing away.
       if (result || board.live) results.set(session, result);
       const pins = pane.pins && !pane.stop() ? await entriesOf<PinItem>(pane, pinsRoomOf(session), validPin) : null;
-      out.set(session, waitingIn({ entries: board.entries, pins: pins?.entries, read: readSeen(session), kind, me: board.me, looked: lookedAt(pane.scope, session), now: clock() }));
+      out.set(session, waitingIn({ entries: board.entries, pins: pins?.entries, read: readSeen(session), kind, me: board.me, looked: lookedAt(pane.scope, session), late: lateIn(board.made, lookedTo(pane.scope, session), board.me), now: clock() }));
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));

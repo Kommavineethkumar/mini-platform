@@ -6,6 +6,7 @@
 // kept on this device only.
 import { peerHue, peerInitials } from "@mini/kit";
 import { onDevice } from "./kept";
+import { NOT_LATE } from "./late";
 import { hashOf } from "./lightUp";
 import { wroteHere, type Board, type Entry, type Item } from "./model";
 
@@ -50,9 +51,9 @@ export interface CatchUp {
 /**
  * Reads what came in after `since` from other people: cards still on the board and votes on them. While the votes are
  * hidden, votes are left out entirely (their count and who gave them would tell what the board hides). Null when
- * nothing came in.
+ * nothing came in. `late`: what was written before `since` but came after it (late.ts).
  */
-export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: string, since: number, veiled: boolean, mine?: ReadonlySet<string>): CatchUp | null {
+export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: string, since: number, veiled: boolean, mine?: ReadonlySet<string>, late: ReadonlySet<string> = NOT_LATE): CatchUp | null {
   const onBoard = new Set<string>();
   for (const l of board.lanes) for (const c of l.cards) onBoard.add(c.id);
   const cards = new Set<string>();
@@ -65,14 +66,14 @@ export function catchUpOf(entries: readonly Entry<Item>[], board: Board, me: str
     if (v.t === "card") {
       // A card an app wrote, or one brought in from last time, counts as new but names nobody.
       // Names off (Labs): a card with no name counts as new and names nobody; your own (`mine`) is not news to you.
-      if (v.at > since && v.by?.id !== me && !(v.anon && mine?.has(e.id)) && onBoard.has(e.id)) {
+      if ((v.at > since || late.has(e.id)) && v.by?.id !== me && !(v.anon && mine?.has(e.id)) && onBoard.has(e.id)) {
         cards.add(e.id);
         const by = wroteHere(v);
         if (by) who.push({ name: by.name, at: v.at });
         else if (v.anon) unnamed = true;
       }
     } else if (v.t === "vote" && !veiled) {
-      if (v.at > since && v.by.id !== me && onBoard.has(v.card)) {
+      if ((v.at > since || late.has(e.id)) && v.by.id !== me && onBoard.has(v.card)) {
         votes.set(v.card, (votes.get(v.card) ?? 0) + (v.n ?? 1));
         voteCount += v.n ?? 1;
         who.push({ name: v.by.name, at: v.at });

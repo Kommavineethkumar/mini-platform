@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { frameHidden, motionLevel } from "@mini/kit";
 import { mini, type MiniCollab } from "@mini/sdk";
 import { landingPlace, type Landing } from "./landing";
+import { markLookedTo, newestOf } from "./late";
 import type { Board, SessionInfo, SessionList } from "./model";
 import { usePinsLab } from "./PinBoard";
 import type { Room } from "./rooms";
@@ -60,13 +61,17 @@ export function useWaitingFor(room: Room<SessionInfo> | null, list: SessionList,
   return lines;
 }
 
-/** Keeps when this person last had the session open, on this device: as it opens, and as they leave it or look away. */
-export function useLooked(scope: string | undefined, session: string): void {
+/** Keeps when this person last had the session open, on this device: as it opens, and as they leave it or look away. What was before
+ *  them (`entries`) is kept as they leave, for what comes in late (late.ts). */
+export function useLooked(scope: string | undefined, session: string, entries: readonly { seq?: number }[]): void {
+  const now = useRef(entries);
+  now.current = entries;
   useEffect(() => {
     if (!scope) return;
-    const save = () => markLooked(scope, session);
+    const save = () => { markLooked(scope, session); markLookedTo(scope, session, newestOf(now.current)); };
     const hidden = () => { if (document.visibilityState === "hidden") save(); };
-    save();
+    markLooked(scope, session);
+    markLookedTo(scope, session, null);
     addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", hidden);
     return () => { removeEventListener("pagehide", save); document.removeEventListener("visibilitychange", hidden); save(); };
