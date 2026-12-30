@@ -115,6 +115,12 @@ describe("find and replace", () => {
     expect(run("replace", "a.b a-b (1+1) $5", { find: "a.b", with: "$&" })).toBe("$& a-b (1+1) $5");
     for (const find of ["(1+1)", "a-b", "[x]", "\\", "/", "$5", "^", "{2}"]) expect(run("replace", `<${find}>`, { find, with: "ok" })).toBe("<ok>");
   });
+  it("finds a letter with its accent however it is stored, and never half of one", () => {
+    const two = "cafe\u0301", one = "caf\u00e9";
+    for (const find of [one, two]) { expect(run("replace", `${one} ${two}`, { find, with: "tea" }), find).toBe("tea tea"); expect(run("keep", `${two}\ncafe`, { find })).toBe(two); expect(howMany(`${one} ${two}`, { do: "replace", find, wholeWords: true })).toBe(2); }
+    expect(run("replace", `${two} cafe`, { find: "cafe", with: "bar" })).toBe(`${two} bar`);
+    expect(run("replace", "हिन्दी", { find: "हिन्द", with: "X" })).toBe("Xी");
+  });
   it("finds whole words in any script", () => {
     expect(run("replace", "art start Art, art's", { find: "art", with: "X", wholeWords: true })).toBe("X start X, X's");
     expect(run("replace", "राम रामायण राम।", { find: "राम", with: "X", wholeWords: true })).toBe("X रामायण X।");

@@ -55,9 +55,10 @@ export function stepProblem(s: Step): string | null {
 }
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
-/** Finds plain words, whatever their capitals. A whole word has no letter, mark or digit of any script beside it. */
+/** Finds plain words, whatever their capitals. An é is one character or an e with its accent behind it, and looks the same: either finds
+ *  both, and an e alone finds neither. A whole word has no letter, mark or digit of any script beside it. */
 export function finder(find: string, whole = false): RegExp {
-  const body = escaped(find).replace(/\\-/g, "\\x2d");
+  const body = `(?:${[...new Set([find, find.normalize("NFC"), find.normalize("NFD")])].map((f) => escaped(f).replace(/\\-/g, "\\x2d")).join("|")})(?![\\u0300-\\u036f])`;
   return new RegExp(whole ? `(?<![\\p{L}\\p{M}\\p{N}_])${body}(?![\\p{L}\\p{M}\\p{N}_])` : body, "giu");
 }
 export const howMany = (text: string, s: Step): number => { let n = 0; for (const _ of text.matchAll(finder(s.find ?? "", s.wholeWords))) n += 1; return n; };
