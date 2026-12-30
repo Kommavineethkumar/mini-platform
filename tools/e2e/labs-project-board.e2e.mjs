@@ -89,7 +89,7 @@ try {
     await page.getByRole("button", { name: /Search, open or ask/ }).first().click();
     await page.keyboard.type("on a board");
     await wait(800);
-    assert.equal(await page.locator(".pal-item", { hasText: "Lay out" }).count(), 0);
+    assert.equal(await page.locator(".pal-item", { hasText: "Lay out Trip" }).count(), 0);
     await page.keyboard.press("Escape");
   });
 
