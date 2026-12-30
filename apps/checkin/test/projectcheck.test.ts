@@ -280,6 +280,15 @@ describe("duplicate wakes", () => {
     expect(fx.f.posts).toBe(2); // W47 and W48, once each
   });
 
+  it("a wake that names another week than the host could mean runs this one, and publishes no other", async () => {
+    const now = { t: iso("2026-12-21T07:00:00Z") }, fx = await approvedFirst(now); // the week of 21 December
+    now.t = iso("2027-01-01T12:00:00Z"); // a Friday that belongs to the last week of 2026
+    for (const scheduledFor of [0, iso("2026-06-01T07:00:00Z"), iso("2031-01-01T07:00:00Z"), 1e300, -1e300]) {
+      expect((await runCheck(fx.env, { checkId: fx.check.id, scheduledFor })).run?.period).toBe("2026-W53");
+    }
+    expect(fx.f.published.map(p => p.period)).toEqual(["2026-W52", "2026-W53"]);
+  });
+
   it("two devices of the owner running the same week publish it once (the portal key is not per device)", async () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);

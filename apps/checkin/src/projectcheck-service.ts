@@ -4,7 +4,7 @@
 // opened it (`/project-updates/{id}/seen`).
 import { bare, explain, personal, type Context, type Task } from "./core";
 import {
-  canRun, checkKey, CHECK_KIND, describeSchedule, gatherInputs, hostEntry, isPerson, missedPeriods, mockProvider, normalizeFilters, periodOf,
+  canRun, checkKey, CHECK_KIND, describeSchedule, gatherInputs, HOST_WINDOW_MS, hostEntry, isPerson, missedPeriods, mockProvider, normalizeFilters, periodOf,
   scopeHash, sortMembers, upsertRun, validateSchedule, widenedBy,
   type CheckFilters, type CheckRun, type CheckSchedule, type DigestProvider, type FailStage, type Member, type ProjectCheck,
 } from "./projectcheck";
@@ -190,7 +190,8 @@ async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
   const c = await loadCheck(env, input.checkId);
   if (!c) { try { await env.schedule?.remove(`pc.${input.checkId}`.slice(0, 64)); } catch { /* gone already */ } return { run: null, unknown: true }; }
   const now = env.now(), trigger: Trigger = input.trigger ?? "schedule";
-  const at = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? input.scheduledFor : now;
+  // The host's own time, which is never older than what it keeps (18 hours). Any other would run, and publish, a week that is not this one.
+  const due = input.scheduledFor, at = typeof due === "number" && due > now - 2 * HOST_WINDOW_MS && due <= now + 60_000 ? due : now;
   const retryPeriod = trigger === "retry" ? input.retryPeriod : undefined;
   const exactRetry = retryPeriod !== undefined;
   if (trigger === "retry" && !exactRetry && !Number.isFinite(input.scheduledFor)) return { run: null, retryUnavailable: true };
