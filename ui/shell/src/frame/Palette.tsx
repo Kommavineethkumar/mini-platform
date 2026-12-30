@@ -2502,12 +2502,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const tips = [
     modHeld && pickTip,
     barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Z")}</Kbd> undo</span>,
-    rowCalls && showCalls && <span class="pal-tip"><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>,
-    rowCalls && !showCalls && holdOn && <span class="pal-tip"><Kbd>⌥</Kbd> hold for calls</span>,
+    rowCalls && showCalls && <span class="pal-tip"><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy command</span>,
+    rowCalls && !showCalls && holdOn && <span class="pal-tip"><Kbd>⌥</Kbd> hold for commands</span>,
     rowCalls && (
       <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
         onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
-        <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
+        <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide commands" : "show commands"}
       </button>
     ),
     tabTo?.next && !q

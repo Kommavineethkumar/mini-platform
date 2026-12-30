@@ -563,13 +563,13 @@ describe("Palette · copycall", () => {
     it("⌥ shows each action row's line in its description; releasing it hides them", async () => {
       act(() => render(h(Palette, {}), env.root)); await flush();
       expect(lines()).toEqual([]);
-      expect(must(env.root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("hold for calls");
+      expect(must(env.root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("hold for commands");
       await alt(true);
       expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
       const row = must(env.root.querySelector<HTMLElement>(".pal-item.with-call"), ".pal-item.with-call");
       const desc = must(row.getAttribute("aria-describedby"), "aria-describedby");
       expect(document.getElementById(desc)?.textContent).toBe(lines()[0]);
-      expect(must(env.root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("copy call");
+      expect(must(env.root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("copy command");
       await alt(false);
       expect(lines()).toEqual([]);
       expect(env.root.querySelector(".pal-call-copy")).toBeNull();
@@ -644,7 +644,7 @@ describe("Palette · copycall", () => {
       act(() => render(h(Palette, {}), env.root)); await flush();
       const foot = () => must(must(env.root.querySelector(".pal-foot"), ".pal-foot").textContent, ".pal-foot text");
       expect(foot()).not.toContain("⌥");
-      expect(foot()).not.toContain("hold for calls");
+      expect(foot()).not.toContain("hold for commands");
       expect(foot()).toContain("Ctrl+Shift+.");
       await alt(true);
       expect(lines()).toEqual([]);
@@ -655,7 +655,7 @@ describe("Palette · copycall", () => {
       expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("true");
       expect(lines()).toEqual([`mini call notes.create.v2 '{"title":"<title>","size":<size>}'`, "mini call notes.list.v1"]);
       expect(foot()).toContain("Ctrl+C");
-      expect(foot()).toContain("hide calls");
+      expect(foot()).toContain("hide commands");
       expect(document.activeElement).toBe(input());
       // Typing keeps them shown (they stay for the session, not for one query).
       await type("list");
