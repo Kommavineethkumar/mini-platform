@@ -14,9 +14,13 @@ const init = { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mi
 const open: Controller[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((c) => c.dispose())); });
 
+/** The host's events, by storage: every window on the same chats hears them. */
+const events = new WeakMap<Map<string, unknown>, Map<string, Set<(v: unknown) => void>>>();
+
 /** A window on the Agent. Two made on the same `kv` are two windows on the same chats. */
 async function view(kv = new Map<string, unknown>()) {
-  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const listeners = events.get(kv) ?? new Map<string, Set<(v: unknown) => void>>();
+  events.set(kv, listeners);
   const requests: CompleteRequest[] = [];
   let gate: Promise<void> | undefined;
   const put = (key: string, v: unknown) => {
@@ -50,6 +54,7 @@ async function view(kv = new Map<string, unknown>()) {
       yield { type: "text", text: "Sure." };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
     },
+    request: async (_m: string, path: string, body?: unknown) => { if (path === "/api/v1/app-events") for (const l of [...(listeners.get("app.event") ?? [])]) l(body); },
     actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
   };
   const c = new Controller(mini as never, init as never);
@@ -285,4 +290,34 @@ it("words asked for elsewhere that could not be sent wait in the message box, or
   await c.refreshUnsent();
   await c.open(id);
   expect(c.state.recovered.map((r) => ({ text: r.text, for: r.fromConv }))).toEqual([{ text: "And the barber?", for: id }]);
+});
+
+it("a chat deleted in one window leaves the other windows too, and what was just typed there goes on in a new chat", async () => {
+  const a = await chat();
+  const b = await view(a.kv);
+  await b.c.open(a.id);
+  b.c.saveDraft(a.id, "and one more thing");
+  await a.c.remove(a.id);
+  await wait(500);
+  expect(b.c.state.convs).toEqual([]);
+  expect(b.c.state.conv).toBeUndefined();
+  expect(b.c.state.info).toContain("deleted in another window");
+  expect(await b.c.draftOf(undefined)).toBe("and one more thing");
+  await b.c.flushDrafts();
+  expect([...a.kv.keys()].filter((k) => k.includes(a.id) && !k.startsWith("ui:lastConversation"))).toEqual([]);
+});
+
+it("words typed a while ago in a chat deleted elsewhere are kept beside those a new chat already has", async () => {
+  const a = await chat();
+  const b = await view(a.kv);
+  b.c.saveDraft(undefined, "words of the new chat");
+  await b.c.open(a.id);
+  b.c.saveDraft(a.id, "and one more thing");
+  await b.c.flushDrafts();
+  await a.c.remove(a.id);
+  await wait(500);
+  expect(b.c.state.conv).toBeUndefined();
+  expect(await b.c.draftOf(undefined)).toBe("words of the new chat");
+  expect(b.c.state.info).toContain("Unsent messages");
+  expect(JSON.stringify([...a.kv.values()])).toContain("and one more thing");
 });

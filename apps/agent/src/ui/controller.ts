@@ -621,6 +621,8 @@ export class Controller {
   private stainChannel: BroadcastChannel | undefined;
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
+  /** The words last typed in a chat's composer here, saved or not (`leaveDeleted`). */
+  private lastTyped: { id: string; text: string } | undefined;
   private newChatDraft = "";
   /** Which version of each draft (`undefined` is the open new chat's) was saved last, from one counter: a typed send
    *  clears the draft it went out from only if it is still that version, so text edited meanwhile stays. */
@@ -3791,6 +3793,7 @@ export class Controller {
     this.forgetDeleted(id, runIds);
     if (this.state.memory.open) void this.loadMemory();
     void this.publishQueued();
+    this.announce();
     return out;
   }
 
@@ -3805,6 +3808,20 @@ export class Controller {
     } catch (e) {
       throw new Error(`The chat was deleted, but messages kept unsent for it could not be removed yet (${errMessage(e)}). Delete it again to finish.`);
     }
+  }
+
+  /**
+   * The open chat was deleted in another window. Left on screen it would take words and messages that can go nowhere, so a new
+   * chat takes its place, with what was typed or attached here (kept under Unsent when a new chat already has words of its own).
+   */
+  private leaveDeleted(id: string) {
+    const text = this.lastTyped?.id === id ? this.lastTyped.text : "", chips = this.state.attachments;
+    clearTimeout(this.draftTimers.get(id));
+    this.draftTimers.delete(id);
+    this.pendingDrafts.delete(id);
+    this.forgetDeleted(id, Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id));
+    const kept = this.releaseHeld({ text, rev: undefined, chips });
+    this.set({ info: `The chat that was open here was deleted in another window.${kept ? " What you had typed is under Unsent messages." : ""}` });
   }
 
   /** Deleted chat `id` (and its runs `runIds`) leaves this view: the list, its runs and session, the screen, its unsent. */
@@ -4066,6 +4083,7 @@ export class Controller {
       return;
     }
     clearTimeout(this.draftTimers.get(convId));
+    this.lastTyped = { id: convId, text };
     this.pendingDrafts.set(convId, text);
     this.draftTimers.set(convId, setTimeout(() => {
       this.draftTimers.delete(convId);
@@ -11916,6 +11934,10 @@ export class Controller {
     }
     if (cur) {
       const s = convs.find((c) => c.id === cur.id);
+      if (!s && this.state.conv?.id === cur.id && (await this.store.deletionState(cur.id).catch(() => "none")) === "done" && this.state.conv?.id === cur.id) {
+        this.leaveDeleted(cur.id);
+        return true;
+      }
       if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) {
         const moved = s.updatedAt !== cur.updatedAt;
         changed ||= moved;
