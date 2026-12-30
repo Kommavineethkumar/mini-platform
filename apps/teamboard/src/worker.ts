@@ -149,7 +149,8 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
       if (r.status >= 200 && r.status < 300) return r.body;
       const err = r.body?.error;
       const code = err?.code ?? (r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : r.status === 401 ? "unauthenticated" : r.status === 400 ? "invalid_input" : "upstream_error");
-      throw Object.assign(new Error(String(err?.message ?? `The portal answered ${r.status}.`)), { code });
+      // With what the portal says of it: a waiting change that a teammate was ahead of is told from one that is not taken (offlineBoard.ts).
+      throw Object.assign(new Error(String(err?.message ?? `The portal answered ${r.status}.`)), { code, ...(err?.detail === undefined || err.detail === null ? {} : { detail: err.detail }) });
     },
   };
 }

@@ -76,6 +76,23 @@ describe("sending with no board open", () => {
     expect(await worker[SEND]({}, d.ctx)).toMatchObject({ sent: 3, left: 0 });
   });
 
+  it("shows a teammate's newer change beside the person's own, and sends the rest", async () => {
+    const d = device(), b = d.open();
+    await b.api.createTask({ title: "Print the menu" });
+    await b.read(); b.remember({ id: ME.id, name: ME.name });
+    d.state.up = false;
+    await b.read().catch(() => {});
+    const t = d.p.tasks[0]!;
+    await b.api.updateTask(t.id, { title: "Print both menus", due: "2027-01-04" });
+    b.close();
+    t.title = "Print the lunch menu";
+    d.state.up = true;
+    expect(await worker[SEND]({}, d.ctx)).toMatchObject({ refused: 1, left: 0 });
+    expect(t).toMatchObject({ title: "Print the lunch menu", due: "2027-01-04" });
+    const next = d.open(); await next.read();
+    expect(next.now().refused).toMatchObject([{ task: t.id, field: "title", mine: "Print both menus", theirs: "Print the lunch menu" }]);
+  });
+
   it("counts what was not taken, which the board shows", async () => {
     const d = device(), { id } = await changed(d);
     d.p.tasks.splice(0, 1);
