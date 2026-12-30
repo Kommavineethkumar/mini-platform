@@ -68,3 +68,15 @@ it.each(WAYS)("%s opens from Start, and closed again it leaves Start and the app
     expect(kept()).toEqual(app);
   }
 });
+
+it.each(WAYS)("%s turned off in Labs while it is open leads back to Start, with the apps as they were", async (way) => {
+  const { projects, kept, tell } = await builder({ labsSetupTalk: true, labsSentenceApp: true, labsRapid: true, labsFanOut: true });
+  const before = structuredClone(projects()), app = structuredClone(kept());
+  await click(way);
+  await vi.waitFor(() => expect(root.querySelector(`section[aria-label="${way === "From a sentence" ? "From sentence to app" : way}"]`)).toBeTruthy());
+  await act(async () => { tell({}); });
+  await wait(600);
+  expect(root.querySelector(".bd-start")).toBeTruthy();
+  expect(projects()).toEqual(before);
+  expect(kept()).toEqual(app);
+});

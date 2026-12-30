@@ -2840,6 +2840,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     edited.current = false;
     setAtStart(true);
   };
+  // Its switch turned off while its page is open closes the page, which is the same as closing it by hand.
+  const wayLabs = `${talkLab} ${sentenceLab} ${rapidLab} ${fanOutLab}`, wayOpen = talking || sentencing || rapiding || fanning;
+  const wayWas = useRef({ labs: wayLabs, open: wayOpen });
+  useEffect(() => {
+    const was = wayWas.current;
+    wayWas.current = { labs: wayLabs, open: wayOpen };
+    if (was.open && !wayOpen && was.labs !== wayLabs) void closeWay(() => {});
+  }, [wayLabs, wayOpen]);
   const moreWays = [
     ...(talkLab ? [{ label: "Set up by talking", icon: "chat", open: () => void openWay(setTalking) }] : []),
     ...(sentenceLab ? [{ label: "From a sentence", icon: "edit", open: () => void openWay(setSentencing) }] : []),
