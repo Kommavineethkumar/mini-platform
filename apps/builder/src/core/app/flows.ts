@@ -165,11 +165,13 @@ function everydayInFrame(
       await wait(Math.min(40, Math.max(1, cfg.showMs)));
     }
   };
+  /** On its way in. A browser may stand still in a frame that nobody sees, and then a message that fades in never gets past its first moment. */
+  const fadesIn = (el: Element) => (el.getAnimations?.() ?? []).some((a) => Number((a.effect as KeyframeEffect | null)?.getKeyframes?.().at(-1)?.opacity) > 0);
   const shown = (el: Element) => {
     if (el.closest("[data-mini-jobs]") || el.closest("dialog:not([open])") || (el.closest("details:not([open])") && !el.closest("summary"))) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       const cs = win.getComputedStyle(n);
-      if ((n as HTMLElement).hidden || cs.display === "none" || Number.parseFloat(cs.opacity) === 0) return false;
+      if ((n as HTMLElement).hidden || cs.display === "none" || (Number.parseFloat(cs.opacity) === 0 && !fadesIn(n))) return false;
     }
     return win.getComputedStyle(el).visibility !== "hidden";
   };

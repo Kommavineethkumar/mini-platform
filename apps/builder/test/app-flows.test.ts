@@ -91,6 +91,12 @@ describe("everyday use of a made app", () => {
     expect(problems[0].severity).toBe("warn");
   });
 
+  it("finds an Undo that is still fading in, where the browser stands still in a frame nobody sees", async () => {
+    const toast = (to: string) => without('<div id="toast" role="status"></div>', '<div id="toast" role="status" style="opacity:0"></div>').replace("draw();\n</script>", `$("toast").getAnimations = () => [{ effect: { getKeyframes: () => [{ opacity: "0" }, { opacity: "${to}" }] } }];\ndraw();\n</script>`);
+    expect(states(await used(toast("1")))).toMatchObject({ remove: "works", undo: "works" });
+    // One that stays unseen is no Undo.
+    expect(states(await used(toast("0")))).toMatchObject({ remove: "works", undo: "broken" });
+  });
   it("a form that says what it needs is not a fault", async () => {
     const report = await used(without("if (!title)", "if (title !== \"Emma\")"));
     expect(states(report)).toEqual({ search: "works", add: "unclear" });
