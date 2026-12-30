@@ -335,6 +335,21 @@ describe("a failed save in Files", () => {
     expect(apiMocks.create).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("a file too large to checkpoint is saved all the same on a press, once it is said that there is no way back (card %s)", async (on) => {
+    act(() => premended.setPremended(on));
+    apiMocks.write.mockRejectedValueOnce(coded("invalid_input", "This file is too large to checkpoint: Files keeps earlier versions of files up to about 1 MB."));
+    await editAndSave("# Mine");
+    expect(root.textContent).toContain("If you save anyway, you can’t go back to how it was.");
+    expect(button("Compare with disk")).toBeNull();
+    expect(root.querySelector("textarea")?.value).toBe("# Mine");
+    const revision = contentHash("# Mine");
+    apiMocks.write.mockResolvedValueOnce({ path: "README.md", bytes: 6, revision });
+    await press("Save anyway");
+    expect(apiMocks.write.mock.calls.at(-1)).toEqual(["README.md", "# Mine", contentHash("# Welcome"), false]);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(sdk.toast).toHaveBeenCalledWith("File saved");
+  });
+
   it.each(["wrong path", "wrong byte count", "exact receipt"] as const)("only confirms a saved draft copy for the exact receipt: %s", async receipt => {
     act(() => premended.setPremended(true));
     apiMocks.create.mockClear();

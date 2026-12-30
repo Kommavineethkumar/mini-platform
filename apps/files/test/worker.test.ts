@@ -345,8 +345,8 @@ describe("Files actions", () => {
     const path = "notes.txt";
     const before = '"'.repeat(512 * 1024);
     const { ctx, files, calls } = fakeCtx({ [path]: before });
-    await expect(worker["files.checkpoint.create.v1"]({ path }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
-    await expect(worker["files.write.v1"]({ path, content: "new" }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
+    await expect(worker["files.checkpoint.create.v1"]({ path }, ctx)).rejects.toThrow(/too large to checkpoint.*up to about 1 MB/);
+    await expect(worker["files.write.v1"]({ path, content: "new" }, ctx)).rejects.toThrow(/too large to checkpoint.*up to about 1 MB/);
     expect(files.get(path)?.content).toBe(before);
     expect(calls.some((call) => call.op === "set" || call.op === "write")).toBe(false);
   });
@@ -365,7 +365,7 @@ describe("Files actions", () => {
     const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
     expect(await worker["files.write.v1"]({ path, content: before, checkpoint: false }, ctx))
       .toEqual({ path, bytes: before.length });
-    await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
+    await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id }, ctx)).rejects.toThrow(/too large to checkpoint.*up to about 1 MB/);
     expect(files.get(path)?.content).toBe(before);
     expect((await worker["files.checkpoint.list.v1"]({}, ctx)).checkpoints).toEqual([checkpoint]);
   });

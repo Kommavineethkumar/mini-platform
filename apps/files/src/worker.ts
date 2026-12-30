@@ -77,7 +77,7 @@ type EntryWire = { name: string; kind: string; size: number; mtime?: number | nu
 type StoredCheckpoint = Checkpoint & { pending?: true };
 const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
 const MAX_KV_VALUE_BYTES = 1024 * 1024;
-const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes.";
+const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint: Files keeps earlier versions of files up to about 1 MB.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
 const encoder = new TextEncoder();
 const foldSearchCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");

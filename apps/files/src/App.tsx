@@ -30,7 +30,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { premendedOn, usePremended } from "./premended";
-import { filesSaveFailureCard, filesSaveFailureKind, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
+import { filesSaveFailureCard, filesSaveFailureKind, tooBigToKeep, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 import { FOLDER_CAP, folderCameBack, folderTakenView, libraryTarget, nextTaken, storageTakenLine, type AccessWord } from "./accessTaken";
 import { tellMoved } from "./kinMoved";
@@ -1874,7 +1874,7 @@ export function App() {
     setDraft(text);
   };
   /** True once everything that was typed is on disk and the editor is closed. */
-  const saveEdit = async (epoch = renderedEditEpoch): Promise<boolean> => {
+  const saveEdit = async (epoch = renderedEditEpoch, keepEarlier = true): Promise<boolean> => {
     if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || epoch !== editActionEpoch.current) return false;
     const workspace = openedWorkspace.current;
     const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
@@ -1909,7 +1909,7 @@ export function App() {
     setSaveError("");
     setSaveFail(null);
     try {
-      const saved = await api.write(selection, text, openedRevision);
+      const saved = await (keepEarlier ? api.write(selection, text, openedRevision) : api.write(selection, text, openedRevision, false));
       if (saved?.path !== selection || saved.revision !== contentHash(text) || saved.bytes !== new TextEncoder().encode(text).byteLength) {
         if (editOpening.current === submittedOpening && canReport()) {
           setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
@@ -1935,7 +1935,7 @@ export function App() {
     } catch (e) {
       // A later edit of the same preview is not the draft whose save failed.
       if (editOpening.current !== submittedOpening || !canReport()) return false;
-      const text = explain(e);
+      const text = filesSaveFailureKind(e) === "checkpointTooBig" ? tooBigToKeep(basename(selection)) : explain(e);
       setSaveError(text);
       // The same refusal is given for a file that changed and for one that is not there: only the first can be compared.
       if (filesSaveFailureKind(e) === "changed") void whereGone(selection).then((disk) => {
@@ -2419,6 +2419,8 @@ export function App() {
   });
   placesNow.current = places;
 
+  /** The save was held back only because the earlier version can't be kept: the person may save all the same. */
+  const saveAnyway = selection && saveError === tooBigToKeep(basename(selection)) && <Button size="sm" disabled={savingFile} onClick={() => void saveEdit(renderedEditEpoch, false)}>Save anyway</Button>;
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const memoJsonTree = useMemo(
     () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
@@ -2784,8 +2786,9 @@ export function App() {
                 });
               } }
               : undefined} />
+          {saveAnyway && <p class="save-anyway"><span>If you save anyway, you can’t go back to how it was.</span>{saveAnyway}</p>}
         </div>
-          : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{!editsLeft && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
+          : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{saveAnyway}{!editsLeft && !saveAnyway && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
         {preview && openGone === selection && !changed.gone && !editsLeft && <div class="preview-meta" role="status">This file is no longer in its folder. You see what it last said.</div>}
         {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}{dirty && <span class="unsaved"> · Edits not saved yet{drafts.unkept && <span role="status">, and this device can’t keep them now. Save before you close the file.</span>}</span>}</div>}
         {make.line}

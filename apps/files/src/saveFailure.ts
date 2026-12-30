@@ -60,6 +60,9 @@ export interface FilesSaveFailureCard {
 /** Files' own refusal before it asks the worker at all: the opened version is not known (App.tsx `saveEdit`). */
 export const UNVERIFIED_SAVE = "Files could not verify the opened file version. Your draft is still here; copy it before reopening the file.";
 
+/** Said for `checkpointTooBig`, where the save itself is still possible: beside it stands the press that saves all the same (App.tsx). */
+export const tooBigToKeep = (name: string) => `${name} is too large for Files to keep its earlier version, so it is not saved yet. If you save anyway, you can’t go back to how it was.`;
+
 type HostError = { code?: unknown; message?: unknown };
 const codeOf = (e: unknown): string => { const c = (e as HostError | null)?.code; return typeof c === "string" ? c : ""; };
 const messageOf = (e: unknown): string => {

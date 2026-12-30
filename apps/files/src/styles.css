@@ -240,6 +240,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .banner-more:hover { color: var(--ink); }
 .banner-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Pre-mended (labs): a failed save's three-part card (saveFailure.ts), in place of the red line above the preview. */
+.save-anyway { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--muted); }
 .files-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
 
 /* Preview column */
