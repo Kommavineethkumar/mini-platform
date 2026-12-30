@@ -45,7 +45,7 @@ For when the bot is busy or the person does not want to wait.
 
 * **Words, not recordings**, as everywhere in Voice (D96). At most 30, kept for the transcript period, deleted one by one from the list.
 * **Never sent twice.** Each step is a compare-and-swap on one stored list. A message that was with a bot when Mini closed is marked, and only the person sends it again.
-* **No pile-up.** An agent is refused after 10 messages the person has not heard.
+* **No pile-up.** An agent is refused after 10 messages the person has not heard. Playing one is hearing it. One that was read instead is marked from its menu (**Mark as heard**, and **Mark as new** the other way), and **Mark all as heard** shows when more than one is new. Each has Undo, and Undo touches only what that press changed.
 
 ## A question is asked once
 

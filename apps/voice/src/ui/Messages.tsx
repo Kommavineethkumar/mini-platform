@@ -1,11 +1,12 @@
 // Voice messages in Voice's Live view: what the person left for their bots with the answers, and what bots left for them. A dot
-// marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away.
+// marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away. So does
+// saying so, for one that was read here and not played.
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, IconButton, LinkButton, MenuItem, Popover, Spinner, ago, useListMotion } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
-import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
+import { changeMessage, hearable, markMessages, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
 import { COPY_FAILED, copyWords, replayMessage, wordsToSend } from "../core/liveBits";
 import { useNews } from "./motion";
 import { sendTo } from "./sendTo";
@@ -33,13 +34,17 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const [msg, setMsg] = useState("");
   /** The message just deleted, for Undo. */
   const [gone, setGone] = useState<VoiceMessage | null>(null);
+  /** The messages just marked as heard or as new, for Undo. */
+  const [marked, setMarked] = useState<{ ids: readonly string[]; heard: boolean } | null>(null);
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const list = gone ? kept.filter((m) => m.id !== gone.id) : kept;
   const undo = useRef<HTMLLIElement>(null);
   // Deleting takes the row's button away with the keyboard on it: Undo is what comes next.
   useEffect(() => { if (gone && (!document.activeElement || document.activeElement === document.body)) undo.current?.querySelector("button")?.focus(); }, [gone]);
-  const rows = all ? list : shownFirst(list);
+  // One that was just marked as heard stays where it is, under the hand that marked it, however old it is.
+  const first = new Set(shownFirst(list).map((m) => m.id));
+  const rows = all ? list : list.filter((m) => first.has(m.id) || marked?.ids.includes(m.id));
   // The line with Undo stands where the message was, so it is next to the pointer.
   const wasAt = gone ? rows.filter((m) => m.at >= gone.at).length : -1;
   // A message that is deleted leaves, and the ones under it close up. One that arrives by itself does not move anything.
@@ -64,13 +69,21 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const hidden = list.length - rows.length;
   const n = unheardCount(list);
   const change = (id: string, fn: (m: VoiceMessage) => VoiceMessage | null) => changeMessage(mini.kv, id, () => true, fn).catch(() => { setMsg("That did not work. Try again."); return false; });
-  const remove = async (m: VoiceMessage) => { setMsg(""); if (await change(m.id, () => null)) setGone(m); };
+  const mark = async (ids: readonly string[], heard: boolean) => {
+    setMsg(""); setMarked(null); setGone(null);
+    try { const was = await markMessages(mini.kv, ids, heard); if (was.length) setMarked({ ids: was, heard }); } catch { setMsg("That did not work. Try again."); }
+  };
+  const unmark = async (was: { ids: readonly string[]; heard: boolean }) => {
+    setMarked(null);
+    await markMessages(mini.kv, was.ids, !was.heard).catch(() => setMsg("That could not be undone. Try again."));
+  };
+  const remove = async (m: VoiceMessage) => { setMsg(""); setMarked(null); if (await change(m.id, () => null)) setGone(m); };
   const putBack = async (m: VoiceMessage) => {
     setGone(null);
     await updateMessages(mini.kv, (now) => (now.some((x) => x.id === m.id) ? null : [...now, m])).catch(() => setMsg("The message could not be put back."));
   };
   const play = async (m: VoiceMessage) => {
-    setMsg(""); setGone(null);
+    setMsg(""); setGone(null); setMarked(null);
     const r = (await call("say", { text: spokenOf(m) })) as { spoken?: boolean; reason?: string } | undefined;
     // Without speech the words are on screen instead, which is hearing them too.
     if (r?.spoken || r?.reason === "replies_off" || r?.reason === "unsupported") void change(m.id, (x) => ({ ...x, heard: true }));
@@ -79,7 +92,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const again = (m: VoiceMessage) => void change(m.id, ({ why: _w, tries: _t, next: _n, ...x }) => ({ ...x, at: Date.now(), state: "waiting" }));
   return (
     <>
-      <div class="hist-head"><h2 class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</h2></div>
+      <div class="hist-head"><h2 class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</h2>{n > 1 && <LinkButton onClick={() => void mark(list.filter(unheard).map((m) => m.id), true)}>Mark all as heard</LinkButton>}</div>
       <ul ref={listEl} class="history messages" aria-label="Voice messages">
         {rows.map((m, i) => {
           const fresh = unheard(m);
@@ -102,6 +115,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
               </div>
               {menu?.id === m.id && (
                 <Popover x={menu.x} y={menu.y} width={200} label={`More for the message “${m.text.slice(0, 60)}”`} onClose={() => setMenu(null)}>
+                  {hearable(m) && <MenuItem icon={fresh ? "check" : "chat"} onClick={() => { setMenu(null); void mark([m.id], fresh); }}>{fresh ? "Mark as heard" : "Mark as new"}</MenuItem>}
                   <MenuItem icon="copy" onClick={() => { setMenu(null); void copyWords(wordsToSend(m.text, m.reply ?? "", m.who)?.text ?? "").then((ok) => setMsg(ok ? "Copied the message." : COPY_FAILED)); }}>Copy</MenuItem>
                   <MenuItem icon="send" onClick={() => { setMenu(null); sendMessage(m); }}>Send to…</MenuItem>
                 </Popover>
@@ -113,7 +127,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
         {wasAt === rows.length && deleted}
       </ul>
       {(hidden > 0 || all) && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${hidden} more messages`}</Button>}
-      <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
+      <p class="hist-status faint" role="status" aria-live="polite">{msg || (marked && <>{marked.ids.length > 1 ? `${marked.ids.length} messages marked` : "Marked"} as {marked.heard ? "heard" : "new"}. <LinkButton size="inline" onClick={() => void unmark(marked)}>Undo</LinkButton></>)}</p>
     </>
   );
 }

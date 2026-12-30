@@ -74,7 +74,9 @@ function cap(list: VoiceMessage[]): VoiceMessage[] {
 }
 
 /** There is something here the person has not heard: an answer, or a message left for them. */
-export const unheard = (m: VoiceMessage): boolean => !m.heard && (m.state === "left" || (m.state === "answered" && !!m.reply));
+export const unheard = (m: VoiceMessage): boolean => !m.heard && hearable(m);
+/** There is something in it to hear, heard already or not. */
+export const hearable = (m: VoiceMessage): boolean => m.state === "left" || (m.state === "answered" && !!m.reply);
 export const unheardCount = (list: readonly VoiceMessage[]): number => list.filter(unheard).length;
 /** How many messages show before "Show more": the talk card and Recent stay close to each other. */
 export const SHOWN_FIRST = 4;
@@ -134,6 +136,16 @@ export async function changeMessage(store: BoxStore, id: string, when: (m: Voice
     return next ? list.map((m) => (m.id === id ? next : m)) : list.filter((m) => m.id !== id);
   });
   return done;
+}
+
+/** Mark these as heard, or as new. Answers the ones that were not so already, which is what an Undo is about. */
+export async function markMessages(store: BoxStore, ids: readonly string[], heard: boolean): Promise<string[]> {
+  let changed: string[] = [];
+  await updateMessages(store, (list) => {
+    changed = list.filter((m) => ids.includes(m.id) && hearable(m) && !!m.heard !== heard).map((m) => m.id);
+    return changed.length ? list.map((m) => (changed.includes(m.id) ? { ...m, heard } : m)) : null;
+  });
+  return changed;
 }
 
 export const newMessageId = (): string => `vm_${crypto.randomUUID()}`;
