@@ -753,8 +753,8 @@ pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<
     answer(tx, user, &o.conv)
 }
 
-/// `POST …/{id}/members {add?, remove?}`. The person who started the conversation (while they may still write in its
-/// scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
+/// `POST …/{id}/members {add?, remove?}`. The person who started the conversation (while they are in it and may still write
+/// in its scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
 /// here too: `403 not_a_member`). Adding a member who is there, or removing one who is not, changes nothing. A direct
 /// message keeps its two members.
 pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<Value> {
@@ -768,11 +768,12 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
     let current = tx.conversation_members(&conv.id)?;
     let admin = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let (_, scope_target) = scope_target(&org.id, &conv.scope);
+    // Also for whoever started it: taken out, they do not add themself back to what was said since.
+    if !admin && !answers_for(user, &current) {
+        return Err(not_a_member("You are not in this conversation."));
+    }
     let manager = admin || (conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?);
     if !manager {
-        if !answers_for(user, &current) {
-            return Err(not_a_member("You are not in this conversation."));
-        }
         if !input.add.is_empty() || input.remove.iter().any(|a| a.owner() != user.id) {
             return Err(coded(
                 MiniError::forbidden("Only the person who started this conversation or an org admin can change who is in it."),

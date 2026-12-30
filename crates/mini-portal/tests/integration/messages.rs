@@ -1160,3 +1160,19 @@ fn a_search_finds_only_messages_its_caller_could_open() {
     p.ok(p.delete(&format!("/workspaces/{}", c.w.eng), &c.w.op));
     assert_eq!(found(&c.rahul, "q=postgres"), vec![1], "only the direct message is left");
 }
+
+#[test]
+fn whoever_started_a_channel_and_was_taken_out_does_not_add_themself_back() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    let me = format!("user:{}", c.rahul_id);
+    let members = format!("{}/{id}/members", convs(&c));
+    p.ok(p.post(&members, &c.w.op, json!({"remove": [me]})));
+    p.ok(send(&p, &c, &c.priya, &id, json!({"body": "Not for Rahul"})));
+    assert_eq!(code(&p.post(&members, &c.rahul, json!({"add": [me]}))), (403, Some("not_a_member")));
+    assert_eq!(code(&p.get(&format!("{}/{id}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")));
+    // An admin of the org still brings them back, and then they manage it as before.
+    p.ok(p.post(&members, &c.w.op, json!({"add": [me]})));
+    p.ok(p.post(&members, &c.rahul, json!({"add": [me]})));
+}
