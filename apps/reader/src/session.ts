@@ -6,7 +6,7 @@ import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { FilePlaces, fingerprint, pathId, type PlaceKv } from "./filePlace";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { copyHeld, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
+import { CopySourceError, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
 import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
@@ -62,14 +62,6 @@ export const MAX_PAGE_HITS = 500;
 
 /** How `bytes()` reports how far it got, and how it is stopped. */
 export interface ReadAllOptions { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
-
-export class CopySourceError extends Error {
-  constructor(state: "changed" | "unknown") {
-    super(state === "changed"
-      ? "The PDF changed on disk. Close and reopen it before saving a copy."
-      : "Could not verify this PDF on disk. Try again or reopen it.");
-  }
-}
 
 /** A scanned page's part of a find: how many matches it has, and those of them that could still be returned. */
 interface PageScan { count: number; hits: PageHit[] }
@@ -420,7 +412,7 @@ export class ReaderSession {
     if (whole) { onProgress?.(whole.length, whole.length); return whole; }
     if (!source) throw new Error("No document is open.");
     // The rest of a big PDF waits for the folder: say so now rather than wait with a progress strip.
-    if (this.folder.closed) throw new Error(copyHeld());
+    if (this.folder.closed) throw new CopySourceError("held");
     const context = this.saveTo?.context, stamp = this.fileStamp();
     if (!context || !stamp) throw new CopySourceError("unknown");
     const path = hostPath(this.state.path), visit = this.contextVisit, access = this.folder.seq;
@@ -429,7 +421,7 @@ export class ReaderSession {
       if (visit !== this.contextVisit || !sameWorkspace(context, activeContext())) {
         throw Object.assign(new Error("The workspace changed."), { name: "AbortError" });
       }
-      if (this.folder.closed) throw new Error(copyHeld());
+      if (this.folder.closed) throw new CopySourceError("held");
       if (this.folder.seq !== access) throw Object.assign(new Error("Folder access changed."), { name: "AbortError" });
     };
     // A ranged source can reuse old cached slices. A file stamp can detect a change here, not prove an atomic snapshot.
@@ -441,6 +433,10 @@ export class ReaderSession {
         current.size < 0 || (current.size === 0 && current.exists !== true)) throw new CopySourceError("unknown");
       const mtime = Number.isFinite(current.mtime) ? Math.floor(current.mtime) : 0;
       if (current.size !== stamp.size || (stamp.mtime > 0 && mtime > 0 && mtime !== stamp.mtime)) {
+        // The notice with the button for it comes with this, also when it was put away before.
+        this.passed = null;
+        this.changedOutside = true; this.found = { size: current.size, mtime };
+        this.notify();
         throw new CopySourceError("changed");
       }
       if (stamp.mtime <= 0 || mtime <= 0) throw new CopySourceError("unknown");

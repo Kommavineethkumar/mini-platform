@@ -1,6 +1,7 @@
 // Fill in and sign: what connects a PDF open in the Reader to a desk to fill it in on, and the filled copy to the disk.
 import { mini } from "@mini/sdk";
 import { base64, FILES_KEEP, keepBeside, keepProblem, MOST } from "../keepBeside";
+import { CopySourceError } from "../accessTaken";
 import type { ReaderSession } from "../session";
 import { loadHome } from "../home/home";
 import type { PlacesKv } from "../place";
@@ -86,7 +87,7 @@ export function saveTo(session: ReaderSession, desk: FillDesk): SaveTo {
       if (!doc) throw new Error("This PDF is not open any more.");
       let out: Uint8Array;
       try { out = await filledCopy({ doc, bytes: await session.bytes(), password: session.password, filled: desk.filled, fields: desk.fields, page: (n) => pageRead(doc, n), draw: drawing, fixed }); }
-      catch (e) { console.warn("reader: a filled copy could not be made", e); throw new Error("The copy could not be made from this PDF. What you filled in is still here."); }
+      catch (e) { console.warn("reader: a filled copy could not be made", e); throw new Error(`${e instanceof CopySourceError ? e.message : "The copy could not be made from this PDF."} What you filled in is still here.`); }
       if (inFolder && !download) {
         if (out.length > MOST) throw new Error("This PDF is too large to be saved beside the original. You can download the copy instead.");
         try { return await keepBeside({ beside: path, name: as, data: base64(out) }); } catch (e) { throw new Error(keepProblem(e)); }

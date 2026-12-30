@@ -93,6 +93,13 @@ export const pinsHeldLine = (by: TakenBy): string =>
 
 /** What Save a copy says when the rest of a big PDF cannot be read while the folder is taken. */
 export const copyHeld = (): string => "Could not save a copy: the rest of this PDF can be read once access comes back.";
+/** The rest of a big PDF cannot be read for a copy, in words the person is to read. */
+export class CopySourceError extends Error {
+  constructor(state: "changed" | "unknown" | "held") {
+    super(state === "changed" ? "This PDF was changed by another program. Show it as it is now, then save the copy."
+      : state === "held" ? copyHeld() : "Could not verify this PDF on disk. Try again or reopen it.");
+  }
+}
 
 /** Where "Open in Library" goes: the Reader's own page in the Library, at what it can reach. It only opens the page. */
 export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.reader", now);

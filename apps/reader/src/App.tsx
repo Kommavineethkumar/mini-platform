@@ -30,8 +30,8 @@ import { useKeepPages } from "./shelf/keep";
 import { linkedPath, useLinkable } from "./linked";
 import { markCurrent, Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchCommentKey, matchKey, shownKeys, type CommandId } from "./keys";
-import { CopySourceError, ReaderSession, type DocState } from "./session";
-import { copyHeld, libraryTarget } from "./accessTaken";
+import { ReaderSession, type DocState } from "./session";
+import { copyHeld, CopySourceError, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
@@ -475,6 +475,7 @@ export function App() {
       copyGeneration: s.generation,
     }),
   });
+  const asItIsNow = <Button size="sm" onClick={() => { scroller.current?.focus({ preventScroll: true }); void session.reopen().catch((e) => setNotice(explain(e))); }}>Show it as it is now</Button>;
   const saveACopy = () => { setPopover(""); copy.start(); };
 
   // ---- preferences ------------------------------------------------------------------------------------------
@@ -2359,11 +2360,11 @@ export function App() {
       {/* The first waiting notice; the partial-text one draws over the reading view itself (stageBody). */}
       {waiting.some((k) => k !== "partial") && (
         <div class="notices" ref={noticesBox}>
-          {shownNotices.includes("alert") && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {shownNotices.includes("alert") && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}{noticeEntry?.copyGeneration !== undefined && session.changedOutside && asItIsNow}<button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
           {shownNotices.includes("taken") && <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
             openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />}
-          {shownNotices.includes("changed") && <div class="notice" role="status">This PDF was changed by another program.<Button size="sm" onClick={() => { scroller.current?.focus({ preventScroll: true }); void session.reopen().catch((e) => setNotice(explain(e))); }}>Show it as it is now</Button><button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => session.stayAsRead()}><Icon name="x" size={12} /></button></div>}
+          {shownNotices.includes("changed") && <div class="notice" role="status">This PDF was changed by another program.{asItIsNow}<button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => session.stayAsRead()}><Icon name="x" size={12} /></button></div>}
           {shownNotices.includes("copy") && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>

@@ -202,7 +202,7 @@ it("does not retry opening the old path after switching workspaces", async () =>
 });
 
 const total = SLICE_BYTES * 2 + 8;
-const changedCopy = "The PDF changed on disk. Close and reopen it before saving a copy.";
+const changedCopy = "This PDF was changed by another program. Show it as it is now, then save the copy.";
 const unverifiedCopy = "Could not verify this PDF on disk. Try again or reopen it.";
 const rangedStat = (mtime: number) => ({ exists: true, kind: "file", size: total, mtime });
 const held = <T,>() => {
@@ -324,7 +324,7 @@ it("does not claim there are no headings when Contents could not read the text",
 
 const exactFile = () => hostPath(fx.params.path);
 let copyDoc = 0;
-const copyAlert = () => root.querySelector('.notice[role="alert"]')?.textContent;
+const copyAlert = () => root.querySelector('.notice[role="alert"]')?.firstChild?.textContent;
 async function openRangedCopy() {
   fx.params.path = `copy-fixture-${++copyDoc}.pdf`;
   await act(() => render(<App />, root));
@@ -380,6 +380,8 @@ it.each(["changed on entry", "changed during assembly", "stat unavailable", "tim
       if (scenario !== "unchanged") expect(fx.stat.mock.calls).toEqual(Array.from({ length: assembled ? 3 : 2 }, () => [exactFile()]));
       expect(fx.read).not.toHaveBeenCalled();
       expect(root.textContent).toContain("Showing page 2");
+      // The button the line speaks of is there with it.
+      expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Show it as it is now")).toBe(scenario.startsWith("changed"));
     } finally { middle.resolve(); }
   },
 );

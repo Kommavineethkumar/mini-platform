@@ -3,6 +3,7 @@ import { permitsOf } from "../fill/save";
 import { base64, keepBeside, keepProblem, MOST } from "../keepBeside";
 import { loadOutline } from "../reading/extract";
 import type { PdfOutlineNode } from "../reading/queries";
+import { CopySourceError } from "../accessTaken";
 import type { ReaderSession } from "../session";
 import { copyName, saveCopy } from "../view/save";
 import { CoverDesk } from "./desk";
@@ -54,6 +55,7 @@ export function saverFor(session: ReaderSession, desk: CoverDesk): CoverSave {
       } catch (e) {
         if (e instanceof Halted) throw e;
         if (e instanceof StillThere) throw new Error("Mini looked through the copy and could still find something you covered, so nothing was saved. Your PDF is as it was.");
+        if (e instanceof CopySourceError) throw new Error(`${e.message} Nothing was saved.`);
         // Never what was being covered: only that it failed.
         console.warn("reader: a covered copy could not be made");
         throw new Error("A covered copy could not be made from this PDF. Nothing was saved.");

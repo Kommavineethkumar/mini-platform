@@ -5,6 +5,7 @@ import { drawing, measure } from "../fill/canvas";
 import { pageRead } from "../fill/read";
 import { lookOver, permitsOf } from "../fill/save";
 import { base64, keepBeside, keepProblem, MOST } from "../keepBeside";
+import { CopySourceError } from "../accessTaken";
 import type { ReaderSession } from "../session";
 import { copyName, saveCopy } from "../view/save";
 import { markedCopy, markedName } from "./copy";
@@ -56,7 +57,7 @@ export function copyTo(session: ReaderSession, desk: DrawDesk): CopyTo {
       if (!doc) throw new Error("This PDF is not open any more.");
       let out: Uint8Array;
       try { out = await markedCopy({ bytes: await session.bytes(), password: session.password, marks: desk.marks, pages: doc.numPages, page: (n) => pageRead(doc, n), draw: drawing }); }
-      catch (e) { console.warn("reader: a copy with marks could not be made", e); throw new Error(`The copy could not be made from this PDF. ${HERE}`); }
+      catch (e) { console.warn("reader: a copy with marks could not be made", e); throw new Error(`${e instanceof CopySourceError ? e.message : "The copy could not be made from this PDF."} ${HERE}`); }
       if (inFolder && !download) {
         if (out.length > MOST) throw new Error("This PDF is too large to be saved beside the original. You can download the copy instead.");
         try { return await keepBeside({ beside: path, name: as, data: base64(out) }); } catch (e) { throw new Error(keepProblem(e)); }
