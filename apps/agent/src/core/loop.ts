@@ -5791,7 +5791,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             // A provider that goes quiet would otherwise hold the run in "working" until the person presses Stop.
             // An agent that has reported work may stay silent for minutes while it runs a build or tests, so it gets the long limit.
             // In a project folder the host keeps the time, so a long build or an unanswered question does not end the run here.
-            const waitMs = project ? opts.modelFirstChunkMs ?? PROJECT_SILENCE_MS : agentAsks ? ASKED_SILENCE_MS : firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
+            const waitMs: number = project ? opts.modelFirstChunkMs ?? PROJECT_SILENCE_MS : agentAsks ? ASKED_SILENCE_MS : firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
             const next = await reader.next(chunks, waitMs);
             if (next === "aborted") break;
             if (next === "stalled") {
