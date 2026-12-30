@@ -75,6 +75,9 @@ describe("snippets", () => {
   it("types multi-line snippets line by line and presses Enter only when asked", () => {
     expect(snippetInput("a\nb\n", false)).toBe("a\rb");
     expect(snippetInput("a\r\nb", true)).toBe("a\rb\r");
+    // A tab that is typed has the shell complete the line; pasted, it is a tab.
+    expect(snippetInput("for i in 1; do\n\techo $i\ndone", true, true)).toBe("for i in 1; do\r\x1b[200~\techo $i\x1b[201~\rdone\r");
+    expect(snippetInput("a\tb", true, false)).toBe("a\tb\r");
   });
 });
 

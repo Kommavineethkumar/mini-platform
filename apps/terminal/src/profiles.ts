@@ -158,9 +158,13 @@ export function snippetParts(text: string, values: Record<string, string>): { te
   return out;
 }
 
-/** What is written to the shell for a snippet: multi-line snippets keep their lines; `run` adds the final Enter. */
-export function snippetInput(text: string, run: boolean): string {
-  const body = text.replace(/\r?\n/g, "\r").replace(/\r+$/, "");
+/**
+ * What is written to the shell for a snippet: multi-line snippets keep their lines; `run` adds the final Enter.
+ * `pastes`: the shell takes a paste as text (bracketed paste). A line with a tab goes in as one then: typed, the tab would ask the
+ * shell to complete, which adds words nobody wrote or stops to ask "Display all 1560 possibilities?" and eats what follows.
+ */
+export function snippetInput(text: string, run: boolean, pastes = false): string {
+  const body = text.replace(/\r?\n/g, "\r").replace(/\r+$/, "").split("\r").map((l) => (pastes && l.includes("\t") ? `\x1b[200~${l}\x1b[201~` : l)).join("\r");
   return run ? body + "\r" : body;
 }
 

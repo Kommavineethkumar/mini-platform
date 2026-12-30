@@ -21,10 +21,11 @@ const flush = () => vi.advanceTimersByTimeAsync(20);
 let session: LiveSession | undefined;
 
 async function setup(first = "~/app $ ", born = false) {
-  const ws = new FakeWs(), links: string[] = [], files: unknown[] = [];
+  const ws = new FakeWs(), links: string[] = [], files: unknown[] = [], others: string[] = [];
   const hooks: LiveHooks = {
     onSelection() {}, onContextMenu() {}, onAskAgent() {}, onCopied() {}, onExit() {}, onFind() {}, onFindStep() {}, onZoom() {},
     onConfirmPaste: () => Promise.resolve(false), onLink: (uri) => { links.push(uri); }, onFileLink: (l, cwd) => { files.push([l.path, l.line, cwd]); },
+    onInput: (data) => { others.push(data); },
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -34,7 +35,7 @@ async function setup(first = "~/app $ ", born = false) {
   ws.open();
   ws.recv(first);
   await flush();
-  return { ws, s, links, files };
+  return { ws, s, links, files, others };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -63,6 +64,29 @@ describe("questions a program asked of the terminal", () => {
     const { ws } = await setup();
     ws.recv("\x1b[6n"); await flush();
     expect(ws.input()).toBe("\x1b[1;9R");
+  });
+});
+
+describe("a tab whose panes type together", () => {
+  it("sends the others what a person types, not what the terminal answers or where the pointer is in this pane", async () => {
+    const { ws, others } = await setup();
+    ws.recv("\x1b[c\x1b[6n"); await flush();
+    session?.term.input("\x1b[<0;10;5M"); session?.term.input("ls\r");
+    expect(others).toEqual(["ls\r"]);
+    expect(ws.input()).toContain("\x1b[<0;10;5M");
+  });
+
+  it("gives a paste to a pane as that pane takes one, and never one that would run line by line there", async () => {
+    const { ws, s } = await setup("\x1b[?2004h$ ");
+    expect(s.along("\x1b[200~a\rb\x1b[201~")).toBe(true);
+    expect(ws.input()).toBe("\x1b[200~a\rb\x1b[201~");
+    ws.sent = [];
+    ws.recv("\x1b[?2004l"); await flush();
+    expect(s.along("\x1b[200~a\rb\x1b[201~")).toBe(false);
+    expect(ws.input()).toBe("");
+    expect(s.along("\x1b[200~one line\x1b[201~")).toBe(true);
+    expect(s.along("x")).toBe(true);
+    expect(ws.input()).toBe("one linex");
   });
 });
 

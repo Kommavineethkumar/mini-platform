@@ -344,6 +344,12 @@ export class Reconnector {
 // eslint-disable-next-line no-control-regex
 const ANSWERS = /^(?:\x1b\[[?>=]?[\d;]*(?:\$y|[cnRtu])|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 
+/** Where the pointer is, for a program that asked to be told: a place in this pane and in no other. */
+// eslint-disable-next-line no-control-regex
+const POINTER = /^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/;
+// eslint-disable-next-line no-control-regex
+const PASTED = /^\x1b\[200~([\s\S]*)\x1b\[201~$/;
+
 /** Hears what the terminal receives, for a recording (replay/). Never what is typed. */
 export interface OutputTap { output(bytes: Uint8Array): void; wipe(): void; resized(cols: number, rows: number): void; over(why: "ended" | "closed"): void }
 
@@ -484,7 +490,11 @@ export class LiveSession {
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
-    const input = this.term.onData((data) => { if (!(this.rereading && ANSWERS.test(data))) this.input(data); });
+    const input = this.term.onData((data) => {
+      // For the program in this pane alone: not typed by anyone, so not for the other panes of the tab, nor for the history.
+      if (ANSWERS.test(data) || POINTER.test(data)) { if (!this.rereading && !this.offline && !this.ended) this.conn?.send(data); return; }
+      this.input(data);
+    });
     const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     this.offs.push(() => input.dispose(), () => binary.dispose());
     const sel = this.term.onSelectionChange(() => { const text = this.term.getSelection(); this.blankSelection = !text.trim(); o.hooks.onSelection(text); this.refreshAskPill(); });
@@ -715,6 +725,16 @@ export class LiveSession {
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
   type(data: string): void { if (this.ended || this.offline || !data) return; if (this.first) { this.first.keep(data, false); return; } this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
+
+  /** What was typed or pasted in another pane of a tab whose panes type together. False: a paste of several lines that this one would run as they come. */
+  along(data: string): boolean {
+    const pasted = PASTED.exec(data)?.[1];
+    if (pasted === undefined) { this.type(data); return true; }
+    const bracketed = this.term.modes.bracketedPasteMode;
+    if (needsPasteConfirm(pasted, { guard: this.settings.pasteGuard, bracketed })) return false;
+    this.type(bracketed ? data : pasted);
+    return true;
+  }
 
   // ---- The last command (lastCommand.ts, rerun.ts)
 
@@ -1184,7 +1204,7 @@ export class LiveSession {
       this.highlights?.chunk(late);
       // The host's own copy of the screen, not what followed: a link that goes on where the last one stopped brings unread questions.
       const again = info.end === null ? wipe || (!born && conn.received === bytes.length) : info.fresh && !(born && conn.received === bytes.length);
-      if (again) this.term.write("", () => { this.rereading = true; });
+      if (again) this.rereading = true;
       this.term.write(from ? bytes.subarray(from) : bytes, () => { if (again) this.rereading = false; log?.parsed(); this.last?.parsed(); this.highlights?.parsed(late); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {

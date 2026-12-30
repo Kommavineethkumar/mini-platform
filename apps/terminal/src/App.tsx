@@ -30,7 +30,7 @@ import { ProjectVars } from "./desk/vars";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { commandAndOutput } from "./copyBlock";
-import { lineCount, pastePreview } from "./paste";
+import { lineCount, pastePreview, sanitizePaste } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
@@ -534,7 +534,9 @@ export function App() {
       repeat.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
-      for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
+      let kept = 0;
+      for (const p of panes(t.layout)) if (p !== id && live.current.get(p)?.along(data) === false) kept++;
+      if (kept) mini.ui.toast(kept === 1 ? "One pane did not get this paste: it would have run every line at once" : `${kept} panes did not get this paste: they would have run every line at once`);
     },
     onActivity: (id) => { activityRefresh(); highlightsRef.current?.touch(id); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
     onLogChange: (id) => { commandLabs.current?.changed(); if (id) atWork.current.changed(id); },
@@ -1210,7 +1212,7 @@ export function App() {
     if (!s) return;
     setSnipOpen(null);
     // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
-    if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(text, run)); s.focus(); }
+    if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(sanitizePaste(text), run, s.term.modes.bracketedPasteMode)); s.focus(); }
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
