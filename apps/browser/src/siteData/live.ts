@@ -40,7 +40,9 @@ const hide = (ctx: DataCtx, s: Pick<Source, "id">) => ctx.cap("notify", "activit
 
 async function bring(ctx: DataCtx, s: Source, start: boolean, fresh = false): Promise<DataAnswer | null> {
   const a = await serve(ctx, s, fresh ? { fresh: true, byPerson: true } : {}).catch(() => null);
-  await show(ctx, s, a, start);
+  // The site may have taken a while: what the person stopped or removed meanwhile does not come back.
+  const now = (await readSources(ctx)).find((x) => x.id === s.id);
+  if (now) await show(ctx, now, a, start);
   return a;
 }
 

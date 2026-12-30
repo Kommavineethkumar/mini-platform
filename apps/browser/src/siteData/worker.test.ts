@@ -42,6 +42,14 @@ const save = async (w: World, input: Record<string, unknown> = {}, url = PAGE) =
 const read = (w: World, id: string, more = {}, ctx = w.person) => quick(dataActionsForAll["browser.sitedata.read.v1"]({ id, ...more }, ctx)) as Promise<DataAnswer>;
 const refused = async (p: Promise<unknown>) => { try { await quick(p); return null; } catch (e) { const { code, detail } = e as { code: string; detail?: { reason?: string } }; return detail?.reason ?? code; } };
 
+/** The site's next answers wait until `go`. */
+function held(w: World): () => void {
+  let go = () => {};
+  const open = new Promise<void>((done) => { go = done; }), cap = w.ctx.cap;
+  w.ctx.cap = async (c, op, a) => { if (c === "net.fetch") await open; return cap(c, op, a); };
+  return () => { w.ctx.cap = cap; go(); };
+}
+
 describe("saving data from a page and reading it again", () => {
   it("looks, saves a set by its number, and answers from what is kept until it is old", async () => {
     const w = world({ [PAGE]: rates() }), look = await quick(dataActions["browser.sitedata.look.v1"]({ url: PAGE }, w.person));
@@ -233,6 +241,21 @@ describe("in the top bar", () => {
     expect(said().map((x) => x.op)).toEqual(["update", "start"]);
     await quick(dataActions["browser.sitedata.live.v1"]({ id: s.id, do: "stop" }, w.person));
     expect(w.calls.slice(-2).map((c) => [c.cap, c.op])).toEqual([["notify", "activity"], ["schedule", "remove"]]);
+  });
+});
+
+describe("in the top bar, while the site is being asked", () => {
+  it.each(["stop", "remove"] as const)("does not come back after %s", async (how) => {
+    const w = world({ [PAGE]: rates() }), s = await save(w, { every: 5 });
+    await quick(dataActions["browser.sitedata.live.v1"]({ id: s.id, do: "show", field: "rate", key: "Euro" }, w.person));
+    vi.setSystemTime(Date.now() + 6 * MIN);
+    const go = held(w), turn = dataActions["browser.sitedata.tick.v1"](undefined, w.host);
+    await vi.advanceTimersByTimeAsync(500);
+    if (how === "stop") await quick(dataActions["browser.sitedata.live.v1"]({ id: s.id, do: "stop" }, w.person));
+    else await quick(dataActions["browser.sitedata.remove.v1"]({ id: s.id }, w.person));
+    go();
+    await quick(turn);
+    expect(w.calls.filter((c) => c.op === "activity").at(-1)?.a.op).toBe("end");
   });
 });
 
