@@ -313,3 +313,20 @@ describe("The whole way round", () => {
     expect(firstPicks(s).size).toBe(0);
   });
 });
+
+describe("A line that comes in from the note", () => {
+  it("is a sticky like the last one of its frame, and a new sticky's own look where the frame has none", () => {
+    const d = doc({
+      "f:1": box("frame", 0, 0, "Launch plan", { w: 208, h: 232 }),
+      "a:1": box("sticky", 24, 24, "Book the venue", { in: "f:1", w: 160, h: 160, fill: "ok", stroke: "none" }),
+      "g:1": box("frame", 700, 0, "Later", { w: 500, h: 300 }),
+    });
+    const text = write(d, null).text.replace("- Book the venue", "- Book the venue\n- Hire a band").replace("## Later", "## Later\n\n- Thank everyone");
+    const out = bring(d, null, [], text, all), added = [...out.doc.values()].filter((s) => (s as BoxShape).kind === "sticky" && (s as BoxShape).text !== "Book the venue") as BoxShape[];
+    const band = added.find((s) => s.text === "Hire a band"), thanks = added.find((s) => s.text === "Thank everyone");
+    expect([band?.w, band?.h, band?.fill, band?.stroke]).toEqual([160, 160, "ok", "none"]);
+    // It fits the frame as wide as that is, which only grows down.
+    expect((out.doc.get(id("f:1")) as BoxShape).w).toBe(208);
+    expect([thanks?.w, thanks?.fill]).toEqual([200, "progress"]);
+  });
+});

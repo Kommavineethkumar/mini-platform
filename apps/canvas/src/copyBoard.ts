@@ -152,17 +152,25 @@ export function boardOps(input: BoardOpsInput): BoardOps {
   let front: string | null = null;
   const atFront = (): string => { front = front ? between(front, null) : edgePos(doc, tree, "root", "front"); return front; };
 
+  /** The look of a new note: that of the last note of the frame it goes into, when that is an ordinary one, else a new sticky's. */
+  const likeIn = (parent: ParentId): Pick<BoxShape, "w" | "h" | "fill" | "stroke"> => {
+    const kids = parent === "root" ? [] : (tree.children.get(parent) ?? []).flatMap((id) => { const s = box(id); return s?.kind === "sticky" && !cardOf(s) && !removed.has(id) ? [s] : []; });
+    const s = kids.at(-1);
+    // One that grew for a lot of words hands on its width, not its height.
+    return s && s.w >= 80 && s.w <= 2 * NOTE_W ? { w: s.w, h: Math.max(80, Math.min(s.h, s.w)), fill: s.fill, stroke: s.stroke } : { w: NOTE_W, h: NOTE_MIN, ...DEFAULT_FILL.sticky };
+  };
   /** Puts what comes in down from `y`, `x` in from the left; says how far it reaches. */
   const fill = (parent: ParentId, what: { adds: { key: string; words: string }[]; moves: ShapeId[] }, x: number, y: number, cols: number, last: string | null): { w: number; h: number } => {
     let pos = last, wide = 0, n = 0;
+    const like = likeIn(parent);
     let down = layStickies(what.adds.map((a) => a.words), cols, y, last, (p, sx, sy, h, text) => {
       const id = input.nextId();
-      ops.push({ op: "create", id, shape: { kind: "sticky", parent: { id: parent, pos: p }, x: Math.round(x - GAP + sx), y: Math.round(sy), w: NOTE_W, h, rot: 0, ...DEFAULT_FILL.sticky, text: text.slice(0, MAX_TEXT) } });
+      ops.push({ op: "create", id, shape: { kind: "sticky", parent: { id: parent, pos: p }, x: Math.round(x - GAP + sx), y: Math.round(sy), w: like.w, h, rot: 0, fill: like.fill, stroke: like.stroke, text: text.slice(0, MAX_TEXT) } });
       lines.set(what.adds[n++]?.key ?? "", id);
       added.push(id);
       pos = p;
-      wide = Math.max(wide, x - GAP + sx + NOTE_W);
-    });
+      wide = Math.max(wide, x - GAP + sx + like.w);
+    }, like);
     for (const id of what.moves) {
       const s = box(id);
       if (!s) continue;
@@ -221,7 +229,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     const at = what.to.frame, f = at ? box(at) : undefined;
     if (at && f) {
       const kids = kidsOf(at).filter((k) => !moved.has(k.id) || what.moves.includes(k.id)), bottom = Math.max(TOP, ...kids.map((k) => k.s.y + k.s.h + GAP), at === input.scope ? inner : 0);
-      const cols = f.w >= 2 * NOTE_W + 3 * GAP ? 2 : 1, here = rects.get(at);
+      const cols = f.w >= 2 * likeIn(at).w + 3 * GAP ? 2 : 1, here = rects.get(at);
       const covers = (w: number, h: number) => !!here && [...rects].some(([other, b]) => other !== at && !overlap(here, b) && overlap({ ...here, w, h }, b));
       // How tall it gets is known only once it is laid out, so it is laid out here first, on nothing.
       const mark = { ops: ops.length, added: added.length }, kept = new Map(lines);
