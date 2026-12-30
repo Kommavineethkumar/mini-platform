@@ -145,15 +145,16 @@ try {
     await strip(page).waitFor({ state: "detached", timeout: 10000 });
   });
 
-  await check("docking in the sidebar closes the pop-out and shows the view in the sidebar panel", async () => {
+  await check("docking in the sidebar closes the pop-out and shows the view in the side panel", async () => {
     await dock(pop, "Dock in main window's sidebar");
-    const panel = page.getByRole("region", { name: "Sidebar panel" });
+    // A window this wide gives the sidebar's view its own column on the right (state/toolsPanel.ts).
+    const panel = page.getByRole("complementary", { name: "Side panel" });
     await panel.waitFor({ timeout: 15000 });
     await snap(page, "pop-dock-4-sidebar");
     const p = await panel.boundingBox();
     const boxes = await page.evaluate(() => [...document.querySelectorAll("iframe")].map((f) => { const r = f.getBoundingClientRect(); return { src: f.src, x: r.x, y: r.y, w: r.width, h: r.height, shown: getComputedStyle(f).visibility !== "hidden" && r.width > 0 }; }));
     const inside = boxes.find((b) => b.shown && b.src.includes("/apps/dev.mini.notes/") && b.x >= p.x - 2 && b.x + b.w <= p.x + p.width + 2 && b.y >= p.y - 2);
-    if (!inside) throw new Error(`no Notes frame inside the sidebar panel ${JSON.stringify(p)}; frames: ${JSON.stringify(boxes)}`);
+    if (!inside) throw new Error(`no Notes frame inside the side panel ${JSON.stringify(p)}; frames: ${JSON.stringify(boxes)}`);
   });
 } finally {
   await close();
