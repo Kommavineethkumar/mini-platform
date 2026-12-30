@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, MenuItem, MenuSep } from "@mini/kit";
 import { MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import type { Session, Tool } from "../core/session";
@@ -34,6 +34,14 @@ export function ToolEditor({ tool, session, inspect, talk, team, onDuplicate, on
   const [draft] = useState(() => { const d = kept.get(tool.id); return d?.from === tool.source ? d : undefined; });
   const [title, setTitle] = useState(draft?.title ?? tool.title);
   const [source, setSource] = useState(draft?.source ?? tool.source);
+  // Another window or an agent saved the view: what was not touched here follows, so that Save puts nothing older back.
+  const base = useRef(tool);
+  useLayoutEffect(() => {
+    const was = base.current;
+    base.current = tool;
+    if (was.title !== tool.title) setTitle((now) => (now === was.title ? tool.title : now));
+    if (was.source !== tool.source) setSource((now) => (now === was.source ? tool.source : now));
+  }, [tool]);
   const dirty = title !== tool.title || source !== tool.source;
   useEffect(() => { if (dirty) kept.set(tool.id, { title, source, from: tool.source }); else kept.delete(tool.id); }, [kept, tool, dirty, title, source]);
   // Saving a view that was switched off by an error tries it again.

@@ -9,7 +9,7 @@ import { loadSamplePages } from "./pages";
 import { kvOver } from "./store";
 import { isFolderHeld, libraryTarget } from "./accessTaken";
 import { FolderGate, passWord } from "./folderGate";
-import { listTools, syncTools } from "./tools";
+import { keepTools, listTools } from "./tools";
 import { OpenPages } from "./openPages";
 import type { Cap, Services } from "./services";
 
@@ -73,8 +73,7 @@ export async function makeServices(): Promise<Services> {
     (await mini.actions.list().catch(() => [])).map((a: { id: string; title?: string; appName?: string }) => ({ id: a.id, title: a.title ?? a.id, app: a.appName }));
   const session = new Session(hostGlobals(ws, listActions));
   await session.loadTools(tools);
-  let saved = session.listTools();
-  session.onToolsChange(() => { const now = session.listTools(); void syncTools(store, saved, now); saved = now; });
+  keepTools(session, store, onStored);
   const team: Services["team"] = {
     where: () => {
       try {

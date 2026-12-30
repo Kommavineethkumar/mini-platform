@@ -145,6 +145,15 @@ export class Session {
     if (t) { this.tools.set(id, { ...t, shareId }); this.emit(); }
   }
 
+  /** A view as it was stored by another window or an agent (undefined: deleted there). One that is off keeps the reason it has. */
+  async adoptTool(id: string, tool: Tool | undefined): Promise<void> {
+    if (!tool) { if (this.tools.has(id)) this.removeTool(id); return; }
+    this.stop(id);
+    this.tools.set(id, withChanges({ ...tool, id, error: tool.enabled ? undefined : tool.error }));
+    if (tool.enabled) await this.activate(id);
+    this.emit();
+  }
+
   removeTool(id: string): void { this.tools.delete(id); this.stop(id); this.emit(); }
 
   /** The view is gone, and nothing its script left waiting goes on. */
