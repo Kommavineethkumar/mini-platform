@@ -90,6 +90,8 @@ const TABLES = { rooms: mini.table("rooms"), asks: mini.table("asks"), things: m
 const PARTS = { rooms: [["asks", "room"]] };
 const WHO = { rooms: ["who"], asks: ["who"], things: ["who"] };
 const HOLDS = { rooms: "who", asks: "who" };
+/** A name is for one day, so a room that is handed over is on today's plan with it. */
+const STANDS = { rooms: (r) => live(r) };
 const MOMENTS = { things: { day: "date", until: "date" } };
 const QUIET = { rooms: ["plan", "planFor", "state", "who", "at", "again"], asks: ["done", "on"], things: ["side", "state", "to", "on"] };
 /** How many days a found thing is kept, until the team has kept one for longer or shorter. */
