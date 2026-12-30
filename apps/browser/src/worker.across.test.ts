@@ -140,3 +140,20 @@ it("the manifest says they are the person's, with the number of tabs the code ta
   expect(by("browser.tabs.receive.v1").input.properties.tabs?.maxItems).toBe(ACROSS_MAX);
   expect(by("browser.tabs.receive.undo.v1").input.properties.added?.maxItems).toBe(ACROSS_MAX);
 });
+
+describe("a long tab list, saved in parts", () => {
+  const agent = { actor: { kind: "agent", appId: "dev.mini.agent" } };
+  const groups = [{ id: "g1", name: "Trip", color: "#1f5fd0", collapsed: false }, { id: "g2", name: "Work", color: "#c2477d", collapsed: false }];
+  const parts = () => ({ [KV.tabs]: list([tab("r1"), tab("r2", { group: "g1" })], { shards: 1, groups }), [`${KV.tabs}.shard.1`]: list([tab("s1", { group: "g2" })]) });
+
+  it("is listed whole", async () => {
+    const out = await (worker["browser.tabs.list.v1"] as unknown as Run)({}, host(parts(), agent)) as { tabs: { id: string; group: string | null }[] };
+    expect(out.tabs.map((t) => [t.id, t.group])).toEqual([["r1", null], ["r2", "Trip"], ["s1", "Work"]]);
+  });
+
+  it("keeps a group whose tabs are in another part when the agent files a tab", async () => {
+    const h = host(parts(), agent);
+    await (worker["browser.tabs.group.v1"] as unknown as Run)({ groups: [{ name: "Reading", tabIds: ["r1"] }] }, h);
+    expect(saved(h).groups.map((g) => g.name)).toEqual(["Trip", "Work", "Reading"]);
+  });
+});

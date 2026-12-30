@@ -316,7 +316,7 @@ export default {
    * plain name. Personal and agent tabs have none, and nobody gets one when the profile list cannot be read.
    */
   async "browser.tabs.list.v1"(_input: unknown, ctx: Ctx) {
-    const s = await get<TabsState>(ctx, KV.tabs);
+    const s = await readExportTabs(ctx).catch(() => get<TabsState>(ctx, KV.tabs));
     const groups = new Map((s?.groups ?? []).map((g) => [g.id, g.name]));
     const visible = (s?.tabs ?? []).filter((t) => !t.private);
     const profiles = hasProjectTabs(visible) ? await readProfileList(ctx) : null;
