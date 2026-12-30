@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, DRAFT_PREFIX, draftKey, type Checkpoint } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
 
 function deferred() {
@@ -499,6 +499,18 @@ describe("Files actions", () => {
       expect(files.has("docs/a.md")).toBe(false);
       expect((await worker["files.checkpoint.restore.v1"]({ id: b.checkpoint.id }, ctx)).path).toBe("guides/sub/b.md");
     });
+    it("takes edits that were not saved along with a renamed or moved file, so they come back with it", async () => {
+      const { ctx, store } = fakeCtx({ "docs/a.md": "a", "docs/b.md": "b", "other/x.md": "x" });
+      for (const path of ["docs/a.md", "docs/b.md"]) store.set(draftKey(path), { path, text: `${path} typed`, base: "a", revision: "r" });
+      await worker["files.rename.v1"]({ path: "docs/a.md", name: "z.md" }, ctx);
+      await worker["files.move.v1"]({ path: "docs", to: "other" }, ctx);
+      const kept = [...store].filter(([key]) => key.startsWith(DRAFT_PREFIX));
+      expect(new Map(kept)).toEqual(new Map([
+        [draftKey("other/docs/z.md"), { path: "other/docs/z.md", text: "docs/a.md typed", base: "a", revision: "r" }],
+        [draftKey("other/docs/b.md"), { path: "other/docs/b.md", text: "docs/b.md typed", base: "a", revision: "r" }],
+      ]));
+    });
+
     it("handles rename edge cases: same name is a no-op, case-only works on a case-insensitive disk, clashes are refused", async () => {
       const { ctx, files, flags } = fakeCtx({ "a.txt": "a", "b.txt": "b", "Dir/x.txt": "x" });
       flags.caseInsensitive = true;

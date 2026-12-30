@@ -1,7 +1,7 @@
 import { type ArriveActions, arriveActions } from "./across/receive";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, tooLarge, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, DRAFT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, holdsNoWords, wordsOutOfReach, isImage, isPdf, nextFreeName, previewOf, contentHash, draftKey, tooLarge, unifiedDiff } from "./core";
 import { madeActions, type MadeActions } from "./made/actions";
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
@@ -299,6 +299,11 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     for (const key of kept.flat()) {
       const row = await kv.get<{ path?: unknown; made?: string[] }>(ctx, key);
       if (typeof row?.path === "string" && row.path && moved(row.path) !== row.path) writes.push(kv.set(ctx, key, { ...row, path: moved(row.path), ...(row.made ? { made: row.made.map(moved) } : {}) }));
+    }
+    // Edits that were not saved wait for their file under its path.
+    for (const key of await kv.keys(ctx, DRAFT_PREFIX)) {
+      const draft = await kv.get<{ path?: unknown }>(ctx, key), to = typeof draft?.path === "string" ? moved(draft.path) : undefined;
+      if (to !== undefined && to !== draft?.path) writes.push(kv.set(ctx, draftKey(to), { ...draft, path: to }).then(() => kv.remove(ctx, key)));
     }
     writes.push(...await handle.moved(ctx, moved));
     writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)

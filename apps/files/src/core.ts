@@ -14,6 +14,9 @@ export const BOOKMARK_KEY = "files:bookmarks";
 export const TRASH_DIR = ".mini-trash";
 export const TRASH_PREFIX = "files:trash:";
 export const SORT_KEY = "files:sort";
+/** Edits that are not saved yet (draftKeep.ts). A path can be longer than a storage key, so the key is its hash and the value names the path. */
+export const DRAFT_PREFIX = "files:draft:";
+export const draftKey = (path: string): string => DRAFT_PREFIX + contentHash(path);
 /** The host reads and writes at most 10 MB per file, so that is the most one copied file can hold. */
 export const MAX_COPY_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_COPY_TOTAL_BYTES = 100 * 1024 * 1024;

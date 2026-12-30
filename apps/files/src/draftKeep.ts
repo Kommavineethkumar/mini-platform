@@ -6,9 +6,9 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { notReached, whenBack } from "@mini/kit";
-import { contentHash } from "./core";
+import { draftKey } from "./core";
 
-export const DRAFT_PREFIX = "files:draft:";
+export { DRAFT_PREFIX, draftKey } from "./core";
 /** The host's limit on one stored value (crates/mini-caps/src/kv.rs). */
 const MAX_VALUE_BYTES = 1024 * 1024;
 /** How long the typing rests before the edit is kept. */
@@ -17,9 +17,6 @@ export const KEEP_AFTER_MS = 800;
 const AGAIN_MS = 30_000;
 export interface KeptDraft { path: string; text: string; base?: string; revision?: string }
 export type Held = KeptDraft & { workspace?: string };
-
-/** A path can be longer than a storage key, so the key is its hash and the value names the path. */
-export const draftKey = (path: string) => DRAFT_PREFIX + contentHash(path);
 
 export function readDraft(value: unknown, path: string): KeptDraft | null {
   const d = value as Partial<KeptDraft> | null | undefined;
