@@ -22,6 +22,8 @@ export type TileSpec = { kind: "widget"; app: string; widget: string; size?: str
 
 export interface WidgetSpec { title: string; description?: string; action: string; input?: Record<string, unknown>; template: string; map?: Record<string, unknown>; refreshSec?: number; size?: string }
 
+const NO_SIZE = '"size" is s, m, l or xl.';
+
 /** Queue a spec (worker side). Returns what was stored, or a message saying what is wrong with the spec. */
 export function queueSpec(inbox: unknown, spec: unknown): { inbox: unknown[]; entry?: Record<string, unknown>; error?: string } {
   const list = Array.isArray(inbox) ? inbox.slice(-(MAX_INBOX - 1)) : [];
@@ -30,6 +32,7 @@ export function queueSpec(inbox: unknown, spec: unknown): { inbox: unknown[]; en
   const probe = sanitizeDoc({ items: [{ id: "x", ref: { t: "custom", id: "x" }, size: "m" }], customs: { x: { title: s.title, description: s.description, source: { action: s.action, input: s.input }, template: s.template, map: s.map, refreshSec: s.refreshSec } } });
   const custom = probe?.customs.x;
   if (!custom) return { inbox: list, error: 'A widget needs a "title", a source "action" and a "template" (metric, list, chart, table, markdown, progress or timeline).' };
+  if (s.size && !SIZES.includes(s.size as Size)) return { inbox: list, error: NO_SIZE };
   const entry = { id: uid("c"), custom: { ...custom, id: undefined }, size: typeof s.size === "string" ? s.size : undefined, at: Date.now() };
   return { inbox: [...list, entry], entry };
 }
@@ -46,6 +49,7 @@ export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; en
     tile = { kind: "action", app: t.app, action: t.action, label: typeof t.label === "string" && t.label ? cut(t.label, 60) : t.action, ...(t.input && typeof t.input === "object" && !Array.isArray(t.input) ? { input: t.input } : {}) };
   }
   if (!tile) return { inbox: list, error: 'A tile needs a "kind" of "widget" (with "app" and "widget") or "action" (with "app" and "action").' };
+  if (t?.size && !SIZES.includes(t.size as Size)) return { inbox: list, error: NO_SIZE };
   const entry = { id: uid("t"), tile: { ...tile, ...(size ? { size } : {}) }, at: Date.now() };
   return { inbox: [...list, entry], entry };
 }
@@ -101,7 +105,7 @@ export function queueTileChange(input: unknown, doc: Doc | null): { entry?: Reco
   if (typeof o.id !== "string" || !TILE.test(o.id)) return { error: 'Changing a widget needs its "id", from dashboard.widgets.list.v1.' };
   if (strangers([o.id], doc).length) return { error: notThere([o.id], "id") };
   const size = o.size === undefined ? undefined : SIZES.find((z) => z === o.size);
-  if (o.size !== undefined && !size) return { error: '"size" is s, m, l or xl.' };
+  if (o.size !== undefined && !size) return { error: NO_SIZE };
   const to = o.position;
   if (to !== undefined && to !== "first" && to !== "last" && !(typeof to === "number" && Number.isInteger(to) && to >= 1)) return { error: '"position" is first, last or a place in the list, counted from 1.' };
   if (!size && to === undefined) return { error: 'Give a "size", a "position" or both.' };
