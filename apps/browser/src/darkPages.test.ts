@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
 const h = vi.hoisted(() => ({
-  evals: [] as { id: string; what: string }[], kv: new Map<string, unknown>(), hear: [] as ((e: unknown) => void)[], mode: "colours" as unknown, colour: [] as [string, boolean][], said: [] as string[], undo: undefined as undefined | (() => void),
+  evals: [] as { id: string; what: string }[], kv: new Map<string, unknown>(), hear: [] as ((e: unknown) => void)[], mode: "colours" as unknown, colour: [] as [string, boolean][], said: [] as string[], undo: undefined as undefined | (() => void), stored: undefined as undefined | ((e: unknown) => void),
 }));
 const plain = { private: false, agent: false };
 vi.mock("./state", () => ({ tabs: signal({ tabs: [], activeId: null }), settings: signal({ labsDarkPages: false }) }));
@@ -19,7 +19,7 @@ vi.mock("./webview", () => ({ wv: {
   },
 } }));
 vi.mock("./mini", () => ({ mini: {
-  theme: "dark", context: { workspace: "w" }, on: () => () => {},
+  theme: "dark", context: { workspace: "w" }, app: { id: "dev.mini.browser" }, on: (what: string, fn: (e: unknown) => void) => { if (what === "storage.changed") h.stored = fn; return () => {}; },
   kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { h.kv.set(k, v); }, compareExchange: async (k: string, _o: unknown, v: unknown) => { h.kv.set(k, v); return true; } },
 } }));
 
@@ -119,6 +119,13 @@ describe("a site as it was made", () => {
     stop = dark.startDarkPages(); await settle();
     tell("w-a", "loading", "https://news.example/a"); await settle();
     expect(done("a")).toEqual(["letGo"]);
+  });
+  it("reaches the pages of another window when it is set there", async () => {
+    stop = dark.startDarkPages(); await settle();
+    expect(lab.darkModes.value).toEqual({ a: "colours" });
+    h.kv.set("browser.plainSites", { "news.example": true });
+    h.stored?.({ appId: "dev.mini.browser", workspace: "w", key: "browser.plainSites" }); await settle();
+    expect(done("a").at(-1)).toBe("stop");
   });
   it("a private tab writes no rule", async () => {
     put([{ ...news, private: true }]);

@@ -139,6 +139,15 @@ export async function loadPlainSites(): Promise<void> {
   if (rulesFor === ws) rulesRead = true;
 }
 
+/** Another window changed a site's rule: its pages here follow. What can't be read now changes nothing. */
+async function followPlainSites(): Promise<void> {
+  const ws = workspace();
+  try {
+    const rules = parseSiteMutes(await mini.kv.get<unknown>(KV.plainSites));
+    if (rulesRead && rulesFor === ws && workspace() === ws && JSON.stringify(rules) !== JSON.stringify(plainSites.peek())) plainSites.value = rules;
+  } catch { /* as before */ }
+}
+
 /** "Dark page" on or off, for the whole site. Every open page of it follows at once; the rule is kept for next time. */
 export async function setSiteDark(tabId: string, dark: boolean): Promise<void> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
@@ -179,11 +188,12 @@ export function startDarkPages(): () => void {
   };
   void loadPlainSites().then(() => { if (live) all(); });
   const stopContext = mini.on("context", () => { if (workspace() !== rulesFor) void loadPlainSites().then(() => { if (live) all(); }); });
+  const stopStored = mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string } | undefined) => { if (e?.appId === mini.app?.id && e?.workspace === workspace() && e?.key === KV.plainSites) void followPlainSites(); });
   const stopEffect = effect(() => {
     void [darkPagesOn.value, miniIsDark.value, plainSites.value, tabs.value.tabs, Object.values(pages.value).map((p) => p.wvId).join()];
     queueMicrotask(() => { if (live) all(); });
   });
-  return () => { live = false; unhear(); stopContext(); stopEffect(); };
+  return () => { live = false; unhear(); stopContext(); stopStored(); stopEffect(); };
 }
 
 /** Tests: start over. */
