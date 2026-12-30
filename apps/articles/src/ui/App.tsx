@@ -294,9 +294,14 @@ export function App() {
   useEffect(() => {
     void readPlaces();
     void store.load().then(() => store.look(true, settled));
+    const again = () => store.back(settled, () => { putBack.current = holdPlace(list.current); });
+    // Left open and in sight over midnight: "Today" is another day then, and what is new is looked at as on coming back.
+    let day = new Date().toDateString();
+    const minute = window.setInterval(() => { const now = new Date().toDateString(); if (now === day) return; day = now; store.set({}); if (mini.visible) void again(); }, 60_000);
     const off = [
+      () => window.clearInterval(minute),
       mini.onViewParams((p) => go(p)),
-      mini.on("visibility", (on) => { if (on) { void store.back(settled, () => { putBack.current = holdPlace(list.current); }); void store.renewMarked(); void loadTopics(store); } }),
+      mini.on("visibility", (on) => { if (on) { void again(); void store.renewMarked(); void loadTopics(store); } }),
     ];
     const ready = keepSearchable();
     const line = () => store.set({ offline: !navigator.onLine });

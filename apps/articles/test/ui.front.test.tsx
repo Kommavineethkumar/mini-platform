@@ -32,6 +32,20 @@ const pick = async (name: string) => { await press("Layout"); await press(must(a
 /** Only the first `n` of what is new. */
 const only = (n: number, change: (p: Post, i: number) => Partial<Post> = () => ({})) => (s: Sample) => { const news = s.posts.filter((p) => !p.old && !p.readAt); const keep = news.slice(0, n).map((p, i) => ({ ...p, ...change(p, i) })); s.posts = [...s.posts.filter((p) => p.old || p.readAt), ...keep]; };
 
+it("is the paper of the new day after midnight, also when nobody touched it", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date(2026, 11, 31, 23, 58) });
+  try {
+    await open("front", { width: 1200 });
+    const day = () => document.querySelector(".mast-day")?.textContent;
+    expect(day()).toBe("Thursday, December 31");
+    const asked = calls("articles.posts.list.v1").length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
+    await settle();
+    expect(day()).toBe("Friday, January 1");
+    expect(calls("articles.posts.list.v1").length).toBeGreaterThan(asked);
+  } finally { vi.useRealTimers(); }
+});
+
 describe("the choice of a layout", () => {
   it("starts with the list, asks no site for pictures there, and is remembered", async () => {
     await start({ width: 1200, change: quiet });

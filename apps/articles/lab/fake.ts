@@ -123,7 +123,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     call, settings: o.settings ?? {}, view: { id: "main", params: o.params }, ready: async () => {},
     on: (event: string, f: (v: unknown) => void) => { const set = heard.get(event) ?? new Set(); heard.set(event, set.add(f)); return () => { set.delete(f); }; },
     onViewParams: (f: (p: unknown) => void) => { onParams = f; if (o.params) f(o.params); return () => { onParams = null; }; },
-    onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },
+    visible: true, onActive: (f: (on: boolean) => void) => { f(true); return () => {}; },
     ui: { setTitle: (t: string) => { titles.push(t); }, selectionFrom: (f: From) => { from.now = f; return () => { if (from.now === f) from.now = null; }; } },
     intents: { send: async (req: { intent: string; data: { url: string } }) => { if (req.intent === "open.url") opened.push(req.data.url); else shared.push(req); return { ok: true, handler: "dev.mini.browser" }; } },
     kv: { get: async (k: string) => { const m = /^savedpic:(.+):(\d+)$/.exec(k); return (m ? data.pictures[`${m[1]}:${m[2]}`] : kv.get(k)) ?? null; }, set: async (k: string, v: unknown) => { kv.set(k, v); } },
