@@ -1,5 +1,5 @@
 // The words and numbers under a title: how old, how long, how big. Pure.
-import { cadenceWords, readingMinutes } from "../core/cadence";
+import { cadenceWords, dayOfPost, readingMinutes } from "../core/cadence";
 import { lengthText, playsText, sumOf, type PlaysSum } from "../core/plays";
 import type { Post, SavedPage, Site } from "../core/types";
 
@@ -20,13 +20,13 @@ export function shortAge(at: number, now = Date.now()): string {
   if (gone < MIN) return "Now";
   if (gone < HOUR) return `${Math.floor(gone / MIN)} min`;
   if (gone < DAY) return `${Math.floor(gone / HOUR)} h`;
-  const d = new Date(at);
+  const d = dayOfPost(at);
   if (gone < 6 * DAY) return d.toLocaleDateString(undefined, { weekday: "short" });
   if (d.getFullYear() === new Date(now).getFullYear() || gone < 180 * DAY) return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
   return String(d.getFullYear());
 }
 
-export const fullDate = (at: number): string => new Date(at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+export const fullDate = (at: number): string => dayOfPost(at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 export const iso = (at: number): string | undefined => (Number.isFinite(at) ? new Date(at).toISOString() : undefined);
 
 /** "a moment ago", "12 minutes ago", "3 hours ago", "on 18 December". */

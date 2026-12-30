@@ -6,7 +6,8 @@ import { asAddress } from "../src/ui/address";
 import { placeOf } from "../src/ui/params";
 import { hasRhythm, rhythmWords, tickHeight, weeksOf } from "../src/ui/rhythm";
 import { sizeOf } from "../src/ui/useSize";
-import { bytesText, editionWords, savedGroup, savedTime, shortAge } from "../src/ui/words";
+import { bytesText, editionWords, savedGroup, savedTime, shortAge, fullDate } from "../src/ui/words";
+import { daysAgo } from "../src/ui/front/arrange";
 
 const DAY = 86_400_000, now = new Date(2026, 5, 20, 12).getTime();
 
@@ -14,6 +15,20 @@ it("says ages and sizes shortly", () => {
   expect(["Now", "12 min", "3 h"]).toEqual([shortAge(now + 5000, now), shortAge(now - 12 * 60_000, now), shortAge(now - 3 * 3_600_000, now)]);
   expect(shortAge(now - 900 * DAY, now)).toBe("2024");
   expect([bytesText(200), bytesText(18_000), bytesText(1_240_000), bytesText(23_400_000)]).toEqual(["1 KB", "18 KB", "1.2 MB", "23 MB"]);
+});
+it("says the day a site wrote, when it gave a day and no time", () => {
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["America/New_York", "Pacific/Pago_Pago", "UTC", "Asia/Kolkata", "Pacific/Apia"]) {
+      process.env.TZ = tz;
+      const now = new Date(2026, 11, 20, 21).getTime(), at = Date.UTC(2026, 11, 18);
+      expect([shortAge(at, now), fullDate(at), daysAgo(at, now)], tz).toEqual(["Fri", "Friday, December 18, 2026", 2]);
+      expect(shortAge(Date.UTC(2026, 0, 1), now), tz).toBe("Jan 1");
+    }
+    process.env.TZ = "America/New_York";
+    // A moment is told by the person's own clock, as before.
+    expect(fullDate(Date.UTC(2026, 11, 18, 0, 30))).toBe("Thursday, December 17, 2026");
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });
 it("counts the edition down", () => {
   expect(editionWords({ total: 7, left: 7, sites: 4, minutes: 22 })).toBe("7 new from 4 sites, about 22 minutes");

@@ -28,13 +28,22 @@ export function postsPerWeek(dates: readonly number[], now = Date.now()): number
   return Math.round(((n - 0.5) / span) * WEEK * 1000) / 1000;
 }
 
+/**
+ * When a post is from, as a moment whose day here is the day its site wrote. "18 December" without a time is kept as the start of
+ * that day in UTC, which is still the 17th in America. A post at that very second was all but surely given a day alone.
+ */
+export function dayOfPost(at: number): Date {
+  const d = new Date(at);
+  return at % DAY === 0 ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12) : d;
+}
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const times = (n: number): string => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
 
 /** "About twice a month", "About 40 a day", "Has not posted since March". Undefined when nothing is known yet. */
 export function cadenceWords(perWeek: number | undefined, lastAt?: number, now = Date.now()): string | undefined {
   if (lastAt !== undefined && now - lastAt > Math.max(90 * DAY, perWeek ? (3 * WEEK) / perWeek : 0)) {
-    const d = new Date(lastAt), sameYear = d.getFullYear() === new Date(now).getFullYear();
+    const d = dayOfPost(lastAt), sameYear = d.getFullYear() === new Date(now).getFullYear();
     return `Has not posted since ${MONTHS[d.getMonth()]}${sameYear ? "" : ` ${d.getFullYear()}`}`;
   }
   if (perWeek === undefined || !(perWeek > 0)) return undefined;

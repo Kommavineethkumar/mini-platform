@@ -3,7 +3,7 @@
 //
 // What leads can always be said in one line (`why`), because it is only this: a word the person watches for wins; then points for being
 // new, for a site they often open, for a site that seldom posts, for being long enough to sit down with, and for having a picture.
-import { SHOWN_PER_SITE } from "../../core/cadence";
+import { dayOfPost, SHOWN_PER_SITE } from "../../core/cadence";
 import { sameStory } from "../../core/stories";
 import type { Post, Site } from "../../core/types";
 import { keyOf } from "../params";
@@ -45,7 +45,7 @@ export const SHOWN_A_DAY = 12;
 
 const midnight = (at: number): number => { const d = new Date(at); d.setHours(0, 0, 0, 0); return d.getTime(); };
 /** Days between two moments by the calendar of this device. A post from later today, by its site's clock, is from today. */
-export const daysAgo = (at: number, now = Date.now()): number => Math.max(0, Math.round((midnight(now) - midnight(at)) / DAY));
+export const daysAgo = (at: number, now = Date.now()): number => Math.max(0, Math.round((midnight(now) - midnight(dayOfPost(at).getTime())) / DAY));
 
 export function reasonsFor(p: Post, s: Signals): Reason[] {
   const ago = daysAgo(p.at, s.now), site = s.sites.find((x) => x.id === p.siteId);
@@ -97,7 +97,7 @@ function fold(id: string, title: string, posts: Post[], perSite: number): Sectio
 }
 
 function dayTitle(ago: number, at: number): string {
-  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : ago < 7 ? new Date(at).toLocaleDateString(undefined, { weekday: "long" }) : "Earlier";
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : ago < 7 ? dayOfPost(at).toLocaleDateString(undefined, { weekday: "long" }) : "Earlier";
 }
 
 function sectionsOf(posts: readonly Post[], now: number): Section[] {
