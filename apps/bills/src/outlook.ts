@@ -198,7 +198,7 @@ export function billPage(b: Bill, cash: Cash, today: string, inSpending: Record<
   const first = b.terms[0]?.from ?? today, newYear = `${today.slice(0, 4)}-01-01`, since = first > newYear ? first : newYear;
   const early = Object.keys(b.log).filter((d) => d > today && b.log[d]?.paid).sort().pop() ?? today;
   const past = paymentsIn(b, first, early).filter((p) => p.date <= today || b.log[p.date]?.paid).reverse();
-  const made = past.filter((p) => p.date >= newYear && (byHand(b, p.date) ? !!b.log[p.date]?.paid : p.date < today));
+  const made = past.filter((p) => (byHand(b, p.date) ? (b.log[p.date]?.paid ?? "") >= newYear : p.date >= newYear && p.date < today));
   return {
     payments: past.slice(0, PAST_MAX).map((p) => { const paidOn = b.log[p.date]?.paid; return { date: p.date, amount: toDecimal(p.amount, cash), estimated: p.estimated, ...(byHand(b, p.date) ? { paid: !!paidOn } : {}), ...(paidOn ? { paidOn } : {}), ...(p.date in inSpending ? { inSpending: true as const } : {}) }; }),
     more: Math.max(0, past.length - PAST_MAX), thisYear: { ...sumOf(made, cash), since },

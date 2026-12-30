@@ -314,6 +314,15 @@ describe("cancelling in time", () => {
   });
 });
 
+it("counts what was paid by hand in the year it was paid in, once", () => {
+  let b = make({ next: "2026-12-05", payMyself: true }, "2026-12-01");
+  // December's is paid late, in January; January's was paid early, in December.
+  b = payBill(b, { date: "2027-01-05" }, INR, "2026-12-30").bill;
+  expect(billPage(b, INR, "2026-12-31").thisYear).toMatchObject({ count: 1, amount: 119 });
+  b = payBill(b, { date: "2026-12-05", amount: 150 }, INR, "2027-01-02").bill;
+  expect(billPage(b, INR, "2027-01-20").thisYear).toMatchObject({ count: 1, amount: 150, since: "2027-01-01" });
+});
+
 describe("whether it changes each time", () => {
   const was = (b: Bill) => amounts(b, "2026-09-01", "2026-12-24");
   it("leaves what was paid before as it was when it is turned on", () => {
