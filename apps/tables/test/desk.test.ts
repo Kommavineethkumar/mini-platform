@@ -114,6 +114,20 @@ describe("saving", () => {
     expect([await desk.save(), desk.front?.notice]).toEqual([true, null]);
   });
 
+  it("takes what was typed while a copy was written along into the copy", async () => {
+    host.put("a.csv", CSV, { readonly: false });
+    await desk.open("a.csv");
+    desk.type(0, 0, "plum");
+    host.put("a.csv", `${CSV}more,1\n`);
+    expect(await desk.save()).toBe(false);
+    let more = true;
+    host.fault = (op) => { if (op === "rename" && more) { more = false; desk.type(1, 0, "kiwi"); } };
+    await desk.saveCopy("", "a copy.csv");
+    host.fault = undefined;
+    await settle();
+    expect([host.text("a copy.csv"), desk.front?.path, cell(1, 0)]).toEqual([CSV.replace("pear", "plum").replace("fig", "kiwi"), "a copy.csv", "kiwi"]);
+  });
+
   it("passes on the words of a change the file cannot take", async () => {
     await desk.open("b.xlsx");
     desk.type(0, 0, "impossible");
@@ -510,6 +524,18 @@ describe("a table that is no file yet", () => {
     await settle();
     const [kept] = await new Keep(host.mini.kv, "ws-a").made();
     expect([kept?.rows.length, kept?.rows[0]?.[0] === long, kept?.rows[1]?.[0], kept?.rows[2]?.[0]]).toEqual([60_002, true, "\u200fשלום", "first"]);
+  });
+
+  it("goes into its file with what was typed while it was written", async () => {
+    await desk.begin();
+    desk.type(0, 0, "Tea");
+    let more = true;
+    host.fault = (op) => { if (op === "rename" && more) { more = false; desk.type(1, 0, "Cake"); } };
+    const r = await desk.saveMade("Tea.csv");
+    host.fault = undefined;
+    await settle();
+    expect([r, host.text("Tea.csv"), desk.front?.path, cell(1, 0)]).toEqual([{ ok: true, path: "Tea.csv" }, "Column 1\r\nTea\r\nCake\r\n", "Tea.csv", "Cake"]);
+    expect(host.names()).toEqual(["Tea.csv", "a.csv", "b.xlsx"]);
   });
 
   it("writes what a page said as text, never as a formula", async () => {

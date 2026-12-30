@@ -4,7 +4,7 @@
 import type { Answer, FileSheet, Filter, Question, RowSort, TableFile, Work } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
 import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, turnOf, unpackAsk, type Asked, type AskPlace } from "./asking";
-import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
+import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, type Disk, type Stamp, type Written } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
@@ -236,9 +236,8 @@ export class Desk {
     f.saving = true;
     this.tell();
     try {
-      let bytes: Uint8Array;
-      try { bytes = /\.xlsx$/i.test(name) ? await xlsxBytes(v.shown, name.replace(/\.xlsx$/i, "")) : csvBytes(v.shown); } catch (e) { return { ok: false, words: e instanceof Error ? e.message : String(e) }; }
-      const r = await writeNew(this.d.disk, name, bytes);
+      let r: Written;
+      try { r = await this.writeOut(f, name, async () => (/\.xlsx$/i.test(name) ? xlsxBytes(v.shown, name.replace(/\.xlsx$/i, "")) : csvBytes(v.shown))); } catch (e) { return { ok: false, words: e instanceof Error ? e.message : String(e) }; }
       if (!r.ok) return { ok: false, words: copyFailure(name, r, "table") };
       const at = this.recentOf(f), { key } = f.made;
       await this.d.keep.remember({ ...at, path: name, at: this.now(), unsaved: 0 }).catch(() => {});
@@ -249,6 +248,15 @@ export class Desk {
       this.d.toast(`Saved as ${name}`);
       return { ok: true, path: name };
     } finally { f.saving = false; this.tell(); }
+  }
+
+  /** Writes a new file the person goes on in, and puts in what they typed while it was written. Throws what `bytes` throws. */
+  private async writeOut(f: OpenFile, path: string, bytes: () => Promise<Uint8Array>): Promise<Written> {
+    for (let last: Uint8Array | undefined; ;) {
+      const mark = f.edits.mark(), next = await bytes(), r = last ? await replaceFile(this.d.disk, path, last, next) : await writeNew(this.d.disk, path, next);
+      if (!r.ok || f.edits.is(mark)) return r;
+      last = next;
+    }
   }
 
   private add(id: string, path: string, name: string): OpenFile {
@@ -1084,11 +1092,11 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
 
   /** What a copy would hold: the file with everything typed here. Words for the person when it cannot be made. */
   async saveCopy(folder: string, name: string, f = this.front): Promise<{ ok: true; path: string } | { ok: false; words: string }> {
-    if (!f?.table) return { ok: false, words: "There is nothing to copy." };
+    const table = f?.table;
+    if (!f || !table) return { ok: false, words: "There is nothing to copy." };
     const path = joinPath(folder, name);
-    let bytes: Uint8Array;
-    try { bytes = f.edits.changes().length ? await f.table.save(f.edits.changes()) : f.bytes; } catch (e) { return { ok: false, words: e instanceof Error ? e.message : String(e) }; }
-    const r = await writeNew(this.d.disk, path, bytes);
+    let r: Written;
+    try { r = await this.writeOut(f, path, async () => { const all = f.edits.changes(); return all.length ? table.save(all) : f.bytes; }); } catch (e) { return { ok: false, words: e instanceof Error ? e.message : String(e) }; }
     if (!r.ok) return { ok: false, words: copyFailure(name, r) };
     // Where this file cannot be saved into, the person goes on in the copy, which has their changes. Otherwise they stay where they are.
     if (f.readOnly || f.notice?.kind === "changed" || f.notice?.kind === "failed") {
