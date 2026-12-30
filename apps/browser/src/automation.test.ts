@@ -1078,6 +1078,29 @@ describe("using the person's own tabs", () => {
     expect(Acc.accessRequests.value).toHaveLength(0);
   });
 
+  it("the agent's frame leaves the person's page once the agent is quiet, and does not come back with the next page", async () => {
+    const { overlayTuning } = await import("./overlay");
+    const was = overlayTuning.idleClearMs;
+    overlayTuning.idleClearMs = 30;
+    try {
+      await open("mine", "https://mine.example/");
+      await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
+      const wvId = P.pages.value.mine?.wvId;
+      const a = await ask("mine", "run-1");
+      Acc.answerAccess(a.id, true);
+      await a.p;
+      wv.overlay.mockClear();
+      await call("browser.click.v1", { ref: "e2", tabId: "mine", runId: "run-1" });
+      expect(wv.overlay).toHaveBeenCalledWith(wvId, expect.objectContaining({ frame: "agent" }));
+      await new Promise((r) => setTimeout(r, 80));
+      expect(wv.overlay).toHaveBeenLastCalledWith(wvId, { clear: true });
+      events?.({ type: "webview.event", id: wvId, event: "navigated", url: "https://mine.example/next" });
+      events?.({ type: "webview.event", id: wvId, event: "loaded", url: "https://mine.example/next" });
+      await new Promise((r) => setTimeout(r, 40));
+      expect(wv.overlay).toHaveBeenLastCalledWith(wvId, { clear: true });
+    } finally { overlayTuning.idleClearMs = was; }
+  });
+
   it("another run is asked on its own", async () => {
     await open("mine", "https://mine.example/");
     await vi.waitFor(() => expect(P.pages.value["mine"]?.wvId).toBeTruthy());

@@ -68,7 +68,7 @@ export function tidyLabel(label: string, max = overlayTuning.labelMax): string {
  * Show where the agent is about to act: cursor on the target, its outline and a short label, inside the agent's frame. `box` is
  * the target's bounds, used only by Visible hands (Labs) for its trail; the engine is sent exactly what it was sent before.
  */
-export async function pointAt(wvId: string, a: { ref?: string; label?: string; cursor?: { x: number; y: number }; box?: { x: number; y: number; w: number; h: number } }): Promise<void> {
+export async function pointAt(wvId: string, a: { ref?: string; label?: string; cursor?: { x: number; y: number }; box?: { x: number; y: number; w: number; h: number }; /** One of the person's own tabs: the agent never holds it, it only works in it now and then. */ own?: boolean }): Promise<void> {
   frames.set(wvId, "agent");
   noteTarget(wvId, targetOf(a.cursor, a.box));
   const label = a.label ? tidyLabel(a.label) : "";
@@ -89,6 +89,8 @@ export async function pointAt(wvId: string, a: { ref?: string; label?: string; c
     clearHands(wvId);
     grabArmed.delete(wvId);
     dropHint(wvId);
+    // Nothing would ever take the frame off the person's own page: no Take over, no Stop, and each new page would draw it again.
+    if (a.own) frames.delete(wvId);
     void send(wvId, { clear: true }).then(() => { const f = frames.get(wvId); if (f) void send(wvId, { frame: f }); });
   }, overlayTuning.idleClearMs));
 }
