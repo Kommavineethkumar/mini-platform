@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { check, done, setup } from "./lib.mjs";
 
 const t = await setup();
-const open = () => t.open("dev.mini.voice", { shell: "Voice", w: 1000, h: 700 });
+// Wide enough for the sidebar to stand beside the page (from 1100 px), where its button is.
+const open = () => t.open("dev.mini.voice", { shell: "Voice", w: 1240, h: 700 });
 const mic = (frame) => frame.getByRole("button", { name: "Start talking" });
 try {
   const { frame } = await open();
@@ -19,7 +20,7 @@ try {
     await mic(frame).waitFor();
     // The "Talk to" picker shows only when there are bots to choose from.
     if (await frame.getByRole("button", { name: /^Talk to\b/ }).count()) await frame.waitForSelector("text=Your main agent");
-    await frame.waitForSelector("text=⇧⌘Space");
+    await frame.waitForSelector(process.platform === "darwin" ? "text=⇧⌘Space" : "text=Ctrl+Shift+Space");
   });
 
   await check("without the Agent app it says so and offers Open Library", async () => {
@@ -29,7 +30,8 @@ try {
 
   await check("Start talking with no microphone allowed shows what to do, with Try again and Dismiss", async () => {
     await mic(frame).click();
-    await frame.waitForSelector("text=Mini can't use the microphone");
+    // Refused on a Mac; a computer without a microphone (a build machine) is told that instead.
+    await frame.getByText(/^(Mini can't use the microphone|No microphone found)$/).waitFor();
     await frame.getByRole("button", { name: "Try again" }).waitFor();
     await frame.getByRole("button", { name: "Dismiss" }).click();
     await mic(frame).waitFor();
@@ -62,13 +64,13 @@ try {
 
   await check("settings: speech on this device lists what can be installed, with nothing installed yet", async () => {
     await settings();
-    await frame.getByRole("region", { name: "Speech on this device" }).waitFor();
+    await frame.getByRole("region", { name: "Speech on this device", exact: true }).waitFor();
     // The catalog is macOS only for now; elsewhere the section says it is not available and offers no Install.
     if (process.platform === "darwin") {
       for (const name of ["Whisper base", "Pocket TTS"]) await frame.waitForSelector(`text=${name}`);
-      assert.equal(await frame.getByRole("region", { name: "Speech on this device" }).getByRole("button", { name: "Install" }).count(), 2);
+      assert.equal(await frame.getByRole("region", { name: "Speech on this device", exact: true }).getByRole("button", { name: "Install" }).count(), 2);
     } else {
-      assert.equal(await frame.getByRole("region", { name: "Speech on this device" }).getByRole("button", { name: "Install" }).count(), 0);
+      assert.equal(await frame.getByRole("region", { name: "Speech on this device", exact: true }).getByRole("button", { name: "Install" }).count(), 0);
     }
     await frame.getByRole("button", { name: "Done" }).click();
     await mic(frame).waitFor();
@@ -77,7 +79,7 @@ try {
   await check("settings changes are kept after a reload", async () => {
     // A separate browser (`fresh`): something on this Mac sends SIGTERM to a headless Chrome about 30 s after launch, and the checks
     // above have used up part of that time in the shared one.
-    const { page, frame } = await t.open("dev.mini.voice", { fresh: true, shell: "Voice", w: 1000, h: 700 });
+    const { page, frame } = await t.open("dev.mini.voice", { fresh: true, shell: "Voice", w: 1240, h: 700 });
     await frame.getByRole("button", { name: "Voice settings" }).click();
     await frame.waitForSelector("text=Talk shortcut");
     await openMore(frame);
