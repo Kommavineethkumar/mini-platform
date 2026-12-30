@@ -8,7 +8,7 @@
 //! answering each other always stop.
 
 use super::orgs::{find_project, find_ws};
-use super::{audit, find_org};
+use super::{audit, find_org, find_user};
 use crate::events::MessageDraft;
 use crate::federation::policy::Peer;
 use crate::federation::wire::FedId;
@@ -845,6 +845,25 @@ pub(super) fn leave_channels(tx: &mut Tx<'_>, org_id: &str, user_id: &str) -> Mi
             return Ok(());
         }
     }
+}
+
+/// The same for somebody taken off a workspace or one of its projects: they and their bots leave the channels there that they
+/// see no more. Whoever still sees one (an admin of the org, a project's own member) stays in it.
+pub(super) fn leave_unseen_channels(tx: &mut Tx<'_>, org_id: &str, workspace: &str, user_id: &str) -> MiniResult<()> {
+    let channels = tx.channels_of_owner_in_workspace(workspace, user_id)?;
+    if channels.is_empty() {
+        return Ok(());
+    }
+    let user = find_user(tx, user_id)?;
+    for c in channels {
+        if sees_scope(tx, &user, org_id, &c.scope)? {
+            continue;
+        }
+        for m in tx.conversation_members(&c.id)?.into_iter().filter(|m| m.address.owner() == user_id) {
+            tx.conversation_remove_member(&c.id, &m.address)?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

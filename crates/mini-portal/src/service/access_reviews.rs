@@ -225,6 +225,7 @@ fn remove_member(
         super::people::drop_stale_leads(tx, Some(user), &r.scope_id, None)?;
         super::project_access::note_removal(tx, Some(user), MemberScope::Workspace, &r.scope_id, user_id, "access_review")?;
         super::project_shares::person_left(tx, Some(user), &r.scope_id, user_id)?;
+        super::messages::leave_unseen_channels(tx, &r.org_id, &r.scope_id, user_id)?;
     } else if let Some(mut member) = tx.org_member(&r.org_id, user_id)? {
         if member.status == MemberStatus::Removed {
             return Ok(());

@@ -1199,3 +1199,41 @@ fn somebody_removed_from_the_org_is_not_in_its_channels_when_they_are_back() {
     assert_eq!(who, [priya.as_str()], "{there}");
     assert_eq!(seqs(&p.ok(p.get(&format!("{}/{dm}/messages", convs(&c)), &back))), [1], "a direct message keeps its two people");
 }
+
+#[test]
+fn somebody_taken_off_a_workspace_is_not_in_its_channels_when_they_are_added_again() {
+    let p = start();
+    let c = crew(&p);
+    let rahul = format!("user:{}", c.rahul_id);
+    let ws = &c.w.eng;
+    let start = |scope: Value, title: &str| {
+        p.ok(p.post(&convs(&c), &c.priya, json!({"kind": "channel", "title": title, "scope": scope, "members": [rahul]})))["conversation"]["id"].as_str().unwrap().to_string()
+    };
+    let staff = |on: bool| {
+        let members = format!("/workspaces/{ws}/members");
+        if on {
+            p.ok(p.post(&members, &c.w.op, json!({"userId": c.rahul_id, "role": "member"})));
+        } else {
+            p.ok(p.delete(&format!("{members}/{}", c.rahul_id), &c.w.op));
+        }
+    };
+    let (pay, plan) = (start(json!({"kind": "workspace", "id": ws}), "Pay"), start(json!({"kind": "project", "id": c.w.project}), "Plan"));
+    let everywhere = start(json!({"kind": "org"}), "Everybody");
+    staff(false);
+    p.ok(send(&p, &c, &c.priya, &pay, json!({"body": "Said while he was gone"})));
+    staff(true);
+    for id in [&pay, &plan] {
+        assert_eq!(code(&p.get(&format!("{}/{id}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")), "{id}");
+    }
+    p.ok(p.get(&format!("{}/{everywhere}/messages", convs(&c)), &c.rahul));
+
+    // Whoever sees the workspace without a seat there, as an admin of the org does, stays in its channels.
+    p.ok(p.post(&format!("{}/{pay}/members", convs(&c)), &c.priya, json!({"add": [rahul]})));
+    p.ok(p.patch(&format!("/orgs/{}/members/{}", c.w.org, c.rahul_id), &c.w.op, json!({"role": "admin"})));
+    staff(false);
+    p.ok(p.get(&format!("{}/{pay}/messages", convs(&c)), &c.rahul));
+    // Made a member again, they see it no more.
+    p.ok(p.patch(&format!("/orgs/{}/members/{}", c.w.org, c.rahul_id), &c.w.op, json!({"role": "member"})));
+    staff(true);
+    assert_eq!(code(&p.get(&format!("{}/{pay}/messages", convs(&c)), &c.rahul)), (403, Some("not_a_member")));
+}

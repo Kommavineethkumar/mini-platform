@@ -384,6 +384,7 @@ fn take_out(tx: &mut Tx<'_>, by: Option<&User>, s: &ProjectShare, p: &Project, p
     audit(tx, Some(&s.org_id), by, "project.members", "project", &p.id,
           json!({"userId": person, "role": null, "from": from, "workspaceId": p.workspace_id, "shareId": s.id}))?;
     super::people::drop_stale_leads(tx, by, &p.workspace_id, Some((&p.id, &[person.to_string()])))?;
+    super::messages::leave_unseen_channels(tx, &s.org_id, &p.workspace_id, person)?;
     if by.is_some_and(|u| u.id == person) {
         return Ok(()); // they left themselves: nothing to explain
     }

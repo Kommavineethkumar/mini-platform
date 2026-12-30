@@ -8494,6 +8494,20 @@ impl SqliteTx<'_> {
             conversation_row,
         )
     }
+    /// The channels of a workspace and of its projects that `owner` or a bot of theirs is in.
+    pub fn channels_of_owner_in_workspace(&mut self, workspace: &str, owner: &str) -> MiniResult<Vec<ConversationRow>> {
+        self.many(
+            &format!(
+                "SELECT {CONVERSATION_COLS_C} FROM \
+                 (SELECT DISTINCT conversation_id FROM conversation_members WHERE owner_id = ?2) um \
+                 CROSS JOIN conversations c ON c.id = um.conversation_id \
+                 WHERE c.kind = 'channel' AND ((c.scope_kind = 'workspace' AND c.scope_id = ?1) \
+                 OR (c.scope_kind = 'project' AND c.workspace_id = ?1))"
+            ),
+            params![workspace, owner],
+            conversation_row,
+        )
+    }
     pub fn conversation_mark_read(&mut self, id: &str, address: &Address, seq: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE conversation_members SET read_seq = MAX(read_seq, ?3) WHERE conversation_id = ?1 AND address = ?2",

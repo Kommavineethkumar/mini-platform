@@ -391,6 +391,7 @@ pub fn set_member_role(
     if role != old {
         for w in tx.workspaces_for_org(&org.id)? {
             super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+            super::messages::leave_unseen_channels(tx, &org.id, &w.id, member_id)?;
         }
     }
     let u = find_user(tx, member_id)?;
@@ -1536,6 +1537,7 @@ impl Staffing {
             if self.scope == MemberScope::Workspace {
                 super::project_shares::person_left(tx, Some(user), &self.id, member)?;
             }
+            super::messages::leave_unseen_channels(tx, &self.org_id, &self.workspace_id, member)?;
         }
         Ok(json!({"members": members_json(tx, self.scope, &self.id)?}))
     }
