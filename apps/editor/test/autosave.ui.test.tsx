@@ -161,3 +161,13 @@ it("a save of the file in front is said by the status bar alone, so no notice li
   await type("!"); await save();
   expect(said()).toEqual(["Saved notes.txt\u00a0"]);
 });
+
+it("saves by itself once Mini answers again, and takes its own notice away", async () => {
+  await open("notes.txt");
+  mocks.write.mockRejectedValueOnce(Object.assign(new Error("fetch failed"), { code: "network_error" }));
+  await type("mine");
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not save notes.txt"), { timeout: 5000 });
+  // Nothing is typed and nothing is pressed.
+  await onDisk("notes.txt", "one\nmine");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Could not save notes.txt"));
+});

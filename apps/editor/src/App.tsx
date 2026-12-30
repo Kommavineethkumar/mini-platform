@@ -96,6 +96,7 @@ import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
 import { copyPath, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { notReached, whenBack } from "@mini/kit/src/whenBack";
 import { bytesOf, isOldText, LOOK_BYTES, oldText } from "./oldText";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
@@ -611,6 +612,20 @@ export function App() {
   // Autosave (the `autosave` setting): the ordinary Save, run for the file a moment after its last edit (autosave.ts).
   /** Files whose last autosave failed: not tried again until a Save works, so one failure is said once. */
   const autoFailed = useRef(new Set<string>());
+  /** Those that failed because Mini could not be reached: tried again by themselves once it answers. */
+  const autoWaits = useRef<{ paths: Set<string>; stop?: () => void }>({ paths: new Set() });
+  const autoAgain = (path: string) => {
+    const w = autoWaits.current;
+    w.paths.add(path);
+    w.stop ??= whenBack(() => mini.kv?.get("mini.editor.reach"), () => {
+      const paths = [...w.paths];
+      w.stop?.(); w.stop = undefined; w.paths.clear();
+      for (const p of paths) if (autoFailed.current.delete(p) && autosaveOn()) autosaver.touch(p);
+    }, (cb) => mini.onResync?.(cb));
+  };
+  useEffect(() => () => autoWaits.current.stop?.(), []);
+  /** What the last failed autosave of a file said, to take back once the file is saved. */
+  const autoSaid = useRef(new Map<string, string>());
   const autosaver = useMemo(() => new Autosaver((path) => { void save(false, path); }, AUTOSAVE_PAUSE_MS), []);
 
   /** Back and forward (./trail): the places the person was before each jump. */
@@ -1351,6 +1366,8 @@ export function App() {
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
         autoFailed.current.delete(p); unsure.current.delete(p);
+        const said = autoSaid.current.get(p);
+        if (said && autoSaid.current.delete(p)) setError((now) => (now === said ? null : now));
         // Where the bar goes on to say what the page being built makes of it, a note over that would say it twice.
         const told = pageSaved.current(p);
         // For the file in front the status bar goes from Unsaved to Saved; a notice as well lay over the buttons above it (Commit, a run's errors).
@@ -1363,7 +1380,7 @@ export function App() {
         if (!wrote && !missing && await noteMissing(p)) return false;
         const text = `Could not save ${t.name}: ${explain(e)}`;
         if (wrote) unsure.current.set(p, doc);
-        if (auto) autoFailed.current.add(p);
+        if (auto) { autoFailed.current.add(p); autoSaid.current.set(p, text); if (notReached(e)) autoAgain(p); }
         setError(text);
         if (premendedOn()) {
           // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
