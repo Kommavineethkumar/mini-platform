@@ -198,6 +198,18 @@ it("does not open a cancelled hand-off again on the way back to Today", async ()
   expect(host.querySelector("#close-activity")).toBeNull();
 });
 
+it("opens a hand-off that comes the moment another section was opened", async () => {
+  m.hours = [{ id: "h1", date: DAY, startTime: "08:00", intention: "Launch plan", status: "planned" }];
+  await open();
+  // Outside `act`, as in a browser: Backlog is drawn, and what follows from that is still to come when Focus hands the hour over.
+  button("Backlog").click();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(host.querySelector(".plan-form #intention")).toBeNull();
+  for (const fn of m.handlers.command ?? []) fn({ name: "view.params", args: { closeHourId: "h1" } });
+  await settle();
+  expect(field("#close-activity").value).toBe("Launch plan");
+});
+
 it("moves an hour past what Schedule holds, today and tomorrow", async () => {
   m.hours = [{ id: "h1", date: DAY, startTime: "09:00", intention: "Launch plan", status: "planned", updatedAt: "x" }];
   m.answers[SCHEDULE] = { events: [{ title: "Design review", start: `${DAY}T10:00`, end: `${DAY}T10:45` }, { title: "Stand-up", start: `${tomorrow}T09:15`, end: `${tomorrow}T09:30` }] };

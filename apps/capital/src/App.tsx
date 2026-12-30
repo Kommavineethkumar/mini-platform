@@ -116,7 +116,9 @@ export function App() {
   const showProjects = useCallback((id: string | null) => { setReviewing(null); setMonths(null); setWorkingAt(null); setProjectsAt({ id }); }, []);
   const openMonths = (at: Period | true) => { setReviewing(null); setProjectsAt(null); setWorkingAt(null); setMonths(at === true ? periodOf(today(), false) : at); };
   const closeMonths = () => { setMonths(null); focusSoon(() => document.querySelector<HTMLElement>(".sections [aria-current]")); };
-  const pickTab = useCallback((t: string) => { setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setPlanWeek(false); setTab(t); }, []);
+  // Leaving Today ends a hand-off: coming back must not open that close-out again. Said with the press and not after the section is
+  // drawn, where it would also end one that came meanwhile.
+  const pickTab = useCallback((t: string) => { if (t !== "Today") setCloseHourId(null); setShownRow(null); setReviewing(null); setProjectsAt(null); setMonths(null); setWorkingAt(null); setPlanWeek(false); setTab(t); }, []);
   /** From an empty page to where its first hour is planned. */
   const toToday = () => { pickTab("Today"); focusSoon(() => document.getElementById("intention")); };
   const workspace = useRef(mini.context?.workspace);
@@ -322,7 +324,7 @@ export function App() {
   useEffect(() => {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
-    const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { setTab(row.list); setShownRow(row); } };
+    const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { if (row.list !== "Today") setCloseHourId(null); setTab(row.list); setShownRow(row); } };
     // `{ startWith: "day" }` (a goal: "Plan today hour by hour"): today, whatever part is open.
     const openToday = (params: unknown) => { if ((params as { startWith?: unknown } | undefined)?.startWith === "day") { setTab("Today"); setWholeDay(true); } };
     // From a widget: an hour of today, or a section. The section already open stays as it is.
@@ -389,9 +391,7 @@ export function App() {
   const named = workingOn ? "Working" : projectsAt ? held.projects.find(p => p.id === projectsAt.id)?.name ?? "Projects" : over || tab;
   useEffect(() => {
     setTitle(named);
-    // Leaving Today ends a hand-off: coming back must not open that close-out again.
-    if (tab !== "Today") setCloseHourId(null);
-  }, [tab, named]);
+  }, [named]);
   // In a narrow pane the sections scroll sideways: the open one is always whole in view, however it was opened.
   const sections = useRef<HTMLElement>(null);
   useEffect(() => {
