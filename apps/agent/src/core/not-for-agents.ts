@@ -32,7 +32,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // Dates for the person and Schedule (`mayReadDates` in sdk/js/src/dates.ts).
   "belongings.dates.list.v1", "bills.dates.list.v1", "canvas.dates.list.v1", "chores.dates.list.v1",
   "cookbook.dates.list.v1", "keepintouch.dates.list.v1", "portal.dates.list.v1", "reader.dates.list.v1",
-  "sharedcosts.dates.list.v1", "trips.dates.list.v1", "reader.dates.done.v1", "schedule.dates.day.v1", "schedule.dates.from.v1",
+  "sharedcosts.dates.list.v1", "trips.dates.list.v1", "vehicles.dates.list.v1", "reader.dates.done.v1", "schedule.dates.day.v1", "schedule.dates.from.v1",
   // Pages an app names, for the Browser (`isPageLinksActor`): anyone else gets an empty list.
   "canvas.page.links.v1", "cookbook.page.links.v1", "notes.page.links.v1", "reader.page.links.v1", "recipes.page.links.v1",
   "schedule.page.links.v1", "teamboard.page.links.v1",
