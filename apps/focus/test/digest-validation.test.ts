@@ -118,6 +118,20 @@ describe("aggregate digest", () => {
   it.each([0, 91, 1.5, "7", null])("rejects days=%s", async (d) => {
     await expect(fake().call("focus.session.digest.v1", { days: d })).rejects.toThrow("Days must be between 1 and 90");
   });
+  it("a block started with a long or messy name or category is kept on one line, as a new name for it is", async () => {
+    const r = await withTime(async () => {
+      const f = fake();
+      const { session } = await f.call("focus.session.start.v1", { title: ` Write\n\n the   report ${"x".repeat(5000)}`, minutes: 25, category: "  " });
+      expect(session.title).toHaveLength(200);
+      expect(session.title).toMatch(/^Write the report x+$/);
+      await f.call("focus.session.complete.v1");
+      vi.setSystemTime(new Date("2026-03-10T10:01:00Z"));
+      await f.call("focus.session.start.v1", { title: "  ", minutes: 25, category: " Deep\nwork " });
+      await f.call("focus.session.complete.v1");
+      return f.call("focus.digest.list.v1");
+    });
+    expect(r.digests.map((d: { summary: string; category?: string }) => [d.summary.slice(0, 40), d.category])).toEqual([['Focused 0 min on "Focus block" (Deep wor', "Deep work"], ['Focused 0 min on "Write the report xxxxx', undefined]]);
+  });
   it("defaults to a 7-day range with an empty summary", async () => {
     const r = await withTime(() => fake().call("focus.session.digest.v1"));
     expect(r.rangeDays).toBe(7);
