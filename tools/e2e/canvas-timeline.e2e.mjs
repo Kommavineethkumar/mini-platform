@@ -19,7 +19,10 @@ const DAY = 86_400_000, key = (d) => new Date(d).toISOString().slice(0, 10), utc
 const now = new Date(), today = key(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 // This browser's calendars start on Sunday (en-US).
 const sunday = plus(today, -new Date(utc(today)).getUTCDay());
-const say = (day) => `On ${new Date(utc(day)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) })}.`;
+/** A date as the board writes it with nothing set in "Where you are": the day before the month, and the year when it is another one. */
+const part = (day, o) => new Date(utc(day)).toLocaleDateString("en-US", { ...o, timeZone: "UTC" });
+const dated = (day) => `${Number(day.slice(8))} ${part(day, { month: "short" })}`;
+const say = (day) => `On ${part(day, { weekday: "short" })} ${dated(day)}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}.`;
 
 await t.host.install(CANVAS);
 await t.host.install(SCHEDULE);
@@ -115,7 +118,9 @@ try {
     const [x, y] = spot(3, 1), half = 80 * zoom;
     await drag(v, [x + half, y], [x + half + 2 * COLUMN * zoom - 12, y], { snapAs: "resizing-light", hold: 200 });
     await until("three days", async () => / to /.test(await said(v)));
-    assert.match(await said(v), new RegExp(`From \\w+ ${Number(plus(sunday, 3).slice(8))} to `));
+    // The first day keeps its month only when the last one is in another month.
+    const first = plus(sunday, 3), last = plus(sunday, 5);
+    assert.ok((await said(v)).includes(`From ${first.slice(0, 7) === last.slice(0, 7) ? Number(first.slice(8)) : dated(first)}`) && (await said(v)).includes(` to ${dated(last)}`), await said(v));
   });
 
   await check("other days keep every date, and a range that leaves one out is refused", async () => {
