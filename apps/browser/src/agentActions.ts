@@ -5,6 +5,7 @@ import { clickScript, readScript, typeScript } from "./core/scripts";
 import { scanAll, untrustedEnvelope } from "./core/injection";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { changeWords, pageChanges } from "./core/pageDiff";
+import { pageFailure } from "./core/pageFailure";
 import { pageName, watchIdOf } from "./core/watchPage";
 import type { Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
@@ -13,7 +14,7 @@ import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { fitScreenshot, type Shot } from "./screenshotFit";
 import { readWhole } from "./hidePartsLab";
-import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
+import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded, pages } from "./pages";
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
 import { assertMayChange } from "./agentReadPages";
@@ -75,7 +76,17 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   const tabId = tab.id;
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) throw new MiniApiError("internal", "The tab closed while the page loaded.");
+  assertOpened(t);
   return { ok: true, tabId: t.id, url: t.url, title: t.title };
+}
+
+/** The person sees a card in place of a page that did not open, and the page before it may still stand behind that: neither is the page that was asked for. */
+function assertOpened(t: Tab) {
+  const failed = pages.value[t.id]?.failed;
+  if (!failed) return;
+  const why = pageFailure({ failed, url: t.url, online: typeof navigator === "undefined" ? undefined : navigator.onLine });
+  const said = why.kind === "youStopped" ? "The person stopped this page before it opened." : `${why.title}. ${why.happened}`;
+  throw new MiniApiError(why.kind === "app" ? "unsupported_role" : why.kind === "grant" ? "forbidden" : "upstream_error", said, 0, { reason: "not_opened", tabId: t.id });
 }
 
 async function readAction(input: { tabId?: string; runId?: string }) {

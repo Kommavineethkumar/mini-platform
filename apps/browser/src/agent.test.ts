@@ -140,6 +140,25 @@ describe("browser.navigate.v1", () => {
     expect(S.tabs.value.activeId).toBe("p");
   });
 
+  describe("a site that does not open", () => {
+    const lost = (id: string) => setTimeout(() => events?.({ type: "webview.event", id, event: "loadError", error: "Could not open https://gone.example/: net::ERR_NAME_NOT_RESOLVED" }), 5);
+
+    it("is said in words, and not told as an opened page", async () => {
+      wv.create.mockImplementationOnce(async () => { const id = `wv${++n}`; lost(id); return { id }; });
+      await expect(call("browser.navigate.v1", { url: "https://gone.example/" })).rejects.toMatchObject({ code: "upstream_error", message: expect.stringContaining("gone.example can’t be found") });
+    });
+
+    it("also in the tab the agent has open, where the page before it may still stand", async () => {
+      const { tabId } = await call("browser.navigate.v1", { url: "https://a.example/" });
+      wv.navigate.mockImplementationOnce(async (id: string) => { lost(id); return {}; });
+      const went = Date.now();
+      await expect(call("browser.navigate.v1", { url: "https://gone.example/" })).rejects.toMatchObject({ code: "upstream_error", detail: { tabId } });
+      expect(Date.now() - went).toBeLessThan(5_000);
+      // Nothing of it stays behind: the next address opens in the same tab.
+      await expect(call("browser.navigate.v1", { url: "https://b.example/" })).resolves.toMatchObject({ ok: true, tabId, url: "https://b.example/" });
+    });
+  });
+
   it("reuses the agent tab, or opens another with newTab", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     const first = agentTab()!.id;
