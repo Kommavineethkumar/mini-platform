@@ -64,7 +64,8 @@ describe("a line whose shape has gone", () => {
   it("joined as a teammate deletes the shape, goes with it, and comes back with it on Undo", async () => {
     const { net, asha, ben } = await two();
     asha.edits.commit([create(T)]); await settle();
-    await vi.waitFor(() => expect(ben.room.presence().map((p) => p.name)).toEqual(["asha"]));
+    // Those who are here answer somebody new up to a second later.
+    await vi.waitFor(() => expect(ben.room.presence().map((p) => p.name)).toEqual(["asha"]), { timeout: 4000 });
     asha.hold(); ben.hold();
     take(asha, S); await settle();
     ben.edits.commit([line()]); await settle();
