@@ -110,7 +110,7 @@ const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appI
 
 /** Those, and the chats put away in this window that have no row yet. */
 const withLeft = computed(() => {
-  const left = leftChats.value.filter((c) => c.workspace === activeWorkspaceId.value);
+  const left = leftChats.value.filter((c) => c.workspace === activeWorkspaceId.value && !rows.value.some((e) => e.appId === AGENT_APP && e.id === c.id));
   return left.length ? [...rows.value, ...left.map(leftChatEntry)] : rows.value;
 });
 
@@ -244,8 +244,10 @@ const activitiesNow = computed(() => {
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
 });
 const work = computed(() => workFrom(rows.value, nameOf));
+/** The chat that is on screen in the window. The asker's place is no signal: it is read again each time the conversation changes. */
+const heldChat = computed(() => { void glanceChat.value; return asker.chatPlace()?.conversationId; });
 /** Read again as the window opens, so a session that began or ended meanwhile is where it belongs. The words then follow its own clock. */
-const recent = computed(() => { void glancePopoverOpen.value; return recentFrom(withLeft.value, nameOf, asker.chatPlace()?.conversationId, Date.now()); });
+const recent = computed(() => { void glancePopoverOpen.value; return recentFrom(withLeft.value, nameOf, heldChat.value, Date.now()); });
 /** Something has been at work for a moment (`createSteady`): what the icon in the menu bar says. */
 const busy = signal(false);
 
