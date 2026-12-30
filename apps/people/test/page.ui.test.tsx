@@ -122,6 +122,22 @@ it("keeps About when the box is left, once, and also when someone else is opened
   expect(saves()).toBe(2);
 });
 
+it("does not write over what was written about them somewhere else meanwhile, unless the box is left once more", async () => {
+  await open();
+  await type("About Asha Rao", "Mine.");
+  store.people = store.people.map((c, i) => (i ? c : { ...c, about: "Theirs.", updatedAt: c.updatedAt + 1000 }));
+  await tell("storage.changed", {}); await flush(320);
+  expect(field("About Asha Rao").value).toBe("Mine.");
+  field("About Asha Rao").blur(); await flush();
+  expect(first()?.about).toBe("Theirs.");
+  expect(says()).toContain("what you wrote is not saved yet");
+  field("About Asha Rao").focus(); field("About Asha Rao").blur(); await flush();
+  expect(first()?.about).toBe("Mine.");
+  await type("About Asha Rao", "Mine, and more.");
+  field("About Asha Rao").blur(); await flush();
+  expect(first()?.about).toBe("Mine, and more.");
+});
+
 it("adds and takes off a tag, and stars", async () => {
   await open();
   await press("Add a tag");

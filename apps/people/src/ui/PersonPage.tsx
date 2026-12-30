@@ -193,25 +193,31 @@ function CopyRow({ label, sub, value, links = [], num }: { label: string; sub?: 
 }
 
 // ---------------------------------------------------------------- about and tags
+const ABOUT_CHANGED = "This card changed somewhere else, so what you wrote is not saved yet. It is still in the box: go in and out of it to save.";
 /** The person's own words, written where they are read. Kept when they leave the box, with Undo in the toast. */
 function About({ contact: c, onSave, onError, onReload, onLost }: { contact: Contact; onSave: PersonPageProps["onSave"]; onError: (e: string | null) => void; onReload: () => Promise<void>; onLost: PersonPageProps["onLost"] }) {
   const [text, setText] = useState(c.about ?? "");
   const now = useRef({ text, c, onSave });
   const kept = useRef(c.about ?? "");
+  /** What stood there when they began to write. */
+  const over = useRef(c.about ?? "");
   // Undo, or a change from elsewhere, shows here unless something is being written.
   if ((c.about ?? "") !== kept.current) { if (text === kept.current) setText(c.about ?? ""); kept.current = c.about ?? ""; }
+  if (text === (c.about ?? "")) over.current = text;
   now.current = { text, c, onSave };
   /** What is on its way to be kept: leaving the box and leaving the person come one after the other and save once. */
   const sent = useRef<string | null>(null);
   const keep = async (gone?: true) => {
     const { text, c, onSave } = now.current, next = text.trim();
     if (next === (c.about ?? "").trim() || next === sent.current) return;
+    // Written about somewhere else meanwhile: said once, and leaving the box again saves it.
+    if ((c.about ?? "") !== over.current) { over.current = c.about ?? ""; if (gone) onLost(shownName(c), next); else onError(ABOUT_CHANGED); return; }
     sent.current = next;
     const { about: _a, ...rest } = without(c);
-    try { onError(null); await onSave({ ...rest, ...(next ? { about: next } : {}) }, next ? "Saved what you wrote" : "Cleared what you wrote", c); }
+    try { onError(null); await onSave({ ...rest, ...(next ? { about: next } : {}) }, next ? "Saved what you wrote" : "Cleared what you wrote", c); over.current = next; }
     catch (e) {
       if (gone) { onLost(shownName(c), next); return; }
-      onError(isConflict(e) ? "This card changed somewhere else, so what you wrote is not saved yet. It is still in the box: go in and out of it to save." : explain(e));
+      onError(isConflict(e) ? ABOUT_CHANGED : explain(e));
       if (isConflict(e)) await onReload();
     }
     finally { sent.current = null; }
