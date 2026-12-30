@@ -3769,8 +3769,14 @@ pub async fn stream(
     };
     let (conn_id, conn, delta_raw, head, delta_resync) =
         hub.register_stream(&org_id, user_arc, token_digest, &scopes, reg_since);
-    if !scopes.active && visible_res.is_ok() {
-        conn.set_revoked();
+    if !scopes.active {
+        if visible_res.is_ok() {
+            conn.set_revoked();
+        } else {
+            // Not known is not "none": they are asked for again before anything else is sent, or the stream would stay open
+            // with keepalives and nothing in it.
+            conn.set_scopes_dirty();
+        }
     }
 
     let replay_perm_ver = store.perm_version();

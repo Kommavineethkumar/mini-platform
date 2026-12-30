@@ -341,6 +341,11 @@ async fn failed_replay_requires_resync_instead_of_silently_skipping_messages() {
         .await
         .unwrap();
     assert_eq!(recovered["events"].as_array().unwrap().len(), 1);
+
+    // What this person may hear could not be read either when the stream opened. It is read again, so it is a live one.
+    perf_bench::send(&w, 0, "after it").await;
+    let live = tokio::time::timeout(Duration::from_secs(5), stream.next()).await.expect("the stream stays silent").unwrap().unwrap();
+    assert!(live.starts_with(b"event: message.created\n"), "{live:?}");
 }
 
 #[tokio::test]
