@@ -155,13 +155,16 @@ const COPY_MAX = 400_000;
 const FILL_MAX = 200_000;
 /** How often a selection goes on while the pointer is held past an edge. */
 const HOLD_MS = 60;
-const FORMULA = "This cell is worked out by a formula in the file.", WORKED = "This column is worked out from others.";
+const FORMULA = "This cell is worked out by a formula in the file.", WORKED = "This column is worked out from others.", JOINED = "This cell is joined with others in Excel. Type in the first of them.";
 
 /** Kept: making one for every row drawn took longer than drawing the row. */
 const digits = new Intl.NumberFormat("en-US");
 
 const same = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 const formulaAt = (sheet: Sheet | FileSheet, row: number, col: number): string | null => ("formula" in sheet && sheet.formulas && row >= 0 && row < sheet.rows ? sheet.formula(row, col) : null);
+const joinedAt = (sheet: Sheet | FileSheet, row: number, col: number): boolean => "joined" in sheet && row >= 0 && row < sheet.rows && !!sheet.joined?.(row, col);
+/** Whether the cell is worked out, or lies under one it is joined with: nothing can be typed there. */
+const shutAt = (sheet: Sheet | FileSheet, row: number, col: number): boolean => formulaAt(sheet, row, col) !== null || joinedAt(sheet, row, col);
 
 let ink: CanvasRenderingContext2D | null | undefined;
 /** How much wider than on a canvas the grid draws a digit and each sign: its digits have one width, which a canvas cannot be asked for. All in one look at the page. */
@@ -220,7 +223,7 @@ function Row({ id, sheet, row, v, cols, pins, before, edges, on, sel, lit, patte
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
     const line = tall ? text.slice(0, 600) : oneLine(text), said = pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line, worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0], look = paint?.(row, c);
     return (
-      <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c} data-col={order[c]}
+      <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || joinedAt(sheet, row, c) || undefined} data-c={c} data-col={order[c]}
         data-cut-tip={who ? undefined : ""} class={`tb-cell${number ? " n" : ""}${c < pins.length ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}${look ? paintClass(look) : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0), ...(c > 0 && c < pins.length ? { left: pinLeft(edges, c) } : {}), ...(look ? paintStyle(look) : {}) }}>
         {look && <PaintSign look={look} />}
         {draw?.(row, c, said) ?? said}
@@ -353,7 +356,7 @@ function Table(props: Inner) {
     tipTimer.current = window.setTimeout(() => { tip.current = null; paint(0); }, 5_000);
     paint(0);
   };
-  const refuse = () => tell(sheet.columns[at.current.c]?.work ? WORKED : FORMULA);
+  const refuse = () => { const { v, c } = at.current; tell(joinedAt(sheet, rows[v] ?? -1, c) ? JOINED : sheet.columns[c]?.work ? WORKED : FORMULA); };
   /** Not all of it was done, and which part was. */
   const tellPart = (n: number, done: string) => tell(`Only the first ${digits.format(n)} ${n === 1 ? "row was" : "rows were"} ${done}. That is the most that can be ${done} at once.`);
   useEffect(() => () => clearTimeout(tipTimer.current), []);
@@ -381,7 +384,7 @@ function Table(props: Inner) {
     if (!el || row === undefined || typing.current || !now.current.onEdit) return;
     if (row < 0) { if (!quick) shut(row); return; }
     reveal(at.current);
-    if (formulaAt(sheet, row, c) !== null) { refuse(); return; }
+    if (shutAt(sheet, row, c)) { refuse(); return; }
     if (now.current.onOpenCell?.(row, c, document.getElementById(`${id}-${v}-${c}`), key)) return;
     const was = sheet.text(row, c);
     typing.current = { v, c, row, was, quick };
@@ -406,7 +409,7 @@ function Table(props: Inner) {
   const clear = (upTo = Number.POSITIVE_INFINITY) => {
     const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [];
     let v = v1;
-    for (; v <= Math.min(v2, upTo) && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: "" }); }
+    for (; v <= Math.min(v2, upTo) && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && !shutAt(sheet, row, c)) cells.push({ row, col: c, text: "" }); }
     if (!cells.length) { if (at.current.v >= 0 && formulaAt(sheet, rows[at.current.v] ?? 0, at.current.c) !== null) refuse(); return; }
     if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, "");
     else now.current.onEdits?.(cells);
@@ -427,7 +430,7 @@ function Table(props: Inner) {
     const source = rows[from], cells: GridCell[] = [];
     if (from < 0 || source === undefined || source < 0 || !now.current.onEdits) return;
     let v = from + 1;
-    for (; v <= v2 && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: sheet.text(source, c) }); }
+    for (; v <= v2 && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (!shutAt(sheet, row, c)) cells.push({ row, col: c, text: sheet.text(source, c) }); }
     if (!cells.length) { refuse(); return; }
     lay(cells, { v: v1, c: c1 }, { v: v2, c: c2 });
     if (v <= v2) tellPart(v - from - 1, "filled");
@@ -448,7 +451,7 @@ function Table(props: Inner) {
     if (headings) for (let v = v1; v < rows.length && under.length < lines.length; v++) if ((rows[v] ?? -1) >= 0) under.push(v);
     lines.forEach((line, i) => { line.forEach((value, k) => {
       const row = headings ? rows[under[i] ?? -1] ?? (now.current.onAddRow ? sheet.rows + i - under.length : -1) : rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
-      if (row >= 0 && (col < nCols || (now.current.onAddColumn && value.trim())) && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
+      if (row >= 0 && (col < nCols || (now.current.onAddColumn && value.trim())) && !shutAt(sheet, row, col)) cells.push({ row, col, text: value });
     }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
     lay(cells, { v: v1, c: c1 }, { v: headings ? under[lines.length - 1] ?? under.at(-1) ?? v1 : v1 + lines.length - 1, c: cells.reduce((c, x) => Math.max(c, x.col), c1) });

@@ -1,5 +1,6 @@
 // What a view of cards does to rows: moving one under another value, adding, duplicating and removing, the menus for it, and where the
 // keyboard is after. Every change of a cell is the desk's, so Undo and Save know of it. Which column is chosen and kept is the view's.
+import { canHold } from "../parts";
 import { Icon } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
@@ -43,7 +44,7 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   const [held, setHeld] = useState<number>(), [told, tell] = useState(""), [still, setStill] = useState<"" | "say" | "said">("");
   const [menu, setMenu] = useState<{ row: number; at: { x: number; y: number }; from: HTMLElement }>(), [moving, setMoving] = useState<{ row: number; at: { x: number; y: number } }>();
   const [, draw] = useReducer((n: number) => n + 1, 0), want = useRef<{ row: number; focus: boolean; left: number } | null>(null), mine = useRef(false);
-  const adds = canType && !works, movable = (row: number): boolean => adds && by >= 0 && shown.formula(row, by) === null;
+  const adds = canType && !works, movable = (row: number): boolean => adds && by >= 0 && canHold(shown, row, by);
   const cannot = () => { if (canType && by >= 0) setStill((s) => s || "say"); };
   /** Under the pointer the view stays where it is; the keyboard goes along with the card. */
   const lookAt = (row: number, focus: boolean) => { want.current = { row, focus, left: 3 }; if (focus) seek?.(row); draw(0); }, goTo = (row: number, focus: boolean) => { setHeld(row); lookAt(row, focus); };
@@ -91,7 +92,7 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   const targets = lanes.some((l) => !l.key) || by < 0 ? lanes : [...lanes, { key: "", label: "", name: `No ${column?.name ?? ""}`, rows: [] }];
   return {
     acts, held, movable, adds, put, cannot, add, tell, focusOn: (row) => lookAt(row, true),
-    line: still === "say" && <div class="vb-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so cards can't be moved here.` : `A formula works out ${column?.name ?? "this"} for that row, so its card can't be moved.`}</span><button type="button" class="vb-link" onClick={() => setStill("said")}>OK</button></div>,
+    line: still === "say" && <div class="vb-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so cards can't be moved here.` : !shown.formulas ? `${column?.name ?? "This"} is joined with other rows in Excel there, so its card can't be moved.` : `A formula works out ${column?.name ?? "this"} for that row, so its card can't be moved.`}</span><button type="button" class="vb-link" onClick={() => setStill("said")}>OK</button></div>,
     over: <>
       <span id="rc-keys" class="sr-only">Alt with the left or right arrow key moves it. Shift+F10 has more.</span>
       <span class="sr-only" role="status">{told}</span>

@@ -2,6 +2,7 @@
 /** biome-ignore-all lint/a11y/useSemanticElements: eight round colours are one choice, which radio inputs cannot be drawn as */
 // The choices of a column, to pick one from or to look after: found by typing, a new one added by typing what is not there, each with a
 // colour of its own (kept on this device) and a name that can be changed everywhere at once (one step, with Undo).
+import { canHold } from "../parts";
 import { Button, Field, Icon, IconButton, Popover } from "@mini/kit";
 import type { FileSheet } from "@mini/tables";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
@@ -26,7 +27,7 @@ export function renameChoice(desk: Desk, sheet: FileSheet, col: number, from: st
   const name = to.replace(/\s+/g, " ").trim(), was = fold(from), kept = keptOf(desk, col);
   if (!name || name === from) return false;
   const cells: { row: number; col: number; text: string }[] = [];
-  for (let row = 0; row < sheet.rows; row++) { const t = sheet.text(row, col); if (fold(t) === was && t !== name && sheet.formula(row, col) === null) cells.push({ row, col, text: name }); }
+  for (let row = 0; row < sheet.rows; row++) { const t = sheet.text(row, col); if (fold(t) === was && t !== name && canHold(sheet, row, col)) cells.push({ row, col, text: name }); }
   const there = optionsOf(sheet, col, kept).some((o) => o.fold === fold(name)), hue = huesOf(sheet, col)(from);
   if (fold(name) !== was && !there && hue !== null) recolour(desk, col, name, hue);
   if (kept?.spare?.some((s) => fold(s) === was)) change(desk, col, { spare: kept.spare.flatMap((s) => (fold(s) !== was ? [s] : there ? [] : [name])) });

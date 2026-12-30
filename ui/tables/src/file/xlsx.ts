@@ -48,7 +48,7 @@ export interface SheetPart { name: string; part: string; /** Its place among all
 export interface TablePart { part: string; ref: Range; heading: boolean; totals: boolean }
 
 /** A sheet as read, with what a save needs to know. */
-export interface BookSheet { sheet: OpenSheet; cells: XlsxCells; tables: readonly TablePart[]; more: boolean; /** Cells past the last column that is opened. */ wider: boolean; protected: boolean }
+export interface BookSheet { sheet: OpenSheet; cells: XlsxCells; tables: readonly TablePart[]; /** Cells that Excel joined, by the lines of the file. */ joins: readonly Range[]; more: boolean; /** Cells past the last column that is opened. */ wider: boolean; protected: boolean }
 
 export class Book {
   readonly sheets: SheetPart[] = [];
@@ -225,6 +225,12 @@ export class Book {
     for (const { range, formula } of arrays) for (let r = lineAt(cells.rowOf, range.r1); r < cells.rowOf.length && cells.rowOf[r] <= range.r2 && marks < 1_000_000; r++)
       for (let c = range.c1; c <= Math.min(range.c2, MAX_COLS - 1); c++) { marks++; if (!cells.isFormula(r, c)) cells.mark(r, c, formula); }
 
+    // Only the first of joined cells shows, so the others are no place to type in.
+    let covered = 0;
+    const joins = tags(tail, "mergeCell").flatMap(({ attrs }) => rangeOf(attrs.ref) ?? []);
+    for (const range of joins) for (let r = lineAt(cells.rowOf, range.r1); r < cells.rowOf.length && cells.rowOf[r] <= range.r2 && covered < 1_000_000; r++)
+      for (let c = range.c1; c <= Math.min(range.c2, MAX_COLS - 1); c++) if (cells.rowOf[r] !== range.r1 || c !== range.c1) { covered++; cells.cover(r, c); }
+
     const { at: head, from } = this.heading(cells, tables, tail);
     const colStyle = (col: number): number => colStyles.find((s) => col >= s.from && col <= s.to)?.style ?? 0;
     const source = new XlsxCells(cells, head, from, since1904, this.dayFirst, colStyle);
@@ -244,7 +250,7 @@ export class Book {
     const cols = open.parts.filter(({ col }) => hiddenCols.some((h) => col >= h.from && col <= h.to)).length;
     if (cols) notes.splice(afterHidden, 0, cols === 1 ? "One column that is hidden in the file is shown here." : `${cols.toLocaleString("en-US")} columns that are hidden in the file are shown here.`);
     work.say(1);
-    return { sheet, cells: source, tables, more: over, wider, protected: isProtected };
+    return { sheet, cells: source, tables, joins, more: over, wider, protected: isProtected };
   }
 
   /** A table or a filter of the file says itself where its names are. Otherwise they are found as in any other file. */

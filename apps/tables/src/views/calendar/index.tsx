@@ -2,6 +2,7 @@
 // The calendar: the rows of a table on their days, a month or a week at a time. It draws, and hands every change of a cell to the desk.
 // Which row is on which day is months.ts, how a day is written into a cell is ../../dateText.ts, the keyboard is keys.ts and carrying a
 // card is carry.ts. Weeks.tsx draws whole days; Small.tsx is for a narrow view.
+import { canHold } from "../../parts";
 import { Button, Icon, IconButton, Segmented } from "@mini/kit";
 import { todayOf } from "@mini/tables/ask";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -65,7 +66,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   }, [shown, date, set.title, set.colour, set.show]);
 
   // ---- changes -------------------------------------------------------------------------------------------------
-  const works = !!column.work, movable = (row: number): boolean => canType && !works && shown.formula(row, date) === null, adds = canType && !works;
+  const works = !!column.work, movable = (row: number): boolean => canType && !works && canHold(shown, row, date), adds = canType && !works;
   const [held, setHeld] = useState<number>(), [told, setTold] = useState(""), [still, setStill] = useState<"" | "say" | "said">("");
   const [menu, setMenu] = useState<{ row: number; at: { x: number; y: number }; from: HTMLElement }>(), [moving, setMoving] = useState<number>(), [full, setFull] = useState<{ day: number; at: { x: number; y: number } }>(), [choosing, setChoosing] = useState<{ x: number; y: number }>();
   const [going, setGoing] = useState<{ x: number; y: number }>();
@@ -140,7 +141,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
           <button type="button" class="cal-by" aria-haspopup="dialog" aria-expanded={!!choosing} aria-label={`By ${column.name}. Choose what the calendar shows`} title="Choose what the calendar shows" onClick={(e) => setChoosing(choosing ? undefined : choicesAt(e.currentTarget))}><Icon name="sliders" size={14} /><span>By {column.name}</span></button>
         </span>
       </div>
-      {still === "say" ? <div class="cal-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so its dates can't be moved here.` : "A formula works this date out, so it can't be moved here."}</span><button type="button" class="cal-link" onClick={() => setStill("said")}>OK</button></div>
+      {still === "say" ? <div class="cal-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so its dates can't be moved here.` : !shown.formulas ? "This date is joined with other cells in Excel, so it can't be moved here." : "A formula works this date out, so it can't be moved here."}</span><button type="button" class="cal-link" onClick={() => setStill("said")}>OK</button></div>
         : !days.days.length && days.none.length > 0 ? <div class="cal-say"><span>{adds ? "No row has a date yet. Move one onto its day, or press the plus on a day to add one." : "No row has a date yet."}</span></div> : null}
       <div class="cal-body">
         {small ? <Small {...parts} onAdd={adds ? add : undefined} onDay={setDay} /> : <Wide {...parts} onAdd={adds ? add : undefined} onDay={setDay} onFull={(d, el) => { const r = el.getBoundingClientRect(); setFull({ day: d, at: { x: r.left, y: r.top } }); }} />}

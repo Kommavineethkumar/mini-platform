@@ -28,6 +28,8 @@ export interface Source {
   /** As FileSheet.raw: only of a workbook. */
   raw?(row: number, col: number): Raw;
   asWords?(row: number, col: number): boolean;
+  /** As FileSheet.joined. */
+  joined?(row: number, col: number): boolean;
   /** A table that is only being made: its columns stay when there is nothing in them, and say so when they have no name. */
   readonly fresh?: boolean;
 }
@@ -78,6 +80,7 @@ export class OpenSheet implements FileSheet {
   with(works: ReadonlyMap<number, NonNullable<Column["work"]>>): OpenSheet { return new OpenSheet(this.source, this.name, this.parts.map((p, i) => (works.has(i) ? { ...p, column: { ...p.column, work: works.get(i) } } : p)), this.habits, this.notes, this.whole); }
   text(row: number, col: number): string { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.text(row, p.col) : ""; }
   key(row: number, col: number): number | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? p.keys.at(row) : null; }
+  joined(row: number, col: number): boolean { const p = this.parts[col]; return !!p && row >= 0 && row < this.rows && !!this.source.joined?.(row, p.col); }
   formula(row: number, col: number): string | null {
     const p = this.parts[col];
     return !p || row < 0 || row >= this.rows ? null : p.column.work ? workWords(p.column.work, (c) => this.columns[c]) : this.source.formula(row, p.col);
@@ -288,6 +291,7 @@ export class TypedSheet implements FileSheet {
   /** What a worked-out column gives there, as a number or words. */
   value(row: number, col: number): number | string | null { return this.parts[col]?.worked?.value(this.at(row)) ?? null; }
   code(col: number): string { return this.parts[col]?.worked?.code ?? "General"; }
+  joined(row: number, col: number): boolean { const p = this.parts[col], r = this.at(row); return !!p && r >= 0 && r < this.base.rows && !!this.base.source.joined?.(r, p.col); }
   formula(row: number, col: number): string | null {
     const p = this.parts[col], r = this.at(row), { work } = p?.column ?? {};
     if (work) return workWords(work, (c) => this.columns[c]);

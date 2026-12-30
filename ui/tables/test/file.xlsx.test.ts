@@ -1,7 +1,7 @@
 // Opening and saving Excel files: files made by openpyxl (orders.xlsx) and LibreOffice (stock.xlsx), and small ones written
 // here for what those programs do not write. A save is checked part by part: only what had to change may differ.
 import { describe, expect, it } from "vitest";
-import { openTable, withCells } from "../src/file/index";
+import { openTable, withCells, withChanges } from "../src/file/index";
 import type { FileSheet, TableError } from "../src/types";
 import { book, bytesOf, fixture, type Parts, rowsXml, textOf, unzip, zip } from "./fileKit";
 
@@ -200,6 +200,27 @@ describe("saving a workbook", () => {
     expect(await tail('<sheetProtection sheet="1"/>', [[1, 0, "z"]])).toContain("protected");
     expect(await tail("", [[0, 5, "z"]])).toBe("This sheet has no such cell.");
     expect(await tail("", [[0, 0, "z".repeat(32_768)]])).toContain("32,767");
+  });
+
+  it("knows which cells lie under one they are joined with", async () => {
+    const parts = (tail: string) => zip(book(rowsXml([["Region", "Month", "Sold"], ["North", "May", 1], [null, "June", 2], ["South", "May", 3]]), { tail }));
+    const s = await (await open(parts('<mergeCells><mergeCell ref="A2:A3"/><mergeCell ref="B4:C4"/></mergeCells>'))).sheet(0), under = (x: FileSheet): string[] => Array.from({ length: x.rows }, (_, r) => x.columns.map((_, c) => (x.joined?.(r, c) ? "x" : ".")).join(""));
+    expect(under(s)).toEqual(["...", "x..", "..x"]);
+    // The same cells once a row above them is gone, another column stands first and something was typed.
+    const now = withChanges(s, { rows: [[1, 2]], columns: [{ col: 2, name: "Sold" }, { col: 0, name: "Region" }], cells: new Map([["1:2", "9"]]) });
+    expect(under(now)).toEqual([".x", "x."]);
+    expect(under(await (await open(parts(""))).sheet(0))).toEqual(["...", "...", "..."]);
+  });
+
+  it("adds a row under the last cells that were joined, where it shows", async () => {
+    const line = async (ref: string, at: Typed): Promise<string[]> => {
+      const f = await open(zip(book(rowsXml([["a", "b"], ["x", 1], ["y", 2]]), { tail: `<mergeCells><mergeCell ref="${ref}"/></mergeCells>` }))), out = await f.save([{ sheet: 0, cells: cells(at) }]);
+      return [...(unzip(out).get(SHEET)?.text ?? "").matchAll(/<row r="(\d+)"/g)].map((m) => m[1]);
+    };
+    expect(await line("A3:A5", [[2, 0, "z"], [3, 0, "w"]])).toEqual(["1", "2", "3", "6", "7"]);
+    // Only the first of the joined cells is typed in, or none of them: the row comes right under the others.
+    expect(await line("A4:B4", [[2, 0, "z"]])).toEqual(["1", "2", "3", "4"]);
+    expect(await line("A4:B4", [[2, 1, "5"]])).toEqual(["1", "2", "3", "5"]);
   });
 
   it("asks for the formulas to be worked out again, also when they stand on another sheet", async () => {

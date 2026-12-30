@@ -42,7 +42,7 @@ export function seenAs(sheet: Sheet | FileSheet, shown: readonly number[] | null
   if (had?.by === by) return had.sheet;
   const at = (c: number): number => shown[c] ?? -1, columns = shown.map((c) => sheet.columns[c]).filter((c) => !!c);
   const made: Sheet | FileSheet = "formula" in sheet
-    ? { name: sheet.name, notes: sheet.notes, whole: sheet.whole, formulas: sheet.formulas, columns, rows: sheet.rows, text: (r, c) => sheet.text(r, at(c)), key: (r, c) => sheet.key(r, at(c)), formula: (r, c) => sheet.formula(r, at(c)) }
+    ? { name: sheet.name, notes: sheet.notes, whole: sheet.whole, formulas: sheet.formulas, columns, rows: sheet.rows, text: (r, c) => sheet.text(r, at(c)), key: (r, c) => sheet.key(r, at(c)), formula: (r, c) => sheet.formula(r, at(c)), joined: (r, c) => !!sheet.joined?.(r, at(c)) }
     : { columns, rows: sheet.rows, text: (r, c) => sheet.text(r, at(c)), key: (r, c) => sheet.key(r, at(c)) };
   seen.set(sheet, { by, sheet: made });
   return made;

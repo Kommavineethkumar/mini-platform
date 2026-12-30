@@ -128,6 +128,18 @@ it("changes the row of the file that is shown, not the place it is shown at", ()
   expect(onEdit).toHaveBeenCalledWith(2, 0, "Stew");
 });
 
+it("says why a cell under a joined one cannot be typed in, and neither pastes nor empties it", () => {
+  const onEdit = vi.fn(), onEdits = vi.fn(), sheet = { ...spending(), joined: (r: number, c: number) => r === 1 && c === 0 };
+  show({ onEdit, onEdits, sheet });
+  start();
+  key("ArrowDown");
+  expect(root.querySelector(".tb-row .on")?.getAttribute("aria-readonly")).toBe("true");
+  expect(key("5").defaultPrevented).toBe(true);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("This cell is joined with others in Excel. Type in the first of them.");
+  key("Delete");
+  expect(onEdit).not.toHaveBeenCalled();
+});
+
 it("says why a cell with a formula cannot be typed in", () => {
   const onEdit = vi.fn();
   show({ onEdit });

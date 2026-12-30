@@ -16,6 +16,7 @@ export function rowAsText(sheet: Sheet, row: number): { text: string; html: stri
 export function worksOut(sheet: FileSheet, row: number, col: number): string | null {
   const { work } = sheet.columns[col], formula = sheet.formula(row, col);
   if (work) return `Worked out: ${workWords(work, (c) => sheet.columns[c])}`;
+  if (sheet.joined?.(row, col)) return "Joined with others in Excel: type in the first of them";
   return formula === null ? null : `Worked out by ${formula.replace(/^=/, "")}`;
 }
 

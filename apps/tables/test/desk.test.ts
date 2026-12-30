@@ -339,6 +339,17 @@ describe("looking", () => {
     expect([cell(0, 1), said()]).toEqual(["=SUM(A1)", "A formula works this cell out, so it cannot be typed over."]);
   });
 
+  it("does not type under a joined cell of Excel, so that the rest can be saved", async () => {
+    const f = await desk.open("b.xlsx"), v = desk.view();
+    if (!v) throw new Error("no view");
+    const joined = (_r: number, c: number) => c === 1;
+    v.base = Object.assign(Object.create(v.base), { joined }); v.shown = v.base;
+    desk.type(0, 1, "7");
+    expect([cell(0, 1), said(), left()]).toEqual(["2", "This cell is joined with others in Excel. Type in the first of them.", 0]);
+    desk.typeAll([{ row: 0, col: 0, text: "8" }, { row: 0, col: 1, text: "9" }]);
+    expect(f.edits.count()).toBe(1);
+  });
+
   it("goes to the sheet a step back was on", async () => {
     await desk.open("b.xlsx");
     desk.type(0, 0, "9");

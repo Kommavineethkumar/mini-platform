@@ -8,7 +8,7 @@ import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, 
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type GridLayout, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
+import { answer, canHold, csvBytes, find, fits, holdsAnything, keep, type GridLayout, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
 import { filtersTo, questionTo, sortTo } from "./shifted";
 import { packLook, PLAIN, renamed, TABLE, type Look } from "./views/look";
 import type { Seen } from "./views/saved";
@@ -380,14 +380,14 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       if (shape) {
         // Rows and columns taken out go by their number, which only fits a sheet that is as long and as wide as it was.
         if (v.base.rows !== d.rows[i] || d.wide?.[i] !== v.base.columns.length || f.edits.shape(i)) return false;
-        any = f.edits.restore(i, shape, d.cells.filter((c) => c.sheet === i), (d.n ?? d.cells.length) < d.cells.length) || any;
+        any = f.edits.restore(i, shape, d.cells.filter((c) => c.sheet === i && !(c.row < v.base.rows && v.base.joined?.(c.row, c.col))), (d.n ?? d.cells.length) < d.cells.length) || any;
         continue;
       }
       const then = d.rows[i] ?? v.base.rows;
       for (const c of d.cells) {
         if (c.sheet !== i || c.col >= v.base.columns.length) continue;
         const row = c.row >= then ? v.shown.rows + (c.row - then) : c.row;
-        if ((row < v.base.rows || c.row >= then) && !(row < v.base.rows && v.base.formula(row, c.col) !== null)) typed.push({ ...c, row });
+        if ((row < v.base.rows || c.row >= then) && !(row < v.base.rows && !canHold(v.base, row, c.col))) typed.push({ ...c, row });
       }
     }
     if (!f.edits.type(typed) && !any) return false;
@@ -703,8 +703,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   typeAll(cells: readonly { row: number; col: number; text: string }[]): void {
     const f = this.front, v = this.view();
     if (!f || !v || !this.canType(f)) return;
-    const free = cells.filter((c) => v.shown.formula(c.row, c.col) === null);
-    if (!free.length && cells.length) { this.d.toast(cells.every((c) => v.shown.columns[c.col]?.work) ? "This column is worked out from others, so it cannot be typed over." : "A formula works this cell out, so it cannot be typed over."); return; }
+    const free = cells.filter((c) => canHold(v.shown, c.row, c.col));
+    if (!free.length && cells.length) { this.d.toast(cells.some((c) => v.shown.joined?.(c.row, c.col)) ? "This cell is joined with others in Excel. Type in the first of them." : cells.every((c) => v.shown.columns[c.col]?.work) ? "This column is worked out from others, so it cannot be typed over." : "A formula works this cell out, so it cannot be typed over."); return; }
     const { columns } = v.shown, wide = free.reduce((n, c) => Math.max(n, c.col + 1), 0);
     let put = free, names: string[] | undefined;
     if (f.made && free.length > 1 && !holdsAnything(v.shown)) {
@@ -785,7 +785,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   async insertRow(place: number, below: boolean, like: readonly number[] = []): Promise<number | null> {
     const f = this.front, v = this.view();
     if (!f || !v) return null;
-    const { shown } = v, beside = f.edits.rowAt(f.sheet, place), own = like.filter((c) => shown.columns[c] && !shown.columns[c].work && shown.formula(place, c) === null);
+    const { shown } = v, beside = f.edits.rowAt(f.sheet, place), own = like.filter((c) => shown.columns[c] && !shown.columns[c].work && canHold(shown, place, c));
     const says = own.map((col) => ({ col, text: shown.text(place, col) })).filter((x) => x.text !== "");
     /** What the table or a formula works out can't be put there by hand. */
     const works = like.find((c) => shown.columns[c] && !own.includes(c) && shown.text(place, c) !== "");

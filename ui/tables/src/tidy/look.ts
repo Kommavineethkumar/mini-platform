@@ -1,7 +1,7 @@
 // Looking a table over for what is untidy in it, column by column. Each different text of a column is judged once, however many
 // rows have it, and the work is done in short turns, so 200,000 rows never hold the window and the look can be stopped.
 import { Work } from "../file/work";
-import type { FileSheet } from "../types";
+import { canHold, type FileSheet } from "../types";
 import { alike, clean, indents } from "./clean";
 import { datesIn, seen as seenDate } from "./dates";
 import { numbersIn } from "./numbers";
@@ -25,7 +25,7 @@ export async function look(sheet: FileSheet, opts: LookOptions = {}): Promise<Fi
   if (!n || !width) return out;
   const one = new Int32Array(n), two = new Int32Array(n), filled = new Uint8Array(n), empty: number[] = [], spaces: Part[] = [];
   const pause = async (c: number, part: number): Promise<void> => { if (work.due()) await work.rest((c + part) / (width + 1)); };
-  const free = (row: number, col: number): boolean => !sheet.formulas || sheet.formula(row, col) === null;
+  const free = (row: number, col: number): boolean => canHold(sheet, row, col);
 
   for (let c = 0; c < width; c++) {
     const column = sheet.columns[c];

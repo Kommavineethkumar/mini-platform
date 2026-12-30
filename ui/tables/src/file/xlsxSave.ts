@@ -115,13 +115,19 @@ export async function plan(book: Book, at: BookSheet, part: string, changes: She
     if (!out.size) continue;
     if (!isNew) { edits.set(cells.rowOf[row + source.base], out); continue; }
     if (!line) line = under = at.more ? await lastLine(book, part, work) : cells.rowOf.at(-1) ?? 0;
-    if (++line > EXCEL_ROWS) throw cannotSave("This sheet is full. Excel files hold up to 1,048,576 rows.");
+    line++;
+    // Rows that were joined in Excel under the last one with something in it: only their first cell shows, so the row comes under them.
+    for (let r = hides(at.joins, line, out); r; r = hides(at.joins, line, out)) line = r.r2 + 1;
+    if (line > EXCEL_ROWS) throw cannotSave("This sheet is full. Excel files hold up to 1,048,576 rows.");
     edits.set(line, out); lines.set(row, line);
     const cols = [...out.keys()], c1 = Math.min(...cols, added?.c1 ?? Number.POSITIVE_INFINITY), c2 = Math.max(...cols, added?.c2 ?? 0);
     added = { r1: added?.r1 ?? line, r2: line, c1, c2 };
   }
   return { edits, added, under, lines };
 }
+
+/** Joined cells that would keep one of these from showing on this line. */
+const hides = (joins: readonly Range[], line: number, cells: ReadonlyMap<number, Edit>): Range | undefined => joins.find((r) => line >= r.r1 && line <= r.r2 && [...cells.keys()].some((col) => col >= r.c1 && col <= r.c2 && (line !== r.r1 || col !== r.c1)));
 
 /** A range that ended right above the new rows, made to take them in. */
 export function reaches(ref: string | undefined, added: Range | null, under: number): string | null {

@@ -68,7 +68,11 @@ export interface FileSheet extends Sheet {
   readonly foreign?: boolean;
   /** Whether a workbook keeps this cell as text though it could keep a number there: "1200" that nothing adds up. Left out for a file that keeps everything as text. */
   asWords?(row: number, col: number): boolean;
+  /** Whether this cell is under one that Excel joined it with: only the first of them shows, so nothing can be typed in the others. Left out: none is. */
+  joined?(row: number, col: number): boolean;
 }
+/** Whether something can be typed there: not over what a formula works out, nor under a joined cell. */
+export const canHold = (sheet: Pick<FileSheet, "formula" | "joined">, row: number, col: number): boolean => sheet.formula(row, col) === null && !sheet.joined?.(row, col);
 export type Raw = number | string | boolean | null | undefined;
 
 export interface TableFile {

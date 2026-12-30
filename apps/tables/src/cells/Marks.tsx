@@ -1,5 +1,6 @@
 // The small drawings a cell is shown as: a tick, stars, a bar, a link with the way to open it. The same ones in the table, in an open row
 // and in the menu that offers them. Each also says in words what it shows.
+import { canHold } from "../parts";
 import { Icon } from "@mini/kit";
 import type { FileSheet } from "@mini/tables";
 import type { ComponentChildren } from "preact";
@@ -26,7 +27,7 @@ export function drawAs(sheet: FileSheet, as: As, row: number, col: number, words
   if (as === "tick") {
     const on = tickOf(text);
     if (on === undefined) return undefined;
-    const free = press && sheet.formula(row, col) === null;
+    const free = press && canHold(sheet, row, col);
     return <span class="cell-tick" data-tick={free ? `${row}:${col}` : undefined}><TickBox on={!!on} off={!free} /><span class="sr-only">{text || "Empty"}</span></span>;
   }
   if (!text || as === "long" || !fitsAs(sheet, row, col, as)) return undefined;

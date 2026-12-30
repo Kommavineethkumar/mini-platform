@@ -36,6 +36,8 @@ export class Cells {
   readonly own: string[] = [];
   private readonly ownAt = new Map<string, number>();
   readonly formulaCols = new Set<number>();
+  /** Cells under one they are joined with, by `row * STEP + col`: only the first of joined cells shows. */
+  readonly under = new Set<number>();
   width = 0;
   unknown = 0;
   constructor(readonly shared: readonly string[], readonly formats: readonly Format[]) {}
@@ -88,6 +90,7 @@ export class Cells {
     const f = this.formulas[this.blocks[col]?.[row >> 10]?.formula?.[row & (STEP - 1)] ?? 0];
     return typeof f === "string" ? f : moved(f.text, this.rowOf[row] - f.row, col - f.col);
   }
+  cover(row: number, col: number): void { this.under.add(row * STEP + col); }
   mark(row: number, col: number, formula: number): void {
     const b = this.block(row, col), i = row & (STEP - 1);
     b.meta[i] |= FORMULA; b.formula ??= new Uint32Array(STEP); b.formula[i] = formula; this.formulaCols.add(col);
@@ -137,6 +140,7 @@ export class XlsxCells implements Source {
   heading(col: number): string { return this.head < 0 ? "" : this.cells.text(this.head, col); }
   text(row: number, col: number): string { return this.cells.text(row + this.base, col); }
   formula(row: number, col: number): string | null { return this.cells.formula(row + this.base, col); }
+  joined(row: number, col: number): boolean { return this.cells.under.size > 0 && this.cells.under.has((row + this.base) * STEP + col); }
   hasFormula(col: number): boolean { return this.cells.formulaCols.has(col); }
   tally(row: number, col: number, t: Tally, way: 1 | -1): void {
     const r = row + this.base, type = this.cells.type(r, col);
