@@ -14,19 +14,32 @@ export type SendRecents = (act: RecentAct) => boolean;
 
 let open = false;
 export const recentsOpen = (): boolean => open;
-export const resetRecentsForTest = (): void => { open = false; };
+export const resetRecentsForTest = (): void => { open = false; view = null; };
 
 /** Ctrl+Tab or Ctrl+Shift+Tab: Control itself on a Mac too, never with ⌘ or Alt (the system's own switchers). */
 export const isRecentsChord = (e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "isComposing">): boolean =>
   e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing;
 
-/** Tell the Browser view in front (the focused view, when it is the Browser) one step. False when there is no such frame to take it. */
-export const sendToBrowser: SendRecents = (act) => {
-  const item = focused.peek();
-  if (item?.appId !== "dev.mini.browser") return false;
-  const ctx = frameById(item.id);
+/** The Browser view the list is open in. Another pane may be pressed while Control is held: the end of the session is still that view's. */
+let view: string | null = null;
+const tell = (id: string | null, act: RecentAct): boolean => {
+  const ctx = id ? frameById(id) : undefined;
   if (!ctx?.ready) return false;
   post(ctx, { type: "shell.recents", act });
+  return true;
+};
+
+/**
+ * Tell the Browser one step: a Tab goes to the view in front (the focused view, when it is the Browser), and what ends the session to the
+ * view it was opened in. False when there is no such frame to take it.
+ */
+export const sendToBrowser: SendRecents = (act) => {
+  const was = view;
+  if (act !== "next" && act !== "back") { view = null; return tell(was, act); }
+  const item = focused.peek();
+  if (item?.appId !== "dev.mini.browser" || !tell(item.id, act)) return false;
+  if (was && was !== item.id) tell(was, "cancel");
+  view = item.id;
   return true;
 };
 
