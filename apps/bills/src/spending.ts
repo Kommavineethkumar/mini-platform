@@ -68,6 +68,8 @@ export async function stateOf(ctx: WorkerCtx, cash: Cash, id?: string): Promise<
 const OUT_TOO = "It is taken out of Spending too.", STAYS = "It stays in Spending, because you changed it there.";
 
 const paidOn = (b: Bill, date: string): string | undefined => b.log[date]?.paid;
+/** One that pays itself counts as paid once its day has come. */
+const isPaid = (b: Bill, date: string, today: string): boolean => (byHand(b, date) ? !!paidOn(b, date) : date <= today);
 const paymentOn = (b: Bill, date: string): Payment | undefined => paymentsIn(b, date, date)[0];
 
 /** Writes payments, each on the day it was paid, and remembers them. Answers those that were not there yet. */
@@ -91,12 +93,11 @@ async function write(ctx: WorkerCtx, b: Bill, cash: Cash, payments: readonly Pay
 
 /** Writes the payments of `dates`, or without them the last one that is paid. */
 export async function putThere(ctx: WorkerCtx, b: Bill, cash: Cash, dates: readonly string[] | undefined, today: string): Promise<{ dates: string[]; fresh: string[] }> {
-  const isPaid = (date: string) => (byHand(b, date) ? !!paidOn(b, date) : date <= today);
-  const last = () => { const early = Object.keys(b.log).filter((d) => paidOn(b, d)).sort().pop() ?? today; return paymentsIn(b, b.terms[0]?.from ?? today, early > today ? early : today).filter((p) => isPaid(p.date)).slice(-1); };
+  const last = () => { const early = Object.keys(b.log).filter((d) => paidOn(b, d)).sort().pop() ?? today; return paymentsIn(b, b.terms[0]?.from ?? today, early > today ? early : today).filter((p) => isPaid(b, p.date, today)).slice(-1); };
   const payments = dates ? dates.map((date) => {
     const p = isDay(date) ? paymentOn(b, date) : undefined;
     if (!p) throw problem(`“${b.name}” has no payment on ${isDay(date) ? dateText(date, today) : `“${String(date)}”`}.`, "not_found");
-    if (!isPaid(date)) throw problem(byHand(b, date) ? `The payment of ${dateText(date, today)} is not marked as paid yet.` : `The payment of ${dateText(date, today)} is still to come.`, "conflict");
+    if (!isPaid(b, date, today)) throw problem(byHand(b, date) ? `The payment of ${dateText(date, today)} is not marked as paid yet.` : `The payment of ${dateText(date, today)} is still to come.`, "conflict");
     return p;
   }) : last();
   if (!payments.length) throw problem(`“${b.name}” has no payment that is paid yet.`, "not_found");
@@ -115,18 +116,18 @@ export const written = async (ctx: WorkerCtx, id: string): Promise<string[]> => 
 export async function takeAway(ctx: WorkerCtx, id: string, dates: readonly string[]): Promise<string | undefined> {
   if (!dates.length) return undefined;
   try {
-    const stay = await takeOut(ctx, id, dates);
+    const { stay } = await takeOut(ctx, id, dates);
     return !stay.length ? OUT_TOO : STAYS;
   } catch (e) { return `It stays as it is in Spending. ${(e as Error).message}`; }
 }
 
-/** Takes payments out again. Answers those that stay, because the person changed them there. */
-export async function takeOut(ctx: WorkerCtx, id: string, dates: readonly string[]): Promise<string[]> {
-  const marks: Record<string, null> = {}, stay: string[] = [];
+/** Takes payments out again. `stay`: those that stay, because the person changed them there. */
+export async function takeOut(ctx: WorkerCtx, id: string, dates: readonly string[]): Promise<{ out: string[]; stay: string[] }> {
+  const marks: Record<string, null> = {}, out: string[] = [], stay: string[] = [];
   try {
-    for (const date of dates) { if (await updateThere(ctx, id, date, { remove: true }) === "kept") stay.push(date); marks[date] = null; }
+    for (const date of dates) { const r = await updateThere(ctx, id, date, { remove: true }); if (r === "kept") stay.push(date); if (r === "removed") out.push(date); marks[date] = null; }
   } catch (e) { throw problem(whyNot(e), "conflict"); } finally { await mark(ctx, id, marks); }
-  return stay;
+  return { out, stay };
 }
 
 /**
@@ -156,7 +157,7 @@ export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ say
 
 /** After a change that took payments out of Spending was itself taken back: those that are paid again go back in. */
 export async function putBack(ctx: WorkerCtx, b: Bill, cash: Cash, dates: readonly string[], today: string): Promise<string | undefined> {
-  const paid = dates.filter((d) => isDay(d) && paymentOn(b, d) && paidOn(b, d));
+  const paid = dates.filter((d) => isDay(d) && paymentOn(b, d) && isPaid(b, d, today));
   if (!paid.length) return undefined;
   try { return (await putThere(ctx, b, cash, paid, today)).fresh.length ? "It is in Spending again too." : undefined; } catch (e) { return `It is not in Spending again. ${(e as Error).message}`; }
 }

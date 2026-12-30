@@ -6639,6 +6639,10 @@
             "type": "boolean",
             "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           },
+          "paid": {
+            "type": "string",
+            "description": "The day of the payment that the change marked as paid. Only as the undo of that change gives it"
+          },
           "spent": {
             "type": "array",
             "maxItems": 2000,

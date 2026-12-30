@@ -60,7 +60,7 @@ export type Actions = FileActions & {
   "bills.price.changed.v1": { input: { event: Record<string, unknown> }; output: { ours: boolean } };
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
-  "bills.restore.v1": { input: { id: string; change?: number; again?: boolean; spent?: string[] }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
+  "bills.restore.v1": { input: { id: string; change?: number; again?: boolean; spent?: string[]; /** The payment the change marked as paid: when the bill was changed again since, it alone is unmarked. */ paid?: string }; output: { id: string; name: string; message: string; spending?: string; /** Left out where nothing changed. */ undo?: Undo } };
   "bills.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
@@ -182,6 +182,25 @@ function paymentsToCome(bills: readonly Bill[], cash: Cash, day: string, until: 
   }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
 }
 
+async function markPaid(ctx: WorkerCtx, input: Actions["bills.paid.v1"]["input"]): Promise<Actions["bills.paid.v1"]["output"]> {
+  const day = today(), { id: _id, name: _name, ...given } = input ?? {};
+  let dates: string[] = [], so = false;
+  const { before, after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash) => {
+    const r = payBill(b, given, cash, day), was = r.dates.map((d) => b.log[d]), now = r.dates.map((d) => r.bill.log[d]);
+    dates = r.dates; so = JSON.stringify(was) === JSON.stringify(now);
+    return so ? null : r.bill;
+  });
+  const which = dates.length === 1 && dates[0] ? `the payment of ${dateText(dates[0], day)}` : paymentsWord(dates.length);
+  const did = given.paid === false ? "Marked as not paid" : after.manual === undefined ? "Kept what it came to" : "Marked as paid";
+  // One payment named by its day, as a widget's button names it, is unmarked by its day once the bill was changed again: a later payment marked since stays marked.
+  const one = given.date !== undefined && given.amount === undefined && given.paid !== false && before.log[given.date]?.paid === undefined;
+  const title = given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`;
+  const back = undo(title);
+  if (one) back.input.paid = given.date;
+  const { more, bringing } = await followed(ctx, after, cash);
+  return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : bringing(back) };
+}
+
 export default defineWorker<Actions & OffersData>({
   async "bills.upcoming.v1"(input, ctx) {
     const day = today(), days = input?.days ?? DAYS_USUAL;
@@ -264,23 +283,7 @@ export default defineWorker<Actions & OffersData>({
     return { bill, ...more, message: said(`Saved ${after.name}: ${sentence(bill, cash)}`, more), undo: bringing(undo(`Change “${before.name}” back`)) };
   },
 
-  async "bills.paid.v1"(input, ctx) {
-    const day = today(), { id: _id, name: _name, ...given } = input ?? {};
-    let dates: string[] = [], so = false;
-    const { before, after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash) => {
-      const r = payBill(b, given, cash, day), was = r.dates.map((d) => b.log[d]), now = r.dates.map((d) => r.bill.log[d]);
-      dates = r.dates; so = JSON.stringify(was) === JSON.stringify(now);
-      return so ? null : r.bill;
-    });
-    const which = dates.length === 1 && dates[0] ? `the payment of ${dateText(dates[0], day)}` : paymentsWord(dates.length);
-    const did = given.paid === false ? "Marked as not paid" : after.manual === undefined ? "Kept what it came to" : "Marked as paid";
-    // One payment named by its day, as a widget's button names it, is unmarked by its day: a later payment marked since stays marked.
-    const one = given.date !== undefined && given.amount === undefined && given.paid !== false && before.log[given.date]?.paid === undefined;
-    const title = given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`;
-    const back: Undo = one ? { action: "bills.paid.v1", input: { id: after.id, date: given.date, paid: false }, title } : undo(title);
-    const { more, bringing } = await followed(ctx, after, cash);
-    return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : bringing(back) };
-  },
+  "bills.paid.v1": (input, ctx) => markPaid(ctx, input),
 
   async "bills.keep.v1"(input, ctx) {
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => keepBill(b, day));
@@ -350,6 +353,10 @@ export default defineWorker<Actions & OffersData>({
     if (typeof id !== "string" || !id) throw problem("Say which bill, by its id.");
     const again = input.again === true, key = KEY + id, seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = sure(readBook(seen[BOOK])), was = readWas(seen[WAS + id]), now = readBill(seen[key], cash);
     const step = stepFor(was, input.change, again, now);
+    if (typeof step === "string" && !again && now && isDay(input.paid)) {
+      const { message, spending, undo } = await markPaid(ctx, { id, date: input.paid, paid: false });
+      return { id, name: now.name, message, ...(spending ? { spending } : {}), ...(undo ? { undo } : {}) };
+    }
     if (step === "none") throw problem(again ? "There is no change left to make again for this bill." : "There is no change left to take back for this bill.", "not_found");
     if (step === "changed") throw problem("This bill was changed again since. Open it to put it right.", "conflict");
     const kept = again ? step.now : step.bill, next = readBill(kept, cash);
@@ -388,7 +395,8 @@ export default defineWorker<Actions & OffersData>({
     if (!there) {
       const dates = input.dates ?? (await stateOf(ctx, cash, id)).dates.slice(-1);
       if (!dates.length) throw problem(`Nothing of “${name}” is in Spending.`, "not_found");
-      const stay = await takeOut(ctx, id, dates), out = dates.filter((d) => !stay.includes(d));
+      const { out, stay } = await takeOut(ctx, id, dates);
+      if (!out.length && !stay.length) throw problem(`Nothing of “${name}” is in Spending.`, "not_found");
       return { id, dates: out, message: stay.length ? `${name} stays in Spending, because you changed it there.` : `${name} is taken out of Spending.`, ...back(out, `Add “${name}” to Spending again`) };
     }
     const { dates, fresh } = await putThere(ctx, b, cash, input.dates, day);

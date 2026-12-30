@@ -196,6 +196,22 @@ describe("several changes to one bill", () => {
     for (const u of once) await back(u);
     expect(await stand(id)).toEqual(was);
   });
+  it("go on past a payment that was marked by its day, as a widget's button does", async () => {
+    const { id } = (await add("Rent", 25_000, { payMyself: true, next: "2026-12-20" })).bill, was = await stand(id);
+    const dearer = (await run("bills.update.v1", { id, amount: 26_000 })).undo, before = await stand(id), paid = (await run("bills.paid.v1", { id, date: "2026-12-20" })).undo, after = await stand(id);
+    const again = (await back(paid)).undo;
+    expect(await stand(id)).toEqual(before);
+    await back((await back(again)).undo);
+    expect(await stand(id)).toEqual(before);
+    await back(dearer);
+    expect(await stand(id)).toEqual(was);
+    expect(after).not.toEqual(before);
+    // Changed again since, only that payment is unmarked, and a change after it stays.
+    const once = (await run("bills.paid.v1", { id, date: "2026-12-20" })).undo;
+    await run("bills.update.v1", { id, note: "by transfer" });
+    expect(await back(once)).toMatchObject({ message: "Marked as not paid: Rent, the payment of 20 Dec.", undo: { title: "Mark “Rent” as paid again" } });
+    expect(await stand(id)).toEqual({ ...was, note: "by transfer" });
+  });
   it("hold a deleted bill and an added one as well", async () => {
     const made = await add("Music", 119), { id } = made.bill, dearer = (await run("bills.update.v1", { id, amount: 149 })).undo, gone = (await run("bills.delete.v1", { id })).undo;
     const again: Back[] = [];

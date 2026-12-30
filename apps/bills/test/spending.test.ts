@@ -45,6 +45,20 @@ describe("a bill paid by hand", () => {
     await put(id);
     expect(await spending.rows()).toHaveLength(1);
   });
+  it("comes back into Spending when “I pay it myself” is taken back for a bill that paid itself", async () => {
+    const id = await add("Rent", 25_000, { next: "2026-12-24" });
+    await put(id, ["2026-12-24"]);
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+    const mine = await run("bills.update.v1", { id, payMyself: true });
+    expect(mine.spending).toBe("It is taken out of Spending too.");
+    expect((await undo(mine.undo)).message).toBe("Rent is as it was before. It is in Spending again too.");
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+  });
+  it("is not said to be taken out when it was not there", async () => {
+    const id = await rent();
+    await run("bills.paid.v1", { id });
+    await expect(run("bills.spending.set.v1", { id, dates: ["2026-12-20"], there: false })).rejects.toThrow("Nothing of “Rent” is in Spending.");
+  });
   it("comes back into Spending when “not paid” is taken back, and goes again when that is made again", async () => {
     const id = await rent();
     await run("bills.paid.v1", { id }); await put(id);
