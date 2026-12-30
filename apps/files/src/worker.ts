@@ -436,18 +436,41 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+/** An item of the Trash folder that no row tells of: trashed from another workspace with this folder, or before Files' own storage was lost. */
+async function strayItem(ctx: WorkerCtx, id: string): Promise<TrashItem | undefined> {
+  const [entry] = await listWire(ctx, `${TRASH_DIR}/${id}`).catch(() => []);
+  if (!entry || entry.name !== entry.name.trim() || /[\\/]/.test(entry.name) || pathSafety(entry.name).blocked || inTrash(entry.name)) return undefined;
+  return { id, name: entry.name, from: entry.name, kind: entry.kind, size: entry.kind === "dir" ? 0 : entry.size, trashedAt: entry.mtime ?? 0, placeUnknown: true };
+}
+
+/** All that emptying Trash would delete, so nothing goes that the person was not shown. */
+async function trashItems(ctx: WorkerCtx): Promise<TrashItem[]> {
+  const rows = await trashRows(ctx), known = new Set(rows.map((row) => row.id)), stray: string[] = [];
+  // A workspace without a folder, or with its disk away, still says what Files knows of.
+  if ((await stat(ctx, TRASH_DIR).catch(() => undefined))?.exists) {
+    for (const slot of await listWire(ctx, TRASH_DIR).catch(() => [])) if (slot.kind === "dir" && TRASH_ID.test(slot.name) && !known.has(slot.name)) stray.push(slot.name);
+  }
+  for (let i = 0; i < stray.length; i += SEARCH_CONCURRENCY) for (const item of await Promise.all(stray.slice(i, i + SEARCH_CONCURRENCY).map((id) => strayItem(ctx, id)))) if (item) rows.push(item);
+  return rows;
+}
+
 /** An item that is in Trash, by its id. The row is Files' own, but it is checked like any other path before it is used. */
 async function heldInTrash(ctx: WorkerCtx, id: unknown) {
   const gone = () => coded("not_found", "That item is no longer in Trash.");
   if (typeof id !== "string" || !TRASH_ID.test(id)) throw gone();
-  const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id);
+  const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id) ?? await strayItem(ctx, id);
   if (!item || item.id !== id) throw gone();
   const from = requireItemPath(item.from, "That item is no longer in Trash.");
   const name = item.name;
   if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
   const slot = `${TRASH_DIR}/${item.id}`, at = `${slot}/${name}`;
   const held = await stat(ctx, at);
-  if (!held.exists) { await kv.remove(ctx, TRASH_PREFIX + item.id); throw gone(); }
+  if (!held.exists) {
+    // With no Trash folder at all the disk it is on may only be away: the row stays, or the item could not be put back later.
+    if (!(await stat(ctx, TRASH_DIR)).exists) throw coded("not_found", "The Trash folder can’t be found right now. If this folder is on another disk, connect it and try again.");
+    await kv.remove(ctx, TRASH_PREFIX + item.id);
+    throw gone();
+  }
   return { item, from, name, slot, at, held };
 }
 
@@ -799,7 +822,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   },
 
   async "files.trash.list.v1"(_input, ctx) {
-    return { items: await trashRows(ctx) };
+    return { items: await trashItems(ctx) };
   },
 
   async "files.trash.look.v1"(input, ctx) {

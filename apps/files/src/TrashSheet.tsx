@@ -12,6 +12,8 @@ const readable = (value: unknown): value is TrashItem => {
   return !!item && typeof item.id === "string" && !!item.id && typeof item.name === "string" && !!item.name &&
     typeof item.from === "string" && typeof item.kind === "string" && typeof item.trashedAt === "number";
 };
+/** Where it was, as the row says it. */
+const placeOf = (item: TrashItem) => item.placeUnknown ? "Its old place is not known" : `from ${folderOf(item.from)}`;
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) || "the workspace folder";
 /** More than this and a field to find one by its name or folder shows. */
 const FIND_FROM = 8;
@@ -78,7 +80,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
     if (!current()) return;
     if (typeof out?.path !== "string" || !out.path || out.from !== item.from) throw new Error("Files could not confirm this item was put back. Check the folder before trying again.");
     setItems((rows) => rows?.filter((row) => row.id !== item.id));
-    mini.ui.toast(out.keptBoth
+    mini.ui.toast(item.placeUnknown ? `Put back in the workspace folder as ${out.path}` : out.keptBoth
       ? `Put back as ${out.path}, because ${item.from} is in use now`
       : `Put back ${out.path}`);
     onRestored(out.path);
@@ -116,7 +118,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
           <button type="button" class="checkpoint-main" aria-expanded={looking === item.id} onClick={() => setLooking(looking === item.id ? undefined : item.id)}>
             <Icon name={fileIcon({ kind: item.kind === "dir" ? "dir" : "file", name: item.name })} /><span>
               <strong>{item.name}</strong>
-              <small title={`Moved to Trash ${new Date(item.trashedAt).toLocaleString()}, from ${folderOf(item.from)}`}>{[relativeTime(item.trashedAt), `from ${folderOf(item.from)}`, item.kind === "dir" ? "" : formatBytes(item.size)].filter(Boolean).join(" · ")}</small>
+              <small title={item.placeUnknown ? "It goes back into the workspace folder" : `Moved to Trash ${new Date(item.trashedAt).toLocaleString()}, ${placeOf(item)}`}>{[item.placeUnknown ? "" : relativeTime(item.trashedAt), placeOf(item), item.kind === "dir" ? "" : formatBytes(item.size)].filter(Boolean).join(" · ")}</small>
             </span></button>
           <Button size="sm" class="trash-back" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
           {looking === item.id && <Look id={item.id} kind={item.kind} />}

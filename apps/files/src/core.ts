@@ -20,7 +20,7 @@ export const MAX_COPY_TOTAL_BYTES = 100 * 1024 * 1024;
 export const MAX_COPY_ITEMS = 2000;
 
 /** One item in Trash: where it came from, so it can go back there. */
-export type TrashItem = { id: string; name: string; from: string; kind: string; size: number; trashedAt: number };
+export type TrashItem = { id: string; name: string; from: string; kind: string; size: number; trashedAt: number; /** It is in the Trash folder and nothing says where it was: it goes back into the workspace folder. */ placeUnknown?: true };
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };

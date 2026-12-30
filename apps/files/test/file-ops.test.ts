@@ -222,6 +222,38 @@ describe("Trash", () => {
     await expect(worker["files.trash.empty.v1"](undefined, f.ctx)).resolves.toEqual({ removed: 0 });
   });
 
+  it("lists what is in the Trash folder though nothing says where it was, and puts it back into the workspace folder", async () => {
+    // Trashed from another workspace that has this folder too, or before Files lost its own storage.
+    const f = fakeCtx({ "docs/a.txt": "x", "docs/deep/b.txt": "y", "a.txt": "another" });
+    const file = await worker["files.trash.v1"]({ path: "docs/a.txt" }, f.ctx), dir = await worker["files.trash.v1"]({ path: "docs/deep" }, f.ctx);
+    f.store.clear();
+    f.dirs.add(`${TRASH_DIR}/t_empty`);
+    f.files.set(`${TRASH_DIR}/t_secret/.env`, { content: "SECRET", kind: "file", mtime: 1 });
+    const { items } = await worker["files.trash.list.v1"](undefined, f.ctx);
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual({ id: file.item.id, name: "a.txt", from: "a.txt", kind: "file", size: 1, trashedAt: 100, placeUnknown: true });
+    expect(items).toContainEqual(expect.objectContaining({ id: dir.item.id, name: "deep", kind: "dir", placeUnknown: true }));
+    await expect(worker["files.trash.look.v1"]({ id: file.item.id }, f.ctx)).resolves.toMatchObject({ text: "x" });
+    await expect(worker["files.trash.restore.v1"]({ id: file.item.id }, f.ctx)).resolves.toMatchObject({ path: "a 2.txt", from: "a.txt", keptBoth: true });
+    await expect(worker["files.trash.restore.v1"]({ id: dir.item.id }, f.ctx)).resolves.toMatchObject({ path: "deep" });
+    expect(f.files.get("deep/b.txt")?.content).toBe("y");
+    expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items).toEqual([]);
+  });
+
+  it("forgets nothing while the disk with the Trash folder on it is away", async () => {
+    const f = fakeCtx({ "docs/a.txt": "x" });
+    const { item } = await worker["files.trash.v1"]({ path: "docs/a.txt" }, f.ctx);
+    const disk = new Map(f.files), dirs = new Set(f.dirs);
+    f.files.clear(); f.dirs.clear(); // the place it is mounted on is there, and empty
+    for (const ask of [worker["files.trash.look.v1"], worker["files.trash.restore.v1"]]) {
+      await expect(ask({ id: item.id }, f.ctx)).rejects.toMatchObject({ code: "not_found", message: "The Trash folder can’t be found right now. If this folder is on another disk, connect it and try again." });
+    }
+    expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items).toMatchObject([{ id: item.id, from: "docs/a.txt" }]);
+    for (const [path, file] of disk) f.files.set(path, file);
+    for (const dir of dirs) f.dirs.add(dir);
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "docs/a.txt" });
+  });
+
   it("says what is left when part of Trash cannot be deleted, and keeps it listed", async () => {
     const f = fakeCtx({ "a.txt": "x", "b.txt": "y" });
     const a = await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
