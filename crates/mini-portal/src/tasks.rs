@@ -31,7 +31,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap};
 
 pub const MAX_COLUMNS: usize = 8;
 pub const MAX_LABELS: usize = 8;
@@ -3341,37 +3341,7 @@ fn dependency_cycle(
     task_id: &str,
     blocker_id: &str,
 ) -> MiniResult<bool> {
-    // The org-wide graph, not just this board's task edges: a loop can run out through a cross-project dependency
-    // (a portfolio edge) and back, or through a milestone that waits on its tasks.
-    let mut graph = crate::service::portfolio::org_dependency_graph(tx, org_id)?;
-    for edges in graph.values_mut() {
-        edges.sort();
-    }
-    let node = crate::service::portfolio::node;
-    let (task_id, blocker_id) = (node("task", task_id), node("task", blocker_id));
-    let mut queue = VecDeque::from([blocker_id]);
-    let mut seen = HashSet::new();
-    while let Some(next) = queue.pop_front() {
-        if next == task_id {
-            return Ok(true);
-        }
-        if !seen.insert(next.clone()) {
-            continue;
-        }
-        if seen.len() > 100_000 {
-            return Err(MiniError::invalid(
-                "The dependency graph is too large to safely validate.",
-            ));
-        }
-        if let Some(edges) = graph.get(&next) {
-            for edge in edges {
-                if !seen.contains(edge) {
-                    queue.push_back(edge.clone());
-                }
-            }
-        }
-    }
-    Ok(false)
+    crate::service::portfolio::creates_cycle(tx, org_id, ("task", task_id), ("task", blocker_id))
 }
 
 fn dependency_task_result(tx: &mut Tx<'_>, user: &User, task: &TaskRow) -> MiniResult<Value> {

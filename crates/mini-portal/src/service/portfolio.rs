@@ -340,9 +340,7 @@ pub fn add_dependency(
             "That dependency already exists.",
         ));
     }
-    let from = node(kind, &input.dependent_id);
-    let to = node(&share.kind, &share.item_id);
-    if creates_cycle(tx, &p.org_id, &from, &to)? {
+    if creates_cycle(tx, &p.org_id, (kind, &input.dependent_id), (&share.kind, &share.item_id))? {
         return Err(MiniError::invalid(
             "This dependency would create a cycle across projects.",
         )
@@ -366,73 +364,53 @@ pub fn add_dependency(
         "portfolio.dependency.add",
         "portfolio",
         &p.id,
-        json!({"from": from, "to": to}),
+        json!({"from": node(kind, &dep.dependent_id), "to": node(&share.kind, &share.item_id)}),
     )?;
     Ok(json!({"dependency": dependency_json(&dep)}))
 }
 
-pub(crate) fn node(kind: &str, id: &str) -> String {
+fn node(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 
-/// Every "waits on" edge in the org, keyed by `kind:id`: cross-project dependencies (in any portfolio), in-project task
-/// dependencies, and each milestone waiting on its own tasks. Both cycle checks (this one and `tasks::add_dependency`) walk it,
-/// so a loop through a task chain, a milestone or another portfolio is caught whichever edge is added last.
-pub(crate) fn org_dependency_graph(
-    tx: &mut Tx<'_>,
-    org_id: &str,
-) -> MiniResult<HashMap<String, Vec<String>>> {
-    let mut graph: HashMap<String, Vec<String>> = HashMap::new();
-    for (dependent_kind, dependent_id, kind, item_id) in tx.portfolio_dependency_edges(org_id)? {
-        graph
-            .entry(node(&dependent_kind, &dependent_id))
-            .or_default()
-            .push(node(&kind, &item_id));
-    }
-    for (task, blocker) in tx.task_dependency_edges(org_id)? {
-        graph
-            .entry(node("task", &task))
-            .or_default()
-            .push(node("task", &blocker));
-    }
-    // A milestone is only done when its tasks are, so it waits on each of them. Without these edges a loop through a
-    // milestone's tasks (task -> other project's milestone -> its task -> this milestone) would slip through.
-    for task in tx.tasks_for_org(org_id, None)? {
-        if let Some(milestone) = &task.milestone_id {
-            graph
-                .entry(node("milestone", milestone))
-                .or_default()
-                .push(node("task", &task.id));
-        }
-    }
-    Ok(graph)
-}
-
-/// Would `from -> to` close a loop in the org's dependency graph?
+/// Would `from -> to` close a loop in what the org's work waits on? The whole org counts, not one board or portfolio: a loop
+/// can run out through another project's item and back, or through a milestone, which is only done when its tasks are and so
+/// waits on each of them. Read from `to` outwards, so it costs what `to` waits on and not what the org has.
 pub(crate) fn creates_cycle(
     tx: &mut Tx<'_>,
     org_id: &str,
-    from: &str,
-    to: &str,
+    from: (&str, &str),
+    to: (&str, &str),
 ) -> MiniResult<bool> {
-    let graph = org_dependency_graph(tx, org_id)?;
-    let mut queue = VecDeque::from([to.to_owned()]);
+    type Item = (String, String);
+    let item = |(kind, id): (&str, &str)| -> Item { (kind.to_owned(), id.to_owned()) };
+    let mut across: HashMap<Item, Vec<Item>> = HashMap::new();
+    for (dependent_kind, dependent_id, kind, item_id) in tx.portfolio_dependency_edges(org_id)? {
+        across.entry((dependent_kind, dependent_id)).or_default().push((kind, item_id));
+    }
+    let from = item(from);
+    let mut queue = VecDeque::from([item(to)]);
     let mut seen = HashSet::new();
     while let Some(next) = queue.pop_front() {
         if next == from {
             return Ok(true);
         }
-        if !seen.insert(next.clone()) {
+        if seen.contains(&next) {
             continue;
         }
-        if seen.len() > 100_000 {
+        if seen.len() >= 100_000 {
             return Err(MiniError::invalid(
                 "The dependency graph is too large to safely validate.",
             ));
         }
-        if let Some(edges) = graph.get(&next) {
-            queue.extend(edges.iter().cloned());
-        }
+        queue.extend(across.remove(&next).unwrap_or_default());
+        let waits_on = match next.0.as_str() {
+            "task" => tx.task_dependencies(&next.1)?.into_iter().map(|(_, on)| on).collect(),
+            "milestone" => tx.task_ids_of_milestone(&next.1)?,
+            _ => Vec::new(),
+        };
+        queue.extend(waits_on.into_iter().map(|id| ("task".to_owned(), id)));
+        seen.insert(next);
     }
     Ok(false)
 }

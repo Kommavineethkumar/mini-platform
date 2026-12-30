@@ -4292,8 +4292,8 @@ impl SqliteTx<'_> {
         let ids = serde_json::to_string(task_ids).map_err(|e| MiniError::internal(e.to_string()))?;
         self.many(TASK_DEPENDENCIES_FOR, [ids], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    pub fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>> {
-        self.many("SELECT d.task_id, d.depends_on_task_id FROM task_dependencies d JOIN tasks a ON a.id = d.task_id JOIN tasks b ON b.id = d.depends_on_task_id WHERE a.org_id = ?1 AND b.org_id = ?1 ORDER BY d.task_id, d.depends_on_task_id", [org_id], |r| Ok((r.get(0)?, r.get(1)?)))
+    pub fn task_ids_of_milestone(&mut self, milestone: &str) -> MiniResult<Vec<String>> {
+        self.many("SELECT id FROM tasks WHERE milestone_id = ?1 ORDER BY id", [milestone], |r| r.get(0))
     }
     pub fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64> {
         self.one(
