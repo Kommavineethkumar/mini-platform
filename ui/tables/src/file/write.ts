@@ -36,7 +36,7 @@ export const plainCell = (s: string): string => (RUNS.test(s) && !HARMLESS.test(
 
 /** The sheet as a CSV file, its names in the first line. */
 export function csvBytes(sheet: FileSheet): Uint8Array {
-  const { cols, rows } = kept(sheet), put = (s: string): string => { const v = plainCell(s).replace(/\r\n?/g, "\n"); return /[",;\n\t]|^\s|\s$/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; };
+  const { cols, rows } = kept(sheet), put = (s: string): string => { const v = plainCell(s).replace(/\r\n?/g, "\n").replaceAll("\0", ""); return /[",;|\n\t]|^\s|\s$/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; };
   if (!cols.length) throw cannotSave("There is nothing in this table yet.");
   const line = (cells: string[]): string => `${cells.map(put).join(",") || '""'}\r\n`;
   const text = [line(cols.map((c) => sheet.columns[c]?.name ?? "")), ...rows.map((r) => line(cols.map((c) => sheet.text(r, c))))].join("");

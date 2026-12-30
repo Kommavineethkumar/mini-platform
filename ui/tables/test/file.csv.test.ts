@@ -1,6 +1,6 @@
 // Opening and saving CSV files: what is read, and that a save changes only the cells that were typed in.
 import { describe, expect, it } from "vitest";
-import { openTable, withCells } from "../src/file/index";
+import { csvBytes, newTable, openTable, withCells } from "../src/file/index";
 import type { FileSheet, SheetChanges, TableError } from "../src/types";
 import { bytesOf, textOf } from "./fileKit";
 
@@ -137,6 +137,21 @@ describe("saving a CSV", () => {
     expect(textOf(await save('"a","b"\n"x","1"\n', [[1, 0, "y"]]))).toBe('"a","b"\n"x","1"\n"y",""\n');
     expect(textOf(await save("a,b\n1,2\n\n\n", [[1, 0, "3"]]))).toBe("a,b\n1,2\n3,\n\n\n");
     expect(textOf(await save("a,b\n1,2\n", [[1, 0, " "], [2, 0, "3"]]))).toBe("a,b\n1,2\n3,\n");
+  });
+
+  it("opens again as it was: one list, whatever mark or character is typed into it", async () => {
+    const again = async (content: string, change: Partial<SheetChanges>): Promise<string[][]> => {
+      const saved = await (await open(content)).save([{ sheet: 0, cells: [], ...change }]), s = await (await openTable(saved, "a.csv")).sheet(0);
+      return [s.columns.map((c) => c.name), ...Array.from({ length: s.rows }, (_, r) => s.columns.map((_c, c) => s.text(r, c)))];
+    };
+    expect(await again("Shopping\nmilk\nbread\n", { cells: [{ row: 0, col: 0, text: "tea; green" }, { row: 1, col: 0, text: "eggs | 12" }] })).toEqual([["Shopping"], ["tea; green"], ["eggs | 12"]]);
+    expect(await again("Item,Cost\ntea; green,2\ncoffee; dark,3\n", { columns: [{ col: 0, name: "Item" }] })).toEqual([["Item"], ["tea; green"], ["coffee; dark"]]);
+    // So does a list made here, whatever its cells hold.
+    const made = await newTable({ columns: ["Page"], rows: [["News | Mini"], ["Help | Mini"]] });
+    expect(await again(textOf(csvBytes(await made.sheet(0))), {})).toEqual([["Page"], ["News | Mini"], ["Help | Mini"]]);
+    expect(await again("a,b\n1,2\n", { cells: [{ row: 0, col: 1, text: "x\0y" }] })).toEqual([["a", "b"], ["1", "xy"]]);
+    // Where the file says which mark is its own, the cell is written as it was typed.
+    expect(textOf(await (await open("a,b\n1,2\n")).save([{ sheet: 0, cells: [{ row: 0, col: 1, text: "x; y" }] }]))).toBe("a,b\n1,x; y\n");
   });
 
   it("writes in the file's own encoding, and says so when that cannot hold a character", async () => {

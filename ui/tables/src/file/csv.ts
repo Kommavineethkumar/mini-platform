@@ -73,9 +73,11 @@ const encode = (text: string, encoding: Encoding): Uint8Array =>
 // A tie goes to the one a person is least likely to write inside a cell: "1,5;2,5" is two numbers, not three.
 const MARKS = ["\t", ";", "|", ","];
 
+/** How much of a text it goes by. */
+const LOOKS_AT = 64_000;
 /** The separator that splits the first lines most evenly. A title above the table counts for little, as most lines decide. */
 export function separatorOf(text: string, start = 0): string {
-  const lines: number[][] = [], end = Math.min(text.length, start + 64_000);
+  const lines: number[][] = [], end = Math.min(text.length, start + LOOKS_AT);
   let row = MARKS.map(() => 0), quoted = false, any = false, before = "\n";
   const close = (): void => { if (any) lines.push(row); row = MARKS.map(() => 0); any = false; };
   for (let i = start; i < end && lines.length < 100; i++) {
@@ -204,9 +206,12 @@ class CsvCells implements Source {
 // ---------------------------------------------------------------------------------------------- saving
 
 const needsQuotes = (v: string, delim: string): boolean => v.includes(delim) || v.includes('"') || v.includes("\n") || v.includes("\r");
+/** Whether it holds a mark that parts cells in some file or other. */
+const holdsMark = (v: string): boolean => MARKS.some((m) => v.includes(m));
 /** A value as it is written: in quotes when it needs them, or when its neighbours have them. */
-function written(value: string, delim: string, quoted: boolean): string {
-  const v = value.replace(/\r\n?/g, "\n");
+function writtenBy(value: string, delim: string, quoted: boolean): string {
+  // A file with a character of no kind at all in it is taken for no text when it is opened again.
+  const v = value.replace(/\r\n?/g, "\n").replaceAll("\0", "");
   return quoted || needsQuotes(v, delim) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
@@ -227,9 +232,11 @@ const breakAt = (text: string, at: number): number => (text.charCodeAt(at) === C
 
 /**
  * The places in the text that change. A cell that was typed in is put in its place; a row that was taken out goes with its line
- * break; and only when a column comes or goes is every line put together again, of the same pieces it was made of.
+ * break; and only when a column comes or goes is every line put together again, of the same pieces it was made of. `plain`: a cell that
+ * is written holds any mark that could part cells in quotes, so that the file still says by itself which one does.
  */
-function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: SheetChanges): Splice[] {
+function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: SheetChanges, plain: boolean): Splice[] {
+  const written = (value: string, by: string, quoted: boolean): string => writtenBy(value, by, quoted || (plain && holdsMark(value)));
   const typed = new Map<number, Map<number, string>>(), out: Splice[] = [], { file } = source, known = sheet.parts.length;
   const placeOf = (col: number): number => {
     const part = sheet.parts[col];
@@ -250,6 +257,7 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: Shee
     const pieces = cols.map((col): string | null => {
       const text = cells?.get(col), p = line === null ? null : source.place(line, col);
       if (text !== undefined && !(p && line !== null && source.line(line, col) === text)) return written(text, delim, (line === null ? null : quotes(source, line, col, delim)) ?? quotedColumn(source, col, delim));
+      if (p && plain && line !== null && file.charCodeAt(p.from) !== QUOTE && holdsMark(source.line(line, col))) return written(source.line(line, col), delim, true);
       return p ? file.slice(p.from, p.to) : line === null ? written("", delim, quotedColumn(source, col, delim)) : null;
     });
     // A line that stops early goes on doing so, unless there is a cell to write further on.
@@ -321,6 +329,18 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: Shee
   return out;
 }
 
+/** As much of the text with these changes as `separatorOf` looks at. */
+function beginning(text: string, edits: readonly Splice[]): string {
+  const out: string[] = [];
+  let at = 0, size = 0;
+  for (const e of edits) {
+    if (size > LOOKS_AT) break;
+    const kept = text.slice(at, Math.min(e.from, at + LOOKS_AT)), more = e.insert.slice(0, LOOKS_AT);
+    out.push(kept, more); size += kept.length + more.length; at = e.to;
+  }
+  return out.join("") + (size > LOOKS_AT ? "" : text.slice(at, at + LOOKS_AT));
+}
+
 /** Whether a cell stands in quotes it could do without. Null when it says nothing: it is empty, or it needs them. */
 function quotes(source: CsvCells, line: number, col: number, delim: string): boolean | null {
   const p = source.place(line, col);
@@ -367,7 +387,10 @@ export async function openCsv(bytes: Uint8Array, work: Work, dayFirst: boolean):
       if (changes.some((c) => c.sheet !== 0)) throw cannotSave("This file has no such sheet.");
       const no = refuses(change);
       if (no) throw cannotSave(no);
-      const edits = splices(source, sheet, delim, withResults(sheet, change)).sort((a, b) => a.from - b.from || a.to - b.to);
+      const all = withResults(sheet, change), laid = (plain: boolean): Splice[] => splices(source, sheet, delim, all, plain).sort((a, b) => a.from - b.from || a.to - b.to);
+      let edits = laid(false);
+      // "Tea; green" typed into a list of one column would make two of it when the file is opened again.
+      if (!named && edits.length && separatorOf(beginning(text, edits), start) !== delim) edits = laid(true);
       const parts: Uint8Array[] = [], step = 1 << 22, quiet = work.quiet();
       const keep = async (a: number, b: number): Promise<void> => {
         for (let i = a; i < b;) {

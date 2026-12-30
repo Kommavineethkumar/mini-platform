@@ -504,7 +504,7 @@ describe("a table that is no file yet", () => {
   it("writes what a page said as text, never as a formula", async () => {
     await desk.make({ name: "Prices", columns: ["Item", "Note"], rows: [["Tea", "=HYPERLINK(\"http://x\")"], ["-5", "+cmd|x"]] });
     await desk.saveMade("Prices.csv");
-    expect(host.text("Prices.csv")).toBe("Item,Note\r\nTea,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n-5,'+cmd|x\r\n");
+    expect(host.text("Prices.csv")).toBe("Item,Note\r\nTea,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n-5,\"'+cmd|x\"\r\n");
   });
 });
 
