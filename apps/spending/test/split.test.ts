@@ -205,6 +205,14 @@ describe("the actions", () => {
       expect(await run("spending.restore.v1", r.undo.input as { together: string })).toMatchObject({ restored: 1, message: "Brought back 1 entry. 1 was in Spending already." });
       expect((await run("spending.month.v1", {})).total).toBe(60);
     });
+    it("does not bring back an entry that its app wrote again and the person split since", async () => {
+      const as = { app: "dev.mini.bills" }, bill = { amount: 2400, what: "Card", date: "2026-12-05", key: "n:1" };
+      const { entry: e } = await run("spending.add.v1", bill, as), tea = await add("10 tea"), r = await run("spending.delete.many.v1", { ids: [e.id, tea] });
+      const { entry: again } = await run("spending.add.v1", bill, as);
+      await run("spending.split.v1", { id: again.id, parts: PARTS });
+      expect(await run("spending.restore.v1", r.undo.input as { together: string })).toMatchObject({ restored: 1, message: "Brought back 1 entry. 1 was in Spending already." });
+      expect((await run("spending.month.v1", {})).total).toBe(2410);
+    });
     it("exports only the ones asked for", async () => {
       const ids = [await add("10 tea"), await add("20 bus")];
       const f = await run("spending.export.v1", { ids: [ids[1] ?? ""] });

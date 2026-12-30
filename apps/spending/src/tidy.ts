@@ -3,6 +3,7 @@ import { isStill, leftAs } from "@mini/sdk/undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type EntryOut, entryOut, nameOf } from "./answers";
 import { type Entry, NOTE_MAX, sum } from "./book";
+import { allEntries, isHere } from "./copies";
 import { dayInWords, monthOf } from "./days";
 import { WHAT_MAX } from "./entryText";
 import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
@@ -10,7 +11,7 @@ import { entriesWord } from "./importPlan";
 import { plainMoney, toDecimal } from "./money";
 import { fits, intact, leftIn, PARTS_MAX, partsOf, partsWith, wholeOf } from "./split";
 import { bytesOf } from "./parts";
-import { change, type Draft, eachMonth, look, lookFor, refuse, STEP_BYTES } from "./store";
+import { change, type Draft, eachMonth, look, lookFor, read, refuse, STEP_BYTES } from "./store";
 import type { Saved, Undo } from "./worker";
 
 /** The most entries one change takes: a full month of them. */
@@ -79,12 +80,11 @@ export async function restoreMany(ctx: WorkerCtx, set: string): Promise<{ entry:
   const gone = refuse("Those entries can no longer be brought back.", "not_found");
   const months = await look(ctx, (d) => d.trash.flatMap((t) => (t.set === set ? [monthOf(t.entry.date)] : [])));
   if (!months.length) throw gone;
-  const link = (e: Entry): string => (e.by ? `${e.by.app} ${e.by.key}` : ""), here = new Set<string>(), ids = new Set<string>();
-  await eachMonth(ctx, (_m, entries) => { for (const e of entries) { ids.add(e.id); if (e.by && !e.part) here.add(link(e)); } });
+  const here = await allEntries(ctx, (await read(ctx)).book.cash);
   return change(ctx, months, (d) => {
     const all = d.inTrash(set).flatMap((id) => d.fromTrash(id) ?? []), [first] = all;
     if (!first) throw gone;
-    const back = all.filter((e) => !ids.has(e.id) && !(e.by && here.has(link(e))));
+    const back = all.filter((e) => !isHere(e, here));
     for (const e of back) d.put(e);
     const entry = entryOut(back[0] ?? first, d.book), left = all.length - back.length;
     return {

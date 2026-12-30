@@ -48,21 +48,23 @@ function readCopy(from: string, value: unknown, book: Book): Inside {
 
 /** What is here already. The app that wrote an entry, or the bank file it came from, may have brought it again under another id. */
 /** The parts of one that was split have its link and its row: each says whose it is, so one part is no reason to leave another out. */
-interface Here { ids: Set<string>; links: Map<string, string>; rows: Map<string, string> }
+export interface Here { ids: Set<string>; links: Map<string, string>; rows: Map<string, string> }
 const linkOf = (e: Entry): string => (e.by ? `${e.by.app} ${e.by.key}` : "");
 const rowOf = (e: Entry, cash: Cash): string => e.src ?? markOf(e, cash);
 function note(here: Here, entries: readonly Entry[], cash: Cash): void {
   for (const e of entries) { here.ids.add(e.id); here.rows.set(rowOf(e, cash), e.part?.id ?? ""); if (e.by) here.links.set(linkOf(e), e.part?.id ?? ""); }
 }
-async function allEntries(ctx: WorkerCtx, cash: Cash): Promise<Here> {
+export async function allEntries(ctx: WorkerCtx, cash: Cash): Promise<Here> {
   const here: Here = { ids: new Set(), links: new Map(), rows: new Map() };
   await eachMonth(ctx, (_m, entries) => { note(here, entries, cash); });
   return here;
 }
+const other = (found: string | undefined, e: Entry): boolean => found !== undefined && (!found || found !== e.part?.id);
+/** The entry itself is here, or the app that wrote it has written it again. */
+export const isHere = (e: Entry, here: Here): boolean => here.ids.has(e.id) || (!!e.by && other(here.links.get(linkOf(e)), e));
 /** The same copy without what is here already. */
 function fresh(c: Inside, here: Here, book: Book): Inside {
-  const other = (found: string | undefined, e: Entry): boolean => found !== undefined && (!found || found !== e.part?.id);
-  const has = (e: Entry): boolean => here.ids.has(e.id) || (!!e.by && other(here.links.get(linkOf(e)), e)) || ((!!e.from || !!e.src) && other(here.rows.get(rowOf(e, book.cash)), e));
+  const has = (e: Entry): boolean => isHere(e, here) || ((!!e.from || !!e.src) && other(here.rows.get(rowOf(e, book.cash)), e));
   const limitOf = (id: string): number | null | undefined => (id ? book.categories.find((x) => x.id === id)?.limit : book.limit);
   return { ...c, entries: c.entries.filter((e) => !has(e)), categories: c.categories.filter((x) => !book.categories.some((k) => k.id === x.id)), limits: new Map([...c.limits].filter(([id]) => !limitOf(id))) };
 }
