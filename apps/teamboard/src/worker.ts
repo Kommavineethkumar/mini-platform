@@ -10,7 +10,7 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf, telling } from "./tellRoutines";
 import { type SentAway, sendAway, waitingKey } from "./sendAway";
 import { realDay } from "./comesRound";
-import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
+import { assigneeUserId, bare, boardDoneColumn, checkFieldFilter, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
 import type { BoardData, Comment, Ctx, FieldDef, MyTask, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
@@ -620,6 +620,7 @@ export default defineWorker<Actions & MoveActions>({
     const want = input?.fields;
     if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw Object.assign(new Error('"fields" must be an object like {"Priority": "High"}.'), { code: "invalid_input" });
     const defs = data.board.fields ?? [];
+    if (want) checkFieldFilter(visibleFields(defs), want);
     const done = boardDoneColumn(data.board);
     const tasks = data.tasks
       .filter((t: Task) => !col || t.column === col)

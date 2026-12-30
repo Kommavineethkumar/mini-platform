@@ -211,6 +211,14 @@ describe("teamboard.tasks.list.v1", () => {
     expect(r.tasks[2].assignee).toBe("agent:Parity agent");
   });
 
+  it("refuses a field the board does not have, also when no task is left to look at", async () => {
+    const { p, ctx } = await seeded();
+    const no = expect.objectContaining({ code: "invalid_input", message: expect.stringContaining('This board has no field "Sprint"') });
+    await expect(list({ column: "review", fields: { Sprint: "1" } }, ctx)).rejects.toEqual(no);
+    p.tasks.length = 0;
+    await expect(list({ fields: { Sprint: "1" } }, ctx)).rejects.toEqual(no);
+  });
+
   it("says what is held up and by what where the portal knows, and nothing where it does not", async () => {
     const { p, ctx } = await seeded();
     const set = (n: number, o: Partial<Task>) => { p.tasks.splice(n, 1, { ...p.tasks[n], ...o } as Task); };

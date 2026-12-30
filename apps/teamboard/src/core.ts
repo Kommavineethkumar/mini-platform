@@ -691,11 +691,17 @@ export function matchesField(def: FieldDef, values: FieldValues | undefined, wan
   }
 }
 
+/** Refuses a `fields` filter that names a field the board does not have, whatever its tasks are. */
+export function checkFieldFilter(defs: FieldDef[], filter: Record<string, unknown>): void {
+  for (const key of Object.keys(filter)) if (!findField(defs, key)) throw noField(defs, key);
+}
+const noField = (defs: FieldDef[], key: string) => wrong(`This board has no field "${key}". Fields: ${defs.map((d) => d.name).join(", ") || "none"}.`);
+
 /** The worker's `fields` filter: every key must match. Unknown fields say which exist. */
 export function matchesFieldFilter(defs: FieldDef[], values: FieldValues | undefined, filter: Record<string, unknown>, people: Person[] = []): boolean {
   return Object.entries(filter).every(([key, want]) => {
     const def = findField(defs, key);
-    if (!def) throw wrong(`This board has no field "${key}". Fields: ${defs.map((d) => d.name).join(", ") || "none"}.`);
+    if (!def) throw noField(defs, key);
     return matchesField(def, values, want, people);
   });
 }
