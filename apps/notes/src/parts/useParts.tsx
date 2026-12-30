@@ -87,7 +87,7 @@ export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { sel
       const from = changeOf(ta.value, lf(after)), to = lf(after.slice(0, at)).length;
       applyEdit(ta, { ...from, selFrom: to, selTo: to });
     }
-    if (draftRef.current !== after) { draftRef.current = after; onInput(after); }
+    if (draftRef.current !== after) { onInput(after); }
     const end = after.indexOf("\n", at), spot = end < 0 ? after.length : end;
     // In Preview the page is drawn from the new text first.
     setTimeout(() => showSpot(lf(after), lf(after.slice(0, spot)).length, lf(after.slice(0, spot)).length, taRef.current, previewRef.current), 0);

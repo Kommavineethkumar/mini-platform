@@ -50,7 +50,6 @@ export function useSeamLandings(
     const next = undoLanding(draftRef.current, l);
     if (next === null) return { ok: false, reason: "It was changed since, so Notes left it as it is." };
     landings.current.drop(token);
-    draftRef.current = next;
     onInput(next);
     announce("Took it back out of the note.");
     return { ok: true };
@@ -75,7 +74,6 @@ export function useSeamLandings(
     const next = swapLanding(draftRef.current, l, text);
     if (next === null) return { ok: false, reason: "It was changed since, so Notes left it as it is." };
     l.at = next.at; l.inserted = text;
-    draftRef.current = next.draft;
     onInput(next.draft);
     announce("Took the change into the note.");
     return { ok: true };
@@ -100,7 +98,6 @@ export function useSeamLandings(
     const ta = taRef.current;
     const at = ta && document.activeElement === ta ? ta.selectionEnd : quoteAt(quoteCaret.current, open.id, draft);
     const put = insertQuote(draft, at, quoteBlock(q));
-    draftRef.current = put.draft;
     onInput(put.draft);
     const landing = landings.current.add({ noteId: open.id, at: put.at, inserted: put.inserted, replaced: "" });
     return { ok: true, landing };

@@ -693,6 +693,7 @@ export function App() {
   // endregion
   /** Typing puts away what changed since the note was read (since/). */
   const sinceTyped = useRef(() => {});
+  /** The open note's text is `text` now. `draftRef` still holds the one before it here, so a caller leaves that alone: the save names the version it was made on by it, and Undo the step. */
   const onInput = (text: string) => {
     sinceTyped.current();
     // A passage lifted from this note is followed through the edit (a living source, above).
@@ -1348,7 +1349,6 @@ export function App() {
       if (readOnlyRef.current) { denied(); return; }
       const next = toggleTaskLine(draftRef.current, line, checked);
       if (next === draftRef.current) return;
-      draftRef.current = next;
       onInput(next);
       void flush();
     },
@@ -1668,7 +1668,7 @@ export function App() {
   const listAgain = useListAgain({
     untouched: (noteId, text) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === text &&
       workspace.current === mini.context?.workspace && !readOnlyRef.current && !composingNote() && !conflictRef.current && !deletingRef.current,
-    write: (text) => { pageDropRef.current.forget(); putAnswerRef.current.forget(); draftRef.current = text; onInput(text); void flush(); },
+    write: (text) => { pageDropRef.current.forget(); putAnswerRef.current.forget(); onInput(text); void flush(); },
   });
   listAgainRef.current = listAgain;
   const toggleTask = useCallback((line: number, checked: boolean) => {

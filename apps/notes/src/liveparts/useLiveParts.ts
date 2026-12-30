@@ -61,7 +61,7 @@ export function useLiveParts(refs: NotesRefs, { sel, draft, notes, readOnly, fix
   const acts = useMemo((): PartActs => {
     const line = (make: (text: string) => string | null, said: string) => {
       const s = selRef.current, before = draftRef.current, after = make(before);
-      if (s.kind !== "note") { if (after !== null) { draftRef.current = after; onInput(after); live.current.announce(said); } return; }
+      if (s.kind !== "note") { if (after !== null) { onInput(after); live.current.announce(said); } return; }
       if (after === null || !live.current.change(s.id, before, after, said)) live.current.fail("The note has changed since, so it was left as it is.");
     };
     return {

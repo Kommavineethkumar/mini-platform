@@ -149,7 +149,7 @@ export function useMoveWords({ on, sel, draft, text, mode, notes, room, shared, 
       ta.scrollTop = top;
       keepInView(ta, spot);
     } else setTimeout(() => previewRef.current?.focus({ preventScroll: true }), 0);
-    if (draftRef.current !== after) { draftRef.current = after; onInput(after); }
+    if (draftRef.current !== after) { onInput(after); }
   };
   const takeBackThere = async (t: Target): Promise<boolean> => (t.made ? await writer.unmake(t.id, t.title, t.after) === null
     : "after" in await writer.change(t.id, t.title, (now) => (now === t.after ? t.before : null)));

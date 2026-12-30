@@ -100,7 +100,7 @@ export function useGoThrough(refs: NotesRefs, { sel, draft, text, notes, room, p
   /** This is the note and the text that were gone through, and they may be changed. */
   const untouched = (was: string) => selRef.current.kind === "note" && selRef.current.id === noteId && draftRef.current === was && ws === workspace.current && ws === mini.context?.workspace &&
     !readOnlyRef.current && !composing() && !conflictRef.current && !deletingRef.current;
-  const put = async (words: string) => { draftRef.current = words; onInput(words); return flush(); };
+  const put = async (words: string) => { onInput(words); return flush(); };
   const keepRun = (at: number, into?: Into) => change((k) => { const { now, ...rest } = withRun(k, runOf(list, k.now ?? going, at)); return { ...rest, ...(into === "own" || into === "under" ? { into } : {}) }; });
 
   const write = async (into: Into, fix: boolean): Promise<string | null> => {

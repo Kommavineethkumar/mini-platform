@@ -186,7 +186,7 @@ export function useToday(
     }
   };
   /** Put `text` in the open note and save it, as typing does; false when it could not be saved (the words stay in the editor). */
-  const write = async (text: string) => { draftRef.current = text; onInput(text); return flush(); };
+  const write = async (text: string) => { onInput(text); return flush(); };
   const open = (id: string, ws0: string | undefined, source: typeof store.current) => here(ws0, source) && selRef.current.kind === "note" && selRef.current.id === id;
   const focusStrip = () => setTimeout(() => strip.current?.querySelector<HTMLElement>(".day-act")?.focus(), 0);
 

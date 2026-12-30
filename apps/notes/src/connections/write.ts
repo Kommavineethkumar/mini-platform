@@ -52,7 +52,6 @@ export function useWriter(
     const before = draftRef.current, after = make(before);
     if (after === null) return { id, why: `${name} has no such link any more.` };
     const ta = taRef.current, at = ta && ([ta.selectionStart, ta.selectionEnd, ta.scrollTop] as const);
-    draftRef.current = after;
     onInput(after);
     if (ta && at) setTimeout(() => { if (ta.isConnected && ta.value === after) { ta.setSelectionRange(at[0], at[1]); ta.scrollTop = at[2]; } }, 0);
     return await flush() ? { id, before, after } : { id, why: `${name} could not be saved. The words are still in the note.` };

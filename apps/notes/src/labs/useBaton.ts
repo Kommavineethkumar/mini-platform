@@ -203,7 +203,7 @@ export function useBaton(
   const batonWrite = (next: string, edits: HeldEdit[], said: string) => {
     const before = draftRef.current;
     setHeld(withoutIds(heldRef.current, edits.map((e) => e.id)));
-    draftRef.current = next; onInput(next);
+    onInput(next);
     setBatonUndo({ before, after: next, edits });
     announce(said);
   };
@@ -232,7 +232,7 @@ export function useBaton(
     if (!u || !batonHere() || draftRef.current !== u.after) { setBatonUndo(null); return; }
     setBatonUndo(null);
     setHeld(holdMore(u.edits, heldRef.current));
-    draftRef.current = u.before; onInput(u.before);
+    onInput(u.before);
     announce("Put the note back as it was.");
   };
   const batonHand = async () => {

@@ -7,13 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
-const at = vi.hoisted(() => ({ ctx: undefined as unknown, noteId: "", saves: 0, gate: undefined as Promise<void> | undefined, fail: undefined as number | undefined, lose: false, listeners: new Map<string, Set<(v: unknown) => void>>() }));
+const at = vi.hoisted(() => ({ ctx: undefined as unknown, noteId: "", mode: undefined as string | undefined, saves: 0, gate: undefined as Promise<void> | undefined, fail: undefined as number | undefined, lose: false, listeners: new Map<string, Set<(v: unknown) => void>>() }));
 const lost = () => Object.assign(new Error("Can't reach Mini"), { code: "network_error" });
 const ctx = () => at.ctx as ReturnType<typeof fakeCtx>["ctx"];
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<object>()),
   mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return { noteId: at.noteId }; }, slot: "full-page" },
+    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return { noteId: at.noteId, ...(at.mode ? { mode: at.mode } : {}) }; }, slot: "full-page" },
     on: (name: string, cb: (v: unknown) => void) => { const all = at.listeners.get(name) ?? new Set(); at.listeners.set(name, all); all.add(cb); return () => { all.delete(cb); }; },
     handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
@@ -43,7 +43,7 @@ const otherWindow = async (change: (text: string) => string) => { await vi.advan
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  at.ctx = fakeCtx().ctx; at.saves = 0; at.gate = undefined; at.fail = undefined; at.lose = false; at.listeners.clear();
+  at.ctx = fakeCtx().ctx; at.saves = 0; at.mode = undefined; at.gate = undefined; at.fail = undefined; at.lose = false; at.listeners.clear();
   at.noteId = (await worker["notes.create.v1"]({ text: "Trip\n- tickets\n- hotel\n" }, ctx())).id;
   root = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(<App />, root); });
@@ -148,6 +148,20 @@ it("takes back what was typed, and only that, after the Agent wrote in the note"
   await press("Z", { shiftKey: true });
   await pass(2_000);
   expect((await stored()).text).toBe("Trip\n- tickets\n- hotel\n- sun cream\n\nFlight is at 9:40");
+});
+
+it("keeps a line the Agent added a moment before a to-do was ticked in the preview, and Undo takes the tick back alone", async () => {
+  await act(async () => { render(null, root); });
+  at.noteId = (await worker["notes.create.v1"]({ text: "Trip\n- [ ] tickets\n- hotel" }, ctx())).id;
+  at.mode = "split";
+  await act(async () => { render(<App />, root); });
+  await pass(50);
+  await worker["notes.append.v1"]({ id: at.noteId, text: "Flight is at 9:40" } as never, { ...ctx(), actor: { kind: "agent" } } as never);
+  await act(async () => { root.querySelector<HTMLInputElement>(".preview input[type=checkbox]")?.click(); });
+  await pass(2_000);
+  expect((await stored()).text).toBe("Trip\n- [x] tickets\n- hotel\n\nFlight is at 9:40");
+  await press("z");
+  expect(editor().value).toBe("Trip\n- [ ] tickets\n- hotel\n\nFlight is at 9:40");
 });
 
 it("leaves the text box its own undo while nothing but typing went into it", async () => {
