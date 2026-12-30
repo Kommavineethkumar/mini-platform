@@ -343,12 +343,20 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
     for (const e of early) if (e.watchId === id) deliver(e);
     early.length = 0;
     let ended = false;
-    return () => {
+    const end = (tell: () => Promise<unknown>) => {
       if (ended) return;
       ended = true;
       off();
-      void c.cap("host.fs", "unwatch", { watchId: id }).catch(() => {});
+      globalThis.removeEventListener?.("pagehide", hide);
+      void tell().catch(() => {});
     };
+    // A view that closes or loads again ends its watches: the host counts them for the whole app, and would keep these until Mini restarts.
+    // `keepalive`: the page is gone before an ordinary call leaves.
+    const hide = (e: Event) => {
+      if (!(e as PageTransitionEvent).persisted) end(() => c.fetch("/api/v1/cap/host.fs/unwatch", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ watchId: id }) }));
+    };
+    globalThis.addEventListener?.("pagehide", hide);
+    return () => end(() => c.cap("host.fs", "unwatch", { watchId: id }));
   }
   return {
     read,

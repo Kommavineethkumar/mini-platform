@@ -7,9 +7,10 @@ const DIR = "/granted/src";
 function setup(answer: () => Promise<unknown> = async () => ({ watchId: "fsw_1" })) {
   const subs = new Set<(e: MiniEvent) => void>();
   const cap = vi.fn(async (_c: string, op: string) => (op === "watch" ? answer() : { ok: true }));
-  const fs = makeFs({ cap } as never, (_t, cb) => { subs.add(cb); return () => { subs.delete(cb); }; });
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) => new Response("{}"));
+  const fs = makeFs({ cap, fetch } as never, (_t, cb) => { subs.add(cb); return () => { subs.delete(cb); }; });
   const emit = (watchId: string, changes: unknown[]) => { for (const cb of subs) cb({ type: "fs.changed", at: 0, watchId, changes }); };
-  return { fs, cap, subs, emit };
+  return { fs, cap, fetch, subs, emit };
 }
 
 it("delivers changes of its own watch only, and ends it with unwatch", async () => {
@@ -40,4 +41,28 @@ it("stops listening when the host refuses the watch", async () => {
   const { fs, subs } = setup(async () => { throw new Error("nothing to watch at that path"); });
   await expect(fs.watch("missing", () => {})).rejects.toThrow("nothing to watch");
   expect(subs.size).toBe(0);
+});
+
+it("ends its watch when the view closes, with a call that outlives the page, and not when the page is only kept for later", async () => {
+  const page = new EventTarget();
+  vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
+  vi.stubGlobal("removeEventListener", page.removeEventListener.bind(page));
+  try {
+    const { fs, cap, fetch, subs } = setup();
+    const stop = await fs.watch(DIR, () => {});
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    expect(fetch).not.toHaveBeenCalled();
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe("/api/v1/cap/host.fs/unwatch");
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST", keepalive: true, body: JSON.stringify({ watchId: "fsw_1" }) });
+    expect(subs.size).toBe(0);
+    stop();
+    // One that was ended before is not ended again.
+    const { fs: other, fetch: later } = setup();
+    (await other.watch(DIR, () => {}))();
+    page.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+    expect(later).not.toHaveBeenCalled();
+    expect(cap.mock.calls.filter((c) => c[1] === "unwatch")).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
 });
