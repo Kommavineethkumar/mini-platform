@@ -96,8 +96,10 @@ export async function signedIn(client: Client): Promise<string | null> {
 /** What counts as new: since the person's own last check-in, or the last 7 days when there is none or it cannot be read. */
 async function readSince(client: Client, c: Context, now: number): Promise<Since> {
   try {
-    const feed = await updates(client, c);
-    return sinceOf(feed.length ? lastOwn(feed, !personal(c) && c.project ? await signedIn(client) : "only-me") : null, now);
+    const near = await updates(client, c), shared = !personal(c) && !!c.project;
+    const me = !near.length ? null : shared ? await signedIn(client) : "only-me", last = lastOwn(near, me);
+    // In a large team one's own may be further back than the newest ones.
+    return sinceOf(last ?? lastOwn(await readFurther(client, c, near, () => !me), me), now);
   } catch { return sinceOf(null, now, true); }
 }
 /** What the person picked for today, when the Board here offers it. */
@@ -127,6 +129,12 @@ export async function updates(client: Client, c: Context, most?: number): Promis
   }
   return savedHistory((await client.get(key(c, "updates"))) ?? []);
 }
+/** The newest fifty say hardly more than a day of a large team. Where they do not say `enough`, as many as the portal sends are read. */
+export const readFurther = async (client: Client, c: Context, near: Update[], enough: (feed: Update[]) => boolean): Promise<Update[]> =>
+  personal(c) || !c.project || near.length < FEED_FIRST || enough(near) ? near : updates(client, c, FEED_MOST);
+export const updatesUntil = async (client: Client, c: Context, enough: (feed: Update[]) => boolean): Promise<Update[]> => readFurther(client, c, await updates(client, c), enough);
+/** Whether they go back to a moment. */
+export const reachesBack = (feed: readonly Update[], to: number): boolean => feed.some(u => u.createdAt <= to);
 /** The page of a project's check-ins that comes before this one, newest first. Null from a portal that cannot look back that far yet: it sends the newest ones again. */
 export async function earlierThan(client: Client, c: Context, u: Pick<Update, "id" | "createdAt">): Promise<Update[] | null> {
   const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates?limit=${FEED_MOST}&before=${u.createdAt}&beforeId=${encodeURIComponent(u.id)}`);

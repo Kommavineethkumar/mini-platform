@@ -64,6 +64,7 @@ import { useMoved } from "./useMoved";
 import { AskFor } from "./AskFor";
 import { followed, typedBlockers, type Asking } from "./askHelp";
 import { BlockerList } from "./BlockerList";
+import { RECENT_MS } from "./openBlockers";
 import { useOpenBlockers } from "./useOpenBlockers";
 import { Needs } from "./Needs";
 import { useNeeds } from "./useNeeds";
@@ -98,7 +99,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, wasRefused, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, reachesBack, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -318,6 +319,8 @@ export function App() {
         if (!current()) return;
         setFeed(u); setReadTo(u.length >= (most ?? FEED_FIRST) ? most ?? FEED_FIRST : 0);
         setFeedError(null);
+        // Who has checked in this week and what is in their way go back seven days. In a large team the first ones do not.
+        if (most === undefined && !personal(ctx) && ctx.project && u.length >= FEED_FIRST && !reachesBack(u, Date.now() - RECENT_MS)) setFurther(ctx);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
         if (mode !== "goals" && !personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
           const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);

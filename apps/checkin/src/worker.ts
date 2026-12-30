@@ -15,12 +15,12 @@ import { goalsOf, goalsProblem, ROOM as GOALS_ROOM, type GoalEntry, type GoalsVa
 import { listGoals, ownGoals, sayOwnGoal, type GoalsIn, type GoalsOut, type SayIn, type SayOut } from "./ownGoals";
 import { listHighlights, ownMoments, setOwnHighlight, type HighlightsIn, type HighlightsOut, type SetIn, type SetOut } from "./ownHighlights";
 import { LIST_EVENTS, meetProblem, whereOf } from "./meet";
-import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayKey, wayProblem } from "./openBlockers";
+import { openBlockers, RECENT_MS, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayKey, wayProblem } from "./openBlockers";
 import { blockersOf } from "./replies";
 import { isGoing, KEY as ROUND_KEY, ROOM as ROUND_ROOM, type RoundEntry, roundProblem, type RoundValue, written } from "./round";
 import { dueNow, ME, OWN_WORDS, readOwn, setOwn } from "./remindMe";
 import { deleteCheckin, listCheckins, type ListIn, type ListOut, restoreCheckin, type Undo, updateOwn, type UpdateIn } from "./ownActions";
-import { board, guardedInvoke, key as keyOf, makeDraft, milestones, post, projectPeople, signs, updates, type Client } from "./service";
+import { board, guardedInvoke, key as keyOf, makeDraft, milestones, post, projectPeople, reachesBack, readFurther, signs, updates, updatesUntil, type Client } from "./service";
 import { approveRun, checkKv, listCheckIds, listChecks, previewCheck, removeCheck, runCheck, runsKv, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters, CheckRun, ProjectCheck } from "./projectcheck";
 import { answerReminder, removeReminder, runReminder, setReminder as keepReminder, type AnswerOutput, type RemindEnv, type RunOutput, type SetOutput } from "./remindRun";
@@ -171,8 +171,8 @@ async function remind(ctx: WorkerCtx, input: RemindInput, now: number): Promise<
   if (entries.some(e => e.id === awayId(day.day, who) && e.by === who)) return no;
   const me = await client.request<{ user?: { id?: string } }>("GET", "me");
   if (bare(me.user?.id) !== who) return no;
-  const feed = await updates(client, c);
-  if (written(feed, day.opens).some(u => u.who === who) || await isAway(client, c, feed, who, day.day, now)) return no;
+  const has = (list: Update[]) => written(list, day.opens).some(u => u.who === who), feed = await updatesUntil(client, c, list => has(list) || reachesBack(list, day.opens));
+  if (has(feed) || await isAway(client, c, feed, who, day.day, now)) return no;
   await client.invoke(SHOW, { text: reminderWords(input.place || "your project", day, isTimeZone(input.zone) ? input.zone : plan.zone).slice(0, 300) });
   return { shown: true };
 }
@@ -238,7 +238,7 @@ const afterKey = (id: string): string => id.slice(2).split("~")[0] ?? "";
  * fresh, so what they no longer list is not waited for. Who the person is, is the Portal's word, and it is asked only when
  * something in the copy may be theirs.
  */
-async function waitsHere(ctx: WorkerCtx, client: Client, c: Context, feed: Update[], now: number): Promise<Wait[]> {
+async function waitsHere(ctx: WorkerCtx, client: Client, c: Context, newest: Update[], now: number): Promise<Wait[]> {
   const open = (room: string) => openCopy(ctx, c, room).catch(() => null);
   const [way, hand, days, going, kept] = await Promise.all([open(WAY_ROOM), open(HAND_ROOM), open(DAYS_ROOM), open(ROUND_ROOM), client.get<unknown>(keyOf(c, LOOKED)).catch(() => null)]);
   const planned = await days?.read<DaysValue>(id => id === KEY, daysProblem), plan = planned?.find(e => e.id === KEY)?.value, there = (kept as Partial<Looked> | null)?.zone, zone = isTimeZone(there) ? there : plan?.kind === "days" ? plan.zone : "UTC";
@@ -247,6 +247,7 @@ async function waitsHere(ctx: WorkerCtx, client: Client, c: Context, feed: Updat
   if (!way?.ids.some(id => /^[qm]:/.test(id)) && !hand?.ids.some(id => id.startsWith("h:")) && !shows && !round) return [];
   const me = bare((await client.request<{ user?: { id?: string } }>("GET", "me")).user?.id);
   if (!me) return [];
+  const feed = await readFurther(client, c, newest, list => reachesBack(list, now - RECENT_MS)).catch(() => newest);
   const looked: Looked | null = readLooked(kept, me), names = new Map(written(feed, -Infinity).map(u => [u.who, u.author?.name.trim() ?? ""])), nameOf = (id: string) => names.get(id);
   // What I was asked about, and my own blockers that were brought to a meeting. A key has no "~" in it (wayKey), and after it comes whose entry it is.
   const own = new Set(written(feed, -Infinity).filter(u => u.who === me).flatMap(u => blockersOf(u).map(b => wayKey(me, b.words))));
@@ -302,7 +303,7 @@ async function goalsHere(ctx: WorkerCtx, input: GoalsIn | undefined): Promise<Go
   if (personal(c) || !c.project) { const own = await ownGoals(client, c); return listGoals(own.goals, input, own.seen, now); }
   const [copy, way] = await Promise.all([openCopy(ctx, c, GOALS_ROOM), openCopy(ctx, c, WAY_ROOM).catch(() => null)]);
   if (!copy) return listGoals(null, input, { feed: null, open: null, shared: true }, now);
-  const [me, feed, people] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updates(client, c).catch(() => null), projectPeople(client, c).catch(() => null)]);
+  const [me, feed, people] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updatesUntil(client, c, list => reachesBack(list, now - RECENT_MS)).catch(() => null), projectPeople(client, c).catch(() => null)]);
   const entries: GoalEntry[] = [];
   for (let i = 0; i < copy.ids.length; i += READ_CAP) { const some = new Set(copy.ids.slice(i, i + READ_CAP)); entries.push(...await copy.read<GoalsValue>(id => some.has(id), goalsProblem, me) ?? []); }
   const names = new Map(people?.map(p => [p.id, p.name])), nameOf = (id: string) => names.get(id);

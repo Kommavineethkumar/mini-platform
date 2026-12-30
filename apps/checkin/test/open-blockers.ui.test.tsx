@@ -48,6 +48,13 @@ it("lists the open blockers above the check-ins: the words, whose, how long ago,
   expect(act1("API keys").getAttribute("aria-label")).toBe("I can help with “API keys”");
 });
 
+it("lists what somebody wrote two days ago in a team whose newest fifty are from today", async () => {
+  state.updates = [...Array.from({ length: 60 }, (_, i) => post(`n${i}`, NOW - (i + 1) * 60_000, body("- Demo", "", ""), { id: `t${i % 30}`, name: `Person ${i % 30}` })), ...feed];
+  await mount(App);
+  await settle();
+  expect(rows().map(r => r.textContent)).toEqual([expect.stringContaining("Budget"), expect.stringContaining("Legal review"), expect.stringContaining("API keys")]);
+});
+
 it("has nothing when nobody is blocked, in a personal workspace, or before it is known what was cleared", async () => {
   state.updates = [post("a1", NOW, body("- Demo", "", ""), asha)];
   await mount(App);

@@ -269,7 +269,7 @@ describe("a person's own reminder on a check-in day", () => {
         if (op === "set") timers.push({ ...a, spec: { at: a.daily, days: a.days } });
         return {};
       }
-      if (name === "portal.api") return { status: o.portal ?? 200, body: a.path === "me" ? { user: { id: o.me ?? "u1", name: "Asha" } } : a.path.includes("/board") ? { people: o.people ?? [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }] } : { updates: o.posts ?? [] } };
+      if (name === "portal.api") return { status: o.portal ?? 200, body: a.path === "me" ? { user: { id: o.me ?? "u1", name: "Asha" } } : a.path.includes("/board") ? { people: o.people ?? [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }] } : { updates: (o.posts ?? []).slice(0, Number(/limit=(\d+)/.exec(a.path)?.[1] ?? 50)) } };
       return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
     };
     if (o.on !== false) await setReminder(cap, shared, { ...plan, time: "09:00" }, input, Date.now());
@@ -293,6 +293,11 @@ describe("a person's own reminder on a check-in day", () => {
     expect((await run({ posts: [post("u2", BY - 60 * MIN), post("u1", BY - 7 * 24 * 60 * MIN)] })).words).toHaveLength(1);
     expect((await run({ copy: [META, days, away("u1")] })).words).toEqual([]);
     expect((await run({ copy: [META, days, away("u2")] })).words).toHaveLength(1);
+  });
+  it("is quiet once they checked in, also when fifty others have since", async () => {
+    const others = Array.from({ length: 60 }, (_, i) => post(`u${i + 2}`, BY - (31 + i / 10) * MIN));
+    expect((await run({ posts: [...others, post("u1", BY - 60 * MIN)] })).words).toEqual([]);
+    expect((await run({ posts: others })).words).toHaveLength(1);
   });
   it("is quiet while they are away by Schedule, and not for what is not surely theirs", async () => {
     const away = (person: string, more: object = {}) => ({ events: [], away: [{ person, from: "2026-12-14", to: "2026-12-16", ...more }] });

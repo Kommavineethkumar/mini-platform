@@ -33,7 +33,7 @@ function world(ctx: { workspace: string; account?: string; org?: string; project
     },
     request: async <T,>(_m: string, path: string) => {
       if (w.down) throw new Error("offline");
-      return (path === "me" ? { user: { id: w.me } } : path.endsWith("/updates") ? { updates: w.feed } : answer()) as T;
+      return (path === "me" ? { user: { id: w.me } } : path.includes("/updates") ? { updates: w.feed.slice(0, Number(/limit=(\d+)/.exec(path)?.[1] ?? 50)) } : answer()) as T;
     },
     invoke: async <T,>(action: string) => {
       if (action === "teamboard.tasks.list.v1") return answer() as T;
@@ -144,6 +144,15 @@ describe("the reminder", () => {
     expect(await fire()).toEqual({ shown: false, why: "checked_in" });
     w.feed = [checkin(at(24, 9), "usr_other")];
     expect(await fire()).toMatchObject({ shown: true });
+  });
+  it("finds one's own check-in in a large team, behind fifty newer ones", async () => {
+    const { w, fire, set } = world(TEAM), others = Array.from({ length: 70 }, (_, i) => checkin(at(24, 17) - i * MIN, `usr_${i}`));
+    w.tasks = [task("a", "done", at(24, 8))];
+    await set();
+    w.feed = [...others, checkin(at(24, 9), "usr_me")];
+    expect(await fire()).toEqual({ shown: false, why: "checked_in" });
+    w.feed = [...others, checkin(at(22), "usr_me")];
+    expect(await fire()).toMatchObject({ shown: true, card: { subtitle: "1 thing finished since Tuesday" } });
   });
   it("is silent for someone who said Not today", async () => {
     const { w, env, fire, set } = world(TEAM);

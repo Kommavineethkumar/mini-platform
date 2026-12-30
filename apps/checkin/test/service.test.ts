@@ -9,6 +9,14 @@ describe("portal requests", () => {
     expect(await makeDraft(client, context)).toMatchObject({ done: "- Shipped", suggestedHealth: "on_track" });
     expect(request).toHaveBeenCalledWith("GET", "projects/p_1/board?assignee=me");
   });
+  it("drafts from the person's own last check-in in a large team, where the newest fifty are all by others", async () => {
+    const now = Date.now(), HOUR = 3_600_000, by = (id: string, createdAt: number) => ({ id: `${id}${createdAt}`, health: "on_track", createdAt, body: "## Completed\n- Old news\n\n## Up next\nNone\n\n## Blockers\nNone", author: { id, name: id } });
+    const all = [...Array.from({ length: 120 }, (_, i) => by(`u${i % 40}`, now - (i + 1) * HOUR / 4)), by("me", now - 40 * HOUR)];
+    const request = vi.fn(async (_: string, path: string) => path === "me" ? { user: { id: "me" } } : path.includes("/updates") ? { updates: all.slice(0, Number(/limit=(\d+)/.exec(path)?.[1] ?? 50)) }
+      : { board: { columns: [{ id: "open" }, { id: "shipped" }] }, tasks: [{ id: "1", title: "New", column: "shipped", updatedAt: now - HOUR }, { id: "2", title: "Told already", column: "shipped", updatedAt: now - 50 * HOUR }] });
+    const client = { request, invoke: async () => { throw new Error("not installed"); } } as unknown as Client;
+    expect(await makeDraft(client, context, now)).toMatchObject({ done: "- New", since: now - 40 * HOUR });
+  });
   it("posts a formatted project update and shares a scoped snapshot", async () => {
     const request = vi.fn(async () => ({ update: { id: "u" } }));
     const client = { request } as unknown as Client;

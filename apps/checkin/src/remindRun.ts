@@ -1,13 +1,13 @@
 // The worker's side of "Remind me to check in" (remind.ts): it keeps the reminder with the app's own storage, has the host wake it
 // at that time with no window open, and then looks before it speaks. A check-in from today, nothing new since the last one or a
 // focus block that runs all keep it quiet. Nothing is written or posted for the person.
-import { personal, type Context } from "./core";
+import { personal, type Context, type Update } from "./core";
 import { lastOwn } from "./leftOff";
 import {
   againEntry, buttonId, CARD_ID, cardWords, checkedInToday, HOLD, HOUR, hostEntry, isEarly, MINUTE, offsetFor, placeId, readBook, readWhen, sameDay,
   type Answer, type Book, type Card, type News, type Place, type Reminder, whenWords,
 } from "./remind";
-import { board, gather, keep, key, readBoard, signedIn, updates, type Client } from "./service";
+import { board, gather, keep, key, readBoard, signedIn, updatesUntil, type Client } from "./service";
 import { newTasks, sinceOf } from "./sinceLast";
 
 export interface RemindEnv {
@@ -107,12 +107,12 @@ export async function runReminder(env: RemindEnv, c: Context, input: { id?: unkn
   const focus = await focusLeft(client);
   if (focus) { await askAgain(Math.ceil(focus / MINUTE) + 1); return { shown: false, why: "waits" }; }
 
-  let feed: Awaited<ReturnType<typeof updates>>, me: string | "only-me";
+  let feed: Update[], me: string | "only-me";
   try {
-    feed = await updates(client, r.place);
     const id = personal(r.place) || !r.place.project ? "only-me" : await signedIn(client);
     if (!id) throw new Error("Not signed in.");
     me = id;
+    feed = await updatesUntil(client, r.place, list => !!lastOwn(list, id));
   } catch {
     const tries = typeof input.tries === "number" ? input.tries : 0;
     if (tries < RETRIES) await askAgain(RETRY_MIN, tries + 1);
