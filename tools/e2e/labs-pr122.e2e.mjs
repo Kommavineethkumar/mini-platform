@@ -191,7 +191,7 @@ try {
       await panes(1);
       await openApp("Notes");
       await panes(2);
-      await page.locator(".apps").getByRole("button", { name: "Notes", exact: true }).first().click();
+      await pressApp(page, "Notes");
       await settle(2500);
       const fs = await notesFrames();
       assert.equal(fs.length, 2, "Notes is open in both panes");

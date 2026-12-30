@@ -368,7 +368,7 @@ try {
 
   await check("Customs on: the hallway keeps and reads what belongs to no Room, over a reload", async () => {
     const kept = await say("remember: the ferry gate is Lantern 3 heron");
-    assert.ok(kept.some((r) => r.toolResults.some((t) => /status"?:\s*"?saved/.test(t))), `the Agent saved the note (it was told: ${reqs.flatMap((r) => r.toolResults).join(" | ").slice(0, 200)})`);
+    assert.ok(kept.some((r) => r.toolResults.some((t) => /status"?:\s*"?saved/.test(t))), `the Agent saved the note (it was told: ${kept.flatMap((r) => r.toolResults).join(" | ").slice(0, 200)})`);
     const mine = (await stored()).filter((n) => n.text === "the ferry gate is Lantern 3 heron");
     assert.ok(mine.length > 0 && mine.every((n) => n.room === undefined), `a hallway note carries no Room: ${JSON.stringify((await stored()).map((n) => [n.text, n.room]))} ${JSON.stringify(kept.map((r) => r.toolResults))}`);
     await page.reload();
