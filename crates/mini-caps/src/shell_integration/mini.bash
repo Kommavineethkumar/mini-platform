@@ -18,7 +18,7 @@ fi
 # and command begins and ends, which command is running and which folder you are in, by printing escape
 # sequences the terminal reads and does not show.
 if [ -z "${__mini_si-}" ] && [[ $- == *i* ]]; then
-__mini_si=1 __mini_ran= __mini_at_prompt= __mini_marks=1 __mini_status=0 __mini_hist=
+__mini_si=1 __mini_ran= __mini_at_prompt= __mini_marks=1 __mini_status=0 __mini_hist= __mini_num= __mini_line=
 
 # `mini-agent-event` lives next to this file. Keep it reachable if your startup files rebuilt PATH.
 case ":${PATH-}:" in
@@ -81,9 +81,41 @@ __mini_precmd() {
     [ -n "$__mini_marks" ] && printf '\033]133;D;%s\007' "$__mini_status"
   fi
   __mini_cwd
+  # What your history file ends with is not something you typed here.
+  [ -n "$__mini_hist" ] || { __mini_last; __mini_hist=${__mini_num:-0}; }
   [ -n "$__mini_marks" ] && printf '\033]133;A\007'
   __mini_at_prompt=1
   return 0
+}
+
+# The newest history entry ("  42  text"): its number in __mini_num, its text in __mini_line. After the number comes one mark (`*` for
+# an edited entry, else a space), a space, then the line as typed.
+__mini_last() {
+  local entry
+  entry=$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)
+  entry=${entry#"${entry%%[![:space:]]*}"}
+  __mini_num=${entry%%[!0-9]*}
+  entry=${entry#"$__mini_num"}
+  __mini_line=${entry:2}
+}
+
+# The same line run twice in a row is not added again where HISTCONTROL has ignoredups, as most systems set it, so the number does not
+# move for that either. Is $1, the newest entry, the line bash is about to run ($2)? Only a yes that is sure: anything else stays out.
+__mini_again() {
+  case ":${HISTCONTROL-}:" in *:ignoredups:*|*:ignoreboth:*|*:erasedups:*) ;; *) return 1 ;; esac
+  case ":${SHELLOPTS-}:" in *:history:*) ;; *) return 1 ;; esac
+  local line=$1 word value n
+  # A line with a space before it, or one HISTIGNORE names, leaves the number alone too.
+  [ -z "${HISTIGNORE-}" ] && case ":${HISTCONTROL-}:" in *:ignorespace:*|*:ignoreboth:*) false ;; esac && return 0
+  # bash runs what an alias stands for.
+  for n in 1 2 3 4 5; do
+    word=${line%%[[:space:]]*}
+    [ -n "$word" ] && value=$(alias -- "$word" 2>/dev/null) && [ -n "$value" ] || break
+    value=${value#*=}; value=${value#\'}; value=${value%\'}
+    line=$value${line#"$word"}
+    [ "${value%%[[:space:]]*}" != "$word" ] || break
+  done
+  [ "${line//[[:space:]]/}" = "${2//[[:space:]]/}" ]
 }
 
 # bash has no "before a command" hook, so this runs from the DEBUG trap, which fires before every simple
@@ -93,20 +125,17 @@ __mini_debug() {
   [ -z "${COMP_LINE-}" ] || return 0
   case ${BASH_COMMAND-} in __mini_save_status*|__mini_precmd*) return 0 ;; esac
   __mini_at_prompt=
-  # The typed line is the newest history entry ("  42  text"). If history did not take it (a leading space
-  # with ignorespace), its number has not moved: fall back to the command bash is about to run.
-  local line num nokeep=
-  line=$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)
-  line=${line#"${line%%[![:space:]]*}"}
-  num=${line%%[!0-9]*}
-  # After the number comes one mark (`*` for an edited entry, else a space), a space, then the line as typed.
-  line=${line#"$num"}; line=${line:2}
+  # The typed line is the newest history entry. If history did not take it (a leading space with ignorespace), its number has not
+  # moved: fall back to the command bash is about to run.
+  local line nokeep=
+  __mini_last
+  line=$__mini_line
   case $line in [[:space:]]*) nokeep=1 ;; esac
   line=${line#"${line%%[![:space:]]*}"}
-  if [ -z "$num" ] || [ "$num" = "$__mini_hist" ]; then
+  if [ -z "$__mini_num" ] || { [ "$__mini_num" = "$__mini_hist" ] && ! __mini_again "$line" "${BASH_COMMAND-}"; }; then
     line=${BASH_COMMAND-} nokeep=1
   else
-    __mini_hist=$num
+    __mini_hist=$__mini_num
   fi
   __mini_emit "$line" "$nokeep"
   return 0

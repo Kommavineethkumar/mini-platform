@@ -359,6 +359,40 @@ async fn bash_with_shell_integration_reports_finished_commands_without_the_ones_
     }
 }
 
+/// Most systems set `HISTCONTROL=ignoreboth`: a line run again right after itself is still that line, and one with a space before it is not.
+#[tokio::test]
+async fn bash_with_shell_integration_names_a_command_that_is_run_twice() {
+    if !std::path::Path::new("/bin/bash").exists() {
+        return;
+    }
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for control in ["ignoreboth", "ignoredups", "ignorespace:erasedups"] {
+        let home = bare_home();
+        let kept = home.path().join("kept");
+        std::fs::write(&kept, "echo from before\n").unwrap();
+        std::fs::write(home.path().join(".bashrc"), "alias say='echo aliased'\n").unwrap();
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let (home_s, kept_s) = (home.path().to_string_lossy().into_owned(), kept.to_string_lossy().into_owned());
+        let o = opts("/bin/bash", &["-i"], &[("HOME", &home_s), ("HISTFILE", &kept_s), ("HISTCONTROL", control), ("BASH_SILENCE_DEPRECATION_WARNING", "1")]);
+        let term = TermOptions { shell_integration: true, agent_patterns: vec![] };
+        let id = mgr.spawn_term(o, term, env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+        read_until(&mgr, &id, "133;A", Duration::from_secs(25)).await;
+        let lines = [" echo quiet", "echo  hi >/dev/null", "echo  hi >/dev/null", " echo quiet", "say it", "say it"];
+        for (n, line) in lines.iter().enumerate() {
+            mgr.write(&id, format!("{line}\r").into_bytes()).unwrap();
+            let end = Instant::now() + Duration::from_secs(15);
+            while env.events_of("pty.command").len() <= n && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        mgr.kill(&id).unwrap();
+        env.wait_event("pty.exit", Duration::from_secs(10)).expect("exit");
+        let said: Vec<Value> = env.events_of("pty.command").iter().map(|e| e.payload["command"].clone()).collect();
+        assert_eq!(said, [Value::Null, json!("echo  hi >/dev/null"), json!("echo  hi >/dev/null"), Value::Null, json!("say it"), json!("say it")], "{control}");
+    }
+}
+
 /// fish 4 and later prints the prompt and command marks itself; the bootstrap adds the command's text.
 #[tokio::test]
 async fn fish_with_shell_integration_names_commands() {
