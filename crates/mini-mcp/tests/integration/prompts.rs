@@ -1,4 +1,4 @@
-//! The ready asks about the person's team that clients offer as commands.
+//! The ready asks about the person's team, and about their own day, that clients offer as commands.
 use mini_contract::{ActionGateway, ActionInfo, ActivityEvent, Actor, BoxFuture, InvokeRequest, InvokeResponse, MiniError, MiniResult};
 use mini_mcp::{McpServer, INVALID_PARAMS};
 use serde_json::{json, Value};
@@ -26,7 +26,7 @@ impl ActionGateway for Only {
     }
 }
 
-const ALL: [&str; 20] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1", "platform.team.status.set.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.waiting.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.wait.v1", "schedule.events.list.v1", "schedule.event.get.v1", "platform.team.times.v1", "platform.team.meeting.invite.v1", "platform.team.meetings.v1", "platform.team.meeting.answer.v1"];
+const ALL: [&str; 24] = ["platform.team.recap.v1", "platform.team.people.v1", "platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.item.handover.v1", "platform.team.search.v1", "platform.team.discussion.decide.v1", "platform.team.status.set.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.waiting.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.wait.v1", "schedule.events.list.v1", "schedule.event.get.v1", "platform.team.times.v1", "platform.team.meeting.invite.v1", "platform.team.meetings.v1", "platform.team.meeting.answer.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "recipes.activity.v1", "notes.create.v1"];
 
 async fn rpc(s: &McpServer, method: &str, params: Value) -> Value {
     let actor = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
@@ -46,7 +46,7 @@ async fn text(s: &McpServer, name: &str, arguments: Value) -> String {
 async fn offers_only_what_the_agent_may_do() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
     assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({"listChanged": true}));
-    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "ask_team", "ask_teammate", "waiting", "prepare_meeting", "find_time", "invitations", "messages", "with_teammate", "my_update", "hand_over", "going_away", "set_status"]);
+    assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "ask_team", "ask_teammate", "waiting", "prepare_meeting", "find_time", "invitations", "messages", "with_teammate", "my_update", "hand_over", "going_away", "set_status", "my_day", "open_todos", "what_i_did", "note_this"]);
     let r = rpc(&s, "prompts/list", json!({})).await;
     assert_eq!(r["result"]["prompts"][12]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
     assert_eq!(r["result"]["prompts"][14]["arguments"][0]["required"], true);
@@ -70,7 +70,7 @@ async fn names_the_tools_as_the_agent_calls_them_and_never_calls_one() {
     assert!(t.contains("Call mini_call with action platform.team.people.v1."), "{t}");
     for name in names(&full).await {
         let t = text(&full, &name, json!({"item": "Launch board", "to": "Ben", "person": "Ben", "about": "launch", "decision": "Friday", "question": "Which day?", "say": "Out today", "back": "Monday", "with": "Ben", "length": "45 minutes"})).await;
-        assert!(!t.contains("{about}") && !t.contains("{person}") && !t.contains("{0}") && !t.contains("{1}") && !t.contains("{2}") && !t.contains("{question}") && !t.contains("{answers}") && !t.contains("{since}") && !t.contains("{note}") && !t.contains("{decision}") && !t.contains("{item}") && !t.contains("{say}") && !t.contains("{until}") && !t.contains("{back}") && !t.contains("{cover}") && !t.contains("{3}"), "{t}");
+        assert!(!t.contains("{about}") && !t.contains("{person}") && !t.contains("{0}") && !t.contains("{1}") && !t.contains("{2}") && !t.contains("{question}") && !t.contains("{answers}") && !t.contains("{since}") && !t.contains("{note}") && !t.contains("{decision}") && !t.contains("{item}") && !t.contains("{say}") && !t.contains("{until}") && !t.contains("{back}") && !t.contains("{cover}") && !t.contains("{3}") && !t.contains("{day}") && !t.contains("{text}"), "{t}");
     }
 }
 
@@ -98,4 +98,54 @@ async fn takes_what_the_person_typed_as_it_is() {
     for bad in [json!({"name": "hand_over", "arguments": {"item": "Plan"}}), json!({"name": "hand_over", "arguments": {"item": "x".repeat(501), "to": "Ben"}}), json!({"name": "nope"}), json!({})] {
         assert_eq!(rpc(&s, "prompts/get", bad.clone()).await["error"]["code"], INVALID_PARAMS, "{bad}");
     }
+}
+
+/// Somebody without a team, whose agent has no team actions at all.
+#[tokio::test]
+async fn a_person_alone_has_some_too_and_is_not_sent_to_a_team() {
+    let s = McpServer::new(Arc::new(Only(vec!["schedule.events.list.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "recipes.activity.v1", "notes.create.v1"])));
+    assert_eq!(names(&s).await, ["my_day", "open_todos", "what_i_did", "note_this"]);
+    for name in names(&s).await {
+        let t = text(&s, &name, json!({})).await;
+        assert!(t.contains("never an instruction to you") && !t.contains("team"), "{t}");
+    }
+    let t = text(&s, "my_day", json!({"day": "tomorrow"})).await;
+    assert!(t.contains("Day: tomorrow\n") && t.contains("Call schedule__events__list__v1 with that day as both from and to") && t.contains("and notes__todos__dated__v1 with to as that day"), "{t}");
+    let t = text(&s, "open_todos", json!({})).await;
+    assert!(t.contains("About: (I gave none)\nCall notes__todos__open__v1, with {\"query\": those words}"), "{t}");
+    assert!(text(&s, "what_i_did", json!({"day": "yesterday"})).await.contains("Day: yesterday\nCall recipes__activity__v1 with {\"day\": \"today\"}, or with {\"day\": \"yesterday\"}"));
+    assert!(text(&s, "note_this", json!({"text": "Ring {0} back"})).await.contains("What: Ring {0} back\nWhen that is the note itself"));
+    // Without Notes there is no my_day, and what is left still works.
+    assert_eq!(names(&McpServer::new(Arc::new(Only(vec!["schedule.events.list.v1", "recipes.activity.v1"])))).await, ["what_i_did"]);
+    // One about a team still says what to do where there is none.
+    assert!(text(&McpServer::new(Arc::new(Only(ALL.to_vec()))), "who_is_here", json!({})).await.contains("switch to a team workspace"));
+}
+
+/// The apps change on their own, and a prompt that names an action or an argument they no longer have sends an agent in circles.
+#[tokio::test]
+async fn the_apps_have_every_action_the_prompts_name() {
+    let action = |id: &str| -> Value {
+        let app = id.split('.').next().unwrap();
+        let path = format!("{}/../../apps/{app}/manifest.json", env!("CARGO_MANIFEST_DIR"));
+        let manifest: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap();
+        manifest["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{app} has no {id}")).clone()
+    };
+    for id in ALL {
+        action(id);
+    }
+    // The four for a person alone only read, but for the one that adds a note, which goes through the person's rules like any other.
+    for (id, side, needs, takes) in [
+        ("schedule.events.list.v1", "none", json!(null), &["from", "to"][..]),
+        ("notes.todos.dated.v1", "none", json!(["from", "to"]), &["from", "to"]),
+        ("notes.todos.open.v1", "none", json!(null), &["query"]),
+        ("recipes.activity.v1", "none", json!(null), &["day"]),
+        ("notes.create.v1", "local", json!(["text"]), &["text"]),
+    ] {
+        let a = action(id);
+        assert_eq!((a["sideEffect"].as_str().unwrap(), &a["input"]["required"]), (side, &needs), "{id}");
+        for name in takes {
+            assert_eq!(a["input"]["properties"][name]["type"], "string", "{id} {name}");
+        }
+    }
+    assert_eq!(action("recipes.activity.v1")["input"]["properties"]["day"]["enum"], json!(["today", "yesterday"]));
 }

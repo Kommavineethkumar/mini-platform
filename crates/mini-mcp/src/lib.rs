@@ -7,7 +7,7 @@
 //! In compact mode ([`McpServer::with_compact`], `mini mcp --compact`) the per-action tools are not
 //! advertised: the list holds the core tools and `mini_call`, and an agent finds an action with
 //! `mini_list_actions` (`query`) and runs it with `mini_call`. The same gateway checks apply.
-//! A few prompts (`prompts.rs`) are ready asks about the person's team, which clients offer as commands,
+//! A few prompts (`prompts.rs`) are ready asks about the person's team and their own day, which clients offer as commands,
 //! and the team's items are resources (`resources.rs`), which clients let a person point at.
 //! Calls go through [`ActionGateway::invoke`], so grants, rules and approval requests apply exactly
 //! as for any other caller.
