@@ -13,6 +13,8 @@ export function plainError(message: string): string {
   if (FULL.test(message)) return "There is no space left on the disk.";
   if (/read-only file system|write protected|os error 30\b/i.test(message)) return "This disk can only be read, so Files can’t change anything on it.";
   if (OTHER_DISK.test(message)) return "That is on another disk, and Files moves things on one disk only. Copy it there instead.";
+  // Mini's own words when it cuts an action off (crates/mini-host).
+  if (/^files\.[\w.]+ took longer than \d+ s\.?$/.test(message)) return "This took too long, so it was stopped before it was done.";
   if (/file ?name too long|os error (?:36|63|206)\b/i.test(message)) return "This name is too long for the disk.";
   if (/^(?:file|folder|path): permission denied\b/i.test(message)) return "This computer does not let Files do that here.";
   if (/^(?:file|folder|path): not found$/i.test(message)) return "It is no longer there.";

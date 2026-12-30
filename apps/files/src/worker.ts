@@ -13,7 +13,7 @@ import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
 import { type AnyActions, byRule, recorder } from "./history/record";
-import { halfName, mendHalfRenamed } from "./halfRenamed";
+import { COPY_ENDS_MS, halfName, mendHalfDone } from "./halfDone";
 import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
@@ -576,7 +576,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
     let wire = await listWire(ctx, path);
-    if (await mendHalfRenamed(ctx, wire, (name) => hostPath(joinPath(path, name)))) wire = await listWire(ctx, path);
+    if (await mendHalfDone(ctx, wire, (name) => hostPath(joinPath(path, name)))) wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
       .filter((entry) => path || !inTrash(entry.name))
@@ -791,13 +791,13 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (taken) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     if (caseOnly) {
       // The host never replaces a folder and treats the lowercase twin as existing, so hop through a temporary name.
-      const half = await halfName(ctx, leafOf(from)), temp = joinPath(parentPath(from), half.temp);
+      const half = await halfName(ctx, "rename", leafOf(from)), temp = joinPath(parentPath(from), half.temp);
       try { await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) }); } catch (e) { await half.done(); throw e; }
       try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
       catch (e) {
         try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }); }
         catch {
-          // What was written down stays: a later look at the folder tries once more (halfRenamed.ts).
+          // What was written down stays: a later look at the folder tries once more (halfDone.ts).
           throw new Error(`Files could not finish or roll back the rename. Your item may still be under the temporary name “${temp}”. Check it before trying again.`);
         }
         await half.done();
@@ -918,37 +918,39 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       await ctx.cap("host.fs", "create", { path: hostPath(to), content, encoding: "base64" });
     };
     let to = "", copied = source.kind === "dir" ? 0 : 1;
-    for (let attempt = 0; !to; attempt++) {
-      const candidate = joinPath(folder, nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name), source.kind));
-      try {
-        if (source.kind === "dir") {
-          const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(candidate), recursive: false });
-          if (made?.created === false) throw new Error(`Files could not find a free name for the copy of “${name}”. Try again.`);
-        } else await copyFile("", candidate);
-        to = candidate;
-      } catch (error) {
-        // Something took the name first: nothing was written under it, so try the next one.
-        if (attempt >= 4 || !(await stat(ctx, candidate)).exists) throw error;
-      }
-    }
     if (source.kind === "dir") {
+      // Under a hidden name until all of it is there (halfDone.ts).
+      const half = await halfName(ctx, "copying", name), temp = joinPath(folder, half.temp), until = Date.now() + COPY_ENDS_MS;
       try {
-        for (const rel of plan.folders) await ctx.cap("host.fs", "mkdir", { path: hostPath(`${to}/${rel}`), recursive: true });
+        const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(temp), recursive: false });
+        if (made?.created === false) throw new Error("Try again.");
+        for (const rel of plan.folders) await ctx.cap("host.fs", "mkdir", { path: hostPath(`${temp}/${rel}`), recursive: true });
         for (const file of plan.files) {
-          try { await copyFile(file.rel, `${to}/${file.rel}`); copied++; }
+          if (Date.now() > until) throw new Error("It took longer than five minutes. Copy its folders one at a time.");
+          try { await copyFile(file.rel, `${temp}/${file.rel}`); copied++; }
           catch (error) {
             // The host itself keeps some credential files closed. Those stay behind like the ones Files blocks.
             if ((error as { code?: unknown } | null)?.code !== "forbidden") throw error;
             plan.skipped++; plan.bytes -= file.size;
           }
         }
+        to = await renameToFreeName(ctx, temp, folder, name, "dir");
       } catch (error) {
         const why = (error as { message?: unknown } | null)?.message;
         const tail = typeof why === "string" && why ? ` ${why}` : "";
-        // `to` did not exist before this call made it, so removing it only removes this call's own partial copy.
-        try { await ctx.cap("host.fs", "remove", { path: hostPath(to), recursive: true }); }
-        catch { throw new Error(`Files could not finish copying “${name}”. A partial copy may remain at ${to}.${tail}`); }
+        // Nothing else has this name, so removing it only removes this call's own partial copy.
+        try { if ((await stat(ctx, temp)).exists) await ctx.cap("host.fs", "remove", { path: hostPath(temp), recursive: true }); }
+        catch { throw new Error(`Files could not finish copying “${name}”. A partial copy may remain, hidden, at ${temp}.${tail}`); }
+        await half.done();
         throw new Error(`Files could not finish copying “${name}”, so the partial copy was removed.${tail}`);
+      }
+      await half.done();
+    } else for (let attempt = 0; !to; attempt++) {
+      const candidate = joinPath(folder, nextFreeName(name, (await listWire(ctx, folder)).map((e) => e.name), source.kind));
+      try { await copyFile("", candidate); to = candidate; }
+      catch (error) {
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, candidate)).exists) throw error;
       }
     }
     if (source.kind === "file") await origins.note(ctx, { path: to, how: "copy", of: [from], size: source.size ?? 0 });

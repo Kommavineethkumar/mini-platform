@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { BOOKMARK_KEY, RECENT_KEY, TRASH_DIR, TRASH_PREFIX, nextFreeName, sortEntries, type FileEntry } from "../src/core";
@@ -336,6 +336,36 @@ describe("copies, moves and duplicates without overwriting", () => {
     expect(f.dirs.size).toBe(0);
   });
 
+  it("never shows half a folder as its copy: one that is cut short has no name, and what is left of it goes at a later look", async () => {
+    const f = fakeCtx({ "site/a.txt": "a", "site/b.txt": "b" });
+    const cap = f.ctx.cap.bind(f.ctx);
+    let stopped = false;
+    f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      if (op === "read" && String((args as { path?: string }).path).endsWith("site/b.txt")) stopped = true;
+      if (stopped) throw new Error("Mini stopped");
+      return cap<T>(capability, op, args);
+    };
+    await expect(worker["files.copy.v1"]({ path: "site" }, f.ctx)).rejects.toThrow();
+    f.ctx.cap = cap as typeof f.ctx.cap;
+    const names = async () => (await worker["files.list.v1"]({ path: "", includeHidden: true }, f.ctx)).entries.map((e) => e.name).sort();
+    // The rest of a call that Mini cut off may still be running, so it is left alone for a while.
+    expect(await names()).toEqual([expect.stringMatching(/^\.copying-/), "site"]);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 12 * 60_000);
+    expect(await names()).toEqual(["site"]);
+    now.mockRestore();
+    expect([...f.files.keys()].sort()).toEqual(["site/a.txt", "site/b.txt"]);
+    expect([...f.store.keys()].filter((key) => key.startsWith("files:half-done:"))).toEqual([]);
+  });
+  it("gives up a copy in time to clear up, and is given as long as that by Mini", async () => {
+    const f = fakeCtx({ "site/a.txt": "a", "site/b.txt": "b" }), began = Date.now();
+    let at = began;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => (at += 100_000));
+    await expect(worker["files.copy.v1"]({ path: "site" }, f.ctx)).rejects.toThrow("Files could not finish copying “site”, so the partial copy was removed. It took longer than five minutes.");
+    now.mockRestore();
+    expect([...f.files.keys()].sort()).toEqual(["site/a.txt", "site/b.txt"]);
+    expect(manifest.actions.find((action) => action.id === "files.copy.v1")).toMatchObject({ timeoutMs: 300_000 });
+  });
+
   it("refuses a copy that is too large before writing anything", async () => {
     const f = fakeCtx({ "big/video.bin": "x" });
     const base = f.ctx.cap.bind(f.ctx);
@@ -408,6 +438,7 @@ describe("copies, moves and duplicates without overwriting", () => {
 describe("what the disk refuses is said in words", () => {
   it.each([
     ["file: No space left on device (os error 28)", "There is no space left on the disk."],
+    ["files.copy.v1 took longer than 300 s.", "This took too long, so it was stopped before it was done."],
     ["path: Read-only file system (os error 30)", "This disk can only be read, so Files can’t change anything on it."],
     ["the destination is on a different drive; rename needs the same one", "That is on another disk, and Files moves things on one disk only. Copy it there instead."],
     ["file: File name too long (os error 36)", "This name is too long for the disk."],

@@ -598,7 +598,7 @@ describe("Files actions", () => {
       expect(listed.entries.map((e) => e.name).sort()).toEqual(taken ? ["a 2.txt", "a.txt"] : ["a.txt"]);
       expect(files.get(taken ? "docs/a 2.txt" : "docs/a.txt")?.content).toBe("Original content");
       if (taken) expect(files.get("docs/a.txt")?.content).toBe("Another one");
-      expect([...store.keys()].filter((key) => key.startsWith("files:half-renamed:"))).toEqual([]);
+      expect([...store.keys()].filter((key) => key.startsWith("files:half-done:"))).toEqual([]);
     });
 
     it("refuses to create inside a blocked folder with a plain message", async () => {
