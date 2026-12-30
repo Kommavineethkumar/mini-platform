@@ -111,3 +111,12 @@ it("sizes a column by most of its cells, not by one long note", () => {
   const t = makeTable([["Note", "n"], ...Array.from({ length: 19 }, () => ["short note", "1"]), ["x".repeat(300), "2"]]);
   expect(widths(t)).toEqual([10, 15]);
 });
+
+it("sorts and adds a column that writes its decimals with a comma", () => {
+  const cost = (...cells: string[]) => makeTable([["Cost"], ...cells.map((c) => [c])], true, true).columns[0];
+  expect(cost("900,50", "1.250,40", "€ 7", "-3,5")).toMatchObject({ kind: "number", decimals: 2, keys: [900.5, 1250.4, 7, -3.5] });
+  // A comma before three digits says nothing by itself, and a point before one or two says the other.
+  expect(cost("1,250", "2,500").keys).toEqual([1250, 2500]);
+  expect(cost("1,250.40", "9.50", "3").keys).toEqual([1250.4, 9.5, 3]);
+  expect(cost("900,50", "9.50").kind).toBe("text");
+});

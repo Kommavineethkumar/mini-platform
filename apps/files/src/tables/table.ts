@@ -90,16 +90,22 @@ const NAMES_THINGS = /(^|[\s_-])(id|ids|year|zip|postcode|phone|code)$/i;
 /** A column counts as numbers (or dates) when nearly all of its filled cells are. */
 const MOSTLY = 0.9;
 
-function column(name: string, cells: string[], habit: boolean): Column {
+/** "900,50" and "1.250,40" say that a comma is for decimals here. "1,250" alone says nothing, and "1,250.40" or "9.50" says the other. */
+const COMMA = /^[^\d,.]{0,4}(?:\d{1,3}(?:[. \u00a0\u202f']\d{3})+|\d+),(?:\d{1,2}|\d{4,})[^\d,.]{0,4}$/, POINT = /\d\.(?:\d{1,2}|\d{4,})[^\d,.]{0,4}$/;
+const commaFirst = (cells: readonly string[]): boolean => cells.some((c) => COMMA.test(c.trim())) && !cells.some((c) => POINT.test(c.trim()));
+const swapped = (cell: string): string => cell.replace(/[.,]/g, (c) => (c === "," ? "." : ","));
+
+function column(name: string, cells: string[], habit: boolean, commas: boolean): Column {
   const text: Column = { name, kind: "text", adds: false, percent: false, prefix: "", suffix: "", decimals: 0, keys: [] };
   const filled = cells.reduce((n, c) => n + (c.trim() ? 1 : 0), 0);
   if (!filled) return text;
   const enough = filled * MOSTLY;
   let found = 0, decimals = 0, left = filled;
   const prefixes = new Set<string>(), suffixes = new Set<string>(), keys: (number | null)[] = [];
+  const swap = commas && commaFirst(cells);
   for (const cell of cells) {
     if (!cell.trim()) { keys.push(null); continue; }
-    const num = readNumber(cell);
+    const num = readNumber(swap ? swapped(cell) : cell);
     left--;
     keys.push(num ? num.n : null);
     if (num) { found++; decimals = Math.max(decimals, num.decimals); prefixes.add(num.prefix); suffixes.add(num.suffix); }
@@ -116,15 +122,15 @@ function column(name: string, cells: string[], habit: boolean): Column {
   return times.reduce<number>((n, t) => n + (t === null ? 0 : 1), 0) >= enough ? { ...text, kind: "date", keys: times } : text;
 }
 
-/** The rows of a file as a table: the first row names the columns, unless it is all numbers and dates and so is data itself. */
-export function makeTable(source: string[][], dayFirst = true): Table {
+/** The rows of a file as a table: the first row names the columns, unless it is all numbers and dates and so is data itself. `commas`: a comma may be for decimals. */
+export function makeTable(source: string[][], dayFirst = true, commas = false): Table {
   const all = source.filter((r) => r.some((c) => c.trim()));
   if (all[0]?.[0]?.startsWith("\uFEFF")) all[0] = [all[0][0].slice(1), ...all[0].slice(1)];
   const width = all.reduce((n, r) => Math.max(n, r.length), 0), count = Math.min(width, MAX_COLUMNS);
   const first = (all[0] ?? []).filter((c) => c.trim());
   const named = all.length === 1 || first.some((c) => readNumber(c) === null && readDate(c, dayFirst) === null);
   const rows = named ? all.slice(1) : all;
-  const columns = Array.from({ length: count }, (_, i) => column((named && all[0]?.[i]?.trim()) || `Column ${i + 1}`, rows.map((r) => r[i] ?? ""), dayFirst));
+  const columns = Array.from({ length: count }, (_, i) => column((named && all[0]?.[i]?.trim()) || `Column ${i + 1}`, rows.map((r) => r[i] ?? ""), dayFirst, commas));
   return { columns, rows, width };
 }
 

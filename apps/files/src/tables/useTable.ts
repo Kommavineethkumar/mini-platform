@@ -37,7 +37,7 @@ async function readTable(path: string, workspace: string | undefined): Promise<{
   const part = read.eof === false;
   if (part && rows.length <= MAX_ROWS + 1) rows.pop(); // the row the read stopped in
   const cut = part || rows.length > MAX_ROWS + 1;
-  const table = makeTable(rows.slice(0, MAX_ROWS + 1), dayFirst);
+  const table = makeTable(rows.slice(0, MAX_ROWS + 1), dayFirst, true);
   return { table, note: cut ? `This file is long, so Files read its first ${count(table.rows.length)} rows. The totals, the order and the filter cover only those.` : "" };
 }
 
@@ -46,7 +46,7 @@ export function useTable(path: string, preview: Preview, turn: number): TableRea
   const [state, setState] = useState<TableRead>({ kind: "reading" });
   useEffect(() => {
     const first = preview.kind === "csv" ? preview.rows ?? [] : undefined;
-    if (first && !preview.summary) { setState({ kind: "ready", table: makeTable(first, dayFirst), note: "" }); return; }
+    if (first && !preview.summary) { setState({ kind: "ready", table: makeTable(first, dayFirst, true), note: "" }); return; }
     let live = true;
     setState({ kind: "reading" });
     readTable(path, mini.context?.workspace).then(
@@ -54,7 +54,7 @@ export function useTable(path: string, preview: Preview, turn: number): TableRea
       (e) => {
         if (!live) return;
         if (!first) { setState({ kind: "failed", message: explain(e) }); return; }
-        const table = makeTable(first, dayFirst);
+        const table = makeTable(first, dayFirst, true);
         setState({ kind: "ready", table, note: `The rest of the file could not be read, so the totals, the order and the filter cover only its first ${count(table.rows.length)} rows.` });
       },
     );
