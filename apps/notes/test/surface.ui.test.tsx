@@ -9,7 +9,7 @@ import type { SurfaceState } from "@mini/types/oneSurface";
 
 const PLAN = { id: "n_1", text: "Plan\nfirst line", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(),
+  list: vi.fn(async () => [] as unknown[]), get: vi.fn(async (id: string): Promise<unknown> => { throw Object.assign(new Error(`No note with id ${id}`), { code: "not_found" }); }), search: vi.fn(async () => []), create: vi.fn(),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0], pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(async () => true), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
@@ -287,6 +287,17 @@ describe("One surface in Notes", () => {
       expect(sent("surface.unlink")).toEqual([]);
       await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
       expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a linked note that is only older than the notes the list holds stays linked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const st = linked(PLAN.text), o = need(st.objects[0], "object");
+      apiMocks.get.mockImplementation(async (id) => ({ ...PLAN, id }));
+      await state({ on: true, objects: [{ ...o, here: [{ scope: "local:ws_1", item: "n_old", rev: 1 }] }] });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      expect(sent("surface.unlink")).toEqual([]);
     } finally { vi.useRealTimers(); }
   });
 

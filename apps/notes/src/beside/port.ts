@@ -3,7 +3,9 @@
 // not hear the first. Only the view `beside` has the strip, so only there is anything offered.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { api } from "../api";
 import type { NotesStore } from "../collab";
+import { noteIn } from "../noteIn";
 import type { NotesRefs } from "../ui/types";
 import type { Home } from "./model";
 
@@ -55,12 +57,15 @@ export function useBesidePort(refs: NotesRefs, o: Offer): void {
           last.current.onInput(next);
           return true;
         }
-        const note = (await store.current.list()).find((n) => n.id === id);
-        if (!note) throw new Error("That note no longer exists. Choose another one.");
-        const next = change(note.text);
-        if (next === null) return false;
-        await store.current.update(id, { text: next }, workspace.current);
-        return true;
+        const from = store.current, ws = workspace.current;
+        for (let tries = 1; ; tries++) {
+          const note = await noteIn(from, id, ws);
+          if (!note) throw new Error("That note no longer exists. Choose another one.");
+          const next = change(note.text);
+          if (next === null) return false;
+          // Someone who wrote in it since it was read keeps their words: the change is made again on what it says now.
+          try { await from.update(id, { text: next }, ws, note.updatedAt); return true; } catch (e) { if (from !== api || (e as { code?: unknown })?.code !== "conflict" || tries === 5) throw e; }
+        }
       },
     });
   }, [key]);

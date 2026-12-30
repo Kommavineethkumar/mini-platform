@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import { SURFACE_MISSING_MS, afterLong, afterSteps, surfaceHeard, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { api, explain } from "../api";
 import { titleOf, type NoteView } from "../core";
+import { noteIn } from "../noteIn";
 import { swapText } from "../placeView";
 import { type BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG_TO_PUT, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
@@ -106,11 +107,12 @@ export function useSurface(
     const ws = surfaceWs;
     if (!surfaceMissing(surf.objects, ws, (id) => notes.some((n) => n.id === id)).length) return;
     const timer = setTimeout(() => {
-      void store.current.list().then((now) => {
+      const from = store.current, missing = surfaceMissing(surfRef.current.objects, ws, (id) => !!notesRef.current?.some((n) => n.id === id));
+      const items = [...new Set(missing.flatMap((o) => o.here.filter((h) => h.scope === ws).map((h) => h.item)))];
+      // By its id: the list holds the newest notes, and one that is older is still there.
+      void Promise.all(items.map(async (id) => ((await noteIn(from, id, ws)) ? [] : [id]))).then((gone) => {
         if (store.current !== api || ws !== workspace.current || ws !== mini.context?.workspace) return;
-        for (const o of surfaceMissing(surfRef.current.objects, ws, (id) => now.some((n) => n.id === id))) {
-          for (const h of o.here) if (h.scope === ws) unlinkTrashed(ws, h.item);
-        }
+        for (const id of gone.flat()) unlinkTrashed(ws, id);
       }, () => { /* not read now: nothing is taken as deleted */ });
     }, SURFACE_MISSING_MS);
     return () => clearTimeout(timer);

@@ -11,6 +11,7 @@ import { parseTableStart, type TablePlace, type TableStart } from "@mini/sdk/rea
 import { Button, Checkbox, Field, Icon, IconButton, Segmented, Select, Spinner, TextArea } from "@mini/kit";
 import { explain } from "../api";
 import { titleOf } from "../core";
+import { noteIn } from "../noteIn";
 import { landedIn, readingOf, takeOut, type Landed, type Reading } from "../beside/model";
 import type { NotesPort } from "../beside/port";
 import { askReader } from "../sources/askReader";
@@ -63,8 +64,8 @@ function Start({ start, port, onDone }: { start: TableStart; port: NotesPort; on
     asking.current = askReader(start.sources.flatMap((s) => (s.kind === "document" ? [s.path] : [])));
     void asking.current.then((m) => { if (live) setKnown(m); });
     void readTables().then(async (all) => {
-      const here = new Set((await port.store().list()).map((n) => n.id));
-      if (live) setTables(all.filter((t) => inHome(t, port.home) && here.has(t.noteId)));
+      const ours = all.filter((t) => inHome(t, port.home)), here = await Promise.all(ours.map((t) => noteIn(port.store(), t.noteId, port.workspace())));
+      if (live) setTables(ours.filter((_, i) => here[i]));
     }).catch(() => { /* a new table can still be made */ });
     return () => { live = false; };
   }, []);
@@ -150,7 +151,7 @@ function Add({ asked, port, onDone }: { asked: Extract<TableAsked, { is: "add" }
   const undo = useRef<{ id: string; title: string; landed: Landed } | null>(null), portNow = useRef(port);
   portNow.current = port;
   const read = async (id: string) => {
-    const note = (await portNow.current.store().list()).find((n) => n.id === id);
+    const note = await noteIn(portNow.current.store(), id, portNow.current.workspace());
     setText(note?.text ?? "");
   };
   useEffect(() => { void readTables().then((all) => setTables(all.filter((t) => inHome(t, port.home) && t.rows.some((r) => r.key === reading.key)))).catch(() => {}); }, []);
