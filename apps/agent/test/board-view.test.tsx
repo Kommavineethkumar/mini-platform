@@ -73,6 +73,7 @@ describe("Live board: what the strip says", () => {
     expect(boardLine(at("denied"))).toMatch(/did not allow/);
     expect(boardPhase(at("unavailable"))).toBe("missing");
     expect(boardLine(at("unavailable"))).toMatch(/Canvas pane is closed, or Canvas is not installed/);
+    expect(boardLine(at("unavailable", "Still waiting for permission to draw on the board."))).toMatch(/waits for your yes/);
     expect(boardLine(at("error", "boom"))).toMatch(/did not reach the board: boom/);
     const closed = run(board({ on: false, closed: true, frame: "f1" }));
     expect(boardPhase(closed)).toBe("closed");

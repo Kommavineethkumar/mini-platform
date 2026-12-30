@@ -109,7 +109,9 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
     case "none": return "";
     case "closed": return "Board closed. The drawing stays on the board as it was; the task carries on without it.";
     case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
-    case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. Open the board to let the Agent draw when it next updates the plan.";
+    // The writer's two ways of saying that nobody answered Mini's own question yet (core/liveboard/writer.ts).
+    case "missing": if (/to draw on the board/.test(b?.lastApply?.error ?? "")) return "The board waits for your yes. Open the request about Canvas and allow the Agent to draw; it draws when it next updates the plan.";
+      return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. Open the board to let the Agent draw when it next updates the plan.";
     case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
     case "waiting": return `Starting a board on ${where}. If Mini asks, allow the Agent to draw there.`;
     case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;
