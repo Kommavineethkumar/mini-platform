@@ -26,6 +26,9 @@ describe("a page's words", () => {
   it("goes on without a space where the script has none", () => {
     expect(pageText(lines("今日の潮", "位は高い。", "Mini で見る"))).toBe("今日の潮位は高い。 Mini で見る");
     expect(find("潮位", pageText(lines("今日の潮", "位は高い"))).pages).toBe(1);
+    // As it was kept before, or set wide.
+    expect(marked("潮位", "今日の潮 位は高い")).toEqual(["潮 位"]);
+    expect(find("合同", "合 同 第一条").pages).toBe(1);
   });
   it("keeps a title of larger letters apart from the text under it", () => {
     const text = pageText(lines("Tides", "A harbour keeps time."), [18, 12]);

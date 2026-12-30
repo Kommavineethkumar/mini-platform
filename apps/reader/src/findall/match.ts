@@ -60,11 +60,13 @@ function termOf(words: string): Term | null {
   let source = "", first = "", last = "";
   for (const word of words.split(/\s+/)) {
     for (const [i, piece] of (word.match(PIECE) ?? []).entries()) {
-      if (!first) { first = piece; source = IS_DENSE.test(piece.charAt(0)) ? piece : `(?<![\\p{L}\\p{M}\\p{N}])${piece}`; }
+      // Without spaces between words, one between letters says nothing: a line ended there, or a heading is set wide ("合 同").
+      const dense = IS_DENSE.test(piece.charAt(0)), said = dense ? [...piece].join("\\s?") : piece;
+      if (!first) { first = dense ? firstOf(piece) : piece; source = dense ? said : `(?<![\\p{L}\\p{M}\\p{N}])${said}`; }
       else {
         // Inside a word ("well-known") the sign may be gone, as when a line ended at it; two numbers ("6.4") stay apart.
         const apart = i > 0 ? (/\d$/.test(last) && /^\d/.test(piece) ? "{1,3}" : "{0,3}") : IS_DENSE.test(piece) ? "{0,12}" : "{1,12}";
-        source += `${NOT_WORD}${apart}${piece}`;
+        source += `${NOT_WORD}${apart}${said}`;
       }
       last = piece;
     }
