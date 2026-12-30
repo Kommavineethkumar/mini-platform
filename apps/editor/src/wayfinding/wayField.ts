@@ -302,7 +302,9 @@ const placer = (cb: WayCallbacks) => ViewPlugin.fromClass(class implements Plugi
   update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.geometryChanged || u.startState.field(wayField) !== u.state.field(wayField)) this.scrolled(); }
   destroy() { this.view.scrollDOM.removeEventListener("scroll", this.scrolled); }
   look() {
-    const { view } = this, { state } = view, { list, doc } = state.field(wayField), box = view.scrollDOM, head = state.selection.main.head;
+    const { view } = this, { state } = view, here = state.field(wayField, false), box = view.scrollDOM, head = state.selection.main.head;
+    if (!here) return; // asked for in the file before this one
+    const { list, doc } = here;
     let pos = head;
     if (box.clientHeight) {
       const top = box.scrollTop - view.documentPadding.top, line = view.lineBlockAt(head), kept = view.plugin(keeper)?.height ?? 0;

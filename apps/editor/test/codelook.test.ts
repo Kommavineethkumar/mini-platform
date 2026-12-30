@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it } from "vitest";
 import { colours, contrast, isOwn, LOOK, type Palette, readLook, THEMES, varsOf } from "../src/codelook/model";
 import { partAt, reading, setReading } from "../src/codelook/reading";
-import type { Section } from "../src/wayfinding/sections";
+import { type Section, sectionsOf } from "../src/wayfinding/sections";
 
 it("every theme has a light and a dark, each word 4.5 to 1 or better on its ground, and Clear 7 to 1", () => {
   const low: string[] = [];
@@ -51,6 +51,16 @@ it("in long code without an empty line it is the block by its indents, or the li
   expect(at(47)).toEqual({ from: 47, to: 50 }); // on its first line
   expect(at(50)).toEqual({ from: 47, to: 50 }); // on its last one
   expect(at(5)).toEqual({ from: 5, to: 5 });
+});
+
+it("under a heading it is all of its text, from the empty line before the next heading too", () => {
+  const doc = `# All\n\n${"## Day\n\nWalk.\n\n".repeat(15)}`, state = EditorState.create({ doc }), list = sectionsOf(doc, "a.md", null, { indent: { tabs: false, size: 2 }, lang: "markdown" }), at = (n: number) => partAt(state, list, state.doc.line(n).from);
+  for (const line of [7, 8, 9, 10]) expect(at(line)).toEqual({ from: 7, to: 10 });
+});
+
+it("from an empty line between two long-enough parts it is all of the next one", () => {
+  const doc = `class A {\n${"  a() {\n    b();\n\n    c();\n  }\n\n".repeat(12)}}`, state = EditorState.create({ doc }), line = (n: number) => state.doc.line(n), list = [{ name: "A", kind: "class", from: 0, start: 0, end: doc.length, depth: 0, parent: -1, line: 1 }, { name: "a", kind: "function", from: line(8).from, start: line(8).from, end: line(12).to, depth: 1, parent: 0, line: 8 }] as Parameters<typeof partAt>[1];
+  expect(partAt(state, list, line(7).from)).toEqual({ from: 7, to: 12 });
 });
 
 it("dims what is around it while it is on, and follows the caret", () => {
