@@ -134,7 +134,10 @@ function everydayInFrame(
   type Control = HTMLElement & { disabled?: boolean; value?: string; type?: string };
   type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   const doc = win.document;
-  const mb = win.__mb as { flush(): Promise<void>; errors: Array<{ message: string; line: number | null; trigger?: string }> };
+  type App = { table(name: string): { all(): Array<Record<string, unknown>> } };
+  const mb = win.__mb as { flush(): Promise<void>; errors: Array<{ message: string; line: number | null; trigger?: string }>; plug?(surface: (host: unknown, local: unknown, fail: unknown, mini: () => App) => object): void };
+  let mini: (() => App) | undefined;
+  mb.plug?.((_host, _local, _fail, given) => { mini = given; return {}; });
   let asked = false;
   win.confirm = () => {
     asked = true;
@@ -215,6 +218,17 @@ function everydayInFrame(
     await mb.flush();
   };
   const stored = (text: string) => JSON.stringify(store.dump()).includes(text);
+  /** The app's tables (records.ts), with the field that names a record. None: the app keeps things in a way of its own. */
+  const tables = (): Array<{ title: string; rows: Array<Record<string, unknown>> }> => {
+    try {
+      const said = JSON.parse(doc.querySelector("script[data-mini-tables]")?.textContent ?? "{}") as Record<string, { title?: string }>;
+      return Object.keys(said).map((t) => ({ title: said[t].title ?? "", rows: (mini as () => App)().table(t).all() }));
+    } catch {
+      return [];
+    }
+  };
+  /** It was put with the examples, where nothing is kept: a part added to an example is one too, and the app says so. */
+  const triedOut = (text: string) => tables().some((t) => t.rows.some((r) => r.demo === true && JSON.stringify(r).includes(text)));
   /** Saved by now, or in a moment: an app that saves while a person types waits for a pause first. */
   const keeps = async (text: string) => {
     await mb.flush();
@@ -373,7 +387,8 @@ function everydayInFrame(
   const around = (el: Element) => {
     if ((el as unknown as HTMLButtonElement).form) return (el as unknown as HTMLButtonElement).form as Element;
     let n: Element | null = el.parentElement;
-    for (let up = 0; n && n !== doc.body && up < 2; up++, n = n.parentElement) if (fieldsIn(n).some((f) => isText(f) && !isSearch(f) && f.value === "")) return n;
+    // A field in a form that this button is not in belongs to that form: the page's own New stands beside it at the top of the app.
+    for (let up = 0; n && n !== doc.body && up < 2; up++, n = n.parentElement) if (fieldsIn(n).some((f) => isText(f) && !isSearch(f) && f.value === "" && (!f.form || f.form.contains(el)))) return n;
     return null;
   };
 
@@ -415,7 +430,8 @@ function everydayInFrame(
   const add = async (): Promise<Finding> => {
     const text = cfg.marks.first;
     const all = buttons(doc.body);
-    const byWords = all.filter((el) => named(el, ADD) && !named(el, NOT_ADD));
+    // Mini hides a button that says what it adds from whoever may not add that, so such a button adds, whatever its words are.
+    const byWords = all.filter((el) => (named(el, ADD) || el.getAttribute("data-mini-needs")?.startsWith("add ")) && !named(el, NOT_ADD));
     const main = all.filter((el) => el.matches(".primary") && !byWords.includes(el) && !named(el, NOT_ADD) && !named(el, LEAVE));
     const ways = [...byWords.filter((el) => el.matches(".primary")), ...byWords.filter((el) => !el.matches(".primary")), ...main].slice(0, 5);
     let unclear = "";
@@ -501,6 +517,10 @@ function everydayInFrame(
         continue;
       }
       if (!stays() && (await lookFor(text))) {
+        if (triedOut(text)) {
+          unclear = `"${label}" put it with the examples, which go`;
+          continue;
+        }
         if (await keeps(text)) mark = text;
         else if (!byWords.includes(way)) {
           // A main button that does not say Add may be about something else, such as a count of an example.
@@ -548,6 +568,12 @@ function everydayInFrame(
     return undefined;
   };
 
+  /** Of several such buttons the one that stands closest to the item's name: the page's own Change is not the item's. */
+  const nearest = (text: string, some: Control[]) => {
+    if (some.length < 2) return some[0];
+    const far = (b: Control) => Math.min(...places(text, front()).map((el) => { let up = 0; for (let n: Element | null = el; n && !n.contains(b); n = n.parentElement) up++; return up; }));
+    return some.map((b) => ({ b, far: far(b) })).reduce((a, x) => (x.far < a.far ? x : a)).b;
+  };
   /** The row, card or line an item is drawn in. */
   const rowOf = (text: string) => {
     const at = places(text, front());
@@ -577,7 +603,7 @@ function everydayInFrame(
       await press(el);
       if (there()) return true;
       // A detail view or a menu opened, with its own way in.
-      const next = step === steps[0] ? undefined : (buttons(front()).find((b) => named(b, EDIT) && b !== el) ?? (edits ? await inMenus(EDIT) : undefined));
+      const next = step === steps[0] ? undefined : (nearest(text, buttons(front()).filter((b) => named(b, EDIT) && b !== el)) ?? (edits ? await inMenus(EDIT) : undefined));
       if (next) {
         await press(next);
         if (there()) return true;
@@ -620,7 +646,7 @@ function everydayInFrame(
   };
 
   /** Types words no item has, then the words of one that was there. A box may be there only when there is enough to search. */
-  const search = async (word: string) => {
+  const search = async (word: string, first = false) => {
     const find = () => fieldsIn(doc.body).find(isSearch) as HTMLInputElement | undefined;
     if (!find() || !visible(word)) return "none";
     const type = (value: string) => {
@@ -630,6 +656,8 @@ function everydayInFrame(
       enter(el);
       return true;
     };
+    // The box may be for another list, whose rows say this name too: a room with what its guest asked for.
+    const others = tables().filter((t) => !t.rows.some((r) => r[t.title] === word)).flatMap((t) => t.rows.slice(0, 40).map((r) => r[t.title])).filter((v): v is string => typeof v === "string" && v.length > 1 && visible(v)).slice(0, 3);
     const before = pageText();
     type("zqxvj");
     if (!(await until(() => pageText() !== before))) {
@@ -638,13 +666,25 @@ function everydayInFrame(
     }
     await wait(cfg.stepMs);
     if (!type(word)) return "none";
-    const back = await until(() => visible(word));
+    let back = await until(() => visible(word));
+    for (const other of back || first ? [] : others) {
+      type("zqxvj");
+      if (!(await until(() => !visible(other)))) continue;
+      type(other);
+      back = await until(() => visible(other));
+      if (back) break;
+    }
     type("");
     await until(() => visible(word));
+    // Words of a row that is there already may be no name at all, such as "Nobody yet": what this run adds says more.
+    if (!back && first) return "none";
     return note("search", back ? "works" : "broken", back ? undefined : "typing the name of an item does not find it");
   };
   /** The name of something in the app's list, as its row shows it. */
   const example = () => {
+    const names = tables().flatMap((t) => t.rows.map((r) => r[t.title])).filter((v): v is string => typeof v === "string" && v.length >= 4 && v.length <= 60 && !v.includes("  "));
+    const known = names.slice(0, 40).find((v) => rowOf(v)?.box.matches("li, tbody tr, article, [role=listitem], .card, .row, .item"));
+    if (known) return known;
     for (const row of Array.from(doc.querySelectorAll("li, tbody tr, article, [role=listitem], .card, .row, .item"))) {
       if (!shown(row)) continue;
       const el = [row, ...Array.from(row.querySelectorAll("*"))].find((n) => n.children.length === 0 && /\p{L}{3}/u.test(n.textContent ?? "") && shown(n) && !n.closest("select, option, label"));
@@ -672,7 +712,7 @@ function everydayInFrame(
       // The item's own form or page has it.
       await goBack();
       await open(current, () => removers(front()).length > 0 && (inDialog(front()) || holding(current) !== undefined || places(current).length > 1));
-      button = removers(front())[0] ?? (await inMenus(REMOVE));
+      button = nearest(current, removers(front())) ?? (await inMenus(REMOVE));
     }
     if (!button) {
       await goBack();
@@ -695,6 +735,8 @@ function everydayInFrame(
     const undoer = () => buttons(doc.body).find((el) => /^\W*undo\b/i.test(read(name(el))));
     if (gone && !asked) await until(() => undoer() !== undefined);
     const undo = undoer();
+    // Mini asks in a window of its own what goes with it (removeRecord.ts), and only a person can answer there.
+    if (!gone && doc.querySelector("mini-record")) return note("remove", "unclear", `Mini asked what goes with it after "${label}"`);
     // Something else went: in an app that is one form, the name was in a part of it that stays.
     if (!gone && JSON.stringify(store.dump()) !== held) return note("remove", "unclear", `"${label}" took something else away`);
     if (!gone) return note("remove", "broken", `after "${label}" the item is still there`);
@@ -755,7 +797,7 @@ function everydayInFrame(
     // Words the first screen covers with a welcome are closed first.
     await goBack();
     const first = example();
-    const early = first === undefined ? "none" : await search(first);
+    const early = first === undefined ? "none" : await search(first, true);
     if ((await addSomewhere()) === "works" && mark) {
       await edit();
       if (early === "none") await search(current);

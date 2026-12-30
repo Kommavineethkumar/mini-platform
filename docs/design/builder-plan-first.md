@@ -131,6 +131,10 @@ remove it, take that back. It works by what a person sees (buttons, fields, dial
 ends in "works", "broken", "none" (the app has no such thing) or "unclear"; only "broken" and errors on the way are faults
 (`everyday.*`), told as warnings, so an app that starts can always be kept.
 
+Only what a person would call wrong counts. What is added to an example is never saved, so another way to add is tried; a button that says
+with `data-mini-needs` that it adds is one, whatever its words are; of two Change buttons the one closest to the name is the item's; a search
+is judged by the name of a record, and by one of the list that the box is for; and where Mini asks what goes with a record, a person answers.
+
 A fault gets a repair turn, at most two (`MAX_EVERYDAY_REPAIRS`), and each reply is checked and used again. One is kept only when
 fewer faults are left and nothing else broke. On a change to an app, the version before is used too, and a fault it already had is
 not this change's to mend. What is left is saved with the turn (`Turn.left`, `leftover.ts`), shown in the chat with `Fix it`, and

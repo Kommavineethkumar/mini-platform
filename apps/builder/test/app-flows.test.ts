@@ -142,6 +142,74 @@ function form(b) {`)
     expect(states(report)).toMatchObject({ remove: "works", undo: "none" });
   });
 
+  // Calls that belong to a client, kept in tables and with examples in them, as the apps that Mini makes for a team are.
+  const CALLS = `<!doctype html><html><head><title>Calls</title></head><body>
+<header><div><h1>Calls</h1></div><button id="new" class="button primary" type="button" data-mini-needs="add clients">Somebody rang</button></header>
+<main><section><h2 id="client"></h2><p id="who">Nobody has it yet</p><button id="editClient" type="button">Change</button><button id="call" type="button">Add a call</button><ul id="calls"></ul></section>
+<input type="search" id="find" aria-label="Search clients"><ul id="list"></ul></main>
+<dialog id="d"><form id="f"><label>Name <input id="name" required></label><button type="button" id="gone">Remove</button><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></form></dialog>
+<div id="toast" role="status"></div>
+<script type="application/json" data-mini-tables>{ "clients": { "one": "client", "title": "name", "fields": { "name": "text!" } }, "calls": { "one": "call", "title": "name", "fields": { "name": "text!", "client": "link!: clients" } } }</script>
+<script>
+const $ = (id) => document.getElementById(id), T = { clients: mini.table("clients"), calls: mini.table("calls") };
+let open = null, at = "", told = null;
+const now = () => T.clients.get(at) || T.clients.all()[0];
+function draw() {
+  const q = $("find").value.toLowerCase(), c = now();
+  $("client").textContent = c ? c.name : "";
+  $("calls").replaceChildren(...T.calls.all().filter((x) => c && x.client === c.id).map((x) => { const li = document.createElement("li"); li.textContent = x.name; return li; }));
+  $("list").replaceChildren(...T.clients.all().filter((x) => x.name.toLowerCase().includes(q)).map((x) => { const li = document.createElement("li"), b = document.createElement("button"); b.textContent = x.name; b.addEventListener("click", () => { at = x.id; draw(); }); li.append(b, " Nobody has it yet"); return li; }));
+}
+const form = (table, r) => { open = { table, r }; $("name").value = r ? r.name : ""; $("gone").hidden = !r; $("d").showModal(); };
+$("new").addEventListener("click", () => form("clients"));
+$("call").addEventListener("click", () => form("calls"));
+$("editClient").addEventListener("click", () => form("clients", now()));
+$("cancel").addEventListener("click", () => $("d").close());
+$("find").addEventListener("input", draw);
+$("gone").addEventListener("click", () => { $("d").close(); const { table, r } = open; mini.removeRecord(table, r.id, (undo) => { const b = document.createElement("button"); b.textContent = "Undo"; b.addEventListener("click", () => { undo(); $("toast").textContent = ""; }); $("toast").replaceChildren("Removed", b); }); });
+$("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("name").value.trim(), { table, r } = open, c = now();
+  if (!name) return;
+  if (r) T[table].update(r.id, { name });
+  else if (table === "clients") at = T.clients.add({ name }).id;
+  else if (c.demo) T.calls.examples([...T.calls.all(), { id: "try", name, client: c.id }]);
+  else T.calls.add({ name, client: c.id });
+  $("d").close(); draw();
+});
+for (const t of Object.values(T)) t.onChange(draw);
+T.clients.examples([{ id: "c1", name: "Birch Dental" }, { id: "c2", name: "Hill Bakery" }]);
+T.calls.examples([{ id: "k1", name: "About the invoice", client: "c1" }]);
+draw();
+</script></body></html>`;
+
+  it("adds what is one's own: with the button that says it adds, and not a part of an example, which is never saved", async () => {
+    expect(states(await used(CALLS))).toEqual({ add: "works", keep: "works", edit: "works", search: "works", remove: "works", undo: "works" });
+    // Where only an example can be added to, nothing was found out about what is kept.
+    const only = await used(CALLS.replace('data-mini-needs="add clients">', 'data-mini-needs="edit clients" hidden>'));
+    expect(states(only)).not.toHaveProperty("keep");
+    expect(only.findings.find((f) => f.step === "add")?.note).toContain("with the examples");
+  });
+
+  it("does not hold a box against an item that belongs to another list", async () => {
+    // Each client's row says who rang last, and the box finds clients.
+    const rings = CALLS.replace('data-mini-needs="add clients">Somebody rang', 'data-mini-needs="add calls">Somebody rang').replace('$("new").addEventListener("click", () => form("clients"))', '$("new").addEventListener("click", () => form("calls"))')
+      .replace('li.append(b, " Nobody has it yet")', 'li.append(b, ...T.calls.all().filter((c) => c.client === x.id).map((c) => { const p = document.createElement("p"); p.textContent = c.name; return p; }))')
+      .replace('else if (c.demo) T.calls.examples([...T.calls.all(), { id: "try", name, client: c.id }]);', "").replace('<ul id="calls"></ul>', '<ul id="calls" hidden></ul>').replace('<h2 id="client">', '<h2 id="client" hidden>');
+    expect(states(await used(rings))).toMatchObject({ add: "works", keep: "works", search: "works" });
+    // One that finds neither is broken.
+    const broken = await used(rings.replace("x.name.toLowerCase().includes(q)", "x.name.includes(q.toUpperCase())"));
+    expect(states(broken)).toMatchObject({ search: "broken" });
+  });
+
+  it("takes the Change beside the item, not the first one on the page, and leaves Mini's own question to a person", async () => {
+    const list = CALLS.replace("<h1>Calls</h1>", '<h1>Calls</h1><button id="editTeam" type="button">Change</button>');
+    expect(states(await used(list))).toMatchObject({ edit: "works", remove: "works", undo: "works" });
+    // A client who has calls: Mini says what goes with them before anything does.
+    const asked = await used(CALLS.replace("at = T.clients.add({ name }).id;", 'T.calls.add({ name: "First call", client: at = T.clients.add({ name }).id });'));
+    expect(asked.findings.find((f) => f.step === "remove")).toMatchObject({ state: "unclear", note: expect.stringContaining("Mini asked") });
+  });
+
   it("says nothing of an app with nothing to add", async () => {
     const report = await used(`<!doctype html><html><body><h1>Tip</h1><label>Bill <input id="b" type="number"></label><button id="go">Work it out</button><p id="o"></p>
 <script>document.getElementById("go").addEventListener("click", () => { document.getElementById("o").textContent = document.getElementById("b").value * 1.1; });</script></body></html>`);
