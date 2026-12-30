@@ -43,6 +43,9 @@ export async function sendAway(o: { api: BoardApi; store: KvStore; key: string; 
   } finally { board.close(); }
 }
 
+/** The Portal's id of each task that went out while no board was open, until somebody takes the rest (`takeAway`). */
+export const sentAwayAs = (store: KvStore, key: string): Promise<Record<string, string>> => store.get(awayKey(key)).then((raw) => awayOf(raw).sentAs, () => ({}));
+
 /** What was sent while no board was open, once: whoever asks first has it. */
 export async function takeAway(store: KvStore, key: string, clock = Date.now): Promise<Away | null> {
   const raw = await store.get(awayKey(key)).catch(() => undefined);

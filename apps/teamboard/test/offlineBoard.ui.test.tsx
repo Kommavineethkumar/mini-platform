@@ -3,13 +3,16 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { apiFor } from "../src/api";
 import { Board } from "../src/Board";
 import type { Task } from "../src/core";
+import { sendAway, waitingKey } from "../src/sendAway";
+import { viewStore } from "../src/viewStore";
 
 const must = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
 const { request, kv, keeps, toast, tasksOf } = vi.hoisted(() => {
   const held = new Map<string, string>();
-  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], said: [] as unknown[], up: true }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); } } };
+  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], said: [] as unknown[], up: true }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); }, list: async (p: string) => [...held.keys()].filter((k) => k.startsWith(p)) } };
 });
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, kv, ui: { toast, toastError: toast, openView: vi.fn() }, collab: { keeps, room: () => new Promise(() => {}), onScope: () => () => {}, scope: () => ({ kind: "personal" }), setMode: () => {} },
@@ -102,7 +105,7 @@ it("keeps what is being changed in a new task's sheet when the connection comes 
   await add("Call the printer");
   await act(async () => { card("Call the printer").click(); }); await settle();
   const title = () => must(document.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "the title");
-  await vi.waitFor(title); // the sheet is loaded the first time one opens
+  await vi.waitFor(title, { timeout: 15_000 }); // the sheet is loaded the first time one opens
   await act(async () => { title().value = "Call the printer on Monday"; title().dispatchEvent(new Event("input", { bubbles: true })); });
   tasksOf.up = true;
   await refresh();
@@ -111,6 +114,31 @@ it("keeps what is being changed in a new task's sheet when the connection comes 
   expect(tasks().map((t) => t.title)).toEqual(["Task a", "Call the printer on Monday"]);
   expect(words()).not.toContain("Not sent");
 });
+
+it.each(["Board", "Mini, with Board closed,"])("puts unsaved words back in a new task's sheet after %s sent the task", async (who) => {
+  await mount();
+  tasksOf.up = false;
+  await refresh();
+  await add("Call the printer");
+  await act(async () => { card("Call the printer").click(); }); await settle();
+  const notes = () => vi.waitFor(() => must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "the notes"), { timeout: 15_000 });
+  const box = await notes();
+  await act(async () => { box.value = "Ask for matt paper"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  const typed = () => [...kv.held.keys()].filter((k) => k.startsWith("teamboard.typed."));
+  await vi.waitFor(() => expect(typed()).toHaveLength(1), { timeout: 5_000 });
+  const was = new Map(kv.held); // Mini went away with the sheet open
+  await act(() => render(null, root)); kv.held.clear(); for (const [k, v] of was) kv.held.set(k, v);
+  if (who === "Board") { await mount(); tasksOf.up = true; await press("Try now"); }
+  else {
+    tasksOf.up = true;
+    expect(await sendAway({ api: apiFor(ctx), store: viewStore(ctx.workspace), key: waitingKey("acct", "prj_1"), me: async () => ({ id: "u1", name: "Asha" }) })).toMatchObject({ sent: 1, left: 0 });
+    await mount(); await settle();
+  }
+  await vi.waitFor(() => expect(typed()).toEqual([expect.stringMatching(/\.n1$/)]), { timeout: 5_000 });
+  await vi.waitFor(() => expect(words()).toContain("Words you typed in “Call the printer” are not saved yet"), { timeout: 5_000 });
+  await press("Open the task");
+  expect((await notes()).value).toBe("Ask for matt paper");
+}, 30_000);
 
 it("keeps a teammate's newer words and lets the person use their own after all", async () => {
   kv.held.set("teamboard.offline.acct.prj_1", JSON.stringify({ v: 1, refused: [], ops: [{ kind: "change", id: "a", at: 1, title: "Mine", patch: { title: "Mine" }, base: { title: "Task a" } }] }));

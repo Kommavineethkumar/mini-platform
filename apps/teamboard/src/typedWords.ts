@@ -89,9 +89,23 @@ export function useTypedWords(store: TypedStore | undefined, id: string, words: 
   return { from, done };
 }
 
+/** The words of a task that was only on this device go with it to the id it has once it is sent: `sentAs`. Answers which ones did. */
+export async function wordsFollow(store: TypedStore, sentAs: (id: string) => string | undefined): Promise<Map<string, string>> {
+  const went = new Map<string, string>();
+  for (const id of await store.ids()) {
+    const to = sentAs(id);
+    if (!to) continue;
+    const [kept, there] = await Promise.all([store.read(id), store.read(to)]);
+    if (kept && !there) { const { at, ...words } = kept; await store.write(to, words, at); }
+    await store.write(id, null, 0);
+    went.set(id, to);
+  }
+  return went;
+}
+
 /** The tasks here with words that were kept when Board was last closed, the newest first. Read once for each board. */
-export function useLeftWords(store: TypedStore | undefined, on: boolean): { ids: string[]; drop: (id: string) => void } {
-  const [ids, setIds] = useState<string[]>([]);
+export function useLeftWords(store: TypedStore | undefined, on: boolean): { ids: string[]; drop: (id: string) => void; follow: (sentAs: (id: string) => string | undefined) => void } {
+  const [ids, setIds] = useState<string[]>([]), names = useRef<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     setIds([]);
     if (!store || !on) return;
@@ -102,9 +116,14 @@ export function useLeftWords(store: TypedStore | undefined, on: boolean): { ids:
         const k = await store.read(id);
         if (k && Date.now() - k.at < MAX_AGE) kept.push({ id, at: k.at }); else if (k) void store.write(id, null, 0);
       }
-      if (live) setIds(kept.sort((a, b) => b.at - a.at).map((k) => k.id));
+      if (live) setIds(kept.sort((a, b) => b.at - a.at).map((k) => names.current.get(k.id) ?? k.id));
     })().catch(() => {});
     return () => { live = false; };
   }, [store, on]);
-  return { ids, drop: useCallback((id) => setIds((was) => (was.includes(id) ? was.filter((x) => x !== id) : was)), []) };
+  return {
+    ids, drop: useCallback((id) => setIds((was) => (was.includes(id) ? was.filter((x) => x !== id) : was)), []),
+    follow: (sentAs) => {
+      if (store) void wordsFollow(store, sentAs).then((went) => { if (went.size) { names.current = new Map([...names.current, ...went]); setIds((was) => was.map((id) => went.get(id) ?? id)); } }).catch(() => {});
+    },
+  };
 }

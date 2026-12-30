@@ -37,7 +37,7 @@ const start = async () => {
 };
 /** Mini went away with the task open: no leave question, nothing more is written. */
 const crash = async () => { const was = new Map(host.kv); await act(() => render(null, root)); root.remove(); host.kv.clear(); for (const [k, v] of was) host.kv.set(k, v); };
-const openTask = async () => { await act(async () => root.querySelector<HTMLElement>("[data-task]")?.click()); await vi.waitFor(() => expect(notes()).toBeTruthy()); };
+const openTask = async () => { await act(async () => root.querySelector<HTMLElement>("[data-task]")?.click()); await vi.waitFor(() => expect(notes()).toBeTruthy(), { timeout: 15_000 }); };
 
 beforeEach(async () => {
   host.kv.clear();

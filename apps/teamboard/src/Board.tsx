@@ -19,7 +19,7 @@ import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard
 import type { TaskTalk } from "./TaskTalk";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
-import { takeAway, waitingKey } from "./sendAway";
+import { sentAwayAs, takeAway, waitingKey } from "./sendAway";
 import { telling } from "./tellRoutines";
 import { useSavedElsewhere } from "./savedElsewhere";
 import { viewStore } from "./viewStore";
@@ -361,7 +361,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       store: viewStore(ctx.workspace), key: waitingKey(bare(ctx.account), bare(ctx.project)), me: () => whoAmI(ctx.account ?? ""),
       // A task that is only here gets another id once it is sent, and its open sheet would start anew: anything changed in it holds that back.
       hold: () => { const d = openTaskDraft.current, id = openIdNow.current; return id && ((d?.taskId === id && d.read()) || (onlyHere(id) && blockFollowing.current?.())) ? id : undefined; },
-      onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
+      onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); wordsGo.current((id) => kept?.sentAs(id)); },
       wake: () => void loadNow.current?.(),
     });
     return board;
@@ -811,6 +811,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const typedHere = useMemo(() => (typeof mini.kv?.list === "function" ? typedStore(mini.kv, ctx) : undefined), [ctx.account, ctx.workspace, ctx.project]);
   const leftWords = useLeftWords(typedHere, !!data);
   useEffect(() => { if (openId) leftWords.drop(openId); }, [openId]);
+  // What was typed in a task that was only on this device goes with it once it is sent, also when Mini sent it with no board open.
+  const wordsGo = useRef(leftWords.follow); wordsGo.current = leftWords.follow;
+  useEffect(() => { if (kept && data) void sentAwayAs(prefs, waitingKey(bare(ctx.account), bare(ctx.project))).then((as) => wordsGo.current((id) => as[id])); }, [kept, !!data]);
   const origins = useTaskOrigins(personal ? prefs : null);
   const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
   const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
@@ -1621,7 +1624,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void takeAway(viewStore(ctx.workspace), waitingKey(bare(ctx.account), bare(ctx.project))).then((a) => {
       if (!a) return;
       sentAway.current = { ...sentAway.current, ...a.sentAs };
-      wentOut.current();
+      wentOut.current(); wordsGo.current((id) => a.sentAs[id]);
       for (const h of a.heard) hear.current(h);
       for (const h of a.steps) stepStarts.current(h);
     }).catch(() => { /* the changes themselves are sent */ });
