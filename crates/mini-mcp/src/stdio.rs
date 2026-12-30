@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 
 /// How often the stdio server checks whether the tool list changed (sends `notifications/tools/list_changed`).
 const LIST_POLL: Duration = Duration::from_secs(15);
-/// Grace period for in-flight calls after stdin closes.
+/// Grace period for in-flight calls after stdin closes, and then for the answers to be read.
 const DRAIN: Duration = Duration::from_secs(5);
 
 /// Serve MCP over the process's stdin/stdout until stdin closes.
@@ -40,7 +40,7 @@ where
 {
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let mut writer = writer;
-    let writer_task = tokio::spawn(async move {
+    let mut writer_task = tokio::spawn(async move {
         while let Some(line) = rx.recv().await {
             writer.write_all(line.as_bytes()).await?;
             writer.write_all(b"\n").await?;
@@ -136,6 +136,13 @@ where
         w.abort();
     }
     drop(tx);
-    let write_result = writer_task.await.unwrap_or(Ok(()));
+    // A client that hung up may leave its end of the pipe open and never read: what is left then goes nowhere.
+    let write_result = match tokio::time::timeout(DRAIN, &mut writer_task).await {
+        Ok(written) => written.unwrap_or(Ok(())),
+        Err(_) => {
+            writer_task.abort();
+            Ok(())
+        }
+    };
     read_result.and(write_result)
 }

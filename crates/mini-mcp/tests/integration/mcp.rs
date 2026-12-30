@@ -937,3 +937,17 @@ async fn http_takes_a_call_as_large_as_an_action_may_be() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["result"]["structuredContent"]["status"], "pending", "it reached the action");
 }
+
+/// A client that hung up without reading the last answer, but keeps its end of the pipe. `mini mcp` must still end, or one
+/// is left behind for each session.
+#[tokio::test(start_paused = true)]
+async fn stdio_ends_when_the_client_hung_up_without_reading() {
+    let (_, s) = server();
+    let (mut w, server_in) = tokio::io::duplex(64 * 1024);
+    let (server_out, _unread) = tokio::io::duplex(16);
+    let task = tokio::spawn(mini_mcp::serve_io(Arc::new(s), agent(), server_in, server_out, None));
+    w.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n").await.unwrap();
+    drop(w);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(60), task).await;
+    assert!(ended.is_ok(), "mini mcp waits for a reader that is gone");
+}
