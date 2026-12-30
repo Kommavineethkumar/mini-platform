@@ -172,6 +172,18 @@ describe("the panel beside a picked part", () => {
     expect(panel()?.textContent).toContain("A change is running");
   });
 
+  it("is whole inside the stage the first time it opens, before it has its place", async () => {
+    // As a browser has it: without a width of its own yet, the panel is only as wide as what is in it.
+    const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return Number.parseInt(this.style.width, 10) || 262; });
+    const stage = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 700, 600));
+    try {
+      show();
+      await says({ ...heading, box: { x: 20, y: 20, w: 660, h: 30 } });
+      const at = panel()?.style;
+      expect(Number.parseInt(at?.left ?? "", 10) + Number.parseInt(at?.width ?? "", 10)).toBeLessThanOrEqual(700 - 8);
+    } finally { wide.mockRestore(); stage.mockRestore(); }
+  });
+
   it("stands beside the part, and always inside the stage", () => {
     const view = { w: 1000, h: 700 }, size = { w: 316, h: 400 };
     expect(placePanel(view, { x: 40, y: 60, w: 200, h: 40 }, size)).toEqual({ left: 254, top: 52 });

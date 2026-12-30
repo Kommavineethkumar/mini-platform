@@ -282,6 +282,8 @@ export function HandPanel({ hand, frame, listed = NO_PINS, onFields, onStyle }: 
     if (!box || !view || !f || moved.current) return;
     const v = view.getBoundingClientRect(), r = f.getBoundingClientRect(), narrow = window.matchMedia?.("(max-width: 720px)").matches === true;
     if (narrow) { setAt(null); hand.command("lift", { room: box.offsetHeight }); return; }
+    // Its width comes with its place. Measured without it, the first time, it is narrower than it will be, and would hang out of the stage.
+    box.style.width = `${WIDTH}px`;
     setAt(placePanel({ w: v.width, h: v.height }, { x: r.left - v.left + part.box.x, y: r.top - v.top + part.box.y, w: part.box.w, h: part.box.h }, { w: box.offsetWidth, h: box.offsetHeight }));
   };
   useLayoutEffect(() => { moved.current = false; }, [key]);
