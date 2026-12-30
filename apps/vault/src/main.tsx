@@ -74,6 +74,8 @@ const MENU_WIDTH = 220;
 /** The tags the menu beside the filters shows. The rest are behind "Edit tags…", each a press away from its items. */
 const MENU_TAGS = 8;
 const UNDO_MS = 10_000;
+/** Mini tells no app when the vault locks, so it is asked while names are on screen. Hidden, or already locked, nothing is asked. */
+export const LOCK_LOOK_MS = 10_000;
 /** The new password went before it was saved, and there was no copy of it. `inSettings`: this login is saved there, so Vault cannot know whether it was. */
 const droppedNote = (name: string, why: "locked" | "away", inSettings: boolean) => `${inSettings ? `If you did not save the new password for ${name} in Settings, it is gone` : `The new password for ${name} was not saved`}: ${why === "locked" ? "the vault was locked" : "Vault was hidden for more than 30 minutes"}, so Vault dropped it. If the site already accepted it, set another one there with “Forgot password”.`;
 // The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
@@ -417,13 +419,14 @@ export function App() {
   const changeStays = () => editStays() || (changeOpen.current && !!changeNow.current?.hold());
   // The item being edited, in place of its details (EditItem.tsx), with what is typed: in memory only. It is there again after Vault
   // was hidden, and gone once the vault is locked.
-  const [editing, paintEditing] = useState<{ id: string; draft: Draft } | null>(null);
+  const [editing, paintEditing] = useState<{ id: string; /** As it was when the edit began. */ item: Item; draft: Draft } | null>(null);
   const editNow = useRef<typeof editing>(null);
   const setEditing = (next: typeof editing) => { editNow.current = next; paintEditing(next); setEditAsked(false); };
   const [editAsked, setEditAsked] = useState(false);
   /** The item that was just saved, to say so beside its name. */
   const [justEdited, setJustEdited] = useState("");
-  const editDirty = () => { const edit = editNow.current, item = edit && shownItems.current.find(i => i.id === edit.id); return !!edit && !!item && Object.keys(changesOf(item, edit.draft, shownItems.current)).length > 0; };
+  /** Hidden or locked, Vault holds no list: then what the edit began with is compared. */
+  const editDirty = () => { const edit = editNow.current, item = edit && (shownItems.current.find(i => i.id === edit.id) ?? edit.item); return !!edit && !!item && Object.keys(changesOf(item, edit.draft, shownItems.current)).length > 0; };
   /** True when words typed in an edit are not saved: it stays, and asks. */
   function editStays(): boolean {
     if (!editNow.current || selectedDetail.current?.id !== editNow.current.id) return false;
@@ -528,7 +531,11 @@ export function App() {
       if (id === request.current) {
         const next = result.locked ? { status: "locked" as const, items: [] } : { status: "unlocked" as const, items: appItems(result.items) };
         reuse.current?.settle(next.items);
-        if (result.locked) { dropChange(); setEditing(null); } else changeReturns(next.items);
+        if (result.locked) {
+          dropChange();
+          if (editNow.current && editDirty()) setChangeNote(`What you changed on ${editNow.current.item.name} was not saved and is gone: the vault was locked.`);
+          setEditing(null);
+        } else changeReturns(next.items);
         setVault(next);
         for (const item of next.items) if (goneBefore.has(item.id)) { gone.delete(item.id); stays(item.id); }
         if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
@@ -588,6 +595,13 @@ export function App() {
     window.addEventListener("pagehide", pageGoes);
     return () => { active = false; held.now(); changeNow.current?.end(); changeAway.current?.end(); request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", pageGoes); };
   }, []);
+
+  useEffect(() => {
+    if (stored.status !== "unlocked") return;
+    let active = true;
+    const timer = setInterval(() => void Promise.resolve().then(() => mini.vault.status()).then(now => { if (active && now?.locked === true) void refresh(); }).catch(() => { /* an older Mini, or a no: coming back to Vault reads it again */ }), LOCK_LOOK_MS);
+    return () => { active = false; clearInterval(timer); };
+  }, [stored.status]);
 
   // ⌘Z or Ctrl+Z keeps an item whose delete still waits, unless text is being typed.
   useEffect(() => {
@@ -742,7 +756,7 @@ export function App() {
     }
   }
 
-  function startEdit(item: Item) { if (changeStays()) return; setChangeNote(""); setJustEdited(""); setDetail(item); setEditing({ id: item.id, draft: draftOf(item) }); }
+  function startEdit(item: Item) { if (changeStays()) return; setChangeNote(""); setJustEdited(""); setDetail(item); setEditing({ id: item.id, item, draft: draftOf(item) }); }
   /** Stores what was changed. Answers a sentence when it did not. */
   async function saveEdit(item: Item, changes: Changes): Promise<string | null> {
     try {
@@ -760,7 +774,7 @@ export function App() {
         await refresh(item.id);
         // What the person did not touch follows the item as it is now, so saving again does not take the other change back.
         const now = selectedDetail.current?.id === item.id ? selectedDetail.current : null, edit = editNow.current, was = draftOf(item);
-        if (now && edit) { const is = draftOf(now), kept = (field: "name" | "site" | "username") => edit.draft[field] === was[field] ? is[field] : edit.draft[field]; setEditing({ id: edit.id, draft: { ...edit.draft, name: kept("name"), site: kept("site"), username: kept("username") } }); }
+        if (now && edit) { const is = draftOf(now), kept = (field: "name" | "site" | "username") => edit.draft[field] === was[field] ? is[field] : edit.draft[field]; setEditing({ id: edit.id, item: now, draft: { ...edit.draft, name: kept("name"), site: kept("site"), username: kept("username") } }); }
         return "This was changed somewhere else meanwhile, for example in Settings. What you typed is still here: check it, then save again.";
       }
       if ((error as { code?: unknown } | null)?.code === "forbidden") void refresh(item.id);
@@ -816,7 +830,8 @@ export function App() {
 
   async function saveItem(e: Event) {
     e.preventDefault();
-    if (vault.status !== "unlocked" || savePending.current) return;
+    if (savePending.current) return;
+    if (vault.status !== "unlocked") { setFormError("Your vault is not open here, so this is not saved. What you typed stays: open the vault, then save again."); return; }
     savePending.current = true;
     const typed = currentForm.current;
     const site = newKind === "login" ? typedSite(typed.site) : "";
@@ -856,7 +871,10 @@ export function App() {
     } catch (error) {
       // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
       setForm(typed);
-      setFormError(refusalMessage(error, error instanceof Error ? error.message : "Could not save this item."));
+      const locked = (error as { code?: unknown } | null)?.code === "forbidden";
+      setFormError(locked ? "This is not saved yet: the vault was locked. Save it again." : refusalMessage(error, error instanceof Error ? error.message : "Could not save this item."));
+      // Locked meanwhile, most likely: then the page says so, and the form waits out of sight.
+      if (locked) void refresh();
     } finally { savePending.current = false; setSaving(false); }
   }
 
@@ -1193,7 +1211,7 @@ export function App() {
   const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Password health" : panel === "bin" ? "Recently deleted" : panel === "tags" ? "Tags" : panel === "codes" ? "2FA codes" : tag && filter === "all" ? tag : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
-  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
+  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${formOpen && typedIn(form) ? " The new item you were writing is still here once you unlock it." : ""}${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
     : vault.status === "lost" ? { title: vault.why === "missing" ? "Your saved passwords are missing" : "Your saved passwords cannot be read", body: `The file that holds them is ${vault.why === "missing" ? "gone from this computer" : "damaged"}. Open Settings › Privacy and security › Vault to see what you can do, then choose Refresh.` }
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Press Review in the request, then choose Allow once." }
@@ -1366,7 +1384,7 @@ export function App() {
           <HealthShut locked={vault.status === "locked"} title={notice.title} body={vault.status === "locked" ? `${notice.body} The score shows once it is open.` : notice.body} onRefresh={() => void refresh()} openSettings={openVaultSettings} />
         </section>}
 
-        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setAsked(null)}>
+        {formOpen && vault.status !== "locked" && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setAsked(null)}>
           <div class="card-head">
             <h2 id="create-title">New item</h2>
             <IconButton icon="x" label="Close new item form" onClick={() => { if (!formStays(closeForm)) closeForm(); }} />

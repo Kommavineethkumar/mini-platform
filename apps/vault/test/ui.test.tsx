@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { App } from "../src/main";
+import { App, LOCK_LOOK_MS } from "../src/main";
 import { copyText } from "../src/clipboard";
 
 const mock = vi.hoisted(() => ({
@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => ({
   remove: vi.fn(),
   totp: vi.fn(),
   listStatus: vi.fn(),
+  status: vi.fn(),
   setTitle: vi.fn(),
   send: vi.fn(),
   handlers: {} as Record<string, (value?: unknown) => void>,
@@ -23,6 +24,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   intents: { send: (...args: unknown[]) => mock.send(...args) },
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
+    status: (...args: unknown[]) => mock.status(...args),
     create: (...args: unknown[]) => mock.create(...args),
     delete: (...args: unknown[]) => mock.remove(...args),
     totpCode: (...args: unknown[]) => mock.totp(...args),
@@ -60,7 +62,8 @@ beforeEach(() => {
   mock.handlers = {};
   mock.locked = false;
   mock.items = [];
-  mock.create.mockReset(); mock.remove.mockReset(); mock.totp.mockReset(); mock.listStatus.mockReset();
+  mock.create.mockReset(); mock.remove.mockReset(); mock.totp.mockReset(); mock.listStatus.mockReset(); mock.status.mockReset();
+  mock.status.mockImplementation(async () => ({ locked: mock.locked, count: 0 }));
   mock.listStatus.mockImplementation(() => Promise.resolve({ items: mock.items, locked: mock.locked }));
   mock.create.mockImplementation(async (item: any) => {
     const created = { id: "v-created", kind: item.kind, name: item.name || "Untitled", site: item.site, username: item.username, hasTotp: !!item.totpSecret };
@@ -327,6 +330,55 @@ it("shows locked-vault status without item creation and offers Refresh in the ba
   const calls = mock.listStatus.mock.calls.length;
   await act(async () => press("Refresh")); await flush();
   expect(mock.listStatus.mock.calls.length).toBe(calls + 1);
+});
+
+it("covers a new item while the vault is locked, and has it back as it was typed once it is open", async () => {
+  await act(async () => { render(<App />, host); }); await flush();
+  await act(async () => press("New item")); await act(async () => press("Secure note"));
+  await fill("Name", "Door"); await fill("Secure note", "code 4711");
+  const hide = async () => { await act(async () => { mock.handlers.visibility?.(false); }); await flush(); await act(async () => { mock.handlers.visibility?.(true); }); await flush(); };
+  mock.locked = true; await hide();
+  expect(host.textContent).toContain("Your vault is locked");
+  expect(host.textContent).toContain("The new item you were writing is still here once you unlock it.");
+  expect([...host.querySelectorAll("textarea")]).toEqual([]);
+  mock.locked = false; await act(async () => press("Refresh")); await flush();
+  expect([input("Name").value, input("Secure note").value]).toEqual(["Door", "code 4711"]);
+  // Locked in the meantime: the save finds out, and nothing typed is lost.
+  mock.locked = true; mock.create.mockRejectedValueOnce(Object.assign(new Error("the vault is locked"), { code: "forbidden" }));
+  await act(async () => press("Save item")); await flush();
+  expect([...host.querySelectorAll("textarea")]).toEqual([]);
+  mock.locked = false; await act(async () => press("Refresh")); await flush();
+  expect(input("Secure note").value).toBe("code 4711");
+  await act(async () => press("Save item")); await flush();
+  expect(mock.create).toHaveBeenLastCalledWith({ kind: "note", name: "Door", text: "code 4711" });
+});
+
+it("says why nothing is saved when the vault cannot be read, instead of a button that does nothing", async () => {
+  await act(async () => { render(<App />, host); }); await flush();
+  await act(async () => press("New item")); await act(async () => press("Secure note"));
+  await fill("Name", "Door"); await fill("Secure note", "code 4711");
+  mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("no"), { code: "request_denied" }));
+  await act(async () => { mock.handlers.visibility?.(false); }); await flush(); await act(async () => { mock.handlers.visibility?.(true); }); await flush();
+  await act(async () => press("Save item")); await flush();
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(host.querySelector(".create-card [role=alert]")?.textContent).toBe("Your vault is not open here, so this is not saved. What you typed stays: open the vault, then save again.");
+});
+
+it("lets go of names, codes and what is typed soon after the vault locks while it is in view", async () => {
+  vi.useFakeTimers();
+  mock.items = [{ id: "a", kind: "login", name: "Mail", site: "https://mail.example", username: "ava", hasTotp: false }];
+  await act(async () => { render(<App />, host); }); await flush();
+  expect(host.textContent).toContain("Mail");
+  mock.locked = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(LOCK_LOOK_MS + 100); }); await flush();
+  expect(host.textContent).toContain("Your vault is locked");
+  expect(host.textContent).not.toContain("Mail");
+  // Hidden, nothing is asked.
+  const asked = mock.status.mock.calls.length;
+  mock.locked = false; await act(async () => press("Refresh")); await flush();
+  await act(async () => { mock.handlers.visibility?.(false); }); await flush();
+  await act(async () => { await vi.advanceTimersByTimeAsync(LOCK_LOOK_MS * 5); });
+  expect(mock.status.mock.calls.length).toBe(asked);
 });
 
 it("prefills a new login password from the generator studio", async () => {

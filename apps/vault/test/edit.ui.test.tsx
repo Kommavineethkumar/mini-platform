@@ -89,6 +89,31 @@ it("asks before typed words are lost, and keeps them while Vault is hidden but n
   expect([host.querySelector(".edit-item"), updates()]).toEqual([null, []]);
 });
 
+it("says that what was typed is gone when the vault was locked before it was saved, and not when nothing was typed", async () => {
+  const hide = async () => { await act(async () => { mock.see?.(false); }); await flush(); await act(async () => { mock.see?.(true); }); await flush(); };
+  await start(); await open("Mail"); await press("Edit"); await type("name", "Post");
+  mock.locked = true; await hide();
+  expect(host.textContent).toContain("What you changed on Mail was not saved and is gone: the vault was locked.");
+  mock.locked = false; await press("Refresh"); await open("Mail"); await press("Edit");
+  mock.locked = true; await hide();
+  expect(host.textContent).not.toContain("is gone");
+  // Locked while it is in view: the save finds out.
+  mock.locked = false; await press("Refresh"); await open("Mail"); await press("Edit"); await type("name", "Post");
+  mock.locked = true; mock.fail = "forbidden"; await save();
+  expect(host.textContent).toContain("What you changed on Mail was not saved and is gone: the vault was locked.");
+});
+
+it("tells Mini of unsaved words while Vault is hidden too", async () => {
+  const told: unknown[] = [], parent = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string; on?: boolean }) => { if (m.type === "unsaved") told.push(m.on); } } });
+  try {
+    await start(); await open("Mail"); await press("Edit"); await type("name", "Post");
+    expect(told).toEqual([true]);
+    await act(async () => { mock.see?.(false); }); await flush();
+    expect(told).toEqual([true]);
+  } finally { if (parent) Object.defineProperty(window, "parent", parent); }
+});
+
 it("keeps what is typed when it was changed elsewhere or refused", async () => {
   await start(); await open("Mail"); await press("Edit"); await type("name", "Post"); mock.fail = "conflict";
   mock.items = mock.items.map(i => i.id === "m" ? { ...i, username: "eva", updatedAt: 1500 } : i);
