@@ -23,7 +23,8 @@ export function BillLine({ today, asked, bills, onAdd, onClose }: { today: strin
     if (busy.current) return;
     if (!read?.ok) { setWrong(read ? read.help : `Type what it is and what it costs, like ${example}.`); field()?.focus(); return; }
     busy.current = true;
-    try { await onAdd(read.bill); put(""); } catch (e) { setWrong(explain(e)); } finally { busy.current = false; }
+    // The next one may have been typed after it by then: only what was added goes.
+    try { await onAdd(read.bill); setWrong(""); setText((t) => (t.startsWith(text) ? t.slice(text.length).trimStart() : t)); } catch (e) { setWrong(explain(e)); } finally { busy.current = false; }
   }
   return (
     <form ref={form} class="bi-line" onSubmit={(e) => { e.preventDefault(); void save(); }}>

@@ -95,6 +95,17 @@ describe("first run", () => {
   });
   /** Types a line on the empty screen, or over the list, and presses Enter. */
   const line = async (words: string) => { const el = await type("A bill in one line", words); await act(async () => { el.form?.requestSubmit(); }); await settle(); return el; };
+  it("keeps the next bill that is typed while the one before is still being saved", async () => {
+    await mount();
+    await line("Rent 900");
+    const call = shell.call; let go = () => {}; const gate = new Promise<void>((r) => { go = r; });
+    shell.call = async (action, input) => { if (action === "bills.add.v1") await gate; return call(action, input); };
+    await line("Water 40");
+    const el = await type("A bill in one line", "Water 40Music 5");
+    go(); await settle(); await settle();
+    expect((await stored()).map((b) => b.name).sort()).toEqual(["Rent", "Water"]);
+    expect(el.value).toBe("Music 5");
+  });
   it("makes the first bills from one line each, with the reading in sight", async () => {
     await mount();
     await type("A bill in one line", "Netflix 649 monthly on the 5th");
