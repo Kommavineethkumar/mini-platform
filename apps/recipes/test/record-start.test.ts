@@ -17,7 +17,7 @@ import { fakeCtx } from "./fake-ctx";
 
 // Read by address: Builder's sources are checked by Builder's own settings, not by Recipes'.
 const builder = (file: string): Promise<any> => import(/* @vite-ignore */ new URL(`../../builder/src/core/app/${file}.ts`, import.meta.url).pathname);
-const { kvRecordStore, readTables, recordActions, recordManifestActions, recordTools, recordWorkerConfig, RECORD_LIMITS } = await builder("records");
+const { kvRecordStore, numberKeeper, readTables, recordActions, recordManifestActions, recordTools, recordWorkerConfig, RECORD_LIMITS } = await builder("records");
 const { rowTaker } = await builder("bring");
 const { ASKED_LIMITS, recordSums, recordUndo } = await builder("asked");
 
@@ -38,7 +38,7 @@ function app(tables: object = CUSTOMERS) {
     return op === "getPrefix" ? { entries: keys.map((key) => ({ key, value: kv.get(key) })) } : { keys };
   };
   const cfg = recordWorkerConfig(NS, specs, "Customer list"), tools = recordTools(RECORD_LIMITS);
-  const table = recordActions(cfg, tools, kvRecordStore, rowTaker, { sums: recordSums(tools, ASKED_LIMITS.groups), undo: recordUndo(cfg, tools, kvRecordStore, ASKED_LIMITS) }) as Record<string, (input: unknown, ctx: never) => Promise<any>>;
+  const table = recordActions(cfg, tools, kvRecordStore, rowTaker, { sums: recordSums(tools, ASKED_LIMITS.groups), undo: recordUndo(cfg, tools, kvRecordStore, ASKED_LIMITS), numbers: numberKeeper(tools, cfg.numbers) }) as Record<string, (input: unknown, ctx: never) => Promise<any>>;
   const actions = (recordManifestActions(NS, "Customer list", specs) as object[]).map((a) => ({ ...a, appId: NS, appName: "Customer list" })) as { id: string; appId: string; appName: string; title: string; sideEffect: string }[];
   return { actions, kv, call: (id: string, input: unknown = {}) => { const fn = table[id]; if (!fn) throw Object.assign(new Error("gone"), { code: "not_found" }); return fn(input, { cap, context: {}, actor: { kind: "user" }, settings: {}, log() {} } as never); } };
 }
