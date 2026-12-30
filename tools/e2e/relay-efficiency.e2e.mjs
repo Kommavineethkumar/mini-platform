@@ -236,7 +236,7 @@ scenarios: try {
   await check("Focus: start, pause, resume, cancel", async () => {
     await openApp(A.page, "Focus"); const f = await appFrame(A.page, "dev.mini.focus");
     await f.getByLabel("What will you work on? (optional)").fill("Relay E2E");
-    const start = f.getByRole("button", { name: /^Start \d+m focus$|Deep block/ });
+    const start = f.getByRole("button", { name: /^Start \d+m focus$/ });
     await start.click();
     await f.getByRole("region", { name: "Focus timer" }).waitFor();
     await f.getByRole("button", { name: "Pause" }).click(); await f.getByRole("button", { name: "Resume" }).waitFor();
