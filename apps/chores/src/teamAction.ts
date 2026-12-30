@@ -1,7 +1,7 @@
 // "Mark the bins done" for a chore the team shares, asked of the agent: the same changes the buttons make (useShared.ts), in a room
 // that is opened for this one request. Everybody in the workspace or project sees them, so Mini asks the person first.
 import { mini, type CollabRoom } from "@mini/sdk";
-import { type ChoreFields, findByName, problem, type PutOffBy } from "./core";
+import { type ChoreFields, findByName, parsePast, problem, type PutOffBy } from "./core";
 import { dateText, fullDate, isDay, localDay } from "./days";
 import { doneId, entryProblem, handFor, handId, myName, noteId, onItFor, onItId, type Person, readShared, ROOM, type SharedChore, type SharedEntry, type SharedValue } from "./shared";
 import { TEAM_WORDS } from "@mini/sdk/teamCopy";
@@ -69,11 +69,13 @@ function make(does: Does, ask: Ask, c: SharedChore, { changes, me, today, room }
   const { name } = c.chore, quoted = `“${name}”`, note = text(ask.note);
   const mine = (id: string, none: string) => { if (!room.get(id)) throw problem(none, "not_found"); };
   const day = (d: string) => (d === today ? "today" : `on ${dateText(d, today)}`);
+  /** The day it was done, "today" and "yesterday" too. */
+  const past = () => (ask.date === undefined ? today : parsePast(ask.date, today));
   switch (does) {
-    case "done": { const on = ask.date === undefined ? today : ask.date === "today" ? today : text(ask.date); return [changes.done(c, on, note), `Marked ${quoted} done${on === today || !isDay(on) ? "" : ` ${day(on)}`}.`]; }
+    case "done": { const on = past(); return [changes.done(c, on, note), `Marked ${quoted} done${on === today ? "" : ` ${day(on)}`}.`]; }
     case "not-done": {
-      const on = ask.date === undefined || ask.date === "today" ? today : text(ask.date), had = isDay(on) && room.get(doneId(c.chore.id, on, me.id));
-      if (!had) throw problem(`The person did not mark ${quoted} done ${isDay(on) ? day(on) : "on that day"}. Only their own entry can be taken back.`, "not_found");
+      const on = past(), had = room.get(doneId(c.chore.id, on, me.id));
+      if (!had) throw problem(`The person did not mark ${quoted} done ${day(on)}. Only their own entry can be taken back.`, "not_found");
       return [changes.changeDone(c, on, null), `Took back that ${quoted} was done ${day(on)}.`];
     }
     case "put-off": {

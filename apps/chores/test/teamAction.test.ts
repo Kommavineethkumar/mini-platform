@@ -36,6 +36,12 @@ describe("a shared chore, changed by the agent", () => {
     expect(held()[`d:bins1:${today}:me1`]).toBeUndefined();
     await refused({ do: "not-done", key: "bins1" }, "did not mark “Take out the bins” done today");
   });
+  it("takes a day by its word, to mark one done and to take that back", async () => {
+    expect((await changeTeamChore({ do: "done", name: "bins", date: "yesterday" })).message).toMatch(/^Marked “Take out the bins” done on /);
+    expect(held()[`d:bins1:${day(-1)}:me1`]).toBeDefined();
+    await changeTeamChore({ do: "not-done", name: "bins", date: "yesterday" });
+    expect(held()[`d:bins1:${day(-1)}:me1`]).toBeUndefined();
+  });
   it("puts one off and back, by a while or to a day", async () => {
     expect((await changeTeamChore({ do: "put-off", name: "plants", by: "week" })).chore).toMatchObject({ due: day(7) });
     await changeTeamChore({ do: "put-off", name: "plants", date: day(2) });
