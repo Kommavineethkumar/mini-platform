@@ -7,7 +7,7 @@ import { quietToast } from "../live";
 import { openTab } from "../tabActions";
 import { piecesOn, type KeptPiece } from "../pieces/piece";
 import { dropPiece, putPiece, restorePiece } from "../pieces/pieces";
-import { pieceMoving, pieces } from "../pieces/piecesLab";
+import { pieceMoving, pieces, reloadPiece } from "../pieces/piecesLab";
 import { PieceSpot } from "./PieceSpot";
 
 const failed = () => mini.ui.toastError("That could not be saved. Try again.");
@@ -24,6 +24,7 @@ async function menu(p: KeptPiece, url: string, at: DOMRect) {
   const place = p.place, down = place.edge === "top";
   const did = await mini.ui.contextMenu([
     { id: "open", label: "Open its page", icon: "popout" },
+    { id: "again", label: "Reload", icon: "refresh" },
     { id: "edge", label: down ? "Put at the bottom" : "Put at the top", icon: down ? "down" : "up" },
     place.url ? { id: "site", label: `Show on all of ${place.site}`, icon: "globe" } : { id: "only", label: "Show only on this page", icon: "doc" },
     { id: "move", label: "Move…", icon: "window" },
@@ -32,6 +33,7 @@ async function menu(p: KeptPiece, url: string, at: DOMRect) {
   const put = (to: typeof place) => void putPiece(p, to).then((r) => { if (r !== "ok") failed(); });
   const { url: _only, ...whole } = place;
   if (did === "open") openPiecePage(p, p.url);
+  else if (did === "again") reloadPiece(p.id);
   else if (did === "edge") put({ ...place, edge: down ? "bottom" : "top" });
   else if (did === "site") put(whole);
   else if (did === "only") put({ ...whole, url: url.replace(/#.*$/s, "") });

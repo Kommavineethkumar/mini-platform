@@ -9,7 +9,7 @@ import { mini, openBrowserView } from "../mini";
 import { postShell } from "../shell";
 import { mayBePiece, pieceOf, piecesInSide, type Box, type KeptPiece, type Piece } from "../pieces/piece";
 import { dropPiece, openPieceWindow, piecesKnown, putPiece, restorePiece, startPieces } from "../pieces/pieces";
-import { pieces, piecesLabOn, windowRoom } from "../pieces/piecesLab";
+import { pieces, piecesLabOn, reloadPiece, windowRoom } from "../pieces/piecesLab";
 import { PieceSpot } from "./PieceSpot";
 import "./Pieces.css";
 
@@ -86,11 +86,13 @@ function SidePieces() {
 async function menu(p: KeptPiece, at: DOMRect) {
   const did = await mini.ui.contextMenu([
     { id: "open", label: "Open its page", icon: "popout" },
+    { id: "again", label: "Reload", icon: "refresh" },
     { id: "window", label: "Put in a small window", icon: "pip" },
     { id: "move", label: "Move…", icon: "window" },
     { id: "gone", label: "Remove", icon: "trash", danger: true },
   ], { x: at.left, y: at.bottom + 4 }).catch(() => null);
   if (did === "open") openUrl(p, p.url);
+  else if (did === "again") reloadPiece(p.id);
   else if (did === "window") { if (await dropPiece(p.id)) openPieceWindow(p); else failed(); }
   else if (did === "move") openBrowserView({ view: "main", params: { movePiece: p.id } });
   else if (did === "gone") {

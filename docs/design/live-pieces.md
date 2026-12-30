@@ -32,7 +32,7 @@ Pick a part of a web page (a search bar, a player, a timer) and keep using the r
 
 - **Window** (`native/piece.rs`, `ui/shell/src/frame/PieceWindow.tsx`): a pop-out window with no title bar of the system's, always on top. The shell draws a 24 px bar that is always there, because the page lies over everything below it. The window follows the piece's height (`{type:"window", op:"fit", h}`): its top stays, unless it would pass the end of the screen.
 - **Sidebar** (`frame/sidebar/Pieces.tsx`): one Browser frame shows all of them. The shell knows only how many there are and how tall they are. Hiding the sidebar or folding the section closes their pages, so words not yet sent are lost then.
-- **Another website** (`ui/PieceStrip.tsx`): the strip is the Browser's own, beside the page, and the piece's page lies over the strip. Never an iframe in the other page, and never the part's HTML copied into it: sites refuse frames, cookies are blocked there, and the page could cover a frame or read a copy. The other page is told nothing, so all it can notice is that its window became a little lower.
+- **Another website** (`ui/PieceStrip.tsx`): Its menu, like the one in the sidebar, has Reload. the strip is the Browser's own, beside the page, and the piece's page lies over the strip. Never an iframe in the other page, and never the part's HTML copied into it: sites refuse frames, cookies are blocked there, and the page could cover a frame or read a copy. The other page is told nothing, so all it can notice is that its window became a little lower.
 
 ## Not seen yet
 

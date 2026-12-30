@@ -33,7 +33,7 @@ import { KV } from "../core/types";
 import { tabs } from "../state";
 import type { KeptPiece, Piece } from "../pieces/piece";
 import { loadPieces, resetPiecesForTests, startPieces } from "../pieces/pieces";
-import { pieceMoving, pieces, piecesLabOn, windowRoom } from "../pieces/piecesLab";
+import { pieceMoving, pieceReloads, pieces, piecesLabOn, windowRoom } from "../pieces/piecesLab";
 import { PieceDialog } from "./PieceDialog";
 import { PiecesView, sideMost } from "./PiecesView";
 import { PieceStrip } from "./PieceStrip";
@@ -111,6 +111,14 @@ describe("a piece on another site's page", () => {
     f.menu.pick = "only"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "top", url: "https://docs.example/b" });
     f.menu.pick = "site"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "top" });
     f.menu.pick = "edge"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "bottom" });
+  });
+  it("loads its page again from its menu, there and in the sidebar", async () => {
+    pieceReloads.value = {};
+    await put(on("docs.example")); await show(<PieceStrip url="https://docs.example/" edge="top" />);
+    f.menu.pick = "again"; await press("Search options"); expect(pieceReloads.value).toEqual({ p1: 1 });
+    piecesLabOn.value = true; f.data.set(KV.pieces, [{ ...BAR, place: { in: "side" } }]);
+    await show(<PiecesView params={undefined} />); await press("Search options"); expect(pieceReloads.value).toEqual({ p1: 2 });
+    expect(kept()).toHaveLength(1);
   });
   it("goes away, and comes back with Undo", async () => {
     await put(on("docs.example")); await show(<PieceStrip url="https://docs.example/" edge="top" />);

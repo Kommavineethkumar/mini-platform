@@ -20,3 +20,6 @@ export function watchPieces(m: { on(ev: "command", fn: (cmd: { name: string; arg
 }
 /** The piece the person is asked a place for: just picked, or moved. The Browser's own window draws the question (ui/PieceDialog.tsx). */
 export const pieceMoving = signal<Piece | KeptPiece | null>(null);
+/** How often a person asked a piece to load its page again, by its id. A piece's place starts anew when its number moves. */
+export const pieceReloads = signal<Readonly<Record<string, number>>>({});
+export const reloadPiece = (id: string): void => { const was = pieceReloads.peek(); pieceReloads.value = { ...was, [id]: (was[id] ?? 0) + 1 }; };

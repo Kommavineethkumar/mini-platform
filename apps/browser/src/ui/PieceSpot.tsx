@@ -7,6 +7,7 @@ import { mini, refreshRect, isVisible } from "../mini";
 import { cookiePolicy, ownPagesAway, projectArg } from "../pages";
 import { wv } from "../webview";
 import type { Box, Piece } from "../pieces/piece";
+import { pieceReloads } from "../pieces/piecesLab";
 import { runPiece, type PageOps, type PieceNow, type RunningPiece } from "../pieces/runPiece";
 import "./Pieces.css";
 
@@ -32,7 +33,7 @@ export function PieceSpot({ piece, most, area, fill, open, say, onNow, ops }: Pi
   const [now, setNow] = useState<PieceNow>({ is: "opening" });
   const live = useRef({ most, area, open, say, onNow });
   live.current = { most, area, open, say, onNow };
-  const site = siteOf(piece.url) ?? "", key = JSON.stringify([piece.id, piece.url, piece.find, piece.profile]);
+  const site = siteOf(piece.url) ?? "", key = JSON.stringify([piece.id, piece.url, piece.find, piece.profile, pieceReloads.value[piece.id] ?? 0]);
 
   useEffect(() => {
     let frame: Box | null = null, over = false, shown = isVisible();
