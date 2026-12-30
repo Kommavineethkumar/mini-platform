@@ -76,3 +76,31 @@ it.each(["role", "scope"] as const)("keeps a typed access review reason until th
     request.mockReset();
   }
 });
+
+it("leaves the reason box under the keyboard while the rest of the organisation goes on", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const review: AccessReview = { id: "review-id", orgId: "org", scopeKind: "org", status: "open", createdAt: 1, title: "Q4 review",
+    items: [{ userId: "bo", name: "Bo", email: "bo@fixture.test", role: "member", decision: null }] };
+  let answers: Promise<unknown> = Promise.resolve();
+  request.mockImplementation(async (_account, _method, path) => { await answers; return path === "/access-reviews/review-id" ? review : { reviews: [review] }; });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(label));
+  setAccount("fixture");
+  try {
+    await act(() => render(h(AccessReviews, { org: "org" }), root));
+    await vi.waitFor(() => expect(button("Q4 review")).toBeTruthy());
+    await act(() => button("Q4 review")?.click());
+    await vi.waitFor(() => expect(button("Remove")).toBeTruthy());
+    await act(() => button("Remove")?.click());
+    const box = root.querySelector("textarea");
+    expect(box).toBeTruthy();
+    // A teammate moves a task, and the portal is slow.
+    answers = new Promise(() => {});
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    expect(root.querySelector("textarea")).toBe(box);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});

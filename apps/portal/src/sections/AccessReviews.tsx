@@ -110,7 +110,8 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
       throw new Error("Portal did not return this access review.");
     }
     return review;
-  }, [id, org]);
+    // Only a change of the people here makes it look again: while it does, the reason that is being typed is out of sight.
+  }, [id, org], false, ["members"]);
   const [deciding, setDeciding] = useState<DecisionDraft | null>(null);
   const [filter, setFilter] = useState<"all" | "left">("left");
   const [busy, wrap] = useBusy();
