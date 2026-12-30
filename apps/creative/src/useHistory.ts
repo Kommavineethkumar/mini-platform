@@ -176,7 +176,8 @@ export function useHistory(opts: {
     const r = live.current.room;
     if (!r || r.readOnly || busy.current) return false;
     const plan = planUndo(step, (id) => r.get(id)?.value, Date.now());
-    const words = sayStep(step, live.current.laneTitle, textOf);
+    // A step put in again is said as it was first made ("added"), not as the taking back that waited to be redone.
+    const words = sayStep(redoing && plan.inverse.touches.length > 0 ? plan.inverse : step, live.current.laneTitle, textOf);
     const who = plan.kept.map((k) => lastBy.current.get(k.id)).find((n) => n !== undefined && n !== "You");
     const from = redoing ? setRedo : setSteps;
     from((s) => s.filter((x) => x !== step));

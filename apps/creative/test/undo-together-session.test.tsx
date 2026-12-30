@@ -110,6 +110,18 @@ describe("Undo together in a session", () => {
     expect(text("c1")).toBe("Hack month");
   });
 
+  it("says a card put in again was added, not removed", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.mine([{ op: "set", id: "c9", value: card("Movie night") }]); });
+    await press("z");
+    expect(text("c9")).toBeUndefined();
+    const said = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); return root.textContent; };
+    expect(await said()).toContain("Undid: added “Movie night”.");
+    await press("y");
+    expect(text("c9")).toBe("Movie night");
+    expect(await said()).toContain("Redid: added “Movie night”.");
+  });
+
   it("keeps what someone else wrote after me", async () => {
     const room = await open({ labsUndoTogether: true });
     await act(async () => { room.mine([{ op: "set", id: "c1", value: card("Hack month", "later") }]); });
