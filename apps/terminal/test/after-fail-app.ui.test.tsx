@@ -201,6 +201,19 @@ it("asks the Agent about the last command when nothing is selected, and never se
   expect(JSON.stringify(data)).not.toContain("s3cr3t");
 });
 
+it("covers what looks like a secret in a selection too, and says so in the question", async () => {
+  await boot();
+  await feed(ran("env", "API_TOKEN=s3cr3t-value\r\nHOME=/w\r\n"));
+  const { Terminal } = await import("@xterm/xterm");
+  const picked = vi.spyOn(Terminal.prototype, "getSelection").mockReturnValue("API_TOKEN=s3cr3t-value\nHOME=/w");
+  await chord("A");
+  const { data } = await asked();
+  expect(data.attachments[0]?.text).toContain("HOME=/w");
+  expect(JSON.stringify(data)).not.toContain("s3cr3t");
+  expect(data.prompt).toContain("What looked like a secret is covered.");
+  picked.mockRestore();
+});
+
 it("asks to explain one that passed, from the right-click menu, where a selection keeps its own question", async () => {
   await boot();
   await feed(ran("ls", "x\r\n"));

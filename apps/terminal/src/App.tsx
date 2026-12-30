@@ -52,7 +52,7 @@ import { mergeRows, withUnread } from "./unread";
 import { SNIPPETS_KEY, SnippetStore } from "./snippetStore";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
-import { aroundSelection, outputRequest } from "./sendTo";
+import { aroundSelection, coverText, outputRequest } from "./sendTo";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
@@ -1071,7 +1071,9 @@ export function App() {
     // Nothing selected: the question is about the last command.
     if (!text.trim()) { if (!last.ask(id)) mini.ui.toast("Select some terminal output first"); return; }
     const view = sessionsRef.current.find((x) => x.id === id);
-    sendToAgent(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit));
+    // The same rules as "Send to…" and the question about the last command: a password that was selected along does not go.
+    const said = coverText(text, s && aroundSelection(s.term));
+    sendToAgent(explainIntent(said.text, view?.title ?? "terminal", view?.cwd, view?.lastExit, said.covered));
   }, []);
   function sendToAgent(intent: Parameters<typeof mini.intents.send>[0]) {
     void mini.intents.send(intent).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
