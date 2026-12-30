@@ -155,6 +155,13 @@ describe("costs", () => {
     await takeBack(r.undo);
     expect(await whats()).toEqual(["Museum"]);
   });
+  it("say what is wrong with a currency that is no text, and stay as they were", async () => {
+    await goa();
+    const { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 5 }), before = kept(), wrong = "The currency is a three-letter code in use today";
+    expect(await refusal("sharedcosts.cost.add.v1", { what: "Museum", amount: 40, currency: null })).toContain(wrong);
+    expect(await refusal("sharedcosts.cost.update.v1", { id: entry.id, currency: null })).toContain(wrong);
+    expect(kept()).toEqual(before);
+  });
   it("are split by who had what, changed, and put back", async () => {
     await goa();
     const r = await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 1100, items: [{ what: "Pizza", amount: 600, for: ["Me", "Ana"] }, { what: "Wine", amount: 400, for: ["Ben"] }] });

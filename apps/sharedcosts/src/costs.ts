@@ -161,7 +161,7 @@ type Within = Pick<Group, "people" | "currency">;
 /** A cost from its fields. */
 export const costFrom = (f: CostFields, group: Within, today: string, { monthly: cameOn, category: was, ...kept }: Kept): { ok: Cost } | Problem => reading(() => {
   const { people, currency: home } = group;
-  const code = f.currency === undefined ? home : f.currency.trim().toUpperCase();
+  const code = f.currency === undefined ? home : typeof f.currency === "string" ? f.currency.trim().toUpperCase() : "";
   if (!isCurrency(code)) wrong("rate", "The currency is a three-letter code in use today, like INR, EUR or USD.");
   const what = typeof f.what === "string" ? oneLine(f.what) : "";
   const amount = amountOf(f.amount, code, "amount");
