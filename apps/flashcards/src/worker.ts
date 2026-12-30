@@ -6,7 +6,7 @@ import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
-  findCards, type How, HOWS, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
+  findCards, type How, HOWS, isNewName, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { cutAgain, keepCut, putCutBack, roomForCut } from "./cut";
@@ -136,7 +136,7 @@ async function deckToFill(ctx: WorkerCtx, wanted: string): Promise<{ deck: Deck;
   const latest = lastUsed(decks);
   if (!wanted && latest) return { deck: latest, create: false };
   try { return { deck: pickDeck(decks, wanted || FIRST_DECK), create: false }; } catch (e) {
-    if (!(e instanceof Refusal && e.code === "not_found")) throw e;
+    if (!isNewName(e, wanted)) throw e;
   }
   const name = tidyName(wanted) || FIRST_DECK;
   const problem = nameProblem(name);

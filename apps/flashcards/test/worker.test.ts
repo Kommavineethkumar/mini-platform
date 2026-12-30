@@ -604,3 +604,20 @@ it("a day to know a deck by answers with a way back, and an agent cannot say whe
   await run("flashcards.cards.add.v1", { deck: "Cells", front: "a", back: "b", source: { kind: "note", id: "n1" } }, { actor: { kind: "agent", appId: "dev.mini.agent" } } as never);
   expect((await run("flashcards.deck.get.v1", { deck: "Cells" })).cards[0]).not.toHaveProperty("source");
 });
+
+describe("asking for something that is gone", () => {
+  /** The code a caller gets: one that Mini does not know reads as a fault of the app (docs/dev/CONVENTIONS.md). */
+  const code = (action: keyof Actions & string, input: object) => host.run(worker, action, input, { actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }).then(() => "none", (e: { code?: string }) => e.code);
+  it("says so for a deck, and makes none under its id", async () => {
+    const { deck } = await add("German", 2);
+    await run("flashcards.deck.delete.v1", { deck: deck.id });
+    expect(await code("flashcards.deck.get.v1", { deck: deck.id })).toBe("not_found");
+    expect(await code("flashcards.due.v1", { deck: deck.id })).toBe("not_found");
+    expect(await code("flashcards.cards.add.v1", { deck: deck.id, front: "a", back: "b" })).toBe("not_found");
+    expect((await list()).decks).toEqual([]);
+  });
+  it("says so for cards that waited to be checked", async () => {
+    expect(await code("flashcards.suggested.get.v1", { id: "nothing" })).toBe("not_found");
+    expect(await code("flashcards.suggested.dismiss.v1", { id: "nothing" })).toBe("not_found");
+  });
+});

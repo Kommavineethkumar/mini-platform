@@ -2,7 +2,7 @@
 // what they ticked into cards. One record for each source, `suggest:<id>`, so making cards from a note again replaces the ones that
 // wait. `kept:<id>` is what keeping them did, for Undo.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { allCards, type Book, type Card, chunkOf, cleanCards, type Deck, deckId, DECKS_MAX, FIRST_DECK, nameProblem, newDeck, pickDeck, Refusal, tidyName } from "./decks";
+import { allCards, type Book, type Card, chunkOf, cleanCards, type Deck, deckId, DECKS_MAX, FIRST_DECK, isNewName, nameProblem, newDeck, pickDeck, Refusal, tidyName } from "./decks";
 import { deckNameFrom } from "./noteCards";
 import { askedSource, placeOf, type Reads, readerOf, sourceKey, type SourceRef, sourceTitle } from "./source";
 import { deleteDeck, editBooks, loadDecks, readBook, type Want } from "./store";
@@ -65,7 +65,7 @@ export async function waiting(ctx: WorkerCtx): Promise<Waiting[]> {
 async function oneOf(ctx: WorkerCtx, id: unknown, done = false): Promise<Suggestion> {
   const { value } = isSuggestionId(id) ? await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: SUGGEST + id }) : { value: null };
   const s = cleanSuggestion(value);
-  if (!s || (!done && s.done)) throw new Refusal(GONE, "gone");
+  if (!s || (!done && s.done)) throw new Refusal(GONE, "not_found");
   return s;
 }
 
@@ -108,7 +108,7 @@ function said(w: Waiting, same: number, left: number): string {
 /** The deck they go to: the one that was named, else the one that has most of the cards from this source, else one named after it. */
 function goesTo(decks: readonly Deck[], wanted: string, place: SourceRef, mine: readonly Held[]): { id?: string; name: string } {
   if (wanted) {
-    try { const { id, name } = pickDeck(decks, wanted); return { id, name }; } catch (e) { if (!(e instanceof Refusal && e.code === "not_found")) throw e; }
+    try { const { id, name } = pickDeck(decks, wanted); return { id, name }; } catch (e) { if (!isNewName(e, wanted)) throw e; }
     const problem = nameProblem(wanted);
     if (problem) throw new Refusal(problem);
     return { name: wanted };
@@ -146,7 +146,7 @@ export async function keep(ctx: WorkerCtx, input: { id?: unknown; deck?: unknown
   const s = await oneOf(ctx, input.id), picks: Ticked[] = (Array.isArray(input.items) ? input.items : []).filter((p): p is Ticked => typeof p?.n === "number");
   const decks = await loadDecks(ctx), wanted = tidyName(input.deck) || s.deck.id || s.deck.name;
   let to: Deck | undefined;
-  try { to = pickDeck(decks, wanted); } catch (e) { if (!(e instanceof Refusal && (e.code === "not_found" || e.code === "gone"))) throw e; }
+  try { to = pickDeck(decks, wanted); } catch (e) { if (!(e instanceof Refusal && e.code === "not_found")) throw e; }
   const name = tidyName(input.deck) || s.deck.name;
   if (!to) {
     const problem = nameProblem(name);
@@ -162,7 +162,7 @@ export async function keep(ctx: WorkerCtx, input: { id?: unknown; deck?: unknown
   const kept = await editBooks(ctx, wantsOf(still, { id: deck.id, ...(created ? { create: deck } : {}) }), (books, beside) => {
     const now = cleanSuggestion(beside[SUGGEST + s.id]), [target] = books;
     if (!now || now.done || now.at !== s.at) throw new Refusal(now && !now.done ? "These cards were made again just now. Look at them once more." : GONE, "conflict");
-    if (!target) throw new Refusal(GONE, "gone");
+    if (!target) throw new Refusal(GONE, "not_found");
     const k = keepPicked(s, picks, target, created, new Map(books.map((b) => [b.deck.id, b])));
     beside[SUGGEST + s.id] = { ...s, done: Date.now() };
     beside[KEPT + s.id] = k;

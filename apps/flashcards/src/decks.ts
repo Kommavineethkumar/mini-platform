@@ -422,13 +422,16 @@ export const deckId = (ms: number): string => `d_${ms.toString(36)}${Math.floor(
 export function pickDeck<T extends { id: string; name: string }>(decks: readonly T[], wanted: string): T {
   const byId = decks.find((d) => d.id === wanted);
   if (byId) return byId;
-  if (DECK_ID.test(wanted)) throw new Refusal(DECK_GONE, "gone");
+  if (DECK_ID.test(wanted)) throw new Refusal(DECK_GONE, "not_found");
   const named = decks.filter((d) => plain(d.name) === plain(tidyName(wanted)));
   if (named.length === 1 && named[0]) return named[0];
   if (named.length > 1) throw new Refusal(`${named.length} decks are called “${tidyName(wanted)}”. Use the id of one of them: ${named.map((d) => d.id).join(", ")}.`, "conflict");
   const some = decks.slice(0, 8).map((d) => d.name).join(", ");
   throw new Refusal(decks.length ? `There is no deck called “${tidyName(wanted).slice(0, NAME_MAX)}”. Your decks: ${some}${decks.length > 8 ? " and more" : ""}.` : "There are no decks yet.", "not_found");
 }
+
+/** Whether `pickDeck` found none because the name is new: then a deck of that name can be made. An id is that of a deck that was deleted. */
+export const isNewName = (e: unknown, wanted: string): boolean => e instanceof Refusal && e.code === "not_found" && !DECK_ID.test(wanted);
 
 /** The cards of a book whose turn it is, for a review: see session.ts for their order. */
 export function readyCards(book: Book, now: At, limit: number): Card[] {
