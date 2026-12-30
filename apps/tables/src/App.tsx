@@ -270,10 +270,12 @@ export function App() {
       mini.shared?.onOpen((key) => now.current.join(key)),
       mini.on("context", () => { for (const p of everyPlace()) { p.desk.leaving?.(); p.desk.flush(); } setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
-        if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
+        // A cell someone is still typing in is taken as it is when the view goes for good, and left alone when it is only out of sight.
+        if (state !== "active") { for (const p of everyPlace()) { if (state === "discarding") p.desk.leaving?.(); p.desk.flush(); } return; }
         comeBack(0);
         void now.current.desk.look();
       }),
+      mini.onResync?.(() => { for (const p of everyPlace()) p.desk.keepAgain(); }),
       mini.on("access", (change) => {
         const { gate: g, desk: d } = placeOf(workspaceNow());
         g.access(change);

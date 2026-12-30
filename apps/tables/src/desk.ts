@@ -1014,6 +1014,11 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.d.toastError(`Your changes to ${f.name} can't be kept for later. Save them before you close Mini.`);
   }
 
+  /** Mini was away and answers again: what could not be kept meanwhile is kept now, though nothing more is typed. */
+  keepAgain(): void {
+    for (const f of this.files) if (this.notKept.has(f) && this.unsaved(f)) void this.store(f).then((kept) => { if (kept) this.notKept.delete(f); });
+  }
+
   private draftOf(f: OpenFile): Draft | null {
     const n = f.path && f.status === "ready" ? f.edits.count() : 0;
     if (!n) return null;
@@ -1052,7 +1057,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.finish?.();
     for (const f of this.files) {
       if ((!f.path && !f.made) || f.status !== "ready") continue;
-      if (this.waits.has(`draft:${f.id}`)) void this.store(f);
+      if (this.waits.has(`draft:${f.id}`) || this.notKept.has(f)) void this.store(f).then((kept) => { if (kept) this.notKept.delete(f); });
       if (this.waits.has(`note:${f.id}`)) { clearTimeout(this.waits.get(`note:${f.id}`)); this.waits.delete(`note:${f.id}`); void this.d.keep.remember(this.recentOf(f)).catch(() => {}); }
     }
   }

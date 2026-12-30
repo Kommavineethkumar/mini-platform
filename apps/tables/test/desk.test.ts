@@ -249,6 +249,29 @@ describe("changes not saved yet", () => {
     expect(host.toasts.filter((t) => t.error)).toHaveLength(2);
   });
 
+  it("typed while Mini was away are kept once it answers again, or at the latest when the view goes", async () => {
+    await desk.open("a.csv");
+    await settle();
+    const away = vi.spyOn(host.mini.kv, "compareExchange").mockRejectedValue(new Error("Mini is not answering."));
+    desk.type(0, 0, "plum");
+    await settle();
+    away.mockRestore();
+    desk.keepAgain();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([cell(0, 0), left()]).toEqual(["plum", 1]);
+    const again = vi.spyOn(host.mini.kv, "compareExchange").mockRejectedValue(new Error("Mini is not answering."));
+    desk.type(1, 0, "kiwi");
+    await settle();
+    again.mockRestore();
+    desk.flush();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([cell(0, 0), cell(1, 0), left()]).toEqual(["plum", "kiwi", 2]);
+  });
+
   it("can all be taken back at once, and brought again", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "plum"); desk.type(1, 0, "kiwi");

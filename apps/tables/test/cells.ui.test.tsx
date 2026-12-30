@@ -47,6 +47,22 @@ const at = (row: number, col: number) => one(`[role="grid"] [data-v="${row}"] [d
 const showAs = async (name: string, as: string) => { await press(named(`More for ${name}`)); await press(named("Show as…")); await press(all(".as-row").find((b) => words(b).startsWith(as))); };
 const say = async (el: HTMLInputElement | null, text: string) => { await act(async () => { if (!el) throw new Error("no box"); el.focus(); el.value = text; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }); await wait(); };
 
+describe("a cell someone is still typing in", () => {
+  it("is kept as it is when the view goes for good, and left alone when it is only out of sight", async () => {
+    await go(0, 0);
+    await key("Enter");
+    const box = document.activeElement as HTMLInputElement;
+    await say(box, "Draft half of it");
+    await act(async () => { host.tell("lifecycle", { state: "hidden" }); });
+    await wait();
+    expect([document.activeElement === box, cell(0, 0)]).toEqual([true, "Draft the contract"]);
+    await act(async () => { host.tell("lifecycle", { state: "discarding" }); });
+    await wait();
+    expect(cell(0, 0)).toBe("Draft half of it");
+    expect(JSON.stringify([...host.kv])).toContain("Draft half of it");
+  });
+});
+
 describe("cells drawn in ways of their own", () => {
   it("offers what fits a column, and draws it without touching the file", async () => {
     await press(named("More for Status"));
