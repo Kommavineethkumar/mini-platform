@@ -1,6 +1,6 @@
 // One ingredient line, as people write it: an amount, a unit, the thing, and a note. Whatever is not understood is kept exactly
 // as written: `text` is always the person's own line, and the rest is only there when it was read with confidence. Pure.
-import { type Amount, amountText, isContainer, isMeasure, NUMBER, readNumber, readUnit, sameFamily, scaleAmount, addUp, type UnitId } from "./amount";
+import { type Amount, amountText, isContainer, isMeasure, NUMBER, readNumber, readUnit, sameFamily, scaleAmount, addUp, timesOf, type UnitId } from "./amount";
 import { countWord, inSentence } from "./food";
 
 export interface Ingredient {
@@ -67,11 +67,14 @@ function sized(count: number, measure: Amount, unit: UnitId, rest: string): Coun
   return { amount: { min: count }, unit: inner.unit, size: amountText(measure, unit), rest: inner.rest };
 }
 
+/** "1.500 g" is a kilo and a half where a point stands between thousands: nobody weighs a gram and a half to a thousandth. */
+const POINTS = /^[1-9]\d{0,2}\.\d{3}$/;
+
 /** The amount a line starts with, or null when it does not start with one. */
 function countAt(line: string): Count | null {
   let s = line.replace(/^(?:about|approx\.?|approximately|around|roughly|circa|~)\s*(?=[\d½⅓⅔¼¾⅛]|an?\s)/i, "");
   const word = /^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|half|quarter)(?:\s+(?:an?|of an?))?\s+(?=\S)/i.exec(s);
-  let amount: Amount | null = null;
+  let amount: Amount | null = null, written: (string | undefined)[] = [];
   if (word?.[1]) {
     if (/^(?:a|an)\s+(?:few|little|bit|lot)\b/i.test(s)) return null;
     amount = { min: NUMBER_WORDS[word[1].toLowerCase()] ?? 1 };
@@ -84,15 +87,20 @@ function countAt(line: string): Count | null {
     const after = s.slice(m[0].length);
     if (/^\s*[%°]/.test(after)) return null;
     amount = amountOf(m[1], m[2]);
+    written = [m[1], m[2]];
     s = after;
     if (!amount) return null;
     const times = /^\s*[x×*]\s*(?=\d)/i.exec(s);
     if (times) {
-      const each = new RegExp(`^(${NUMBER})\\s*`).exec(s.slice(times[0].length)), size = each?.[1] ? readNumber(each[1]) : null;
+      const each = new RegExp(`^(${NUMBER})[\\s-]*`).exec(s.slice(times[0].length)), size = each?.[1] ? readNumber(each[1]) : null;
       const unit = each && size ? unitAt(s.slice(times[0].length + each[0].length)) : null;
       if (!size || !unit?.rest) return null;
       return sized(amount.min, { min: size }, unit.unit, unit.rest) ?? { amount, size: amountText({ min: size }, unit.unit), rest: unit.rest };
     }
+    // "2 14-oz cans tomatoes"
+    const each = amount.max === undefined ? new RegExp(`^\\s+(${NUMBER})[\\s-]*`).exec(s) : null, size = each?.[1] ? readNumber(each[1]) : null, unit = each && size ? unitAt(s.slice(each[0].length)) : null;
+    const tins = size && unit && isMeasure(unit.unit) ? sized(amount.min, { min: size }, unit.unit, unit.rest) : null;
+    if (tins) return tins;
     // "6 x eggs" are six eggs.
     s = s.replace(/^\s*[x×]\s+(?=\p{L})/iu, " ");
     // A number glued to a word is a name (7-Up, 3-bean mix), unless the word is a unit (200g, 2-inch).
@@ -108,16 +116,25 @@ function countAt(line: string): Count | null {
   if (isMeasure(found.unit)) {
     const tin = sized(1, amount, found.unit, found.rest);
     if (tin) return tin;
-    // The same amount again in other units: "200 g/7 oz".
-    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*[a-zA-Z]+\\.?\\s*`), "");
+    if ((found.unit === "g" || found.unit === "ml") && written.some((w) => w && POINTS.test(w))) amount = { min: amount.min * 1000, ...(amount.max === undefined ? {} : { max: amount.max * 1000 }) };
+    /** A second measure of the same kind, which counts to the first. */
+    const plus = (after: RegExpExecArray | null, smaller: boolean): boolean => {
+      const second = after ? unitAt(found.rest.slice(after[0].length)) : null, n = after?.[1] ? readNumber(after[1]) : null;
+      if (!second || !n || !amount || amount.max !== undefined || !sameFamily(found.unit, second.unit) || (smaller && !((timesOf({ n: 1, unit: found.unit }, { n: 1, unit: second.unit }) ?? 0) > 1))) return false;
+      const all = addUp([{ n, unit: second.unit }, { n: amount.min, unit: found.unit }]);
+      amount = { min: all.n };
+      found.unit = all.unit ?? found.unit;
+      found.rest = second.rest;
+      return true;
+    };
+    // "1 lb 2 oz beef"
+    plus(new RegExp(`^(${NUMBER})\\s*`).exec(found.rest), true);
+    // The same amount again in other units: "200 g/7 oz", "1kg/2lb 4oz".
+    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*[a-zA-Z]+\\.?(?:\\s*${NUMBER}\\s*(?:oz|ounces?|g|grams?|ml)\\b\\.?)?\\s*`), "");
     // "2 inch piece of ginger"
     if (found.unit === "inch" || found.unit === "cm") found.rest = found.rest.replace(/^pieces?\s+(?:of\s+)?/i, "");
     // "1 cup plus 2 tbsp flour"
-    const more = new RegExp(`^(?:\\+|plus|and)\\s*(${NUMBER})\\s*`, "i").exec(found.rest), second = more ? unitAt(found.rest.slice(more[0].length)) : null, n = more?.[1] ? readNumber(more[1]) : null;
-    if (second && n && amount.max === undefined && sameFamily(found.unit, second.unit)) {
-      const all = addUp([{ n, unit: second.unit }, { n: amount.min, unit: found.unit }]);
-      return { amount: { min: all.n }, ...(all.unit ? { unit: all.unit } : {}), rest: second.rest };
-    }
+    if (plus(new RegExp(`^(?:\\+|plus|and)\\s*(${NUMBER})\\s*`, "i").exec(found.rest), false)) return { amount, unit: found.unit, rest: found.rest };
   }
   return { amount, unit: found.unit, rest: found.rest, ...(sizeWord ? { aside: sizeWord[0].trim() } : {}) };
 }
@@ -169,7 +186,7 @@ export function readIngredient(raw: string): Ingredient {
   }
   if (count && MORE_AMOUNT.test(count.rest)) return asWritten;
 
-  let item = (count?.rest ?? line).replace(/^of\s+/i, "").trim();
+  let item = (count?.rest ?? line).replace(/^of\s+(?:an?\s+)?/i, "").trim();
   // The first comma, or a dash with spaces around it, begins the note.
   for (let from = 0; ;) {
     const cut = /\s*,\s*|\s+[-–—]\s+/.exec(item.slice(from));

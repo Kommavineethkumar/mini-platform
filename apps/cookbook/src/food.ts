@@ -67,7 +67,7 @@ function plural(word: string): string {
 }
 
 /** Words that end a name and are counted, though they are no food alone. */
-const COUNTED = new Set(["stick", "fillet", "wedge", "floret", "cube", "half", "stalk", "slice", "piece"]);
+const COUNTED = new Set(["yolk", "white", "stick", "fillet", "wedge", "floret", "cube", "half", "stalk", "slice", "piece"]);
 /** Whether a plain "1 onion, 2 onions" is safe for this word: only for words we know. */
 const known = (word: string): boolean => { const one = singular(word).toLowerCase(); return GROUP_OF.has(one) || COUNTED.has(one); };
 

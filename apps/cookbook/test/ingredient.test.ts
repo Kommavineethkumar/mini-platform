@@ -34,6 +34,10 @@ describe("reading an ingredient", () => {
     "an onion, finely chopped": "1 | - | - | onion | finely chopped", "half a lemon": "0.5 | - | - | lemon | -", "two onions": "2 | - | - | onions | -", "1 dozen eggs": "12 | - | - | eggs | -", "a couple of bay leaves": "2 | - | - | bay leaves | -",
     "about 300 g spinach": "300 | g | - | spinach | -",
   }));
+  it("knows a decimal comma after nothing, and the points between thousands of grams", () => reads({
+    "0,125 l Milch": "0.125 | l | - | Milch | -", "0,250 kg flour": "0.25 | kg | - | flour | -", "1.000 g Kartoffeln": "1000 | g | - | Kartoffeln | -", "1.500 ml water": "1500 | ml | - | water | -",
+    "1.250 kg flour": "1.25 | kg | - | flour | -", "1.500-2.000 g potatoes": "1500-2000 | g | - | potatoes | -", "1,500 ml water": "1500 | ml | - | water | -", "0.125 g saffron": "0.125 | g | - | saffron | -",
+  }));
   it("knows ranges", () => reads({
     "2-3 cloves garlic": "2-3 | clove | - | garlic | -", "1–2 tsp chilli flakes": "1-2 | tsp | - | chilli flakes | -", "1 to 2 green chillies, slit": "1-2 | - | - | green chillies | slit", "1 or 2 carrots": "1-2 | - | - | carrots | -", "½-1 cup milk": "0.5-1 | cup | - | milk | -",
   }));
@@ -44,6 +48,18 @@ describe("reading an ingredient", () => {
   it("takes one of two measures of the same thing", () => reads({
     "200g/7oz butter, softened": "200 | g | - | butter | softened", "1 cup (250 ml) stock": "1 | cup | - | stock | -", "2 cups all-purpose flour (about 250 g)": "2 | cup | - | all-purpose flour | -", "1 cup plus 2 tbsp flour": "1.125 | cup | - | flour | -",
   }));
+  it("takes pounds and ounces written one after the other as one amount", () => {
+    reads({
+      "1 lb 2 oz beef mince": "18 | oz | - | beef mince | -", "1lb 4oz potatoes, peeled": "1.25 | lb | - | potatoes | peeled", "1 kg 200 g flour": "1.2 | kg | - | flour | -", "1 lb. 8 oz. stewing steak": "1.5 | lb | - | stewing steak | -",
+      "1kg/2lb 4oz potatoes": "1 | kg | - | potatoes | -", "550g/1lb 4oz mince": "550 | g | - | mince | -", "2lb 4oz/1kg potatoes": "2.25 | lb | - | potatoes | -", "500 g/1 lb 2 oz carrots, sliced": "500 | g | - | carrots | sliced",
+    });
+    expect(times("1 lb 2 oz beef mince", 2)).toBe("2¼ lb beef mince");
+    expect(times("1kg/2lb 4oz potatoes", 2)).toBe("2 kg potatoes");
+  });
+  it("tells tins with their size written before them, without brackets", () => {
+    reads({ "1 14-oz can chopped tomatoes": "1 | can | 14 oz | chopped tomatoes | -", "2 14.5-ounce cans black beans, drained": "2 | can | 14½ oz | black beans | drained", "3 400g tins chickpeas": "3 | tin | 400 g | chickpeas | -", "2 x 14.5-ounce cans tomatoes": "2 | can | 14½ oz | tomatoes | -" });
+    expect(times("1 14-oz can chopped tomatoes", 2)).toBe("2 cans (14 oz) chopped tomatoes");
+  });
   it("finds an amount at the end of the line", () => reads({
     "Onion – 2 medium, chopped": "2 | - | - | Onion | medium, chopped", "Paneer: 200 g": "200 | g | - | Paneer | -", "flour 200 g": "200 | g | - | flour | -", "Paneer (200 g)": "200 | g | - | Paneer | -", "Eggs x2": "2 | - | - | Eggs | -",
     "all-purpose flour - 2 cups": "2 | cup | - | all-purpose flour | -", "Fresh coriander - a handful": "1 | handful | - | Fresh coriander | -", "काली मिर्च 1 tsp": "1 | tsp | - | काली मिर्च | -",
@@ -103,6 +119,9 @@ describe("for more or fewer people", () => {
     expect(times("1 kg potatoes", 1 / 4)).toBe("250 g potatoes");
     expect(times("300 ml milk", 4)).toBe("1.2 l milk");
     expect(times("1 dl milk", 2)).toBe("2 dl milk");
+    // Half decilitres are on a jug, a quarter of one is not.
+    expect([times("1 dl milk", 0.25), times("3 dl milk", 0.25), times("3 dl milk", 0.5), times("2 cl rum", 0.1)]).toEqual(["25 ml milk", "75 ml milk", "1.5 dl milk", "2 ml rum"]);
+    expect([times("1 egg white", 3), times("2 egg yolks, beaten", 0.5)]).toEqual(["3 egg whites", "1 egg yolk, beaten"]);
     expect(times("1 lb beef", 1 / 2)).toBe("½ lb beef");
     expect(times("8 oz pasta", 2)).toBe("1 lb pasta");
   });

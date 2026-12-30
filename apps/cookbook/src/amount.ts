@@ -97,7 +97,7 @@ export function readNumber(text: string): number | null {
   let n: number;
   if (GLYPHS[glyph]) n = Number(t.slice(0, -1) || 0) + GLYPHS[glyph];
   else if (fraction) n = Number(fraction[1] ?? 0) + Number(fraction[2]) / Number(fraction[3]);
-  else if (/^\d{1,3}(,\d{3})+$/.test(t)) n = Number(t.replaceAll(",", ""));
+  else if (/^[1-9]\d{0,2}(,\d{3})+$/.test(t)) n = Number(t.replaceAll(",", ""));
   else n = Number(t.replace(",", "."));
   return Number.isFinite(n) && n > 0 && n <= LARGEST ? n : null;
 }
@@ -152,12 +152,15 @@ export function roundMetric(n: number): number {
 const fits = (n: number, unit?: UnitId): boolean => Math.abs(friendly(n, unit) - n) <= n * CLOSE;
 const exact = (n: number): boolean => Math.abs(friendly(n) - n) < 1e-6;
 
+/** What a measuring jug shows of centilitres and decilitres. */
+const halves = (n: number): number => Math.max(0.5, Math.round(n * 2) / 2);
+
 /** The unit an amount is best said in, given the one it was written in: up only for a round number, down when this one is too coarse. */
 function bestUnit(n: number, unit: UnitId): UnitId {
   const total = n * UNITS[unit].factor;
   switch (UNITS[unit].family) {
     case "g": return roundMetric(total) >= 1000 ? "kg" : "g";
-    case "ml": return unit === "cl" || unit === "dl" ? unit : roundMetric(total) >= 1000 ? "l" : "ml";
+    case "ml": return (unit === "cl" || unit === "dl") && Math.abs(halves(n) - n) <= n * 0.1 ? unit : roundMetric(total) >= 1000 ? "l" : "ml";
     case "oz": return unit === "lb" ? (fits(n) ? "lb" : "oz") : total >= 16 && exact(total / 16) ? "lb" : "oz";
     case "tsp":
       if (total >= 24 && exact(total / 48)) return "cup";
@@ -170,7 +173,7 @@ function bestUnit(n: number, unit: UnitId): UnitId {
 
 function rounded(n: number, unit: UnitId | undefined): number {
   if (!unit || !isMetric(unit)) return friendly(n, unit);
-  return unit === "cl" || unit === "dl" ? Math.max(0.5, Math.round(n * 2) / 2) : roundMetric(n * UNITS[unit].factor) / UNITS[unit].factor;
+  return unit === "cl" || unit === "dl" ? halves(n) : roundMetric(n * UNITS[unit].factor) / UNITS[unit].factor;
 }
 
 /** From here on nobody counts pinches: they are said in teaspoons, 16 to one. */
