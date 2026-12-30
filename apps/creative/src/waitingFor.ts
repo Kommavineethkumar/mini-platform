@@ -19,6 +19,7 @@
 // nothing. Pure but for `readWaiting`, which is handed the rooms.
 import type { MiniCollab } from "@mini/sdk";
 import { openIn, questionsOf } from "./answers";
+import { calmOf, withoutCalm } from "./calm";
 import { lastSeen } from "./catchUp";
 import { cameTo, keepCameTo, type CameTo } from "./cameTo";
 import { onDevice } from "./kept";
@@ -85,7 +86,9 @@ function mention(pins: readonly PinEntry<unknown>[], me: string, read: Readonly<
 }
 
 /** What waits in one session for this person; null when nothing does. */
-export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, late = NOT_LATE, now }: WaitingIn): Waiting | null {
+export function waitingIn({ entries: all, pins = [], read = {}, kind, me, looked, late = NOT_LATE, now }: WaitingIn): Waiting | null {
+  // A card the host has hidden (calm.ts) waits for nobody: the board shows it to no one.
+  const entries = withoutCalm(all, calmOf(all));
   const mentioned = mention(pins, me, read);
   if (mentioned) return mentioned;
   const since = lastThere(entries, me, looked);

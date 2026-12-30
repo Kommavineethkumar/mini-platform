@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MiniCollab } from "@mini/sdk";
 import { answerId } from "../src/answers";
+import { calmCardId } from "../src/calm";
 import { landOn, landingPlace, takeLanding } from "../src/landing";
 import { listSessions, roomOf, type Card, type Entry, type Item, type Listed, type SessionInfo } from "../src/model";
 import type { Pin, PinNote } from "../src/pins";
@@ -41,6 +42,11 @@ describe("what a row says", () => {
     const round: Entry<Item> = { id: ROUND_ID, value: { t: "round", starts: 500, ends: 2000, by: BEN, at: 500 } as Item };
     expect(waits([question("q", 600), round], { looked: 700 })).toBeNull();
     expect(waits([question("q", 600), round], { looked: 700, now: 3000 })?.text).toBe("1 question open");
+  });
+  it("says nothing of a card that the host has hidden, which no board shows", () => {
+    const hidden: Entry<Item> = { id: calmCardId("q"), value: { t: "calmc", card: "q", by: BEN, at: 700 } as Item };
+    expect(waits([question("q", 600), hidden], { looked: 500 })).toBeNull();
+    expect(waits([question("q", 600)], { looked: 500 })?.text).toBe("1 question open");
   });
   it("says a question of yours was answered since you looked, before questions of others", () => {
     const entries = [question("mine", 5, ME), question("q", 6), answer("mine", 150)];
