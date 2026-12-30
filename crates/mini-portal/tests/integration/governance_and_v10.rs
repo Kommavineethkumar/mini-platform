@@ -122,6 +122,21 @@ fn scoped_skills_override_nearer_scope_and_keep_org_api_compatible() {
 }
 
 #[test]
+fn a_task_that_becomes_high_risk_waits_for_approval_until_it_is_not() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "Deploy"})))["task"].clone();
+    let path = format!("/tasks/{}", task["id"].as_str().unwrap());
+    let risk = |risk: &str| p.ok(p.patch(&path, &c.rahul, json!({"risk": risk})))["task"]["approvalStatus"].as_str().unwrap().to_string();
+    assert_eq!((task["approvalStatus"].as_str(), risk("medium").as_str()), (Some("none"), "none"));
+    assert_eq!(risk("high"), "pending");
+    assert_eq!(risk("low"), "none", "nobody could decide it now");
+    assert_eq!(risk("high"), "pending");
+    p.ok(p.post(&format!("{path}/reject"), &c.priya, json!({})));
+    assert_eq!(p.ok(p.patch(&path, &c.rahul, json!({"title": "Deploy it"})))["task"]["approvalStatus"], "rejected", "an edit alone asks nobody again");
+}
+
+#[test]
 fn high_risk_tasks_require_approval_and_edits_invalidate_it() {
     let p = start();
     let c = crew(&p);
