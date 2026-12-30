@@ -34,6 +34,13 @@ describe("what a code says", () => {
     expect(meaningOf("otpauth://totp/Shop:ana?secret=ABC").facts.at(-1)).toMatchObject({ label: "Key", secret: true });
     expect(meaningOf("WIFI:S:Home;T:WPA;P:hush hush;;").facts.at(-1)).toEqual({ label: "Password", value: "hush hush", secret: true });
   });
+  it("tells the days and times of the event itself, with the zone it names", () => {
+    const zoned = "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/London\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\nDESCRIPTION:Reminder\r\nEND:VALARM\r\nSUMMARY:Fair\r\nDTSTART;TZID=Europe/London:20270501T100000\r\nDTEND;TZID=Europe/London:20270501T110000\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    expect(shown(zoned).facts).toEqual({ Event: "Fair", Starts: "2027-05-01 10:00 (Europe/London)", Ends: "2027-05-01 11:00 (Europe/London)" });
+    // An event of whole days ends on the day before the one it names.
+    expect(shown("BEGIN:VEVENT\nSUMMARY:Fair\nDTSTART;VALUE=DATE:20270227\nDTEND;VALUE=DATE:20270301\nEND:VEVENT").facts).toEqual({ Event: "Fair", Starts: "2027-02-27", Ends: "2027-02-28" });
+    expect(shown("BEGIN:VEVENT\nSUMMARY:Fair\nDTSTART;VALUE=DATE:20270501\nDTEND;VALUE=DATE:20270501\nEND:VEVENT").facts).toMatchObject({ Ends: "2027-05-01" });
+  });
   it("reads what other makers write", () => {
     expect(shown("MECARD:N:Rao,Asha;TEL:123456;EMAIL:a@example.com;;")).toMatchObject({ title: "Contact: Asha Rao", facts: { Phone: "123456" } });
     expect(shown("BEGIN:VCARD\nVERSION:4.0\nN:Rao;Asha;;Dr;\nitem1.TEL;TYPE=cell:tel:+91 1\nTEL:+91 2\nADR:;;1 Lake Road;Pune;;411001;India\nEND:VCARD").facts).toEqual({ Name: "Dr Asha Rao", Phone: "+91 1", "Other phones": "+91 2", Address: "1 Lake Road, Pune, 411001, India" });

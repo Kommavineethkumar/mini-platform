@@ -93,10 +93,20 @@ function upi(text: string): Meaning | null {
   return { kind: "upi", title: `A payment to ${cut(payee || id, 40)}`, facts: facts(["Goes to", id], ["Name given", payee], ["Amount", amount ? `₹${amount}` : "The payer types it"], ["Note", note]),
     warnings: ["Scanning this pays money out. Nobody has to scan a code or type a PIN to be paid.", "Anyone can write any name in a code. The payment app shows whose account it is."], fields: { upi: id, payee, ...(amount ? { amount } : {}), ...(note ? { note } : {}) } };
 }
-const when = (v: string | undefined): string | undefined => { const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/.exec(v ?? ""); return m ? `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}${v?.endsWith("Z") ? " UTC" : ""}` : ""}` : v; };
+/** "20270501T100000" as a day and a time, with the zone it is told in. An event of whole days names the day after its last one as its end. */
+function when(v: string | undefined, zone: string | undefined, ends: string | undefined = undefined): string | undefined {
+  const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/.exec(v ?? "");
+  if (!m) return v;
+  if (m[4]) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}${v?.endsWith("Z") ? " UTC" : zone ? ` (${zone})` : ""}`;
+  const late = ends && v && v > ends ? 1 : 0, day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - late));
+  return `${String(day.getUTCFullYear()).padStart(4, "0")}-${String(day.getUTCMonth() + 1).padStart(2, "0")}-${String(day.getUTCDate()).padStart(2, "0")}`;
+}
 function event(text: string): Meaning {
-  const get = (k: string) => { const said = new RegExp(`^${k}[^:\\r\\n]*:(.*)$`, "im").exec(text.replace(/\r?\n[ \t]/g, ""))?.[1]; return said && unmarked(said); }, what = get("SUMMARY") ?? "";
-  return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(get("DTSTART"))], ["Ends", when(get("DTEND"))], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
+  // Only the event itself: a calendar around it holds days of its own, such as those the clocks change on, and so does a reminder in it.
+  const own = text.replace(/\r?\n[ \t]/g, ""), body = (/^BEGIN:VEVENT[^]*?(?=^END:VEVENT|(?![^]))/im.exec(own)?.[0] ?? own).replace(/^BEGIN:VALARM[^]*?^END:VALARM/gim, "");
+  const row = (k: string) => new RegExp(`^${k}([^:\\r\\n]*):(.*)$`, "im").exec(body), get = (k: string) => { const said = row(k)?.[2]; return said && unmarked(said); }, zone = (k: string) => /;TZID="?([^;:"]+)/i.exec(row(k)?.[1] ?? "")?.[1];
+  const what = get("SUMMARY") ?? "", starts = get("DTSTART");
+  return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(starts, zone("DTSTART"))], ["Ends", when(get("DTEND"), zone("DTEND"), starts)], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
 }
 
 /** What a code says, for whoever wants to know before a phone does it. */
