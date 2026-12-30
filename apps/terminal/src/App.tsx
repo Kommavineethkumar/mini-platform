@@ -32,7 +32,7 @@ import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview, sanitizePaste } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
-import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
+import { DEFAULT_PROFILE, exportName, exportText, readProfile, readProfiles, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
@@ -47,7 +47,8 @@ import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
-import { withUnread } from "./unread";
+import { mergeRows, withUnread } from "./unread";
+import { SNIPPETS_KEY, SnippetStore } from "./snippetStore";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { aroundSelection, outputRequest } from "./sendTo";
@@ -127,7 +128,6 @@ export const readChat = (raw: unknown): { panes: string[]; prefer: boolean } => 
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as { panes?: unknown; prefer?: unknown } : {};
   return { panes: Array.isArray(r.panes) ? r.panes.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200).slice(-50) : [], prefer: r.prefer === true };
 };
-const SNIPPETS_KEY = "snippets/v1";
 const GAP = 2;
 
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
@@ -317,6 +317,7 @@ export function App() {
   const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
   const retryingProfiles = useRef(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [snippetStore] = useState(() => new SnippetStore({ get: (key) => mini.kv.get<unknown>(key), set: (key, v) => mini.kv.set(key, v) }, setSnippets, (words) => mini.ui.toastError(words)));
   const dragTab = useRef<number | null>(null);
   /** The tab the dragged one is over: a line beside it says where it will stand. */
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -1216,12 +1217,6 @@ export function App() {
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
-  const saveSnippets = (next: Snippet[]) => {
-    const was = snippets;
-    setSnippets(next);
-    void mini.kv.get<unknown>(SNIPPETS_KEY).then((stored) => mini.kv.set(SNIPPETS_KEY, withUnread(next, stored, (row) => readSnippets([row]).length > 0, "Your snippets")))
-      .catch((e: unknown) => { setSnippets(was); mini.ui.toastError((e as Error | null)?.message?.includes("could not be read") ? (e as Error).message : "Your snippets could not be saved. Try again."); });
-  };
   const retryProfiles = async () => {
     if (retryingProfiles.current) return;
     retryingProfiles.current = true;
@@ -1235,7 +1230,9 @@ export function App() {
     } finally { retryingProfiles.current = false; }
   };
   const saveProfiles = async (list: Profile[]) => {
-    const next = withUnread(list, await mini.kv.get<unknown>(PROFILES_KEY), (row) => readProfile(row) !== null, "Your profiles");
+    const stored = await mini.kv.get<unknown>(PROFILES_KEY);
+    // Another Terminal on screen may have added one since this one read them.
+    const next = withUnread(mergeRows(list, profiles, readProfiles(stored)), stored, (row) => readProfile(row) !== null, "Your profiles");
     try {
       await mini.kv.set(PROFILES_KEY, next);
     } catch (error) {
@@ -1559,6 +1556,18 @@ export function App() {
     return () => { dead = true; off?.(); };
   }, [adoptStarted, readStartedNow]);
 
+  // Another Terminal on screen saved a snippet or a profile. An open profile list goes on from what it opened with; its save puts the two together.
+  const rereads = useRef({ profiles: () => {} });
+  rereads.current.profiles = () => { if (!profilesOpen && profilesState === "ready") void mini.kv.get<unknown>(PROFILES_KEY).then((raw) => setProfiles(readProfiles(raw)), () => { /* as they were */ }); };
+  useEffect(() => {
+    try {
+      return mini.on("storage.changed", (e: unknown) => {
+        const key = (e as { key?: unknown } | undefined)?.key;
+        if (key === SNIPPETS_KEY) void snippetStore.read(); else if (key === PROFILES_KEY) rereads.current.profiles();
+      });
+    } catch { return undefined; }
+  }, []);
+
   // ---- boot
   useEffect(() => {
     let dead = false, ready = false, initialized = false, initializing = false;
@@ -1616,7 +1625,7 @@ export function App() {
       const initialList = { asked: ++refreshAsked.current, list: mini.pty.list() as Promise<PtySession[]> };
       initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
-      void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
+      void snippetStore.read();
       void startedNow.then((read) => { if (!dead) loadStarted(read); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) { history.restore(hist); past.linesRead(); } });
@@ -2347,7 +2356,7 @@ export function App() {
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
               past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); insights.forget(command); }} />}
-            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
+            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={(next) => snippetStore.save(next)}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
             {inProjects.panel}

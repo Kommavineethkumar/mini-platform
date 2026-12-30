@@ -3,7 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, Icon, Kbd, LinkButton, useExit, useFocusScope, formatShortcut } from "@mini/kit";
 import { plainName, plainText } from "./commandShare";
-import { expandSnippet, placeholders, searchSnippets, snippetParts, worthSaving, type Snippet } from "./profiles";
+import { expandSnippet, placeholders, searchSnippets, SNIPPET_MAX_CHARS, SNIPPETS_MAX, snippetParts, worthSaving, type Snippet } from "./profiles";
 import type { TeamSnippet } from "./shareRoom";
 import type { TeamSnippets } from "./teamShare";
 
@@ -25,7 +25,8 @@ export function SnippetPicker(props: {
   draft?: string;
   /** Type the snippet's expanded text; `run` presses Enter after it. */
   onPick(text: string, run: boolean): void;
-  onSave(next: Snippet[]): void;
+  /** False when it could not be kept: the person has been told, and a new one is in its form again. */
+  onSave(next: Snippet[]): void | Promise<boolean>;
   /** Absent in a personal workspace. `onPick` puts a text at the prompt without Enter; false when it did not. */
   team?: (TeamSnippets & { onPick(text: string): Promise<boolean> }) | undefined;
   onClose(): void;
@@ -36,7 +37,7 @@ export function SnippetPicker(props: {
   if (list.current.from !== props.snippets) list.current = { from: props.snippets, current: props.snippets };
   const changeList = (next: Snippet[]) => {
     list.current.current = next;
-    props.onSave(next);
+    return props.onSave(next);
   };
   /** The snippet just deleted and where it stood, for Undo. */
   const [gone, setGone] = useState<{ s: Snippet; at: number } | null>(null);
@@ -115,12 +116,15 @@ export function SnippetPicker(props: {
       if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(currentResults[selection.current]);
     }
   };
+  /** Why it can't be saved as it stands: read back, a longer one would be cut in the middle of a command, and one too many would not be there. */
+  const tooMuch = (value: Snippet): string | null => value.text.length > SNIPPET_MAX_CHARS ? `This is too long for a snippet (${SNIPPET_MAX_CHARS.toLocaleString("en-US")} characters at most). Save it as a script and call that from here.`
+    : !value.id && list.current.current.length >= SNIPPETS_MAX ? `You have ${SNIPPETS_MAX} snippets, which is as many as Terminal keeps. Delete one first.` : null;
   const save = () => {
     const value = draft.current;
-    if (!value || composingField.current || !value.name.trim() || !value.text.trim()) return;
+    if (!value || composingField.current || !value.name.trim() || !value.text.trim() || tooMuch(value)) return;
     const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
-    changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
+    void Promise.resolve(changeList([...list.current.current.filter((x) => x.id !== s.id), s])).then((kept) => { if (kept === false && !draft.current && !currentFill.current && !settled.current) setAdding(value); });
   };
 
   const remove = (s: Snippet) => {
@@ -207,7 +211,8 @@ export function SnippetPicker(props: {
             }} placeholder="npm test -- {{pattern}}" /></label>
           <Checkbox checked={adding.run} onChange={(run) => editAdding({ run })} label="Press Enter after typing it" />
           <div class="histfoot">Use <code>{"{{name}}"}</code> for parts you fill in each time. Don't save passwords here.</div>
-          <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim()}>Save</Button></div>
+          {tooMuch(adding) && <div class="histfoot" role="alert">{tooMuch(adding)}</div>}
+          <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim() || !!tooMuch(adding)}>Save</Button></div>
         </form>
       ) : (
         <>

@@ -96,3 +96,36 @@ it.each(["name", "command"] as const)("keeps unfinished Terminal snippet %s priv
     root.remove();
   }
 });
+
+const write = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
+const send = (root: Element) => must(root.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+it("has what was typed in its form again when it could not be kept", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let kept = false;
+  const onSave = vi.fn(async () => kept);
+  try {
+    await act(() => render(<SnippetPicker snippets={[]} ended={false} draft="make deploy" onSave={onSave} onPick={() => {}} onClose={() => {}} />, root));
+    await act(() => write(must(root.querySelector<HTMLInputElement>("form input.inp")), "Deploy"));
+    await act(async () => { send(root); await Promise.resolve(); await Promise.resolve(); });
+    expect([root.querySelector<HTMLInputElement>("form input.inp")?.value, root.querySelector("textarea")?.value]).toEqual(["Deploy", "make deploy"]);
+    kept = true;
+    await act(async () => { send(root); await Promise.resolve(); await Promise.resolve(); });
+    expect([root.querySelector("form"), onSave.mock.calls.length]).toEqual([null, 2]);
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it("saves no snippet that would come back cut, and says so", async () => {
+  const root = document.body.appendChild(document.createElement("div")), onSave = vi.fn();
+  const many = Array.from({ length: 200 }, (_, i) => ({ id: `s${i}`, name: `Snippet ${i}`, text: "x", run: false }));
+  try {
+    await act(() => render(<SnippetPicker snippets={[]} ended={false} draft={"x".repeat(8193)} onSave={onSave} onPick={() => {}} onClose={() => {}} />, root));
+    await act(() => write(must(root.querySelector<HTMLInputElement>("form input.inp")), "Long"));
+    await act(() => { send(root); });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(root.querySelector("form [role=alert]")?.textContent).toContain("8,192 characters at most");
+    await act(() => render(<SnippetPicker key="2" snippets={many} ended={false} draft="make" onSave={onSave} onPick={() => {}} onClose={() => {}} />, root));
+    expect(root.querySelector("form [role=alert]")?.textContent).toContain("You have 200 snippets");
+  } finally { await act(() => render(null, root)); root.remove(); }
+});
