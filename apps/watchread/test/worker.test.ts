@@ -163,6 +163,15 @@ describe("bringing in a list", () => {
     for (let i = 2600; i < 5000; i++) host.kv.set(`w:t${i}`, { v: 1, id: `t${i}`, name: `Film ${i}`, kind: "film", added: "2025-01-01" });
     await expect(run("watchread.add.v1", { text: "One more film" })).rejects.toThrow("up to 5000 titles");
   });
+  it("brings back what was deleted last also when thousands were deleted before it", async () => {
+    for (let i = 0; i < 2100; i++) host.kv.set(`bin:a${String(i).padStart(5, "0")}`, { v: 1, on: i < 2050 ? TODAY : "2026-10-01", title: { v: 1, id: `a${String(i).padStart(5, "0")}`, name: `Film ${i}`, kind: "film", state: "waiting", added: "2025-01-01" } });
+    await add("Heat film");
+    const gone = await run("watchread.delete.v1", { name: "heat" });
+    // What has waited for its 30 days goes, wherever it stands.
+    expect([...host.kv.keys()].filter((k) => k.startsWith("bin:"))).toHaveLength(2051);
+    expect((await run("watchread.deleted.v1", {})).deleted).toHaveLength(2051);
+    await undo(gone.undo); expect(await names()).toEqual(["Heat"]);
+  });
   it("refuses what is no list", async () => {
     for (const titles of [undefined, [], "x", Array.from({ length: 401 }, (_, i) => film(i))]) await expect(host.run(worker, "watchread.import.v1", { titles })).rejects.toThrow("1 to 400 titles");
     await expect(host.run(worker, "watchread.import.v1", { titles: [{ kind: "film" }] })).rejects.toThrow("Give the title"); expect(host.kv.size).toBe(0);

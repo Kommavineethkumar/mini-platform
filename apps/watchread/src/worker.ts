@@ -78,15 +78,16 @@ const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.
 const keysAt = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix })).keys;
 const chunks = <T>(all: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, (i + 1) * n));
 
-async function readState(ctx: WorkerCtx, state: State): Promise<Title[]> {
-  const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: AT[state], limit: READ });
-  const values = entries.map((e) => e.value);
+/** Every record under a prefix, however many there are. */
+async function readUnder(ctx: WorkerCtx, prefix: string): Promise<{ key: string; value: unknown }[]> {
+  const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: READ });
   if (entries.length === READ) {
-    const last = entries[READ - 1]?.key ?? "", rest = (await keysAt(ctx, AT[state])).filter((k) => k > last);
-    for (const keys of chunks(rest, BATCH)) values.push(...Object.values((await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys })).values));
+    const last = entries[READ - 1]?.key ?? "", rest = (await keysAt(ctx, prefix)).filter((k) => k > last);
+    for (const keys of chunks(rest, BATCH)) entries.push(...Object.entries((await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys })).values).map(([key, value]) => ({ key, value })));
   }
-  return values.flatMap((v) => readTitle(v, state) ?? []);
+  return entries;
 }
+const readState = async (ctx: WorkerCtx, state: State): Promise<Title[]> => (await readUnder(ctx, AT[state])).flatMap((e) => readTitle(e.value, state) ?? []);
 const readAll = async (ctx: WorkerCtx, states: readonly State[] = STATES): Promise<Title[]> => (await Promise.all(states.map((s) => readState(ctx, s)))).flat();
 
 /** Writes and deletes together or not at all, as long as `checks` still hold. */
@@ -160,8 +161,7 @@ const standsIn = (t: Title, day: string): string => (t.state === "finished" ? `f
 
 interface Bin { on: string; title: Title }
 async function readBin(ctx: WorkerCtx): Promise<{ key: string; bin: Bin }[]> {
-  const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: BIN, limit: READ });
-  return entries.flatMap(({ key, value }) => {
+  return (await readUnder(ctx, BIN)).flatMap(({ key, value }) => {
     const v = value as { on?: unknown; title?: { state?: unknown } } | null, state = STATES.find((s) => s === v?.title?.state), title = state && readTitle(v?.title, state);
     return title && isDay(v?.on) ? [{ key, bin: { on: v.on, title } }] : [];
   });
