@@ -1053,6 +1053,8 @@ fn op_worktree_remove(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
 /// and the error names the files that clash.
 fn op_merge(repo: &Repo, args: &Value) -> MiniResult<Value> {
     repo.roots.require_write()?;
+    // git refuses a merge on top of one the person has not finished, and undoing "ours" would then undo theirs.
+    merging::need_settled(repo, "merging")?;
     let branch = arg_str(args, "branch")?;
     if !valid_branch(branch) {
         return Err(MiniError::invalid("`branch` must be a plain branch name"));
@@ -1817,6 +1819,26 @@ mod tests {
         assert!(!dir.join(".git/MERGE_HEAD").exists());
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "main\ntwo\n");
         assert_eq!(git(&env, "status", json!({})).await.unwrap()["files"].as_array().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn merge_leaves_a_merge_the_person_has_not_finished_alone() {
+        let (env, dir, _t) = repo();
+        for (branch, text) in [("side", "side\ntwo\n"), ("other", "other\ntwo\n")] {
+            sh(&dir, &["checkout", "-q", "-b", branch, "main"]);
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            sh(&dir, &["commit", "-qam", branch]);
+        }
+        sh(&dir, &["checkout", "-q", "main"]);
+        std::fs::write(dir.join("a.txt"), "main\ntwo\n").unwrap();
+        sh(&dir, &["commit", "-qam", "main edit"]);
+        assert!(!std::process::Command::new("git").current_dir(&dir).args(["merge", "side"]).output().unwrap().status.success());
+        std::fs::write(dir.join("a.txt"), "by hand\n").unwrap();
+        sh(&dir, &["add", "a.txt"]);
+        let err = git(&env, "merge", json!({"branch": "other"})).await.unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "in_progress");
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "by hand\n");
+        assert!(dir.join(".git/MERGE_HEAD").exists());
     }
 
     #[tokio::test]
