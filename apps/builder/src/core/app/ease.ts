@@ -259,6 +259,8 @@ function easeInFrame(
     }
   };
   ground();
+  // A frame nobody sees draws no frames in some browsers: what opened with a fade would stay at the faint start of it, however short.
+  const rest = () => { for (const a of doc.getAnimations?.() ?? []) try { a.finish(); } catch { /* one without an end */ } };
   const rules = () => {
     for (const s of Array.from(doc.querySelectorAll("style"))) {
       const was = s.textContent ?? "";
@@ -576,8 +578,9 @@ function easeInFrame(
   const themed = (theme: string) => { doc.documentElement.classList.toggle("dark", theme === "dark"); doc.documentElement.classList.toggle("light", theme !== "dark"); doc.documentElement.dataset.theme = theme; known.clear(); };
   const look = async (root: Element, where: string) => {
     rules();
+    rest();
     survey(root, where);
-    for (const theme of ["light", "dark"]) { themed(theme); await wait(15); measure(root, where, theme); }
+    for (const theme of ["light", "dark"]) { themed(theme); await wait(15); rest(); measure(root, where, theme); }
     if ([...found.values()].some((f) => f.kind === "contrast")) for (const theme of ["dark", "light"]) { themed(theme); await wait(15); settle(); }
     themed("light");
   };

@@ -135,6 +135,8 @@ export function bootTest(win: Window & typeof globalThis, cfg: TestFrameConfig, 
   // style-ok: stops the motion of a copy that is only measured
   still.textContent = "*,*::before,*::after{transition-duration:0s!important;transition-delay:0s!important;animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;scroll-behavior:auto!important}";
   doc.documentElement.append(still);
+  // Out of sight some browsers draw no frames: what opened with a fade would stay at the faint start of it, however short.
+  const rest = () => { for (const a of doc.getAnimations?.() ?? []) try { a.finish(); } catch { /* one without an end */ } };
 
   type Rgba = [number, number, number, number];
   const known = new Map<string, Rgba | null>();
@@ -398,9 +400,10 @@ export function bootTest(win: Window & typeof globalThis, cfg: TestFrameConfig, 
       const first = run.themes[0] ?? "light";
       themed(first);
       if (doc.body) {
+        rest();
         measureShape(doc.body, { screen, theme: first });
         if (isBlank(doc.body)) add("blank", doc.body, { screen, theme: first }, { words: "", empty: run.empty }, "");
-        for (const theme of run.themes) { themed(theme); await wait(20); measureColour(doc.body, { screen, theme }); }
+        for (const theme of run.themes) { themed(theme); await wait(20); rest(); measureColour(doc.body, { screen, theme }); }
       }
       themed(first);
       // The forms that adding something opens: where most fields are.
@@ -413,8 +416,9 @@ export function bootTest(win: Window & typeof globalThis, cfg: TestFrameConfig, 
         const box = dialogs()[0];
         if (!box) continue;
         forms += 1;
+        rest();
         measureShape(box, { screen, theme: first, opener: label });
-        for (const theme of run.themes) { themed(theme); await wait(20); measureColour(box, { screen, theme, opener: label }); }
+        for (const theme of run.themes) { themed(theme); await wait(20); rest(); measureColour(box, { screen, theme, opener: label }); }
         themed(first);
         shut();
         await wait(60);

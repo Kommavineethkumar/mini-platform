@@ -172,6 +172,23 @@ describe("the look in the frame", () => {
     const got = await runApp(page, {}, undefined, { kind: "ease" });
     expect(got.ease?.screens).toBeGreaterThan(0);
   });
+
+  it("reads the words of a view that opens with a fade as they end up, where the browser draws no frames", async () => {
+    // A copy nobody sees: the fade stands at its faint start until it is taken to its end.
+    const page = `<!doctype html><html><head><style>*{background-image:none}body{background-color:rgb(255,255,255);color:rgb(20,20,20)}#more{opacity:.2}</style></head><body>
+      <nav role="tablist"><button role="tab" aria-selected="true">Now</button><button role="tab" aria-selected="false">More</button></nav>
+      <section id="more"><p class="words">Every word here is dark on white</p></section>
+      <script>
+      const box = { width: 100, height: 30, top: 0, left: 0, right: 100, bottom: 30, x: 0, y: 0 };
+      window.Element.prototype.getBoundingClientRect = () => box;
+      document.elementsFromPoint = () => [];
+      document.getAnimations = () => [{ finish() { throw new Error("no end"); } }, { finish() { document.getElementById("more").style.opacity = "1"; } }];
+      </script></body></html>`;
+    const faint = page.replace(/document\.getAnimations.*\n/, "\n");
+    const contrast = async (html: string) => (await runApp(html, {}, undefined, { kind: "ease" })).ease?.findings.filter((f) => f.kind === "contrast").map((f) => f.what);
+    expect(await contrast(faint)).toContain("Every word here is dark on white");
+    expect(await contrast(page)).toEqual([]);
+  });
 });
 
 describe("the help in the page", () => {
