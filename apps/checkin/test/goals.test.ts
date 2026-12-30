@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Update } from "../src/core";
 import {
-  carriedOn, formOf, formProblems, formValue, goalId, goalLines, goalsOf, goalsProblem, inWayOf, isQuiet, movedWords, nextPeriod, nowWords, ONLY_ME, outdated, periodChoices, periodWords, quietNews, readSayings, saidId, saidValue, shareOf, talkedWords, tiedIn,
+  carriedOn, formOf, formProblems, formValue, goalId, goalLines, goalsOf, goalTogether, goalsProblem, inWayOf, isQuiet, movedWords, nextPeriod, nowWords, ONLY_ME, outdated, periodChoices, periodWords, quietNews, readSayings, saidId, saidValue, shareOf, talkedWords, tiedIn,
   type Goal, type GoalEntry, type GoalValue, type Measure, type SaidValue,
 } from "../src/goals";
 import { listGoals, ownGoals, readOwn, sayOwnGoal } from "../src/ownGoals";
@@ -137,4 +137,14 @@ it("goes by one's own check-in as it is now, once that was worded anew", () => {
   const own = (done: string, blockers = "") => only(goalsOf([set("a", goal()), said], { feed: [post("o1", ONLY_ME, NOW - DAY, body(done, blockers))], me: ONLY_ME, shared: false, nameOf: () => "You" })).last;
   expect(own("- Cut a step!\n- Ran a survey", "- No tester")).toMatchObject({ value: 50, lines: [{ line: "Cut a step!" }], blockers: [{ line: "No tester" }] });
   expect(own("- Ran a survey")).toMatchObject({ value: 50, lines: [], blockers: [] });
+});
+
+it("puts two people's changes of one goal together, part by part, and says where they changed the same one", () => {
+  const was = formOf(only(look([set("a", goal())])), NOW, "asha");
+  const put = (mine: object, theirs: object) => { const { form, clash } = goalTogether({ ...was, ...mine }, was, { ...was, ...theirs }); return [form, clash]; };
+  expect(put({ title: "Finish it" }, { target: "80", who: "ben" })).toEqual([{ ...was, title: "Finish it", target: "80", who: "ben" }, false]);
+  expect(put({ title: "Finish it" }, { title: "Finish it" })).toEqual([{ ...was, title: "Finish it" }, false]);
+  // Where it began and where it goes are one measure, and so are its two days: never half of each.
+  expect(put({ start: "10" }, { target: "80", done: "It is live" })).toEqual([{ ...was, start: "10", done: "It is live" }, true]);
+  expect(put({ to: "2027-01-31" }, { from: "2026-11-01" })).toEqual([{ ...was, to: "2027-01-31" }, true]);
 });

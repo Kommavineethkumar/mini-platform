@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Radio, Segmented, Select, TextArea } from "@mini/kit";
 import { writtenParts } from "./checkinBody";
 import type { Update } from "./core";
-import { amount, DONE_MAX, formOf, formProblems, newSaying, nextPeriod, NOTE_MAX, nowWords, periodChoices, periodWords, reachedBy, tiedIn, typedAmount, type Ending, type Goal, type GoalForm, type Measure } from "./goals";
+import { amount, DONE_MAX, formOf, formProblems, goalTogether, newSaying, nextPeriod, NOTE_MAX, nowWords, periodChoices, periodWords, reachedBy, tiedIn, typedAmount, type Ending, type Goal, type GoalForm, type Measure } from "./goals";
 import { onDay } from "./days";
 import { SayFields } from "./GoalSays";
 import { formFrom, PLACES, type Other, type There } from "./otherGoals";
@@ -12,6 +12,8 @@ import type { Person } from "./round";
 import type { Goals, Outcome } from "./useGoals";
 
 const OTHER = "other", TYPES: { value: Measure["type"]; label: string }[] = [{ value: "number", label: "A number" }, { value: "percent", label: "A percent" }, { value: "done", label: "Done or not" }];
+/** What was written stays in the form, over what somebody else wrote there. */
+const CLASHED = "Somebody else changed the same part of this goal in the meantime. Yours is still here: look it over, then save again to replace theirs.";
 type Finished = (out: Extract<Outcome, { undo: unknown }>) => void;
 
 /** One press at a time, and its answer. */
@@ -32,9 +34,14 @@ export function GoalEdit({ goals, goal, others, handed, people, now, onClose, on
   const [other, setOther] = useState(() => !choices.some(same)), wrong = formProblems(form), problems = asked ? wrong : {}, over = form.done.trim().length - DONE_MAX;
   const set = (more: Partial<GoalForm>) => setForm(f => ({ ...f, ...more }));
   const known = [...people ?? [], ...(goal?.who && !people?.some(p => p.id === goal.who?.id) ? [goal.who] : [])].filter((p, i, all) => all.findIndex(x => x.id === p.id) === i);
+  /** The goal as it was when the form was filled in from it. It goes on changing under the form when somebody else saves. */
+  const [was, setWas] = useState(goal), [clashed, setClashed] = useState(false);
   const save = () => {
-    if (Object.keys(wrong).length || over > 0) { setAsked(true); return; }
-    void send(() => goals.save(form, goal, known));
+    const { form: next, clash } = goal && was && goal.seq !== was.seq ? goalTogether(form, formOf(was, now, goals.me), formOf(goal, now, goals.me)) : { form, clash: false };
+    if (next !== form) { setForm(next); setOther(!choices.some(p => p.from === next.from && p.to === next.to)); }
+    setWas(goal); setClashed(clash);
+    if (Object.keys(formProblems(next)).length || over > 0) { setAsked(true); return; }
+    if (!clash) void send(() => goals.save(next, goal, known));
   };
   const said = !!goal?.said.length, kind = goal?.measure.type;
   return <Dialog title={goal ? "Change this goal" : "Add a goal"} sub={goals.shared ? `Everyone in ${goals.place} sees it.` : "Only you see it."} width={560} typed={form} onClose={() => { if (!busy) onClose(); }} footer={<>
@@ -58,7 +65,7 @@ export function GoalEdit({ goals, goal, others, handed, people, now, onClose, on
       </div>
       {other && <div class="goal-row"><Field label="First day" type="date" value={form.from} disabled={busy} onInput={from => set({ from })} /><Field label="Last day" type="date" value={form.to} disabled={busy} error={problems.to} onInput={to => set({ to })} /></div>}
       {goals.offline && <p class="muted lab-small" role="status">You are offline. It goes out when you are back online.</p>}
-      <ErrorNote error={problem} />
+      <ErrorNote error={problem ?? (clashed ? CLASHED : null)} />
     </div>
   </Dialog>;
 }

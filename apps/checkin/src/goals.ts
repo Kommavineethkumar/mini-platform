@@ -287,6 +287,22 @@ export function formOf(g: Goal | null, now: number, me: string): GoalForm {
   const first = periodChoices(now)[0] as PeriodChoice, m = g?.measure;
   return { title: g?.title ?? "", done: g?.done ?? "", who: g ? g.who?.id ?? "" : me, type: m?.type ?? "number", start: m && m.type !== "done" ? String(m.start) : "0", target: m && m.type !== "done" ? String(m.target) : "", unit: m?.type === "number" ? m.unit : "", from: g?.from ?? first.from, to: g?.to ?? first.to, link: g?.link ?? null };
 }
+/** What is changed as one: half of one person's number and half of another's is nobody's. */
+const PARTS: readonly (readonly (keyof GoalForm)[])[] = [["title"], ["done"], ["who"], ["type", "start", "target", "unit"], ["from", "to"], ["link"]];
+/**
+ * My change of a goal (`mine`, begun from `was`) and somebody else's of the meantime (`theirs`) as one: what I left as it was is
+ * theirs. `clash`: we both changed one thing, and mine stands in the form.
+ */
+export function goalTogether(mine: GoalForm, was: GoalForm, theirs: GoalForm): { form: GoalForm; clash: boolean } {
+  const says = (f: GoalForm, part: readonly (keyof GoalForm)[]) => JSON.stringify(part.map(k => f[k]));
+  let form = mine, clash = false;
+  for (const part of PARTS) {
+    const [my, before, their] = [mine, was, theirs].map(f => says(f, part));
+    if (my === before) form = { ...form, ...Object.fromEntries(part.map(k => [k, theirs[k]])) };
+    else if (their !== before && their !== my) clash = true;
+  }
+  return { form, clash };
+}
 /** What still has to be filled in, by its field. */
 export function formProblems(f: GoalForm): Partial<Record<"title" | "start" | "target" | "to", string>> {
   const start = typedAmount(f.start), target = typedAmount(f.target), numbers = f.type !== "done";

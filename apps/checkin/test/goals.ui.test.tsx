@@ -119,6 +119,30 @@ it("says where a goal is on its page, tied to my latest check-in, and takes it b
   expect(root.textContent).toContain("Nothing said yet.");
 });
 
+it("keeps what a teammate changed in a goal while my form for it was open, and asks where we changed the same part", async () => {
+  put();
+  await mount(App);
+  await click("Goals");
+  await press("Finish the sign-up");
+  await press("More for “Finish the sign-up”"); await item("Change this goal");
+  await fill("What do you want to reach?", "Finish the sign-up on phones");
+  await act(async () => { put("a", { measure: { type: "percent", start: 40, target: 75 }, done: "Three in four" }); });
+  await settle();
+  await press("Save");
+  expect(room.get(goalId("a"))?.value).toMatchObject({ title: "Finish the sign-up on phones", measure: { target: 75 }, done: "Three in four" });
+
+  await press("More for “Finish the sign-up on phones”"); await item("Change this goal");
+  await fill("What do you want to reach?", "Finish it on phones");
+  await act(async () => { put("a", { title: "Sign up in a minute" }); });
+  await settle();
+  await press("Save");
+  expect(room.get(goalId("a"))?.value).toMatchObject({ title: "Sign up in a minute" });
+  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Somebody else changed the same part");
+  expect(field("What do you want to reach?").value).toBe("Finish it on phones");
+  await press("Save");
+  expect(room.get(goalId("a"))?.value).toMatchObject({ title: "Finish it on phones" });
+});
+
 it("leaves a teammate's change of a goal alone when mine is taken back after it", async () => {
   put();
   await mount(App);
