@@ -44,9 +44,6 @@ export function Slip({ kind, id, from, team, end, still, canAskTimes, root, stag
   const note = useId();
 
   useEffect(() => {
-    const field = form.current?.querySelector<HTMLInputElement>("input, textarea");
-    field?.focus({ preventScroll: true });
-    field?.select();
     live.current = true;
     // Closed while Mini still asks the person: the question goes with it, and nothing is added. Once sent, it is sent.
     return () => { live.current = false; if (sent.current?.waiting) sent.current.stop.abort(); };
@@ -67,6 +64,13 @@ export function Slip({ kind, id, from, team, end, still, canAskTimes, root, stag
     setAt((was) => (was && was.x === to.x && was.y === y ? was : { x: to.x, y }));
   };
   useLayoutEffect(place);
+  // The title takes the keyboard once the slip stands in its place: until then it is unseen, and what is unseen takes none.
+  const placed = at !== null;
+  useLayoutEffect(() => {
+    const field = placed ? form.current?.querySelector<HTMLInputElement>("input, textarea") : null;
+    field?.focus({ preventScroll: true });
+    field?.select();
+  }, [placed]);
   useEffect(() => {
     const s = stage.current;
     s?.addEventListener("scroll", place, { passive: true });

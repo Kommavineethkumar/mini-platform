@@ -358,6 +358,16 @@ describe("what leaves the Reader", () => {
     expect(say()).toBe("Write a question or a word for the front.");
     expect(fx.calls).toEqual([]);
   });
+  it("the title takes the keyboard once the slip can be seen: a browser gives none to what is hidden", async () => {
+    const seen: string[] = [], focus = HTMLElement.prototype.focus;
+    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, o?: FocusOptions) { if (this.getAttribute("name") === "title") seen.push(slip()?.style.visibility ?? ""); focus.call(this, o); });
+    await open();
+    await select(PAGES[0]?.[1] as string);
+    await press(byText(".pass-pill", "Task"));
+    spy.mockRestore();
+    expect(seen).toEqual([""]);
+    expect(document.activeElement).toBe(field("title"));
+  });
   it("Escape puts the slip away, and nothing was sent or kept", async () => {
     await open();
     await select(SEND);
