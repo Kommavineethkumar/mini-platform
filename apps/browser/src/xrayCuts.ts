@@ -41,6 +41,27 @@ const tabOfPage = (wvId: string) => {
   return undefined;
 };
 
+/** The saved lists, each with how it is taken over from storage: at the start, and when another window or workspace has another. */
+const LISTS: Readonly<Record<string, (raw: unknown) => void>> = {
+  [KV.xrayCuts]: (raw) => { cuts.value = readCuts(raw); },
+  [KV.xrayPaused]: (raw) => { paused.value = readPaused(raw); },
+  [KV.xrayEverywhere]: (raw) => { everywhere.value = readEverywhere(raw); },
+  [KV.xrayLetThrough]: (raw) => { letThrough.value = readCuts(raw); },
+};
+/** Saves of this window that are on their way, by key: what is read meanwhile may be older than the last press. */
+const saving = new Map<string, number>();
+function save(key: string, value: unknown): void {
+  saving.set(key, (saving.get(key) ?? 0) + 1);
+  void mini.kv.set(key, value).catch(() => {}).then(() => { saving.set(key, (saving.get(key) ?? 1) - 1); });
+}
+async function load(key: string): Promise<void> {
+  const workspace = mini.context?.workspace;
+  try {
+    const raw = await mini.kv.get<unknown>(key);
+    if (!saving.get(key) && workspace === mini.context?.workspace) LISTS[key]?.(raw);
+  } catch { /* as before */ }
+}
+
 export interface PageCuts {
   page: string;
   sites: string[];
@@ -162,7 +183,7 @@ export function setCuts(wvId: string, sites: readonly string[], cut: boolean): v
   if (isPrivate) privateCuts.value = apply(privateCuts.peek());
   else {
     cuts.value = apply(cuts.peek());
-    void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+    save(KV.xrayCuts, cuts.peek());
   }
 }
 
@@ -174,7 +195,7 @@ export function setPaused(wvId: string, on: boolean): void {
   if (isPrivate) privatePaused.value = withPaused(privatePaused.peek(), page, on);
   else {
     paused.value = withPaused(paused.peek(), page, on);
-    void mini.kv.set(KV.xrayPaused, paused.peek()).catch(() => {});
+    save(KV.xrayPaused, paused.peek());
   }
 }
 
@@ -197,11 +218,11 @@ export function setEverywhereSites(wvId: string, sites: readonly string[], on: b
       return;
     }
     everywhere.value = sites.reduce((l, site) => withEverywhere(l, site, on), everywhere.peek());
-    void mini.kv.set(KV.xrayEverywhere, everywhere.peek()).catch(() => {});
+    save(KV.xrayEverywhere, everywhere.peek());
     const mine = cutsFor(cuts.peek(), page);
     if (on && sites.some((site) => mine.includes(site))) {
       cuts.value = sites.reduce((m, site) => withCut(m, page, site, false), cuts.peek());
-      void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+      save(KV.xrayCuts, cuts.peek());
     }
     if (!on) for (const site of sites) dropLetThrough(site);
   });
@@ -225,7 +246,7 @@ function dropLetThrough(site: string) {
     const next = withoutSite(letThrough.peek(), site);
     if (next !== letThrough.peek()) {
       letThrough.value = next;
-      void mini.kv.set(KV.xrayLetThrough, next).catch(() => {});
+      save(KV.xrayLetThrough, next);
     }
   }
   if (!everywhere.peek().includes(site) && !privateEverywhere.peek().includes(site)) privateLetThrough.value = withoutSite(privateLetThrough.peek(), site);
@@ -244,7 +265,7 @@ export function setLetThrough(wvId: string, site: string, on: boolean): void {
     return;
   }
   letThrough.value = withCut(letThrough.peek(), page, site, on);
-  void mini.kv.set(KV.xrayLetThrough, letThrough.peek()).catch(() => {});
+  save(KV.xrayLetThrough, letThrough.peek());
 }
 
 // ---- Every cut in one place (core/xrayAllCuts.ts): the same changes, made from any page for another page site. In a
@@ -257,7 +278,7 @@ export function setCutsOn(page: string, sites: readonly string[], cut: boolean, 
   const apply = (map: Cuts) => sites.reduce((m, site) => withCut(m, page, site, cut), map);
   if (isPrivate) { privateCuts.value = apply(privateCuts.peek()); return; }
   cuts.value = apply(cuts.peek());
-  void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+  save(KV.xrayCuts, cuts.peek());
 }
 
 /** Let `sites`, cut on every site, through on pages of `page` (or cut them there again), on the person's press. A site
@@ -270,7 +291,7 @@ export function setLetThroughOn(page: string, sites: readonly string[], on: bool
   const apply = (map: Cuts) => these.reduce((m, site) => withCut(m, page, site, on), map);
   if (isPrivate) { privateLetThrough.value = apply(privateLetThrough.peek()); return; }
   letThrough.value = apply(letThrough.peek());
-  void mini.kv.set(KV.xrayLetThrough, letThrough.peek()).catch(() => {});
+  save(KV.xrayLetThrough, letThrough.peek());
 }
 
 /** Lift `site`'s every-site cut, on the person's press, and return its Undo, which puts back exactly the cut and the
@@ -283,7 +304,7 @@ export function liftEverywhere(site: string, isPrivate: boolean): () => void {
   const before = lets.peek();
   batch(() => {
     list.value = withEverywhere(list.peek(), site, false);
-    if (!isPrivate) void mini.kv.set(KV.xrayEverywhere, list.peek()).catch(() => {});
+    if (!isPrivate) save(KV.xrayEverywhere, list.peek());
     dropLetThrough(site);
   });
   return () => {
@@ -293,8 +314,8 @@ export function liftEverywhere(site: string, isPrivate: boolean): () => void {
       const back = Object.entries(before).filter(([, l]) => l.includes(site)).reduce((m, [page]) => withCut(m, page, site, true), lets.peek());
       lets.value = back;
       if (!isPrivate) {
-        void mini.kv.set(KV.xrayEverywhere, list.peek()).catch(() => {});
-        void mini.kv.set(KV.xrayLetThrough, back).catch(() => {});
+        save(KV.xrayEverywhere, list.peek());
+        save(KV.xrayLetThrough, back);
       }
     });
   };
@@ -311,10 +332,10 @@ export function startXrayCuts(): void {
   if (started) return;
   started = true;
   wv.onEvent(onPageEvent);
-  void mini.kv.get<unknown>(KV.xrayCuts).then((raw) => { cuts.value = readCuts(raw); }, () => {});
-  void mini.kv.get<unknown>(KV.xrayPaused).then((raw) => { paused.value = readPaused(raw); }, () => {});
-  void mini.kv.get<unknown>(KV.xrayEverywhere).then((raw) => { everywhere.value = readEverywhere(raw); }, () => {});
-  void mini.kv.get<unknown>(KV.xrayLetThrough).then((raw) => { letThrough.value = readCuts(raw); }, () => {});
+  const all = () => { for (const key of Object.keys(LISTS)) void load(key); };
+  all();
+  mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => { if (e.appId === mini.app?.id && e.workspace === mini.context?.workspace && e.key && e.key in LISTS) void load(e.key); });
+  mini.on?.("context", () => { batch(() => { for (const take of Object.values(LISTS)) take(undefined); }); all(); });
   effect(() => {
     void cuts.value;
     void privateCuts.value;
