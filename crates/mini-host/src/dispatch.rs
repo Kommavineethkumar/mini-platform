@@ -16,6 +16,12 @@ use std::time::Duration;
 
 pub const REQUEST_TTL_MS: i64 = 10 * 60 * 1000;
 pub const UI_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long an open view may take over an action: what the action itself says it can need (`timeoutMs`, as for a worker), and
+/// [`UI_TIMEOUT`] for the rest. A wait for a page that was given two minutes was cut off after half of one.
+fn ui_timeout(declared_ms: Option<u64>) -> Duration {
+    Duration::from_millis(declared_ms.unwrap_or(0).min(600_000)).max(UI_TIMEOUT)
+}
 pub const MAX_WAIT_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone)]
@@ -2709,14 +2715,15 @@ async fn execute(
                 )
                 .for_app(&app.id),
             );
-            let res = tokio::time::timeout(UI_TIMEOUT, rx).await;
+            let timeout = ui_timeout(def.timeout_ms);
+            let res = tokio::time::timeout(timeout, rx).await;
             drop(waiting);
             match res {
                 Ok(Ok(r)) => r,
                 Ok(Err(_)) => Err(MiniError::internal("The app view closed before answering.")),
                 Err(_) => Err(MiniError::new(
                     ErrorCode::Timeout,
-                    format!("{} did not answer within 30 s. Is its view open?", app.manifest.name),
+                    format!("{} did not answer within {} s. Is its view open?", app.manifest.name, timeout.as_secs()),
                 )),
             }
         }
@@ -2770,6 +2777,14 @@ mod agent_calls_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_action_that_an_open_view_answers_has_the_time_it_asks_for() {
+        assert_eq!(ui_timeout(None), UI_TIMEOUT);
+        assert_eq!(ui_timeout(Some(20_000)), UI_TIMEOUT, "never less than before");
+        assert_eq!(ui_timeout(Some(125_000)), Duration::from_secs(125), "the Browser's wait_for");
+        assert_eq!(ui_timeout(Some(u64::MAX)), Duration::from_secs(600));
+    }
 
     /// What a request keeps of an input: secret-looking values are hidden at any depth, and the same call's real input
     /// puts back exactly those (a value the person changed on the card stays changed).

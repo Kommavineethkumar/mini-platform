@@ -56,13 +56,16 @@ async function readyFrame(id: string, requireVisible = false): Promise<FrameCtx 
 }
 
 /** Run `action` in a view, asking one that only just opened again until it has registered what it answers. */
-async function callOnceUp(ctx: FrameCtx, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<FrameCommandReply> {
+async function callOnceUp(ctx: FrameCtx, ms: number, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<FrameCommandReply> {
   for (;;) {
-    const res = await callFrame(ctx, action, input, 30_000, task, meta);
+    const res = await callFrame(ctx, action, input, ms, task, meta);
     if (res.handled || !saysNoHandler(res.error) || !starting(ctx)) return res;
     await new Promise((r) => setTimeout(r, AGAIN_MS));
   }
 }
+
+/** As long as the host waits for the answer (crates/mini-host/src/dispatch.rs `ui_timeout`): what the action says it can need. */
+const answerTime = (declared?: number) => Math.max(30_000, Math.min(600_000, declared ?? 0));
 
 type Meta = { actor?: unknown; context?: unknown };
 
@@ -78,7 +81,9 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   const app = appById.value.get(appId);
   const views = app?.manifest.views ?? [];
   const viewIds = views.map((v) => v.id);
-  const handlerView = (app?.manifest.actions.find((a) => a.id === action) as { view?: string } | undefined)?.view;
+  const def = app?.manifest.actions.find((a) => a.id === action) as { view?: string; timeoutMs?: number } | undefined;
+  const handlerView = def?.view;
+  const ms = answerTime(def?.timeoutMs);
   const opts = { handlerView, mainView: hiddenViewFor(viewIds), preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined };
   if (action === "editor.open.v1" && input && typeof input === "object" && "review" in input) {
     if (!sameContext(contexts.value?.active, requested)) throw new Error("Open the action's workspace or project before running it.");
@@ -95,7 +100,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     const ctx = id && await readyFrame(id, true);
     if (!ctx || !visibleFrames.value.has(ctx.itemId)) throw new Error("The Editor review pane is not visible.");
     if (!sameContext(ctx.context, requested)) throw new Error("The workspace changed before the app could run the action.");
-    const res = await callFrame(ctx, action, input, 30_000, task, meta);
+    const res = await callFrame(ctx, action, input, ms, task, meta);
     if (!res.error && !visibleFrames.value.has(ctx.itemId)) throw new Error("The Editor review pane is no longer visible.");
     return { res };
   }
@@ -114,7 +119,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     }
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000)) || !sameContext(next.ctx.context, requested)) continue;
-    const res = await callFrame(next.ctx, action, input, 30_000, task, meta);
+    const res = await callFrame(next.ctx, action, input, ms, task, meta);
     if (!res.handled && isNoHandler(res.error)) {
       refused = res;
       if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
@@ -136,7 +141,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   if (!sameContext(h.ctx.context, requested)) {
     throw Object.assign(new Error("The workspace changed before the app could run the action."), { hiddenId: h.hiddenId });
   }
-  return { res: await callOnceUp(h.ctx, action, input, task, meta), hiddenId: h.hiddenId, warm: true };
+  return { res: await callOnceUp(h.ctx, ms, action, input, task, meta), hiddenId: h.hiddenId, warm: true };
 }
 
 export async function runUiInvoke(ev: MiniEvent) {

@@ -27,7 +27,7 @@ vi.mock("../state/frames", () => ({
 vi.mock("../state/store", () => ({
   appById: { value: new Map([[fixture.appId, { manifest: {
     views: [{ id: "first" }, { id: "second" }],
-    actions: [{ id: fixture.action, view: "first" }],
+    actions: [{ id: fixture.action, view: "first", timeoutMs: 120_000 }],
   } }]]) },
   contexts: { value: { active: fixture.context } },
   focused: { value: null },
@@ -88,6 +88,17 @@ describe("UI action replies", () => {
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
     expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { error: { code: "not_found", message: "The specimen was not found." } });
+  });
+
+  it("waits as long as the action says it can need", async () => {
+    await appFrame("first", () => new Promise((r) => setTimeout(() => r({ ok: true }), 60_000)));
+    vi.useFakeTimers();
+    try {
+      const running = invoke();
+      await vi.advanceTimersByTimeAsync(61_000);
+      await running;
+    } finally { vi.useRealTimers(); }
+    expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { ok: true } });
   });
 
   it("tries the next view when no handler is registered", async () => {
