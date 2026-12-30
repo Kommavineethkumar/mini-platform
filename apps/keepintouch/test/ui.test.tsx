@@ -373,6 +373,23 @@ describe("one person", () => {
     expect(side()).toContain("Peanuts");
     expect(dialog()?.textContent).toContain("Edit person");
   });
+  it("saves only what was changed in a form, not what changed elsewhere while it was open", async () => {
+    const [person] = ((await run("keepintouch.people.search.v1", { query: "Ravi" })) as unknown as { people: { id: string }[] }).people, id = person?.id;
+    await press("More for Ravi"); await press("Edit…");
+    await run("keepintouch.person.update.v1", { id, phone: "+91 22", every: "week", circles: ["Work"] });
+    await type("How you know them", "From school"); await press("Save changes");
+    expect(await run("keepintouch.person.get.v1", { id, contact: true })).toMatchObject({ person: { how: "From school", every: "week", circles: ["Work"], contact: { phone: "+91 22" } } });
+    await run("keepintouch.gift.add.v1", { id, idea: "Headlamp" }); await run("keepintouch.promise.add.v1", { id, text: "Lend the tent" });
+    await act(async () => { send("storage.changed", { appId: "dev.mini.keepintouch", workspace: "local:ws_1" }); }); await settle(80);
+    const { person: now } = (await run("keepintouch.person.get.v1", { id })) as unknown as { person: { gifts: { id: string }[]; promises: { id: string }[] } };
+    await press("Change: Headlamp");
+    await run("keepintouch.gift.update.v1", { id, gift: now.gifts[0]?.id, given: "2026-12-20" });
+    await type("Gift idea", "Red headlamp"); await press("Save changes");
+    await press("Change: Lend the tent");
+    await run("keepintouch.promise.update.v1", { id, promise: now.promises[0]?.id, by: "2027-01-05" });
+    await type("What you promised", "Lend the big tent"); await press("Save changes");
+    expect(await run("keepintouch.person.get.v1", { id })).toMatchObject({ person: { gifts: [{ idea: "Red headlamp", given: "2026-12-20" }], promises: [{ text: "Lend the big tent", by: "2027-01-05" }] } });
+  });
   it("keeps gift ideas until they are given", async () => {
     await press("Add a gift idea");
     await key(await type("A gift idea", "Headlamp"), "Enter");

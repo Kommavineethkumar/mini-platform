@@ -47,6 +47,8 @@ const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
   return typeof id === "string" ? id : null;
 };
+/** Only what was changed in a form: what another window or the Agent changed meanwhile stays. */
+const changedIn = <T extends object>(now: T, was: Partial<T>): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k as keyof T]))) as Partial<T>;
 const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
 const peopleWord = (n: number): string => (n === 1 ? "1 person" : `${n} people`);
 
@@ -196,7 +198,11 @@ export function App() {
   }
 
   async function savePerson(v: FormValues, person?: PersonOut) {
-    if (person) { await change(`Saved: ${v.name.trim()}`, () => keep.call("keepintouch.person.update.v1", { id: person.id, ...v })); return; }
+    if (person) {
+      const { name, circles = [], how = "", birthday = "", dates, every = "none", contact: { phone = "", email = "", address = "" } = {} } = person;
+      await change(`Saved: ${v.name.trim()}`, () => keep.call("keepintouch.person.update.v1", { id: person.id, ...changedIn(v, { name, circles, how, birthday, dates: dates.map(({ title, date, yearly }) => ({ title, date, yearly })), every, phone, email, address }) }));
+      return;
+    }
     // The form has said that the name is here already.
     const r = await keep.call("keepintouch.person.add.v1", { ...v, sameName: true });
     setDialog(null);
@@ -212,13 +218,13 @@ export function App() {
     const { id, name } = row, close = () => setDialog(null);
     const common = (entryId: string, what: string) => ({ form: `entry ${id} ${entryId}`, name, today, onClose: close, onRemove: () => change(`${what} removed`, () => keep.call("keepintouch.entry.remove.v1", { id, entry: entryId })) });
     if ("note" in entry) return <NoteDialog note={entry.note} {...common(entry.note.id, "Note")} onSave={(text) => change("Note changed", () => keep.call("keepintouch.note.update.v1", { id, note: entry.note.id, text }))} />;
-    if ("gift" in entry) return <GiftDialog gift={entry.gift} {...common(entry.gift.id, "Gift idea")} onSave={(v) => change("Gift idea changed", () => keep.call("keepintouch.gift.update.v1", { id, gift: entry.gift.id, ...v }))} />;
+    if ("gift" in entry) return <GiftDialog gift={entry.gift} {...common(entry.gift.id, "Gift idea")} onSave={(v) => change("Gift idea changed", () => keep.call("keepintouch.gift.update.v1", { id, gift: entry.gift.id, ...changedIn(v, { idea: entry.gift.idea, given: entry.gift.given ?? "" }) }))} />;
     if ("promise" in entry) {
       const { promise } = entry;
-      return promise ? <PromiseDialog promise={promise} {...common(promise.id, "Promise")} onSave={(v) => change("Promise changed", () => keep.call("keepintouch.promise.update.v1", { id, promise: promise.id, ...v }))} />
+      return promise ? <PromiseDialog promise={promise} {...common(promise.id, "Promise")} onSave={(v) => change("Promise changed", () => keep.call("keepintouch.promise.update.v1", { id, promise: promise.id, ...changedIn(v, { text: promise.text, by: promise.by ?? "", done: promise.done ?? "" }) }))} />
         : <PromiseDialog form={`promise ${id}`} name={name} today={today} onClose={close} onSave={(v) => change("Promise added", () => keep.call("keepintouch.promise.add.v1", { id, ...v }))} />;
     }
-    return <TalkDialog talk={entry.talk} {...common(entry.talk.id, "Talk")} onSave={(v) => change("Talk changed", () => keep.call("keepintouch.talk.update.v1", { id, talk: entry.talk.id, ...v }))} />;
+    return <TalkDialog talk={entry.talk} {...common(entry.talk.id, "Talk")} onSave={(v) => change("Talk changed", () => keep.call("keepintouch.talk.update.v1", { id, talk: entry.talk.id, ...changedIn(v, { date: entry.talk.date, note: entry.talk.note ?? "" }) }))} />;
   }
 
   /** What was being written about somebody when Mini closed, and the way back to it: a small window, or a line on their page. */
