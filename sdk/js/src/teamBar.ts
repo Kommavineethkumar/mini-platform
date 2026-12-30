@@ -421,7 +421,8 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     if (panel === "waiting" && s.waiting) return list(team.waiting().map((w) => waitingRow(w, team, joined, s.readOnly)), "Waiting on this device", "Only you see these until you are back online.");
     if (panel === "clash" && s.clashes) return list(together(team.clashes(), joined).flatMap((c) => clashRow(c, team, joined, s.readOnly) ?? []), "Which one stays?", who.see.startsWith("Everyone") ? "Everyone sees what you choose." : "Everyone who can see these records sees what you choose.");
     if (s.clashes && panel === "none") { const line = clashLine(team.clashes(), team, joined); if (line) return { icon: "team", ...line }; }
-    const asksNow = () => (s.opening ? [] : team.approvals()).filter((x) => waitsFor(x.approval, team.me()) || askedBy(x.approval, team.me()));
+    // One that was archived waits for nobody.
+    const asksNow = () => (s.opening ? [] : team.approvals()).filter((x) => !isArchived(x.value)).filter((x) => waitsFor(x.approval, team.me()) || askedBy(x.approval, team.me()));
     const asks = panel === "asks" ? asksNow() : [];
     if (asks.length) {
       // What waits for this person first, then what they asked themselves and is not settled.

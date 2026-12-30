@@ -761,6 +761,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     /** Values that do not fit and are left empty. */
     loose: RowProblem[];
     here: number;
+    /** Of those, the ones that are archived: the person does not see them in the app's lists. */
+    old: number;
     /** Which row of the spreadsheet a record comes from. */
     rows: Map<string, number>;
     /** Rows that bring nothing new, and the changes that are not this person's to make. */
@@ -824,7 +826,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     });
     const names = new Map<string, AppRecord[]>();
     for (const r of by ? rowsOf(t.name) : []) { const n = taker.sign(r[t.title]), all = names.get(n); if (all) all.push(r); else names.set(n, [r]); }
-    let here = 0;
+    let here = 0, old = 0;
     const rows: Plan["rows"] = new Map();
     const passed: Plan["passed"] = [];
     for (let i = 0; i < j.read.rows.length; i++) {
@@ -864,7 +866,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         }
       });
       if (!fits) continue;
-      if (by && names.get(taker.sign(values[t.title]))?.some((r) => taker.belongs(r, values))) here++;
+      const there = by ? (names.get(taker.sign(values[t.title])) ?? []).filter((r) => taker.belongs(r, values)) : [];
+      if (there.length > 0) here++;
+      if (there.length > 0 && there.every((r) => tools.old(r))) old++;
       const got = taker.take(at, { ...values });
       if (got === "skipped") passed.push({ row: at, values });
       else if (got !== "problem") rows.set(got.id, at);
@@ -877,7 +881,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       out.after = out.after.filter((r) => !theirs.some((u) => tools.nextId(u.from.id) === r.id));
       out.put = out.put.map((x) => ({ ...x, records: x.records.filter((r) => !not.has(r)) })).filter((x) => x.records.length > 0);
     }
-    return { ...out, rows, passed, theirs, goes, problems: [...late, ...out.problems].sort((a, b) => a.row - b.row), loose, here, unknown };
+    return { ...out, rows, passed, theirs, goes, problems: [...late, ...out.problems].sort((a, b) => a.row - b.row), loose, here, old, unknown };
   };
 
   const listOf = (items: RowProblem[]) => el("ul", { class: "list", tabindex: "0", role: "list" }, ...items.slice(0, 200).map((p) => el("li", {}, `Row ${num(p.row)}: ${p.message}`)), items.length > 200 && el("li", { class: "sub" }, `And ${num(items.length - 200)} more.`));
@@ -975,7 +979,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       el("p", { role: "status" }, el("strong", {}, `${tools.or(parts).replace(" or ", " and ") || "Nothing is added"}.`), ...linked.map(([n, o]) => ` ${count(n, o)} ${are(n, "is", "are")} added too.`), p.after.length > 0 && ` ${count(p.after.length, t)} ${are(p.after.length, "comes", "come")} back on the next date.`, with_ && ` ${with_.readers} sees them.`),
       unread.length > 0 && el("p", { class: "sub" }, unread.length > 4 ? `${num(unread.length)} columns are not read: ${unread.slice(0, 3).join(", ")} and ${num(unread.length - 3)} more.` : `${unread.length > 1 ? `${unread.slice(0, -1).join(", ")} and ${unread[unread.length - 1]}` : unread[0]} ${are(unread.length, "is", "are")} not read. Go back to choose where ${are(unread.length, "it goes", "they go")}.`),
       p.theirs.length > 0 && el("p", { class: "sub" }, `You can change the ${t.many} you added. ${num(p.theirs.length)} of these ${are(p.theirs.length, "was added by someone else, so it stays as it is", "were added by others, so they stay as they are")}.`),
-      p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
+      p.here > 0 && el("section", { role: "radiogroup", "aria-label": `${capital(t.many)} that are here already` }, el("h3", {}, `${num(p.here)} of these ${t.many} ${are(p.here, "is", "are")} here already`), p.old > 0 && el("p", { class: "sub" }, `${p.old === p.here ? are(p.here, "It is", "They are") : `${num(p.old)} of them ${are(p.old, "is", "are")}`} archived, so the app's lists do not show ${are(p.old, "it", "them")}.`), ...([["skip", "Skip the ones already here"], ["update", "Update them with what the spreadsheet says"], ["all", "Add all, also the ones already here"]] as const).map(([value, words]) => el("label", { class: "c" }, el("input", { type: "radio", name: "found", checked: j.found === value, onchange: () => { j.found = value; void check(j); } }), words))),
       ...words,
       preview(j, p),
       p.problems.length > 0 && el("section", {}, el("h3", {}, `${num(p.problems.length)} ${are(p.problems.length, "row does not fit and is left out", "rows do not fit and are left out")}`), listOf(p.problems)),

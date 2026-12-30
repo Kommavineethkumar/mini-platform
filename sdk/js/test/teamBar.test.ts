@@ -786,6 +786,12 @@ describe("comments on a record", () => {
       expect(acts()).toEqual(["Answer…: Acme"]);
       await press("Answer…"); expect(ask).toHaveBeenLastCalledWith({ table: "deals", id: "a" }, "answer");
     });
+    it("says nothing of a record that was archived meanwhile", async () => {
+      const f = talkTeam({}, []);
+      Object.assign(f.team, { approvals: () => [{ table: "deals", id: "a", value: { name: "Acme", "~:old": { at: 1, by: "Ben" } }, approval: asked(), at: Date.now() }] });
+      off = mountTeamBar(f.team, document, undefined, { words, can: () => true, hand: () => {}, ask: vi.fn() }); await tick();
+      expect(bar()?.textContent).not.toContain("to approve");
+    });
     it("beside the record each says for themselves, above the comments", async () => {
       const { ask, now, to } = await show(asked());
       await press("1 comment"); await press("Acme");

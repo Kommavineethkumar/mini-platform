@@ -124,6 +124,21 @@ describe("a copy that is put back", () => {
   }, 30_000);
 });
 
+describe("a spreadsheet with one that is archived here", () => {
+  it("says so before anything is brought in, since the list does not show it", async () => {
+    const p = await alone([job("a"), job("b")]), h = hand(p);
+    api(p).jobs.archive("a");
+    await h.open(); await h.press("Bring in from");
+    const csv = "What,Status\r\na,Doing\r\nb,Doing\r\nnew,Doing\r\n", bytes = new TextEncoder().encode(csv), e = new p.win.Event("drop", { bubbles: true, cancelable: true }) as unknown as { dataTransfer: unknown };
+    e.dataTransfer = { files: [{ name: "jobs.csv", size: bytes.length, arrayBuffer: async () => bytes.buffer, text: async () => csv }] };
+    const drop = () => p.el("[data-mini-records-window]")?.shadowRoot?.querySelector(".drop");
+    await wait(() => expect(drop()).toBeTruthy());
+    drop()?.dispatchEvent(e as never);
+    await h.title("Match the columns"); await h.press("Next"); await h.title("Check before you bring them in");
+    expect(h.text()).toContain("2 of these jobs are here already1 of them is archived, so the app's lists do not show it.");
+  }, 20_000);
+});
+
 describe("work that comes back, pinned to the top", () => {
   it("is pinned once: the next one takes the pin, and gives it back when the finished one is opened again", async () => {
     const p = await alone([job("a", { repeats: "Every week" }), job("b")]), pins = () => api(p).jobs.all().filter((j) => api(p).mini.hand("jobs").pinned(j.id)).map((j) => j.due);
