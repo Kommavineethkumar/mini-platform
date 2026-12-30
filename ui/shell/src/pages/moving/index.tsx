@@ -6,7 +6,7 @@ import * as MINI from "@mini/types/appIds";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Empty, Field, Icon, PageHead, ProgressLine, Segmented, Toggle } from "@mini/kit";
 import { labMoving } from "../../state/labSignals";
-import { activeWorkspaceId, apps } from "../../state/store";
+import { activeWorkspaceId, apps, openView } from "../../state/store";
 import { bookmarksHow, boxCount, boxStatus, dropCookieSite, pickCookieSite, plan, siteOf, sourceOf, SOURCES, summary, toggleBox, undoable, type Box, type SourceId } from "../../state/moving";
 import { chooseSource, move, moveIn, movingBusy, openMoving, pickBookmarksFile, undoMoved, updateMove } from "../../state/movingStore";
 import { Body, Page } from "../common/ui";
@@ -115,6 +115,7 @@ function BoxCard({ b, busy, onLibrary }: { b: Box; busy: boolean; onLibrary?: ()
         )}
         {packed && b.kind === "cookies" && <CookieSites b={b} busy={busy} />}
         {!b.available && onLibrary && <Button size="sm" icon="grid" onClick={onLibrary}>Open Library</Button>}
+        {b.kind === "bookmarks" && b.state === "unpacked" && <Button size="sm" icon="bookmark" onClick={() => openView({ appId: MINI.browser, params: { open: "bookmarks" } })}>Open Bookmarks</Button>}
         {undo && <Button size="sm" kind="ghost" class="mv-undo" disabled={busy} onClick={() => void undoMoved(b.kind)}>{undo}</Button>}
       </div>
     </li>

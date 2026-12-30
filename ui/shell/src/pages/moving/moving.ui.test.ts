@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { labMoving } from "../../state/labSignals";
-import { apps, contexts } from "../../state/store";
+import { apps, contexts, layout } from "../../state/store";
 import { IMPORT_ACTION, MAX_READ, UNDO_ACTION, __resetMovingForTests, previewNote, slimFile, stripIcons } from "../../state/movingStore";
 import { MovingPage } from "./index";
 
@@ -15,7 +15,7 @@ const props = { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() };
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const box = (kind: string) => root.querySelector<HTMLElement>(`.mv-box[data-kind="${kind}"]`)!;
-const browser = (actions = [{ id: IMPORT_ACTION }]) => ({ id: "dev.mini.browser", enabled: true, manifest: { id: "dev.mini.browser", name: "Browser", actions, views: [], capabilities: [] } });
+const browser = (actions = [{ id: IMPORT_ACTION }]) => ({ id: "dev.mini.browser", enabled: true, manifest: { id: "dev.mini.browser", name: "Browser", actions, views: [{ id: "main", title: "Browser", slots: ["pane"] }], capabilities: [] } });
 const FILE = `<DL><p><DT><A HREF="https://a.example/" ICON="data:image/png;base64,AAAA">A</A></DL>`;
 
 let invoke: MockInstance<typeof api.invoke>;
@@ -84,8 +84,12 @@ describe("Moving day", () => {
     expect(root.textContent).toContain("203 bookmarks unpacked.");
     expect(JSON.stringify(localStorage)).not.toContain("a.example");
 
+    // And the way there: the Browser opens on its Bookmarks page.
+    await act(async () => { button("Open Bookmarks")!.click(); });
+    expect(layout.value.items.at(-1)).toMatchObject({ appId: "dev.mini.browser", params: { open: "bookmarks" } });
     await act(async () => { button("Undo")!.click(); });
     await settle();
+    expect(button("Open Bookmarks")).toBeFalsy();
     expect(invoke.mock.calls[2][0]).toEqual({ action: UNDO_ACTION, input: { batch: "imp_1" } });
     expect(box("bookmarks").dataset.state).toBe("packed");
     expect(box("bookmarks").textContent).toContain("Took back 203 bookmarks.");

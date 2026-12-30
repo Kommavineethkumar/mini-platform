@@ -41,6 +41,19 @@ beforeEach(() => {
   have({ id: "a", url: at });
 });
 
+describe("the Bookmarks page as view params", () => {
+  it("opens it once, shows it when it is open already, and leaves it alone when the window only comes back", async () => {
+    await open({ open: "bookmarks" }); await settle();
+    expect(openTab).toHaveBeenCalledExactlyOnceWith("mini://bookmarks");
+    have({ id: "b", url: "mini://bookmarks" });
+    await open({ open: "bookmarks" }); await settle();
+    expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+    await open({ open: "bookmarks" }, { resume: true }); await settle();
+    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a link as view params", () => {
   it("shows the tab already on that page, says so once, and its button opens a copy", async () => {
     await open({ url, kinFrom: { id: "n1", appId: "dev.mini.notes" } }); await settle();

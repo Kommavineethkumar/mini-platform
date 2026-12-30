@@ -224,6 +224,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     await (open ? activate(open.id) : openTab("mini://updates"));
     return;
   }
+  // Move in from another browser, once its bookmarks are here: the page they are on.
+  if (params.open === "bookmarks" && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const has = tabs.value.tabs.find((t) => t.url === "mini://bookmarks" && !t.private && !t.snoozedUntil);
+    await (has ? activate(has.id) : openTab("mini://bookmarks"));
+    return;
+  }
   // The Team pages widget: the team's side of Read later. The notice that a few saved pages are ready (laterReadyRun.ts): the person's own.
   if ((params.team === "pages" || params.readLater === true) && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;
