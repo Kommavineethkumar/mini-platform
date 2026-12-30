@@ -45,7 +45,8 @@ export function readProfile(raw: unknown): Profile | null {
 export function readProfiles(raw: unknown): Profile[] {
   const out: Profile[] = [DEFAULT_PROFILE];
   if (!Array.isArray(raw)) return out;
-  for (const r of raw.slice(0, 32)) {
+  // Far more than anyone makes. One left out here would be gone with the next save.
+  for (const r of raw.slice(0, 500)) {
     const p = readProfile(r);
     if (p && !out.some((x) => x.id === p.id)) out.push(p);
   }

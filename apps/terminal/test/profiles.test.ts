@@ -17,6 +17,8 @@ describe("profiles", () => {
     expect(list[1]).toMatchObject({ shell: "node", args: ["--inspect"], env: { NODE_ENV: "dev" }, scheme: "midnight" });
     expect(list[2].scheme).toBe("");
     expect(readProfiles(null)).toEqual([DEFAULT_PROFILE]);
+    // One for each server adds up.
+    expect(readProfiles(Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, name: `Server ${i}`, shell: "ssh" })))).toHaveLength(61);
   });
   it("splits argument lines with quotes", () => {
     expect(splitArgs(`-l -c "npm run dev" 'a b' x\\ y`)).toEqual(["-l", "-c", "npm run dev", "a b", "x\\", "y"]);
