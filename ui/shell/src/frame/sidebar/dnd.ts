@@ -6,7 +6,7 @@
 // taking pointer events (`.shell.is-dragging iframe`). Screen readers hear each move through `sbAnnounce`.
 import { computed, signal } from "@preact/signals";
 import type { BrowserTabDrag } from "@mini/types";
-import { BROWSER_TAB_MIME, tabAdoptParams } from "../../state/tabDrop";
+import { BROWSER_TAB_MIME, tabAdoptParams, tabDropRequest } from "../../state/tabDrop";
 import { setTabDrag, tabDrag } from "../../state/tabDrag";
 import { announce, politeText } from "../../state/announce";
 import { columnSlots, columns, dockOf } from "../../state/layout";
@@ -529,23 +529,32 @@ export function placeExternal(d: ExternalPaneDrag, key: string): string | null {
   if (!app?.enabled) return null;
   const [kind, n] = key.split(":");
   const index = Number(n);
+  // A Browser tab goes along into the view that opens for it, as from the Browser's own row of tabs (state/tabDrop.ts).
+  const tab = d.entry && isBrowserTab(d.entry) ? tabOf(d.entry) : null;
   const base = { appId: d.appId, viewId: d.viewId, params: d.params };
   if (kind === "tear") {
     const viewId = d.viewId ?? app.manifest.views[0]?.id;
-    if (viewId) popOut({ appId: d.appId, viewId, params: d.params }, { keep: true });
+    if (viewId) popOut({ appId: d.appId, viewId, ...(tab ? { params: tabAdoptParams(tab), newInstance: true } : { params: d.params }) }, { keep: true });
     return null;
   }
   let id: string | null;
-  if (kind === "dock") id = openView({ ...base, viewId: d.viewId ?? viewForSlot(app, "dock"), slot: "dock" });
+  if (kind === "dock") id = openView({ ...base, ...(tab ? { params: tabAdoptParams(tab) } : {}), viewId: d.viewId ?? viewForSlot(app, "dock"), slot: "dock" });
   else {
     const l = layout.value;
     const cols = columns(l);
     const slots = columnSlots(l, l.mode);
     const newInstance = cols.some((c) => c.appId === d.appId);
+    if (tab && newInstance) base.params = tabAdoptParams(tab);
     const room = cols.length < l.mode;
     if (kind === "swap") {
       const victim = slots[index];
       if (!victim) return null;
+      // On a pane that shows web pages already the tab comes to it, and the pane stays.
+      if (tab && d.entry && victim.appId === tab.appId && victim.viewId === "main") {
+        const move = tabDropRequest(l, tab, { instance: victim.id });
+        if (move) openView(move); else { focusView(victim.id); void sidebarCommand(d.entry, "activate"); }
+        return null;
+      }
       if (!room) { focusView(victim.id); id = openView({ ...base, slot: "pane", placement: "replace", newInstance }); }
       else {
         // With an empty slot left, an open would fill that slot: close the replaced column, keep the split, place in `index`.

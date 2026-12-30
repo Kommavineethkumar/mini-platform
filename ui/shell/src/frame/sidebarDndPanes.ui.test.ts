@@ -275,3 +275,63 @@ it("names every slot, and refuses a key it does not know", () => {
   expect(placeExternal({ appId: "nope", title: "?", x: 0, y: 0 }, "insert:0")).toBeNull();
   expect(layout.value).toBe(before);
 });
+
+// A Browser tab row: with the Browser open already, each of these used to open a Browser on a new tab and left the dragged one behind.
+const BROWSER = "dev.mini.browser";
+const tabRow = (ownerInstance = "b1"): SbEntry => ({ appId: BROWSER, id: "t1", kind: "tab", title: "Trains", url: "https://trains.example/", ownerInstance });
+const adopts = { tabId: "t1", adoptFrom: "b1", moveTab: true };
+const browserAt = (id: string): ViewItem => ({ id, appId: BROWSER, viewId: "main", slot: "pane" });
+/** Carry the tab's row out over the workspace to `drop` and let it go there. */
+function dropTab(e: SbEntry, drop: string, x = 420) {
+  act(() => startDrag(e, rowEvent("dragstart", 40)));
+  act(() => { root.dispatchEvent(rowEvent("dragover", 400)); });
+  under = drop === "tear" ? null : zone(drop);
+  act(() => { (under ?? root).dispatchEvent(rowEvent("dragover", x)); });
+  expect(externalPaneHover.value).toBe(drop);
+  dropRowAt(under, x);
+}
+
+it("a tab dropped beside the Browser it is in moves to a pane of its own", () => {
+  apps.value = [...apps.value, app(BROWSER)];
+  mount({ mode: 1, items: [browserAt("b1")] } as ShellLayout);
+  dropTab(tabRow(), "insert:1");
+  expect(cols()).toEqual([BROWSER, BROWSER]);
+  expect(columns(layout.value)[1]?.params).toEqual(adopts);
+});
+
+it("a tab dropped on another app's pane takes that place", () => {
+  apps.value = [...apps.value, app(BROWSER)];
+  mount({ mode: 2, items: [browserAt("b1"), item("a")] } as ShellLayout);
+  dropTab(tabRow(), "swap:1");
+  expect(cols()).toEqual([BROWSER, BROWSER]);
+  expect(columns(layout.value)[1]?.params).toEqual(adopts);
+});
+
+it("a tab dropped on a Browser pane shows there, and no Browser is closed for it", () => {
+  apps.value = [...apps.value, app(BROWSER)];
+  mount({ mode: 2, items: [browserAt("b1"), browserAt("b2")] } as ShellLayout);
+  dropTab(tabRow(), "swap:1");
+  expect(columns(layout.value).map((c) => c.id)).toEqual(["b1", "b2"]);
+  expect(columns(layout.value)[1]?.params).toEqual(adopts);
+  expect(focusedId.value).toBe("b2");
+  // On the pane that holds it already, it only comes to the front there.
+  dropTab(tabRow("b2"), "swap:1");
+  expect(columns(layout.value).map((c) => c.id)).toEqual(["b1", "b2"]);
+  expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(tabRow("b2"), "activate");
+});
+
+it("a tab dropped at the window's edge opens in the new window", () => {
+  apps.value = [...apps.value, app(BROWSER)];
+  mount({ mode: 1, items: [browserAt("b1")] } as ShellLayout);
+  dropTab(tabRow(), "tear", window.innerWidth);
+  expect(opened).toHaveLength(1);
+  expect(JSON.parse(new URL(String(opened[0]?.[0])).searchParams.get("params") ?? "null")).toEqual(adopts);
+});
+
+it("a tab dropped on the dock opens there, and the Browser it was in stays", () => {
+  apps.value = [...apps.value, app(BROWSER)];
+  mount({ mode: 1, items: [browserAt("b1")] } as ShellLayout);
+  dropTab(tabRow(), "dock");
+  expect(columns(layout.value).map((c) => c.id)).toEqual(["b1"]);
+  expect(layout.value.items.find((i) => i.slot === "dock")?.params).toEqual(adopts);
+});
