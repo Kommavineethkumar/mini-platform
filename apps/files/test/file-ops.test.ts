@@ -42,6 +42,22 @@ describe("a free name beside the ones taken", () => {
     expect(nextFreeName("Report.txt", ["report.txt"])).toBe("Report 2.txt");
     expect(nextFreeName("a.txt", ["a.txt", "A 2.TXT"])).toBe("a 3.txt");
   });
+  it("takes two ways to write one accent as one name, as a Mac's disk does", () => {
+    expect(nextFreeName("Caf\u00e9.txt", ["Cafe\u0301.txt"])).toBe("Caf\u00e9 2.txt");
+    expect(nextFreeName("Cafe\u0301.txt", ["Caf\u00e9.txt", "CAF\u00c9 2.txt"])).toBe("Cafe\u0301 3.txt");
+  });
+  it("stays within the 255 bytes a disk gives a name, and cuts no letter in two", () => {
+    const bytes = (name: string) => new TextEncoder().encode(name).length;
+    const long = `${"\u00e9".repeat(125)}.txt`; // 254 bytes
+    const next = nextFreeName(long, [long]);
+    expect(bytes(next)).toBeLessThanOrEqual(255);
+    expect(next).toBe(`${"\u00e9".repeat(124)} 2.txt`);
+    const faces = `${"\u{1f600}".repeat(62)}.txt`;
+    expect(nextFreeName(faces, [faces])).toBe(`${"\u{1f600}".repeat(62)} 2.txt`);
+    // A Mac's disk counts letters: a name that is longer than that already keeps its length.
+    const mac = `${"\u4e2d".repeat(200)}.txt`;
+    expect(nextFreeName(mac, [mac])).toBe(`${"\u4e2d".repeat(199)} 2.txt`);
+  });
   it("stays within 255 characters", () => {
     const long = `${"n".repeat(251)}.txt`;
     const next = nextFreeName(long, [long]);
@@ -345,6 +361,12 @@ describe("copies, moves and duplicates without overwriting", () => {
     await expect(worker["files.move.v1"]({ path: "a.txt", to: "archive" }, f.ctx)).resolves.toMatchObject({ path: "archive/a 2.txt" });
     expect(f.files.get("archive/a.txt")?.content).toBe("someone else");
     expect(f.files.get("archive/a 2.txt")?.content).toBe("new");
+  });
+
+  it("goes on to another name when the disk calls a free-looking one taken", async () => {
+    const f = fakeCtx({ "in/a.txt": "x", "b/other.txt": "y" });
+    failing(f, (cap, op, args) => cap === "host.fs" && op === "rename" && String((args as { to?: string }).to).endsWith("/b/a.txt"), Object.assign(new Error("something already exists at the destination"), { code: "conflict" }));
+    await expect(worker["files.move.v1"]({ path: "in/a.txt", to: "b" }, f.ctx)).resolves.toMatchObject({ path: "b/a 2.txt" });
   });
 
   it("carries bookmarks and Recent along with a move, and offers one undo that moves it back", async () => {

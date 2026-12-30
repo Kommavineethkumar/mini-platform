@@ -226,31 +226,38 @@ export async function handOffPdf(send: (req: { intent: string; data: Record<stri
   } catch { return "unconfirmed"; }
 }
 
+const bytesIn = (text: string): number => { let n = 0; for (const char of text) { const c = char.codePointAt(0) ?? 0; n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return n; };
 /**
  * A name nothing in `taken` uses: the name itself when it is free, otherwise "name 2", "name 3" and so on, before a
  * file's extension. A number the name already ends in stays, unless the name without it is taken too (a copy of a copy). Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
  */
 export function nextFreeName(name: string, taken: Iterable<string>, kind = "file"): string {
+  // A Mac's disk takes the two ways to write an accent as one name.
+  const fold = (text: string) => text.normalize("NFC").toLowerCase();
   const used = new Set<string>();
-  for (const t of taken) used.add(t.toLowerCase());
-  if (!used.has(name.toLowerCase())) return name;
+  for (const t of taken) used.add(fold(t));
+  if (!used.has(fold(name))) return name;
   const dot = kind === "dir" ? -1 : name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
   // "report 2" beside a taken "report" is a copy, so count on from it. "Budget 2024" with no "Budget" keeps its number.
   const counted = stem.replace(/ \d{1,6}$/, "");
-  const base = counted && counted !== stem && used.has(`${counted}${extension}`.toLowerCase()) ? counted : stem;
-  const baseLower = base.toLowerCase();
-  const extLower = extension.toLowerCase();
+  const base = counted && counted !== stem && used.has(fold(`${counted}${extension}`)) ? counted : stem;
+  const baseLower = fold(base);
+  const extLower = fold(extension);
+  // Most disks give a name 255 bytes, a Mac's 255 letters: one that has more bytes already may keep them.
+  const most = Math.max(255, bytesIn(name));
   let baseChars: string[] | null = null;
   for (let n = 2; ; n++) {
     const suffix = ` ${n}${extension}`;
-    const maxBase = Math.max(1, 255 - suffix.length);
-    if (base.length <= maxBase) {
+    if (base.length + suffix.length <= 255 && (name.length < 80 || bytesIn(base) + bytesIn(suffix) <= most)) {
       if (!used.has(`${baseLower} ${n}${extLower}`)) return `${base}${suffix}`;
     } else {
       if (!baseChars) baseChars = [...base];
-      const next = `${baseChars.slice(0, maxBase).join("")}${suffix}`;
-      if (!used.has(next.toLowerCase())) return next;
+      const room = Math.max(1, 255 - suffix.length), bytes = most - bytesIn(suffix);
+      let next = "", size = 0;
+      for (const char of baseChars) { size += bytesIn(char); if (next && (next.length + char.length > room || size > bytes)) break; next += char; }
+      next += suffix;
+      if (!used.has(fold(next))) return next;
     }
   }
 }

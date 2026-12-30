@@ -394,14 +394,17 @@ async function requireFolder(ctx: WorkerCtx, input: unknown): Promise<string> {
  * onto anything that exists (overwrite is never passed), so losing a race for a name means trying the next one.
  */
 async function renameToFreeName(ctx: WorkerCtx, from: string, folder: string, name: string, kind: string): Promise<string> {
+  // A disk can take two names for one that look different here, so a name it refused is not tried again.
+  const refused: string[] = [];
   for (let attempt = 0; ; attempt++) {
     const taken = (await listWire(ctx, folder)).map((e) => e.name);
-    const to = joinPath(folder, nextFreeName(name, taken, kind));
+    const to = joinPath(folder, nextFreeName(name, [...taken, ...refused], kind));
     try {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
       return to;
     } catch (error) {
       if (!isConflict(error) || attempt >= 4) throw error;
+      refused.push(leafOf(to));
     }
   }
 }
