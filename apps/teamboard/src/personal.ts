@@ -8,6 +8,7 @@ import { assigneeKind, bare, cutTo, groupByColumn, isAssignedTo, isBotTask, move
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { boardIsFull, boardOrNothing, type Kept, layOut, partKey, readKept, withOdd } from "./boardParts";
+import { realDay } from "./comesRound";
 import { MAX_DEPENDENCIES } from "./plan";
 import { untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
@@ -213,6 +214,7 @@ function columnOf(id: string | undefined): string | undefined {
 function dueOk(due: string | null | undefined): string | null | undefined {
   if (due === undefined || due === null || due === "") return due === "" ? null : due;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
+  if (!realDay(due)) throw Object.assign(new Error(`There is no ${due}. "due" must be a real day like 2026-12-01.`), { code: "invalid_input" });
   return due;
 }
 
@@ -376,6 +378,7 @@ const milestoneTitleOk = (t: unknown): string => {
 const dueDayOk = (d: unknown): string | null => {
   if (d === undefined || d === null || d === "") return null;
   if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw invalid('"dueDate" must be a date like 2026-12-01.');
+  if (!realDay(d)) throw invalid(`There is no ${d}. "dueDate" must be a real day like 2026-12-01.`);
   return d;
 };
 const notApprovals = () => new Error("Agent runs on a personal board need no approval. Approvals belong to organisation boards.");

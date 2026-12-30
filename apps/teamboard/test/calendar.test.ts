@@ -25,6 +25,8 @@ it("puts open tasks before finished ones, leaves out other months, and keeps the
   const day = cal.weeks.flat().find((d) => d.day === "2026-12-24");
   expect([day?.tasks.map((t) => t.id), day?.open, day?.milestones.map((m) => m.id)]).toEqual([["a", "b", "d"], 2, ["Beta"]]);
   expect(cal.none.map((t) => t.id)).toEqual(["odd", "none"]);
+  // A day that is not there was accepted once: it is on no page, so it is shown where somebody can give it another.
+  expect(lay([task("never", { due: "2026-02-31" })], { at: "2026-02-10" }).none.map((t) => t.id)).toEqual(["never"]);
   expect(day && dayWords(day)).toMatch(/Thursday.*, 3 tasks, 1 done, milestone Beta$/);
   expect(lay([task("a", { due: "2026-12-24" })], { dueOf: () => "2026-12-30" }).weeks.flat().find((d) => d.tasks.length)?.day).toBe("2026-12-30");
 });

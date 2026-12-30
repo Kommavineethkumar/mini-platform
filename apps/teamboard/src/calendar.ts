@@ -58,7 +58,8 @@ export function layCalendar(i: CalendarInput): CalendarPage {
   const on = new Map<string, Task[]>(), none: Task[] = [], targets = new Map<string, Milestone[]>();
   for (const t of inOrder) {
     const due = dueOf(t);
-    if (!isDay(due)) none.push(t);
+    // A board from before dates were checked may hold a day that is not there, like Feb 31: it is on no page, so it is listed here.
+    if (!isDay(due) || addDays(due, 0) !== due) none.push(t);
     else if (due >= start && due <= end) { const list = on.get(due); if (list) list.push(t); else on.set(due, [t]); }
   }
   for (const m of i.milestones) if (isDay(m.dueDate)) targets.set(m.dueDate, [...(targets.get(m.dueDate) ?? []), m]);

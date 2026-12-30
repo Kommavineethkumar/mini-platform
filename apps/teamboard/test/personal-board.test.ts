@@ -161,6 +161,10 @@ describe("personal board CRUD and moves persist in storage.kv", () => {
     const edited = await api.updateTask(t.id, { title: "Write the 1.2 changelog", notes: "List every fix", fields: { priority: "urgent" } });
     expect(edited).toMatchObject({ title: "Write the 1.2 changelog", notes: "List every fix", fields: { priority: "urgent" }, updatedAt: now });
 
+    for (const due of ["2026-02-31", "2026-13-01"]) await expect(api.updateTask(t.id, { due })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining(`There is no ${due}`) });
+    await expect(api.createMilestone({ title: "Beta", dueDate: "2027-02-29" })).rejects.toMatchObject({ code: "invalid_input" });
+    expect((await api.board()).tasks.find((x) => x.id === t.id)?.due).toBeNull();
+
     now += 1;
     const moved = await api.moveTask(t.id, "doing", 0);
     expect(moved).toMatchObject({ column: "doing", order: 0 });
