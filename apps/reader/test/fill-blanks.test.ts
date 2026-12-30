@@ -35,6 +35,11 @@ describe("a page that only draws its form", () => {
   it("does not take an ordinary paper for a form", async () => {
     for (const f of ["structured-fixture.pdf", "two-column-fixture.pdf", "viewer-fixture.pdf"]) expect(looksLikeForm([(await readPage(await openFixture(f), 1)).blanks])).toBe(false);
   });
+  it("does not take the sample document for one: its chart is rows of small boxes, some with colour in them", async () => {
+    const doc = await openFixture("../../src/sample/reading-in-mini.pdf"), pages = await Promise.all([1, 2, 3, 4].map(async (n) => (await readPage(doc, n)).blanks));
+    expect(pages[3]).toEqual([]);
+    expect(looksLikeForm(pages)).toBe(false);
+  });
   it("leaves out an underline, a full box and a frame around everything", () => {
     const words = [word("Important notice", 50, 100), word("Paid", 60, 214)];
     const blanks = blanksOn({ ...NONE, h: [{ x0: 50, x1: 140, y: 102 }], frames: [{ x: 50, y: 200, w: 40, h: 18 }, { x: 20, y: 20, w: 550, h: 600 }, { x: 60, y: 300, w: 200, h: 20 }] }, words, sheet);

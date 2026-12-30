@@ -1,5 +1,7 @@
 html, body, #app { height: 100%; min-width: 0; margin: 0; }
 body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: antialiased; }
+/* pdf.js measures letters on a canvas it adds to the page: drawn, it made the page a line taller, and focus could then shift the whole Reader up. */
+.hiddenCanvasElement { display: none; }
 .boot-error { margin: var(--sp-6); color: var(--muted); }
 .sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .sr.skip:focus { position: fixed !important; width: auto; height: auto; margin: 0; clip: auto; top: 8px; left: 8px; z-index: 50; padding: var(--sp-2) var(--sp-3); background: var(--pop); color: var(--ink); border-radius: var(--r-md); box-shadow: var(--pop-shadow); }
@@ -943,6 +945,8 @@ button.reader-at:hover { background: var(--hover); }
 .fill-offer > span { min-width: 0; }
 .fill-offer .tool { color: var(--ink); }
 .fill-offer .tool:hover { background: var(--hover); }
-.reader:has(.notices:not(:where([data-exit]))) .fill-offer { display: none; }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) .fill-offer { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: calc(100% - var(--pad-l) - var(--pad-r) - 24px); } }
+/* One thing at the foot of the pages: the offer waits while something else is there. */
+.reader:has(:is(.notices, .aloud-bar, .follow-strip, .recall-bar, .draw-bar, .cover-tools, .cut-bar, .cut-tray):not(:where([data-exit]))) .fill-offer { display: none; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
 @media print { .fill-offer { display: none; } }

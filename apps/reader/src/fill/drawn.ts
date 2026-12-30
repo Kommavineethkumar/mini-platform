@@ -6,7 +6,9 @@ export type Matrix = readonly [number, number, number, number, number, number];
 export interface HLine { x0: number; x1: number; y: number }
 export interface VLine { x: number; y0: number; y1: number }
 export interface Frame { x: number; y: number; w: number; h: number; round?: boolean }
-export interface Drawn { h: HLine[]; v: VLine[]; frames: Frame[] }
+export interface Drawn { h: HLine[]; v: VLine[]; frames: Frame[];
+  /** Small shapes painted in a colour: a box with one in it is part of a drawing, not a place to write. */
+  ink?: Frame[] }
 export interface Operators { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> }
 
 // pdf.js's own numbers for the steps (`OPS`), the same in every 4.x build.
@@ -24,7 +26,7 @@ const isMatrix = (o: unknown): o is Matrix => Array.isArray(o) && o.length >= 6 
 interface Sub { points: [number, number][]; curves: number; closed: boolean }
 
 export function drawnOn(ops: Operators, base: Matrix, page: { width: number; height: number }): Drawn {
-  const h: HLine[] = [], v: VLine[] = [], frames: Frame[] = [], stack: { m: Matrix; light: boolean }[] = [];
+  const h: HLine[] = [], v: VLine[] = [], frames: Frame[] = [], ink: Frame[] = [], stack: { m: Matrix; light: boolean }[] = [];
   let m = base, light = false, subs: Sub[] = [], work = 0, inAnnotation = 0;
   const at = (x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   const seg = ([ax, ay]: [number, number], [bx, by]: [number, number]) => {
@@ -43,6 +45,7 @@ export function drawnOn(ops: Operators, base: Matrix, page: { width: number; hei
         if (frame && (stroke || light)) frames.push({ x, y, w, h: tall, ...(s.curves === s.points.length - 1 || s.curves * 3 >= s.points.length - 2 ? { round: true } : {}) });
         continue;
       }
+      if (fill && !light && w > THIN && tall > THIN && w <= 60 && tall <= 60 && ink.length < MAX_LINES) ink.push({ x, y, w, h: tall });
       if (fill && !stroke) {
         if (tall <= THIN && w > 2) seg([x, y + tall / 2], [x + w, y + tall / 2]);
         else if (w <= THIN && tall > 2) seg([x + w / 2, y], [x + w / 2, y + tall]);
@@ -97,7 +100,7 @@ export function drawnOn(ops: Operators, base: Matrix, page: { width: number; hei
     }
   }
   const inside = (f: Frame) => f.x > -4 && f.y > -4 && f.x + f.w < page.width + 4 && f.y + f.h < page.height + 4;
-  return { ...mergeLines(h, v), frames: frames.filter(inside).slice(0, MAX_LINES) };
+  return { ...mergeLines(h, v), frames: frames.filter(inside).slice(0, MAX_LINES), ...(ink.length ? { ink } : {}) };
 }
 
 /** Dashes, doubled strokes and lines drawn a piece at a time, as the one line they look like. */

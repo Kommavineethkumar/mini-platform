@@ -118,6 +118,9 @@ export function blanksOn(drawn: Drawn, pieces: readonly Words[], page: { width: 
   const inCell = (w: Words, c: Frame) => (w.x0 + w.x1) / 2 > c.x && (w.x0 + w.x1) / 2 < c.x + c.w && w.y - w.h * 0.35 > c.y && w.y - w.h * 0.35 < c.y + c.h;
   const letters = (x0: number, x1: number, c: Frame) => words.some((w) => overlap(w.x0, w.x1, x0, x1) > 1 && w.y > c.y && w.y - w.h * 0.7 < c.y + c.h && /[\p{L}\p{N}]/u.test(w.text));
 
+  // A box with colour in it is a bar of a chart or a picture of something.
+  const painted = (c: Frame) => (drawn.ink ?? []).some((i) => i.x >= c.x - TOL && i.y >= c.y - TOL && i.x + i.w <= c.x + c.w + TOL && i.y + i.h <= c.y + c.h + TOL);
+
   // ---- rows of little boxes, one for each letter
   const small = all.filter((c) => c.w >= 8 && c.w <= 34 && c.h >= 9 && c.h <= 36 && c.w < c.h * 2.2).sort((a, b) => a.y - b.y || a.x - b.x);
   const used = new Set<Frame>();
@@ -134,7 +137,7 @@ export function blanksOn(drawn: Drawn, pieces: readonly Words[], page: { width: 
     if (!tight) continue;
     for (const c of row) used.add(c);
     const last = row.at(-1) as Frame, b = { x: seed.x, y: seed.y, w: last.x + last.w - seed.x, h: seed.h };
-    if (!words.some((w) => row.some((c) => inCell(w, c)))) out.push({ kind: "comb", ...b, cells: row.map((c) => ({ x: c.x, w: c.w })), label: "", near: Math.min(14, seed.h * 0.72) });
+    if (!words.some((w) => row.some((c) => inCell(w, c))) && !row.some(painted)) out.push({ kind: "comb", ...b, cells: row.map((c) => ({ x: c.x, w: c.w })), label: "", near: Math.min(14, seed.h * 0.72) });
   }
   // The same drawn as one line with ticks standing on it.
   for (const l of drawn.h) {
@@ -152,7 +155,7 @@ export function blanksOn(drawn: Drawn, pieces: readonly Words[], page: { width: 
   for (const c of rest) {
     const has = words.filter((w) => inCell(w, c));
     if (c.w <= 24 && c.h <= 24 && c.w / c.h > 0.7 && c.w / c.h < 1.45) {
-      if (!has.length) out.push({ kind: "square", x: c.x, y: c.y, w: c.w, h: c.h, label: "", near: usual });
+      if (!has.length && !painted(c)) out.push({ kind: "square", x: c.x, y: c.y, w: c.w, h: c.h, label: "", near: usual });
       continue;
     }
     // A frame around other blanks, or around a paragraph, is decoration.
