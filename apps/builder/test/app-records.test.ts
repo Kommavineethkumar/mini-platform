@@ -872,6 +872,25 @@ describe("an app that nobody sees", () => {
     expect(drawn).toEqual([3]);
   });
 
+  it("draws again when it is looked at on another day, so that what is due today is today's", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 23, 50) });
+    try {
+      const { a, drawn } = await open();
+      a.away(true);
+      vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
+      await settle();
+      expect(drawn).toEqual([]);
+      a.away(false);
+      await settle();
+      expect(drawn).toEqual([1]);
+      a.away(true);
+      vi.setSystemTime(new Date(2027, 0, 1, 18, 0));
+      a.away(false);
+      await settle();
+      expect(drawn).toEqual([1]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("draws by itself after a while, for what it shows in other places, and at once for what its own page does", async () => {
     const { mini, a, drawn } = await open();
     a.away(true);

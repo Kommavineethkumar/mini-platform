@@ -1974,8 +1974,18 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       const tellAll = (elsewhere = false) => {
         for (const t of cfg.tables) tell(t.name, elsewhere);
       };
+      // An app stays open for days, and what is due today or late is worked out as it draws: on another day it draws again.
+      let day = new Date().toDateString();
+      const newDay = () => {
+        const now = new Date().toDateString();
+        if (now === day || unseen()) return;
+        day = now;
+        tellAll();
+      };
+      setInterval(newDay, 60_000);
       const seen = () => {
         if (later !== undefined && !unseen()) draw();
+        newDay();
       };
       win.document.addEventListener("visibilitychange", seen);
       const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;

@@ -223,6 +223,9 @@ const today = () => dayOf(new Date());
 const longDay = (key) => asDate(key).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: key.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric" });
 const shortDay = (key) => asDate(key).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 let day = today();
+/** Left open overnight, the register of yesterday would take the marks of today. A day that somebody chose stays. */
+let woke = day;
+function wake() { if (woke === today()) return; if (day === woke && !writing && document.activeElement !== $("day-note")) day = today(); woke = today(); }
 
 // ---- Groups ----------------------------------------------------------------------------------
 
@@ -609,7 +612,7 @@ let pressing = false, waiting = false;
 function soon() { if (pressing) waiting = true; else draw(); }
 document.addEventListener("pointerdown", () => { pressing = true; }, true);
 for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, () => setTimeout(() => { pressing = false; if (waiting) { waiting = false; draw(); } }), true);
-for (const table of Object.values(TABLES)) table.onChange(() => { known = null; soon(); });
+for (const table of Object.values(TABLES)) table.onChange(() => { known = null; wake(); soon(); });
 mini.onOpen((r, table) => {
   const p = table === "people" ? r : table === "months" ? TABLES.people.get(r.person) : null;
   if (document.querySelector("dialog[open]")) return false;

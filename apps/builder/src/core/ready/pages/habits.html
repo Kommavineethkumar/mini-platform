@@ -289,8 +289,10 @@ function draw() {
   if (view === "year") drawYear();
   drawMine();
 }
-// A page left open over midnight moves to the new day.
-document.addEventListener("visibilitychange", () => { if (document.hidden || known === today()) return; known = day = today(); keep(); draw(); });
+// A page left open over midnight moves to the new day, also where Mini only had it out of sight.
+const wake = () => { if (document.hidden || known === today()) return; if (day === known) day = today(); known = today(); keep(); draw(); };
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 draw();
 openView(view);
 </script>

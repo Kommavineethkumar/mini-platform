@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The class register, a group kept by several leaders: what each marks is a line in the month of one person, so nobody writes over somebody else.
 import type { Window } from "happy-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { composePage } from "../src/core/ready/made";
 import register from "../src/core/ready/pages/register";
 import { openApp } from "./smokeRun";
@@ -21,6 +21,7 @@ function hands(win: Window) {
   const tell = (el: Element, type: string) => (el as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
   const all = (at: string) => every(at).filter(shown).map((el) => (el.textContent ?? "").trim());
   return {
+    away: (on: boolean) => { win.document.documentElement.toggleAttribute("data-frame-hidden", on); return drawn(); },
     all, text: (at: string) => all(at).join("|"), one: (at: string) => every(at).find(shown),
     async press(words: string) {
       const el = every("button").find((b) => shown(b) && (b.textContent?.trim() === words || b.getAttribute("aria-label") === words));
@@ -160,5 +161,19 @@ describe("the class register", () => {
       expect((at.one("#day-note") as HTMLInputElement).readOnly).toBe(true);
       expect(at.all("#all-here, #wipe")).toEqual([]);
     }, {}, "false");
+  });
+  it("left open overnight, it takes the marks of the new day", { timeout: 60_000 }, async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 16, 0) });
+    try {
+      await open(async (at, kept) => {
+        await own(at, "Ana");
+        await at.press("Ana: Here");
+        await at.away(true);
+        vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
+        await at.away(false);
+        await at.press("Ana: Late");
+        expect(kept.months.all().map((m) => [m.month, m.marks]).sort()).toEqual([["2026-12", "31 Here"], ["2027-01", "1 Late"]]);
+      });
+    } finally { vi.useRealTimers(); }
   });
 });
