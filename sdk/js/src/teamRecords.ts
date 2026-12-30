@@ -287,6 +287,8 @@ const alike = (mine: unknown, theirs: unknown): boolean => {
   const said = (v: unknown) => { const { createdAt: _at, updatedAt: _on, addedBy: _by, addedById: _id, ...rest } = v as RecordValue; return rest; };
   return isRecord(mine) && isRecord(theirs) && sameData(said(mine), said(theirs));
 };
+/** The one that comes back after another (sdk/types/recordRepeat.ts `nextId`). Two who finish the same record make it between them: the first one's is everybody's. */
+const isNext = (id: string): boolean => /_r\d{1,6}$/.test(id);
 const OFFLINE = "You are offline. Try again when you are connected.";
 /** How long the line says that the connection is back, and what that brought. */
 const BACK_MS = 20_000;
@@ -707,6 +709,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         for (const w of e.writes) {
           held.refused(t, w.id);
           if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
+          if (w.code === "conflict" && w.op === "set" && !w.base && isNext(w.id) && room.get(w.id)) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           if (w.code === "conflict" && w.op !== "arr" && !w.base && settled(`${t}/${w.id}`, room.get(w.id), w.op === "set" ? w.value : undefined)) continue;
           if (w.code === "conflict" && (w.op === "del" ? clashed(t, w.id) : w.op === "set" && isRecord(w.value) && isRecord(w.base) && clashed(t, w.id, w.value, w.base))) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           const why = w.code === "conflict" ? wasFirst(room.get(w.id)) : w.code === "forbidden" ? `${READ_ONLY} What you changed while offline was not saved.` : w.code === "not_yours" ? `${notYours()} What you changed while offline was not saved.` : w.code === "too_large" ? "This record is too large to share." : "What you changed while offline was not saved.";

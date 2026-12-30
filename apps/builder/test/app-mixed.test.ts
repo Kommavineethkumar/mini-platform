@@ -366,6 +366,20 @@ describe("a team", () => {
     for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Planned 2099-01-05", "x Done 2099-01-05", "x Planned 2099-01-12"]));
   });
 
+  it("finishes a visit that a teammate finished too, with no connection: one next visit, and nobody hears that something was not saved", async () => {
+    const { a, b, bar } = await team([visit("a", { repeats: "Every week" })]);
+    a.portal = "down";
+    api(a).visits.update("a", { status: "Done", price: 99 });
+    await bar(a, "You are offline");
+    api(b).visits.update("a", { status: "Done", amount: 7 });
+    await wait(() => expect(all(b)).toHaveLength(2));
+    a.portal = "up"; a.win.dispatchEvent(new a.win.Event("online") as never);
+    for (const p of [a, b]) await wait(() => expect(api(p).visits.get("a")).toMatchObject({ status: "Done", price: 99, amount: 7 }));
+    for (const p of [a, b]) await wait(() => expect(all(p)).toEqual(["a Done 2099-01-05", "a Planned 2099-01-12"]));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(a.el("[data-mini-saves]")?.shadowRoot?.querySelector("section")?.textContent ?? "").toBe("");
+    expect(a.bar()).not.toContain("changed this first");
+  }, 20_000);
   it("has one next visit, also when a finished one is put back from its history and finished again", async () => {
     const { o, a, b } = await team([visit("a", { repeats: "Every week" })], { levels: true });
     api(a).visits.update("a", { status: "Done" });
