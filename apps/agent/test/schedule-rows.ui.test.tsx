@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // A chat's schedules over the message box, in words: what is asked, how often and when next; Delete asks first.
+import { startControllerScheduler } from "../src/ui/controllerSchedules";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +9,7 @@ import { K } from "../src/core/store";
 import type { ChatSchedule } from "../src/core/types";
 import { stampText } from "../src/ui/bot";
 import { Chat } from "../src/ui/Chat";
-import { scheduleLine } from "../src/ui/ScheduleRows";
+import { ScheduleRows, scheduleLine } from "../src/ui/ScheduleRows";
 import { button, chat, chatView, labelled, press, said } from "./chatView";
 
 let root: HTMLElement;
@@ -80,6 +81,24 @@ describe("a bot's schedule", () => {
     return v;
   }
   const kept = async (v: Awaited<ReturnType<typeof startBot>>) => ({ row: (await v.c.store.listSchedules())[0]?.enabled, trigger: (await v.c.store.getConversation("conv_1"))?.botTriggers?.[0]?.enabled });
+
+  it("deleted in the bot's settings, stays deleted when Mini is opened again, whatever made it", async () => {
+    const v = await startBot();
+    const standup = { id: "before-standup", kind: "schedule" as const, label: "Before standup", enabled: true, scheduleHint: "Every weekday at 09:30" };
+    await v.c.saveBotTriggers("conv_1", [trigger, standup]);
+    expect((await v.c.store.listSchedules()).map((x) => x.id).sort()).toEqual(["before-standup", "schedule_1"]);
+    // the settings' list has a template's schedule once: the rows over the message box are for the ones set in the chat
+    await act(async () => { await v.c.refreshSchedules(); });
+    await act(() => render(<ScheduleRows c={v.c} schedules={v.c.state.schedules} chatId="conv_1" />, root));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain("Sum up my inbox");
+    await v.c.saveBotTriggers("conv_1", [standup]);
+    await v.c.saveBotTriggers("conv_1", []);
+    expect(await v.c.store.listSchedules()).toEqual([]);
+    // Mini is opened again
+    await startControllerScheduler(v.c as never).then((x) => x?.stop());
+    expect((await v.c.store.getConversation("conv_1"))?.botTriggers ?? []).toEqual([]);
+  });
 
   it("stays paused or deleted: neither is taken while a run that will save over it goes on", async () => {
     const v = await startBot();

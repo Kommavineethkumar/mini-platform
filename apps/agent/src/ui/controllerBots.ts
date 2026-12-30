@@ -446,10 +446,13 @@ export class BotActions {
   }
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
-    await this.h.patchConv(convId, botExtras({ triggers }, true, (await this.h.store.getConversation(convId))?.botTriggers));
+    const before = (await this.h.store.getConversation(convId))?.botTriggers;
+    await this.h.patchConv(convId, botExtras({ triggers }, true, before));
     await this.dropOrphanChecks(convId);
     const stored = await this.h.store.listSchedules();
-    for (const schedule of stored.filter(s => s.chatId === convId && s.bot && s.id.startsWith("trg_"))) {
+    // The row of a trigger that goes, goes too, whatever made it (a template, `/schedule`): one left behind would be taken for a
+    // schedule from before the host kept them, and bring the trigger back when Mini opens again.
+    for (const schedule of stored.filter(s => s.chatId === convId && s.bot && (s.id.startsWith("trg_") || before?.some(t => t.id === s.id)))) {
       if (!triggers.some(t => t.id === schedule.id)) await this.h.store.deleteSchedule(schedule.id);
     }
     for (const trigger of triggers.filter(t => t.kind === "schedule")) {

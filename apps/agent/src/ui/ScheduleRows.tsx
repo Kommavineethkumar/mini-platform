@@ -64,7 +64,8 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
 }
 
 export function ScheduleRows({ c, schedules, chatId }: { c: Controller; schedules: readonly ChatSchedule[] | undefined; chatId: string | undefined }) {
-  const here = (schedules ?? []).filter((x) => x.chatId === chatId);
+  // A bot's schedules stand under its Responsibilities. Only one typed here, with `/schedule`, has a row here too, to pause or delete.
+  const here = (schedules ?? []).filter((x) => x.chatId === chatId && (!x.bot || x.id.startsWith("schedule_")));
   // The card stands on the message box, so one that goes brings everything above it down: the card settles as a whole, and no row passes over another.
   const card = useRef<HTMLElement>(null);
   useActedSettle(card, here.map((x) => x.id).join(), { ...SETTLE_SM, opacity: 0.4 });
