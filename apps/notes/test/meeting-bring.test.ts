@@ -166,6 +166,9 @@ it("the open note follows a change made elsewhere, with the caret where the pers
   expect(caretAfter(was, now, 3)).toBe(3);
   expect(now.slice(caretAfter(was, now, was.indexOf("Hello") + 2))).toBe("llo");
   expect(caretAfter(now, was, now.length)).toBe(was.length);
+  // The places are the text box's, where a Windows line end is one character.
+  const crlf = (t: string) => t.replace(/\n/g, "\r\n");
+  expect(now.slice(caretAfter(crlf(was), crlf(now), was.indexOf("Hello") + 2))).toBe("llo");
 });
 
 describe("what was kept to bring up and cannot be read here", () => {

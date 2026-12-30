@@ -131,6 +131,21 @@ it("keeps a line the Agent added while a line was being typed, with nothing left
   expect(editor().value).toBe((await stored()).text);
 });
 
+it("keeps both when the note came with Windows line ends, which the text box does not have", async () => {
+  await act(async () => { render(null, root); });
+  at.noteId = (await worker["notes.create.v1"]({ text: "Trip\r\n- tickets\r\n- hotel\r\n" }, ctx())).id;
+  await act(async () => { render(<App />, root); });
+  await pass(50);
+  await type("Trip to Rome\n- tickets\n- hotel\n");
+  await vi.advanceTimersByTimeAsync(5);
+  await worker["notes.append.v1"]({ id: at.noteId, text: "Flight is at 9:40" } as never, { ...ctx(), actor: { kind: "agent" } } as never);
+  await pass(2_000);
+  const now = (await stored()).text;
+  expect(now).toBe("Trip to Rome\n- tickets\n- hotel\n\nFlight is at 9:40");
+  expect(editor().value).toBe(now);
+  expect(mini.ui.toast).not.toHaveBeenCalled();
+});
+
 it("saves what was typed last when Mini quits or a new version of Notes comes in, without waiting for a pause in the typing", async () => {
   await type("Trip\n- tickets\n- hotel\n- the last words\n");
   await act(async () => { for (const tell of [...(at.listeners.get("lifecycle") ?? [])]) tell({ state: "discarding" }); await vi.advanceTimersByTimeAsync(20); });

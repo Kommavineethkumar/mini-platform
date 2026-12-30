@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carrier, mergeNotes } from "../src/mergeNotes";
+import { carrier, holds, mergeNotes } from "../src/mergeNotes";
 
 const doc = (...lines: string[]) => lines.join("\n");
 
@@ -23,6 +23,22 @@ describe("mergeNotes", () => {
   it("different words of one line are both kept; the same words are the person's call", () => {
     expect(mergeNotes("Meet on Monday at noon", "Meet on Friday at noon", "Meet on Monday at three")).toBe("Meet on Friday at three");
     expect(mergeNotes("Meet on Monday", "Meet on Friday", "Meet on Tuesday")).toBeNull();
+  });
+  it("a note with Windows line ends, which the text box shows with plain ones, is laid together too", () => {
+    // The box hands every line back with a plain end, so no line of mine is a line of theirs or of the base.
+    const crlf = (t: string) => t.replace(/\n/g, "\r\n"), mine = base.replace("Launch plan", "Launch plan, June"), theirs = base.replace("- Asha", "- Asha\n- Priya");
+    const both = doc("Launch plan, June", "", "Dates", "- draft Monday", "", "People", "- Asha", "- Priya");
+    expect(mergeNotes(crlf(base), mine, crlf(theirs))).toBe(both);
+    expect(mergeNotes(crlf(base), mine, theirs)).toBe(both);
+    expect(mergeNotes(base, mine, crlf(theirs))).toBe(both);
+    expect(mergeNotes(crlf("Meet on Monday\nx"), "Meet on Friday\nx", crlf("Meet on Tuesday\nx"))).toBeNull();
+    // One side alone changed something: its text as it is.
+    expect(mergeNotes(crlf(base), crlf(base), crlf(theirs))).toBe(crlf(theirs));
+    expect(mergeNotes(crlf(base), base, crlf(theirs))).toBe(crlf(theirs));
+    expect(mergeNotes(crlf(base), mine, base)).toBe(mine);
+    expect(holds(crlf(base), mine, crlf(both))).toBe(true);
+    // Places are measured in the box, where a line end is one character.
+    expect(carrier(base, crlf(theirs))(base.length)).toBe(base.length);
   });
   it("lines both add at the end are both kept, theirs first; the same line is there once", () => {
     expect(mergeNotes("List", "List\n- mine", "List\n- theirs")).toBe("List\n- theirs\n- mine");

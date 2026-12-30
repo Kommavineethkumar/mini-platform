@@ -21,10 +21,18 @@ function sideOf(base: readonly string[], start: number, end: number, hunks: read
 const bothAdded = (mine: readonly string[], theirs: readonly string[]): string[] =>
   blank(mine) && blank(theirs) ? [...(mine.length > theirs.length ? mine : theirs)] : [...theirs, ...mine];
 
+/** The text with plain line ends, as a text box gives back whatever it was handed. */
+const plain = (text: string): string => (text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text);
+
 /** `base` with what `mine` and `theirs` each changed in it, or null when both changed the same words. */
 export function mergeNotes(base: string, mine: string, theirs: string): string | null {
   if (mine === theirs || theirs === base) return mine;
   if (mine === base) return theirs;
+  // Typing gives a note that came with Windows line ends plain ones, on every line: that is no change of the words.
+  if (base.includes("\r") || mine.includes("\r") || theirs.includes("\r")) {
+    const was = plain(base), m = plain(mine), t = plain(theirs);
+    return m === was ? theirs : t === was || t === m ? mine : mergeNotes(was, m, t);
+  }
   // Two whole notes written into an empty one: which is the title is the person's call.
   if (!base.trim()) return null;
   const was = linesOf(base), a = lineHunks(base, mine), b = lineHunks(base, theirs);
@@ -63,8 +71,8 @@ const runIn = (lines: readonly string[], run: readonly string[]): boolean =>
 
 /** Whether `theirs` has every change that made `text` out of `base` in it, with others or without. */
 export function holds(base: string, text: string, theirs: string): boolean {
-  const was = linesOf(base), there = lineHunks(base, theirs);
-  return lineHunks(base, text).every((h) => there.some((t) => {
+  const from = plain(base), was = linesOf(from), there = lineHunks(from, plain(theirs));
+  return lineHunks(from, plain(text)).every((h) => there.some((t) => {
     if (t.start > h.start || h.end > t.end) return false;
     if (t.start !== h.start || t.end !== h.end) return runIn(t.lines, h.lines);
     if (same(t.lines, h.lines) || (h.start === h.end && runIn(t.lines, h.lines))) return true;
@@ -91,10 +99,12 @@ function moved(at: number, hunks: readonly Hunk[], sizes: readonly number[], siz
 }
 
 /**
- * Follows places in `from` into `to`, the same note with someone else's edits: a place keeps the words around it, so
+ * Follows places in `from` into `now`, the same note with someone else's edits: a place keeps the words around it, so
  * a caret stays where the person is typing. In words that were changed it stays as near as it can.
  */
-export function carrier(from: string, to: string): (at: number) => number {
+export function carrier(from: string, now: string): (at: number) => number {
+  // Places in a text box, where every line end is one character, stay places in the box.
+  const to = from.includes("\r") ? now : plain(now);
   if (from === to) return (at) => at;
   const lines = linesOf(from), hunks = lineHunks(from, to);
   const lineSize = (l: string) => l.length + 1;
