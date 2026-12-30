@@ -343,6 +343,53 @@ describe("what is on this device", () => {
     expect(fitting(all, size - 100)).toMatchObject({ cut: 1, data: { tasks: [{ id: "new" }, { id: "open" }] } });
     expect(fitting(all, 300)).toBeNull();
   });
+
+  describe("a board too large for one value", () => {
+    const many = (n: number, note: string) => Array.from({ length: n }, (_, i) => task(`t${i}`, { order: i, column: i % 4 ? "todo" : "done", notes: note.padEnd(1_000, ".") }));
+    const large = async (store = storage()) => {
+      const p = portal();
+      p.tasks = many(2_000, "first");
+      const b = open(p, store);
+      await b.api.board(); b.remember(ME); b.close(); await settle();
+      return { p, store };
+    };
+    const offline = async (p: P, store: ReturnType<typeof storage>) => { p.up = false; const b = open(p, store); await b.read().catch(() => {}); return must((await b.last()) ?? undefined); };
+
+    it("is kept in full, each value small enough", async () => {
+      const { p, store } = await large(), last = await offline(p, store);
+      expect([last.data.tasks.length, last.cut]).toEqual([2_000, 0]);
+      expect(Math.max(...[...store.held.values()].map((v) => v.length))).toBeLessThan(1024 * 1024);
+      // A Mini that knows of the first value only: what is open is in it before what is done, and it says how many are missing.
+      const first = JSON.parse(must(store.held.get("k/board"))) as { cut: number; data: BoardData };
+      expect(first.cut).toBe(2_000 - first.data.tasks.length);
+      expect(first.data.tasks.every((t) => t.column === "todo")).toBe(true);
+    });
+
+    it("a newer copy takes the place of the older one, and one that was cut short leaves the older one whole", async () => {
+      const { p, store } = await large();
+      p.tasks = many(2_000, "second");
+      const b = open(p, store); await b.api.board(); b.close(); await settle();
+      expect(new Set((await offline(p, store)).data.tasks.map((t) => t.notes.replace(/\.+/, "")))).toEqual(new Set(["second"]));
+      const values = store.held.size;
+      p.up = true; p.tasks = many(2_000, "third");
+      const set = store.set;
+      store.set = async (k, v) => { if (k === "k/board") throw new Error("closed"); return set(k, v); };
+      const c = open(p, store); await c.api.board(); c.close(); await settle();
+      store.set = set;
+      const last = await offline(p, store);
+      expect([last.data.tasks.length, last.cut, last.data.tasks[0]?.notes.slice(0, 6)]).toEqual([2_000, 0, "second"]);
+      p.up = true; p.tasks = many(2_000, "fourth");
+      const d = open(p, store); await d.api.board(); d.close(); await settle();
+      expect(store.held.size).toBe(values); // nothing is left behind
+    });
+
+    it("leaves nothing here once the person is taken out of it", async () => {
+      const { p, store } = await large(), b = open(p, store);
+      await b.read(async () => { throw Object.assign(new Error("No."), { code: "forbidden" }); }).catch(() => {});
+      await settle();
+      expect([...store.held.keys()].filter((k) => k.startsWith("k/board"))).toEqual([]);
+    });
+  });
 });
 
 it("folds changes of one task into one, from what it was before the first", () => {

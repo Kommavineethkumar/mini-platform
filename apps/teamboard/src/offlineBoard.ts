@@ -25,6 +25,8 @@ export const onlyHere = (id: string): boolean => id.startsWith(WAITING);
 const SLOW_MS = 8_000;
 /** The board is written down at most this often, and a value may hold 1 MB. */
 const SAVE_MS = 15_000, SAVE_MAX = 900_000, SAME_MS = 5 * 60_000;
+/** A larger board lies in several values, up to about this many (some 6,000 tasks). */
+const PARTS = 5, MOST_PARTS = 8;
 /** One view sends at a time; a view that closed while it sent holds the others up no longer than this. */
 const LEASE_MS = 45_000;
 /** A change the Portal fails on this often, while it answers everything else, is one it cannot take. */
@@ -42,7 +44,9 @@ export const waitingComment = (s: SayOp, me: Me): Comment => ({ id: `${WAITING}$
 /** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
 export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; /** What the task was before `patch`. */ base?: Partial<Task>; say?: SayOp }
 interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
-interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Finished tasks left out, so that it fits. */ cut?: number }
+interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Tasks left out, so that it fits. */ cut?: number; /** The other values with the rest of its tasks; `cut` counts those too, for a Mini that does not know of them. */ more?: More }
+interface More { slot: "a" | "b"; count: number; stamp: string }
+interface Part { stamp: string; tasks: Task[] }
 export type Me = { id: string; name: string };
 
 export interface LastBoard { at: number; data: BoardData; milestones?: Milestone[]; me?: Me; cut: number }
@@ -254,6 +258,35 @@ export function fitting(s: Snapshot, max = SAVE_MAX): Snapshot | null {
   return over > 0 ? null : { ...s, data: { ...s.data, tasks: s.data.tasks.filter((t) => !out.has(t.id)) }, cut: out.size };
 }
 
+/** A copy that fits, as the values it is kept in: the first says what the others are, and has what is still open before what is done. */
+export function inParts(s: Snapshot, stamp: string, max = SAVE_MAX): [Snapshot, ...Part[]] {
+  const size = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length, done = s.data.board.columns.at(-1)?.id;
+  const first: Task[] = [], parts: Part[] = [];
+  let room = max - size({ ...s, data: { ...s.data, tasks: [] }, cut: s.data.tasks.length, more: { slot: "a", count: PARTS, stamp } }), into = first;
+  for (const t of [...s.data.tasks].sort((a, b) => Number(a.column === done) - Number(b.column === done) || (a.column === done ? b.updatedAt - a.updatedAt : 0))) {
+    const n = size(t) + 1;
+    if (n > room) { into = []; parts.push({ stamp, tasks: into }); room = max - size({ stamp, tasks: [] }); }
+    into.push(t); room -= n;
+  }
+  if (!parts.length) return [s];
+  return [{ ...s, data: { ...s.data, tasks: first }, cut: (s.cut ?? 0) + s.data.tasks.length - first.length, more: { slot: "a", count: parts.length, stamp } }, ...parts];
+}
+const partKey = (board: string, slot: More["slot"], n: number) => `${board}/${slot}${n}`;
+/** The kept copy with the tasks of all its values. What was not written to its end is still left out, and counted. */
+async function keptCopy(store: KvStore, board: string): Promise<Snapshot | null> {
+  for (let tries = 0; ; tries++) {
+    const s = snapshotOf(await store.get(board)), m = s?.more;
+    if (!s || !isObj(m) || typeof m.count !== "number") return s;
+    const { more: _m, ...first } = s;
+    const rest = (await Promise.all(Array.from({ length: Math.min(m.count, MOST_PARTS) }, (_, i) => store.get(partKey(board, m.slot, i + 1)).catch(() => null))))
+      .map((p) => (isObj(p) && p.stamp === m.stamp && Array.isArray(p.tasks) ? p.tasks as Task[] : null));
+    // Another window wrote a newer copy while this one was read.
+    if (rest.includes(null) && tries < 2) continue;
+    const tasks = rest.flatMap((p) => p ?? []);
+    return { ...first, data: { ...s.data, tasks: [...s.data.tasks, ...tasks] }, cut: Math.max(0, (s.cut ?? 0) - tasks.length) };
+  }
+}
+
 export interface OfflineOptions {
   store: KvStore; key: string;
   /** Who is signed in: their own tasks are what a lost answer is looked up among. */
@@ -316,27 +349,41 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     return run;
   };
   const reload = () => change((k) => k).catch(() => {});
-  let savedAs = "", savedAt = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  let savedAs = "", savedAt = 0, timer: ReturnType<typeof setTimeout> | undefined, values = 1, writing: Promise<unknown> = Promise.resolve();
+  let forgotten = false;
+  const partKeys = (slot: More["slot"], count = MOST_PARTS) => Array.from({ length: count }, (_, i) => partKey(boardKey, slot, i + 1));
+  const discard = async (keys: string[]) => { for (const key of keys) await o.store.delete?.(key).catch(() => {}); };
+  /** The parts of a large board go to the slot that the kept copy does not use, and the value that names them last: whatever stops it halfway, one copy is whole. */
+  const write = async (s: Snapshot) => {
+    const [first, ...rest] = inParts(s, newId()), was = first.more || values > 1 ? snapshotOf(await o.store.get(boardKey))?.more : undefined;
+    if (first.more) first.more.slot = was?.slot === "a" ? "b" : "a";
+    values = rest.length + 1;
+    for (const [i, p] of rest.entries()) await o.store.set(partKey(boardKey, first.more?.slot ?? "a", i + 1), p);
+    await o.store.set(boardKey, first);
+    if (was) await discard(partKeys(was.slot, was.count));
+  };
   const save = () => {
     timer = undefined;
     if (!last) return;
     let fits: Snapshot | null, words: string;
-    try { const { at: _at, ...rest } = last; words = JSON.stringify([rest, me?.id]); if (words === savedAs && last.at - savedAt < SAME_MS) return; fits = fitting({ ...last, ...(me ? { me } : {}) }); }
+    try { const { at: _at, ...rest } = last; words = JSON.stringify([rest, me?.id]); if (words === savedAs && last.at - savedAt < SAME_MS) return; fits = fitting({ ...last, ...(me ? { me } : {}) }, SAVE_MAX * PARTS); }
     catch { return; } // nothing that can be written down
     if (!fits) return;
     savedAs = words; savedAt = last.at;
-    void o.store.set(boardKey, fits).catch(() => { savedAs = ""; });
+    const copy = fits;
+    writing = writing.then(() => write(copy)).catch(() => { savedAs = ""; });
   };
   let wrote = -Infinity;
   const saveSoon = () => {
     if (timer !== undefined) return;
-    const wait = wrote + SAVE_MS - clock();
+    const wait = wrote + SAVE_MS * values - clock();
     if (wait <= 0) { wrote = clock(); save(); } else timer = setTimeout(() => { wrote = clock(); save(); }, wait);
   };
-  const forget = () => { last = null; stored = Promise.resolve(null); savedAs = ""; clearTimeout(timer); timer = undefined; void o.store.delete?.(boardKey).catch(() => {}); talk.forget(); };
+  const forget = () => { last = null; stored = Promise.resolve(null); savedAs = ""; clearTimeout(timer); timer = undefined; talk.forget();
+    if (!forgotten) { forgotten = true; writing = writing.then(() => discard([boardKey, ...partKeys("a"), ...partKeys("b")])); } };
   const lastRead = async (): Promise<Snapshot | null> => {
     if (!last) {
-      stored ??= o.store.get(boardKey).then(snapshotOf, () => null);
+      stored ??= keptCopy(o.store, boardKey).catch(() => null);
       const s = await stored;
       last ??= s;
     }
@@ -669,6 +716,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       throw e;
     }
     offline = false;
+    forgotten = false;
     const has = (x: BoardData) => { last = { v: 1, at: clock(), data: x, ...(last?.milestones ? { milestones: last.milestones } : {}) }; };
     has(d);
     await reload();
