@@ -712,6 +712,8 @@ export type SlimManifest = Pick<
 > & { needsComputer?: boolean; requires?: string[]; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 /** `firstParty` is the host's word that the app came with Mini (never the manifest's); an older host does not send it. */
+/** `removedAt` is null for one that was removed before Mini wrote that down; its name is then its id. */
+export interface RemovedApp { id: string; name: string; removedAt: number | null; bytes: number }
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean; customisable?: boolean; /** Who shares an app made in Builder, as its Portal names them. */ sharedBy?: string; /** Its name for everyone, when it goes by a second one here (state/toldApart.ts). */ ownName?: string; /** Made in Builder, with a tour for someone new to it (state/appTour.ts). */ tour?: boolean; /** What an app made in Builder was called until now: it goes by its next version's name already. */ nameBefore?: string; /** Marks its new icon, which it shows before that version is taken. */ iconMark?: string };
 
 export interface CatalogWithStatus {
@@ -1254,6 +1256,9 @@ export const api = {
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
   dpRestoreUndo: (id: string) => req<{ undone: RestoreUndone }>("POST", "/api/v1/data/restore/undo", { id }),
+  /** What apps that are not installed any more left on this computer, the largest first. */
+  removedApps: () => req<{ apps: RemovedApp[] }>("GET", "/api/v1/data/removed-apps"),
+  removedAppDelete: (id: string) => req<{ ok: boolean }>("DELETE", `/api/v1/data/removed-apps/${encodeURIComponent(id)}`),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
   /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),

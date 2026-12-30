@@ -3836,6 +3836,23 @@ impl Store {
             .map_err(db_err)
     }
 
+    /// How much each app keeps here, by its id, in bytes of its stored values.
+    pub fn kv_app_sizes(&self) -> MiniResult<Vec<(String, u64)>> {
+        let conn = self.reader();
+        let mut st = conn
+            .prepare("SELECT namespace, SUM(length(key) + length(value)) FROM kv WHERE namespace >= 'app:' AND namespace < 'app;' GROUP BY namespace")
+            .map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).map_err(db_err)?;
+        let mut sizes = std::collections::BTreeMap::<String, u64>::new();
+        for row in rows {
+            let (namespace, bytes) = row.map_err(db_err)?;
+            if let Some(id) = namespace.split(':').nth(1).filter(|id| !id.is_empty()) {
+                *sizes.entry(id.to_string()).or_default() += bytes.max(0) as u64;
+            }
+        }
+        Ok(sizes.into_iter().collect())
+    }
+
     pub fn kv_delete_namespace_prefix(&self, namespace_prefix: &str) -> MiniResult<usize> {
         let n = {
             let conn = self.conn();

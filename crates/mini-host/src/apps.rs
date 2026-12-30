@@ -2098,21 +2098,9 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
         }
     }
     if purge {
-        migrate::app_write(state, id, || {
-            state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
-            // The data is gone, so it is in no shape but the one the remaining copies (if any) would write (ruling 29).
-            let left = state.store.apps_by_id(id)?.iter().map(|a| a.manifest.data_version).max().unwrap_or(0);
-            migrate::set_recorded(state, id, left)
-        })?;
-        state.store.kv_delete("core:app-settings", id)?;
-        crate::stain_origins::settings_changed(state, id);
-        crate::sidebar::purge_app(state, id)?;
-        crate::schedule::forget_app(state, id)?;
-        if last_install {
-            // While no server of it can start, and under the app's lock, so that a new install never loses what it just wrote.
-            let _no_servers = state.services.hold(id);
-            state.services.delete_data(id);
-        }
+        delete_app_data(state, id, last_install)?;
+    } else if last_install {
+        crate::removed_apps::note(state, id, &app.manifest.name)?;
     }
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);
@@ -2134,6 +2122,27 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     );
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "uninstalled" })));
     Ok(still_running)
+}
+
+/// Delete everything `id` saved. The caller holds the app's lock. `last`: no install of it is left, so what its servers saved goes too.
+pub(crate) fn delete_app_data(state: &HostState, id: &str, last: bool) -> MiniResult<()> {
+    migrate::app_write(state, id, || {
+        state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
+        // The data is gone, so it is in no shape but the one the remaining copies (if any) would write (ruling 29).
+        let left = state.store.apps_by_id(id)?.iter().map(|a| a.manifest.data_version).max().unwrap_or(0);
+        migrate::set_recorded(state, id, left)
+    })?;
+    state.store.kv_delete("core:app-settings", id)?;
+    crate::stain_origins::settings_changed(state, id);
+    crate::sidebar::purge_app(state, id)?;
+    crate::schedule::forget_app(state, id)?;
+    if last {
+        // While no server of it can start, and under the app's lock, so that a new install never loses what it just wrote.
+        let _no_servers = state.services.hold(id);
+        state.services.delete_data(id);
+        crate::removed_apps::forget(state, id)?;
+    }
+    Ok(())
 }
 
 /// Turning an app off ends its work first, which can wait for its terminals to exit: call it off the async runtime.

@@ -29,6 +29,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   now = status();
   vi.spyOn(api, "dpBackupStatus").mockResolvedValue({ lastAt: null, undo: null });
+  vi.spyOn(api, "removedApps").mockResolvedValue({ apps: [] });
   vi.spyOn(api, "dpAutoBackup").mockImplementation(async () => now);
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });

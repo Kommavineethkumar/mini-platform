@@ -18,6 +18,7 @@ beforeEach(() => {
   localStorage.clear(); toasts.value = [];
   root = document.createElement("div"); document.body.appendChild(root);
   vi.spyOn(api, "dpBackupStatus").mockResolvedValue({ lastAt: null, undo: null });
+  vi.spyOn(api, "removedApps").mockResolvedValue({ apps: [] });
   vi.spyOn(api, "dpAutoBackup").mockRejectedValue(new Error("not here"));
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });

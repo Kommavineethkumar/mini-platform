@@ -11,6 +11,7 @@ import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { AutoBackupDialog } from "./AutoBackupDialog";
 import { KeptCopies } from "./KeptCopies";
+import { RemovedApps } from "./RemovedApps";
 import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, picturesNote, undoLine, undoneLine, unreadableLine } from "./backupModel";
 import { MissingApps } from "./MissingApps";
 import { RestoreDialog } from "./RestoreDialog";
@@ -50,6 +51,7 @@ export function BackupSection() {
         control={<Button onClick={() => start("restore")}>Restore from a backup</Button>} />
       {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
       <KeptCopies />
+      <RemovedApps />
       {done && (
         <div role="status" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>
           {done.text}

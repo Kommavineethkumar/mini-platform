@@ -109,6 +109,7 @@ pub mod release;
 pub mod channels;
 pub mod relay;
 pub mod remote;
+pub mod removed_apps;
 pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/data-protection.md § 9)
 pub mod retention;
 pub mod schedule;
@@ -684,6 +685,7 @@ impl Host {
             // A capability's event stream (`api::cap_call`) ends when the host stops instead of holding the drain.
             .layer(axum::Extension(api::StopSignal(stop_rx.clone())))
             .merge(dataapi::router(state.clone()))
+            .merge(removed_apps::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
             .merge(autobackup::router(auto_backup.clone()))
