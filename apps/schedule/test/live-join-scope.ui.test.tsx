@@ -21,8 +21,8 @@ vi.mock("@mini/sdk", async load => ({
 }));
 vi.mock("@mini/kit", async load => ({
   ...await load<typeof import("@mini/kit")>(),
-  useCollabRoom: (room: { entries: CollabEntry<ScheduleEvent>[] } | null) => ({
-    entries: room?.entries ?? [], peers: [], readOnly: false, status: "connected",
+  useCollabRoom: (room: { entries(): CollabEntry<ScheduleEvent>[] } | null) => ({
+    entries: room?.entries() ?? [], peers: [], readOnly: false, status: "connected",
   }),
   CollabStatusPill: () => null,
 }));
@@ -59,8 +59,8 @@ it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence whe
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {},
-    entries: name === PRIVATE_ROOM ? [] : [event(fx.workspace === "team:first" ? "original" : "replacement")],
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    rows: name === PRIVATE_ROOM ? [] : [event(fx.workspace === "team:first" ? "original" : "replacement")], entries() { return this.rows; },
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const button = () => joinButton(root);
@@ -105,8 +105,8 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
   const write = vi.fn();
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
-    status: "live", close() {}, entries: name === PRIVATE_ROOM ? [] : [first, second], update: write, remove: write,
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    status: "live", close() {}, rows: name === PRIVATE_ROOM ? [] : [first, second], entries() { return this.rows; }, update: write, remove: write,
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   // Agenda shows one join per event: the Up next band stays out of Agenda.
@@ -158,8 +158,8 @@ it("keeps an older Only me event out of Creative while preserving its external j
   const shared = event("Shared fixture");
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
-    status: "connected", close() {}, entries: name === PRIVATE_ROOM ? [personal] : [shared],
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    status: "connected", close() {}, rows: name === PRIVATE_ROOM ? [personal] : [shared], entries() { return this.rows; },
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const card = (title: string) => [...root.querySelectorAll("article.card")].find(x => x.querySelector(".t")?.textContent === title);
@@ -196,8 +196,8 @@ it("does not open a Schedule session that a teammate stopped during the lookup",
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {},
-    get entries() { return name === PRIVATE_ROOM ? [] : [event]; },
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    entries() { return name === PRIVATE_ROOM ? [] : [event]; },
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const button = () => joinButton(root);
@@ -233,8 +233,8 @@ it.each(["rescheduled", "skipped"] as const)("refuses a stale Join button for a 
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {},
-    get entries() { return name === PRIVATE_ROOM ? [] : [event]; },
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    entries() { return name === PRIVATE_ROOM ? [] : [event]; },
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const button = () => joinButton(root);
@@ -285,8 +285,8 @@ it.each([
   fx.room.mockImplementation(async (name: string) => ({
     scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
     status: "connected", close() {}, update: write, remove: write,
-    get entries() { return name === PRIVATE_ROOM ? [] : [fx.workspace === "team:first" ? original : revised]; },
-    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+    entries() { return name === PRIVATE_ROOM ? [] : [fx.workspace === "team:first" ? original : revised]; },
+    get(id: string) { return this.entries().find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
   const selector = surface === "Agenda" ? ".agenda .row a.join" : ".next a.join";

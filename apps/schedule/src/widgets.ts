@@ -4,6 +4,7 @@
 //   collab/v1/p/schedule-private/e/<id>  "Only me" events kept next to a team's schedule
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
+import { daysHere } from "./daysHere";
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
@@ -140,7 +141,7 @@ export function storedEvents(entries: { id: string; record: unknown }[], isPriva
   for (const { id, record } of entries) {
     const r = record as { value?: unknown; tomb?: unknown } | null;
     if (!r || typeof r !== "object" || r.tomb === true || eventProblem(r.value) !== null) continue;
-    out.push({ id, value: r.value as ScheduleEvent, private: isPrivate, readOnly: true });
+    out.push({ id, value: daysHere(r.value as ScheduleEvent), private: isPrivate, readOnly: true });
   }
   return out;
 }

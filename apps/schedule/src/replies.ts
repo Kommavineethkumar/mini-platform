@@ -5,6 +5,7 @@
 // Whose answer an entry is comes from `by`, the person the Portal recorded, never from the value. The entry's id ends in that
 // person's id; one that does not is not an answer. An Only me event never has any.
 import { samePerson } from "./freeTime";
+import { isWholeDays } from "./wholeDays";
 import { MINUTE, dayFromKey, dayNear, type Person, type ScheduleEvent } from "./model";
 
 export const REPLIES_ROOM = "schedule-replies";
@@ -68,6 +69,9 @@ export function answeredEvent(id: string, by: string): string | null {
   const cut = rest.lastIndexOf("~");
   return cut > 0 && dayFromKey(rest.slice(cut + 1)) !== null ? rest.slice(0, cut) : null;
 }
+
+/** The day in an answer's id. Whole days begin at another instant in every time zone, so for them it is this that tells whether the event moved since. */
+const dayAnswered = (s: Said): string => s.id.slice(0, -s.by.length - 1).slice(-10);
 
 /** The answers in the room by event. Anything malformed, or written under another person's id, is left out. */
 export function readReplies(entries: readonly ReplyEntry[]): Map<string, Said[]> {
@@ -149,7 +153,7 @@ export function turnoutOf(o: { event: ScheduleEvent; day: string; start: number;
 
   const attending = (person: Person, s: Said | undefined, host: boolean, isMe: boolean): Attending => ({
     person, host, me: isMe, answer: s?.answer ?? (host ? "yes" : null), assumed: host && !s,
-    changed: !!s && s.of !== event.start && s.start !== o.start, pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}), ...(s?.via && line(s.via, NAME_MAX) ? { via: line(s.via, NAME_MAX) } : {}), ...(s?.late && s.start === o.start ? { late: s.late } : {}),
+    changed: !!s && s.of !== event.start && s.start !== o.start && !(isWholeDays(event) && dayAnswered(s) === o.day), pending: s?.pending ?? false, ...(s?.note ? { note: s.note } : {}), ...(s?.via && line(s.via, NAME_MAX) ? { via: line(s.via, NAME_MAX) } : {}), ...(s?.late && s.start === o.start ? { late: s.late } : {}),
   });
   const people = [
     ...invited.map((p, i) => attending(p, slots[i], i === 0, i === mySlot)),

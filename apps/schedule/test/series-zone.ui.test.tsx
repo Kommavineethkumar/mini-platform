@@ -54,3 +54,17 @@ it("keeps the clock of its host: a series gets it when its host saves it, and ne
   await press("Save");
   expect(kept()).toMatchObject({ title: "Mine", zone: "America/New_York", start: older.start });
 });
+
+it("shows whole days made in another zone on their own dates, and keeps them there when a teammate renames them", async () => {
+  // 7 April in Kolkata, which is 2:30 PM on the 6th to 2:30 PM on the 7th in New York.
+  const off = { title: "Sync", start: Date.UTC(2027, 3, 6, 18, 30), end: Date.UTC(2027, 3, 7, 18, 30), host: asha, zone: "Asia/Kolkata" };
+  lab.shared.rows = [row("sync", off)];
+  await show();
+  expect(root.querySelector('.grid-allday [data-event="sync"]')).toBeTruthy();
+  expect(root.querySelector('.grid-body [data-event="sync"]')).toBeNull();
+  await open();
+  expect([field("First day").value, field("Last day").value]).toEqual(["2027-04-07", "2027-04-07"]);
+  await type("Title", "Holiday");
+  await press("Save");
+  expect(kept()).toMatchObject({ ...off, title: "Holiday" });
+});

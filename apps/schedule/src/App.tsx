@@ -11,6 +11,7 @@ import { DATES_LIMITS } from "@mini/sdk/dates";
 import { addToProject, askTheAgent, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY } from "@mini/kit/src/rowStops";
+import { withDaysHere } from "./daysHere";
 import { zoneHere } from "./zoneTime";
 import { EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog, MoveDateDialog } from "./later";
 import type { Doing, EventDialogProps, QueuedEditCheck, SavedTiming } from "./EventDialog";
@@ -673,7 +674,8 @@ export function App() {
         .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
       const privatePromise = expectTeam ? openPrivate() : null;
       try {
-        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, notifySetConfirmation: true });
+        const opened = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, notifySetConfirmation: true });
+        const r = opened.scope.kind === "personal" ? opened : withDaysHere(opened);
         if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });

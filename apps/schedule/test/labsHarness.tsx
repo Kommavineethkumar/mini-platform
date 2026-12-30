@@ -277,7 +277,7 @@ export const kitMock = (real: object) => ({
       room.listeners.add(l);
       return () => { room.listeners.delete(l); };
     }, [room]);
-    return { entries: room?.rows ?? [], peers: [], readOnly: room?.readOnly ?? false, status: room?.status ?? "loading" };
+    return { entries: room?.entries() ?? [], peers: [], readOnly: room?.readOnly ?? false, status: room?.status ?? "loading" };
   },
   CollabStatusPill: () => null,
 });
