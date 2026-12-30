@@ -227,3 +227,16 @@ it("goes along when Files renames a file that is open, edits and all", async () 
   await press("Save");
   expect(host.disk).toEqual({ "plan.txt": "one\nmine", "other.txt": "two\n" });
 });
+
+it.each([" notes.txt", "notes.txt ", ".notes", "a#b%20c?.txt", "cafe\u0301 \u{1F600}.md", "a'b\"c.txt"])("opens and saves %j as that file and no other", async (odd) => {
+  host.disk = { "notes.txt": "another\n", [odd]: "one\n" };
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"], [aria-label="Refresh"]')?.click(); }); await flush();
+  const row = [...root.querySelectorAll<HTMLElement>(".trow[data-path]")].find((r) => r.dataset.path === odd);
+  expect(row).toBeTruthy();
+  await act(async () => { row?.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy()); await flush();
+  await type("mine"); await press("Save");
+  expect(host.disk).toEqual({ "notes.txt": "another\n", [odd]: "one\nmine" });
+  await restart();
+  await vi.waitFor(() => expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual([odd]));
+});

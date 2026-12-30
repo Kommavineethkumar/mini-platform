@@ -74,6 +74,12 @@ describe("the Editor's actions take a full path inside the workspace folder", ()
     await worker["editor.write.v1"]({ path: "/src/c.ts", content: "c" }, ctxFor(files));
     expect(files).toEqual({ "src/c.ts": "c" });
   });
+  it("tells a name with a space at its end from the one without, and takes any other for a slip", async () => {
+    const files: Record<string, string> = { "a.txt": "plain", "a.txt ": "spaced" }, ctx = ctxFor(files);
+    await worker["editor.write.v1"]({ path: "a.txt ", content: "new" }, ctx);
+    await worker["editor.write.v1"]({ path: " b.txt\n", content: "b" }, ctx);
+    expect(files).toEqual({ "a.txt": "plain", "a.txt ": "new", "b.txt": "b" });
+  });
   it("never lets a path leave the workspace folder", async () => {
     const files: Record<string, string> = { "src/a.ts": "a" };
     const ctx = ctxFor(files);

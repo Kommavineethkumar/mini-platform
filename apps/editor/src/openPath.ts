@@ -46,7 +46,11 @@ export async function openPath(input: string, stat: Stat): Promise<string> {
  */
 export async function actionPath(input: unknown, stat: Stat): Promise<string> {
   const inside = typeof input === "string" && isFullPath(input.trim()) ? await insideWorkspace(input.trim(), stat as FolderStat) : null;
-  return relPath(inside ?? input);
+  if (inside === null && typeof input === "string" && input !== input.trim()) {
+    // A name may begin or end with a space. Only where there is such a file: more often the space is a slip.
+    try { const rel = relPath(input, true); if (rel && (await stat(toHostPath(rel)))?.exists !== false) return rel; } catch { /* not there */ }
+  }
+  return relPath(inside ?? input, inside !== null);
 }
 
 /** The data of `open.file {path, mime?, page?: {line, column?}}` as the Editor's own view params. */

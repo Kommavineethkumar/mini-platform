@@ -62,7 +62,7 @@ export function makerOf(kinFrom: unknown, actor: unknown): { appId: string; id: 
 
 /** Is the file still in the folder? Yes too when that can't be told: only a file known to be gone is left out. */
 async function stillThere(ctx: WorkerCtx, path: string): Promise<boolean> {
-  try { return (await ctx.cap<{ exists?: boolean } | undefined>("host.fs", "stat", { path: toHostPath(relPath(path)) }))?.exists !== false; } catch (e) { return (e as { code?: unknown })?.code !== "not_found"; }
+  try { return (await ctx.cap<{ exists?: boolean } | undefined>("host.fs", "stat", { path: toHostPath(relPath(path, true)) }))?.exists !== false; } catch (e) { return (e as { code?: unknown })?.code !== "not_found"; }
 }
 
 /** The line the person edited last here (lastWork.ts), if that file is still there. The widget does without when it can't be told. */
@@ -70,7 +70,7 @@ async function lastEdit(ctx: WorkerCtx): Promise<{ path: string; line: number; a
   try {
     const { edit } = readWork((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: workKey(ctx.context?.workspace ?? "") }))?.value);
     if (!edit) return undefined;
-    const st = await ctx.cap<{ exists?: boolean; kind?: string }>("host.fs", "stat", { path: toHostPath(relPath(edit.path)) });
+    const st = await ctx.cap<{ exists?: boolean; kind?: string }>("host.fs", "stat", { path: toHostPath(relPath(edit.path, true)) });
     return st?.exists === false || st?.kind === "dir" ? undefined : edit;
   } catch { return undefined; }
 }
@@ -243,7 +243,7 @@ export default defineWorker<EditorActions>({
    */
   async "editor.write.undo.v1"(input, ctx) {
     if (!isPerson(ctx.actor)) throw refuse(UNDO_NOT_YOU, "forbidden");
-    const rel = relPath(input?.path);
+    const rel = relPath(input?.path, true);
     if (!rel) throw new Error('"path" must name a file, not the workspace root');
     const id = typeof input?.id === "string" ? input.id : "";
     let held: string;

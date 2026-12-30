@@ -1018,7 +1018,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos, fromOutside = false): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input, !fromOutside); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null); setVersions(null); leaveReview();
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -1070,8 +1070,8 @@ export function App() {
       const s = await kept; // host kv: async, may fail (then nothing is restored)
       if (!s || !still()) return;
       const seen = new Set<string>();
-      const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
-      const activeTarget = !keepFront && s.active ? (() => { try { return relPath(s.active); } catch { return ""; } })() : "";
+      const orderedPaths = s.paths.map((p) => { try { return relPath(p, true); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
+      const activeTarget = !keepFront && s.active ? (() => { try { return relPath(s.active, true); } catch { return ""; } })() : "";
       const wantActive = activeTarget && orderedPaths.includes(activeTarget) ? activeTarget : null;
       const loadedByPath = new Map<string, Tab>();
 
