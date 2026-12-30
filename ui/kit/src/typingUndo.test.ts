@@ -51,6 +51,18 @@ it("goes after an app's own Undo, wherever that listens and whenever it began to
   expect(press(box, "z")).toEqual(["undo"]);
 });
 
+it("leaves it at one step where the browser has undone it by itself, as Chrome does", () => {
+  stop = watchTypingUndo();
+  const box = add("textarea");
+  // The key's own work in the browser comes after its event and before anything that waits.
+  const byItself = (e: Event) => { if ((e as KeyboardEvent).key === "z") box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "historyUndo" })); };
+  window.addEventListener("keydown", byItself);
+  expect(press(box, "z")).toEqual([]);
+  window.removeEventListener("keydown", byItself);
+  // The next press is looked at anew.
+  expect(press(box, "z")).toEqual(["undo"]);
+});
+
 it("works in a field that keeps its keys to itself, and not in another one the key moved to", () => {
   stop = watchTypingUndo();
   const box = add("textarea"), other = add("textarea");
