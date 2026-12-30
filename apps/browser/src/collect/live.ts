@@ -304,6 +304,12 @@ async function work(id: string, items: readonly Item[], names: readonly string[]
       break;
     }
   }
+  // Only the beginning of a file came, and it was dropped again: the folder made for it goes too, and the next save begins anew.
+  if (r.batch && !r.savedKeys.size) {
+    const empty = r.batch;
+    r.batch = undefined;
+    await r.d.invoke("files.write.many.undo.v1", { id: empty }).catch(() => undefined);
+  }
   if (!mine(id)) return;
   const stopped = !!collect.peek()?.stopping, after = collect.peek() as Collect;
   const left = items.filter((x) => { const s = after.rows[x.key]?.state; return s === "wait" || s === "now"; });

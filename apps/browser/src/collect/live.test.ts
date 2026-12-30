@@ -6,7 +6,7 @@ import { pages } from "../pages";
 import { orgPolicy } from "../orgPolicy";
 import { tabs } from "../state";
 import type { Tab } from "../core/types";
-import { closeCollect, collect, knownFrom, namesFor, noteMoved, openCollect, picked, save, stopSaving, tick, tryAgain, undoSave, wantsNumbers, type CollectDeps } from "./live";
+import { backToList, closeCollect, collect, knownFrom, nameFolder, namesFor, noteMoved, openCollect, picked, save, stopSaving, tick, tryAgain, undoSave, wantsNumbers, type CollectDeps } from "./live";
 import { findAll } from "./found";
 import { file, picture, scan } from "./rows.fixture";
 import type { Raw } from "./scan";
@@ -137,6 +137,23 @@ describe("saving", () => {
     expect(picked(collect.value as never).map((x) => x.words)).toEqual(["Data"]);
     await save();
     expect(w.disk.get("Course/Data.zip")).toHaveLength(720 * 1024 * 20);
+  });
+  it.each(["stopped", "broke off"])("a first large file that %s leaves no folder behind, and the next try goes where the person says", async (how) => {
+    const site: Parameters<typeof world>[1] = { "big.zip": { body: "x".repeat(720 * 1024), parts: 20, type: "application/zip" } };
+    const w = world([file("big.zip", "Data")], site);
+    await open(w);
+    const invoke = w.d.invoke;
+    w.d.invoke = async (a, i) => { const r = await invoke(a, i); if ((i as { more?: boolean }).more) { if (how === "stopped") stopSaving(); else site["big.zip"] = { no: true }; } return r; };
+    await save();
+    expect(names(w)).toEqual([]);
+    expect(w.calls.filter((c) => c.action === "files.write.many.undo.v1").map((c) => c.input)).toEqual([{ id: "many_1" }]);
+    w.d.invoke = invoke; site["big.zip"] = { body: "PK", type: "application/zip" };
+    if (how === "broke off") backToList();
+    expect(collect.value?.phase).toBe("pick");
+    nameFolder("Term papers");
+    await save();
+    expect(names(w)).toEqual(["Term papers/Data.zip", "Term papers/README.md"]);
+    expect(collect.value?.saved).toMatchObject({ folder: "Term papers", count: 1 });
   });
   it("when Files says no, it ends there, with the reason, and the list stays", async () => {
     const w = world(course, { "w1.pdf": PDF });
