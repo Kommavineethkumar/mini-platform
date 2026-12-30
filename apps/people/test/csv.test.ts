@@ -127,3 +127,24 @@ it("reads who someone is connected to from Outlook's columns", () => {
   expect(out.drafts[0]?.related).toEqual([{ name: "Dev Rao", word: "partner" }, { name: "Mira", word: "child" }, { name: "Jo", word: "child" }, { name: "Lena Berg", word: "manager" }, { name: "Ida Holm", word: "assistant" }]);
   expect(out.left).toEqual({ "assistant's phone number": 1 });
 });
+
+describe("headings in other languages", () => {
+  const card = (row: Record<string, string>) => { const { drafts, left } = readCsv(table(row), "x.csv"); const { from: _f, ...d } = drafts[0] ?? {}; return [Object.fromEntries(Object.entries(d).filter(([, v]) => !Array.isArray(v) || v.length)), left]; };
+  const phones = [{ value: "+49 30 901820", label: "work" }, { value: "+49 151 23456789", label: "mobile" }], emails = [{ value: "jana@example.com" }];
+  it("German, as Outlook writes them", () => expect(card({
+    Vorname: "Jana", Nachname: "Groß", Firma: "Nordlicht", Position: "Lektorin", "Straße geschäftlich": "Hafenstr. 4", "Ort geschäftlich": "Kiel", "Postleitzahl geschäftlich": "24103",
+    "Telefon geschäftlich": "+49 30 901820", Mobiltelefon: "+49 151 23456789", "E-Mail-Adresse": "jana@example.com", Geburtstag: "14.5.1990", Notizen: "Mag Tee",
+  })).toEqual([{ name: "Jana Groß", company: "Nordlicht", role: "Lektorin", addresses: [{ value: "Hafenstr. 4, Kiel 24103", label: "work" }], phones, emails, birthday: { month: 5, day: 14, year: 1990 }, about: "Mag Tee" }, {}]));
+  it.each([
+    [{ Vorname: "Jana", Name: "Groß", Telefon: "1" }, "Jana Groß"], [{ "Prénom": "Zoé", Nom: "Petit", "Téléphone": "1" }, "Zoé Petit"], [{ Nombre: "Ana", Apellidos: "García Ruiz", "Teléfono": "1" }, "Ana García Ruiz"],
+    [{ Nome: "Rui", Sobrenome: "Costa", Telefone: "1" }, "Rui Costa"], [{ Nome: "Ada", Cognome: "Neri", Telefono: "1" }, "Ada Neri"], [{ Voornaam: "Jan", Achternaam: "de Wit", Telefoon: "1" }, "Jan de Wit"], [{ Nom: "Zoé Petit", "Téléphone": "1" }, "Zoé Petit"],
+  ])("the halves of a name: %o", (row, name) => expect(card(row as unknown as Record<string, string>)).toEqual([{ name, phones: [{ value: "1" }] }, {}]));
+  it("labels, days and emails in French and Spanish", () => {
+    expect(card({ Nom: "Zoé", "Téléphone (bureau)": "+49 30 901820", "Tél. portable": "+49 151 23456789", "Adresse de messagerie": "jana@example.com", "Date de naissance": "14/05/1990", Ville: "Lyon" })[0]).toMatchObject({ phones, emails, birthday: { month: 5, day: 14, year: 1990 }, addresses: [{ value: "Lyon" }] });
+    expect(card({ Nombre: "Ana", "Correo electrónico": "jana@example.com", "Teléfono del trabajo": "+49 30 901820", "Teléfono móvil": "+49 151 23456789", "Cumpleaños": "1990-05-14" })[0]).toMatchObject({ phones, emails, birthday: { month: 5, day: 14, year: 1990 } });
+  });
+  it("leaves out and counts what it does not know, and reads an English file as before", () => {
+    expect(card({ Vorname: "Jana", Schuhgröße: "39" })).toEqual([{ name: "Jana" }, { "other details": 1 }]);
+    expect(card({ "First Name": "Jana", Name: "Jana Groß", Phone: "1" })[0]).toMatchObject({ name: "Jana Groß" });
+  });
+});

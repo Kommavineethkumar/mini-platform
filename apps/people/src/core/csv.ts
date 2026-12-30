@@ -5,6 +5,7 @@
 //  - a birthday such as 03/04/1990, unless another row of the same column shows which part is the day;
 //  - a phone number a spreadsheet has rounded to 9.19E+11, which can no longer be told.
 import { LIMITS, type FileRead } from "../types";
+import { inEnglish } from "./headings";
 import {
   Card, LINKED_PHOTO, TOO_MANY, addressFrom, dayOrderOf, nameFrom, nothingRead, oneLine, plainLabel, readDay,
   type AddressParts, type DayOrder, type DetailList,
@@ -185,7 +186,17 @@ function columnsOf(row: string[]): (Column | null)[] {
   const keys = row.map(headingKey);
   // In Outlook "Title" is Mr or Dr, and the work title has a column of its own.
   const titleIsPrefix = keys.some((k) => k === "job title" || k === "jobtitle" || k === "organization title");
-  const columns = keys.map((k) => (k ? columnOf(k, titleIsPrefix) : { is: "skip" as const }));
+  let foreign = false;
+  const columns = keys.map((k): Column | null => {
+    if (!k) return { is: "skip" };
+    const known = columnOf(k, titleIsPrefix), english = known ? null : inEnglish(k), column = known ?? (english ? columnOf(english, titleIsPrefix) : null);
+    if (!known && column) foreign = true;
+    return column;
+  });
+  // "Vorname; Name" and "Nome; Cognome": the word for a whole name is also the one for the half that has no other.
+  const has = (f: Field) => columns.some((c) => c?.is === "field" && c.field === f);
+  const half: Field | null = !foreign ? null : has("first") && !has("last") ? "last" : has("last") && !has("first") ? "first" : null;
+  if (half) for (const [i, c] of columns.entries()) if (c?.is === "field" && c.field === "name") columns[i] = { is: "field", field: half };
   // "Address 1" and "Address 2" beside a town are two lines of one address; with no town they are two addresses.
   const towns = new Set(columns.map((c) => (c?.is === "slot" && c.kind === "addresses" && !["line", "extended", "box"].includes(c.part) ? c.slot : "")));
   return columns.map((c, i) => (c?.is === "slot" && c.part === "line" && /\baddress \d+$/.test(keys[i]) && !towns.has(c.slot) ? { ...c, slot: keys[i] } : c));
