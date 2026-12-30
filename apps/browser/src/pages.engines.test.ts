@@ -414,6 +414,14 @@ describe("a question a page asks as its address changes", () => {
     }
   });
 
+  it("goes with a page that crashed", async () => {
+    const emit = await showing(chr.id);
+    emit({ event: "dialog", requestId: "d1", kind: "alert", message: "Hello" });
+    emit({ event: "closed", reason: "crashed" });
+    expect(P.pages.value.a?.failed).toBe("crashed");
+    expect(asked()).toEqual([]);
+  });
+
   it("stays when Chromium tells of an alert before the address of the page that shows it", async () => {
     const emit = await showing(chr.id);
     emit({ event: "loading", url: maps });

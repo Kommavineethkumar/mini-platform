@@ -3242,6 +3242,8 @@ function onEvent(e: WebviewEvent) {
     }
     case "closed": {
       setFormDirty(tabId, false);
+      // Nobody waits for an answer any more: a sign-in or an alert left up would lie over the note that the page crashed.
+      dropTabPrompts(tabId);
       forgetPageAudio(e.id); forgetPageSharing(e.id);
       failDownloadsFor(e.id);
       closeSurface(e.id);
