@@ -22,6 +22,11 @@ describe("numbers", () => {
       .toEqual(["2026-27/009", "2027-28/001", "2027/2028-01", "2027–2028 1", "2100-01/1", "2027-01", "2027-12/1"]);
     expect([onDay("2026-27/009", "2027-05-01", "AUD"), onDay("2026-27/009", "2027-07-01", "AUD")]).toEqual(["2026-27/009", "2027-28/001"]);
   });
+  it("counts the number before a year at the end, and starts again with the year", () => {
+    expect(["7/2026", "FV 09-2026", "INV/012/2026-27", "2026-2030", "2026/7", "5-2026-26", "5-2026-27", "R2/2019"].map(after)).toEqual(["8/2026", "FV 10-2026", "INV/013/2026-27", "2026-2031", "2026/8", "5-2026-27", "5-2026-28", "R2/2020"]);
+    expect([onDay("41/2026", "2027-01-02", "PLN"), onDay("041/2026-27", "2027-01-02", "INR"), onDay("041/2026-27", "2027-04-01", "INR")]).toEqual(["01/2027", "041/2026-27", "001/2027-28"]);
+    expect([nextAfter("7/2026", "2026-001", true), nextAfter("12/2026", "8/2026", false), nextAfter("12/2025", "8/2026", false)]).toEqual(["8/2026", "13/2026", "8/2026"]);
+  });
   it("skips what is used, however it was typed", () => { expect(freeFrom("INV-1", new Set(["inv-1", "inv-2"]))).toBe("INV-3"); });
   it("follows a higher number of the same row, and lets a stranger pass", () => {
     expect([nextAfter("2026-020", "2026-003", false), nextAfter("2026-001", "2026-003", false), nextAfter("X-9", "2026-003", false), nextAfter("X-9", "2026-001", true), nextAfter("none", "2026-003", true)]).toEqual(["2026-021", "2026-003", "2026-003", "X-10", "2026-003"]);
