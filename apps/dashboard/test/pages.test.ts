@@ -8,7 +8,7 @@ import manifest from "../manifest.json";
 import type { HostApi } from "../src/client";
 import { DOC_KEY } from "../src/core/doc";
 import { INBOX_PREFIX } from "../src/core/inbox";
-import { FRONT_KEY, MAIN, MAX_PAGES, PAGES_KEY, type Page, freeName, movedTo, pageDigit, pageKey, pageNamed, pagesFile, readPages, splitTabs } from "../src/core/pages";
+import { FRONT_KEY, MAIN, MAX_PAGES, PAGES_KEY, type Page, cleanName, freeName, movedTo, pageDigit, pageKey, pageNamed, pagesFile, readPages, splitTabs } from "../src/core/pages";
 import { STARTERS, leftOut, startersFor } from "../src/core/starters";
 import type { Instance, WidgetDecl } from "../src/core/types";
 import { change } from "../src/pagesState";
@@ -48,6 +48,10 @@ const settle = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise
 const ids = (kv: { data: Map<string, unknown> }, key: string) => (kv.data.get(key) as { items: { id: string }[] } | undefined)?.items.map((i) => i.id);
 
 describe("the list of dashboards", () => {
+  it("cuts a long name before an emoji and never through it, or Mini refuses to store the list", () => {
+    const long = `${"a".repeat(39)}🎉🎉`;
+    for (const name of [cleanName(long), freeName(long, [{ name: "a".repeat(39) }]), freeName(`${"b".repeat(35)}🎉`, [{ name: `${"b".repeat(35)}🎉` }]), readPages({ v: 1, pages: [{ id: "x", name: long }] }).pages[1].name]) expect(name).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
   it("is the one there always was until a second is made, and is left alone when a newer Mini wrote it", () => {
     expect(readPages(undefined)).toMatchObject({ ok: true, pages: [{ id: MAIN }] });
     for (const raw of [{ v: 2, boards: [] }, "cut", { v: 1 }]) expect(readPages(raw)).toMatchObject({ ok: false, pages: [{ id: MAIN }] });

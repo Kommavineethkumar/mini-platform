@@ -3,6 +3,7 @@
 // added to Board, written in Notes, focused on, read, asked), so a renamed thing is called what it is called now. What apps read and
 // do on their own is left to the Activity page. Without those lists (dashboard.widget.activity.v1, which other apps may ask for)
 // the same rows stand with plain words in place of the names.
+import { cut } from "./cut";
 import { appNameFromId } from "@mini/types/appNames";
 import { activityTitle, type ActivityRow } from "../client";
 import { lengthWords } from "./finished";
@@ -19,7 +20,7 @@ export const ROWS_MAX = 30;
 const TOGETHER = 10 * 60_000, SAME = 5_000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max = 160): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max) : "");
 const time = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 const list = (v: unknown, key: string): Record<string, unknown>[] => (isObj(v) && Array.isArray(v[key]) ? (v[key] as unknown[]).filter(isObj) : []);
 export const refKey = (r: LiveRef): string => `${r.k} ${r.id}`;

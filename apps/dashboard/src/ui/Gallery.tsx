@@ -1,3 +1,4 @@
+import { cut } from "../core/cut";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
 import { NotYet } from "../core/firstAnswer";
@@ -34,7 +35,7 @@ export function entriesOf(store: Store): Entry[] {
   const apps: Entry[] = store.decls.value.filter(onDashboard).map((w) => ({ key: `a:${w.appId}:${w.id}`, ref: { t: "app", app: w.appId, widget: w.id }, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, iconUrl: store.host.appIconUrl(w.appId), sizes: w.sizes, defaultSize: w.defaultSize, schema: w.input, decl: w }));
   // Pinned actions (AK8): any action that does something, as a tile with one button.
   const pins: Entry[] = store.pinnable.value.map((a) => ({
-    key: `p:${a.appId}:${a.id}`, ref: { t: "action", app: a.appId, action: a.id, label: a.title.slice(0, 60) }, title: a.title, description: a.description ?? "",
+    key: `p:${a.appId}:${a.id}`, ref: { t: "action", app: a.appId, action: a.id, label: cut(a.title, 60) }, title: a.title, description: a.description ?? "",
     appId: a.appId, appName: store.decls.value.find((d) => d.appId === a.appId)?.appName ?? a.appId.split(".").pop() ?? a.appId, iconUrl: store.host.appIconUrl(a.appId),
     sizes: ["s", "m"], defaultSize: "s", schema: a.input, pinned: a.sideEffect,
   }));

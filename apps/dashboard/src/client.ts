@@ -1,5 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import { cut } from "./core/cut";
 import type { ActionsWanted } from "@mini/sdk";
 import { widgetOptionProblems, type Context, type WidgetOption } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
@@ -119,7 +120,7 @@ export const asDashError = (e: unknown): DashError => (e instanceof DashError ? 
 
 // ---------------------------------------------------------------- parsing what the host sends (never trusted)
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, max = 300): string | undefined => (typeof v === "string" && v ? v.slice(0, max) : undefined);
+const str = (v: unknown, max = 300): string | undefined => (typeof v === "string" && v ? cut(v, max) : undefined);
 
 function parseSizes(v: unknown): Size[] {
   const s = (Array.isArray(v) ? v : []).filter((x): x is Size => (SIZES as unknown[]).includes(x));

@@ -4,6 +4,7 @@
 // it and writes it. The others stand beside it, each under a key of its own (`pageKey`). What they are called, how they look and in what
 // order they come is one small list (`PAGES_KEY`), made with the second dashboard. A list that cannot be read, or that a newer Mini
 // made, is left alone: then only the first dashboard shows, and nothing is written over the list.
+import { cut } from "./cut";
 import { DOC_KEY } from "./doc";
 
 export const PAGES_KEY = "dashboard.pages.v1";
@@ -33,7 +34,7 @@ export interface PageList { pages: Page[]; ok: boolean; rest: Record<string, unk
 
 const ID = /^[\w-]{1,60}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-export const cleanName = (v: unknown): string => (typeof v === "string" ? v.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, NAME_MAX).trim() : "");
+export const cleanName = (v: unknown): string => (typeof v === "string" ? cut(v.replace(/[\s\p{Cc}]+/gu, " ").trim(), NAME_MAX).trim() : "");
 export const pageKey = (id: string): string => (id === MAIN ? DOC_KEY : PAGE_PREFIX + id);
 /** Whose dashboard a storage key holds, or null when it is something else. */
 export const pageOfKey = (key: string): string | null => (key === DOC_KEY ? MAIN : key.startsWith(PAGE_PREFIX) ? key.slice(PAGE_PREFIX.length) : null);
@@ -64,7 +65,7 @@ export function pagesFile(list: PageList, pages: readonly Page[]): unknown {
 /** A name nobody has yet: "Study", then "Study 2". */
 export function freeName(want: string, pages: readonly Pick<Page, "name">[]): string {
   const base = cleanName(want) || "New dashboard", has = new Set(pages.map((p) => p.name.toLowerCase()));
-  for (let n = 1; ; n++) { const name = n === 1 ? base : `${base.slice(0, NAME_MAX - 4).trim()} ${n}`; if (!has.has(name.toLowerCase())) return name; }
+  for (let n = 1; ; n++) { const name = n === 1 ? base : `${cut(base, NAME_MAX - 4).trim()} ${n}`; if (!has.has(name.toLowerCase())) return name; }
 }
 /** A colour no other dashboard has, while there is one. */
 export const freeTone = (pages: readonly Pick<Page, "tone">[]): PageTone => PAGE_TONES.find((t) => !pages.some((p) => p.tone === t)) ?? "blue";

@@ -10,6 +10,7 @@
 //   - A task with time set aside later today is still planned: it says when, and stays unless the person chooses otherwise. Once
 //     that time is over and it is still open, it is a task like the others.
 //   - Nothing happens before the press, and the press says what it does. A task nobody decided about stays as it is.
+import { cut } from "./cut";
 import { homeWeek } from "@mini/types/region";
 import type { WorkingDays } from "@mini/kit";
 import type { OpenTarget } from "./types";
@@ -21,7 +22,7 @@ export const UPDATE_TASK = "teamboard.task.update.v1";
 export const PICK_TASKS = "teamboard.today.pick.v1";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max = 160): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max) : "");
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (v: unknown): v is string => typeof v === "string" && DAY_RE.test(v);
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);

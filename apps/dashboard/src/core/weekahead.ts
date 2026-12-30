@@ -9,6 +9,7 @@
 //   - Time set aside for a task is not a meeting. Schedule lists it among the events as well, so there it is taken out.
 //   - "Does not fit" is said only from lengths the person gave, or when no time at all is free before the date. A task with no
 //     length is only counted, and the card says so.
+import { cut } from "./cut";
 import type { WorkingDays } from "@mini/kit";
 import { dayAfter, dayOf } from "./days";
 import { BOARD_APP, boardOf, daysOff, noon, type Task } from "./settle";
@@ -28,7 +29,7 @@ const FULL_ENOUGH = 180, CLEARLY = 60, FEW_DUE = 2;
 const LEAST_FREE = 15;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max = 160): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max) : "");
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const listWords = (a: readonly string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 /** "45 min", "1 hr 30 min": down to five minutes, so what is left of today does not read "3 hr 23 min". */

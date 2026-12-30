@@ -1,5 +1,6 @@
 // The request "Ask the agent to build this widget" sends: the person's description, the actions the widget may read, and
 // the exact format of the spec to hand back (`dashboard.widget.add.v1`).
+import { cut } from "./cut";
 import type { ActionDef } from "./types";
 
 const MAX_ACTIONS = 60;
@@ -17,7 +18,7 @@ function outputHint(a: ActionDef): string {
 /** The actions a widget may read (side effect none), one line each. */
 export function actionList(actions: ActionDef[]): string {
   const readable = actions.filter((a) => a.sideEffect === "none").slice(0, MAX_ACTIONS);
-  return readable.map((a) => `- ${a.id}: ${a.title}${a.description ? ` (${a.description.replace(/\s+/g, " ").slice(0, 120)})` : ""} | input: ${inputHint(a)} | output: ${outputHint(a)}`).join("\n");
+  return readable.map((a) => `- ${a.id}: ${a.title}${a.description ? ` (${cut(a.description.replace(/\s+/g, " "), 120)})` : ""} | input: ${inputHint(a)} | output: ${outputHint(a)}`).join("\n");
 }
 
 export const SPEC_FORMAT = `{

@@ -1,12 +1,13 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
+import { cut } from "./cut";
 import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, firstGrapheme, type WidgetDayMark, type WidgetDays } from "@mini/types";
 import type { ActionRef, AddRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
 export const LIMITS = { items: 100, rows: 200, columns: 12, series: 6, points: 400, str: 2000, md: 20000 };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, max = LIMITS.str): string | undefined => (typeof v === "string" ? v.slice(0, max) : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined);
+const str = (v: unknown, max = LIMITS.str): string | undefined => (typeof v === "string" ? cut(v, max) : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined);
 const fin = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 function open(v: unknown): OpenTarget | undefined {
@@ -74,7 +75,7 @@ function days(v: unknown): WidgetDays | undefined {
   const text = str(v.text, 120), from = str(v.from, 10), today = fin(v.today);
   const marks = Array.isArray(v.marks) && v.marks.length <= 14 && v.marks.every((m) => (DAY_MARKS as readonly unknown[]).includes(m)) ? (v.marks as WidgetDayMark[]) : undefined;
   const bars = !marks && Array.isArray(v.bars) && v.bars.length <= 31 && v.bars.every((n) => fin(n) !== undefined) ? (v.bars as number[]) : undefined;
-  const values = bars && Array.isArray(v.values) && v.values.length === bars.length && v.values.every((s) => typeof s === "string") ? (v.values as string[]).map((s) => s.slice(0, 40)) : undefined;
+  const values = bars && Array.isArray(v.values) && v.values.length === bars.length && v.values.every((s) => typeof s === "string") ? (v.values as string[]).map((s) => cut(s, 40)) : undefined;
   return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(values ? { values } : {}), ...(today !== undefined ? { today } : {}) } : undefined;
 }
 
@@ -106,7 +107,7 @@ export function emptyData(text: string, extra?: Partial<WidgetData>): WidgetData
 const rowsOf = (v: unknown): WidgetItem[] => (Array.isArray(v) ? v : []).slice(0, LIMITS.items * 3).map(item).filter((x): x is WidgetItem => !!x).slice(0, LIMITS.items);
 /** The figure an app gives over its rows or its chart: a whole count, a week's total, or `""` for none (CONTRACT § 3.7). */
 function figure(raw: Record<string, unknown>, d: WidgetData): void {
-  const v = fin(raw.value) ?? (typeof raw.value === "string" ? raw.value.slice(0, 80) : undefined); if (v !== undefined) d.value = v;
+  const v = fin(raw.value) ?? (typeof raw.value === "string" ? cut(raw.value, 80) : undefined); if (v !== undefined) d.value = v;
   const unit = str(raw.unit, 24); if (unit) d.unit = unit;
 }
 

@@ -1,5 +1,6 @@
 // The dashboard document: one per workspace, kept in the app's storage.kv (which is already per workspace).
 // Pure functions only: the store decides when to save.
+import { cut } from "./cut";
 import { patchWidgetStyle, storableWidgetStyle } from "@mini/types";
 import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, WidgetRef } from "./types";
 import { KINDS, MIN_REFRESH, SIZES } from "./types";
@@ -143,16 +144,16 @@ export function newCustom(p: Omit<CustomWidget, "id">): CustomWidget { return { 
 
 // ---------------------------------------------------------------- reading what is stored or imported (never trusted)
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const s = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length ? v.slice(0, max) : undefined);
+const s = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length ? cut(v, max) : undefined);
 const size = (v: unknown, fallback: Size = "m"): Size => ((SIZES as unknown[]).includes(v) ? (v as Size) : fallback);
 
 function cleanMap(v: unknown): MapSpec {
   if (!isObj(v)) return {};
   const out: Record<string, unknown> = {};
   for (const [k, val] of Object.entries(v)) {
-    if (typeof val === "string") out[k] = val.slice(0, 300);
-    else if (k === "item" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, (x as string).slice(0, 300)]));
-    else if (k === "series" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, (x as string).slice(0, 300)]));
+    if (typeof val === "string") out[k] = cut(val, 300);
+    else if (k === "item" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, cut(x as string, 300)]));
+    else if (k === "series" && isObj(val)) out[k] = Object.fromEntries(Object.entries(val).filter(([, x]) => typeof x === "string").map(([kk, x]) => [kk, cut(x as string, 300)]));
     else if (k === "columns" && Array.isArray(val)) out[k] = val.filter(isObj).slice(0, 12).map((c) => ({ title: s(c.title, 60) ?? "", path: s(c.path, 300) ?? "" }));
   }
   return out as MapSpec;

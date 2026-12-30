@@ -1,6 +1,7 @@
 // The last things written down in the Dashboard's box today, so a person sees where a line went and can open it. Pure. Kept in this
 // workspace's storage on this device, three at most, and only for the day; never an ask, which the Agent shows itself, nor an event,
 // which is only made once the person saves it in Schedule.
+import { cut } from "./cut";
 import { BOARD_APP, NOTES_APP } from "./pins";
 import { titled, type Dest } from "@mini/sdk/write-down";
 import type { OpenTarget } from "./types";
@@ -18,7 +19,7 @@ export function capturedFrom(to: Dest, text: string, r: { handler?: string | nul
   const app = r.handler?.split("/")[0], out = isObj(r.output) ? r.output : {};
   if ((to !== "note" && to !== "task") || !app) return null;
   const id = to === "note" && app === NOTES_APP ? idOf(out.id) : to === "task" && app === BOARD_APP && isObj(out.task) ? idOf(out.task.id) : undefined;
-  return { to, title: titled(text).title.replace(/^#{1,6}\s+/, "").slice(0, 120), app, ...(id ? { id } : {}) };
+  return { to, title: cut(titled(text).title.replace(/^#{1,6}\s+/, ""), 120), app, ...(id ? { id } : {}) };
 }
 /** Where it opens: the thing itself when its id is known, else its app. */
 export const captureOpens = (c: Captured): OpenTarget => ({ app: c.app, view: "main", ...(c.id ? { params: c.to === "note" ? { noteId: c.id } : { task: c.id } } : {}) });
@@ -29,6 +30,6 @@ export function readCaptured(v: unknown, now: number): Captured[] {
   return v.items.flatMap((x): Captured[] => {
     if (!isObj(x) || (x.to !== "note" && x.to !== "task") || typeof x.title !== "string" || typeof x.app !== "string" || !/^[A-Za-z0-9][\w.-]{0,199}$/.test(x.app)) return [];
     const id = idOf(x.id);
-    return [{ to: x.to, title: x.title.slice(0, 120), app: x.app, ...(id ? { id } : {}) }];
+    return [{ to: x.to, title: cut(x.title, 120), app: x.app, ...(id ? { id } : {}) }];
   }).slice(0, CAPTURED_MAX);
 }

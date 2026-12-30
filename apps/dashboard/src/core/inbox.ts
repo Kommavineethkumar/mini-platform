@@ -1,6 +1,7 @@
 // "Ask the agent to build this widget": the Agent finishes by calling `dashboard.widget.add.v1` with a widget spec. That
 // headless action writes the spec to an inbox in this app's kv; the open Dashboard (or the next one to open) turns the inbox
 // into widgets. One writer per key, so the worker and the view never overwrite each other's dashboard.
+import { cut } from "./cut";
 import { cleanDashboardPart } from "@mini/types/layoutBundle";
 import { MAX_CUSTOMS, MAX_ITEMS, addInstance, dropUnusedCustoms, refKey, sanitizeDoc, setOrder, setSize, toTop, uid, upsertCustom } from "./doc";
 import { docFromPart } from "./layoutPart";
@@ -42,7 +43,7 @@ export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; en
   let tile: Record<string, unknown> | undefined;
   if (t && t.kind === "widget" && id(t.app) && id(t.widget)) tile = { kind: "widget", app: t.app, widget: t.widget };
   else if (t && t.kind === "action" && id(t.app) && id(t.action)) {
-    tile = { kind: "action", app: t.app, action: t.action, label: typeof t.label === "string" && t.label ? t.label.slice(0, 60) : t.action, ...(t.input && typeof t.input === "object" && !Array.isArray(t.input) ? { input: t.input } : {}) };
+    tile = { kind: "action", app: t.app, action: t.action, label: typeof t.label === "string" && t.label ? cut(t.label, 60) : t.action, ...(t.input && typeof t.input === "object" && !Array.isArray(t.input) ? { input: t.input } : {}) };
   }
   if (!tile) return { inbox: list, error: 'A tile needs a "kind" of "widget" (with "app" and "widget") or "action" (with "app" and "action").' };
   const entry = { id: uid("t"), tile: { ...tile, ...(size ? { size } : {}) }, at: Date.now() };
@@ -114,7 +115,7 @@ export function queueLayout(input: unknown): { entry?: Record<string, unknown>; 
   const o = input as Record<string, unknown> | null;
   const part = o && typeof o === "object" ? cleanDashboardPart(o) : null;
   if (!part) return { error: 'A layout needs "items": [{"widget": "builtin:clock", "size": "m"}, …].' };
-  const name = typeof o!.name === "string" && o!.name.trim() ? o!.name.trim().slice(0, 60) : "Shared layout";
+  const name = typeof o!.name === "string" && o!.name.trim() ? cut(o!.name.trim(), 60) : "Shared layout";
   return { entry: { id: uid("l"), layout: { name, items: part.items, ...(part.customs ? { customs: part.customs } : {}) }, at: Date.now() } };
 }
 

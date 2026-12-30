@@ -1,5 +1,6 @@
 // "New dashboard": empty, a ready-made one from the apps that are here, or a copy of the one in front; and "Name and look" for one that
 // is there. One press on Create makes it and goes to it.
+import { cut } from "../core/cut";
 import { useMemo, useState } from "preact/hooks";
 import { Button, Dialog, Field, RadioGroup } from "@mini/kit";
 import { NAME_MAX, PAGE_TONES, TONE_WORD, freeName, freeTone, type PageTone } from "../core/pages";
@@ -43,7 +44,7 @@ export function NewDashboard() {
     <Dialog title="New dashboard" sub="What you have now stays as it is." width={860} typed={[typed]} first='[role="radio"][aria-checked="true"]' onClose={close} class="nd-dialog"
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!name.trim() || making || pages.full} onClick={() => void make()}>Create dashboard</Button></>}>
       {pages.full ? <p class="bad-t" role="alert">There is room for {list.length} dashboards. Delete one first.</p>
-        : <form class="nd-name" onSubmit={(e) => { e.preventDefault(); void make(); }}><Field label="Name" value={name} onInput={(v) => setTyped(v.slice(0, NAME_MAX))} /></form>}
+        : <form class="nd-name" onSubmit={(e) => { e.preventDefault(); void make(); }}><Field label="Name" value={name} onInput={(v) => setTyped(cut(v, NAME_MAX))} /></form>}
       <RadioGroup class="nd-grid" label="Start with">
         {choices.map((c) => (
           // biome-ignore lint/a11y/useSemanticElements: the kit's RadioGroup moves among buttons, and a card holds a picture and words
@@ -72,7 +73,7 @@ export function PageDialog({ id }: { id: string }) {
     <Dialog title="Name and look" width={440} typed={[name, icon, tone]} first="input" onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={!name.trim()} onClick={() => void save()}>Save</Button></>}>
       <form class="pl" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <div class="pl-top"><PageTile page={{ icon, tone }} size="lg" /><Field label="Name" value={name} onInput={(v) => setName(v.slice(0, NAME_MAX))} /></div>
+        <div class="pl-top"><PageTile page={{ icon, tone }} size="lg" /><Field label="Name" value={name} onInput={(v) => setName(cut(v, NAME_MAX))} /></div>
         <div><span class="pl-l" id="pl-tone">Colour</span>
           <RadioGroup class="pl-tones" labelledBy="pl-tone">
             {/* biome-ignore lint/a11y/useSemanticElements: the kit's RadioGroup moves among buttons, here dots of a colour */}

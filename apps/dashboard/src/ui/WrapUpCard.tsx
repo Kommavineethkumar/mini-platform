@@ -2,6 +2,7 @@
 // folded state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The
 // words and what they rest on are in core/ (wrapup.ts, finished.ts, settle.ts, closeDay.ts). While the card is open, or the morning says what
 // was carried over, and once the day is done, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+import { cut } from "../core/cut";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
@@ -161,7 +162,7 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
         )}
         <div class="wu-line-for">
           <Field label={`One thing for ${next.to}`} value={words} placeholder="Write one thing to start with"
-            hint={`Kept on this device. It shows here from ${next.to} until you tick it off.`} onInput={(v) => { const t = v.slice(0, NOTE_MAX); setTyped(t); wrap.note(t, next.day); }} />
+            hint={`Kept on this device. It shows here from ${next.to} until you tick it off.`} onInput={(v) => { const t = cut(v, NOTE_MAX); setTyped(t); wrap.note(t, next.day); }} />
         </div>
         <span class="wu-end">
           {wrap.canCheckin.value && <Button kind="ghost" title="Open Check-ins with what you finished today picked. Nothing is posted until you post it." onClick={() => go(writeCheckin(Date.now()))}>Write a check-in</Button>}

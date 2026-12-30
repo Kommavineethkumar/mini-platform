@@ -4,6 +4,7 @@
 // A pinned tile is a built-in (`page`, `note`) whose `input` holds what was sent. It is a copy: ticking a line on the tile changes
 // the tile, never the note it came from. `from` is the app Mini named as the sender, never one named in the data, and `back` the
 // sender's own view params that open the thing again in that app.
+import { cut } from "./cut";
 import type { Doc, Instance, Size } from "./types";
 
 /** What the tile keeps of a text at most; the rest stays where it came from, and the person is told. */
@@ -20,7 +21,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const line = (v: unknown, max: number): string | undefined => {
   if (typeof v !== "string") return undefined;
   const t = v.replace(/\s+/g, " ").trim();
-  return t ? (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t) : undefined;
+  return t ? (t.length > max ? `${cut(t, max - 1).trimEnd()}…` : t) : undefined;
 };
 const appId = (v: unknown): string | undefined => (typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(v) ? v : undefined);
 

@@ -6,6 +6,7 @@
 //   - Events that touch the same time are one block, named after the first. All-day events and other people's are left out.
 //   - Free time shorter than LEAST_FREE is only a space. What has passed cannot be used, so free time starts now.
 //   - A day with nothing on it has no line: there is nothing in it to see.
+import { cut } from "./cut";
 import type { WorkingDays } from "@mini/kit";
 import { dayAfter, dayOf } from "./days";
 import type { OpenTarget } from "./types";
@@ -47,7 +48,7 @@ export function dayEvents(out: unknown): DayEvent[] | null {
     const start = stampOf(e.start), end = stampOf(e.end);
     if (start === null || end === null || end <= start || e.mine === false) return [];
     if (String(e.start).endsWith("T00:00") && String(e.end).endsWith("T00:00")) return []; // the whole day
-    const title = typeof e.title === "string" ? e.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
+    const title = typeof e.title === "string" ? cut(e.title.replace(/\s+/g, " ").trim(), TITLE_MAX) : "";
     return [{ title: title || "An event", start, end }];
   }).sort((a, b) => a.start - b.start || b.end - a.end);
 }
@@ -132,7 +133,7 @@ export const tasksFor = (tasks: readonly Task[], day: string): Task[] =>
 export function planIn(p: Piece, t: Pick<Task, "id" | "title">, now: number, project?: string): OpenTarget {
   const start = Math.ceil((Math.max(p.start, now) + (p.now ? 1 : 0)) / (STEP * MIN)) * STEP * MIN, d = new Date(start);
   const minutes = Math.max(STEP, Math.min(PLAN_MOST, Math.floor((p.end - start) / MIN / STEP) * STEP));
-  const title = t.title.slice(0, TITLE_MAX).replace(/[\ud800-\udbff]$/, "").trim();
+  const title = cut(t.title, TITLE_MAX).trim();
   return { app: SCHEDULE_APP, view: "main", params: { planFor: { app: BOARD_APP, task: t.id, title, ...(project !== undefined ? { project } : {}), minutes, start: `${dayOf(start)}T${pad(d.getHours())}:${pad(d.getMinutes())}` }, at: now } };
 }
 /** That day in Schedule. */

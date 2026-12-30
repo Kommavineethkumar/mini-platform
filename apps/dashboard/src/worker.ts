@@ -17,6 +17,7 @@
 //    replaces the widgets the next time the Dashboard opens.
 //  - There can be several dashboards (core/pages.ts). Each action takes an optional `dashboard`, by its name; without one it means the
 //    one in front. A widget's id says by itself which one it is on.
+import { cut } from "./core/cut";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { sanitizeDoc } from "./core/doc";
 import { FRONT_KEY, PAGES_KEY, pageById, pageKey, readPages, type Page } from "./core/pages";
@@ -90,7 +91,7 @@ const queue = (ctx: Ctx, entry: Record<string, unknown>, page?: string) => ctx.c
 /** A widget as an undo names it: what the person or the Dashboard calls it. An app's own title is not known here. */
 const called = (i: Instance, doc: Doc | null): string => {
   const name = i.title ?? (i.ref.t === "builtin" ? builtinSpec(i.ref.id)?.title : i.ref.t === "action" ? i.ref.label : i.ref.t === "custom" ? doc?.customs[i.ref.id]?.title : undefined);
-  return name ? `“${name.length > 40 ? `${name.slice(0, 39).trimEnd()}…` : name}”` : "the widget";
+  return name ? `“${name.length > 40 ? `${cut(name, 39).trimEnd()}…` : name}”` : "the widget";
 };
 
 /** Let go of what was taken off long ago, and of the oldest past `MAX_OFF`. Never fails the change that asked. */

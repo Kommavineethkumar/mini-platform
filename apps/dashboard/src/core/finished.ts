@@ -10,6 +10,7 @@
 //           all other time ("3 quick things, 45 min") is a list of its own that calls nothing finished.
 //   Notes   `notes.todos.ticked.v1`: to-dos that were open at the start of today and are ticked now.
 //   Runs    `agent.runs.list.v1`, the latest 20: runs whose status is done and that ended today.
+import { cut } from "./cut";
 import type { OpenTarget } from "./types";
 import { dayOf } from "./days";
 import { BOARD_APP, type Board } from "./settle";
@@ -20,7 +21,7 @@ export interface DayDone { finished: FinishedLine[]; focused: FinishedLine[] }
 export interface FocusTime { title: string; task: string; minutes: number }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max = 160): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max) : "");
 const same = (t: string): string => t.normalize("NFC").toLocaleLowerCase();
 
 /** "45 min", "1 h 40 min", "2 h". */

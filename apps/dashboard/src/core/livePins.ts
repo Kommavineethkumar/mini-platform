@@ -1,6 +1,7 @@
 // Pinned things that stay alive: which task, event, note or chat a pinned tile is about, what its app says of it now, and the words
 // the tile shows. Pure. The pin itself stays the copy that was sent (core/pins.ts); this is only what was read since, through the
 // read-only actions the apps offer. What cannot be read is told apart from what is gone: only the app's own word makes a thing gone.
+import { cut } from "./cut";
 import { dayShown, daysLeft, leftWords } from "./dates";
 import { whenIn } from "@mini/sdk/write-down";
 import { cutAtLine, isDay, noteLines, NOTE_MAX, type LiveRef, type NoteLine, type NotePin } from "./pins";
@@ -13,7 +14,7 @@ export type LiveKind = LiveRef["k"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const id = (v: unknown): string | undefined => (typeof v === "string" && v !== "" && v.length <= 200 ? v : undefined);
-const text = (v: unknown, max: number): string | undefined => { const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : ""; return t ? t.slice(0, max) : undefined; };
+const text = (v: unknown, max: number): string | undefined => { const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : ""; return t ? cut(t, max) : undefined; };
 
 export interface LiveTask { k: "task"; s: "ok"; id: string; title: string; column: string; columnId: string; due: string | null; done: boolean; /** The column a tick moves it to; absent when a tick is not this person's to give here. */ doneColumn?: string; blocked?: boolean }
 export interface LiveEvent { k: "event"; s: "ok"; /** Absent when Schedule keeps the words to itself: the pin's own title stands. */ title?: string; start: number; end: number; repeats?: boolean }

@@ -1,5 +1,6 @@
 // Widgets kept for one project (Labs: Projects, the shell's `labs.projects`; docs/design/projects.md). Pure: what is stored, and which
 // tiles are a project's own or another's. projectTilesState.ts keeps the record; ui/ProjectTiles.tsx draws the line and the choices.
+import { cut } from "./cut";
 import { TILE_ID, alwaysShown } from "./dayparts";
 import type { Instance } from "./types";
 
@@ -13,7 +14,7 @@ export type KeptRecord = Readonly<Record<string, Kept>>;
 export function parseKept(v: unknown): KeptRecord {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   return Object.fromEntries(Object.entries(v).flatMap(([id, e]: [string, Partial<Kept> | null]): [string, Kept][] => {
-    const name = typeof e?.name === "string" ? e.name.trim().slice(0, 80) : "";
+    const name = typeof e?.name === "string" ? cut(e.name.trim(), 80) : "";
     return TILE_ID.test(id) && name && typeof e?.key === "string" && /^[\w:.-]{1,120}$/.test(e.key) ? [[id, { key: e.key, name, ...(e.only === true ? { only: true as const } : {}) }]] : [];
   }).slice(0, 200));
 }

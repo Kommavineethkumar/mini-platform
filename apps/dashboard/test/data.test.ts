@@ -9,6 +9,12 @@ describe("normalizeWidgetData", () => {
     const d = normalizeWidgetData({ kind: "metric", value: 12, unit: "open", delta: { value: -2, good: true }, caption: "tasks", evil: "<script>", title: 5 });
     expect(d).toEqual({ kind: "metric", title: "5", value: 12, unit: "open", caption: "tasks", delta: { value: -2, good: true } });
   });
+  it("never cuts a long text through an emoji", () => {
+    const long = (n: number) => `${"a".repeat(n - 1)}👍👍`;
+    const d = normalizeWidgetData({ kind: "list", title: long(200), subtitle: long(300), value: long(80), items: [{ title: long(300), badge: long(40), subtitle: long(400) }] });
+    expect(JSON.stringify(d)).not.toContain("\\ud");
+    expect(d.items?.[0]).toMatchObject({ title: "a".repeat(299), badge: "a".repeat(39) });
+  });
   it("bounds list items and fixes their fields", () => {
     const items = Array.from({ length: 300 }, (_, i) => ({ title: `T${i}`, tint: i ? "purple" : "warn", time: "x", open: { app: "a" }, action: { id: "a.b.v1" } }));
     const d = normalizeWidgetData({ kind: "list", items: [{ title: "" }, null, ...items] });

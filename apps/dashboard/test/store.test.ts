@@ -81,6 +81,18 @@ describe("a tile this Dashboard does not know", () => {
 });
 
 describe("Store", () => {
+  it("a long name with an emoji where it is cut is saved whole, never with half of the emoji, which Mini refuses to store", async () => {
+    const saved: unknown[] = [], kv = memoryKv({ [DOC_KEY]: { v: 1, items: [{ id: "one", ref: { t: "app", app: "a", widget: "w" }, size: "m", title: `${"x".repeat(79)}👍 and more` }], customs: {}, edited: true, seeded: [] } });
+    const put = kv.set.bind(kv);
+    kv.set = async (k, v) => { if (JSON.stringify(v).includes("\\ud83d")) throw new Error("Request body is not valid: unexpected end of hex escape"); saved.push(k); return put(k, v); };
+    const s = new Store({ host: fakeHost({}, [decl("a", "w", "W")]), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    s.resize("one", "l"); await s.flush();
+    expect(s.toastText.value).toBeUndefined();
+    expect(saved).toEqual([DOC_KEY]);
+    expect(kv.data.get(DOC_KEY)).toMatchObject({ items: [{ size: "l", title: "x".repeat(79) }] });
+    s.dispose();
+  });
   it("a late answer to what a widget showed before does not take the place of what it is set to show now", async () => {
     const slow: ((v: unknown) => void)[] = [];
     const host = fakeHost({ invokeRead: (_a, input) => ((input as { list?: string }).list === "old" ? new Promise((done) => { slow.push(done); }) : Promise.resolve({ kind: "metric", value: 2 })) }, [decl("a", "w", "W")]);

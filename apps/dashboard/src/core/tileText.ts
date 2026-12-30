@@ -1,5 +1,6 @@
 // "Send to…" on a tile: what it says, as something another app can take. Pure. A page goes as a page, everything else as text a
 // person could have typed. What a widget marks private stays out, as does its look, its buttons and where its rows open.
+import { cut } from "./cut";
 import type { QuickLink } from "./builtins";
 import { fmtNumber, fmtX } from "./format";
 import { pinOf, pinTitle, webUrl } from "./pins";
@@ -47,7 +48,7 @@ export function widgetText(d: WidgetData): string {
     }
     default: return "";
   }
-  return lines.join("\n").trim().slice(0, MAX_TEXT);
+  return cut(lines.join("\n").trim(), MAX_TEXT);
 }
 
 /** The Dashboard's own view params that show this tile again: what `back` carries, an id and nothing else. */

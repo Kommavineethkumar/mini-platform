@@ -5,6 +5,7 @@
 //   the team layout           app settings the portal serves (`orgSettings` in the manifest: `layout`, `layoutMode`)
 //
 // Nothing here changes a decision the organization has not published: `person` and "not published" both mean the person's own setting.
+import { cut } from "./cut";
 import { cleanSharedCustom } from "@mini/types/layoutBundle";
 import { refKey } from "./doc";
 import { builtinSpec } from "./builtins";
@@ -85,7 +86,7 @@ export function parseTeamLayout(values: unknown): TeamLayout | null {
     seen.add(refKey(ref));
     if (ref.t === "custom" && parsedCustoms[ref.id]) usedCustoms[ref.id] = parsedCustoms[ref.id];
     items.push({ ref, ...((SIZES as unknown[]).includes(o.size) ? { size: o.size as Size } : {}) });
-    if (ref.t === "action" && typeof o.label === "string" && o.label) ref.label = o.label.slice(0, 60);
+    if (ref.t === "action" && typeof o.label === "string" && o.label) ref.label = cut(o.label, 60);
   }
   if (!items.length) return null;
   return { mode: values.layoutMode === "fixed" ? "fixed" : "suggested", items, ...(Object.keys(usedCustoms).length ? { customs: usedCustoms } : {}) };

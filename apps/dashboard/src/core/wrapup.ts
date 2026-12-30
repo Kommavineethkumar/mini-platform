@@ -11,6 +11,7 @@
 // In an organisation's workspace the host lists no widget of an app for the person alone (Focus), so its part is left out there.
 // An app that is not installed is left out. One that could not be read, or has not answered yet, is named in one quiet line,
 // never shown as "nothing".
+import { cut } from "./cut";
 import type { RequestsResult } from "../client";
 import type { OpenTarget, WidgetData } from "./types";
 import { aheadOf, sameName, type Planned } from "./closeDay";
@@ -90,7 +91,7 @@ export interface Wrap {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown, max = 160): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const text = (v: unknown, max = 160): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max) : "");
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -236,7 +237,7 @@ export function parseRecord(v: unknown): WrapRecord {
 
 /** The notes with the one written on `day` set to `words` (none when empty), oldest first. `from`: the day it is for, when that is not simply the next. */
 export function withNote(notes: WrapNote[], day: string, words: string, from?: string): WrapNote[] {
-  const t = words.replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
+  const t = cut(words.replace(/\s+/g, " ").trim(), NOTE_MAX);
   const rest = notes.filter((n) => n.day !== day);
   return (t ? [...rest, { day, text: t, ...(from && from > nextDay(day) ? { from } : {}) }] : rest).sort((a, b) => a.day.localeCompare(b.day)).slice(-NOTES_KEPT);
 }
