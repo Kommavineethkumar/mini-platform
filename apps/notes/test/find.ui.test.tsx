@@ -63,6 +63,20 @@ const rows = async () => {
 };
 
 describe("find in a note", () => {
+  it("letters typed before the bar is there go to the bar, not over the words in the note", async () => {
+    await mount(true);
+    const key = (k: string, init: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }); box().dispatchEvent(e); return e.defaultPrevented; };
+    let taken: boolean[] = [];
+    await act(async () => { box().setSelectionRange(0, 3); key("f", ctrl); taken = ["p", "o", "x", "Backspace", "t"].map((k) => key(k)); });
+    await tick(4);
+    expect(taken).toEqual([true, true, true, true, true]);
+    expect(field().value).toBe("pot");
+    expect(count()).toBe("1 of 1");
+    expect([field().selectionStart, field().selectionEnd]).toEqual([3, 3]);
+    // The note has the keys back as soon as the bar is there.
+    expect(key("a")).toBe(false);
+    expect(box().value).toBe(TEXT);
+  });
   it("off: the key goes to the search over the notes, and More has no row for it", async () => {
     await mount(false);
     expect(await press(box(), "f", ctrl)).toBe(true);

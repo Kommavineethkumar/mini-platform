@@ -56,7 +56,9 @@ export function FindBar({ find, taRef, previewRef, mode, draft, text, fixed, com
     }
     bring.current = true;
     field.current?.focus({ preventScroll: true });
-    field.current?.select();
+    if (last.early) field.current?.setSelectionRange(last.query.length, last.query.length); else field.current?.select();
+    last.early = false;
+    find.arrived();
   }, [find.open]);
 
   useLayoutEffect(() => { Object.assign(last, { query, insert, matchCase, replacing }); }, [query, insert, matchCase, replacing]);
