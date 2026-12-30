@@ -20,6 +20,18 @@ describe("Office files", () => {
     const d = await read("a.pptx", deck([{ shapes: shape("title", ["Plans"]) + shape("body", ["One", "Two"]) }]));
     expect(d.kind).toBe("slides"); expect(d.text).toMatch(/Plans[\s\S]*One[\s\S]*Two/);
   });
+  it("Excel says a day and a time as they are read, and numbers as they are kept", async () => {
+    const formats = [0, 14, 22, 20, 164, 165, 4, 9, 46], own = '<numFmts><numFmt numFmtId="164" formatCode="[$-407]d\\.\\ mmmm\\ yyyy;@"/><numFmt numFmtId="165" formatCode="&quot;Due day &quot;0"/></numFmts>';
+    const styles = `${own}<cellXfs>${formats.map((id) => `<xf numFmtId="${id}"/>`).join("")}</cellXfs>`;
+    const cells = (values: [style: number, value: string][]) => `<row r="1">${values.map(([s, v], i) => `<c r="${String.fromCharCode(65 + i)}1" s="${s}"><v>${v}</v></c>`).join("")}</row>`;
+    const line = async (values: [number, string][], options = {}) => (await read("a.xlsx", book([{ name: "S", rows: cells(values) }], { styles, ...options }))).text.split("\n")[1]?.split("\t");
+    expect(await line([[0, "46380"], [1, "46380"], [2, "46380.4375"], [3, "0.4375"], [4, "46380"], [5, "46380"], [6, "1234.5"], [7, "0.2"], [8, "1.5"]]))
+      .toEqual(["46380", "2026-12-24", "2026-12-24 10:30", "10:30", "2026-12-24", "46380", "1234.5", "0.2", "36:00"]);
+    expect(await line([[1, "44918"]], { pr: '<workbookPr date1904="1"/>' })).toEqual(["2026-12-24"]);
+    expect(await line([[1, "1"], [1, "0"], [1, "-5"], [1, "1e99"]])).toEqual(["1900-01-01", "0", "-5", "1e99"]);
+    // The styles are damaged: the words are still read.
+    expect(await line([[1, "46380"]], { styles: "<cellXfs>" })).toEqual(["46380"]);
+  });
   it("a long one is cut, and says so apart from its words", async () => {
     const r = await read("a.docx", word(Array.from({ length: 300 }, (_, i) => p(`Line ${i} of it`)).join("")), 500);
     expect(r.cut).toBe(true); expect(r.text.length).toBeLessThanOrEqual(520); expect(r.text).not.toContain("[cut");

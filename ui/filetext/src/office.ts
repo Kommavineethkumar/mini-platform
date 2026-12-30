@@ -34,6 +34,7 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_PART_BYTES = 20 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 40 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
+const MAX_STYLE_BYTES = 2 * 1024 * 1024;
 const MAX_SHEETS = 20;
 const MAX_ROWS = 200;
 /** Pictures of one document or slide that are shown. */
@@ -357,9 +358,10 @@ function cellValue(c: Element, shared: string[]): string {
 /**
  * How a sheet writes its numbers, for a page that shows them: a day is kept as a count of days and a share as 0.4, so the plain value
  * says little. Days, times, percents and rounded or grouped numbers with their currency; any other format shows the value. Days and
- * numbers are written the way this device writes them.
+ * numbers are written the way this device writes them. `words`: for a reader of the words, who has no use for "46380" where the sheet
+ * shows a day: days and times alone, as 2026-12-24 and 10:30, and every number as it is kept.
  */
-function sheetFormats(styles: Element | undefined, from1904: boolean): (cell: Element, value: string) => string {
+function sheetFormats(styles: Element | undefined, from1904: boolean, words = false): (cell: Element, value: string) => string {
   const BUILT_IN: Readonly<Record<string, string>> = { 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 14: "d/m/y", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm", 19: "h:mm:ss", 20: "h:mm", 21: "h:mm:ss", 22: "d/m/y h:mm", 37: "#,##0", 38: "#,##0", 39: "#,##0.00", 40: "#,##0.00", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss" };
   const own = new Map(kids(first(styles, "numFmts"), "numFmt").map((f) => [attr(f, "numFmtId") ?? "", attr(f, "formatCode") ?? ""]));
   const codes = kids(first(styles, "cellXfs"), "xf").map((x) => { const id = attr(x, "numFmtId") ?? ""; return own.get(id) ?? BUILT_IN[id] ?? ""; });
@@ -370,18 +372,25 @@ function sheetFormats(styles: Element | undefined, from1904: boolean): (cell: El
     if (!value || !Number.isFinite(n) || (type && type !== "n")) return value;
     const code = (codes[Number(attr(cell, "s") ?? 0)] ?? "").slice(0, 200).split(";")[0] ?? "";
     const plain = Number.isInteger(n) ? value : String(Number(n.toPrecision(12)));
-    if (!code || /general|@/i.test(code)) return plain;
+    if (!code || /general|@/i.test(code)) return words ? value : plain;
     // What is written as it stands, apart from the pattern: a currency or a unit.
     const sign = /\[\$([^\]-]{0,8})[^\]]*\]/.exec(code)?.[1] ?? "";
     const pattern = code.replace(/"[^"]*"|\\.|\[\$[^\]]*\]|[_*]./g, "");
     if (/\[h+\]/i.test(pattern)) { const min = Math.round(Math.abs(n) * 1440); return `${n < 0 ? "-" : ""}${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`; }
     const bare = pattern.replace(/\[[^\]]*\]/g, "");
     if (/[dyhs]|m/i.test(bare)) {
-      const at = Math.round((n + (from1904 ? 1462 : 0) - 25569) * 86_400) * 1000;
-      if (!(Math.abs(at) < 8e14)) return plain;
+      // Excel counts a 29 February 1900 that never was.
+      const at = Math.round((n + (from1904 ? 1462 : n >= 1 && n < 60 ? 1 : 0) - 25569) * 86_400) * 1000;
+      if (!(Math.abs(at) < 8e14)) return words ? value : plain;
       const days = /[dy]|mmm/i.test(bare), time = /[hs]/i.test(bare);
+      if (words) {
+        const said = new Date(at).toISOString(), clock = said.slice(11, said.slice(17, 19) === "00" ? 16 : 19);
+        if (n < 0 || (n < 1 && !time)) return value;
+        return n >= 1 && (days || !time) ? `${said.slice(0, 10)}${time && clock !== "00:00" ? ` ${clock}` : ""}` : clock;
+      }
       return day({ ...(days ? { dateStyle: "medium" as const } : {}), ...(time ? { timeStyle: "short" as const } : {}), ...(!days && !time ? { dateStyle: "medium" as const } : {}) }, at);
     }
+    if (words) return value;
     if (!/[0#?]/.test(bare)) return plain;
     const digits = Math.min(10, /\.([0#?]+)/.exec(bare)?.[1]?.length ?? 0), least = Math.min(digits, /\.(0*)/.exec(bare)?.[1]?.length ?? 0);
     const of = (x: number) => x.toLocaleString(undefined, { minimumFractionDigits: least, maximumFractionDigits: digits, useGrouping: bare.includes(",") });
@@ -462,7 +471,9 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
     if (body) wordLines(body, out, look && { picture: await pictures("word/document.xml"), mark: listMarks(await xml("word/numbering.xml")), styled: styledLists(await xml("word/styles.xml")) });
   } else if (kind === "sheet") {
     const book = await xml("xl/workbook.xml");
-    const written = look && sheetFormats(await xml("xl/styles.xml"), /^(1|true)$/i.test(attr(first(book, "workbookPr"), "date1904") ?? ""));
+    // They only say how a number is written, so damaged ones, or more of them than there is room for, are no reason to read nothing.
+    const styles = look || (entries.get("xl/styles.xml")?.unpacked ?? 0) <= MAX_STYLE_BYTES ? await xml("xl/styles.xml").catch(() => undefined) : undefined;
+    const written = sheetFormats(styles, /^(1|true)$/i.test(attr(first(book, "workbookPr"), "date1904") ?? ""), !look);
     const listed = kids(first(book, "sheets"), "sheet").map((s, i) => ({
       name: attr(s, "name") || `Sheet ${i + 1}`, hidden: /^(hidden|veryHidden)$/.test(attr(s, "state") ?? ""), id: relId(s),
     }));
@@ -483,7 +494,7 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
           const i = colIndex(attr(c, "r"));
           pos = i >= 0 ? i : pos + 1;
           // The first cell of a column wins, and a cell is cut before anything scans it.
-          if (pos < MAX_COLS && cells[pos] === undefined) { const v = cellValue(c, shared).slice(0, MAX_CELL_CHARS); cells[pos] = flat(written ? cleanText(written(c, v)) : v); }
+          if (pos < MAX_COLS && cells[pos] === undefined) { const v = cellValue(c, shared).slice(0, MAX_CELL_CHARS); cells[pos] = flat(cleanText(written(c, v))); }
         }
         const line = Array.from(cells, (x) => x ?? "").join("\t").replace(/\t+$/, "");
         if (!line.trim()) continue;
