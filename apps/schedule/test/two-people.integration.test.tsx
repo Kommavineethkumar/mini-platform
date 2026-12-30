@@ -555,8 +555,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha turns on taking turns, she and Ben
   try {
     const [asha, ben, cat, vic] = ["Asha", "Ben", "Cat", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
     const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
-    // Weekly since last week, so tonight's is the next one, and last week's is over.
-    const HOUR = 3_600_000, date = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 7 * n); return d.setHours(22, 0, 0, 0); };
+    // Weekly since last week, so tonight's is the next one, and last week's is over. At ten, or a little from now when it is past that.
+    const soon = new Date(Date.now() + 5 * 60_000), [h, m] = soon.getHours() >= 22 ? [soon.getHours(), soon.getMinutes()] : [22, 0];
+    const HOUR = 3_600_000, date = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 7 * n); return d.setHours(h, m, 0, 0); };
     const start = date(-1), days = { from: dayKey(date(-1)), to: dayKey(date(3)) };
     const event: ScheduleEvent = { title: "Planning", kind: "meeting", start, end: start + HOUR, repeat: "weekly", host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }, { id: cat.id, name: "Cat" }] };
     await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", event);
