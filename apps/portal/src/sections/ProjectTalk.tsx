@@ -10,6 +10,7 @@ import { itemRefOf } from "../itemDiscussions";
 import { useResource } from "../kitx";
 import { messagesFor } from "../messagesClient";
 import { useOnScreen } from "../onScreen";
+import { onMissed } from "../missed";
 import * as api from "../portal";
 import type { ProjectRow } from "../projects";
 import { asRead } from "../sendTo";
@@ -52,14 +53,16 @@ function Talk({ row, projectId }: { row: ProjectRow; projectId: string }) {
   useEffect(() => {
     if (!seen) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => { timer ??= setTimeout(() => { timer = undefined; if (mini.visible !== false) void again.current(); }, SETTLE_MS); };
     const soon = (e: MiniEvent) => {
       const ours = (!e?.account || e.account === s.account) && typeof e?.orgId === "string" && bare(e.orgId) === org;
       // Between two people is never a project's.
-      if (ours && (e.data as { kind?: string } | undefined)?.kind !== "dm") timer ??= setTimeout(() => { timer = undefined; if (mini.visible !== false) void again.current(); }, SETTLE_MS);
+      if (ours && (e.data as { kind?: string } | undefined)?.kind !== "dm") later();
     };
     const offs: ((() => void) | undefined)[] = [];
     try {
       offs.push(mini.on("portal.message.created", soon));
+      offs.push(onMissed(s.account, org, later));
       offs.push(mini.on("portal.event", (e) => { if (e?.action === "conversation.renamed") soon(e); }));
       offs.push(mini.onActive?.((on) => { if (on && readAt.current && Date.now() - readAt.current >= STALE_MS) void again.current(); }));
     } catch { /* outside the shell nothing says so */ }

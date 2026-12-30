@@ -10,6 +10,7 @@ import { addressParts, noticeText, type Address, type Conversation, type Message
 import type { MiniMessages } from "@mini/sdk";
 import * as api from "./portal";
 import { mini } from "./host";
+import { onMissed } from "./missed";
 import type { HandoffInbox, RunHandoff } from "./runHandoffs";
 import { nextExpiry, offersAnswered, offersWaiting, seenKey, seenOf, withSeen } from "./runOffers";
 import { asRead } from "./sendTo";
@@ -91,7 +92,7 @@ function useTalks(s: Session): Pick<Waiting, "unread" | "talks" | "talkFailed"> 
     try {
       // A channel's messages change neither the count nor a row here.
       offs.push(mini.on("portal.message.created", e => { if (ours(e) && (e.data as { kind?: string } | undefined)?.kind !== "channel") soon(); }));
-      offs.push(mini.on("portal.resync", e => { if (ours(e)) soon(); }));
+      offs.push(onMissed(s.account, org, soon));
     } catch { /* no host events: the window coming back still reads */ }
     const read = (r: Read) => {
       if (r.account === s.account && r.org === org) setReads(was => ((was.get(r.id) ?? 0) >= r.seq ? was : new Map(was).set(r.id, r.seq)));

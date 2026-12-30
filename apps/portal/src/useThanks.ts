@@ -1,6 +1,7 @@
 // Thanks the reader may see, page by page: read when they are looked at, and again when one comes, goes or changes.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini, toPortalError } from "./host";
+import { onMissed } from "./missed";
 import type { Thanked } from "./thanks";
 import * as api from "./thanksApi";
 import { bare } from "./util";
@@ -40,7 +41,7 @@ export function useThanks(account: string, org: string, filter: api.ThanksFilter
     const offs: ((() => void) | undefined)[] = [];
     try {
       offs.push(mini.on?.("portal.event", (e) => { if (e?.action === "thanks.changed" && e.account === account && bare(String(e.orgId ?? "")) === org) again(); }));
-      offs.push(mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) again(); }));
+      offs.push(onMissed(account, org, again));
     } catch { /* no host events: it is read again when it is opened again */ }
     return () => { turn.current++; clearTimeout(soon); for (const off of offs) off?.(); };
   }, [read, on]);

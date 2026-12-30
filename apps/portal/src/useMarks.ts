@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { ChatMessage } from "@mini/types";
 import { mini, toPortalError } from "./host";
+import { onMissed } from "./missed";
 import { toast } from "./kitx";
 import { isMine, patched, withMine, type Mark, type Marked } from "./marks";
 import * as api from "./portal";
@@ -71,7 +72,7 @@ export function useMarks({ account, org, conversation, me, items, ready }: { acc
         const seq = (e.detail as { seq?: unknown } | undefined)?.seq;
         if (typeof seq === "number" && covered.current && seq >= span.current.oldest) void read(seq - 1, seq);
       }),
-      mini.on?.("portal.resync", again),
+      onMissed(account, org, again),
     ];
     return () => { for (const off of offs) off?.(); };
   }, [account, org, conversation, read]);

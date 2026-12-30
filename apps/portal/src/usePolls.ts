@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { ChatMessage, Message } from "@mini/types";
 import { mini, toPortalError } from "./host";
+import { onMissed } from "./missed";
 import { toast } from "./kitx";
 import { pollWords, pressed, withVote, type Poll, type PollInput } from "./polls";
 import * as api from "./portal";
@@ -103,8 +104,8 @@ export function usePolls({ account, org, conversation, me, items, ready }: { acc
         const seq = (e.detail as { seq?: unknown } | undefined)?.seq;
         if (typeof seq === "number" && held(seq)) void read(seq - 1, seq);
       }),
-      mini.on?.("portal.resync", (e) => {
-        if ((e?.account && e.account !== account) || !seqs.current.length || first.current !== visit.current) return;
+      onMissed(account, org, () => {
+        if (!seqs.current.length || first.current !== visit.current) return;
         void read(Math.min(...seqs.current) - 1, Math.max(...seqs.current));
       }),
     ];

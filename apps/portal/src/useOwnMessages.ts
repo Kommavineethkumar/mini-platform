@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Message } from "@mini/types";
 import { mini } from "./host";
+import { onMissed } from "./missed";
 import type { Later, Saved } from "./ownMessages";
 import * as api from "./portal";
 import { bare } from "./util";
@@ -37,7 +38,7 @@ function useOwnList<T extends { id: string }>(on: boolean, read: () => Promise<T
     void load();
     const offs = [
       mini.on?.("portal.event", (e) => { if (e?.account === account && bare(String(e.orgId ?? "")) === org && news(e as News, held.current ?? [])) void load(); }),
-      mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) void load(); }),
+      onMissed(account, org, () => void load()),
     ];
     return () => { turn.current++; for (const off of offs) off?.(); };
   }, [on, load]);

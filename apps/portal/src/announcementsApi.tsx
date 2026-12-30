@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "p
 import type { MiniEvent } from "@mini/types";
 import { NOWHERE, announcementOf, homeOf, pageOf, readersOf, type Announcement, type AnnouncementsHome, type AnnouncementsPage, type Change, type NewAnnouncement, type Readers } from "./announcements";
 import { mini, toPortalError, type PortalError } from "./host";
+import { onMissed } from "./missed";
 import { isMissingRoute, portalRequest, withFreshPortalReads } from "./portal";
 import { useSession } from "./session";
 import { bare } from "./util";
@@ -97,7 +98,7 @@ export function AnnouncementsProvider({ children }: { children?: ComponentChildr
     try {
       // The event says only that there is something to read again; which one, the portal tells those who may read it.
       offs.push(mini.on("portal.event", (e) => { if (ours(e) && e.action === "announcement.changed") soon("changed"); else if (ours(e) && e.action === "announcement.confirmed") soon("confirmed"); }));
-      offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon("changed"); }));
+      offs.push(onMissed(s.account, org, () => soon("changed")));
     } catch { /* no host events: coming back still reads */ }
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [s.account, org]);

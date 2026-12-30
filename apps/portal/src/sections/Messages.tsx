@@ -61,6 +61,7 @@ import { useOwnMessages, type OwnMessages } from "../useOwnMessages";
 import { atText } from "../polls";
 import { isGone, keptMessages, useKept, type KeptMessages } from "../keptMessages";
 import { lookAgain, notReached } from "../reach";
+import { onMissed } from "../missed";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
 import { useLinkedMessage } from "./LinkedMessage";
@@ -414,8 +415,7 @@ export function Messages() {
         // Known conversations with inline messages are already up-to-date; only refetch when new or missing inline payload.
         if (!known || !m) soon();
       }));
-      offs.push(mini.on("portal.resync", (e: any) => {
-        if (!ours(e)) return;
+      offs.push(onMissed(s.account, org, () => {
         // What was corrected or taken back meanwhile is not told one by one: the lines and the kept copies are read again too.
         fetched.current.clear();
         book.missed();

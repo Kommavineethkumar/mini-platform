@@ -9,6 +9,7 @@ import { quoteOf, type Quote } from "../answering";
 import { messageOfKey } from "../fromMessage";
 import { mini, toPortalError } from "../host";
 import { linkPlace } from "../itemDiscussions";
+import { onMissed } from "../missed";
 import * as api from "../portal";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -37,7 +38,7 @@ export function useLinkedMessage(link: ItemLink, names: Names, me: Address): Quo
       mini.on?.("portal.event", (e) => {
         if (e?.action === "message.changed" && e.account === account && bare(String(e.orgId ?? "")) === org && (e.detail as { message?: unknown } | undefined)?.message === message) read();
       }),
-      mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) read(); }),
+      onMissed(account, org, read),
     ];
     return () => { turn = -1; for (const off of offs) off?.(); };
   }, [account, org, conversation, message]);

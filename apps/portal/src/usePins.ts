@@ -1,6 +1,7 @@
 // The messages pinned to the top of one open conversation: read with it, followed live, and changed for everyone in it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "./host";
+import { onMissed } from "./missed";
 import * as api from "./portal";
 import { bare } from "./util";
 
@@ -36,7 +37,7 @@ export function usePins({ account, org, conversation, ready }: { account: string
         const message = (e.detail as { message?: unknown } | undefined)?.message;
         if (e.action === "message.pinned" || (e.action === "message.changed" && held.current.some((p) => p.id === message))) void read();
       }),
-      mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) void read(); }),
+      onMissed(account, org, () => void read()),
     ];
     return () => { asked.current++; shown.current = asked.current; for (const off of offs) off?.(); };
   }, [account, org, conversation, ready, read]);

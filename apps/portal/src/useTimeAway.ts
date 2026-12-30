@@ -3,6 +3,7 @@
 // is said. A guest does not ask, and a Portal without it answers null.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "./host";
+import { onMissed } from "./missed";
 import { useResource, type Resource } from "./kitx";
 import * as api from "./portal";
 import type { Session } from "./session";
@@ -30,11 +31,12 @@ export function useTimeAway(s: Session, on = true): Resource<AwayRead | null> & 
     heard.add(now);
     const offs: ((() => void) | undefined)[] = [];
     try {
-      // After a lost connection what was missed is not told one by one: `portal.resync` says to read again.
-      for (const kind of ["portal.event", "portal.resync"] as const) offs.push(mini.on?.(kind as string, (raw) => {
+      offs.push(mini.on?.("portal.event" as string, (raw) => {
         const e = raw as { action?: unknown; account?: unknown; orgId?: unknown } | null;
-        if ((kind === "portal.resync" || e?.action === "time_away.changed") && e?.account === s.account && typeof e.orgId === "string" && bare(e.orgId) === org) read();
+        if (e?.action === "time_away.changed" && e.account === s.account && typeof e.orgId === "string" && bare(e.orgId) === org) read();
       }));
+      // After a gap what was missed is not told one by one.
+      offs.push(onMissed(s.account, org, read));
     } catch { /* outside the shell nothing says so */ }
     return () => { heard.delete(now); clearTimeout(timer); for (const off of offs) off?.(); };
   }, [reads, s.account, org]);

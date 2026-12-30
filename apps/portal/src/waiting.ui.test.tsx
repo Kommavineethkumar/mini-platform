@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async original => {
     context: {}, get visible() { return w.visible; }, messages: { at }, onActive: () => () => {}, activeInterval: () => () => {},
     kv: { get: async (k: string) => w.kv.get(k), set: async (k: string, v: unknown) => { w.kv.set(k, v); }, list: async () => [], delete: async () => {} },
     on: (t: string, f: (e: unknown) => void) => { const s = w.on.get(t) ?? new Set(); s.add(f); w.on.set(t, s); return () => s.delete(f); },
+    onResync: (f: () => void) => { const s = w.on.get("back") ?? new Set(); s.add(f); w.on.set("back", s); return () => s.delete(f); },
     portal: { request: async () => ({}) }, ui: { openView() {}, island() {} },
   } };
 });
@@ -153,4 +154,12 @@ it("says so when a linked offer is no longer there", async () => {
   await act(async () => { render(h(SessionProvider, { session: linked, children: h(RunHandoffs, { account: "acct", org: "org1" }) }), root); });
   await vi.waitFor(() => expect(root.textContent).toContain("This offer is no longer here. The sender may have taken it back."));
   expect([...root.querySelectorAll("button")].some(b => b.textContent === "Accept handoff")).toBe(false);
+});
+
+it("counts what came while this computer slept, once the page hears Mini again", async () => {
+  await open();
+  w.convs = [conv("c1", 2)];
+  await act(async () => { for (const f of [...w.on.get("back") ?? []]) f({}); });
+  await settle();
+  expect(counts()).toBe("2/0");
 });

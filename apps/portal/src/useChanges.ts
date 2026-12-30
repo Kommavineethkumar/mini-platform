@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "preact/hooks";
 import type { ChatMessage, Message, MiniEvent } from "@mini/types";
 import type { ConversationHandle } from "@mini/sdk";
 import { mini } from "./host";
+import { onMissed } from "./missed";
 import { bare } from "./util";
 
 /** The most messages one read covers. */
@@ -36,9 +37,9 @@ export function useChanges({ account, org, conversation, handle, items, ready, o
         const seq = (e.detail as { seq?: unknown } | undefined)?.seq;
         if (typeof seq === "number" && seqs().includes(seq)) void read(h, seq);
       }),
-      mini.on?.("portal.resync", async (e) => {
+      onMissed(account, org, async () => {
         const h = handle.current, all = seqs();
-        if (!h || !all.length || (e?.account && e.account !== account)) return;
+        if (!h || !all.length) return;
         const last = Math.max(...all), turn = count.current;
         for (let from = Math.min(...all) - 1; from < last; from += SPAN) {
           const page = await h.history(from, Math.min(SPAN, last - from)).catch(() => null);
