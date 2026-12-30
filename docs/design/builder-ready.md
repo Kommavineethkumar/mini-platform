@@ -400,7 +400,9 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **A crew has one entry a day on a site.** In Site diary the form says who already wrote it. When two people wrote it at once, or offline, both
   stay to read, the hours of the first count, and it says so. A working day without an entry shows as a gap once the diary has begun.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
-- **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
+- **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own. The main
+  button never adds to an example: it asks first for what the new record belongs to (`withOwn`), and a record that could do without one stays
+  the person's own when they pick an example for it in the form; that one is kept with it (`test/ready-first.test.ts`).
 
 ## What every one does
 

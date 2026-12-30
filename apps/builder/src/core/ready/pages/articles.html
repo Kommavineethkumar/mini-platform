@@ -423,7 +423,7 @@ function drawPictures() {
 
 // ---- Around it ----
 const newArticle = (given = {}) => {
-  const i = given.issue ? TABLES.issues.get(given.issue) : picked() && picked() !== NONE && !picked().published ? picked() : null;
+  const i = given.issue ? TABLES.issues.get(given.issue) : picked() && picked() !== NONE && !picked().published && !picked().demo ? picked() : null;
   edit("articles", { given: { issue: i?.id, writer: me(), editor: i?.lead && !isMe(i.lead) ? i.lead : "", place: i ? inIssue(i).length + 1 : null, ...given }, then: openArticle });
 };
 function openArticle(a) {

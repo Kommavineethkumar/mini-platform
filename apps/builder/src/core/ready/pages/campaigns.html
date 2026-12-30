@@ -269,7 +269,7 @@ $("say").addEventListener("cancel", (e) => {
 });
 
 // ---- Calendar ----
-const newPiece = (given) => { const c = picked() || goingOn()[0]; edit("pieces", { given: { campaign: c?.id, who: me(), asks: isMe(c?.lead) ? "" : c?.lead, ...given }, then: (p) => (given?.day ? redraw() : openPiece(p)) }); };
+const newPiece = (given) => withOwn("campaigns", newCampaign, (first) => { const c = TABLES.campaigns.get(first) || picked() || goingOn()[0]; edit("pieces", { given: { campaign: c?.id, who: me(), asks: isMe(c?.lead) ? "" : c?.lead, ...given }, then: (p) => (given?.day ? redraw() : openPiece(p)) }); });
 function drawMonth() {
   const all = chosen(), none = all.filter((p) => !p.day && !p.done);
   if (view === "month") month($("month"), { records: all.filter((p) => p.day), date: "day", title: (p) => `${p.done ? "\u2713 " : ""}${p.piece}`, fixed: (p) => p.done || !may("edit", "pieces", p.id), onOpen: (id) => openPiece(TABLES.pieces.get(id)), onMove: (id, values) => TABLES.pieces.update(id, values), ...(may("add", "pieces") ? { onDay: (day) => newPiece({ day }) } : {}) });
@@ -339,7 +339,7 @@ function again(c) {
     show("work");
   } });
 }
-const newCampaign = () => edit("campaigns", { given: { lead: me() }, then: (c) => { save("campaign", c.id); show("work"); } });
+const newCampaign = (then) => edit("campaigns", { given: { lead: me() }, ...(then && { title: "First, what is the campaign?", why: "Give it a name, and what it is for. The pieces go in it." }), then: (c) => { save("campaign", c.id); show("work"); then?.(c); } });
 
 function openPiece(p) { const c = picked(); if (c ? c.id !== p.campaign : campaignOf(p)?.done) save("campaign", p.campaign); save("open", p.id); $("panes").dataset.view = "detail"; show("work"); scrollTo(0, 0); }
 function openRecord(table, r) {
@@ -350,8 +350,8 @@ function openRecord(table, r) {
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
 $("new").addEventListener("click", () => newPiece());
-$("first").addEventListener("click", newCampaign);
-$("add-campaign").addEventListener("click", newCampaign);
+$("first").addEventListener("click", () => newCampaign());
+$("add-campaign").addEventListener("click", () => newCampaign());
 $("add-picture").addEventListener("click", () => edit("pictures", { given: { campaign: picked()?.id } }));
 
 const widget = () => {

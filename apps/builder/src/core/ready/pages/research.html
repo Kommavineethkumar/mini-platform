@@ -152,7 +152,7 @@ function drawStudy() {
   const done = doneIn(s), goal = Math.max(s.people || 0, talksOf(s).length);
   $("study").replaceChildren(...[name, taker("studies", s.id, s.lead, s.ask, () => changeAll("studies", [[s.id, { lead: me() }]], "You look after it"), "Look after it", "Nobody looks after it yet"),
     make("span", "sub grow", line(goal ? `${done} of ${goal} interviews done` : "No interview yet", s.closed ? "Answered" : s.by && `Answer by ${nearly(s.by)}`)),
-    ...talk("studies", s), changer("Change", "quiet", "studies", s.id, () => edit("studies", { id: s.id }), "change study"), adder("New question", "quiet", "studies", newStudy, "new study")].filter(Boolean));
+    ...talk("studies", s), changer("Change", "quiet", "studies", s.id, () => edit("studies", { id: s.id }), "change study"), adder("New question", "quiet", "studies", () => newStudy(), "new study")].filter(Boolean));
 }
 
 function drawTalks() {
@@ -349,7 +349,7 @@ function asText() {
   return [s.ask, `${count(doneIn(s), "interview")}, ${dateWords(today())}`, ...all.flatMap((f) => ["", `${f.what} (${ofAll(f)})`, ...(f.more ? [f.more] : []), ...quotesOf(f).slice(0, 2).map((n) => `- "${n.said}"`), ...ideasOf(f).filter((i) => !made(i)).map((i) => `- An idea: ${i.idea}`)]), ...(decided.length ? ["", "What we decided", ...decided.map((i) => `- ${i.idea}: ${made(i)}${i.why ? `. ${i.why}` : ""}`)] : [])].join("\n");
 }
 $("tell").addEventListener("click", () => copyText("Copy as text", asText()));
-const newStudy = () => edit("studies", { given: { people: 5, lead: me() }, then: (s) => { save("study", s.id); show("talks"); } });
+const newStudy = (then) => edit("studies", { given: { people: 5, lead: me() }, ...(then && { title: "First, what do you want to find out?", why: "Write it as a question. The interviews go under it." }), then: (s) => { save("study", s.id); show("talks"); then?.(s); } });
 const newFinding = (then, why = "Say it as one sentence that somebody outside your team understands.") => edit("findings", { given: { study: study().id }, why, then });
 const newIdea = (f) => edit("ideas", { given: { finding: f.id }, title: "An idea", why: `For: ${f.what}` });
 function openTalk(t) { save("study", t.study); save("open", t.id); $("panes").dataset.view = "detail"; show("talks"); scrollTo(0, 0); }
@@ -365,9 +365,9 @@ function openRecord(table, r) {
   document.querySelector(`[data-key="${CSS.escape(`${table === "findings" ? "findings" : "ideas"} ${r.id}`)}"]`)?.focus();
 }
 $("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
-$("new").addEventListener("click", () => edit("talks", { given: { study: study().id, by: me() }, why: "A first name or a number is enough. Nothing about health or money: everybody who uses this app can read it.", then: openTalk }));
+$("new").addEventListener("click", () => withOwn("studies", newStudy, () => edit("talks", { given: { study: study().id, by: me() }, why: "A first name or a number is enough. Nothing about health or money: everybody who uses this app can read it.", then: openTalk })));
 $("add-finding").addEventListener("click", () => newFinding((f) => f));
-$("first").addEventListener("click", newStudy);
+$("first").addEventListener("click", () => newStudy());
 
 // ---- The widget and the reminders ----
 const mineToDo = (own) => own("talks").filter((t) => (!me() || isMe(t.by)) && !["Done", "Needs a time"].includes(stageOf(t)) && !TABLES.studies.get(t.study)?.closed).sort((a, b) => a.at.localeCompare(b.at));
