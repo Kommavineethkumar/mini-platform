@@ -63,6 +63,28 @@ describe("drafts are kept", () => {
     expect(await b.newerThan(theirs)).toBeNull();
     expect(await new Store(null).newerThan(mine)).toBeNull();
   });
+  it("an app deleted while storage refuses is gone from the list, and stays gone once it answers again", async () => {
+    const kv = memoryKv(), set = kv.set;
+    const s = new Store(kv), id = (await s.create("Tally")).projectId as string;
+    await s.create("Other");
+    kv.set = async () => { throw new Error("storage offline"); };
+    await s.remove(id);
+    expect((await s.projects()).map((p) => p.name)).toEqual(["Other"]);
+    expect(s.durable).toBe(false);
+    kv.set = set;
+    await s.retry();
+    expect(s.durable).toBe(true);
+    expect((await new Store(kv).projects()).map((p) => p.name)).toEqual(["Other"]);
+    expect(kv.data.get(`project:${id}`)).toBeNull();
+    // Undo of the delete while storage still refuses: it is there again, and stays.
+    const other = await s.project((await s.projects())[0]?.id ?? "");
+    kv.set = async () => { throw new Error("storage offline"); };
+    await s.remove(other.projectId as string);
+    await s.save(other);
+    kv.set = set;
+    await s.retry();
+    expect((await new Store(kv).projects()).map((p) => p.name)).toEqual(["Other"]);
+  });
   it("can discard a draft", async () => {
     const kv = memoryKv();
     const s = new Store(kv);

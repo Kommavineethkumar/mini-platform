@@ -102,6 +102,8 @@ export class Store {
   private memory = new Map<string, unknown>();
   private dirty = new Set<string>();
   private pendingProjects = new Map<string, ProjectInfo>();
+  /** Deleted, and their row is still in the list because writing it failed. */
+  private goneProjects = new Set<string>();
   private readFailed = false;
   private lastError: string | null = null;
   private listeners = new Set<() => void>();
@@ -114,7 +116,7 @@ export class Store {
 
   /** True when KV storage is present and no session edits or read errors remain unpersisted. */
   get durable(): boolean {
-    return this.kv !== null && !this.readFailed && this.dirty.size === 0 && this.pendingProjects.size === 0;
+    return this.kv !== null && !this.readFailed && this.dirty.size === 0 && this.pendingProjects.size === 0 && this.goneProjects.size === 0;
   }
 
   /** Plain-text reason for the latest persistence failure when KV is present and not durable. */
@@ -223,7 +225,7 @@ export class Store {
 
   private async readProjects(): Promise<ProjectInfo[]> {
     const stored = parseProjects(await this.readRaw(PROJECTS));
-    return [...stored.filter((entry) => !this.pendingProjects.has(entry.id)), ...this.pendingProjects.values()];
+    return [...stored.filter((entry) => !this.pendingProjects.has(entry.id) && !this.goneProjects.has(entry.id)), ...this.pendingProjects.values()];
   }
 
   /** The blueprint the person was on, and its draft; the first blueprint when there is nothing yet. */
@@ -272,22 +274,25 @@ export class Store {
     if (typeof createdAt === "number") entry = { ...entry, createdAt };
     this.pendingProjects.delete(entry.id);
     this.pendingProjects.set(entry.id, entry);
+    this.goneProjects.delete(entry.id);
   }
 
   private async commitProjects(): Promise<void> {
-    if (!this.kv || !this.pendingProjects.size) return;
+    if (!this.kv || (!this.pendingProjects.size && !this.goneProjects.size)) return;
     const ready = [...this.pendingProjects.values()].filter(({ id, blueprint }) =>
       !this.dirty.has(`project:${id}`) && (id !== `legacy:${blueprint}` || !this.dirty.has(draftKey(blueprint))),
     );
-    if (!ready.length) return;
+    const gone = [...this.goneProjects];
+    if (!ready.length && !gone.length) return;
     try {
       // The session may know only some projects if an earlier index read failed.
       const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
-      const ids = new Set(ready.map(({ id }) => id));
+      const ids = new Set([...gone, ...ready.map(({ id }) => id)]);
       const next = [...rest, ...list.filter(({ id }) => !ids.has(id)), ...ready];
       await this.kv.set(PROJECTS, next);
       this.memory.set(PROJECTS, next);
       for (const { id } of ready) this.pendingProjects.delete(id);
+      for (const id of gone) this.goneProjects.delete(id);
       this.readFailed = false;
     } catch (e) {
       this.lastError = errorMessage(e);
@@ -328,6 +333,7 @@ export class Store {
 
   /** The entry this Store last saw for a project: one waiting to be committed, else the list as last read or written. */
   private knownProject(id: string): ProjectInfo | undefined {
+    if (this.goneProjects.has(id)) return undefined;
     return this.pendingProjects.get(id) ?? parseProjects(this.memory.get(PROJECTS)).find((entry) => entry.id === id);
   }
   async projects(): Promise<ProjectInfo[]> {
@@ -436,20 +442,10 @@ export class Store {
       // Written only where there is something, so a delete stays the few writes it is.
       if (this.kv) { try { if (await this.kv.get(unfinishedKey(id))) await this.kv.set(unfinishedKey(id), null); } catch { /* it is found by its app alone, which is gone */ } } else this.memory.delete(unfinishedKey(id));
       if (id.startsWith("legacy:")) await this.writeKey(draftKey(id.slice("legacy:".length)), null);
-      const stored = parseProjects(this.memory.get(PROJECTS));
       if (this.kv) {
-        try {
-          const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
-          const next = [...rest, ...list.filter((p) => p.id !== id)];
-          await this.kv.set(PROJECTS, next);
-          this.memory.set(PROJECTS, next);
-        } catch (e) {
-          this.lastError = errorMessage(e);
-          this.memory.set(PROJECTS, stored.filter((p) => p.id !== id));
-        }
-      } else {
-        this.memory.set(PROJECTS, stored.filter((p) => p.id !== id));
-      }
+        this.goneProjects.add(id);
+        await this.commitProjects();
+      } else this.memory.set(PROJECTS, parseProjects(this.memory.get(PROJECTS)).filter((p) => p.id !== id));
       if ((await this.readRaw(CURRENT)) === key) await this.writeKey(CURRENT, DEFAULT_BLUEPRINT);
       this.notify();
     });
