@@ -392,7 +392,7 @@ describe("Store", () => {
   });
 
   it("a person's button runs the action with approvals and then refreshes", async () => {
-    const host = fakeHost({}, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
+    const host = fakeHost({ async actions() { return [{ id: "notes.done.v1", appId: "dev.mini.notes", title: "Done", sideEffect: "local" }]; } }, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
     const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
     await s.load();
     const inst = s.doc.value!.items.find((i) => i.ref.t === "app")!;
@@ -405,7 +405,7 @@ describe("Store", () => {
   it("a press reads the tile once more a moment later, since Mini may first answer with the old list", async () => {
     // Mini as it is: what was read just before is what a second look within the second gets.
     let list = "Buy milk", mini = "Buy milk", quick = false;
-    const host = fakeHost({ async invokeRead() { if (!quick) mini = list; return { kind: "list", items: [{ id: "1", title: mini }] }; }, async invokePerson() { list = "Water the plants"; quick = true; return {}; } }, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
+    const host = fakeHost({ async invokeRead() { if (!quick) mini = list; return { kind: "list", items: [{ id: "1", title: mini }] }; }, async invokePerson() { list = "Water the plants"; quick = true; return {}; }, async actions() { return [{ id: "notes.create.v1", appId: "dev.mini.notes", title: "Add", sideEffect: "local" }]; } }, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
     const clock = manual(), s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock });
     await s.load(); await tick(); await tick();
     const id = s.doc.value?.items.find((i) => i.ref.t === "app")?.id ?? "", shown = () => JSON.stringify(s.state(id).value.data);

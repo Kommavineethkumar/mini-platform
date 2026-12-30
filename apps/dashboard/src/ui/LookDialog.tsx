@@ -33,7 +33,7 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
   const decl = store.decl(inst), custom = store.custom(inst);
   const privacy = decl?.privacy;
   const app = decl ? { id: decl.appId, name: decl.appName } : custom?.appId ? { id: custom.appId, name: store.decls.value.find((d) => d.appId === custom.appId)?.appName } : undefined;
-  const act: Actions = { open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) };
+  const act: Actions = { open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a), runMany: (list) => store.runMany(inst.id, list) };
   const data = st.data as WidgetData | undefined;
   const builtin = inst.ref.t === "builtin" ? inst.ref.id : undefined;
   const title = chosenTitle(store, inst, inst.title ?? (builtin ? builtinSpec(builtin)?.title : data?.title) ?? store.titleOf(inst), data);

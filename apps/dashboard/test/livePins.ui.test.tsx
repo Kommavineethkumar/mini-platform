@@ -78,6 +78,15 @@ it("a note shows its own words now, and a tick is a tick in the note", async () 
   store.dispose();
 });
 
+it("a locked note has no boxes to tick here: its rows are read, and the way to tick them is said", async () => {
+  const { h, store } = await mount(NOTE, { "notes.get.v1": { note: { title: "Groceries", text: "# Groceries\n- [x] milk\n- [ ] eggs", agentAccess: "read", updatedAt: Date.now() } } });
+  expect(tile().querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  expect([...tile().querySelectorAll(".pin-check")].map((x) => [x.textContent, x.getAttribute("title")])).toEqual([["✓milk, done", "This note is locked for other apps. Tick it in Notes."], ["•eggs", "This note is locked for other apps. Tick it in Notes."]]);
+  await press(/^From Notes/);
+  expect(h.opened).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }]);
+  store.dispose();
+});
+
 it("a note that is gone offers to keep the copy, which is then only a copy", async () => {
   const { store } = await mount(NOTE, { "notes.get.v1": Object.assign(new Error("No note with id n1"), { code: "worker_error" }) });
   expect(tile().textContent).toContain("It was deleted in Notes, or is in its Trash.");

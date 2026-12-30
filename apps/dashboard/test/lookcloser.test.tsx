@@ -106,6 +106,20 @@ describe("on the Dashboard", () => {
     expect(dialog()?.textContent).toContain("Couldn't refresh: Can't reach Mini right now.");
   });
 
+  it("a list pasted into its box is asked about there too, as on the tile", async () => {
+    const { store: s } = await mount();
+    const many = vi.spyOn(s, "runMany").mockResolvedValue([null, null]);
+    await act(async () => { s.state("a").value = { status: "ok", data: { ...LIST, add: { id: "notes.create.v1", label: "Add a note", field: "title" } }, at: Date.now() }; });
+    await press("Look closer at Pinned notes");
+    const box = dialog()?.querySelector<HTMLInputElement>("input");
+    if (!box) throw new Error("no box to type in");
+    const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "Milk\nBread", types: ["text/plain"] } });
+    await act(async () => { box.dispatchEvent(paste); });
+    expect(paste.defaultPrevented).toBe(true);
+    await press(/^Add 2/);
+    expect(many).toHaveBeenCalledWith("a", [expect.objectContaining({ input: { title: "Milk" } }), expect.objectContaining({ input: { title: "Bread" } })]);
+  });
+
   it("announces a refresh, and not the minutes passing", async () => {
     const { store: s } = await mount();
     await press("Look closer at Pinned notes");

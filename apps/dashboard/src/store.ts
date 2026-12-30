@@ -3,6 +3,7 @@
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
 import { doneWithNext } from "@mini/kit";
 import type { Context } from "@mini/types";
+import { appNameFromId } from "@mini/types/appNames";
 import { DashError, asDashError, whyNotRead, withoutTail, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
@@ -49,6 +50,12 @@ export interface WState<T = unknown> {
 export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** May the person add to what the team has in the place in front? */ mayWrite?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
 
 const UNREAD = "Your dashboard could not be read, so this is the usual one and changes to it are not saved. What you had is still kept: an update of Mini, or a backup, may bring it back. To begin again, reset the Dashboard.";
+const APP_GONE = "This widget's app is not installed any more. Remove the widget, or install the app again.";
+/** The code of a tile whose app is turned off: ui/Grid.tsx offers to turn it on. */
+export const APP_OFF = "app_off";
+/** In the shell's words (ui/shell/src/state/widgetButton.ts). */
+const UNDECLARED = "That button runs an action its app does not declare, so Mini did not run it.";
+const NO_ACTION = "That action is not available. Its app may be off or removed.";
 /** Longer than the second in which Mini answers a second Refresh with what it has. */
 export const READ_AGAIN_MS = 1200;
 /** How long the first drawing waits for the first card (`beforeFirst`). */
@@ -381,7 +388,7 @@ export class Store {
   async refreshDecls(resync = true, force = true): Promise<void> {
     if (!force && this.now() - this.declsAt < 20_000) return;
     this.declsAt = this.now();
-    this.namedList = null; // an app that came, went or changed may say something else of its actions
+    this.namedList = null; this.actionDefs = new Map(); // an app that came, went or changed may say something else of its actions
     try {
       const w = await this.host.widgets();
       batch(() => { this.decls.value = w.decls; this.declsNote.value = w.note; });
@@ -992,7 +999,7 @@ export class Store {
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
-        if (this.decls.value.length || this.declsNote.value === undefined) throw new Error("This widget's app is not installed any more. Remove the widget, or install the app again.");
+        if (this.decls.value.length || this.declsNote.value === undefined) throw await this.whyNotListed(r.app, r.widget, inst.input);
         throw new Error("Dashboard cannot see the apps' widgets right now. Try again in a moment.");
       }
       // The host's widget runtime fetches it (AK19: budgets, `source` widgets, pushes); an older host lacks it and the action is run here.
@@ -1003,6 +1010,18 @@ export class Store {
     const out = await this.readNamed(c.source.action, c.source.input ?? {}, look);
     const data = applyMap(c.template, c.map, out);
     return data.updatedAt ? data : { ...data, updatedAt: this.now() };
+  }
+
+  /** Why Mini does not list an app's widget: it lists those of the apps that are on, so one that is off looks like one that is gone until its widget is read. */
+  private async whyNotListed(app: string, widget: string, input: Record<string, unknown> | undefined): Promise<Error> {
+    if (!this.host.widgetRead || this.runtime === "absent") return new Error(APP_GONE);
+    // A host from before the runtime has no such route: nothing more is known than the list says.
+    const w = await this.host.widgetRead(app, widget, input).catch((e) => { if (asDashError(e).code === "not_found") return null; throw e; });
+    return w && w.status !== "off" ? new Error("Dashboard cannot see this widget right now. Try again in a moment.") : this.offError(appNameFromId(app), w?.reason);
+  }
+  private offError(appName: string, reason?: string): Error {
+    return reason === "disabled" ? new DashError(APP_OFF, `${appName} is turned off. Turn it on in the Library to see this widget.`)
+      : new Error(reason === "no_widget" ? `${appName} does not have this widget any more. Remove it from your dashboard.` : APP_GONE);
   }
 
   /**
@@ -1059,7 +1078,7 @@ export class Store {
       ? await firstAnswer(viaHost, () => read.call(this.host, d.appId, d.id, input, false), (ms) => new Promise((done) => { this.clock.setTimer(done, ms); }), () => epoch === this.epoch && (look || !this.stopped(INVOKE_CAP)))
       : viaHost;
     if (instId) this.lastHost.set(instId, { status: w.status, reason: w.status === "error" ? whyNotRead(w.error) : w.reason, updatedAt: w.updatedAt });
-    if (w.status === "off") throw new Error(w.reason === "disabled" ? `${d.appName} is turned off. Turn it on in the Library to see this widget.` : "This widget's app is not installed any more. Remove the widget, or install the app again.");
+    if (w.status === "off") throw this.offError(d.appName, w.reason);
     if (w.status === "error" && w.data == null) throw new Error(w.error ? withoutTail(w.error) : "This widget could not be refreshed.");
     if (stillComing(w)) throw new NotYet(d.appName);
     if (w.data == null) throw new Error(w.status === "paused" ? (w.reason ?? "Paused: used too much") : "This widget has nothing to show yet.");
@@ -1148,14 +1167,36 @@ export class Store {
 
   /** An item's button: the person pressed it, so approvals are waited for and the widget refreshes after. */
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
+    return this.press(instId, this.ownerOf(instId), a);
+  }
+  private async press(instId: string, app: string | undefined, a: ActionRef): Promise<boolean> {
     if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
+      const no = await this.notItsOwn(app, a.id);
+      if (no) { this.say(no, "warn"); return false; }
       const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refreshAfter(instId);
-      const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
-      if (a.done) this.say(doneWithNext(a.done, output), "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
+      const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? (await this.ownUndo(app, a.undo)) : undefined;
+      if (a.done) this.say(doneWithNext(a.done, output), "check", undefined, back ? () => { void this.press(instId, app, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
+  }
+
+  /** The app whose widget this tile is: its buttons may only run that app's actions. None for Mini's own cards, pins and the widgets a person built. */
+  private ownerOf(instId: string): string | undefined {
+    const ref = this.doc.peek()?.items.find((i) => i.id === instId)?.ref;
+    return ref?.t === "app" ? ref.app : undefined;
+  }
+  /** Why a widget of `app` may not run this action, or null (developer/widgets.md: "an action your own app declares"). */
+  private async notItsOwn(app: string | undefined, id: string): Promise<string | null> {
+    if (!app) return null;
+    const [def] = await this.defsOf([id]);
+    if (def?.appId === app) return null;
+    return def || this.decls.peek().some((d) => d.appId === app) ? UNDECLARED : NO_ACTION;
+  }
+  /** The way back a button names itself, unless it is another app's. */
+  private async ownUndo(app: string | undefined, u: ActionRef["undo"]): Promise<ActionRef["undo"]> {
+    return u && !(await this.notItsOwn(app, u.id).catch(() => NO_ACTION)) ? u : undefined;
   }
 
   /**
@@ -1164,9 +1205,11 @@ export class Store {
    */
   async runMany(instId: string, list: readonly ActionRef[]): Promise<(string | null)[]> {
     if (this.stopped(INVOKE_CAP)) return list.map(() => pressRefused());
-    const why: (string | null)[] = [], back: NonNullable<ActionRef["undo"]>[] = [];
+    const why: (string | null)[] = [], back: NonNullable<ActionRef["undo"]>[] = [], app = this.ownerOf(instId);
     for (const a of list) {
       try {
+        const no = await this.notItsOwn(app, a.id);
+        if (no) { why.push(no); continue; }
         const u = await this.undoOf(a.id, await this.host.invokePerson(a.id, a.input ?? {}));
         why.push(null);
         if (u) back.push(u);
@@ -1190,17 +1233,21 @@ export class Store {
   private async undoOf(actionId: string, output: unknown): Promise<ActionRef["undo"]> {
     const u = undoAnswer(output);
     if (!u) return undefined;
-    const defs = this.actionDefs ?? await this.host.actions().catch(() => null);
-    this.actionDefs = defs;
-    const app = defs?.find((d) => d.id === actionId)?.appId;
-    return app && defs?.some((d) => d.id === u.id && d.appId === app && d.sideEffect !== "external") ? u : undefined;
+    const [ran, takes] = await this.defsOf([actionId, u.id]).catch(() => []);
+    return ran?.appId && takes?.appId === ran.appId && takes.sideEffect !== "external" ? u : undefined;
+  }
+  /** What Mini says of these actions, in their order. Kept until an app comes, goes or changes (`refreshDecls`); one it does not know is asked for again. */
+  private async defsOf(ids: readonly string[]): Promise<(ActionDef | undefined)[]> {
+    const kept = this.actionDefs, ask = ids.filter((id) => !kept.has(id));
+    if (ask.length) for (const d of await this.host.actions({ ids: ask })) kept.set(d.id, d);
+    return ids.map((id) => kept.get(id));
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
   readonly confirming = signal<TileReview | null>(null);
   /** The last result of each pinned action, shown on its tile. */
   readonly ran = signal<Record<string, { ok: boolean; text: string }>>({});
-  private actionDefs: ActionDef[] | null = null;
+  private actionDefs = new Map<string, ActionDef>();
 
   /** Tiles whose press is on its way: a second one before it is over is the same press. */
   private readonly pressing = new Set<string>();
@@ -1219,7 +1266,7 @@ export class Store {
     try { defs = await this.namedActions(); } catch (e) { this.say(asDashError(e).message, "warn"); return; }
     if (!this.exactTile(instId, r, workspace, epoch)) return;
     const def = defs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
-    if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
+    if (!def) { this.setRan(instId, false, NO_ACTION); return; }
     if (def.sideEffect === "destructive") {
       this.confirming.value = { id: instId, label: def.title, body: def.description ?? `${def.title} cannot be undone.`, ref: r, workspace, epoch };
       return;
@@ -1322,6 +1369,8 @@ export class Store {
 
   /** Open in Library: the Dashboard's own page there, at what it can reach. It only opens the page. */
   openLibrary(): void { this.open(libraryTarget(this.now())); }
+  /** "Turn it on" on a tile whose app is off: that app's page in the Library, where the person does it. `n`: each press opens it again. */
+  openAppPage(appId: string): void { this.open({ app: "core", view: "library", params: { appId, n: this.now() } }); }
 
   /**
    * The person pressed Refresh on a stopped tile: one read, past the stop, to see whether the area is back (a put-back that sent

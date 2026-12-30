@@ -28,15 +28,15 @@ export function createHost(bridge: Bridge): HostApi {
   }
 
   /** POST JSON with the app token; routes via mini.request() (RelayRpc WS) when available. */
-  async function post<T = unknown>(path: string, payload: unknown): Promise<T> {
+  async function post<T = unknown>(path: string, payload: unknown, init?: RequestInit): Promise<T> {
     const token = bridge.token(), base = bridge.hostUrl() ?? mini.hostUrl;
     if (!token) throw new DashError("unauthenticated", "Dashboard has not been given access yet. Reopen it from Mini.");
     if (typeof mini.request === "function" && mini.hostUrl === base) {
-      try { return await mini.request<T>("POST", path, payload); }
+      try { return await mini.request<T>("POST", path, payload, init); }
       catch (e) { throw asDashError(e); }
     }
     let r: Response;
-    try { r = await fetch(`${base}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
+    try { r = await fetch(`${base}${path}`, { ...init, method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
     catch { throw new DashError("network_error", "Can't reach Mini right now. Is it still running?"); }
     const text = await r.text();
     let body: any = null;
@@ -63,6 +63,10 @@ export function createHost(bridge: Bridge): HostApi {
   /** Whether an action only these reads call is there. A card that needs a few (the day, the working hours, the time set aside) asks each by itself: one answer serves all. */
   const has = async (id: string) => (await listed({ ids: [DAY_ACTION, HOURS_ACTION, BLOCKS_ACTION, OUTCOMES_ACTION] })).some((a) => a.id === id);
 
+  // The host keeps one list of widgets for each name (60 letters of it), so every open Dashboard has a name of its own: with one for all,
+  // a second one in its own window took the first one's list, and took it away when it closed. The end of a view's id tells it apart.
+  const holder = () => ["dashboard", mini.view?.instance?.slice(-50)].filter(Boolean).join("~");
+
   let requestsDenied = false;
   return {
     async widgets(): Promise<WidgetList> {
@@ -82,7 +86,8 @@ export function createHost(bridge: Bridge): HostApi {
       try { return await post("/api/v1/widgets/read", { app, widget, ...(input && Object.keys(input).length ? { input } : {}), ...(force ? { force: true } : {}) }); }
       catch (e) { throw asDashError(e); }
     },
-    async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
+    // An empty list may be the last thing this page says: the host forgets a name only when it is told, so that one is sent out even as the page goes.
+    async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: holder(), keys: list }, list.length ? undefined : { keepalive: true }); } catch { /* an older host: nothing to watch */ } },
     async actions(only) { try { return (await listed(only)).filter((a) => a.id !== DAY_ACTION && a.id !== HOURS_ACTION && a.id !== BLOCKS_ACTION && a.id !== OUTCOMES_ACTION); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i, at) => named(a, i, false, undefined, at),
     invokePerson: (a, i, o) => named(a, i, true, o),

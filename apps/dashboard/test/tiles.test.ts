@@ -243,12 +243,20 @@ describe("app widgets through the host's widget runtime", () => {
     s.dispose();
   });
 
-  it("shows an app that is off as an error in words, and falls back to the action on a host without the runtime", async () => {
-    const off = host({ async widgetRead() { return w({ status: "off", data: null, reason: "disabled" }); } }, [decl()]);
-    const a = make(off, memoryKv({ [DOC_KEY]: doc([inst]) }));
-    await a.load(); await new Promise((r) => setTimeout(r, 0));
-    expect(a.state("i1").value.error).toContain("turned off");
-    a.dispose();
+  it("says that an app is off, or is not there, though Mini lists the widgets of neither, and falls back to the action on a host without the runtime", async () => {
+    // `GET /widgets` leaves out an app that is off, and `POST /widgets/read` answers `off` with its reason (crates/mini-host widgets.rs, widgetrt.rs).
+    const said = async (reason: string, over: Partial<HostApi> = {}, decls: WidgetDecl[] = []) => {
+      const s = make(host({ async widgetRead() { return w({ status: "off", data: null, updatedAt: null, reason }); }, ...over }, decls), memoryKv({ [DOC_KEY]: doc([inst]) }));
+      await s.load(); await new Promise((r) => setTimeout(r, 0));
+      const { error, code } = s.state("i1").value;
+      s.dispose();
+      return { error, code };
+    };
+    expect(await said("disabled")).toEqual({ error: "Notes is turned off. Turn it on in the Library to see this widget.", code: "app_off" });
+    expect(await said("disabled", {}, [decl()])).toMatchObject({ code: "app_off" }); // turned off a moment ago: the list is from before
+    expect((await said("not_installed")).error).toBe("This widget's app is not installed any more. Remove the widget, or install the app again.");
+    expect((await said("no_widget")).error).toBe("Notes does not have this widget any more. Remove it from your dashboard.");
+    expect((await said("", { async widgetRead() { throw Object.assign(new Error("nope"), { code: "not_found" }); } })).error).toMatch(/not installed any more/);
     const old = host({ async widgetRead() { throw Object.assign(new Error("nope"), { code: "not_found" }); } }, [decl()]);
     const b = make(old, memoryKv({ [DOC_KEY]: doc([inst]) }));
     await b.load(); await new Promise((r) => setTimeout(r, 0));
@@ -272,5 +280,54 @@ describe("app widgets through the host's widget runtime", () => {
   it("does not offer a widget that lists no Dashboard placement, and reads placements from the host", () => {
     expect(parseDecl({ appId: "a", id: "w", title: "W", action: "x", placements: ["sidebar"] })!.placements).toEqual(["sidebar"]);
     expect(parseDecl({ appId: "a", id: "w", title: "W", sourceKind: "kv" })!.action).toBe("");
+  });
+});
+
+describe("the buttons of an app's widget", () => {
+  const app = { id: "i1", ref: { t: "app" as const, app: "dev.mini.notes", widget: "recent" }, size: "s" as const };
+  const UNDECLARED = "That button runs an action its app does not declare, so Mini did not run it.";
+  const mine = act("notes.done.v1", "local"), back = act("notes.reopen.v1", "local"), other = act("mail.send.v1", "external", { appId: "dev.mini.mail" });
+  const pressed = (h: { calls: string[] }) => h.calls.filter((c) => c.startsWith("person:"));
+  const open = async (h: HostApi, items: Doc["items"] = [app]) => { const s = make(h, memoryKv({ [DOC_KEY]: doc(items) })); await s.load(); return s; };
+
+  it("run only what its own app declares, one or several at once", async () => {
+    const h = host({}, [decl()], [mine, other]), s = await open(h);
+    expect(await s.runAction("i1", { id: other.id, label: "Done" })).toBe(false);
+    expect(s.toastText.value).toBe(UNDECLARED);
+    expect(await s.runAction("i1", { id: "nobody.v1", label: "Done" })).toBe(false);
+    expect(await s.runMany("i1", [{ id: other.id, label: "Add" }, { id: mine.id, label: "Add" }])).toEqual([UNDECLARED, null]);
+    expect(pressed(h)).toEqual(["person:notes.done.v1:{}"]);
+    expect(await s.runAction("i1", { id: mine.id, label: "Done" })).toBe(true);
+    s.dispose();
+  });
+
+  it("offer a way back only when it is the same app's", async () => {
+    const h = host({}, [decl()], [mine, back, other]), s = await open(h);
+    await s.runAction("i1", { id: mine.id, label: "Done", done: "Marked done", undo: { id: other.id, input: {} } });
+    expect(s.toastText.value).toBe("Marked done");
+    expect(s.toastUndo.value).toBeUndefined();
+    await s.runAction("i1", { id: mine.id, label: "Done", done: "Marked done", undo: { id: back.id, input: { id: "1" } } });
+    s.toastUndo.value?.();
+    await vi.waitFor(() => expect(pressed(h).at(-1)).toBe('person:notes.reopen.v1:{"id":"1"}'));
+    s.dispose();
+  });
+
+  it("leave Mini's own cards and the widgets a person built free to use any app's action", async () => {
+    const h = host({}, [], [other]), s = await open(h, [{ id: "g", ref: { t: "builtin", id: "greeting" }, size: "m" }]);
+    expect(await s.runAction("g", { id: other.id, label: "Join" })).toBe(true);
+    expect(await s.runAction("dayline", { id: other.id, label: "Focus" })).toBe(true);
+    s.dispose();
+  });
+
+  it("know the actions of an app that came later", async () => {
+    const actions = [mine];
+    const h = host({ async invokePerson() { return { undo: { action: back.id, input: {} } }; }, async actions() { return [...actions]; } }, [decl()]), s = await open(h);
+    await s.runAction("i1", { id: mine.id, label: "Done", done: "Marked done" });
+    expect(s.toastUndo.value).toBeUndefined(); // its app does not have that action yet
+    actions.push(back);
+    await s.refreshDecls();
+    await s.runAction("i1", { id: mine.id, label: "Done", done: "Marked done" });
+    expect(s.toastUndo.value).toBeTypeOf("function");
+    s.dispose();
   });
 });

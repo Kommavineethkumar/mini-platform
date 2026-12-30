@@ -18,7 +18,7 @@ const text = (v: unknown, max: number): string | undefined => { const t = typeof
 
 export interface LiveTask { k: "task"; s: "ok"; id: string; title: string; column: string; columnId: string; due: string | null; done: boolean; /** The column a tick moves it to; absent when a tick is not this person's to give here. */ doneColumn?: string; blocked?: boolean }
 export interface LiveEvent { k: "event"; s: "ok"; /** Absent when Schedule keeps the words to itself: the pin's own title stands. */ title?: string; start: number; end: number; repeats?: boolean }
-export interface LiveNote { k: "note"; s: "ok"; title?: string; text: string; cut?: boolean; updatedAt: number }
+export interface LiveNote { k: "note"; s: "ok"; title?: string; text: string; cut?: boolean; updatedAt: number; /** Only the person changes it, in Notes: a tick from here would be refused. */ locked?: true }
 export interface LiveChat { k: "chat"; s: "ok"; run?: "running" | "waiting" | "error" }
 /** `gone`: its app says it is not there. `away`: the app could not be asked now, so the copy stands. */
 export type Live = LiveTask | LiveEvent | LiveNote | LiveChat | { k: LiveKind; s: "gone" } | { k: LiveKind; s: "away" };
@@ -56,7 +56,7 @@ export function readNote(out: unknown): Live {
   if (!n || typeof n.text !== "string") return { k: "note", s: "away" };
   const whole = n.text.replace(/\r\n?/g, "\n").trimEnd(), short = whole.length > NOTE_MAX ? cutAtLine(whole, NOTE_MAX) : whole;
   const title = text(n.title, 160);
-  return { k: "note", s: "ok", text: short, updatedAt: typeof n.updatedAt === "number" ? n.updatedAt : 0, ...(title ? { title } : {}), ...(short !== whole ? { cut: true } : {}) };
+  return { k: "note", s: "ok", text: short, updatedAt: typeof n.updatedAt === "number" ? n.updatedAt : 0, ...(title ? { title } : {}), ...(short !== whole ? { cut: true } : {}), ...(n.agentAccess === "read" ? { locked: true } : {}) };
 }
 /** What Notes says of a note that was deleted or is in Trash (apps/notes/src/worker.ts); anything else it refuses for is no such word. */
 export const noteIsGone = (message: string): boolean => /^No note with id\b|\bin Trash\b/.test(message);
@@ -87,6 +87,7 @@ export function liveLines(note: Pick<LiveNote, "text" | "title">): NoteLine[] {
   if (first >= 0 && note.title && bare(lines[first]) === bare(note.title) && lines.some((l, i) => i > first && l.trim())) lines[first] = "";
   return noteLines(lines.join("\n"));
 }
+export const LOCKED = "This note is locked for other apps. Tick it in Notes.";
 /** Ticking a box on the tile ticks it in the note, the way Notes' own to-do widget does. */
 export const tickNote = (noteId: string, row: { at: number; text: string }, done: boolean, workspace: string): ActionRef => ({
   id: "notes.todo.set.v1", label: done ? "Tick" : "Open again", done: done ? "Ticked in the note." : "Open again in the note.",

@@ -1,0 +1,1 @@
+patch: A widget whose app is turned off says so, with a button to turn it on. Two Dashboards open at once both stay up to date, a list can be pasted into a widget's large view, and a widget's buttons only do things in its own app.

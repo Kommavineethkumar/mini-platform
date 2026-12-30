@@ -76,7 +76,9 @@ mini.ready().then(async () => {
   mini.on("lifecycle", ({ state }) => setHidden("lifecycle", state !== "active"));
   document.addEventListener("visibilitychange", () => setHidden("document", document.visibilityState === "hidden"));
   window.addEventListener("focus", () => store.focused());
-  window.addEventListener("pagehide", () => void store.flush());
+  // Its widgets are not on screen any more: the host is told, or it would go on refreshing them. One the browser kept may come back.
+  window.addEventListener("pagehide", () => { void store.flush(); setHidden("page", true); });
+  window.addEventListener("pageshow", () => setHidden("page", false));
   mini.on("context", () => {
     store.expireBoardScope();
     if (store.hidden) store.oweDecls(); else void store.load();

@@ -9,7 +9,7 @@ import { labOn } from "../core/labs";
 import { canLook } from "../core/lookcloser";
 import type { Instance, WidgetData } from "../core/types";
 import { SIZES } from "../core/types";
-import type { Store, WState } from "../store";
+import { APP_OFF, type Store, type WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, atRest, canRest, waitingCount } from "./builtins";
 import { calmMarks, dayShown, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
@@ -205,12 +205,15 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   // What it can touch: an area this tile needs was taken back. One calm line in place of Couldn't refresh and Retry.
   const taken = store.takenText(inst, st);
   if (taken && st.data === undefined) return { body: <Taken text={taken} open={() => store.openLibrary()} /> };
+  // Its app is turned off: trying again would only say so again.
+  const off = st.code === APP_OFF && st.status === "error" && inst.ref.t === "app" ? inst.ref.app : undefined;
+  const fix = off ? { label: "Turn it on", run: () => store.openAppPage(off) } : { label: "Try again", run: doRetry };
   const footer = taken
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", short: "Open", onClick: () => store.openLibrary() }} />
-    : <><StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} /><ChoiceLine store={store} inst={inst} data={st.data as WidgetData | undefined} /></>;
+    : <><StateLines st={st} retry={doRetry} fix={fix} diagnose={() => store.openDiagnostics()} /><ChoiceLine store={store} inst={inst} data={st.data as WidgetData | undefined} /></>;
   if (isPin(inst.ref)) return { body: <BuiltinView inst={inst} state={st} id={(inst.ref as { id: string }).id} /> }; // its copy stands until its app answers
   if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
-  if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };
+  if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={fix.run} label={fix.label} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
   if (inst.ref.t === "action") return { body: <ActionTileView inst={inst} />, footer };
   const privacy = store.decl(inst)?.privacy;
@@ -220,13 +223,13 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   return { body: <AudienceView data={st.data as WidgetData} privacy={privacy} act={act} size={inst.size} />, footer };
 }
 
-function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; diagnose: () => void }) {
+function StateLines({ st, retry, fix, diagnose }: { st: WState; retry: () => void; /** What mends a read that failed. */ fix: { label: string; run: () => void }; diagnose: () => void }) {
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${agoInline(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
       {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Try again", onClick: retry }} />}
       {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
-      {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Try again", onClick: retry }} />}
+      {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={st.code === APP_OFF ? st.error ?? "" : `Couldn't refresh: ${st.error}`} action={{ label: fix.label, onClick: fix.run }} />}
     </>
   );
 }
@@ -261,12 +264,12 @@ export function Waiting({ text }: { text: string }) {
   );
 }
 
-export function Failed({ message, retry }: { message: string; retry: () => void }) {
+export function Failed({ message, retry, label = "Try again" }: { message: string; retry: () => void; label?: string }) {
   return (
     <div class="failed" role="alert">
       <span class="e-ic bad"><Icon name="warn" size={16} /></span>
       <div class="e-tx">{message}</div>
-      <button type="button" class="btn sm" onClick={retry}>Try again</button>
+      <button type="button" class="btn sm" onClick={retry}>{label}</button>
     </div>
   );
 }

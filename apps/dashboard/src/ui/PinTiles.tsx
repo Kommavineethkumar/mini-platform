@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, agoInline } from "@mini/kit";
 import { eventFigure } from "../core/countdown";
-import { dueWords, eventFromPin, liveLines, tickTask, type Live, type LiveKind, type LiveNote, type LiveTask } from "../core/livePins";
+import { LOCKED, dueWords, eventFromPin, liveLines, tickTask, type Live, type LiveKind, type LiveNote, type LiveTask } from "../core/livePins";
 import { noteBody, noteLines, pinOf, pinTitle, progressOf, siteOf, type NotePin, type PagePin, type Pin } from "../core/pins";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
@@ -150,6 +150,7 @@ function NoteTile({ inst, pin, now, store }: { inst: Instance; pin: NotePin; now
           if (l.t === "md") return <Markdown key={l.at} src={l.text} breaks />;
           if (l.t === "item") return <div key={l.at} class="pin-li" style={{ "--depth": l.depth }}><span class="pin-mark num" aria-hidden="true">{l.mark}</span><span><InlineText src={l.text} /></span></div>;
           const nth = ++check;
+          if (note?.locked && about) return <div key={l.at} class="pin-li pin-check" title={LOCKED} data-done={l.done ? "" : undefined} style={{ "--depth": l.depth }}><span class="pin-mark" aria-hidden="true">{l.done ? "✓" : "•"}</span><span><InlineText src={l.text || "(empty)"} />{l.done && <span class="sr-only">, done</span>}</span></div>;
           // Ticks go where they are kept: in the note itself, or on a copy.
           return <div key={l.at} class="pin-li pin-check" data-done={l.done ? "" : undefined} style={{ "--depth": l.depth }}><Checkbox checked={l.done} label={<InlineText src={l.text || "(empty)"} />} onChange={(on) => (about ? store.pins.tickInNote(inst, note, l, on) : store.pins.tick(inst.id, nth, on))} /></div>;
         })}

@@ -114,6 +114,13 @@ it("hidden for another reason too (the window): the owed work waits for both", (
   expect(store().calls).toEqual({ load: 0, declsForced: 0, declsResume: 1, inbox: 1, owe: 1 });
 });
 
+it("counts as hidden once its page goes away, so the host stops refreshing its widgets, and as shown if the page comes back", () => {
+  window.dispatchEvent(new Event("pagehide"));
+  expect(store().hidden).toBe(true);
+  window.dispatchEvent(new Event("pageshow"));
+  expect(store().hidden).toBe(false);
+});
+
 it("keeps the Browser's note: watchStart is wired once, with the store and the current workspace", () => {
   expect(h.watchStart).toHaveBeenCalledTimes(1);
   const [source, kv, opts] = h.watchStart.mock.calls[0] as [unknown, unknown, { workspace: () => string }];

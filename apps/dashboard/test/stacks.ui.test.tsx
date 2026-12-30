@@ -77,6 +77,7 @@ describe("Widget stacks", () => {
   it("does a task inside the widget in front, and the stack does not flip away under the hand", async () => {
     const h = host();
     const done: unknown[] = [];
+    h.actions = async () => [{ id: "teamboard.task.done", appId: "dev.mini.teamboard", title: "Finish a task", sideEffect: "local" }];
     h.invokePerson = async (id, input) => { done.push([id, input]); h.data["dev.mini.teamboard/due"] = { kind: "empty", title: "Due soon", empty: { text: "Nothing due." } }; return {}; };
     h.data["dev.mini.teamboard/due"] = { kind: "list", title: "Due soon", items: [{ id: "t1", title: "Send the invoice", action: { id: "teamboard.task.done", input: { id: "t1" }, label: "Mark done", done: "Marked done." } }], add: { id: "teamboard.task.add", label: "Add a task", field: "title" } };
     const { store } = await mountLab(root, { host: h, items: [app("due", "due", { stack: "s" }), app("done", "done", { stack: "s" })] });
