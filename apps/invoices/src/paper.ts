@@ -3,7 +3,8 @@
 // opening the print window is print.ts.
 import { longDay } from "./days";
 import { leftOf } from "./invoice";
-import { insideRows, type Sheet, sumRows, type Writer } from "./words";
+import { rateWords } from "./money";
+import { insideRows, type Sheet, sumRows, taxesWords, type Writer } from "./words";
 
 export const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Text with its line breaks. */
@@ -12,6 +13,9 @@ export const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
 /** What stands across the top of one that no longer counts. */
 const STAMP: Partial<Record<Sheet["state"], string>> = { cancelled: "Cancelled", replaced: "Replaced" };
+
+/** For the column with the tax of each line. It comes along with a paper that has one, and no other paper changes. */
+const TAX_CSS = ".lines .t{width:20mm}.lines .t.wide{width:34mm}.lines tbody .t{color:#444}.lines .tn{display:none}@container (max-width:560px){.lines tbody .t{grid-column:1/-1;text-align:left;font-size:9.5pt;order:1}.lines .tn{display:inline}}"; // style-ok: ink on paper
 
 /**
  * `pages`: how many lines stand on each page of paper, when they need more than one (`breakRows`). Each page then has its own
@@ -24,8 +28,10 @@ export function paperHtml(s: Sheet, w: Writer, logo: string | null, pages: reado
   const sum = (label: string, value: string, kind = ""): string => `<tr${kind && ` class="${kind}"`}><th scope="row">${label}</th><td>${value}</td></tr>`;
   // A column of ones says nothing: with no quantities the paper shows only what and how much.
   const counted = s.lines.some((l) => l.quantity !== 1000), left = leftOf(s), stamp = STAMP[s.state], many = pages.length > 1;
-  const row = (l: Sheet["lines"][number]): string => `<tr><td>${lines(l.what)}</td>${counted ? `<td class="n q">${esc(w.number(l.quantity / 1000))}</td><td class="n p">${bare(l.price)}</td>` : ""}<td class="n a">${bare(l.amount)}</td></tr>`;
-  const table = (some: Sheet["lines"]): string => `<table class="lines"${counted ? "" : ' data-plain=""'}><thead><tr><th scope="col">Description</th>${counted ? '<th scope="col" class="n q">Quantity</th><th scope="col" class="n p">Price</th>' : ""}<th scope="col" class="n a">Amount (${esc(s.currency)})</th></tr></thead><tbody>
+  // With one tax that has several rates its name stands above the column, else on each line.
+  const rates = s.lines.flatMap((l) => l.taxes ?? []), [one] = rates, taxed = s.lines.some((l) => l.taxes), alike = !!one && s.lines.every((l) => l.taxes?.length === 1 && l.taxes[0]?.name === one.name), t = `n t${alike ? "" : " wide"}`;
+  const row = (l: Sheet["lines"][number]): string => `<tr><td>${lines(l.what)}</td>${counted ? `<td class="n q">${esc(w.number(l.quantity / 1000))}</td><td class="n p">${bare(l.price)}</td>` : ""}${l.taxes ? `<td class="${t}">${alike ? `<span class="tn">${esc(one.name)} </span>${rateWords(l.taxes[0]?.rate ?? 0)}` : lines(taxesWords(l.taxes).replaceAll(", ", "\n"))}</td>` : ""}<td class="n a">${bare(l.amount)}</td></tr>`;
+  const table = (some: Sheet["lines"]): string => `<table class="lines"${counted ? "" : ' data-plain=""'}><thead><tr><th scope="col">Description</th>${counted ? '<th scope="col" class="n q">Quantity</th><th scope="col" class="n p">Price</th>' : ""}${taxed ? `<th scope="col" class="${t}">${alike ? esc(one.name) : "Tax"}</th>` : ""}<th scope="col" class="n a">Amount (${esc(s.currency)})</th></tr></thead><tbody>
 ${some.map(row).join("\n")}
 </tbody></table>`;
   const top = `${stamp ? `<p class="stamp">${stamp}</p>` : ""}
@@ -34,9 +40,9 @@ ${some.map(row).join("\n")}
 <section class="to"><h2>For</h2>${s.client.name ? `<p class="name">${esc(s.client.name)}</p>` : ""}${s.client.address ? `<p>${lines(s.client.address)}</p>` : ""}${taxId(s.client.taxNumber)}</section>${s.quote?.opening ? `<section class="opening"><p>${lines(s.quote.opening)}</p></section>` : ""}`;
   // How to pay and the note stand beside the sums, so an ordinary invoice stays on one page.
   const aside = `${s.from.howToPay && left > 0 && !stamp && (!s.quote || s.quote.pay) ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.from.howToPay)}</p></section>` : ""}${s.quote?.terms ? `<section><h2>Terms</h2><p>${lines(s.quote.terms)}</p></section>` : ""}${s.note ? `<section><h2>Note</h2><p>${lines(s.note)}</p></section>` : ""}`;
-  const end = `<div class="end"><table class="sums"><tbody>${sumRows(s).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${s.payments.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
+  const end = `<div class="end"><table class="sums"><tbody>${sumRows(s, w).map((r) => sum(esc(r.label), money(r.amount))).join("")}${sum(`Total${s.payments.length ? "" : ` (${esc(s.currency)})`}`, money(s.total), "total")}${insideRows(s, w).map((r) => sum(esc(r.label), money(r.amount), "quiet")).join("")}
 ${s.payments.map((p) => sum(`Paid ${longDay(p.date)}`, money(-p.amount))).join("")}${s.payments.length ? sum(`Still to pay (${esc(s.currency)})`, money(left), "total") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
-  return pages.map((n, i) => {
+  return (taxed ? `<style>${TAX_CSS}</style>\n` : "") + pages.map((n, i) => {
     const from = pages.slice(0, i).reduce((all, x) => all + x, 0), some = s.lines.slice(from, from + n);
     return `<article>${i ? `<p class="again"><span>${esc(s.title)} ${esc(s.number)}</span><span>Page ${i + 1} of ${pages.length}</span></p>` : top}
 ${some.length ? table(some) : ""}

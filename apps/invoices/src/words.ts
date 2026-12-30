@@ -3,6 +3,7 @@
 import { dueText, longDay, shortDay } from "./days";
 import { isOpen, lastPaid, leftOf, paidOf, type Row, type State, stateOf, type Waiting } from "./invoice";
 import { digitsOf, plainMoney, rateWords } from "./money";
+import type { Tax, TaxSum } from "./sums";
 
 export interface Writer {
   /** In a sentence: whole amounts without decimals. */
@@ -47,7 +48,7 @@ export const partText = (r: Row, today: string, w: Writer): string => (isOpen(st
 
 // ------------------------------------------------------------------ one invoice
 
-export interface PaperLine { what: string; quantity: number; price: number; amount: number }
+export interface PaperLine { what: string; quantity: number; price: number; amount: number; /** Which taxes are on it: on every line, or on none where all have the same. */ taxes?: Tax[] }
 /** An invoice with everything that stands on it, amounts in smallest parts. */
 export interface Sheet {
   title: string; number: string; state: State; currency: string;
@@ -56,7 +57,7 @@ export interface Sheet {
   date: string; due: string;
   lines: PaperLine[];
   subtotal: number; discount: number; /** Thousandths of a percent, when it is a share. */ discountRate: number | null;
-  beforeTax: number; taxes: { name: string; rate: number; amount: number }[]; inclusive: boolean; total: number;
+  beforeTax: number; taxes: TaxSum[]; inclusive: boolean; total: number;
   payments: { date: string; amount: number }[];
   note: string;
   /** The number of the one this takes the place of. */
@@ -66,15 +67,19 @@ export interface Sheet {
 }
 
 export const discountName = (rate: number | null): string => (rate === null ? "Discount" : `Discount ${rateWords(rate)}`);
+/** "VAT 20%", and with lines that have different taxes "VAT 20% on 1,000.00". */
+export const taxName = (t: TaxSum, s: Pick<Sheet, "currency">, w: Writer): string => `${t.name} ${rateWords(t.rate)}${t.on === undefined ? "" : ` on ${w.bare(t.on, s.currency)}`}`;
+/** "VAT 5%", "CGST 9%, SGST 9%" */
+export const taxesWords = (taxes: readonly Tax[]): string => taxes.map((t) => `${t.name} ${rateWords(t.rate)}`).join(", ") || "No tax";
 /** The rows between the lines and the total: what they are called and what they come to. */
-export function sumRows(s: Sheet): { label: string; amount: number; quiet?: boolean }[] {
+export function sumRows(s: Sheet, w: Writer): { label: string; amount: number; quiet?: boolean }[] {
   const discount = s.discount ? [{ label: discountName(s.discountRate), amount: -s.discount }] : [];
   if (s.inclusive || !s.taxes.length) return s.discount ? [{ label: "Subtotal", amount: s.subtotal }, ...discount] : [];
-  return [{ label: "Subtotal", amount: s.subtotal }, ...discount, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)}`, amount: t.amount }))];
+  return [{ label: "Subtotal", amount: s.subtotal }, ...discount, ...s.taxes.map((t) => ({ label: taxName(t, s, w), amount: t.amount }))];
 }
 /** With prices that have the tax in them: the tax that is in the total. */
-export const insideRows = (s: Sheet): { label: string; amount: number }[] =>
-  (s.inclusive && s.taxes.length ? [{ label: "Total before tax", amount: s.beforeTax }, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)} in the total`, amount: t.amount }))] : []);
+export const insideRows = (s: Sheet, w: Writer): { label: string; amount: number }[] =>
+  (s.inclusive && s.taxes.length ? [{ label: "Total before tax", amount: s.beforeTax }, ...s.taxes.map((t) => ({ label: `${taxName(t, s, w)}${t.on === undefined ? " in the total" : ""}`, amount: t.amount }))] : []);
 
 /** A few words for a client who has not paid in time, to paste into an email or a message. */
 export function reminderText(s: Sheet, w: Writer): string {
@@ -91,14 +96,14 @@ export function reminderText(s: Sheet, w: Writer): string {
 /** One invoice as text for an email or a message. */
 export function invoiceText(s: Sheet, w: Writer): string {
   const money = (n: number): string => w.full(n, s.currency), left = leftOf(s);
-  const lines = s.lines.map((l) => { const what = l.what || "Item"; return l.quantity === 1000 ? `${what}: ${money(l.amount)}` : `${what}: ${w.number(l.quantity / 1000)} × ${money(l.price)} = ${money(l.amount)}`; });
+  const lines = s.lines.map((l) => { const what = l.what || "Item", tax = l.taxes ? `, ${taxesWords(l.taxes)}` : ""; return l.quantity === 1000 ? `${what}: ${money(l.amount)}${tax}` : `${what}: ${w.number(l.quantity / 1000)} × ${money(l.price)} = ${money(l.amount)}${tax}`; });
   const parts = [
     [`${s.title} ${s.number}`, `Date: ${longDay(s.date)}`, `${s.quote ? "Holds until" : "Due"}: ${longDay(s.due)}`, ...(s.corrects ? [`Replaces ${s.corrects}`] : [])],
     s.from.name || s.from.address ? [`From: ${s.from.name}`.trim(), ...(s.from.address ? [s.from.address] : []), ...(s.from.taxNumber ? [`${s.from.taxLabel}: ${s.from.taxNumber}`] : [])] : [],
     s.client.name ? [`To: ${s.client.name}`, ...(s.client.address ? [s.client.address] : []), ...(s.client.taxNumber ? [`${s.from.taxLabel}: ${s.client.taxNumber}`] : [])] : [],
     s.quote?.opening ? [s.quote.opening] : [],
     lines,
-    [...sumRows(s).map((r) => `${r.label}: ${money(r.amount)}`), `Total: ${money(s.total)}`, ...insideRows(s).map((r) => `${r.label}: ${money(r.amount)}`),
+    [...sumRows(s, w).map((r) => `${r.label}: ${money(r.amount)}`), `Total: ${money(s.total)}`, ...insideRows(s, w).map((r) => `${r.label}: ${money(r.amount)}`),
       ...s.payments.map((p) => `Paid ${longDay(p.date)}: ${money(p.amount)}`), ...(s.payments.length ? [`Still to pay: ${money(left)}`] : [])],
     s.from.howToPay && left > 0 && (!s.quote || s.quote.pay) ? ["How to pay:", s.from.howToPay] : [],
     s.quote?.terms ? ["Terms:", s.quote.terms] : [],

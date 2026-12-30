@@ -81,7 +81,7 @@ const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAl
 /** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
 /** Everything on it that a person would read, but for its number. */
-const plain = (i: Invoice): string => JSON.stringify([i.client.name, i.client.address, i.client.taxNumber, i.currency, i.lines.map((l) => [l.what, l.quantity, l.price]), i.discount ? Object.entries(i.discount) : [], i.taxes.map((t) => [t.name, t.rate]), i.inclusive, i.date, i.due, i.note]);
+const plain = (i: Invoice): string => JSON.stringify([i.client.name, i.client.address, i.client.taxNumber, i.currency, i.lines.map((l) => [l.what, l.quantity, l.price, l.taxes?.map((t) => [t.name, t.rate])]), i.discount ? Object.entries(i.discount) : [], i.taxes.map((t) => [t.name, t.rate]), i.inclusive, i.date, i.due, i.note]);
 /** A draft with all of the same on it, when an assistant makes it again. */
 async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
   for (const r of d.rows()) if (r.client === inv.client.name && r.date === inv.date && !r.sent && !r.over && !r.payments.length) { const there = await d.get(r.id); if (there && !there.corrects && plain(there) === plain(inv)) return there; }

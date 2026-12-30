@@ -16,7 +16,7 @@ import { change, type Draft, read, refuse } from "./store";
 import type { Undo } from "./worker";
 
 export interface MadeOut { on: string; id: string; number: string; state: State; total: number }
-export interface RepeatOut extends Pick<InvoiceOut, "client" | "clientAddress" | "clientTaxNumber" | "currency" | "lines" | "discount" | "discountPercent" | "taxes" | "pricesIncludeTax" | "note" | "total"> {
+export interface RepeatOut extends Pick<InvoiceOut, "client" | "clientAddress" | "clientTaxNumber" | "currency" | "lines" | "discount" | "discountPercent" | "taxes" | "pricesIncludeTax" | "usualTaxes" | "note" | "total"> {
   id: string;
   state: RepeatState;
   /** "Monthly on the 1st" */
@@ -84,11 +84,11 @@ function wholeIn(v: unknown, field: string, least: number, most: number): number
 
 function repeatOut(r: Repeat, d: Pick<Draft, "rows" | "book">, today: string): RepeatOut {
   const next = nextOf(r), out = invoiceOut(asInvoice(r.template, r.first, 0), d.book.details, today), rows = new Map(d.rows().map((x) => [x.id, x])), due = dueNow(r, today).length;
-  const { client, clientAddress, clientTaxNumber, currency, lines, discount, discountPercent, taxes, pricesIncludeTax, note, total } = out;
+  const { client, clientAddress, clientTaxNumber, currency, lines, discount, discountPercent, taxes, pricesIncludeTax, usualTaxes, note, total } = out;
   return {
     id: r.id, client, state: stateOfRepeat(r), when: rhythmText(r), next, total, currency, every: r.every, unit: r.unit, first: r.first, day: r.day, coming: coming(r, COMING), missed: due > CATCH_UP ? due : 0,
     endOn: r.endOn ?? null, endAfter: r.endAfter ?? null, ends: endText(r, today), dueDays: r.dueDays, period: r.period,
-    clientAddress, clientTaxNumber, lines, discount, discountPercent, taxes, pricesIncludeTax, note, says: r.template.lines.map((l) => filled(l.what, r, next ?? r.first)),
+    clientAddress, clientTaxNumber, lines, discount, discountPercent, taxes, pricesIncludeTax, ...(usualTaxes ? { usualTaxes } : {}), note, says: r.template.lines.map((l) => filled(l.what, r, next ?? r.first)),
     count: r.made.length,
     made: [...r.made].reverse().flatMap((m) => { const x = rows.get(m.id); return x ? [{ on: m.on, id: x.id, number: x.number, state: stateOf(x, today), total: toDecimal(x.total, x.currency) }] : []; }).slice(0, MADE_SHOWN),
   };

@@ -1,7 +1,7 @@
 // An invoice as it is kept, how a stored one is read back, and where it stands. Pure.
 import { isCurrency } from "@mini/types/currencies";
 import { addDays, isDay } from "./days";
-import { type Discount, type Line, type Sums, sumsOf, type Tax } from "./sums";
+import { type Discount, type Line, type Sums, sumsOf, type Tax, type TaxSum } from "./sums";
 
 export const LINES_MAX = 200;
 export const TAXES_MAX = 2;
@@ -52,7 +52,7 @@ export interface Invoice {
 /** What the list, the totals and the widget need of an invoice, kept in one record for each year. */
 export interface Row {
   id: string; number: string; client: string; currency: string; date: string; due: string;
-  beforeTax: number; taxes: { name: string; rate: number; amount: number }[]; total: number;
+  beforeTax: number; taxes: TaxSum[]; total: number;
   payments: { date: string; amount: number }[];
   sent?: string; over?: { on: string; by?: Link };
   /** The id of the quote it was made from. */
@@ -126,6 +126,8 @@ export const listOf = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj)
 const linkOf = (v: unknown): Link | undefined => (isObj(v) && text(v.id) ? { id: text(v.id), number: text(v.number) } : undefined);
 const overOf = (v: unknown): Pick<Invoice, "over"> => { if (!isObj(v) || !isDay(v.on)) return {}; const by = linkOf(v.by); return { over: { on: v.on, ...(by ? { by } : {}) } }; };
 
+/** The taxes of a line, when it has its own. */
+const ownTaxes = (v: unknown): Pick<Line, "taxes"> => (Array.isArray(v) ? { taxes: readTaxes(v) } : {});
 export const readTaxes = (v: unknown): Tax[] => listOf(v).map((t) => ({ name: text(t.name), rate: whole(t.rate) })).filter((t) => t.name).slice(0, TAXES_MAX);
 const readParty = (v: unknown): Party => (isObj(v) ? { name: text(v.name), address: text(v.address), taxNumber: text(v.taxNumber) } : { name: "", address: "", taxNumber: "" });
 
@@ -140,7 +142,7 @@ export function readInvoice(v: unknown): Invoice | null {
   const d = v.discount, discount = !isObj(d) ? undefined : whole(d.percent) ? { percent: whole(d.percent) } : whole(d.amount) ? { amount: whole(d.amount) } : undefined, corrects = linkOf(v.corrects), quote = linkOf(v.quote);
   return {
     v: 1, id: text(v.id), number: text(v.number), client: readParty(v.client), currency: v.currency,
-    lines: listOf(v.lines).map((l) => ({ what: text(l.what), quantity: whole(l.quantity), price: whole(l.price) })),
+    lines: listOf(v.lines).map((l) => ({ what: text(l.what), quantity: whole(l.quantity), price: whole(l.price), ...ownTaxes(l.taxes) })),
     ...(discount ? { discount } : {}), taxes: readTaxes(v.taxes), inclusive: v.inclusive === true,
     date: v.date, due: isDay(v.due) ? v.due : v.date, note: text(v.note),
     payments: listOf(v.payments).flatMap((p) => (text(p.id) && isDay(p.date) && whole(p.amount) ? [{ id: text(p.id), date: p.date, amount: whole(p.amount) }] : [])),
@@ -154,7 +156,7 @@ export function readRows(v: unknown): Row[] {
     if (!text(r.id) || !text(r.number) || !isCurrency(r.currency) || !isDay(r.date)) return [];
     return [{
       id: text(r.id), number: text(r.number), client: text(r.client), currency: r.currency, date: r.date, due: isDay(r.due) ? r.due : r.date,
-      beforeTax: whole(r.beforeTax), taxes: listOf(r.taxes).map((t) => ({ name: text(t.name), rate: whole(t.rate), amount: whole(t.amount) })), total: whole(r.total),
+      beforeTax: whole(r.beforeTax), taxes: listOf(r.taxes).map((t) => ({ name: text(t.name), rate: whole(t.rate), amount: whole(t.amount), ...(typeof t.on === "number" ? { on: whole(t.on) } : {}) })), total: whole(r.total),
       payments: listOf(r.payments).flatMap((p) => (isDay(p.date) ? [{ date: p.date, amount: whole(p.amount) }] : [])),
       ...(isDay(r.sent) ? { sent: r.sent } : {}), ...overOf(r.over), ...(text(r.quote) ? { quote: text(r.quote) } : {}),
     }];

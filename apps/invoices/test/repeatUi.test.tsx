@@ -102,6 +102,21 @@ it("keeps an amount as it was typed when the currency changes", async () => {
   expect((control(/^Line 1, price of one/) as HTMLInputElement).value).toBe("1250");
 });
 
+it("has another rate on one line of every one that follows", async () => {
+  await run("invoices.repeat.save.v1", { ...RENT, taxes: [{ name: "VAT", rate: 20 }], lines: [...RENT.lines, { what: "Heating", price: 100 }] });
+  await open({ place: "repeating" }); await press(/^Tern Films/); await press("Edit");
+  expect(document.querySelector(".line-rates")).toBeNull();
+  await press(/^Tax, discount and currency/); await press("Some lines have another rate");
+  await type("Line 2, VAT in percent", "x"); await press("Save changes");
+  expect(page()).toContain("Type a percentage, like 19 or 7.5.");
+  await type("Line 2, VAT in percent", "5"); await press("Save changes");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ total: 1185, usualTaxes: [{ name: "VAT", rate: 20 }], lines: [{ price: 900 }, { price: 100, taxes: [{ name: "VAT", rate: 5 }] }] }] });
+  await press("Edit");
+  expect((control("Line 2, VAT in percent") as HTMLInputElement).value).toBe("5");
+  await press("Remove line 2"); await press("Save changes");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ total: 1080, taxes: [{ rate: 20, amount: 180 }] }] });
+});
+
 it("makes what was missed as the app opens, once, and says that it waits to be checked", async () => {
   await run("invoices.repeat.save.v1", RENT);
   host.clock.set(new Date(2027, 1, 2, 9));

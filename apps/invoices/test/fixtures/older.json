@@ -1,0 +1,4412 @@
+{
+ "kv": {
+  "book": {
+   "v": 1,
+   "rev": 25,
+   "details": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "dueDays": 14,
+   "currency": "EUR",
+   "decided": false,
+   "next": "2026-011",
+   "gone": [],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true
+  },
+  "clients": {
+   "v": 1,
+   "list": [
+    {
+     "name": "Mori",
+     "address": "",
+     "taxNumber": "",
+     "id": "c_1fc1c914cbd248",
+     "currency": "JPY",
+     "taxes": [
+      {
+       "name": "Tax",
+       "rate": 10000
+      }
+     ],
+     "inclusive": true
+    },
+    {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": "",
+     "id": "c_1254987494b548",
+     "currency": "EUR",
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000
+      }
+     ],
+     "inclusive": true
+    },
+    {
+     "name": "Asha",
+     "address": "",
+     "taxNumber": "",
+     "id": "c_a3e1eaa0c12940",
+     "currency": "INR",
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9000
+      },
+      {
+       "name": "SGST",
+       "rate": 9000
+      }
+     ],
+     "inclusive": true
+    },
+    {
+     "name": "Nobody yet",
+     "address": "",
+     "taxNumber": "",
+     "id": "c_1d6ba9ec1d9842",
+     "currency": "EUR",
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000
+      }
+     ],
+     "inclusive": true
+    },
+    {
+     "name": "Kade",
+     "address": "",
+     "taxNumber": "",
+     "id": "c_acd3984efa8e4e",
+     "currency": "KWD",
+     "taxes": [
+      {
+       "name": "T",
+       "rate": 8875
+      }
+     ],
+     "inclusive": true
+    }
+   ]
+  },
+  "year:2026": {
+   "v": 1,
+   "rows": [
+    {
+     "id": "i_d55530a0d38949",
+     "number": "2026-001",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-11-02",
+     "due": "2026-11-16",
+     "beforeTax": 45862,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 8714
+      }
+     ],
+     "total": 54576,
+     "payments": [
+      {
+       "date": "2026-11-20",
+       "amount": 10000
+      },
+      {
+       "date": "2026-12-01",
+       "amount": 3333
+      }
+     ],
+     "sent": "2026-11-02"
+    },
+    {
+     "id": "i_20c636315c794e",
+     "number": "2026-003",
+     "client": "Mori",
+     "currency": "JPY",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "beforeTax": 416,
+     "taxes": [],
+     "total": 416,
+     "payments": [],
+     "sent": "2026-12-20"
+    },
+    {
+     "id": "i_a17cd44b843c4e",
+     "number": "2026-004",
+     "client": "Kade",
+     "currency": "KWD",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "beforeTax": 1153,
+     "taxes": [
+      {
+       "name": "T",
+       "rate": 8875,
+       "amount": 102
+      }
+     ],
+     "total": 1255,
+     "payments": []
+    },
+    {
+     "id": "i_ee828b8d20b049",
+     "number": "2026-006",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "beforeTax": 8403,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 1596
+      }
+     ],
+     "total": 9999,
+     "payments": [
+      {
+       "date": "2026-12-20",
+       "amount": 9999
+      }
+     ],
+     "sent": "2026-12-20"
+    },
+    {
+     "id": "i_6782512c06f440",
+     "number": "2026-005",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-12-01",
+     "due": "2026-12-15",
+     "beforeTax": 8403,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 1596
+      }
+     ],
+     "total": 9999,
+     "payments": [],
+     "sent": "2026-12-01",
+     "over": {
+      "on": "2026-12-20",
+      "by": {
+       "id": "i_ee828b8d20b049",
+       "number": "2026-006"
+      }
+     }
+    },
+    {
+     "id": "i_9e67eb3fb7294d",
+     "number": "2026-007",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-12-03",
+     "due": "2026-12-17",
+     "beforeTax": 420,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 80
+      }
+     ],
+     "total": 500,
+     "payments": [],
+     "sent": "2026-12-03",
+     "over": {
+      "on": "2026-12-20"
+     }
+    },
+    {
+     "id": "i_8e9a59eb52d747",
+     "number": "2026-008",
+     "client": "Nobody yet",
+     "currency": "EUR",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "beforeTax": 0,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 0
+      }
+     ],
+     "total": 0,
+     "payments": []
+    },
+    {
+     "id": "i_4cbd07754d784d",
+     "number": "2026-009",
+     "client": "Asha",
+     "currency": "INR",
+     "date": "2026-12-05",
+     "due": "2026-12-19",
+     "beforeTax": 73984,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9000,
+       "amount": 6658
+      },
+      {
+       "name": "SGST",
+       "rate": 9000,
+       "amount": 6658
+      }
+     ],
+     "total": 87300,
+     "payments": []
+    },
+    {
+     "id": "i_4ddcac11696547",
+     "number": "2026-010",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "beforeTax": 201765,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 38335
+      }
+     ],
+     "total": 240100,
+     "payments": [],
+     "quote": "q_a45c75a62c5d45"
+    }
+   ]
+  },
+  "inv:i_d55530a0d38949": {
+   "v": 1,
+   "id": "i_d55530a0d38949",
+   "number": "2026-001",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Logo",
+     "quantity": 1500,
+     "price": 33333
+    },
+    {
+     "what": "Hours",
+     "quantity": 333,
+     "price": 7250
+    }
+   ],
+   "discount": {
+    "percent": 12500
+   },
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": false,
+   "date": "2026-11-02",
+   "due": "2026-11-16",
+   "note": "",
+   "payments": [
+    {
+     "id": "p_1d224e998de647",
+     "date": "2026-11-20",
+     "amount": 10000
+    },
+    {
+     "id": "p_4a9c89aa396e49",
+     "date": "2026-12-01",
+     "amount": 3333
+    }
+   ],
+   "sent": "2026-11-02",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "rev": 5,
+   "project": "Harbour"
+  },
+  "year:2025": {
+   "v": 1,
+   "rows": [
+    {
+     "id": "i_17a938d81d2942",
+     "number": "2026-002",
+     "client": "Asha",
+     "currency": "INR",
+     "date": "2025-12-30",
+     "due": "2026-01-13",
+     "beforeTax": 1021440,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9000,
+       "amount": 91930
+      },
+      {
+       "name": "SGST",
+       "rate": 9000,
+       "amount": 91930
+      }
+     ],
+     "total": 1205300,
+     "payments": [
+      {
+       "date": "2025-12-31",
+       "amount": 500000
+      },
+      {
+       "date": "2026-01-09",
+       "amount": 705300
+      }
+     ],
+     "sent": "2025-12-30"
+    }
+   ]
+  },
+  "inv:i_17a938d81d2942": {
+   "v": 1,
+   "id": "i_17a938d81d2942",
+   "number": "2026-002",
+   "client": {
+    "name": "Asha",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "INR",
+   "lines": [
+    {
+     "what": "Site <new> & more",
+     "quantity": 1000,
+     "price": 1180000
+    },
+    {
+     "what": "Words",
+     "quantity": 3000,
+     "price": 10100
+    }
+   ],
+   "discount": {
+    "amount": 5000
+   },
+   "taxes": [
+    {
+     "name": "CGST",
+     "rate": 9000
+    },
+    {
+     "name": "SGST",
+     "rate": 9000
+    }
+   ],
+   "inclusive": true,
+   "date": "2025-12-30",
+   "due": "2026-01-13",
+   "note": "PO 7\nThanks",
+   "payments": [
+    {
+     "id": "p_3633b10177a145",
+     "date": "2025-12-31",
+     "amount": 500000
+    },
+    {
+     "id": "p_4478906a7b2f4f",
+     "date": "2026-01-09",
+     "amount": 705300
+    }
+   ],
+   "sent": "2025-12-30",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "rev": 9
+  },
+  "inv:i_20c636315c794e": {
+   "v": 1,
+   "id": "i_20c636315c794e",
+   "number": "2026-003",
+   "client": {
+    "name": "Mori",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "JPY",
+   "lines": [
+    {
+     "what": "Print",
+     "quantity": 333,
+     "price": 1250
+    }
+   ],
+   "taxes": [],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "due": "2027-01-03",
+   "note": "",
+   "payments": [],
+   "rev": 11,
+   "sent": "2026-12-20",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   }
+  },
+  "inv:i_a17cd44b843c4e": {
+   "v": 1,
+   "id": "i_a17cd44b843c4e",
+   "number": "2026-004",
+   "client": {
+    "name": "Kade",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "KWD",
+   "lines": [
+    {
+     "what": "a",
+     "quantity": 1000,
+     "price": 1255
+    },
+    {
+     "what": "gift",
+     "quantity": 1000,
+     "price": 0
+    }
+   ],
+   "taxes": [
+    {
+     "name": "T",
+     "rate": 8875
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "due": "2027-01-03",
+   "note": "",
+   "payments": [],
+   "rev": 12
+  },
+  "inv:i_6782512c06f440": {
+   "v": 1,
+   "id": "i_6782512c06f440",
+   "number": "2026-005",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Poster",
+     "quantity": 1000,
+     "price": 9999
+    }
+   ],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-01",
+   "due": "2026-12-15",
+   "note": "",
+   "payments": [],
+   "sent": "2026-12-01",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "rev": 16,
+   "over": {
+    "on": "2026-12-20",
+    "by": {
+     "id": "i_ee828b8d20b049",
+     "number": "2026-006"
+    }
+   }
+  },
+  "inv:i_ee828b8d20b049": {
+   "v": 1,
+   "id": "i_ee828b8d20b049",
+   "number": "2026-006",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Poster",
+     "quantity": 1000,
+     "price": 9999
+    }
+   ],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "due": "2027-01-03",
+   "note": "",
+   "payments": [
+    {
+     "id": "p_58ddfd50f5004d",
+     "date": "2026-12-20",
+     "amount": 9999
+    }
+   ],
+   "corrects": {
+    "id": "i_6782512c06f440",
+    "number": "2026-005"
+   },
+   "rev": 16,
+   "sent": "2026-12-20",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   }
+  },
+  "inv:i_9e67eb3fb7294d": {
+   "v": 1,
+   "id": "i_9e67eb3fb7294d",
+   "number": "2026-007",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Oops",
+     "quantity": 1000,
+     "price": 500
+    }
+   ],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-03",
+   "due": "2026-12-17",
+   "note": "",
+   "payments": [],
+   "sent": "2026-12-03",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "rev": 19,
+   "over": {
+    "on": "2026-12-20"
+   }
+  },
+  "inv:i_8e9a59eb52d747": {
+   "v": 1,
+   "id": "i_8e9a59eb52d747",
+   "number": "2026-008",
+   "client": {
+    "name": "Nobody yet",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "due": "2027-01-03",
+   "note": "",
+   "payments": [],
+   "rev": 20
+  },
+  "repeat:r_9fa6452ca0594a": {
+   "v": 1,
+   "id": "r_9fa6452ca0594a",
+   "every": 1,
+   "unit": "month",
+   "first": "2026-12-05",
+   "day": 5,
+   "at": 1,
+   "dueDays": 14,
+   "period": "begins",
+   "made": [
+    {
+     "on": "2026-12-05",
+     "id": "i_4cbd07754d784d"
+    }
+   ],
+   "rev": 21,
+   "template": {
+    "client": {
+     "name": "Asha",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "INR",
+    "lines": [
+     {
+      "what": "Rent {month}",
+      "quantity": 1000,
+      "price": 90000
+     }
+    ],
+    "discount": {
+     "percent": 3000
+    },
+    "taxes": [
+     {
+      "name": "CGST",
+      "rate": 9000
+     },
+     {
+      "name": "SGST",
+      "rate": 9000
+     }
+    ],
+    "inclusive": true,
+    "note": ""
+   }
+  },
+  "inv:i_4cbd07754d784d": {
+   "v": 1,
+   "id": "i_4cbd07754d784d",
+   "number": "2026-009",
+   "client": {
+    "name": "Asha",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "INR",
+   "lines": [
+    {
+     "what": "Rent December",
+     "quantity": 1000,
+     "price": 90000
+    }
+   ],
+   "taxes": [
+    {
+     "name": "CGST",
+     "rate": 9000
+    },
+    {
+     "name": "SGST",
+     "rate": 9000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-05",
+   "due": "2026-12-19",
+   "note": "",
+   "payments": [],
+   "rev": 21,
+   "discount": {
+    "percent": 3000
+   },
+   "repeat": {
+    "id": "r_9fa6452ca0594a",
+    "on": "2026-12-05"
+   }
+  },
+  "quotebook": {
+   "v": 1,
+   "next": "Q-0003",
+   "gone": [],
+   "days": 30,
+   "terms": "Half first",
+   "pay": false
+  },
+  "quotes:2026": {
+   "v": 1,
+   "rows": [
+    {
+     "id": "q_a45c75a62c5d45",
+     "number": "Q-0001",
+     "client": "Lindgren",
+     "currency": "EUR",
+     "date": "2026-12-20",
+     "beforeTax": 201765,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19000,
+       "amount": 38335
+      }
+     ],
+     "total": 240100,
+     "until": "2027-01-19",
+     "sent": "2026-12-20",
+     "became": {
+      "id": "i_4ddcac11696547",
+      "number": "2026-010"
+     },
+     "answer": {
+      "is": "accepted",
+      "on": "2026-12-20"
+     }
+    },
+    {
+     "id": "q_4b5bd1db7dac47",
+     "number": "Q-0002",
+     "client": "Mori",
+     "currency": "JPY",
+     "date": "2026-12-20",
+     "until": "2027-01-19",
+     "beforeTax": 908,
+     "taxes": [
+      {
+       "name": "Tax",
+       "rate": 10000,
+       "amount": 91
+      }
+     ],
+     "total": 999
+    }
+   ]
+  },
+  "quote:q_a45c75a62c5d45": {
+   "v": 1,
+   "id": "q_a45c75a62c5d45",
+   "number": "Q-0001",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Film",
+     "quantity": 2000,
+     "price": 125050
+    }
+   ],
+   "discount": {
+    "amount": 10000
+   },
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "note": "",
+   "from": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "rev": 24,
+   "until": "2027-01-19",
+   "opening": "Hello",
+   "terms": "Half first",
+   "pay": false,
+   "sent": "2026-12-20",
+   "answer": {
+    "is": "accepted",
+    "on": "2026-12-20"
+   },
+   "became": {
+    "id": "i_4ddcac11696547",
+    "number": "2026-010"
+   }
+  },
+  "inv:i_4ddcac11696547": {
+   "v": 1,
+   "id": "i_4ddcac11696547",
+   "number": "2026-010",
+   "client": {
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": ""
+   },
+   "currency": "EUR",
+   "lines": [
+    {
+     "what": "Film",
+     "quantity": 2000,
+     "price": 125050
+    }
+   ],
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "due": "2027-01-03",
+   "note": "",
+   "payments": [],
+   "rev": 24,
+   "discount": {
+    "amount": 10000
+   },
+   "quote": {
+    "id": "q_a45c75a62c5d45",
+    "number": "Q-0001"
+   }
+  },
+  "quote:q_4b5bd1db7dac47": {
+   "v": 1,
+   "id": "q_4b5bd1db7dac47",
+   "number": "Q-0002",
+   "client": {
+    "name": "Mori",
+    "address": "",
+    "taxNumber": ""
+   },
+   "currency": "JPY",
+   "lines": [
+    {
+     "what": "Book",
+     "quantity": 3000,
+     "price": 333
+    }
+   ],
+   "taxes": [
+    {
+     "name": "Tax",
+     "rate": 10000
+    }
+   ],
+   "inclusive": true,
+   "date": "2026-12-20",
+   "until": "2027-01-19",
+   "opening": "",
+   "terms": "Half first",
+   "note": "",
+   "pay": false,
+   "rev": 25
+  }
+ },
+ "read": {
+  "list": {
+   "today": "2026-12-20",
+   "waiting": [
+    {
+     "currency": "EUR",
+     "total": 412.43,
+     "count": 1,
+     "overdue": 412.43,
+     "overdueCount": 1
+    },
+    {
+     "currency": "JPY",
+     "total": 416,
+     "count": 1,
+     "overdue": 0,
+     "overdueCount": 0
+    }
+   ],
+   "invoices": [
+    {
+     "id": "i_d55530a0d38949",
+     "number": "2026-001",
+     "client": "Lindgren",
+     "date": "2026-11-02",
+     "due": "2026-11-16",
+     "currency": "EUR",
+     "beforeTax": 458.62,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 87.14
+      }
+     ],
+     "total": 545.76,
+     "paid": 133.33,
+     "left": 412.43,
+     "state": "overdue",
+     "stands": "Overdue 4 weeks, €133.33 of €545.76 paid",
+     "sentOn": "2026-11-02",
+     "paidOn": "2026-12-01"
+    },
+    {
+     "id": "i_20c636315c794e",
+     "number": "2026-003",
+     "client": "Mori",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "currency": "JPY",
+     "beforeTax": 416,
+     "taxes": [],
+     "total": 416,
+     "paid": 0,
+     "left": 416,
+     "state": "waiting",
+     "stands": "Due 3 Jan 2027",
+     "sentOn": "2026-12-20"
+    },
+    {
+     "id": "i_4ddcac11696547",
+     "number": "2026-010",
+     "client": "Lindgren",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "currency": "EUR",
+     "beforeTax": 2017.65,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 383.35
+      }
+     ],
+     "total": 2401,
+     "paid": 0,
+     "left": 2401,
+     "state": "draft",
+     "stands": "Draft"
+    },
+    {
+     "id": "i_8e9a59eb52d747",
+     "number": "2026-008",
+     "client": "Nobody yet",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "currency": "EUR",
+     "beforeTax": 0,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 0
+      }
+     ],
+     "total": 0,
+     "paid": 0,
+     "left": 0,
+     "state": "draft",
+     "stands": "Draft"
+    },
+    {
+     "id": "i_a17cd44b843c4e",
+     "number": "2026-004",
+     "client": "Kade",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "currency": "KWD",
+     "beforeTax": 1.153,
+     "taxes": [
+      {
+       "name": "T",
+       "rate": 8.875,
+       "amount": 0.102
+      }
+     ],
+     "total": 1.255,
+     "paid": 0,
+     "left": 1.255,
+     "state": "draft",
+     "stands": "Draft"
+    },
+    {
+     "id": "i_4cbd07754d784d",
+     "number": "2026-009",
+     "client": "Asha",
+     "date": "2026-12-05",
+     "due": "2026-12-19",
+     "currency": "INR",
+     "beforeTax": 739.84,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 66.58
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 66.58
+      }
+     ],
+     "total": 873,
+     "paid": 0,
+     "left": 873,
+     "state": "draft",
+     "stands": "Draft"
+    },
+    {
+     "id": "i_ee828b8d20b049",
+     "number": "2026-006",
+     "client": "Lindgren",
+     "date": "2026-12-20",
+     "due": "2027-01-03",
+     "currency": "EUR",
+     "beforeTax": 84.03,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 15.96
+      }
+     ],
+     "total": 99.99,
+     "paid": 99.99,
+     "left": 0,
+     "state": "paid",
+     "stands": "Paid 20 Dec",
+     "sentOn": "2026-12-20",
+     "paidOn": "2026-12-20"
+    },
+    {
+     "id": "i_9e67eb3fb7294d",
+     "number": "2026-007",
+     "client": "Lindgren",
+     "date": "2026-12-03",
+     "due": "2026-12-17",
+     "currency": "EUR",
+     "beforeTax": 4.2,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 0.8
+      }
+     ],
+     "total": 5,
+     "paid": 0,
+     "left": 5,
+     "state": "cancelled",
+     "stands": "Cancelled",
+     "sentOn": "2026-12-03",
+     "cancelledOn": "2026-12-20"
+    },
+    {
+     "id": "i_6782512c06f440",
+     "number": "2026-005",
+     "client": "Lindgren",
+     "date": "2026-12-01",
+     "due": "2026-12-15",
+     "currency": "EUR",
+     "beforeTax": 84.03,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 15.96
+      }
+     ],
+     "total": 99.99,
+     "paid": 0,
+     "left": 99.99,
+     "state": "replaced",
+     "stands": "Replaced by 2026-006",
+     "sentOn": "2026-12-01",
+     "cancelledOn": "2026-12-20",
+     "replacedBy": {
+      "id": "i_ee828b8d20b049",
+      "number": "2026-006"
+     }
+    },
+    {
+     "id": "i_17a938d81d2942",
+     "number": "2026-002",
+     "client": "Asha",
+     "date": "2025-12-30",
+     "due": "2026-01-13",
+     "currency": "INR",
+     "beforeTax": 10214.4,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 919.3
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 919.3
+      }
+     ],
+     "total": 12053,
+     "paid": 12053,
+     "left": 0,
+     "state": "paid",
+     "stands": "Paid 9 Jan",
+     "sentOn": "2025-12-30",
+     "paidOn": "2026-01-09"
+    }
+   ],
+   "count": 10,
+   "more": 0
+  },
+  "quotes": {
+   "today": "2026-12-20",
+   "waiting": [],
+   "expiringSoon": 0,
+   "toInvoice": 0,
+   "quotes": [
+    {
+     "id": "q_4b5bd1db7dac47",
+     "number": "Q-0002",
+     "client": "Mori",
+     "date": "2026-12-20",
+     "until": "2027-01-19",
+     "currency": "JPY",
+     "beforeTax": 908,
+     "taxes": [
+      {
+       "name": "Tax",
+       "rate": 10,
+       "amount": 91
+      }
+     ],
+     "total": 999,
+     "state": "draft",
+     "stands": "Draft"
+    },
+    {
+     "id": "q_a45c75a62c5d45",
+     "number": "Q-0001",
+     "client": "Lindgren",
+     "date": "2026-12-20",
+     "until": "2027-01-19",
+     "currency": "EUR",
+     "beforeTax": 2017.65,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 383.35
+      }
+     ],
+     "total": 2401,
+     "state": "accepted",
+     "stands": "Accepted 20 Dec",
+     "sentOn": "2026-12-20",
+     "answeredOn": "2026-12-20",
+     "invoice": {
+      "id": "i_4ddcac11696547",
+      "number": "2026-010"
+     }
+    }
+   ],
+   "states": [
+    {
+     "state": "draft",
+     "count": 1
+    },
+    {
+     "state": "accepted",
+     "count": 1
+    }
+   ],
+   "count": 2,
+   "more": 0
+  },
+  "setup": {
+   "details": {
+    "title": "Invoice",
+    "name": "Ana Prova",
+    "address": "1 Quay\nBergen",
+    "taxLabel": "VAT number",
+    "taxNumber": "PT 1",
+    "howToPay": "IBAN 1",
+    "logo": null
+   },
+   "dueDays": 14,
+   "nextNumber": "2026-011",
+   "currency": {
+    "code": "EUR",
+    "name": "euros",
+    "symbol": "€",
+    "decimals": 2,
+    "decided": true
+   },
+   "taxes": [
+    {
+     "name": "VAT",
+     "rate": 19
+    }
+   ],
+   "pricesIncludeTax": true,
+   "clients": [
+    {
+     "id": "c_1fc1c914cbd248",
+     "name": "Mori",
+     "address": "",
+     "taxNumber": "",
+     "currency": "JPY",
+     "taxes": [
+      {
+       "name": "Tax",
+       "rate": 10
+      }
+     ],
+     "pricesIncludeTax": true
+    },
+    {
+     "id": "c_1254987494b548",
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": "",
+     "currency": "EUR",
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19
+      }
+     ],
+     "pricesIncludeTax": true
+    },
+    {
+     "id": "c_a3e1eaa0c12940",
+     "name": "Asha",
+     "address": "",
+     "taxNumber": "",
+     "currency": "INR",
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9
+      },
+      {
+       "name": "SGST",
+       "rate": 9
+      }
+     ],
+     "pricesIncludeTax": true
+    },
+    {
+     "id": "c_1d6ba9ec1d9842",
+     "name": "Nobody yet",
+     "address": "",
+     "taxNumber": "",
+     "currency": "EUR",
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19
+      }
+     ],
+     "pricesIncludeTax": true
+    },
+    {
+     "id": "c_acd3984efa8e4e",
+     "name": "Kade",
+     "address": "",
+     "taxNumber": "",
+     "currency": "KWD",
+     "taxes": [
+      {
+       "name": "T",
+       "rate": 8.875
+      }
+     ],
+     "pricesIncludeTax": true
+    }
+   ],
+   "invoices": 10,
+   "quotes": {
+    "count": 2,
+    "nextNumber": "Q-0003",
+    "holdDays": 30,
+    "terms": "Half first",
+    "showHowToPay": false
+   }
+  },
+  "2026-001": {
+   "o": {
+    "id": "i_d55530a0d38949",
+    "number": "2026-001",
+    "client": "Lindgren",
+    "date": "2026-11-02",
+    "due": "2026-11-16",
+    "currency": "EUR",
+    "beforeTax": 458.62,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 87.14
+     }
+    ],
+    "total": 545.76,
+    "paid": 133.33,
+    "left": 412.43,
+    "state": "overdue",
+    "stands": "Overdue 4 weeks, €133.33 of €545.76 paid",
+    "sentOn": "2026-11-02",
+    "paidOn": "2026-12-01",
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Logo",
+      "quantity": 1.5,
+      "price": 333.33,
+      "amount": 500
+     },
+     {
+      "what": "Hours",
+      "quantity": 0.333,
+      "price": 72.5,
+      "amount": 24.14
+     }
+    ],
+    "subtotal": 524.14,
+    "discount": 65.52,
+    "discountPercent": 12.5,
+    "pricesIncludeTax": false,
+    "note": "",
+    "payments": [
+     {
+      "id": "p_1d224e998de647",
+      "date": "2026-11-20",
+      "amount": 100
+     },
+     {
+      "id": "p_4a9c89aa396e49",
+      "date": "2026-12-01",
+      "amount": 33.33
+     }
+    ],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-001\nDate: 2 November 2026\nDue: 16 November 2026\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nLogo: 1.5 × €333.33 = €500.00\nHours: 0.333 × €72.50 = €24.14\n\nSubtotal: €524.14\nDiscount 12.5%: -€65.52\nVAT 19%: €87.14\nTotal: €545.76\nPaid 20 November 2026: €100.00\nPaid 1 December 2026: €33.33\nStill to pay: €412.43\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-001</dd></div><div><dt>Date</dt><dd>2 November 2026</dd></div><div><dt>Due</dt><dd>16 November 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Logo</td><td class=\"n q\">1.5</td><td class=\"n p\">€333.33</td><td class=\"n a\">€500.00</td></tr>\n<tr><td>Hours</td><td class=\"n q\">0.333</td><td class=\"n p\">€72.50</td><td class=\"n a\">€24.14</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>€524.14</td></tr><tr><th scope=\"row\">Discount 12.5%</th><td>-€65.52</td></tr><tr><th scope=\"row\">VAT 19%</th><td>€87.14</td></tr><tr class=\"total\"><th scope=\"row\">Total</th><td>€545.76</td></tr>\n<tr><th scope=\"row\">Paid 20 November 2026</th><td>-€100.00</td></tr><tr><th scope=\"row\">Paid 1 December 2026</th><td>-€33.33</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (EUR)</th><td>€412.43</td></tr></tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-001</dd></div><div><dt>Date</dt><dd>2 November 2026</dd></div><div><dt>Due</dt><dd>16 November 2026</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Logo</td><td class=\"n q\">1.5</td><td class=\"n p\">€333.33</td><td class=\"n a\">€500.00</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-001</span><span>Page 2 of 2</span></p>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Hours</td><td class=\"n q\">0.333</td><td class=\"n p\">€72.50</td><td class=\"n a\">€24.14</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>€524.14</td></tr><tr><th scope=\"row\">Discount 12.5%</th><td>-€65.52</td></tr><tr><th scope=\"row\">VAT 19%</th><td>€87.14</td></tr><tr class=\"total\"><th scope=\"row\">Total</th><td>€545.76</td></tr>\n<tr><th scope=\"row\">Paid 20 November 2026</th><td>-€100.00</td></tr><tr><th scope=\"row\">Paid 1 December 2026</th><td>-€33.33</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (EUR)</th><td>€412.43</td></tr></tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "2026-003": {
+   "o": {
+    "id": "i_20c636315c794e",
+    "number": "2026-003",
+    "client": "Mori",
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "currency": "JPY",
+    "beforeTax": 416,
+    "taxes": [],
+    "total": 416,
+    "paid": 0,
+    "left": 416,
+    "state": "waiting",
+    "stands": "Due 3 Jan 2027",
+    "sentOn": "2026-12-20",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Print",
+      "quantity": 0.333,
+      "price": 1250,
+      "amount": 416
+     }
+    ],
+    "subtotal": 416,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-003\nDate: 20 December 2026\nDue: 3 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Mori\n\nPrint: 0.333 × ¥1,250 = ¥416\n\nTotal: ¥416\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-003</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Mori</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (JPY)</th></tr></thead><tbody>\n<tr><td>Print</td><td class=\"n q\">0.333</td><td class=\"n p\">¥1,250</td><td class=\"n a\">¥416</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (JPY)</th><td>¥416</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-003</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Mori</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (JPY)</th></tr></thead><tbody>\n<tr><td>Print</td><td class=\"n q\">0.333</td><td class=\"n p\">¥1,250</td><td class=\"n a\">¥416</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-003</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (JPY)</th><td>¥416</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "2026-010": {
+   "o": {
+    "id": "i_4ddcac11696547",
+    "number": "2026-010",
+    "client": "Lindgren",
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "currency": "EUR",
+    "beforeTax": 2017.65,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 383.35
+     }
+    ],
+    "total": 2401,
+    "paid": 0,
+    "left": 2401,
+    "state": "draft",
+    "stands": "Draft",
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Film",
+      "quantity": 2,
+      "price": 1250.5,
+      "amount": 2501
+     }
+    ],
+    "subtotal": 2501,
+    "discount": 100,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "quote": {
+     "id": "q_a45c75a62c5d45",
+     "number": "Q-0001"
+    },
+    "text": "Invoice 2026-010\nDate: 20 December 2026\nDue: 3 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nFilm: 2 × €1,250.50 = €2,501.00\n\nSubtotal: €2,501.00\nDiscount: -€100.00\nTotal: €2,401.00\nTotal before tax: €2,017.65\nVAT 19% in the total: €383.35\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-010</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Film</td><td class=\"n q\">2</td><td class=\"n p\">€1,250.50</td><td class=\"n a\">€2,501.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>€2,501.00</td></tr><tr><th scope=\"row\">Discount</th><td>-€100.00</td></tr><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€2,401.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€2,017.65</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€383.35</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-010</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Film</td><td class=\"n q\">2</td><td class=\"n p\">€1,250.50</td><td class=\"n a\">€2,501.00</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-010</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>€2,501.00</td></tr><tr><th scope=\"row\">Discount</th><td>-€100.00</td></tr><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€2,401.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€2,017.65</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€383.35</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "2026-008": {
+   "o": {
+    "id": "i_8e9a59eb52d747",
+    "number": "2026-008",
+    "client": "Nobody yet",
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "currency": "EUR",
+    "beforeTax": 0,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 0
+     }
+    ],
+    "total": 0,
+    "paid": 0,
+    "left": 0,
+    "state": "draft",
+    "stands": "Draft",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [],
+    "subtotal": 0,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-008\nDate: 20 December 2026\nDue: 3 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Nobody yet\n\nTotal: €0.00\nTotal before tax: €0.00\nVAT 19% in the total: €0.00"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-008</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Nobody yet</p></section>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€0.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€0.00</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€0.00</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-008</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Nobody yet</p></section>\n\n</article>\n<article><p class=\"again\"><span>Invoice 2026-008</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€0.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€0.00</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€0.00</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>"
+  },
+  "2026-004": {
+   "o": {
+    "id": "i_a17cd44b843c4e",
+    "number": "2026-004",
+    "client": "Kade",
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "currency": "KWD",
+    "beforeTax": 1.153,
+    "taxes": [
+     {
+      "name": "T",
+      "rate": 8.875,
+      "amount": 0.102
+     }
+    ],
+    "total": 1.255,
+    "paid": 0,
+    "left": 1.255,
+    "state": "draft",
+    "stands": "Draft",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "a",
+      "quantity": 1,
+      "price": 1.255,
+      "amount": 1.255
+     },
+     {
+      "what": "gift",
+      "quantity": 1,
+      "price": 0,
+      "amount": 0
+     }
+    ],
+    "subtotal": 1.255,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-004\nDate: 20 December 2026\nDue: 3 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Kade\n\na: KWD 1.255\ngift: KWD 0.000\n\nTotal: KWD 1.255\nTotal before tax: KWD 1.153\nT 8.875% in the total: KWD 0.102\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-004</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Kade</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (KWD)</th></tr></thead><tbody>\n<tr><td>a</td><td class=\"n a\">KWD 1.255</td></tr>\n<tr><td>gift</td><td class=\"n a\">KWD 0.000</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (KWD)</th><td>KWD 1.255</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>KWD 1.153</td></tr><tr class=\"quiet\"><th scope=\"row\">T 8.875% in the total</th><td>KWD 0.102</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-004</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Kade</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (KWD)</th></tr></thead><tbody>\n<tr><td>a</td><td class=\"n a\">KWD 1.255</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-004</span><span>Page 2 of 2</span></p>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (KWD)</th></tr></thead><tbody>\n<tr><td>gift</td><td class=\"n a\">KWD 0.000</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (KWD)</th><td>KWD 1.255</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>KWD 1.153</td></tr><tr class=\"quiet\"><th scope=\"row\">T 8.875% in the total</th><td>KWD 0.102</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "2026-009": {
+   "o": {
+    "id": "i_4cbd07754d784d",
+    "number": "2026-009",
+    "client": "Asha",
+    "date": "2026-12-05",
+    "due": "2026-12-19",
+    "currency": "INR",
+    "beforeTax": 739.84,
+    "taxes": [
+     {
+      "name": "CGST",
+      "rate": 9,
+      "amount": 66.58
+     },
+     {
+      "name": "SGST",
+      "rate": 9,
+      "amount": 66.58
+     }
+    ],
+    "total": 873,
+    "paid": 0,
+    "left": 873,
+    "state": "draft",
+    "stands": "Draft",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Rent December",
+      "quantity": 1,
+      "price": 900,
+      "amount": 900
+     }
+    ],
+    "subtotal": 900,
+    "discount": 27,
+    "discountPercent": 3,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "repeat": {
+     "id": "r_9fa6452ca0594a",
+     "on": "2026-12-05"
+    },
+    "text": "Invoice 2026-009\nDate: 5 December 2026\nDue: 19 December 2026\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Asha\n\nRent December: ₹900.00\n\nSubtotal: ₹900.00\nDiscount 3%: -₹27.00\nTotal: ₹873.00\nTotal before tax: ₹739.84\nCGST 9% in the total: ₹66.58\nSGST 9% in the total: ₹66.58\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-009</dd></div><div><dt>Date</dt><dd>5 December 2026</dd></div><div><dt>Due</dt><dd>19 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Asha</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (INR)</th></tr></thead><tbody>\n<tr><td>Rent December</td><td class=\"n a\">₹900.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>₹900.00</td></tr><tr><th scope=\"row\">Discount 3%</th><td>-₹27.00</td></tr><tr class=\"total\"><th scope=\"row\">Total (INR)</th><td>₹873.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>₹739.84</td></tr><tr class=\"quiet\"><th scope=\"row\">CGST 9% in the total</th><td>₹66.58</td></tr><tr class=\"quiet\"><th scope=\"row\">SGST 9% in the total</th><td>₹66.58</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-009</dd></div><div><dt>Date</dt><dd>5 December 2026</dd></div><div><dt>Due</dt><dd>19 December 2026</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Asha</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (INR)</th></tr></thead><tbody>\n<tr><td>Rent December</td><td class=\"n a\">₹900.00</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-009</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>₹900.00</td></tr><tr><th scope=\"row\">Discount 3%</th><td>-₹27.00</td></tr><tr class=\"total\"><th scope=\"row\">Total (INR)</th><td>₹873.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>₹739.84</td></tr><tr class=\"quiet\"><th scope=\"row\">CGST 9% in the total</th><td>₹66.58</td></tr><tr class=\"quiet\"><th scope=\"row\">SGST 9% in the total</th><td>₹66.58</td></tr>\n</tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "2026-006": {
+   "o": {
+    "id": "i_ee828b8d20b049",
+    "number": "2026-006",
+    "client": "Lindgren",
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "currency": "EUR",
+    "beforeTax": 84.03,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 15.96
+     }
+    ],
+    "total": 99.99,
+    "paid": 99.99,
+    "left": 0,
+    "state": "paid",
+    "stands": "Paid 20 Dec",
+    "sentOn": "2026-12-20",
+    "paidOn": "2026-12-20",
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Poster",
+      "quantity": 1,
+      "price": 99.99,
+      "amount": 99.99
+     }
+    ],
+    "subtotal": 99.99,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [
+     {
+      "id": "p_58ddfd50f5004d",
+      "date": "2026-12-20",
+      "amount": 99.99
+     }
+    ],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "corrects": {
+     "id": "i_6782512c06f440",
+     "number": "2026-005"
+    },
+    "text": "Invoice 2026-006\nDate: 20 December 2026\nDue: 3 January 2027\nReplaces 2026-005\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nPoster: €99.99\n\nTotal: €99.99\nTotal before tax: €84.03\nVAT 19% in the total: €15.96\nPaid 20 December 2026: €99.99\nStill to pay: €0.00"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-006</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Replaces</dt><dd>2026-005</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Poster</td><td class=\"n a\">€99.99</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total</th><td>€99.99</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€84.03</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€15.96</td></tr>\n<tr><th scope=\"row\">Paid 20 December 2026</th><td>-€99.99</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (EUR)</th><td>€0.00</td></tr></tbody></table><div class=\"aside\"></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-006</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Due</dt><dd>3 January 2027</dd></div><div><dt>Replaces</dt><dd>2026-005</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Poster</td><td class=\"n a\">€99.99</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-006</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total</th><td>€99.99</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€84.03</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€15.96</td></tr>\n<tr><th scope=\"row\">Paid 20 December 2026</th><td>-€99.99</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (EUR)</th><td>€0.00</td></tr></tbody></table><div class=\"aside\"></div></div></article>"
+  },
+  "2026-007": {
+   "o": {
+    "id": "i_9e67eb3fb7294d",
+    "number": "2026-007",
+    "client": "Lindgren",
+    "date": "2026-12-03",
+    "due": "2026-12-17",
+    "currency": "EUR",
+    "beforeTax": 4.2,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 0.8
+     }
+    ],
+    "total": 5,
+    "paid": 0,
+    "left": 5,
+    "state": "cancelled",
+    "stands": "Cancelled",
+    "sentOn": "2026-12-03",
+    "cancelledOn": "2026-12-20",
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Oops",
+      "quantity": 1,
+      "price": 5,
+      "amount": 5
+     }
+    ],
+    "subtotal": 5,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-007\nDate: 3 December 2026\nDue: 17 December 2026\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nOops: €5.00\n\nTotal: €5.00\nTotal before tax: €4.20\nVAT 19% in the total: €0.80\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article><p class=\"stamp\">Cancelled</p>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-007</dd></div><div><dt>Date</dt><dd>3 December 2026</dd></div><div><dt>Due</dt><dd>17 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Oops</td><td class=\"n a\">€5.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€5.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€4.20</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€0.80</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>",
+   "two": "<article><p class=\"stamp\">Cancelled</p>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-007</dd></div><div><dt>Date</dt><dd>3 December 2026</dd></div><div><dt>Due</dt><dd>17 December 2026</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Oops</td><td class=\"n a\">€5.00</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-007</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€5.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€4.20</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€0.80</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>"
+  },
+  "2026-005": {
+   "o": {
+    "id": "i_6782512c06f440",
+    "number": "2026-005",
+    "client": "Lindgren",
+    "date": "2026-12-01",
+    "due": "2026-12-15",
+    "currency": "EUR",
+    "beforeTax": 84.03,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 15.96
+     }
+    ],
+    "total": 99.99,
+    "paid": 0,
+    "left": 99.99,
+    "state": "replaced",
+    "stands": "Replaced by 2026-006",
+    "sentOn": "2026-12-01",
+    "cancelledOn": "2026-12-20",
+    "replacedBy": {
+     "id": "i_ee828b8d20b049",
+     "number": "2026-006"
+    },
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Poster",
+      "quantity": 1,
+      "price": 99.99,
+      "amount": 99.99
+     }
+    ],
+    "subtotal": 99.99,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "payments": [],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-005\nDate: 1 December 2026\nDue: 15 December 2026\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nPoster: €99.99\n\nTotal: €99.99\nTotal before tax: €84.03\nVAT 19% in the total: €15.96\n\nHow to pay:\nIBAN 1"
+   },
+   "paper": "<article><p class=\"stamp\">Replaced</p>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-005</dd></div><div><dt>Date</dt><dd>1 December 2026</dd></div><div><dt>Due</dt><dd>15 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Poster</td><td class=\"n a\">€99.99</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€99.99</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€84.03</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€15.96</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>",
+   "two": "<article><p class=\"stamp\">Replaced</p>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-005</dd></div><div><dt>Date</dt><dd>1 December 2026</dd></div><div><dt>Due</dt><dd>15 December 2026</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-plain=\"\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Poster</td><td class=\"n a\">€99.99</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-005</span><span>Page 2 of 2</span></p>\n\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€99.99</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€84.03</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€15.96</td></tr>\n</tbody></table><div class=\"aside\"></div></div></article>"
+  },
+  "2026-002": {
+   "o": {
+    "id": "i_17a938d81d2942",
+    "number": "2026-002",
+    "client": "Asha",
+    "date": "2025-12-30",
+    "due": "2026-01-13",
+    "currency": "INR",
+    "beforeTax": 10214.4,
+    "taxes": [
+     {
+      "name": "CGST",
+      "rate": 9,
+      "amount": 919.3
+     },
+     {
+      "name": "SGST",
+      "rate": 9,
+      "amount": 919.3
+     }
+    ],
+    "total": 12053,
+    "paid": 12053,
+    "left": 0,
+    "state": "paid",
+    "stands": "Paid 9 Jan",
+    "sentOn": "2025-12-30",
+    "paidOn": "2026-01-09",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Site <new> & more",
+      "quantity": 1,
+      "price": 11800,
+      "amount": 11800
+     },
+     {
+      "what": "Words",
+      "quantity": 3,
+      "price": 101,
+      "amount": 303
+     }
+    ],
+    "subtotal": 12103,
+    "discount": 50,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "PO 7\nThanks",
+    "payments": [
+     {
+      "id": "p_3633b10177a145",
+      "date": "2025-12-31",
+      "amount": 5000
+     },
+     {
+      "id": "p_4478906a7b2f4f",
+      "date": "2026-01-09",
+      "amount": 7053
+     }
+    ],
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "text": "Invoice 2026-002\nDate: 30 December 2025\nDue: 13 January 2026\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Asha\n\nSite <new> & more: ₹11,800.00\nWords: 3 × ₹101.00 = ₹303.00\n\nSubtotal: ₹12,103.00\nDiscount: -₹50.00\nTotal: ₹12,053.00\nTotal before tax: ₹10,214.40\nCGST 9% in the total: ₹919.30\nSGST 9% in the total: ₹919.30\nPaid 31 December 2025: ₹5,000.00\nPaid 9 January 2026: ₹7,053.00\nStill to pay: ₹0.00\n\nPO 7\nThanks"
+   },
+   "paper": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-002</dd></div><div><dt>Date</dt><dd>30 December 2025</dd></div><div><dt>Due</dt><dd>13 January 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Asha</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (INR)</th></tr></thead><tbody>\n<tr><td>Site &#60;new&#62; &#38; more</td><td class=\"n q\">1</td><td class=\"n p\">₹11,800.00</td><td class=\"n a\">₹11,800.00</td></tr>\n<tr><td>Words</td><td class=\"n q\">3</td><td class=\"n p\">₹101.00</td><td class=\"n a\">₹303.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>₹12,103.00</td></tr><tr><th scope=\"row\">Discount</th><td>-₹50.00</td></tr><tr class=\"total\"><th scope=\"row\">Total</th><td>₹12,053.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>₹10,214.40</td></tr><tr class=\"quiet\"><th scope=\"row\">CGST 9% in the total</th><td>₹919.30</td></tr><tr class=\"quiet\"><th scope=\"row\">SGST 9% in the total</th><td>₹919.30</td></tr>\n<tr><th scope=\"row\">Paid 31 December 2025</th><td>-₹5,000.00</td></tr><tr><th scope=\"row\">Paid 9 January 2026</th><td>-₹7,053.00</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (INR)</th><td>₹0.00</td></tr></tbody></table><div class=\"aside\"><section><h2>Note</h2><p>PO 7<br>Thanks</p></section></div></div></article>",
+   "two": "<article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Invoice</h1><dl><div><dt>Number</dt><dd>2026-002</dd></div><div><dt>Date</dt><dd>30 December 2025</dd></div><div><dt>Due</dt><dd>13 January 2026</dd></div><div><dt>Page</dt><dd>1 of 2</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Asha</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (INR)</th></tr></thead><tbody>\n<tr><td>Site &#60;new&#62; &#38; more</td><td class=\"n q\">1</td><td class=\"n p\">₹11,800.00</td><td class=\"n a\">₹11,800.00</td></tr>\n</tbody></table>\n</article>\n<article><p class=\"again\"><span>Invoice 2026-002</span><span>Page 2 of 2</span></p>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (INR)</th></tr></thead><tbody>\n<tr><td>Words</td><td class=\"n q\">3</td><td class=\"n p\">₹101.00</td><td class=\"n a\">₹303.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>₹12,103.00</td></tr><tr><th scope=\"row\">Discount</th><td>-₹50.00</td></tr><tr class=\"total\"><th scope=\"row\">Total</th><td>₹12,053.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>₹10,214.40</td></tr><tr class=\"quiet\"><th scope=\"row\">CGST 9% in the total</th><td>₹919.30</td></tr><tr class=\"quiet\"><th scope=\"row\">SGST 9% in the total</th><td>₹919.30</td></tr>\n<tr><th scope=\"row\">Paid 31 December 2025</th><td>-₹5,000.00</td></tr><tr><th scope=\"row\">Paid 9 January 2026</th><td>-₹7,053.00</td></tr><tr class=\"total\"><th scope=\"row\">Still to pay (INR)</th><td>₹0.00</td></tr></tbody></table><div class=\"aside\"><section><h2>Note</h2><p>PO 7<br>Thanks</p></section></div></div></article>"
+  },
+  "Q-0002": {
+   "o": {
+    "id": "q_4b5bd1db7dac47",
+    "number": "Q-0002",
+    "client": "Mori",
+    "date": "2026-12-20",
+    "until": "2027-01-19",
+    "currency": "JPY",
+    "beforeTax": 908,
+    "taxes": [
+     {
+      "name": "Tax",
+      "rate": 10,
+      "amount": 91
+     }
+    ],
+    "total": 999,
+    "state": "draft",
+    "stands": "Draft",
+    "clientAddress": "",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Book",
+      "quantity": 3,
+      "price": 333,
+      "amount": 999
+     }
+    ],
+    "subtotal": 999,
+    "discount": 0,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "from": {
+     "title": "Quote",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "opening": "",
+    "terms": "Half first",
+    "showHowToPay": false,
+    "text": "Quote Q-0002\nDate: 20 December 2026\nHolds until: 19 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Mori\n\nBook: 3 × ¥333 = ¥999\n\nTotal: ¥999\nTotal before tax: ¥908\nTax 10% in the total: ¥91\n\nTerms:\nHalf first"
+   },
+   "paper": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Q-0002</title><style>:host,.paper{all:initial;display:block;color:#111;background:#fff;color-scheme:light;font:10.5pt/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}*{box-sizing:border-box}p,h1,h2,dl,dd{margin:0}article{overflow-wrap:anywhere;display:block}img{display:block;max-width:52mm;max-height:22mm;margin:0 0 5mm}header{display:flex;justify-content:space-between;gap:12mm}.from{flex:1;min-width:0}.name{font-weight:650}.from .name{font-size:12pt}.what{flex:none;max-width:60%}h1{font-size:21pt;line-height:1.15;font-weight:650;letter-spacing:-.01em;margin-bottom:3mm;text-align:right}dl{display:grid;grid-template-columns:auto auto;justify-content:end;gap:.6mm 5mm}dl>div{display:contents}dt{color:#5b5b5b}dd{text-align:right;font-variant-numeric:tabular-nums}h2{font-size:8.5pt;font-weight:600;color:#5b5b5b;margin-bottom:.8mm;break-after:avoid}section{break-inside:avoid;margin-top:8mm}.to{margin-top:8mm;max-width:90mm}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:0;text-align:left;vertical-align:top;font-weight:400}.n{text-align:right;white-space:nowrap}.lines{margin-top:8mm}.lines thead{display:table-header-group}.lines tr{break-inside:avoid;page-break-inside:avoid}.lines thead th{font-size:8.5pt;font-weight:600;color:#5b5b5b;padding:0 0 1.6mm 5mm;border-bottom:1pt solid #111}.lines tbody td{padding:2mm 0 2mm 5mm;border-bottom:.5pt solid #d4d4d4}.lines tr>:first-child{padding-left:0}.lines .q,.lines .p{color:#444}.lines .q{width:22mm}.lines .p{width:28mm}.lines .a{width:36mm}.end{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-start;gap:10mm;break-inside:avoid;page-break-inside:avoid;margin-top:3mm}.aside{flex:1;min-width:0;max-width:90mm;padding-top:1mm}.aside section{margin:0 0 5mm}.sums{flex:none;width:auto;min-width:74mm}.sums th,.sums td{padding:1mm 0}.sums td{text-align:right;padding-left:10mm;white-space:nowrap}.sums .total>*{font-size:12.5pt;font-weight:650;padding:2mm 0;border-top:1pt solid #111}.sums .total td{padding-left:10mm}.sums tr:first-child.total>*{border-top:0}.sums .quiet>*{color:#5b5b5b;font-size:9.5pt;padding-block:.4mm}.lines .d{width:38mm;padding-right:4mm}.lines tbody .d{color:#444}.lines .b{width:34mm}.again{display:flex;justify-content:space-between;gap:8mm;color:#5b5b5b}.again+.lines{margin-top:5mm}.stamp{font-size:12.5pt;font-weight:650;border:1pt solid #111;padding:1.2mm 3mm;width:fit-content;margin-bottom:6mm}article{width:170mm;margin:0 auto;padding-top:8mm}article+article{break-before:page;page-break-before:always}@page{margin:8mm}body{margin:0}</style></head><body><div class=\"paper\"><article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Quote</h1><dl><div><dt>Number</dt><dd>Q-0002</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Holds until</dt><dd>19 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Mori</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (JPY)</th></tr></thead><tbody>\n<tr><td>Book</td><td class=\"n q\">3</td><td class=\"n p\">¥333</td><td class=\"n a\">¥999</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr class=\"total\"><th scope=\"row\">Total (JPY)</th><td>¥999</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>¥908</td></tr><tr class=\"quiet\"><th scope=\"row\">Tax 10% in the total</th><td>¥91</td></tr>\n</tbody></table><div class=\"aside\"><section><h2>Terms</h2><p>Half first</p></section></div></div></article></div></body></html>"
+  },
+  "Q-0001": {
+   "o": {
+    "id": "q_a45c75a62c5d45",
+    "number": "Q-0001",
+    "client": "Lindgren",
+    "date": "2026-12-20",
+    "until": "2027-01-19",
+    "currency": "EUR",
+    "beforeTax": 2017.65,
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19,
+      "amount": 383.35
+     }
+    ],
+    "total": 2401,
+    "state": "accepted",
+    "stands": "Accepted 20 Dec",
+    "sentOn": "2026-12-20",
+    "answeredOn": "2026-12-20",
+    "invoice": {
+     "id": "i_4ddcac11696547",
+     "number": "2026-010"
+    },
+    "clientAddress": "2 Street",
+    "clientTaxNumber": "",
+    "lines": [
+     {
+      "what": "Film",
+      "quantity": 2,
+      "price": 1250.5,
+      "amount": 2501
+     }
+    ],
+    "subtotal": 2501,
+    "discount": 100,
+    "discountPercent": null,
+    "pricesIncludeTax": true,
+    "note": "",
+    "from": {
+     "title": "Quote",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "opening": "Hello",
+    "terms": "Half first",
+    "showHowToPay": false,
+    "text": "Quote Q-0001\nDate: 20 December 2026\nHolds until: 19 January 2027\n\nFrom: Ana Prova\n1 Quay\nBergen\nVAT number: PT 1\n\nTo: Lindgren\n2 Street\n\nHello\n\nFilm: 2 × €1,250.50 = €2,501.00\n\nSubtotal: €2,501.00\nDiscount: -€100.00\nTotal: €2,401.00\nTotal before tax: €2,017.65\nVAT 19% in the total: €383.35\n\nTerms:\nHalf first"
+   },
+   "paper": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Q-0001</title><style>:host,.paper{all:initial;display:block;color:#111;background:#fff;color-scheme:light;font:10.5pt/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}*{box-sizing:border-box}p,h1,h2,dl,dd{margin:0}article{overflow-wrap:anywhere;display:block}img{display:block;max-width:52mm;max-height:22mm;margin:0 0 5mm}header{display:flex;justify-content:space-between;gap:12mm}.from{flex:1;min-width:0}.name{font-weight:650}.from .name{font-size:12pt}.what{flex:none;max-width:60%}h1{font-size:21pt;line-height:1.15;font-weight:650;letter-spacing:-.01em;margin-bottom:3mm;text-align:right}dl{display:grid;grid-template-columns:auto auto;justify-content:end;gap:.6mm 5mm}dl>div{display:contents}dt{color:#5b5b5b}dd{text-align:right;font-variant-numeric:tabular-nums}h2{font-size:8.5pt;font-weight:600;color:#5b5b5b;margin-bottom:.8mm;break-after:avoid}section{break-inside:avoid;margin-top:8mm}.to{margin-top:8mm;max-width:90mm}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:0;text-align:left;vertical-align:top;font-weight:400}.n{text-align:right;white-space:nowrap}.lines{margin-top:8mm}.lines thead{display:table-header-group}.lines tr{break-inside:avoid;page-break-inside:avoid}.lines thead th{font-size:8.5pt;font-weight:600;color:#5b5b5b;padding:0 0 1.6mm 5mm;border-bottom:1pt solid #111}.lines tbody td{padding:2mm 0 2mm 5mm;border-bottom:.5pt solid #d4d4d4}.lines tr>:first-child{padding-left:0}.lines .q,.lines .p{color:#444}.lines .q{width:22mm}.lines .p{width:28mm}.lines .a{width:36mm}.end{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-start;gap:10mm;break-inside:avoid;page-break-inside:avoid;margin-top:3mm}.aside{flex:1;min-width:0;max-width:90mm;padding-top:1mm}.aside section{margin:0 0 5mm}.sums{flex:none;width:auto;min-width:74mm}.sums th,.sums td{padding:1mm 0}.sums td{text-align:right;padding-left:10mm;white-space:nowrap}.sums .total>*{font-size:12.5pt;font-weight:650;padding:2mm 0;border-top:1pt solid #111}.sums .total td{padding-left:10mm}.sums tr:first-child.total>*{border-top:0}.sums .quiet>*{color:#5b5b5b;font-size:9.5pt;padding-block:.4mm}.lines .d{width:38mm;padding-right:4mm}.lines tbody .d{color:#444}.lines .b{width:34mm}.again{display:flex;justify-content:space-between;gap:8mm;color:#5b5b5b}.again+.lines{margin-top:5mm}.stamp{font-size:12.5pt;font-weight:650;border:1pt solid #111;padding:1.2mm 3mm;width:fit-content;margin-bottom:6mm}article{width:170mm;margin:0 auto;padding-top:8mm}article+article{break-before:page;page-break-before:always}@page{margin:8mm}body{margin:0}</style></head><body><div class=\"paper\"><article>\n<header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Quote</h1><dl><div><dt>Number</dt><dd>Q-0001</dd></div><div><dt>Date</dt><dd>20 December 2026</dd></div><div><dt>Holds until</dt><dd>19 January 2027</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section><section class=\"opening\"><p>Hello</p></section>\n<table class=\"lines\"><thead><tr><th scope=\"col\">Description</th><th scope=\"col\" class=\"n q\">Quantity</th><th scope=\"col\" class=\"n p\">Price</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th></tr></thead><tbody>\n<tr><td>Film</td><td class=\"n q\">2</td><td class=\"n p\">€1,250.50</td><td class=\"n a\">€2,501.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Subtotal</th><td>€2,501.00</td></tr><tr><th scope=\"row\">Discount</th><td>-€100.00</td></tr><tr class=\"total\"><th scope=\"row\">Total (EUR)</th><td>€2,401.00</td></tr><tr class=\"quiet\"><th scope=\"row\">Total before tax</th><td>€2,017.65</td></tr><tr class=\"quiet\"><th scope=\"row\">VAT 19% in the total</th><td>€383.35</td></tr>\n</tbody></table><div class=\"aside\"><section><h2>Terms</h2><p>Half first</p></section></div></div></article></div></body></html>"
+  },
+  "repeats": {
+   "today": "2026-12-20",
+   "unread": 0,
+   "repeats": [
+    {
+     "id": "r_9fa6452ca0594a",
+     "client": "Asha",
+     "state": "active",
+     "when": "Monthly on the 5th",
+     "next": "2027-01-05",
+     "total": 873,
+     "currency": "INR",
+     "every": 1,
+     "unit": "month",
+     "first": "2026-12-05",
+     "day": 5,
+     "coming": [
+      "2027-01-05",
+      "2027-02-05",
+      "2027-03-05"
+     ],
+     "missed": 0,
+     "endOn": null,
+     "endAfter": null,
+     "ends": "",
+     "dueDays": 14,
+     "period": "begins",
+     "clientAddress": "",
+     "clientTaxNumber": "",
+     "lines": [
+      {
+       "what": "Rent {month}",
+       "quantity": 1,
+       "price": 900,
+       "amount": 900
+      }
+     ],
+     "discount": 27,
+     "discountPercent": 3,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 66.58
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 66.58
+      }
+     ],
+     "pricesIncludeTax": true,
+     "note": "",
+     "says": [
+      "Rent January"
+     ],
+     "count": 1,
+     "made": [
+      {
+       "on": "2026-12-05",
+       "id": "i_4cbd07754d784d",
+       "number": "2026-009",
+       "state": "draft",
+       "total": 873
+      }
+     ]
+    }
+   ],
+   "toCheck": [
+    {
+     "id": "i_4cbd07754d784d",
+     "number": "2026-009",
+     "client": "Asha",
+     "date": "2026-12-05",
+     "repeat": "r_9fa6452ca0594a"
+    }
+   ]
+  },
+  "Mori": {
+   "page": {
+    "today": "2026-12-20",
+    "name": "Mori",
+    "address": "",
+    "taxNumber": "",
+    "kept": true,
+    "before": [],
+    "owed": [
+     {
+      "currency": "JPY",
+      "total": 416,
+      "count": 1,
+      "overdue": 0,
+      "overdueCount": 0
+     }
+    ],
+    "invoiced": [
+     {
+      "currency": "JPY",
+      "thisYear": 416,
+      "inAll": 416,
+      "count": 1
+     }
+    ],
+    "pays": null,
+    "invoices": [
+     {
+      "id": "i_20c636315c794e",
+      "number": "2026-003",
+      "client": "Mori",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "currency": "JPY",
+      "beforeTax": 416,
+      "taxes": [],
+      "total": 416,
+      "paid": 0,
+      "left": 416,
+      "state": "waiting",
+      "stands": "Due 3 Jan 2027",
+      "sentOn": "2026-12-20"
+     }
+    ],
+    "count": 1,
+    "more": 0,
+    "quotes": [
+     {
+      "id": "q_4b5bd1db7dac47",
+      "number": "Q-0002",
+      "client": "Mori",
+      "date": "2026-12-20",
+      "until": "2027-01-19",
+      "currency": "JPY",
+      "beforeTax": 908,
+      "taxes": [
+       {
+        "name": "Tax",
+        "rate": 10,
+        "amount": 91
+       }
+      ],
+      "total": 999,
+      "state": "draft",
+      "stands": "Draft"
+     }
+    ],
+    "repeats": [],
+    "currencies": [
+     "JPY"
+    ],
+    "statement": {
+     "currency": "JPY",
+     "from": "2026-12-20",
+     "to": "2026-12-20",
+     "before": 0,
+     "invoiced": 416,
+     "paid": 0,
+     "balance": 416,
+     "overdue": 0,
+     "entries": [
+      {
+       "number": "2026-003",
+       "id": "i_20c636315c794e",
+       "due": "2027-01-03",
+       "date": "2026-12-20",
+       "kind": "invoice",
+       "amount": 416,
+       "balance": 416
+      }
+     ],
+     "text": "Statement\n20 December 2026 to 20 December 2026\n\nFrom: Ana Prova\n\nTo: Mori\n\nBalance before 20 December 2026: ¥0\n\n20 December 2026: Invoice 2026-003, due 3 January 2027: ¥416, balance ¥416\n\nInvoiced: ¥416\nPaid: ¥0\nBalance on 20 December 2026: ¥416\n\nHow to pay:\nIBAN 1"
+    }
+   },
+   "paper": "<article><header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Statement</h1><dl><div><dt>From</dt><dd>20 December 2026</dd></div><div><dt>To</dt><dd>20 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Mori</p></section>\n<table class=\"lines\" data-statement=\"\"><thead><tr><th scope=\"col\" class=\"d\">Date</th><th scope=\"col\">What</th><th scope=\"col\" class=\"n a\">Amount (JPY)</th><th scope=\"col\" class=\"n b\">Balance</th></tr></thead><tbody>\n<tr><td class=\"d\"></td><td class=\"w\">Balance before 20 December 2026</td><td class=\"n a\"></td><td class=\"n b\">¥0</td></tr>\n<tr><td class=\"d\">20 December 2026</td><td class=\"w\">Invoice 2026-003, due 3 January 2027</td><td class=\"n a\">¥416</td><td class=\"n b\">¥416</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Invoiced</th><td>¥416</td></tr><tr><th scope=\"row\">Paid</th><td>¥0</td></tr><tr class=\"total\"><th scope=\"row\">Balance on 20 December 2026</th><td>¥416</td></tr></tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "Lindgren": {
+   "page": {
+    "today": "2026-12-20",
+    "name": "Lindgren",
+    "address": "2 Street",
+    "taxNumber": "",
+    "kept": true,
+    "before": [],
+    "owed": [
+     {
+      "currency": "EUR",
+      "total": 412.43,
+      "count": 1,
+      "overdue": 412.43,
+      "overdueCount": 1
+     }
+    ],
+    "invoiced": [
+     {
+      "currency": "EUR",
+      "thisYear": 645.75,
+      "inAll": 645.75,
+      "count": 2
+     }
+    ],
+    "pays": null,
+    "invoices": [
+     {
+      "id": "i_d55530a0d38949",
+      "number": "2026-001",
+      "client": "Lindgren",
+      "date": "2026-11-02",
+      "due": "2026-11-16",
+      "currency": "EUR",
+      "beforeTax": 458.62,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 87.14
+       }
+      ],
+      "total": 545.76,
+      "paid": 133.33,
+      "left": 412.43,
+      "state": "overdue",
+      "stands": "Overdue 4 weeks, €133.33 of €545.76 paid",
+      "sentOn": "2026-11-02",
+      "paidOn": "2026-12-01"
+     },
+     {
+      "id": "i_4ddcac11696547",
+      "number": "2026-010",
+      "client": "Lindgren",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "currency": "EUR",
+      "beforeTax": 2017.65,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 383.35
+       }
+      ],
+      "total": 2401,
+      "paid": 0,
+      "left": 2401,
+      "state": "draft",
+      "stands": "Draft"
+     },
+     {
+      "id": "i_ee828b8d20b049",
+      "number": "2026-006",
+      "client": "Lindgren",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "currency": "EUR",
+      "beforeTax": 84.03,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 15.96
+       }
+      ],
+      "total": 99.99,
+      "paid": 99.99,
+      "left": 0,
+      "state": "paid",
+      "stands": "Paid 20 Dec",
+      "sentOn": "2026-12-20",
+      "paidOn": "2026-12-20"
+     },
+     {
+      "id": "i_9e67eb3fb7294d",
+      "number": "2026-007",
+      "client": "Lindgren",
+      "date": "2026-12-03",
+      "due": "2026-12-17",
+      "currency": "EUR",
+      "beforeTax": 4.2,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 0.8
+       }
+      ],
+      "total": 5,
+      "paid": 0,
+      "left": 5,
+      "state": "cancelled",
+      "stands": "Cancelled",
+      "sentOn": "2026-12-03",
+      "cancelledOn": "2026-12-20"
+     },
+     {
+      "id": "i_6782512c06f440",
+      "number": "2026-005",
+      "client": "Lindgren",
+      "date": "2026-12-01",
+      "due": "2026-12-15",
+      "currency": "EUR",
+      "beforeTax": 84.03,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 15.96
+       }
+      ],
+      "total": 99.99,
+      "paid": 0,
+      "left": 99.99,
+      "state": "replaced",
+      "stands": "Replaced by 2026-006",
+      "sentOn": "2026-12-01",
+      "cancelledOn": "2026-12-20",
+      "replacedBy": {
+       "id": "i_ee828b8d20b049",
+       "number": "2026-006"
+      }
+     }
+    ],
+    "count": 5,
+    "more": 0,
+    "quotes": [
+     {
+      "id": "q_a45c75a62c5d45",
+      "number": "Q-0001",
+      "client": "Lindgren",
+      "date": "2026-12-20",
+      "until": "2027-01-19",
+      "currency": "EUR",
+      "beforeTax": 2017.65,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 383.35
+       }
+      ],
+      "total": 2401,
+      "state": "accepted",
+      "stands": "Accepted 20 Dec",
+      "sentOn": "2026-12-20",
+      "answeredOn": "2026-12-20",
+      "invoice": {
+       "id": "i_4ddcac11696547",
+       "number": "2026-010"
+      }
+     }
+    ],
+    "repeats": [],
+    "currencies": [
+     "EUR"
+    ],
+    "statement": {
+     "currency": "EUR",
+     "from": "2026-11-02",
+     "to": "2026-12-20",
+     "before": 0,
+     "invoiced": 645.75,
+     "paid": 233.32,
+     "balance": 412.43,
+     "overdue": 412.43,
+     "entries": [
+      {
+       "number": "2026-001",
+       "id": "i_d55530a0d38949",
+       "due": "2026-11-16",
+       "date": "2026-11-02",
+       "kind": "invoice",
+       "amount": 545.76,
+       "balance": 545.76
+      },
+      {
+       "number": "2026-001",
+       "id": "i_d55530a0d38949",
+       "due": "2026-11-16",
+       "date": "2026-11-20",
+       "kind": "payment",
+       "amount": -100,
+       "balance": 445.76
+      },
+      {
+       "number": "2026-001",
+       "id": "i_d55530a0d38949",
+       "due": "2026-11-16",
+       "date": "2026-12-01",
+       "kind": "payment",
+       "amount": -33.33,
+       "balance": 412.43
+      },
+      {
+       "number": "2026-006",
+       "id": "i_ee828b8d20b049",
+       "due": "2027-01-03",
+       "date": "2026-12-20",
+       "kind": "invoice",
+       "amount": 99.99,
+       "balance": 512.42
+      },
+      {
+       "number": "2026-006",
+       "id": "i_ee828b8d20b049",
+       "due": "2027-01-03",
+       "date": "2026-12-20",
+       "kind": "payment",
+       "amount": -99.99,
+       "balance": 412.43
+      }
+     ],
+     "text": "Statement\n2 November 2026 to 20 December 2026\n\nFrom: Ana Prova\n\nTo: Lindgren\n\nBalance before 2 November 2026: €0.00\n\n2 November 2026: Invoice 2026-001, due 16 November 2026: €545.76, balance €545.76\n20 November 2026: Payment for 2026-001: -€100.00, balance €445.76\n1 December 2026: Payment for 2026-001: -€33.33, balance €412.43\n20 December 2026: Invoice 2026-006, due 3 January 2027: €99.99, balance €512.42\n20 December 2026: Payment for 2026-006: -€99.99, balance €412.43\n\nInvoiced: €645.75\nPaid: €233.32\nBalance on 20 December 2026: €412.43\nOverdue: €412.43\n\nHow to pay:\nIBAN 1"
+    }
+   },
+   "paper": "<article><header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Statement</h1><dl><div><dt>From</dt><dd>2 November 2026</dd></div><div><dt>To</dt><dd>20 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Lindgren</p><p>2 Street</p></section>\n<table class=\"lines\" data-statement=\"\"><thead><tr><th scope=\"col\" class=\"d\">Date</th><th scope=\"col\">What</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th><th scope=\"col\" class=\"n b\">Balance</th></tr></thead><tbody>\n<tr><td class=\"d\"></td><td class=\"w\">Balance before 2 November 2026</td><td class=\"n a\"></td><td class=\"n b\">€0.00</td></tr>\n<tr><td class=\"d\">2 November 2026</td><td class=\"w\">Invoice 2026-001, due 16 November 2026</td><td class=\"n a\">€545.76</td><td class=\"n b\">€545.76</td></tr>\n<tr><td class=\"d\">20 November 2026</td><td class=\"w\">Payment for 2026-001</td><td class=\"n a\">-€100.00</td><td class=\"n b\">€445.76</td></tr>\n<tr><td class=\"d\">1 December 2026</td><td class=\"w\">Payment for 2026-001</td><td class=\"n a\">-€33.33</td><td class=\"n b\">€412.43</td></tr>\n<tr><td class=\"d\">20 December 2026</td><td class=\"w\">Invoice 2026-006, due 3 January 2027</td><td class=\"n a\">€99.99</td><td class=\"n b\">€512.42</td></tr>\n<tr><td class=\"d\">20 December 2026</td><td class=\"w\">Payment for 2026-006</td><td class=\"n a\">-€99.99</td><td class=\"n b\">€412.43</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Invoiced</th><td>€645.75</td></tr><tr><th scope=\"row\">Paid</th><td>-€233.32</td></tr><tr class=\"total\"><th scope=\"row\">Balance on 20 December 2026</th><td>€412.43</td></tr><tr class=\"quiet\"><th scope=\"row\">Overdue</th><td>€412.43</td></tr></tbody></table><div class=\"aside\"><section class=\"pay\"><h2>How to pay</h2><p>IBAN 1</p></section></div></div></article>"
+  },
+  "Asha": {
+   "page": {
+    "today": "2026-12-20",
+    "name": "Asha",
+    "address": "",
+    "taxNumber": "",
+    "kept": true,
+    "before": [],
+    "owed": [],
+    "invoiced": [
+     {
+      "currency": "INR",
+      "thisYear": 0,
+      "inAll": 12053,
+      "count": 1
+     }
+    ],
+    "pays": null,
+    "invoices": [
+     {
+      "id": "i_4cbd07754d784d",
+      "number": "2026-009",
+      "client": "Asha",
+      "date": "2026-12-05",
+      "due": "2026-12-19",
+      "currency": "INR",
+      "beforeTax": 739.84,
+      "taxes": [
+       {
+        "name": "CGST",
+        "rate": 9,
+        "amount": 66.58
+       },
+       {
+        "name": "SGST",
+        "rate": 9,
+        "amount": 66.58
+       }
+      ],
+      "total": 873,
+      "paid": 0,
+      "left": 873,
+      "state": "draft",
+      "stands": "Draft"
+     },
+     {
+      "id": "i_17a938d81d2942",
+      "number": "2026-002",
+      "client": "Asha",
+      "date": "2025-12-30",
+      "due": "2026-01-13",
+      "currency": "INR",
+      "beforeTax": 10214.4,
+      "taxes": [
+       {
+        "name": "CGST",
+        "rate": 9,
+        "amount": 919.3
+       },
+       {
+        "name": "SGST",
+        "rate": 9,
+        "amount": 919.3
+       }
+      ],
+      "total": 12053,
+      "paid": 12053,
+      "left": 0,
+      "state": "paid",
+      "stands": "Paid 9 Jan",
+      "sentOn": "2025-12-30",
+      "paidOn": "2026-01-09"
+     }
+    ],
+    "count": 2,
+    "more": 0,
+    "quotes": [],
+    "repeats": [
+     {
+      "id": "r_9fa6452ca0594a",
+      "when": "Monthly on the 5th",
+      "state": "active",
+      "next": "2027-01-05",
+      "total": 873,
+      "currency": "INR"
+     }
+    ],
+    "currencies": [
+     "INR"
+    ],
+    "statement": {
+     "currency": "INR",
+     "from": "2025-12-30",
+     "to": "2026-12-20",
+     "before": 0,
+     "invoiced": 12053,
+     "paid": 12053,
+     "balance": 0,
+     "overdue": 0,
+     "entries": [
+      {
+       "number": "2026-002",
+       "id": "i_17a938d81d2942",
+       "due": "2026-01-13",
+       "date": "2025-12-30",
+       "kind": "invoice",
+       "amount": 12053,
+       "balance": 12053
+      },
+      {
+       "number": "2026-002",
+       "id": "i_17a938d81d2942",
+       "due": "2026-01-13",
+       "date": "2025-12-31",
+       "kind": "payment",
+       "amount": -5000,
+       "balance": 7053
+      },
+      {
+       "number": "2026-002",
+       "id": "i_17a938d81d2942",
+       "due": "2026-01-13",
+       "date": "2026-01-09",
+       "kind": "payment",
+       "amount": -7053,
+       "balance": 0
+      }
+     ],
+     "text": "Statement\n30 December 2025 to 20 December 2026\n\nFrom: Ana Prova\n\nTo: Asha\n\nBalance before 30 December 2025: ₹0.00\n\n30 December 2025: Invoice 2026-002, due 13 January 2026: ₹12,053.00, balance ₹12,053.00\n31 December 2025: Payment for 2026-002: -₹5,000.00, balance ₹7,053.00\n9 January 2026: Payment for 2026-002: -₹7,053.00, balance ₹0.00\n\nInvoiced: ₹12,053.00\nPaid: ₹12,053.00\nBalance on 20 December 2026: ₹0.00"
+    }
+   },
+   "paper": "<article><header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Statement</h1><dl><div><dt>From</dt><dd>30 December 2025</dd></div><div><dt>To</dt><dd>20 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Asha</p></section>\n<table class=\"lines\" data-statement=\"\"><thead><tr><th scope=\"col\" class=\"d\">Date</th><th scope=\"col\">What</th><th scope=\"col\" class=\"n a\">Amount (INR)</th><th scope=\"col\" class=\"n b\">Balance</th></tr></thead><tbody>\n<tr><td class=\"d\"></td><td class=\"w\">Balance before 30 December 2025</td><td class=\"n a\"></td><td class=\"n b\">₹0.00</td></tr>\n<tr><td class=\"d\">30 December 2025</td><td class=\"w\">Invoice 2026-002, due 13 January 2026</td><td class=\"n a\">₹12,053.00</td><td class=\"n b\">₹12,053.00</td></tr>\n<tr><td class=\"d\">31 December 2025</td><td class=\"w\">Payment for 2026-002</td><td class=\"n a\">-₹5,000.00</td><td class=\"n b\">₹7,053.00</td></tr>\n<tr><td class=\"d\">9 January 2026</td><td class=\"w\">Payment for 2026-002</td><td class=\"n a\">-₹7,053.00</td><td class=\"n b\">₹0.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Invoiced</th><td>₹12,053.00</td></tr><tr><th scope=\"row\">Paid</th><td>-₹12,053.00</td></tr><tr class=\"total\"><th scope=\"row\">Balance on 20 December 2026</th><td>₹0.00</td></tr></tbody></table><div class=\"aside\"></div></div></article>"
+  },
+  "Nobody yet": {
+   "page": {
+    "today": "2026-12-20",
+    "name": "Nobody yet",
+    "address": "",
+    "taxNumber": "",
+    "kept": true,
+    "before": [],
+    "owed": [],
+    "invoiced": [],
+    "pays": null,
+    "invoices": [
+     {
+      "id": "i_8e9a59eb52d747",
+      "number": "2026-008",
+      "client": "Nobody yet",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "currency": "EUR",
+      "beforeTax": 0,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19,
+        "amount": 0
+       }
+      ],
+      "total": 0,
+      "paid": 0,
+      "left": 0,
+      "state": "draft",
+      "stands": "Draft"
+     }
+    ],
+    "count": 1,
+    "more": 0,
+    "quotes": [],
+    "repeats": [],
+    "currencies": [],
+    "statement": {
+     "currency": "EUR",
+     "from": "2026-12-20",
+     "to": "2026-12-20",
+     "before": 0,
+     "invoiced": 0,
+     "paid": 0,
+     "balance": 0,
+     "overdue": 0,
+     "entries": [],
+     "text": "Statement\n20 December 2026 to 20 December 2026\n\nFrom: Ana Prova\n\nTo: Nobody yet\n\nBalance before 20 December 2026: €0.00\n\nNothing was invoiced or paid in this time.\n\nInvoiced: €0.00\nPaid: €0.00\nBalance on 20 December 2026: €0.00"
+    }
+   },
+   "paper": "<article><header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Statement</h1><dl><div><dt>From</dt><dd>20 December 2026</dd></div><div><dt>To</dt><dd>20 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Nobody yet</p></section>\n<table class=\"lines\" data-statement=\"\"><thead><tr><th scope=\"col\" class=\"d\">Date</th><th scope=\"col\">What</th><th scope=\"col\" class=\"n a\">Amount (EUR)</th><th scope=\"col\" class=\"n b\">Balance</th></tr></thead><tbody>\n<tr><td class=\"d\"></td><td class=\"w\">Balance before 20 December 2026</td><td class=\"n a\"></td><td class=\"n b\">€0.00</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Invoiced</th><td>€0.00</td></tr><tr><th scope=\"row\">Paid</th><td>€0.00</td></tr><tr class=\"total\"><th scope=\"row\">Balance on 20 December 2026</th><td>€0.00</td></tr></tbody></table><div class=\"aside\"><section><p>Nothing was invoiced or paid in this time.</p></section></div></div></article>"
+  },
+  "Kade": {
+   "page": {
+    "today": "2026-12-20",
+    "name": "Kade",
+    "address": "",
+    "taxNumber": "",
+    "kept": true,
+    "before": [],
+    "owed": [],
+    "invoiced": [],
+    "pays": null,
+    "invoices": [
+     {
+      "id": "i_a17cd44b843c4e",
+      "number": "2026-004",
+      "client": "Kade",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "currency": "KWD",
+      "beforeTax": 1.153,
+      "taxes": [
+       {
+        "name": "T",
+        "rate": 8.875,
+        "amount": 0.102
+       }
+      ],
+      "total": 1.255,
+      "paid": 0,
+      "left": 1.255,
+      "state": "draft",
+      "stands": "Draft"
+     }
+    ],
+    "count": 1,
+    "more": 0,
+    "quotes": [],
+    "repeats": [],
+    "currencies": [],
+    "statement": {
+     "currency": "KWD",
+     "from": "2026-12-20",
+     "to": "2026-12-20",
+     "before": 0,
+     "invoiced": 0,
+     "paid": 0,
+     "balance": 0,
+     "overdue": 0,
+     "entries": [],
+     "text": "Statement\n20 December 2026 to 20 December 2026\n\nFrom: Ana Prova\n\nTo: Kade\n\nBalance before 20 December 2026: KWD 0.000\n\nNothing was invoiced or paid in this time.\n\nInvoiced: KWD 0.000\nPaid: KWD 0.000\nBalance on 20 December 2026: KWD 0.000"
+    }
+   },
+   "paper": "<article><header><div class=\"from\"><p class=\"name\">Ana Prova</p><p>1 Quay<br>Bergen</p><p>VAT number: PT 1</p></div>\n<div class=\"what\"><h1>Statement</h1><dl><div><dt>From</dt><dd>20 December 2026</dd></div><div><dt>To</dt><dd>20 December 2026</dd></div></dl></div></header>\n<section class=\"to\"><h2>For</h2><p class=\"name\">Kade</p></section>\n<table class=\"lines\" data-statement=\"\"><thead><tr><th scope=\"col\" class=\"d\">Date</th><th scope=\"col\">What</th><th scope=\"col\" class=\"n a\">Amount (KWD)</th><th scope=\"col\" class=\"n b\">Balance</th></tr></thead><tbody>\n<tr><td class=\"d\"></td><td class=\"w\">Balance before 20 December 2026</td><td class=\"n a\"></td><td class=\"n b\">KWD 0.000</td></tr>\n</tbody></table>\n<div class=\"end\"><table class=\"sums\"><tbody><tr><th scope=\"row\">Invoiced</th><td>KWD 0.000</td></tr><tr><th scope=\"row\">Paid</th><td>KWD 0.000</td></tr><tr class=\"total\"><th scope=\"row\">Balance on 20 December 2026</th><td>KWD 0.000</td></tr></tbody></table><div class=\"aside\"><section><p>Nothing was invoiced or paid in this time.</p></section></div></div></article>"
+  },
+  "2025 invoiced": {
+   "year": 2025,
+   "by": "invoiced",
+   "years": [
+    2026,
+    2025
+   ],
+   "count": 1,
+   "totals": [
+    {
+     "currency": "INR",
+     "count": 1,
+     "beforeTax": 10214.4,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 919.3
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 919.3
+      }
+     ],
+     "tax": 1838.6,
+     "total": 12053
+    }
+   ],
+   "file": {
+    "name": "invoices-2025.csv",
+    "text": "﻿\"Date\",\"Number\",\"Client\",\"Currency\",\"Before tax\",\"CGST 9%\",\"SGST 9%\",\"Total\"\r\n2025-12-30,\"2026-002\",\"Asha\",INR,10214.40,919.30,919.30,12053.00\r\n"
+   }
+  },
+  "2025 paid": {
+   "year": 2025,
+   "by": "paid",
+   "years": [
+    2026,
+    2025
+   ],
+   "count": 1,
+   "totals": [
+    {
+     "currency": "INR",
+     "count": 1,
+     "beforeTax": 4237.28,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 381.36
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 381.36
+      }
+     ],
+     "tax": 762.72,
+     "total": 5000
+    }
+   ],
+   "file": {
+    "name": "invoices-2025-paid.csv",
+    "text": "﻿\"Paid on\",\"Number\",\"Client\",\"Currency\",\"Before tax\",\"CGST 9%\",\"SGST 9%\",\"Total\",\"Invoice date\"\r\n2025-12-31,\"2026-002\",\"Asha\",INR,4237.28,381.36,381.36,5000.00,2025-12-30\r\n"
+   }
+  },
+  "2026 invoiced": {
+   "year": 2026,
+   "by": "invoiced",
+   "years": [
+    2026,
+    2025
+   ],
+   "count": 3,
+   "totals": [
+    {
+     "currency": "EUR",
+     "count": 2,
+     "beforeTax": 542.65,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 103.1
+      }
+     ],
+     "tax": 103.1,
+     "total": 645.75
+    },
+    {
+     "currency": "JPY",
+     "count": 1,
+     "beforeTax": 416,
+     "taxes": [],
+     "tax": 0,
+     "total": 416
+    }
+   ],
+   "file": {
+    "name": "invoices-2026.csv",
+    "text": "﻿\"Date\",\"Number\",\"Client\",\"Currency\",\"Before tax\",\"VAT 19%\",\"Total\"\r\n2026-11-02,\"2026-001\",\"Lindgren\",EUR,458.62,87.14,545.76\r\n2026-12-20,\"2026-003\",\"Mori\",JPY,416,,416\r\n2026-12-20,\"2026-006\",\"Lindgren\",EUR,84.03,15.96,99.99\r\n"
+   }
+  },
+  "2026 paid": {
+   "year": 2026,
+   "by": "paid",
+   "years": [
+    2026,
+    2025
+   ],
+   "count": 4,
+   "totals": [
+    {
+     "currency": "EUR",
+     "count": 3,
+     "beforeTax": 196.07,
+     "taxes": [
+      {
+       "name": "VAT",
+       "rate": 19,
+       "amount": 37.25
+      }
+     ],
+     "tax": 37.25,
+     "total": 233.32
+    },
+    {
+     "currency": "INR",
+     "count": 1,
+     "beforeTax": 5977.12,
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9,
+       "amount": 537.94
+      },
+      {
+       "name": "SGST",
+       "rate": 9,
+       "amount": 537.94
+      }
+     ],
+     "tax": 1075.88,
+     "total": 7053
+    }
+   ],
+   "file": {
+    "name": "invoices-2026-paid.csv",
+    "text": "﻿\"Paid on\",\"Number\",\"Client\",\"Currency\",\"Before tax\",\"CGST 9%\",\"SGST 9%\",\"VAT 19%\",\"Total\",\"Invoice date\"\r\n2026-01-09,\"2026-002\",\"Asha\",INR,5977.12,537.94,537.94,,7053.00,2025-12-30\r\n2026-11-20,\"2026-001\",\"Lindgren\",EUR,84.03,,,15.97,100.00,2026-11-02\r\n2026-12-01,\"2026-001\",\"Lindgren\",EUR,28.01,,,5.32,33.33,2026-11-02\r\n2026-12-20,\"2026-006\",\"Lindgren\",EUR,84.03,,,15.96,99.99,2026-12-20\r\n"
+   }
+  },
+  "widget": {
+   "kind": "list",
+   "title": "Invoices",
+   "glance": {
+    "text": "1 overdue",
+    "icon": "doc"
+   },
+   "private": true,
+   "subtitle": "to pay, 1 late",
+   "items": [
+    {
+     "id": "i_d55530a0d38949",
+     "title": "Lindgren",
+     "subtitle": "Overdue 4 weeks · €412.43",
+     "icon": "bell",
+     "private": true,
+     "open": {
+      "app": "dev.mini.invoices",
+      "view": "main",
+      "params": {
+       "invoice": "i_d55530a0d38949"
+      }
+     },
+     "action": {
+      "id": "invoices.paid.v1",
+      "label": "Mark as paid",
+      "icon": "check",
+      "input": {
+       "id": "i_d55530a0d38949"
+      },
+      "done": "Marked as paid"
+     }
+    },
+    {
+     "id": "i_20c636315c794e",
+     "title": "Mori",
+     "subtitle": "Due 3 Jan 2027 · ¥416",
+     "icon": "doc",
+     "private": true,
+     "open": {
+      "app": "dev.mini.invoices",
+      "view": "main",
+      "params": {
+       "invoice": "i_20c636315c794e"
+      }
+     },
+     "action": {
+      "id": "invoices.paid.v1",
+      "label": "Mark as paid",
+      "icon": "check",
+      "input": {
+       "id": "i_20c636315c794e"
+      },
+      "done": "Marked as paid"
+     }
+    }
+   ],
+   "footer": {
+    "text": "€412.43 and ¥416 in all",
+    "open": {
+     "app": "dev.mini.invoices",
+     "view": "main"
+    }
+   }
+  },
+  "found": {
+   "screen": "list",
+   "search": "app",
+   "placeholder": "A client or a number",
+   "items": [
+    {
+     "id": "i_d55530a0d38949",
+     "title": "2026-001 · Lindgren",
+     "subtitle": "Overdue 4 weeks, €133.33 of €545.76 paid",
+     "icon": "bell",
+     "tags": [
+      {
+       "text": "€545.76"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Lindgren"
+       },
+       {
+        "label": "Total",
+        "value": "€545.76"
+       },
+       {
+        "label": "Still to pay",
+        "value": "€412.43"
+       },
+       {
+        "label": "Date",
+        "value": "2 November 2026"
+       },
+       {
+        "label": "Due",
+        "value": "16 November 2026"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Overdue"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_d55530a0d38949"
+       }
+      },
+      {
+       "do": "run",
+       "title": "Mark as paid",
+       "icon": "check",
+       "action": "invoices.paid.v1",
+       "input": {
+        "id": "i_d55530a0d38949"
+       },
+       "after": "refresh"
+      }
+     ]
+    },
+    {
+     "id": "i_20c636315c794e",
+     "title": "2026-003 · Mori",
+     "subtitle": "Due 3 Jan 2027",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "¥416"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Mori"
+       },
+       {
+        "label": "Total",
+        "value": "¥416"
+       },
+       {
+        "label": "Date",
+        "value": "20 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "3 January 2027"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Waiting to be paid"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_20c636315c794e"
+       }
+      },
+      {
+       "do": "run",
+       "title": "Mark as paid",
+       "icon": "check",
+       "action": "invoices.paid.v1",
+       "input": {
+        "id": "i_20c636315c794e"
+       },
+       "after": "refresh"
+      }
+     ]
+    },
+    {
+     "id": "i_4ddcac11696547",
+     "title": "2026-010 · Lindgren",
+     "subtitle": "Draft",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "€2,401"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Lindgren"
+       },
+       {
+        "label": "Total",
+        "value": "€2,401.00"
+       },
+       {
+        "label": "Date",
+        "value": "20 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "3 January 2027"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Draft"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_4ddcac11696547"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_8e9a59eb52d747",
+     "title": "2026-008 · Nobody yet",
+     "subtitle": "Draft",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "€0"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Nobody yet"
+       },
+       {
+        "label": "Total",
+        "value": "€0.00"
+       },
+       {
+        "label": "Date",
+        "value": "20 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "3 January 2027"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Draft"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_8e9a59eb52d747"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_a17cd44b843c4e",
+     "title": "2026-004 · Kade",
+     "subtitle": "Draft",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "KWD 1.255"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Kade"
+       },
+       {
+        "label": "Total",
+        "value": "KWD 1.255"
+       },
+       {
+        "label": "Date",
+        "value": "20 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "3 January 2027"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Draft"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_a17cd44b843c4e"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_4cbd07754d784d",
+     "title": "2026-009 · Asha",
+     "subtitle": "Draft",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "₹873"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Asha"
+       },
+       {
+        "label": "Total",
+        "value": "₹873.00"
+       },
+       {
+        "label": "Date",
+        "value": "5 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "19 December 2026"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Draft"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_4cbd07754d784d"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_ee828b8d20b049",
+     "title": "2026-006 · Lindgren",
+     "subtitle": "Paid 20 Dec",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "€99.99"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Lindgren"
+       },
+       {
+        "label": "Total",
+        "value": "€99.99"
+       },
+       {
+        "label": "Date",
+        "value": "20 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "3 January 2027"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Paid"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_ee828b8d20b049"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_9e67eb3fb7294d",
+     "title": "2026-007 · Lindgren",
+     "subtitle": "Cancelled",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "€5"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Lindgren"
+       },
+       {
+        "label": "Total",
+        "value": "€5.00"
+       },
+       {
+        "label": "Date",
+        "value": "3 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "17 December 2026"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Cancelled"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_9e67eb3fb7294d"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_6782512c06f440",
+     "title": "2026-005 · Lindgren",
+     "subtitle": "Replaced by 2026-006",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "€99.99"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Lindgren"
+       },
+       {
+        "label": "Total",
+        "value": "€99.99"
+       },
+       {
+        "label": "Date",
+        "value": "1 December 2026"
+       },
+       {
+        "label": "Due",
+        "value": "15 December 2026"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Replaced"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_6782512c06f440"
+       }
+      }
+     ]
+    },
+    {
+     "id": "i_17a938d81d2942",
+     "title": "2026-002 · Asha",
+     "subtitle": "Paid 9 Jan",
+     "icon": "doc",
+     "tags": [
+      {
+       "text": "₹12,053"
+      }
+     ],
+     "detail": {
+      "facts": [
+       {
+        "label": "Client",
+        "value": "Asha"
+       },
+       {
+        "label": "Total",
+        "value": "₹12,053.00"
+       },
+       {
+        "label": "Date",
+        "value": "30 December 2025"
+       },
+       {
+        "label": "Due",
+        "value": "13 January 2026"
+       },
+       {
+        "label": "Where it stands",
+        "value": "Paid"
+       }
+      ]
+     },
+     "actions": [
+      {
+       "do": "open",
+       "title": "Open invoice",
+       "icon": "right",
+       "view": "main",
+       "params": {
+        "invoice": "i_17a938d81d2942"
+       }
+      }
+     ]
+    }
+   ],
+   "empty": {
+    "title": "No invoice has those words",
+    "text": "Try the client's name or the number."
+   }
+  },
+  "kept": {
+   "book": {
+    "v": 1,
+    "rev": 34,
+    "details": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "dueDays": 14,
+    "currency": "EUR",
+    "decided": false,
+    "next": "2026-011",
+    "gone": [],
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true
+   },
+   "clients": {
+    "v": 1,
+    "list": [
+     {
+      "name": "Mori",
+      "address": "",
+      "taxNumber": "",
+      "id": "c_1fc1c914cbd248",
+      "currency": "JPY",
+      "taxes": [
+       {
+        "name": "Tax",
+        "rate": 10000
+       }
+      ],
+      "inclusive": true
+     },
+     {
+      "name": "Asha",
+      "address": "",
+      "taxNumber": "",
+      "id": "c_a3e1eaa0c12940",
+      "currency": "INR",
+      "taxes": [
+       {
+        "name": "CGST",
+        "rate": 9000
+       },
+       {
+        "name": "SGST",
+        "rate": 9000
+       }
+      ],
+      "inclusive": true
+     },
+     {
+      "name": "Lindgren",
+      "address": "2 Street",
+      "taxNumber": "",
+      "id": "c_1254987494b548",
+      "currency": "EUR",
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000
+       }
+      ],
+      "inclusive": true
+     },
+     {
+      "name": "Kade",
+      "address": "",
+      "taxNumber": "",
+      "id": "c_acd3984efa8e4e",
+      "currency": "KWD",
+      "taxes": [
+       {
+        "name": "T",
+        "rate": 8875
+       }
+      ],
+      "inclusive": true
+     },
+     {
+      "name": "Nobody yet",
+      "address": "",
+      "taxNumber": "",
+      "id": "c_1d6ba9ec1d9842",
+      "currency": "EUR",
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000
+       }
+      ],
+      "inclusive": true
+     }
+    ]
+   },
+   "inv:i_17a938d81d2942": {
+    "v": 1,
+    "id": "i_17a938d81d2942",
+    "number": "2026-002",
+    "client": {
+     "name": "Asha",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "INR",
+    "lines": [
+     {
+      "what": "Site <new> & more",
+      "quantity": 1000,
+      "price": 1180000
+     },
+     {
+      "what": "Words",
+      "quantity": 3000,
+      "price": 10100
+     }
+    ],
+    "discount": {
+     "amount": 5000
+    },
+    "taxes": [
+     {
+      "name": "CGST",
+      "rate": 9000
+     },
+     {
+      "name": "SGST",
+      "rate": 9000
+     }
+    ],
+    "inclusive": true,
+    "date": "2025-12-30",
+    "due": "2026-01-13",
+    "note": "Thank you",
+    "payments": [
+     {
+      "id": "p_3633b10177a145",
+      "date": "2025-12-31",
+      "amount": 500000
+     },
+     {
+      "id": "p_4478906a7b2f4f",
+      "date": "2026-01-09",
+      "amount": 705300
+     }
+    ],
+    "sent": "2025-12-30",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 33
+   },
+   "inv:i_20c636315c794e": {
+    "v": 1,
+    "id": "i_20c636315c794e",
+    "number": "2026-003",
+    "client": {
+     "name": "Mori",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "JPY",
+    "lines": [
+     {
+      "what": "Print",
+      "quantity": 333,
+      "price": 1250
+     }
+    ],
+    "taxes": [],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "note": "Thank you",
+    "payments": [],
+    "sent": "2026-12-20",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 27
+   },
+   "inv:i_4cbd07754d784d": {
+    "v": 1,
+    "id": "i_4cbd07754d784d",
+    "number": "2026-009",
+    "client": {
+     "name": "Asha",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "INR",
+    "lines": [
+     {
+      "what": "Rent December",
+      "quantity": 1000,
+      "price": 90000
+     }
+    ],
+    "discount": {
+     "percent": 3000
+    },
+    "taxes": [
+     {
+      "name": "CGST",
+      "rate": 9000
+     },
+     {
+      "name": "SGST",
+      "rate": 9000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-05",
+    "due": "2026-12-19",
+    "note": "Thank you",
+    "payments": [],
+    "repeat": {
+     "id": "r_9fa6452ca0594a",
+     "on": "2026-12-05"
+    },
+    "rev": 31
+   },
+   "inv:i_4ddcac11696547": {
+    "v": 1,
+    "id": "i_4ddcac11696547",
+    "number": "2026-010",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Film",
+      "quantity": 2000,
+      "price": 125050
+     }
+    ],
+    "discount": {
+     "amount": 10000
+    },
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "note": "Thank you",
+    "payments": [],
+    "quote": {
+     "id": "q_a45c75a62c5d45",
+     "number": "Q-0001"
+    },
+    "rev": 28
+   },
+   "inv:i_6782512c06f440": {
+    "v": 1,
+    "id": "i_6782512c06f440",
+    "number": "2026-005",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Poster",
+      "quantity": 1000,
+      "price": 9999
+     }
+    ],
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-01",
+    "due": "2026-12-15",
+    "note": "",
+    "payments": [],
+    "sent": "2026-12-01",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 16,
+    "over": {
+     "on": "2026-12-20",
+     "by": {
+      "id": "i_ee828b8d20b049",
+      "number": "2026-006"
+     }
+    }
+   },
+   "inv:i_8e9a59eb52d747": {
+    "v": 1,
+    "id": "i_8e9a59eb52d747",
+    "number": "2026-008",
+    "client": {
+     "name": "Nobody yet",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [],
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "note": "Thank you",
+    "payments": [],
+    "rev": 29
+   },
+   "inv:i_9e67eb3fb7294d": {
+    "v": 1,
+    "id": "i_9e67eb3fb7294d",
+    "number": "2026-007",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Oops",
+      "quantity": 1000,
+      "price": 500
+     }
+    ],
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-03",
+    "due": "2026-12-17",
+    "note": "",
+    "payments": [],
+    "sent": "2026-12-03",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 19,
+    "over": {
+     "on": "2026-12-20"
+    }
+   },
+   "inv:i_a17cd44b843c4e": {
+    "v": 1,
+    "id": "i_a17cd44b843c4e",
+    "number": "2026-004",
+    "client": {
+     "name": "Kade",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "KWD",
+    "lines": [
+     {
+      "what": "a",
+      "quantity": 1000,
+      "price": 1255
+     },
+     {
+      "what": "gift",
+      "quantity": 1000,
+      "price": 0
+     }
+    ],
+    "taxes": [
+     {
+      "name": "T",
+      "rate": 8875
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "note": "Thank you",
+    "payments": [],
+    "rev": 30
+   },
+   "inv:i_d55530a0d38949": {
+    "v": 1,
+    "id": "i_d55530a0d38949",
+    "number": "2026-001",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Logo",
+      "quantity": 1500,
+      "price": 33333
+     },
+     {
+      "what": "Hours",
+      "quantity": 333,
+      "price": 7250
+     }
+    ],
+    "discount": {
+     "percent": 12500
+    },
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": false,
+    "date": "2026-11-02",
+    "due": "2026-11-16",
+    "note": "Thank you",
+    "payments": [
+     {
+      "id": "p_1d224e998de647",
+      "date": "2026-11-20",
+      "amount": 10000
+     },
+     {
+      "id": "p_4a9c89aa396e49",
+      "date": "2026-12-01",
+      "amount": 3333
+     }
+    ],
+    "sent": "2026-11-02",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 26,
+    "project": "Harbour"
+   },
+   "inv:i_ee828b8d20b049": {
+    "v": 1,
+    "id": "i_ee828b8d20b049",
+    "number": "2026-006",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Poster",
+      "quantity": 1000,
+      "price": 9999
+     }
+    ],
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "due": "2027-01-03",
+    "note": "Thank you",
+    "payments": [
+     {
+      "id": "p_58ddfd50f5004d",
+      "date": "2026-12-20",
+      "amount": 9999
+     }
+    ],
+    "sent": "2026-12-20",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "corrects": {
+     "id": "i_6782512c06f440",
+     "number": "2026-005"
+    },
+    "rev": 32
+   },
+   "quote:q_4b5bd1db7dac47": {
+    "v": 1,
+    "id": "q_4b5bd1db7dac47",
+    "number": "Q-0002",
+    "client": {
+     "name": "Mori",
+     "address": "",
+     "taxNumber": ""
+    },
+    "currency": "JPY",
+    "lines": [
+     {
+      "what": "Book",
+      "quantity": 3000,
+      "price": 333
+     }
+    ],
+    "taxes": [
+     {
+      "name": "Tax",
+      "rate": 10000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "note": "Thank you",
+    "rev": 34,
+    "until": "2027-01-19",
+    "opening": "",
+    "terms": "Half first",
+    "pay": false
+   },
+   "quote:q_a45c75a62c5d45": {
+    "v": 1,
+    "id": "q_a45c75a62c5d45",
+    "number": "Q-0001",
+    "client": {
+     "name": "Lindgren",
+     "address": "2 Street",
+     "taxNumber": ""
+    },
+    "currency": "EUR",
+    "lines": [
+     {
+      "what": "Film",
+      "quantity": 2000,
+      "price": 125050
+     }
+    ],
+    "discount": {
+     "amount": 10000
+    },
+    "taxes": [
+     {
+      "name": "VAT",
+      "rate": 19000
+     }
+    ],
+    "inclusive": true,
+    "date": "2026-12-20",
+    "note": "",
+    "from": {
+     "title": "Invoice",
+     "name": "Ana Prova",
+     "address": "1 Quay\nBergen",
+     "taxLabel": "VAT number",
+     "taxNumber": "PT 1",
+     "howToPay": "IBAN 1",
+     "logo": null
+    },
+    "rev": 24,
+    "until": "2027-01-19",
+    "opening": "Hello",
+    "terms": "Half first",
+    "pay": false,
+    "sent": "2026-12-20",
+    "answer": {
+     "is": "accepted",
+     "on": "2026-12-20"
+    },
+    "became": {
+     "id": "i_4ddcac11696547",
+     "number": "2026-010"
+    }
+   },
+   "quotebook": {
+    "v": 1,
+    "next": "Q-0003",
+    "gone": [],
+    "days": 30,
+    "terms": "Half first",
+    "pay": false
+   },
+   "quotes:2026": {
+    "v": 1,
+    "rows": [
+     {
+      "id": "q_a45c75a62c5d45",
+      "number": "Q-0001",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-12-20",
+      "beforeTax": 201765,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 38335
+       }
+      ],
+      "total": 240100,
+      "until": "2027-01-19",
+      "sent": "2026-12-20",
+      "became": {
+       "id": "i_4ddcac11696547",
+       "number": "2026-010"
+      },
+      "answer": {
+       "is": "accepted",
+       "on": "2026-12-20"
+      }
+     },
+     {
+      "id": "q_4b5bd1db7dac47",
+      "number": "Q-0002",
+      "client": "Mori",
+      "currency": "JPY",
+      "date": "2026-12-20",
+      "until": "2027-01-19",
+      "beforeTax": 908,
+      "taxes": [
+       {
+        "name": "Tax",
+        "rate": 10000,
+        "amount": 91
+       }
+      ],
+      "total": 999
+     }
+    ]
+   },
+   "repeat:r_9fa6452ca0594a": {
+    "v": 1,
+    "id": "r_9fa6452ca0594a",
+    "every": 1,
+    "unit": "month",
+    "first": "2026-12-05",
+    "day": 5,
+    "at": 1,
+    "dueDays": 14,
+    "period": "begins",
+    "made": [
+     {
+      "on": "2026-12-05",
+      "id": "i_4cbd07754d784d"
+     }
+    ],
+    "rev": 21,
+    "template": {
+     "client": {
+      "name": "Asha",
+      "address": "",
+      "taxNumber": ""
+     },
+     "currency": "INR",
+     "lines": [
+      {
+       "what": "Rent {month}",
+       "quantity": 1000,
+       "price": 90000
+      }
+     ],
+     "discount": {
+      "percent": 3000
+     },
+     "taxes": [
+      {
+       "name": "CGST",
+       "rate": 9000
+      },
+      {
+       "name": "SGST",
+       "rate": 9000
+      }
+     ],
+     "inclusive": true,
+     "note": ""
+    }
+   },
+   "year:2025": {
+    "v": 1,
+    "rows": [
+     {
+      "id": "i_17a938d81d2942",
+      "number": "2026-002",
+      "client": "Asha",
+      "currency": "INR",
+      "date": "2025-12-30",
+      "due": "2026-01-13",
+      "beforeTax": 1021440,
+      "taxes": [
+       {
+        "name": "CGST",
+        "rate": 9000,
+        "amount": 91930
+       },
+       {
+        "name": "SGST",
+        "rate": 9000,
+        "amount": 91930
+       }
+      ],
+      "total": 1205300,
+      "payments": [
+       {
+        "date": "2025-12-31",
+        "amount": 500000
+       },
+       {
+        "date": "2026-01-09",
+        "amount": 705300
+       }
+      ],
+      "sent": "2025-12-30"
+     }
+    ]
+   },
+   "year:2026": {
+    "v": 1,
+    "rows": [
+     {
+      "id": "i_6782512c06f440",
+      "number": "2026-005",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-12-01",
+      "due": "2026-12-15",
+      "beforeTax": 8403,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 1596
+       }
+      ],
+      "total": 9999,
+      "payments": [],
+      "sent": "2026-12-01",
+      "over": {
+       "on": "2026-12-20",
+       "by": {
+        "id": "i_ee828b8d20b049",
+        "number": "2026-006"
+       }
+      }
+     },
+     {
+      "id": "i_9e67eb3fb7294d",
+      "number": "2026-007",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-12-03",
+      "due": "2026-12-17",
+      "beforeTax": 420,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 80
+       }
+      ],
+      "total": 500,
+      "payments": [],
+      "sent": "2026-12-03",
+      "over": {
+       "on": "2026-12-20"
+      }
+     },
+     {
+      "id": "i_d55530a0d38949",
+      "number": "2026-001",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-11-02",
+      "due": "2026-11-16",
+      "beforeTax": 45862,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 8714
+       }
+      ],
+      "total": 54576,
+      "payments": [
+       {
+        "date": "2026-11-20",
+        "amount": 10000
+       },
+       {
+        "date": "2026-12-01",
+        "amount": 3333
+       }
+      ],
+      "sent": "2026-11-02"
+     },
+     {
+      "id": "i_20c636315c794e",
+      "number": "2026-003",
+      "client": "Mori",
+      "currency": "JPY",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "beforeTax": 416,
+      "taxes": [],
+      "total": 416,
+      "payments": [],
+      "sent": "2026-12-20"
+     },
+     {
+      "id": "i_4ddcac11696547",
+      "number": "2026-010",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "beforeTax": 201765,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 38335
+       }
+      ],
+      "total": 240100,
+      "payments": [],
+      "quote": "q_a45c75a62c5d45"
+     },
+     {
+      "id": "i_8e9a59eb52d747",
+      "number": "2026-008",
+      "client": "Nobody yet",
+      "currency": "EUR",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "beforeTax": 0,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 0
+       }
+      ],
+      "total": 0,
+      "payments": []
+     },
+     {
+      "id": "i_a17cd44b843c4e",
+      "number": "2026-004",
+      "client": "Kade",
+      "currency": "KWD",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "beforeTax": 1153,
+      "taxes": [
+       {
+        "name": "T",
+        "rate": 8875,
+        "amount": 102
+       }
+      ],
+      "total": 1255,
+      "payments": []
+     },
+     {
+      "id": "i_4cbd07754d784d",
+      "number": "2026-009",
+      "client": "Asha",
+      "currency": "INR",
+      "date": "2026-12-05",
+      "due": "2026-12-19",
+      "beforeTax": 73984,
+      "taxes": [
+       {
+        "name": "CGST",
+        "rate": 9000,
+        "amount": 6658
+       },
+       {
+        "name": "SGST",
+        "rate": 9000,
+        "amount": 6658
+       }
+      ],
+      "total": 87300,
+      "payments": []
+     },
+     {
+      "id": "i_ee828b8d20b049",
+      "number": "2026-006",
+      "client": "Lindgren",
+      "currency": "EUR",
+      "date": "2026-12-20",
+      "due": "2027-01-03",
+      "beforeTax": 8403,
+      "taxes": [
+       {
+        "name": "VAT",
+        "rate": 19000,
+        "amount": 1596
+       }
+      ],
+      "total": 9999,
+      "payments": [
+       {
+        "date": "2026-12-20",
+        "amount": 9999
+       }
+      ],
+      "sent": "2026-12-20"
+     }
+    ]
+   }
+  }
+ }
+}

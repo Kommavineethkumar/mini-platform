@@ -101,6 +101,30 @@
           "string"
          ],
          "description": "Of one, 0 or above, in the invoice's currency"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string",
+            "maxLength": 40
+           },
+           "rate": {
+            "type": [
+             "number",
+             "string"
+            ],
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Only for a line that has other taxes than the rest, like a reduced rate: these take the place of the usual ones on this line alone. [] for no tax on it. Leave it out for the usual ones"
         }
        },
        "required": [
@@ -228,6 +252,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -313,6 +341,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -339,6 +387,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -628,6 +696,10 @@
            },
            "amount": {
             "type": "number"
+           },
+           "on": {
+            "type": "number",
+            "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
            }
           },
           "required": [
@@ -786,6 +858,10 @@
         },
         "amount": {
          "type": "number"
+        },
+        "on": {
+         "type": "number",
+         "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
         }
        },
        "required": [
@@ -871,6 +947,26 @@
         },
         "amount": {
          "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
         }
        },
        "required": [
@@ -897,6 +993,26 @@
      },
      "pricesIncludeTax": {
       "type": "boolean"
+     },
+     "usualTaxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "What the lines without taxes of their own have. Only there when a line has its own"
      },
      "note": {
       "type": "string"
@@ -1084,6 +1200,30 @@
             "string"
            ],
            "description": "Of one, 0 or above, in the invoice's currency"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string",
+              "maxLength": 40
+             },
+             "rate": {
+              "type": [
+               "number",
+               "string"
+              ],
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Only for a line that has other taxes than the rest, like a reduced rate: these take the place of the usual ones on this line alone. [] for no tax on it. Leave it out for the usual ones"
           }
          },
          "required": [
@@ -1216,6 +1356,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -1301,6 +1445,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -1327,6 +1491,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -1566,6 +1750,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -1651,6 +1839,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -1677,6 +1885,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -1919,6 +2147,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -2004,6 +2236,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -2030,6 +2282,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -2268,6 +2540,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -2353,6 +2629,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -2379,6 +2675,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -2613,6 +2929,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -2698,6 +3018,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -2724,6 +3064,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -3038,6 +3398,26 @@
            },
            "amount": {
             "type": "number"
+           },
+           "taxes": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "name": {
+               "type": "string"
+              },
+              "rate": {
+               "type": "number",
+               "description": "In percent"
+              }
+             },
+             "required": [
+              "name",
+              "rate"
+             ]
+            },
+            "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
            }
           },
           "required": [
@@ -3071,6 +3451,10 @@
            },
            "amount": {
             "type": "number"
+           },
+           "on": {
+            "type": "number",
+            "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
            }
           },
           "required": [
@@ -3082,6 +3466,26 @@
         },
         "pricesIncludeTax": {
          "type": "boolean"
+        },
+        "usualTaxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "What the lines without taxes of their own have. Only there when a line has its own"
         },
         "note": {
          "type": "string"
@@ -3289,6 +3693,30 @@
           "string"
          ],
          "description": "Of one, 0 or above, in the invoice's currency"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string",
+            "maxLength": 40
+           },
+           "rate": {
+            "type": [
+             "number",
+             "string"
+            ],
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Only for a line that has other taxes than the rest, like a reduced rate: these take the place of the usual ones on this line alone. [] for no tax on it. Leave it out for the usual ones"
         }
        },
        "required": [
@@ -3493,6 +3921,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -3526,6 +3974,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -3537,6 +3989,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -3980,6 +4452,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -4013,6 +4505,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -4024,6 +4520,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -4288,6 +4804,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -4373,6 +4893,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -4399,6 +4939,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -4673,6 +5233,30 @@
           "string"
          ],
          "description": "Of one, 0 or above, in the quote's currency"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string",
+            "maxLength": 40
+           },
+           "rate": {
+            "type": [
+             "number",
+             "string"
+            ],
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Only for a line that has other taxes than the rest, like a reduced rate: these take the place of the usual ones on this line alone. [] for no tax on it. Leave it out for the usual ones"
         }
        },
        "required": [
@@ -4810,6 +5394,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -4911,6 +5499,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -4937,6 +5545,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -5198,6 +5826,10 @@
            },
            "amount": {
             "type": "number"
+           },
+           "on": {
+            "type": "number",
+            "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
            }
           },
           "required": [
@@ -5392,6 +6024,10 @@
         },
         "amount": {
          "type": "number"
+        },
+        "on": {
+         "type": "number",
+         "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
         }
        },
        "required": [
@@ -5493,6 +6129,26 @@
         },
         "amount": {
          "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
         }
        },
        "required": [
@@ -5519,6 +6175,26 @@
      },
      "pricesIncludeTax": {
       "type": "boolean"
+     },
+     "usualTaxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "What the lines without taxes of their own have. Only there when a line has its own"
      },
      "note": {
       "type": "string"
@@ -5678,6 +6354,30 @@
             "string"
            ],
            "description": "Of one, 0 or above, in the quote's currency"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string",
+              "maxLength": 40
+             },
+             "rate": {
+              "type": [
+               "number",
+               "string"
+              ],
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Only for a line that has other taxes than the rest, like a reduced rate: these take the place of the usual ones on this line alone. [] for no tax on it. Leave it out for the usual ones"
           }
          },
          "required": [
@@ -5824,6 +6524,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -5925,6 +6629,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -5951,6 +6675,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -6176,6 +6920,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -6277,6 +7025,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -6303,6 +7071,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -6506,6 +7294,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -6607,6 +7399,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -6633,6 +7445,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -6775,6 +7607,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -6860,6 +7696,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -6886,6 +7742,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -7128,6 +8004,10 @@
           },
           "amount": {
            "type": "number"
+          },
+          "on": {
+           "type": "number",
+           "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
           }
          },
          "required": [
@@ -7229,6 +8109,26 @@
           },
           "amount": {
            "type": "number"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           },
+           "description": "Its own, in place of the usual ones. Not there on a line with the usual ones"
           }
          },
          "required": [
@@ -7255,6 +8155,26 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "usualTaxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What the lines without taxes of their own have. Only there when a line has its own"
        },
        "note": {
         "type": "string"
@@ -8300,6 +9220,10 @@
            },
            "amount": {
             "type": "number"
+           },
+           "on": {
+            "type": "number",
+            "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
            }
           },
           "required": [
@@ -8431,6 +9355,10 @@
            },
            "amount": {
             "type": "number"
+           },
+           "on": {
+            "type": "number",
+            "description": "The amount before tax that it is worked out on. Only there when the lines have different taxes"
            }
           },
           "required": [

@@ -176,7 +176,8 @@ export function readRepeat(v: unknown): Repeat | null {
   const made = listOf(v.made).flatMap((m) => (isDay(m.on) ? [{ on: m.on, id: typeof m.id === "string" ? m.id : "" }] : []));
   if (made.length !== v.made.length) return null;
   const inv = readInvoice({ ...t, id: "t", number: "t", date: v.first });
-  if (!inv || (Array.isArray(t.taxes) && t.taxes.length !== inv.taxes.length)) return null;
+  const taxesRead = listOf(t.lines).every((l, i) => l.taxes === undefined || (Array.isArray(l.taxes) && l.taxes.length === inv?.lines[i]?.taxes?.length));
+  if (!inv || !taxesRead || (Array.isArray(t.taxes) && t.taxes.length !== inv.taxes.length)) return null;
   const { client, currency, lines, discount, taxes, inclusive, note } = inv;
   return {
     v: 1, id: v.id, every: v.every, unit: v.unit as Unit, first: v.first, day: v.day, at: v.at, template: { client, currency, lines, ...(discount ? { discount } : {}), taxes, inclusive, note },

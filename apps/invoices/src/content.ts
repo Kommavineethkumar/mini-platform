@@ -10,7 +10,7 @@ import { refuse } from "./store";
 import { type Line, sumsOf, type Tax } from "./sums";
 
 type Num = number | string;
-export interface LineInput { what: string; quantity?: Num; price: Num }
+export interface LineInput { what: string; quantity?: Num; price: Num; /** In place of the invoice's, for this line alone. */ taxes?: { name: string; rate: Num }[] }
 export interface Content {
   client?: string; clientAddress?: string; clientTaxNumber?: string;
   lines?: LineInput[];
@@ -55,16 +55,19 @@ function linesFrom(v: unknown, code: string, word: string): Line[] {
   return v.map((l: Partial<LineInput> | null, i) => ({
     what: textOf(l?.what ?? "", `Line ${i + 1}: the description`, WHAT_MAX),
     quantity: partsOf(l?.quantity ?? 1, `Line ${i + 1}, quantity`, 3, readQuantity), price: amountFrom(l?.price, `Line ${i + 1}, price`, code),
+    ...(l?.taxes === undefined || l.taxes === null ? {} : { taxes: taxesFrom(l.taxes, word, `Line ${i + 1}`) }),
   }));
 }
 
-function taxesFrom(v: unknown, word: string): Tax[] {
-  if (!Array.isArray(v)) throw refuse("taxes must be a list, each with name and rate.");
-  if (v.length > TAXES_MAX) throw refuse(`${word === "quote" ? "A quote" : "An invoice"} can have up to ${TAXES_MAX} taxes.`);
+/** `line`: "Line 2", for the taxes that one line has in place of the others. */
+function taxesFrom(v: unknown, word: string, line = ""): Tax[] {
+  const at = line && `${line}: `;
+  if (!Array.isArray(v)) throw refuse(`${at}taxes must be a list, each with name and rate.`);
+  if (v.length > TAXES_MAX) throw refuse(line ? `${line} can have up to ${TAXES_MAX} taxes.` : `${word === "quote" ? "A quote" : "An invoice"} can have up to ${TAXES_MAX} taxes.`);
   return v.map((t: { name?: unknown; rate?: unknown } | null, i) => {
-    const name = textOf(t?.name ?? "", "The name of a tax", 40);
-    if (!name) throw refuse(`Give tax ${i + 1} the name it has on your ${word}s, like VAT.`);
-    return { name, rate: rateFrom(t?.rate, name) };
+    const name = textOf(t?.name ?? "", line ? `${line}: the name of a tax` : "The name of a tax", 40);
+    if (!name) throw refuse(line ? `${line}: give tax ${i + 1} the name it has on your ${word}s, like VAT.` : `Give tax ${i + 1} the name it has on your ${word}s, like VAT.`);
+    return { name, rate: rateFrom(t?.rate, line ? `${line}, ${name}` : name) };
   });
 }
 

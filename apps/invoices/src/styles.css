@@ -71,6 +71,11 @@ body { margin: 0; overflow: hidden; }
 .line-sum { min-height: var(--field-h); display: grid; align-content: center; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .line > .ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
 .line-head { display: none; }
+/* Taxes of one line alone stand under it, once some lines have another rate. */
+.line-rates { grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: start; gap: var(--sp-2) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.line-rate { display: flex; align-items: start; gap: var(--sp-2); min-width: 0; }
+.line-rate > :first-child, .line-own { line-height: var(--field-h); overflow-wrap: anywhere; }
+.line-rate > :last-child { flex: none; width: calc(88px * var(--text-scale, 1)); }
 .line-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 /* Narrow: the quantity and the price stand under the words, with the sign between them that says what they do. */
 .line > :nth-child(3) { position: relative; margin-inline-start: var(--sp-2); }
@@ -115,6 +120,7 @@ body { margin: 0; overflow: hidden; }
   .line { grid-template-columns: minmax(0, 1fr) 76px 104px minmax(84px, auto) var(--icon-hit); }
   .line > :first-child { grid-column: auto; }
   .line > :nth-child(3) { margin: 0; }
+  .line-rates { grid-row: 2; }
   .line > :nth-child(3)::before { display: none; }
   .card .mini-lr-actions .money { min-width: 5.5em; }
   .line-head { display: grid; color: var(--muted); font-size: var(--fs-sm); }

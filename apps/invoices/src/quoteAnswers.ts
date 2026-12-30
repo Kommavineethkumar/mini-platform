@@ -17,7 +17,7 @@ export interface QuoteRowOut {
   /** The number of the invoice that was made from it and deleted since. */
   invoiceDeleted?: string;
 }
-type Shared = "clientAddress" | "clientTaxNumber" | "lines" | "subtotal" | "discount" | "discountPercent" | "pricesIncludeTax" | "note" | "from" | "corrects";
+type Shared = "clientAddress" | "clientTaxNumber" | "lines" | "subtotal" | "discount" | "discountPercent" | "pricesIncludeTax" | "usualTaxes" | "note" | "from" | "corrects";
 export interface QuoteOut extends QuoteRowOut, Pick<InvoiceOut, Shared> {
   opening: string; terms: string; showHowToPay: boolean;
   /** The whole quote as text, for an email. */
@@ -34,9 +34,9 @@ export function quoteRowOut(q: QuoteRow, invoices: readonly Row[], today: string
 }
 
 export function quoteOut(q: Quote, details: Details, invoices: readonly Row[], today: string): QuoteOut {
-  const { clientAddress, clientTaxNumber, lines, subtotal, discount, discountPercent, pricesIncludeTax, note, from, corrects } = invoiceOut(asInvoice(q), details, today);
+  const { clientAddress, clientTaxNumber, lines, subtotal, discount, discountPercent, pricesIncludeTax, usualTaxes, note, from, corrects } = invoiceOut(asInvoice(q), details, today);
   const out: QuoteOut = {
-    ...quoteRowOut(quoteRowOf(q), invoices, today), clientAddress, clientTaxNumber, lines, subtotal, discount, discountPercent, pricesIncludeTax, note, from: { ...from, title: "Quote" }, ...(corrects ? { corrects } : {}),
+    ...quoteRowOut(quoteRowOf(q), invoices, today), clientAddress, clientTaxNumber, lines, subtotal, discount, discountPercent, pricesIncludeTax, ...(usualTaxes ? { usualTaxes } : {}), note, from: { ...from, title: "Quote" }, ...(corrects ? { corrects } : {}),
     opening: q.opening, terms: q.terms, showHowToPay: q.pay, text: "",
   };
   return { ...out, text: invoiceText(quoteSheet(out), plainWriter) };

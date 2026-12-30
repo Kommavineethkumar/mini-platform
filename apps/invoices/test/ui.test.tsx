@@ -250,6 +250,82 @@ describe("the form", () => {
   });
 });
 
+describe("lines with another rate", () => {
+  const VAT = [{ name: "VAT", rate: 20 }], value = (name: string): string => (control(name) as HTMLInputElement).value, total = (): string => document.querySelector(".total b")?.textContent ?? "";
+  it("shows nothing of it until somebody asks, and then a box under each line", async () => {
+    await run("invoices.create.v1", { client: "Before", taxes: VAT, lines: [{ what: "a", price: 1 }] });
+    await open({ new: true });
+    await type("Client", "Tern"); await type("Line 1, description", "Design"); await type("Line 1, price of one in euros", "1000");
+    expect(document.querySelector(".line-rates")).toBeNull();
+    await press(/^Tax, discount and currency/); await press("Some lines have another rate");
+    expect(control("Line 1, VAT in percent")).toHaveProperty("placeholder", "20");
+    control("Line 1, price of one in euros").focus(); await key("Enter");
+    expect(at()).toBe("Line 2, description");
+    await type("Line 2, description", "Books"); await type("Line 2, price of one in euros", "500"); await type("Line 2, VAT in percent", "5");
+    expect(total()).toBe("€1,725.00");
+    await key("Enter");
+    expect(at()).toBe("Line 3, description");
+    await submit();
+    expect(paper()).toContain("DescriptionVATAmount (EUR) DesignVAT 20%1,000.00 BooksVAT 5%500.00 Subtotal€1,500.00VAT 20% on 1,000.00€200.00VAT 5% on 500.00€25.00Total (EUR)€1,725.00");
+    await press("Edit");
+    expect([value("Line 1, VAT in percent"), value("Line 2, VAT in percent")]).toEqual(["", "5"]);
+    await press(/^Tax, discount and currency/);
+    expect((control(/^Some lines/) as HTMLInputElement).checked).toBe(true);
+    await press(/^Some lines/);
+    expect(total()).toBe("€1,800.00");
+    await press(/^Some lines/); await type("Line 2, VAT in percent", "0");
+    expect(total()).toBe("€1,700.00");
+    await type("Line 2, VAT in percent", "x"); await submit();
+    expect(page()).toContain("Type a percentage, like 19 or 7.5.");
+    expect(at()).toBe("Line 2, VAT in percent");
+  });
+  it("sends only what was changed, and lets a line that says nothing follow the usual rate", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Tern", taxes: VAT, lines: [{ what: "Design", price: 100 }, { what: "Books", price: 100, taxes: [{ name: "VAT", rate: 5 }] }] });
+    const calls: { action: string; input: { set?: object } }[] = [], call = shell.call;
+    shell.call = (action, input) => { calls.push({ action, input: input as { set?: object } }); return call?.(action, input) ?? Promise.reject(new Error()); };
+    await open({ invoice: invoice.id }); await press("Edit");
+    await type(/^Note/, "Thanks"); await press("Save changes");
+    expect(calls.find((c) => c.action === "invoices.update.v1")?.input.set).toEqual({ note: "Thanks" });
+    await press("Edit"); await press(/^Tax, discount and currency/); await type("Percent", "10"); await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ total: 215, usualTaxes: [{ name: "VAT", rate: 10 }], taxes: [{ rate: 10, amount: 10, on: 100 }, { rate: 5, amount: 5, on: 100 }] });
+    await press("Edit"); await press("Remove line 2"); await press("Put back “Books”"); await press(/^Tax, discount and currency/); await type("Currency", "USD");
+    expect(value("Line 2, VAT in percent")).toBe("5");
+    await press("Save changes");
+    expect(await run("invoices.get.v1", { id: invoice.id })).toMatchObject({ currency: "USD", total: 215 });
+  });
+  it("keeps taxes of a line that it has no box for, says which they are, and takes what is typed instead", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Tern", taxes: [], lines: [{ what: "Design", price: 100 }, { what: "Hotel", price: 100, taxes: [{ name: "GST", rate: 5 }, { name: "City", rate: 1 }] }, { what: "Tips", price: 10, taxes: [{ name: "Levy", rate: 3 }] }] });
+    await open({ invoice: invoice.id }); await press("Edit");
+    expect([value("Line 2, GST in percent"), value("Line 2, City in percent"), value("Line 3, GST in percent")]).toEqual(["5", "1", ""]);
+    expect(page()).toContain("Levy 3%");
+    expect(total()).toBe("€216.30");
+    await type("Line 1, description", "Drawing"); await press("Save changes");
+    const kept = await run<{ total: number; usualTaxes: unknown[]; lines: { taxes?: unknown }[] }>("invoices.get.v1", { id: invoice.id });
+    expect(kept).toMatchObject({ total: 216.3, usualTaxes: [] });
+    expect(kept.lines.map((l) => l.taxes)).toEqual([undefined, [{ name: "GST", rate: 5 }, { name: "City", rate: 1 }], [{ name: "Levy", rate: 3 }]]);
+    await press("Edit"); await type("Line 3, GST in percent", "10");
+    expect(page()).not.toContain("Levy 3%");
+    expect(total()).toBe("€217.00");
+  });
+  it("comes along with the last lines of a client, and goes again with them", async () => {
+    await run("invoices.create.v1", { client: "Tern", taxes: VAT, lines: [{ what: "Design", price: 100 }, { what: "Books", price: 100, taxes: [{ name: "VAT", rate: 5 }] }] });
+    await run("invoices.create.v1", { client: "Other", taxes: [], lines: [{ what: "a", price: 1 }] });
+    await open({ new: true }); await type("Client", "Tern"); await settle();
+    await press(/^Same lines as 2026-001/);
+    expect(total()).toBe("€225.00");
+    expect(value("Line 2, VAT in percent")).toBe("5");
+    await press("Take out the lines of 2026-001");
+    expect(document.querySelector(".line-rates")).toBeNull();
+    // Pasted lines have the usual rate.
+    await press(/^Tax, discount and currency/); await type("Tax", "one"); await type("Name of the tax", "VAT"); await type("Percent", "20"); await press("Some lines have another rate");
+    const box = control("Line 1, description"), paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { getData: () => "Logo: 100\nHosting: 50" } });
+    await act(async () => { box.dispatchEvent(paste); }); await settle();
+    expect(value("Line 2, VAT in percent")).toBe("");
+    expect(total()).toBe("€180.00");
+  });
+});
+
 const elsewhere = async (): Promise<void> => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.invoices", workspace: "local:dev" }); }); await settle(120); };
 
 describe("an invoice that is changed in two places", () => {

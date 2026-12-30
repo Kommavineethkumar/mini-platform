@@ -2,6 +2,7 @@
 // file. Which of the two a tax office wants is for the person to know. Cancelled and replaced invoices and drafts do not count. Pure.
 import { yearOf } from "./days";
 import { byNumber, type Row } from "./invoice";
+import { taxKey } from "./sums";
 import { digitsOf, share, thousandths, toDecimal } from "./money";
 
 export type YearBy = "invoiced" | "paid";
@@ -30,8 +31,6 @@ export function entriesOf(rows: readonly Row[], year: number, by: YearBy): Entry
   return all.filter((e) => yearOf(e.date) === year).sort((a, b) => a.date.localeCompare(b.date) || byNumber(a.row, b.row));
 }
 
-const taxKey = (t: { name: string; rate: number }): string => `${t.name.toLowerCase()} ${t.rate}`;
-
 export function yearSums(entries: readonly Entry[]): YearSum[] {
   const all = new Map<string, YearSum>();
   for (const e of entries) {
@@ -39,7 +38,7 @@ export function yearSums(entries: readonly Entry[]): YearSum[] {
     s.count++; s.beforeTax += e.beforeTax; s.total += e.total;
     for (const t of e.taxes) {
       const same = s.taxes.find((x) => taxKey(x) === taxKey(t));
-      if (same) same.amount += t.amount; else s.taxes.push({ ...t });
+      if (same) same.amount += t.amount; else s.taxes.push({ name: t.name, rate: t.rate, amount: t.amount });
       s.tax += t.amount;
     }
     all.set(e.row.currency, s);
