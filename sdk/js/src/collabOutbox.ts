@@ -133,7 +133,19 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     }).sort(compareOrder);
   }
 
-  async function enqueue(order: number, op: WireOp, prior: Draft | undefined, rebase: boolean, retryAt: number, stage: (draft: Draft) => void, roomGeneration?: string): Promise<Draft> {
+  /** Put `stored` in the place of a draft this view already observed, if that one still waits. What it was made on may have arrived meanwhile: then it goes on from that too. */
+  async function replace(prior: Draft, stored: RecordValue, op: WireOp): Promise<boolean> {
+    for (let was = prior.stored;;) {
+      if (await swap(prior.key, was, stored)) return true;
+      const now = parse(await kv.get(prior.key, workspace));
+      if (now?.id !== was.id) return was.id.startsWith("0-") && !now && await swap(prior.key, undefined, stored);
+      was = now;
+      if (stored.rebase && op.op === "set" && now.op.op === "set" && now.op.base !== undefined) { op.base = now.op.base; stored.op = { ...op }; }
+    }
+  }
+
+  /** `renew`: the change it was made on was sent before it could be put in its place, and is what it goes on from now. */
+  async function enqueue(order: number, op: WireOp, prior: Draft | undefined, rebase: boolean, retryAt: number, stage: (draft: Draft) => void, roomGeneration?: string, renew?: (op: WireOp) => void): Promise<Draft> {
     const notBefore = Math.max(retryAt, prior?.stored.notBefore ?? 0);
     const stored: RecordValue = { id: `1-${stamp(order)}-${writer}`, op: { ...op }, ...(rebase ? { rebase: true } : {}),
       ...(notBefore > Date.now() ? { notBefore } : {}),
@@ -144,11 +156,9 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     stage(draft);
     storing.set(stored.id, op);
     try {
-      // Replace only a draft this view already observed, and only if it is still the same revision.
-      if (prior && (await swap(prior.key, prior.stored, stored)
-        || prior.stored.id.startsWith("0-") && await swap(prior.key, undefined, stored))) {
-        draft.key = prior.key;
-      } else {
+      if (prior && await replace(prior, stored, op)) draft.key = prior.key;
+      else {
+        if (rebase && renew) { renew(op); stored.op = { ...op }; }
         await kv.set(key, stored, workspace);
       }
     } finally { storing.delete(stored.id); }

@@ -153,4 +153,31 @@ describe("a change made at the moment the connection is back", () => {
     expect(portal.entries.b.value).toEqual({ title: "two, offline" });
     room.close();
   });
+  it("goes on from the one before it, whenever that one arrives, and never clashes with it", async () => {
+    const lost: string[] = [];
+    await Promise.all(Array.from({ length: 200 }, async (_, run) => {
+      let seed = run + 1;
+      const some = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+      const portal = fakePortal(), kv = fakeKv("ws_1");
+      portal.merges = true;
+      portal.set("a", { title: "0", note: "" });
+      // Storage and the Portal both take a moment, as they do.
+      for (const name of ["get", "set", "delete", "list", "compareExchange"] as const) { const was = kv[name] as (...a: unknown[]) => Promise<unknown>; (kv as unknown as Record<string, unknown>)[name] = async (...a: unknown[]) => { await tick(some(4)); return was.apply(kv, a); }; }
+      const h = fakeCollabHost(teamScope("member"), { kv, async request(method, path, body) { if (method === "POST" && path.includes("/ops")) await tick(some(30)); return portal.request(method, path, body); } });
+      const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      room.subscribe("conflict", (e) => lost.push(`${run}: ${(e.mine as Card).title}`));
+      portal.up = false;
+      let had: Card = { title: "0", note: "" };
+      const say = (title: string) => { const next = { ...had, title }, base = had; had = next; return room.update("a", next, { base }).catch((e: Error) => { lost.push(`${run}: ${e.message}`); }); };
+      await say("1");
+      portal.up = true;
+      h.hostEmit("hello", {});
+      const later: Promise<unknown>[] = [];
+      for (let n = 2; n < 10; n++) { await tick(some(12)); later.push(say(String(n))); }
+      await Promise.all(later);
+      await vi.waitFor(() => expect(portal.entries.a.value).toEqual({ title: "9", note: "" }), { timeout: 3000 }).catch(() => lost.push(`${run}: stays ${portal.entries.a.value.title}`));
+      room.close();
+    }));
+    expect(lost).toEqual([]);
+  }, 20_000);
 });

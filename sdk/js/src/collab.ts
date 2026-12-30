@@ -247,7 +247,11 @@ export interface CollabHost {
 
 // ------------------------------------------------------------------ drivers
 
-export interface CollabDriverContext { room: string; scope: CollabScope; session: string; workspace: string; appId?: string }
+export interface CollabDriverContext {
+  room: string; scope: CollabScope; session: string; workspace: string; appId?: string;
+  /** Brings a write that is about to wait up to date with this room's own earlier write of the entry, which may have arrived since it was handed over. */
+  renew?(op: WireOp): void;
+}
 export interface CollabSendResult {
   head: number;
   /** Opaque room identity at apply time. A room deletion changes it. */
@@ -1690,7 +1694,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           const draft = await outbox.enqueue(order + i, op, prior, queuedMerge.has(op), flushTimer ? retryAt : 0, ({ stored }) => {
             id = stored.id;
             persisting.set(id, writing);
-          }, pinned.get(op) ?? roomGeneration ?? initialGeneration);
+          }, pinned.get(op) ?? roomGeneration ?? initialGeneration, ctx.renew);
           if (writing.result) {
             if (shownDrafts.get(k) === prior) shownDrafts.delete(k);
             // The peer may have finished the old write while our local KV store was still saving it.
@@ -1820,7 +1824,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   let caps = narrowCapabilities(scope.capabilities, scope.role, policy);
   const session = newSession();
   const workspace = host.workspace?.() ?? scope.workspaceId;
-  const ctx: CollabDriverContext = { room: name, scope, session, workspace, appId: host.appId?.() };
+  const ctx: CollabDriverContext = { room: name, scope, session, workspace, appId: host.appId?.(), renew: (op) => { rebase(op); } };
   const driver: CollabDriver = preview ? existingTeamPreviewDriver(host, ctx, preview) : opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : teamDriver(host, ctx);
   const me = scope.self?.id ?? "me";
   const maxBytes = Math.max(1, Math.min(opts.maxEntryBytes ?? COLLAB_LIMITS.entryBytes, COLLAB_LIMITS.entryBytesMax));
