@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), 
 const listeners = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async () => ({})),
-  kv: { get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
+  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async (_c: string, op: string, a: { path?: string; content?: string }) => { if (op === "create" && a.path) host.disk[a.path.split("/").pop() ?? ""] = a.content ?? ""; return {}; }),
+  kv: { getPrefix: async (prefix: string) => Object.entries(host.kv).filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })), get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
     compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(host.kv[k]) !== JSON.stringify(was)) return false; if (next == null) delete host.kv[k]; else host.kv[k] = JSON.parse(JSON.stringify(next)); return true; } }, context: { workspace: "ws-auto" }, view: { params: {} }, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
   on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
@@ -128,6 +128,7 @@ it("does not take the place of an open file's unsaved text when a snippet is sav
 
 it("a renamed file keeps the indentation chosen for it and what its project asks for on Save", async () => {
   host.disk[".editorconfig"] = "root = true\n[*]\ninsert_final_newline = true\n";
+  await import("../src/indent/editorconfig");
   await open("notes.txt"); await back(); await wait(50);
   await type("mine");
   vi.mocked((await import("@mini/sdk")).mini).call = vi.fn(async () => { host.disk["plan.txt"] = host.disk["notes.txt"] ?? ""; delete host.disk["notes.txt"]; return { from: "notes.txt", path: "plan.txt" }; }) as never;
@@ -136,4 +137,43 @@ it("a renamed file keeps the indentation chosen for it and what its project asks
   expect(root.querySelector('.tab[data-on="true"]')?.textContent).toContain("plan.txt");
   await press("Save");
   expect(host.disk["plan.txt"]).toBe("one\nmine\n");
+});
+
+/** Mini goes away with no time to save, and the same view starts again. */
+const restart = async () => { act(() => render(null, root)); await flush(); await act(async () => { render(<App />, root); }); await flush(); };
+const share = async (data: unknown) => { await act(async () => { for (const cb of listeners.get("intent") ?? []) cb({ intent: "share.text", data }); }); await flush(); };
+
+it("brings a text with no file yet back after Mini went away, with what was typed in it, and only until it is saved or closed", async () => {
+  await open("notes.txt");
+  await share({ text: "const a = 1;\n", title: "Idea.ts", sourceUrl: "https://example.org/a" });
+  await type("const b = 2;\n");
+  await wait(700);
+  await restart();
+  await vi.waitFor(() => expect([...root.querySelectorAll(".tabs li")].map((t) => t.textContent)).toEqual([expect.stringContaining("notes.txt"), expect.stringContaining("Idea.ts")]));
+  await act(async () => { root.querySelector<HTMLElement>(".tabs li:last-child button")?.click(); }); await flush();
+  expect(text()).toBe("const a = 1;\nconst b = 2;\n");
+  expect(root.textContent).toContain("https://example.org/a");
+  await press("Save"); await field("idea.ts"); await pressDialog("Save draft");
+  await restart();
+  expect(root.querySelectorAll(".tabs li")).toHaveLength(2);
+  expect(Object.keys(host.kv).filter((k) => k.includes("snippet"))).toEqual([]);
+});
+
+it("does not put the text a view was opened with over what was made of it, when Mini opens the view again", async () => {
+  const { mini } = await import("@mini/sdk");
+  act(() => render(null, root)); await flush();
+  (mini.view as { params: unknown; instance?: string }).params = { draft: { text: "handed over", title: "Clip" } };
+  (mini.view as { instance?: string }).instance = "view-1";
+  try {
+    await act(async () => { render(<App />, root); }); await flush();
+    await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 20_000 });
+    await type(", and more"); await wait(700);
+    await restart();
+    expect(root.querySelectorAll(".tabs li")).toHaveLength(1);
+    expect(text()).toBe("handed over, and more");
+    await act(async () => { root.querySelector<HTMLElement>(".tabs li .x")?.click(); }); await flush();
+    await pressDialog("Don't save");
+    await restart();
+    expect(root.querySelectorAll(".tabs li")).toHaveLength(0);
+  } finally { (mini.view as { params: unknown }).params = {}; }
 });

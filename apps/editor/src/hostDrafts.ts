@@ -5,10 +5,14 @@ import type { SessionKv } from "./session";
 import { notReached, whenBack } from "@mini/kit/src/whenBack";
 
 interface HostKv extends SessionKv {
+  getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
 }
 
-export interface FileDraft extends Draft { external?: boolean; base?: string }
+/** What a text with no file yet needs beside its words, to come back as the tab it was. */
+export interface SnippetAbout { name: string; lang?: string; sourceUrl?: string; saveAs?: string }
+export interface FileDraft extends Draft { external?: boolean; base?: string; about?: SnippetAbout }
+export interface KeptSnippet extends SnippetAbout { path: string; text: string; at: number }
 // Coarse file timestamps can hide two edits in one second. Detect ordinary content
 // changes without storing a second full copy of the disk text in every draft.
 export function baseRevision(text: string): string {
@@ -17,7 +21,9 @@ export function baseRevision(text: string): string {
   for (let i = 0; i < normalized.length; i++) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
   return `${normalized.length}/${(hash >>> 0).toString(16)}`;
 }
-export const fileDraftKey = (path: string) => `mini.editor.fileDraft.v2:${path}`;
+const SNIPPET = "draft:", SNIPPET_PREFIX = "mini.editor.snippet.v1:";
+/** A file's draft goes by its path, and a text with no file yet by the id its tab has. */
+export const fileDraftKey = (path: string) => path.startsWith(SNIPPET) ? `${SNIPPET_PREFIX}${path.slice(SNIPPET.length)}` : `mini.editor.fileDraft.v2:${path}`;
 const entry = (ws: string, path: string) => JSON.stringify([ws, path]);
 const valid = (v: unknown): v is FileDraft => {
   if (!v || typeof v !== "object") return false;
@@ -93,8 +99,20 @@ export class HostDraftStore {
     } catch { return false; }
   }
 
-  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string) {
-    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}) });
+  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string, about?: SnippetAbout) {
+    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}), ...(about ? { about } : {}) });
+  }
+
+  /** The texts with no file yet that were open when the Editor went away, oldest first. What can't be read is left where it is. */
+  async snippets(ws: string): Promise<KeptSnippet[]> {
+    const kept = await this.kv?.getPrefix?.(SNIPPET_PREFIX, 100, ws) ?? [];
+    return kept.flatMap(({ key, value }): KeptSnippet[] => {
+      if (!valid(value) || typeof value.about?.name !== "string") return [];
+      const path = `${SNIPPET}${key.slice(SNIPPET_PREFIX.length)}`, { name, lang, sourceUrl, saveAs } = value.about, id = entry(ws, path);
+      if (!this.base.has(id)) this.base.set(id, value);
+      const word = (v: unknown) => (typeof v === "string" ? v : undefined);
+      return [{ path, text: value.text, at: value.at, name, lang: word(lang), sourceUrl: word(sourceUrl), saveAs: word(saveAs) }];
+    }).sort((a, b) => a.at - b.at);
   }
 
   clear(ws: string, path: string) { this.enqueue(ws, path, undefined); }
@@ -105,7 +123,7 @@ export class HostDraftStore {
   }
 
   private enqueue(ws: string, path: string, value: FileDraft | undefined) {
-    if (path.startsWith("draft:")) return; // snippets have no path to reopen
+    if (!this.kv && path.startsWith(SNIPPET)) return; // only Mini can give one back: it has no file to open again
     this.owed.delete(entry(ws, path));
     const id = entry(ws, path), key = fileDraftKey(path), kv = this.kv;
     const write = async () => {

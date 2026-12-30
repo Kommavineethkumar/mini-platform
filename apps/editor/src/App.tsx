@@ -593,6 +593,7 @@ export function App() {
   const draftSource = (ws: string, path: string) => {
     const st = stateOf(path), base = saved.current.get(path), t = desks.tab(path);
     if (!st || !t || wsRef.current !== ws) return null;
+    if (t.draft) return t.live || !st.doc.length ? null : { text: st.doc.toString(), mtime: 0, about: { name: t.name, lang: t.lang ?? undefined, sourceUrl: t.sourceUrl, saveAs: t.saveAs } };
     if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true };
     // Undo during a pending save can match the old baseline while a different
     // document is on its way to disk. Keep that undo until the write settles.
@@ -835,7 +836,8 @@ export function App() {
     if (restoreOwed.current) { restoreOwed.current = false; void act.current.restoreTabs(true); }
   }, []);
 
-  const openDraft = (input: unknown) => {
+  /** `mark`: Mini hands the same text to this view again after a restart. Once it is kept here, that one is not wanted (lastWork.ts). */
+  const openDraft = (input: unknown, mark?: string) => {
     if (!input || typeof input !== "object") return;
     const d = input as { text?: unknown; title?: unknown; sourceUrl?: unknown; language?: unknown; saveAs?: unknown };
     if (typeof d.text !== "string") return;
@@ -851,6 +853,10 @@ export function App() {
       desks.asked(path);
       tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
       activate(path); setQuick(false); setError(null);
+      const ws = wsRef.current, src = draftSource(ws, path);
+      store.created(ws, path);
+      if (src) store.save(ws, path, src.text, src.mtime, false, undefined, src.about);
+      if (mark && src) void store.confirmed(ws, path, src.text).then(async (kept) => { await launched.current; if (kept && live(seq)) lastWork.asksFor(mark); }); // once what it adds to is read
     };
     const core = loadedEditorCore();
     if (core) { add(core); return; }
@@ -860,6 +866,21 @@ export function App() {
       owedDrafts.current.push(input);
       setError(explain(e));
     });
+  };
+
+  /** The texts with no file yet that were open when the Editor last went away come back as they were, behind the files. */
+  const snippetsBack = async () => {
+    const ws = wsRef.current, seq = contextSeq.current;
+    const kept = takenRef.current.includes(STORAGE_CAP) ? [] : (await store.snippets(ws)).filter((s) => !desks.tab(s.path));
+    const core = kept.length ? loadedEditorCore() ?? await loadEditorCore() : undefined;
+    if (!core || !live(seq)) return;
+    for (const s of kept) {
+      const lang = (s.lang ? langNamed(s.lang) ?? (s.lang as Lang) : null) ?? langOf(s.name, s.text);
+      states.current.set(s.path, newState(core, s.text, lang, s.path));
+      tabsRef.current = [...tabsRef.current, { path: s.path, name: s.name, lang, dirty: true, mtime: 0, kind: "text", draft: true, sourceUrl: s.sourceUrl, ...(s.saveAs ? { saveAs: s.saveAs } : {}) }];
+    }
+    setTabs(tabsRef.current);
+    if (activeRef.current === null && kept[0]) activate(kept[0].path, undefined, true);
   };
 
   // ------------------------------------------------------------------ tree
@@ -1809,7 +1830,7 @@ export function App() {
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
       if (current && desks.tab(draftPath)) {
         const clean = current.doc.eq(state.doc);
-        store.created(wsRef.current, path);
+        store.created(wsRef.current, path); saver.discard(wsRef.current, draftPath);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc); taskCode.saved(path, null, state.doc);
         seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p)); way.renamed(draftPath, path);
         const named = (t: Tab): Tab => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t;
@@ -1833,6 +1854,8 @@ export function App() {
     await openFile(abs, undefined, true).catch(() => {}); // it says itself what went wrong
   };
 
+  /** Which view of Mini's this is; it keeps that over a restart. */
+  const viewId = () => { try { return mini.view.instance; } catch { return undefined; } };
   const isTextOpen = (path: string) => tabsRef.current.some((t) => t.path === path && t.kind === "text");
   /** `{ path, line, column, to }` as view params (at open and on later hand-offs): open the file there. */
   const openParams = (params: unknown) => {
@@ -1842,7 +1865,7 @@ export function App() {
     if (back === "gone") { mini.ui.toast("The Editor no longer knows which file that came from. Open it from the files."); return; }
     if (back) { void openFile(back.path, { line: back.line, column: back.column }, true).catch(() => {}); return; }
     const p = params as { path?: unknown; line?: unknown; column?: unknown; to?: unknown; draft?: unknown; review?: unknown } | null | undefined;
-    if (p?.draft) { openDraft(p.draft); return; }
+    if (p?.draft) { openDraft(p.draft, askMark(viewId(), params)); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
     if ((p as { part?: unknown } | null | undefined)?.part) { void fromPage.show((p as { part?: unknown }).part); return; }
     if (p?.review !== undefined) {
@@ -2513,8 +2536,8 @@ export function App() {
   const todoHere = moreMenu && modeRef.current === "edit" ? codeTodos.desk?.row() : null;
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest });
-  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest };
+  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, snippetsBack });
+  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, snippetsBack };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2721,13 +2744,16 @@ export function App() {
     // The pinned files' sidebar rows are read and published after that, so the remembered tabs are not kept waiting.
     // So does a file from an intent (`tabsBack`): its listener below hears the one this view was opened with too.
     const draft = !!(launch as { draft?: unknown } | null | undefined)?.draft;
-    if (draft) act.current.openParams(launch);
-    const tabsBack = loadDir("").then(() => desks.restore(draft)).catch(() => {});
+    const instance = viewId, mark = askMark(instance(), launch), shared = (launch as { intent?: unknown } | null | undefined)?.intent === "share.text";
+    // Mini hands it over again after a restart. By then it is among the kept texts, with what was typed in it, or it was saved or closed.
+    const had = (draft || shared) && mini.kv ? lastWork.askedIn(wsRef.current, mark) : null;
+    if (draft) { if (had) void had.then((was) => { if (!was && mounted.current) act.current.openParams(launch); }); else act.current.openParams(launch); }
+    const tabsBack = Promise.all([loadDir(""), had]).then(([, was]) => desks.restore(draft && !was)).then(() => act.current.snippetsBack()).catch(() => {});
     // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
     // back to where they were in the file since (leftAt.ts), unless tabs do not come back at all.
-    const instance = () => { try { return mini.view.instance; } catch { return undefined; } }, mark = askMark(instance(), launch);
     launched.current = tabsBack.then(async () => {
       if (draft) return true;
+      if (shared) return false; // its listener below opens it, and says when it is kept
       if (mark && mini.settings?.["general.reopenWindowsAndTabs"] !== false && await lastWork.askedBefore(mark)) return false;
       lastWork.asksFor(mark);
       act.current.openParams(launch);
@@ -2800,10 +2826,10 @@ export function App() {
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
-      void loadDir("").then(() => desks.restore(false)).finally(() => void act.current.refreshPlaces());
+      void loadDir("").then(() => desks.restore(false)).then(() => act.current.snippetsBack()).catch(() => {}).finally(() => void act.current.refreshPlaces());
     });
     // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
-    let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file";
+    let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file", atLaunchText = shared;
     const offIntent = mini.on("intent", (i) => {
       if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
       else if (i.intent === "open.file") {
@@ -2816,7 +2842,11 @@ export function App() {
       else if (i.intent === "open.places") void tabsBack.then(() => { const p = placesToOpen(i.data); if (p) act.current.readPlaces(p.text, "Terminal", p.cwd); });
       else if (i.intent === "find.text") void tabsBack.then(() => { const t = findAsked(i.data); if (t) act.current.openFind(t); });
       else if (i.intent === "commit.message") void tabsBack.then(() => act.current.commitMessage(i.data));
-      else if (i.intent === "share.text") act.current.openDraft(i.data);
+      else if (i.intent === "share.text") {
+        const open = () => act.current.openDraft(i.data, askMark(instance(), i)), first = atLaunchText;
+        atLaunchText = false;
+        if (first && had) void had.then((was) => { if (!was && mounted.current) open(); }); else open();
+      }
     });
     // A teammate's link to a file that has comments (mini.shared, ./comments).
     const offShared = mini.shared?.onOpen((key) => void tabsBack.then(() => { if (!together.openShared(key)) openShared(key); })) ?? (() => {});
@@ -2829,7 +2859,7 @@ export function App() {
       if (c.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === BRING_BACK && dropped.current !== null) void act.current.reopenClosed(dropped.current);
       if (c.name === "view.params") {
         const params = (c.args as { params?: unknown } | undefined)?.params ?? c.args;
-        lastWork.asksFor(askMark(instance(), params));
+        if (!(params as { draft?: unknown } | null | undefined)?.draft) lastWork.asksFor(askMark(instance(), params)); // a text: once it is kept (openDraft)
         act.current.openParams(params);
       }
     });

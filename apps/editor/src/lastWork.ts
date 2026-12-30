@@ -9,6 +9,7 @@ import { fileToOpen } from "./openPath";
 import { type BranchSet, readSets, setsTogether } from "./branchfiles/sets";
 import { maySecret } from "./gitchanges/secrets";
 import { lineHash, type Spot } from "./sameLine";
+import { textHash } from "./undo";
 import { movedPath } from "./kinMoves";
 import type { RecentKv } from "./recent";
 
@@ -37,10 +38,13 @@ export const workKey = (workspace: string): string => `${WORK_PREFIX}${encodeURI
 
 /** A view asked to open a file (at a line), or the code of a task: the same view and the same ask read the same. Undefined for a view opened for neither. */
 export function askMark(instance: string | undefined, params: unknown): string | undefined {
-  const sent = params as { intent?: unknown; data?: unknown; path?: unknown; line?: unknown; column?: unknown; part?: unknown; taskCode?: { id?: unknown } | null } | null | undefined, task = sent?.taskCode?.id;
+  const sent = params as { intent?: unknown; data?: unknown; path?: unknown; line?: unknown; column?: unknown; part?: unknown; draft?: unknown; taskCode?: { id?: unknown } | null } | null | undefined, task = sent?.taskCode?.id;
   // A part of a page (./frompage) is looked for once: the card it had is not news after a restart.
   if (sent?.part && typeof sent.part === "object") return lineHash(`${instance ?? ""} ${JSON.stringify(sent.part).slice(0, 4000)}`);
   const p: { path?: unknown; line?: unknown; column?: unknown } | null | undefined = sent?.intent === "open.file" ? fileToOpen(sent.data) : sent; // from another app
+  // A text handed over (a selection, a snippet): kept with the view as it first was, whatever was made of it since.
+  const text = (sent?.intent === "share.text" ? sent.data : sent?.draft) as { text?: unknown; title?: unknown } | null | undefined;
+  if (typeof text?.text === "string") return instance ? textHash(`${instance} text ${String(text.title ?? "")} ${text.text}`).slice(1, 9) : undefined;
   if (typeof task === "string" && task) return lineHash(`${instance ?? ""} task ${task}`);
   return typeof p?.path === "string" && p.path ? lineHash(`${instance ?? ""} ${p.path} ${p.line ?? ""} ${p.column ?? ""}`) : undefined;
 }
@@ -149,6 +153,11 @@ export class LastWorkStore {
   async askedBefore(mark: string | undefined): Promise<boolean> {
     await this.ready;
     return !!mark && !!this.work.asked?.includes(mark);
+  }
+  /** The same, read at once: before the tabs are back. */
+  async askedIn(workspace: string, mark: string | undefined): Promise<boolean> {
+    if (!mark || !this.kv) return false;
+    try { return !!readWork(await this.kv.get(workKey(workspace), workspace)).asked?.includes(mark); } catch { return false; }
   }
   asksFor(mark: string | undefined): void {
     if (mark && this.work.asked?.[0] !== mark) this.change({ asked: [mark, ...(this.work.asked ?? []).filter((m) => m !== mark)].slice(0, MAX_ASKED) });
