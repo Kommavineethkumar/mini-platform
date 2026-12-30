@@ -203,7 +203,7 @@ export function useRunTime(d: RunTimeDeps): RunTime {
 
   const takeBack = async (c: Code, p: Plan): Promise<{ removed: boolean; words: string }> => {
     if (!p.eventId || p.version === undefined) return { removed: false, words: "The event stays on your Schedule." };
-    const r = await mini.invoke(c.UNDO_EVENT, { id: p.eventId, version: p.version }).catch(() => null);
+    const r = await mini.invokeOrWait(c.UNDO_EVENT, { id: p.eventId, version: p.version }, { onPending: () => mini.ui.toast("Taking it off your Schedule waits for your approval in Mini") }).catch(() => null);
     const out = (r?.status === "ok" ? r.output ?? {} : {}) as { removed?: unknown; message?: unknown };
     return { removed: out.removed === true, words: said(out.message) || "Schedule did not answer, so the event may still be there." };
   };
@@ -214,23 +214,24 @@ export function useRunTime(d: RunTimeDeps): RunTime {
     const c = await load(), plan: Plan = { ...draft };
     // Kept first, so that there is never an event Terminal knows nothing about.
     try { await changePlans((l) => c.withPlan(l, plan)); } catch { return UNSAVED; }
-    let failed = "";
-    const r = await mini.invoke(c.ADD_EVENT, c.eventInput(plan)).catch((e: unknown) => { failed = e instanceof Error ? said(e.message) : ""; return null; });
+    // Mini may ask the person first. The dialog goes then, and what came of it is said in a message: after Allow the SDK sends the same call once more.
+    let failed = "", asked = false;
+    const waits = () => { asked = true; close(); mini.ui.toast("Adding it to your Schedule waits for your approval in Mini"); };
+    const r = await mini.invokeOrWait(c.ADD_EVENT, c.eventInput(plan), { onPending: waits }).catch((e: unknown) => { failed = e instanceof Error ? said(e.message) : ""; return null; });
     const out = (r?.status === "ok" ? r.output ?? {} : {}) as { id?: unknown; version?: unknown; message?: unknown; created?: unknown };
-    if (r?.status === "pending") {
-      close();
-      mini.ui.toast("Adding it to your Schedule waits for your approval in Mini");
-      return null;
-    }
     if (typeof out.id !== "string") {
       await changePlans((l) => l.filter((x) => x.id !== plan.id)).catch(() => {});
-      return (r?.status === "denied" ? said(r.error.message) : said(out.message)) || failed || NOT_ADDED;
+      const no = r?.status === "denied" ? r.error : undefined;
+      const why = no?.code === "request_denied" ? "The time was not added to your Schedule. You did not allow it." : no?.code === "request_expired" ? "The time was not added to your Schedule. The request was not answered in time." : said(no ? no.message : out.message) || failed || NOT_ADDED;
+      if (!asked) return why;
+      mini.ui.toastError(why);
+      return null;
     }
     // `created` false with an id is a second try after a lost answer: the event is there.
     const kept: Plan = { ...plan, eventId: out.id, ...(typeof out.version === "number" ? { version: out.version } : {}) };
     await changePlans((l) => l.map((x) => (x.id === plan.id ? kept : x))).catch(() => {});
     last.current = kept;
-    close();
+    if (!asked) close();
     const more = out.created === true ? said(out.message).replace(/^Added\. /, "") : "";
     mini.ui.toast(`${c.plannedWords(plan.start, Date.now())}${more ? `. ${more}` : ""}`, "Show", kept.version === undefined ? undefined : "Undo");
     return null;

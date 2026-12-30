@@ -43,7 +43,8 @@ const sdk = vi.hoisted(() => {
     ui: { openView: vi.fn(), toast: vi.fn() },
   } };
 });
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
+import { answer, waiting } from "./waits";
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: Object.assign(sdk.mini, { invokeOrWait: (await import("./waits")).overInvoke(sdk.mini.invoke as never) }) }));
 import { TaskSheet } from "../src/TaskSheet";
 
 const task: Task = {
@@ -219,12 +220,28 @@ it("says why when it was not added, in Schedule's words or its own", async () =>
   for (const [answer, words] of [
     [{ status: "ok", output: { created: false, message: "That time has already passed." } }, "That time has already passed."],
     [{ status: "denied", error: { code: "internal", message: "stack trace" } }, "That time was not added. Try again."],
-    [{ status: "pending", request: "r1" }, "It waits for your approval in Mini."],
   ] as const) {
     sched.answer = { [ADD_EVENT]: answer };
     await press("Plan time"); await press("Today 2:00 – 3:00 PM");
     expect(line()).toBe(words);
   }
+});
+
+it("says that it waits when Mini asks first, adds the time once after Allow, and says so after a no", async () => {
+  await show();
+  for (const no of ["denied", "expired"] as const) {
+    sched.answer = { [ADD_EVENT]: { status: "pending", request: "r1" } };
+    await press("Plan time"); await press("Today 2:00 – 3:00 PM");
+    expect([line(), waiting()]).toEqual(["It waits for your approval in Mini.", 1]);
+    await act(async () => { answer(no); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(line()).toBe(`That time was not added. ${no === "denied" ? "You did not allow it." : "The request was not answered in time."}`);
+  }
+  expect(sched.events).toEqual([]);
+  await press("Plan time"); await press("Today 2:00 – 3:00 PM");
+  sched.answer = {};
+  await act(async () => { answer("allowed"); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(sched.events).toHaveLength(1);
+  expect(line()).toContain("Planned today");
 });
 
 it("is there for someone who can only read the task, without a due date too, and not on a finished one", async () => {

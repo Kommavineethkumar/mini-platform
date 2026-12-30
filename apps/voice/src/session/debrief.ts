@@ -35,6 +35,8 @@ export interface DebriefState {
   preview: Preview | null;
   /** How many of the preview's items the project already has (a retry only sends the rest). */
   sent: number;
+  /** Mini asked the person before the next item goes, and waits for their answer in Requests. */
+  waits?: boolean;
   /** What a finished share reached, kept after the draft is gone. */
   published: { project: string; items: number; /** It went to the workspace: its key among the handoffs there, which know whether it still waits. */ handoff?: string } | null;
   /** The draft was just thrown away and is still here for Undo, until something else is started or this page is left. */
@@ -58,7 +60,7 @@ export interface DebriefPlatform {
   projects(): Promise<Project[]>;
   members(projectId: string): Promise<Member[]>;
   /** Creates one item in the project (a Teamboard task). Resolves to the new id. */
-  createItem(projectId: string, item: PreviewItem): Promise<{ id: string }>;
+  createItem(projectId: string, item: PreviewItem, /** Mini asks the person first, and waits for their answer. */ onWait?: () => void): Promise<{ id: string }>;
   /** Notes and the person's own board, for "Keep a note and the tasks", or null when one of them is not here. */
   keepApps?(): Promise<KeepApps | null>;
 }
@@ -76,6 +78,9 @@ export function explainPublish(e: unknown): DebriefError {
   const m = (e as { message?: string })?.message ?? "";
   const why =
     code === "request_denied" ? "That was not allowed." :
+    code === "request_expired" ? "The request was not answered in time." :
+    // Mini's own words for it name the action by its id.
+    code === "denied_by_rule" ? "A rule in Mini does not let Voice add tasks." :
     code === "forbidden" ? "You can't add to that project." :
     code === "network_error" ? "Can't reach the portal right now." :
     code === "timeout" ? "The portal took too long." :
@@ -346,12 +351,12 @@ export class DebriefSession {
     for (const item of preview.items) {
       if (this.ledger.has(item.key)) continue;
       try {
-        const r = await this.p.createItem(preview.project.id, item);
+        const r = await this.p.createItem(preview.project.id, item, () => { if (mine === this.token) this.set({ waits: true }); });
         if (mine !== this.token) return false;
         this.ledger.set(item.key, r.id);
-        this.set({ sent: this.ledger.size });
+        this.set({ sent: this.ledger.size, waits: false });
       } catch (e) {
-        if (mine === this.token) this.set({ phase: "publish_failed", error: explainPublish(e) });
+        if (mine === this.token) this.set({ phase: "publish_failed", waits: false, error: explainPublish(e) });
         return false;
       }
     }

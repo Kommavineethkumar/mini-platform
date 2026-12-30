@@ -25,6 +25,7 @@ import { ProjectsPage, useFacts } from "./projects/ProjectsPage";
 import { ProjectStrip } from "./projects/ProjectStrip";
 import { ProjectsContext, type ProjectsUse, type Rows, useHeldProjects } from "./projects/useProjects";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
+import { whyNot, write } from "./write";
 import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { useMinute } from "./TodayGlance";
@@ -58,7 +59,7 @@ function setTitle(title: string): void {
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
   "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.", "backlog.restore": "Open again.", "hour.done": "Hour closed.",
-  "review.save": "Review saved.", "project.add": "Project made.", "project.update": "Project saved.", "project.put": "Moved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "week.arrange": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "review.save": "Review saved.", "project.add": "Project made.", "project.update": "Project saved.", "project.put": "Moved.", "backlog.update": "Changes saved.", "usualday.plan": "Hours planned.", "week.arrange": "Hours planned.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.",
 };
 
 interface Undo { action: string; input: object }
@@ -244,6 +245,17 @@ export function App() {
     return saved;
   }
   const act: Act = async (action, input, note) => (await run([{ action, input }], () => ({ note, said: DONE_WORDS[action] }))) === 1;
+  /**
+   * A task on Board from the words in the dialog, and nothing else. Board is asked from here, not through Capital's own action: while
+   * Mini asks the person first the dialog says so, and after Allow the same call is sent once more.
+   */
+  async function share(title: string, notes: string, o: { onWait: () => void; signal: AbortSignal }): Promise<boolean> {
+    if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+    try { await write("teamboard.task.create.v1", { title: title.trim(), ...(notes.trim() ? { notes } : {}) }, o.onWait, o.signal); }
+    catch (e) { throw new Error(whyNot(e, "It was not shared.", explain(e))); }
+    setUndoable(null); setSaid("Shared to Board.");
+    return true;
+  }
   const actAll: ActAll = (steps, note) => run(steps, saved => ({ note: saved === steps.length ? note : `${saved} of ${steps.length} saved` }));
   const facts = useFacts(held.projects, hours, backlog, new Date(minute));
   const lists: ProjectsUse = useMemo(() => {
@@ -441,7 +453,7 @@ export function App() {
     {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,
       ...(undoIt ? { actions: [{ label: "Undo", run: undoIt }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
     {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
-    {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
+    {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={share} />}
     {asking && "form" in asking && <ProjectForm key={asking.project?.id ?? ""} projects={held.projects} {...(asking.project ? { project: asking.project } : {})} {...(asking.startWith ? { startWith: asking.startWith } : {})} onSave={saveProject} onClose={() => setAsking(null)}/>}
     {asking && "choose" in asking && <ChooseProject rows={asking.choose} projects={held.projects} facts={facts} onPut={project => { const rows = asking.choose; setAsking(null); void putIn(project, rows); }} onNew={() => setAsking({ form: true, rows: asking.choose })} onClose={() => setAsking(null)}/>}
     {asking && "addTo" in asking && <AddHours project={asking.addTo} projects={held.projects} hours={hours} backlog={backlog} today={today()} onAdd={async rows => { const done = await putIn(asking.addTo, rows); if (done) setAsking(null); return done; }} onClose={() => setAsking(null)}/>}

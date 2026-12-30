@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "./core";
-import { TICK, askNotes, tickInput } from "./noteTodos";
+import { TICK, askNotes, tickInput, tickRefused } from "./noteTodos";
+import { whyNot, write } from "./write";
 import { onBack } from "./onBack";
 import type { NotesRead, NotesSaid, OpenTodo, PickedTodo } from "./noteTodos";
 import type { Planned } from "./todayPicks";
@@ -15,7 +16,7 @@ export interface NoteTodos {
   said: NotesSaid | null;
   canTick: boolean;
   /** Ticks the line in its note, or opens it again. Resolves with "" when that is done, else with why it is not, in words. */
-  tick: (id: string, todo: PickedTodo, done: boolean) => Promise<string>;
+  tick: (id: string, todo: PickedTodo, done: boolean, /** Mini asks the person first: says so until they answer. */ onWait: (words: string) => void) => Promise<string>;
 }
 
 const WAITS = "Waiting for your answer in Requests. The note has not changed yet.";
@@ -43,14 +44,12 @@ export function useNoteTodos({ on, open, day, workspace, picks }: { on: boolean;
     return () => { live = false; again.current = async () => {}; off(); };
   }, [on, open, day, workspace]);
 
-  const tick = async (id: string, todo: PickedTodo, done: boolean): Promise<string> => {
+  const tick = async (id: string, todo: PickedTodo, done: boolean, onWait: (words: string) => void): Promise<string> => {
     const input = tickInput(todo, done, workspace);
     if (!input) return NOT_TICKED;
     let why = "";
-    try {
-      const r = await mini.invoke(TICK, input);
-      if (r.status !== "ok") why = r.status === "pending" ? WAITS : r.error?.message || NOT_TICKED;
-    } catch (e) { why = explain(e) || NOT_TICKED; }
+    try { await write(TICK, input, () => onWait(WAITS)); }
+    catch (e) { why = whyNot(e, done ? "It was not ticked." : "It was not opened again.", tickRefused(explain(e)) || NOT_TICKED); }
     // Shown at once, and then as Notes says it: a line that changed there is found out here too.
     if (!why) setRead((was) => {
       if (was?.at !== at) return was;

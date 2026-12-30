@@ -205,10 +205,10 @@ export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chos
 }
 
 /** One that was picked: how long it takes, and the column it is in or that it is from Notes. Its tick box does what Plan today's does. */
-function pickedItem({ task: t, minutes, done, todo }: TodayTask, data: BoardData, canTick: boolean) {
+function pickedItem({ task: t, minutes, done, todo, locked }: TodayTask, data: BoardData, canTick: boolean) {
   const from = todo ? "Notes" : data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
   const action: TickAction | undefined = !todo ? tick(t, data, {})
-    : canTick && !done ? { id: TICK_TODO, label: "Mark done", icon: "check", input: { id: t.id, done: true }, done: "Ticked in its note", undo: { id: TICK_TODO, input: { id: t.id, done: false } } } : undefined;
+    : canTick && !done && !locked ? { id: TICK_TODO, label: "Mark done", icon: "check", input: { id: t.id, done: true }, done: "Ticked in its note", undo: { id: TICK_TODO, input: { id: t.id, done: false } } } : undefined;
   return {
     id: t.id, title: t.title, subtitle: done ? "Done" : `${lengthWords(minutes)} · ${from}`, icon: done ? "check" : todo ? "note" : "kanban",
     open: todo ? openTodo(todo) : { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}),

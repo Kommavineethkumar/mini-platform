@@ -124,6 +124,16 @@ describe("the Today's tasks widget", () => {
   const plan = (kv: Map<string, unknown>, ...list: object[]) => kv.set("teamboard.today.workspace", { v: 1, days: { [DAY]: { picks: list } } });
   const shown = async (ctx: WorkerCtx) => { const w = await widget(undefined, ctx); expect(checkWidgetData(w)).toBeNull(); return w; };
 
+  it("offers no tick for a to-do of a locked note", async () => {
+    const kv = new Map<string, unknown>(), { ctx } = withNotes(kv), invoke = ctx.invoke;
+    ctx.invoke = (async (id: string, input: unknown) => {
+      const out = await invoke(id, input) as { todos?: { noteId: string }[] };
+      return id === DATED ? { ...out, todos: out.todos?.map((t) => (t.noteId === "n1" ? { ...t, locked: true } : t)) } : out;
+    }) as WorkerCtx["invoke"];
+    plan(kv, bank, form);
+    expect((await shown(ctx)).items?.map((i) => [i.title, !!i.action])).toEqual([["Call the bank", false], ["Send the form", true]]);
+  });
+
   it("shows a to-do picked from a note with the tasks, and ticks both as Plan today does", async () => {
     const kv = new Map<string, unknown>(), { ctx, open, asked } = withNotes(kv);
     const a = (await create({ title: "Write the plan" }, ctx)).task;

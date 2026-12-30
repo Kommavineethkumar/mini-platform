@@ -8,7 +8,8 @@ import { NO_WORKING_DAYS, WORKING_HOURS, readWorkingDays } from "@mini/kit/src/w
 import { mini } from "@mini/sdk";
 import type { Person, Task } from "./core";
 import { EVENTS, eventsAsk, inTheWay, nextThatDay, readPlan, takenSaid, takenTimes, type LinePlan } from "./lineTime";
-import { NOT_ADDED, WAITS, ask, place } from "./PlanTime";
+import { NOT_ADDED, ask, place } from "./PlanTime";
+import { WAITS, whyNot, write } from "./write";
 import { dueSaid, readTaskLine, timeSaid, type Left, type Part, type PriorityField, type TaskLine } from "./lineRead";
 import { ADD_EVENT, LENGTH_KEY, OFFERED, OPEN_TIME, UNDO_EVENT, addInput, canPlan, openForm, planTask, readLength, readTimes, type Length, type Slot } from "./taskTime";
 import { dayWord, startClock } from "@mini/kit/src/planTimeModel";
@@ -149,12 +150,14 @@ export function useLinePlan(p: { active: { current: UndoStep | null }; show: (u:
   const [length, setLength] = useState<Length>("60");
   const tasks = useRef(new Map<string, Task>());
 
-  const book = async (task: Task, slot: Slot): Promise<LinePlan> => {
+  /** The time that waits for an answer in Requests, so that Undo of its task ends the wait. */
+  const asking = useRef<AbortController>();
+  /** Null when its task was taken back before the answer. `onWait`: what is said until the answer comes. */
+  const book = async (task: Task, slot: Slot, onWait: (plan: LinePlan) => void): Promise<LinePlan | null> => {
+    const mine = new AbortController();
     try {
-      const r = await mini.invoke(ADD_EVENT, addInput(planTask(task, mini.context), slot));
-      if (r.status === "pending") return { slot, why: WAITS, waits: true };
-      return readPlan(slot, r.status === "ok" ? r.output : null, NOT_ADDED);
-    } catch { return { slot, why: NOT_ADDED }; }
+      return readPlan(slot, await write(ADD_EVENT, addInput(planTask(task, mini.context), slot), () => { asking.current = mine; onWait({ slot, why: WAITS, waits: true }); }, mine.signal), NOT_ADDED);
+    } catch (e) { return mine.signal.aborted ? null : { slot, why: whyNot(e, "", NOT_ADDED) }; }
   };
   const tell = (u: UndoAdded, note = "") => {
     const { show, say, today } = latest.current;
@@ -164,19 +167,24 @@ export function useLinePlan(p: { active: { current: UndoStep | null }; show: (u:
   return {
     async added(task, to, time, note) {
       const mine = ++turn.current, was = place();
-      const plan = time ? await book(task, time) : undefined;
-      if (was !== place()) return;
-      if (mine !== turn.current) {
-        // Another task was added meanwhile and has the message; only what went wrong is still news.
-        if (plan && "why" in plan) mini.ui.toast(`${task.title}: ${planSaid(plan, latest.current.today)}`);
-        return;
-      }
-      tasks.current = new Map([[task.id, task]]);
-      tell({ kind: "added", id: task.id, title: task.title, to, made: [{ id: task.id, updatedAt: task.updatedAt }], ...(plan ? { plan } : {}), expires: Date.now() + UNDO_DELETE_MS }, note);
+      let waited = false;
+      const say = (plan?: LinePlan) => {
+        if (was !== place()) return;
+        const { active, today } = latest.current, now = active.current;
+        if (mine !== turn.current || (waited && now && !(now.kind === "added" && now.id === task.id))) {
+          // Something else was done meanwhile and has the message; only what went wrong, or what was waited for, is still news.
+          if (plan && ("why" in plan || waited)) mini.ui.toast(`${task.title}: ${planSaid(plan, today)}`);
+          return;
+        }
+        tasks.current = new Map([[task.id, task]]);
+        tell({ kind: "added", id: task.id, title: task.title, to, made: [{ id: task.id, updatedAt: task.updatedAt }], ...(plan ? { plan } : {}), expires: Date.now() + UNDO_DELETE_MS }, note);
+      };
+      const plan = time ? await book(task, time, (p) => { say(p); waited = true; }) : undefined;
+      if (plan !== null) say(plan);
     },
     async takeOff(plan) {
-      if (!("event" in plan)) return true;
-      const out = await ask(UNDO_EVENT, plan.event) as { removed?: unknown } | null;
+      if (!("event" in plan)) { if (plan.waits) asking.current?.abort(); return true; }
+      const out = await write(UNDO_EVENT, plan.event, () => mini.ui.toast(WAITS)).catch(() => null) as { removed?: unknown } | null;
       return out?.removed === true;
     },
     button: (u) => {
@@ -195,14 +203,14 @@ export function useLinePlan(p: { active: { current: UndoStep | null }; show: (u:
         if (working.current) return;
         working.current = true;
         const was = place(), held = latest.current.active.current;
-        void book(task, slot).then((plan) => {
-          working.current = false;
+        const say = (plan: LinePlan) => {
           if (was !== place()) return;
           const now = latest.current.active.current;
           // Something else was done meanwhile and has the message.
-          if (now && now !== held) { mini.ui.toast(`${task.title}: ${planSaid(plan, latest.current.today)}`); return; }
+          if (now && now !== held && !(now.kind === "added" && now.id === u.id)) { mini.ui.toast(`${task.title}: ${planSaid(plan, latest.current.today)}`); return; }
           tell({ ...u, plan, expires: Date.now() + UNDO_DELETE_MS });
-        });
+        };
+        void book(task, slot, say).then((plan) => { working.current = false; if (plan) say(plan); });
       }} /> : null,
   };
 }

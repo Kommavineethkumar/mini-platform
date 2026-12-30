@@ -2,6 +2,7 @@
 // a row puts it on the task at once and the dialog stays for one more. "New note" makes one named after the task and opens it beside.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Icon, ago, actionsHere } from "@mini/kit";
+import { WAITS, whyNot, write } from "./write";
 import { mini } from "@mini/sdk";
 import { FEW, MOST, NEW_NOTE, createFinder, grouped, madeNote, newNoteInput, pageFound, recent, typedAddress } from "./findWork";
 import type { Found, Place } from "./findWork";
@@ -90,8 +91,8 @@ export function LinkFind(p: LinkFindProps) {
   }, (why) => `“${f.work.title}” was not added. ${why}`);
   const note = () => run("note", async () => {
     if (!made.current) {
-      const answer = await mini.invoke(NEW_NOTE, newNoteInput(p.task.title, p.workspace), { waitMs: 0 }).catch(() => null);
-      const got = madeNote(answer, newNoteInput(p.task.title, undefined).text, p.place);
+      const output = await write(NEW_NOTE, newNoteInput(p.task.title, p.workspace), () => { if (live.current) setSaid(WAITS); }).catch((e: unknown) => { throw new Error(whyNot(e, "The note was not made.", "The note was not made. Try again.")); });
+      const got = madeNote({ status: "ok", output }, newNoteInput(p.task.title, undefined).text, p.place);
       if (typeof got === "string") throw new Error(got);
       made.current = got;
     }

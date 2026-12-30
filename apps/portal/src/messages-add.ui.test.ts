@@ -21,6 +21,7 @@ vi.mock("./portal", async (orig) => ({
   task: async (id: string) => ({ id, title: "Call the print shop", columnName: "To do", workspaceId: "ws1", projectId: "p1" }),
 }));
 vi.mock("./host", async (orig) => {
+  const { overInvoke } = await import("./waits.testkit");
   const messages: Record<string, unknown> = {
     conversations: async () => [{ ...world.conv }],
     get: async () => ({ ...world.conv, names: { "user:amy": "Amy", "user:bea": "Bea Lund" } }),
@@ -39,9 +40,11 @@ vi.mock("./host", async (orig) => {
     ...(await orig<typeof import("./host")>()),
     appsAt: async () => [],
     mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: () => () => {}, shared: { openItem: () => true },
-      ui: { openView: (o: unknown) => { world.opened.push(o); } }, invoke: async (...a: unknown[]) => { world.invoked.push(a); return world.answer; } },
+      ui: { openView: (o: unknown) => { world.opened.push(o); } }, invokeOrWait: overInvoke(async (...a: unknown[]) => { world.invoked.push(a); return world.answer; }) },
   };
 });
+
+import { answer, waiting } from "./waits.testkit";
 
 const root = document.createElement("div");
 // Loading Messages takes seconds when every suite runs at once: it does not count against the first test.
@@ -136,6 +139,29 @@ it("makes an event or a note of the person's own", async () => {
   await press(inForm("Add note"));
   expect(world.invoked).toEqual([["notes.create.v1", { text: `Call the print shop\n\nBea Lund wrote this in Messages. ${LINK()}`, kind: "note", app: "dev.mini.portal" }]]);
   expect(world.tasks).toHaveLength(0);
+});
+
+it("stays and says that it waits when Mini asks first; the note is made once after Allow, and a no is said", async () => {
+  world.answer = { status: "pending", request: "r" };
+  await mount();
+  await press(adds()[0]); await press(inForm("Notes")); await press(inForm("Add note"));
+  expect(form()?.textContent).toContain("It waits for your approval in Mini.");
+  await act(async () => answer("denied")); await settle();
+  expect(form()?.querySelector('[role="alert"]')?.textContent).toContain("The note was not added. You did not allow it.");
+  await press(inForm("Add note"));
+  world.answer = { status: "ok", output: { id: "n1" } };
+  await act(async () => answer("allowed")); await settle();
+  expect(form()).toBeNull();
+  expect(document.body.textContent).toContain("Added to your Notes.");
+  expect(world.invoked).toHaveLength(3);
+});
+
+it("Cancel ends the wait, so an Allow after it adds nothing", async () => {
+  world.answer = { status: "pending", request: "r" };
+  await mount();
+  await press(adds()[0]); await press(inForm("Notes")); await press(inForm("Add note"));
+  await press(inForm("Cancel"));
+  expect([form(), waiting(), world.invoked.length]).toEqual([null, 0, 1]);
 });
 
 it("copies the link to the message, for its own place and not the board picked, and says who it opens for", async () => {

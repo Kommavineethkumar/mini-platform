@@ -13,11 +13,12 @@ const DEBRIEF_MAX_MS = 5 * 60_000;
 
 const NOTE = "notes.create.v1", TASK = "teamboard.task.create.v1";
 
-async function run<T>(mini: Mini, action: string, input: unknown): Promise<T> {
-  const r = await mini.invoke(action, input);
+/** When a rule asks the person first, `onWait` says so and the call waits; after Allow the SDK sends the same one once more, since Mini does not run it by itself. */
+async function run<T>(mini: Mini, action: string, input: unknown, onWait: () => void = () => {}): Promise<T> {
+  const r = await mini.invokeOrWait(action, input, { onPending: onWait });
   if (r.status !== "ok") {
     const detail = (r as { error?: { code?: string; message?: string } }).error;
-    throw Object.assign(new Error(detail?.message ?? `${action} did not complete (${r.status}).`), { code: detail?.code });
+    throw Object.assign(new Error(detail?.message ?? ""), { code: detail?.code });
   }
   return r.output as T;
 }
@@ -39,18 +40,18 @@ export function createDebriefPlatform(mini: Mini): DebriefPlatform {
       const all = new Set((await mini.actions.list({ ids: [NOTE, TASK] })).map((a) => a.id));
       if (!all.has(NOTE) || !all.has(TASK) || !mayWriteHere(mini)) return null;
       return {
-        note: async (text) => (await run<{ id: string }>(mini, NOTE, { text })).id,
-        task: async (t) => (await run<{ task: { id: string } }>(mini, TASK, { title: t.title, notes: t.notes, ...(t.due ? { due: t.due } : {}) })).task.id,
+        note: async (text, onWait) => (await run<{ id: string }>(mini, NOTE, { text }, onWait)).id,
+        task: async (t, onWait) => (await run<{ task: { id: string } }>(mini, TASK, { title: t.title, notes: t.notes, ...(t.due ? { due: t.due } : {}) }, onWait)).task.id,
       };
     },
-    async createItem(projectId: string, item: PreviewItem): Promise<{ id: string }> {
+    async createItem(projectId: string, item: PreviewItem, onWait?: () => void): Promise<{ id: string }> {
       const out = await run<{ task: { id: string } }>(mini, TASK, {
         project: projectId,
         title: item.title,
         notes: item.notes,
         ...(item.assignee ? { assignee: item.assignee.id.startsWith("user:") ? item.assignee.id : `user:${item.assignee.id}` } : {}),
         ...(item.labels.length ? { labels: item.labels } : {}),
-      });
+      }, onWait);
       return { id: out.task.id };
     },
   };

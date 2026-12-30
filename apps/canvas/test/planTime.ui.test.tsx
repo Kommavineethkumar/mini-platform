@@ -25,11 +25,12 @@ vi.mock("@mini/sdk", async (actual) => {
       kv: { get: async (k: string) => structuredClone(mocks.kv.get(k)), set: async (k: string, v: unknown) => { mocks.kv.set(k, structuredClone(v)); }, compareExchange: async () => true },
       ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView }, activeInterval: () => () => {}, visible: true,
       onActive: (cb: (on: boolean) => void) => { mocks.active.add(cb); cb(true); return () => { mocks.active.delete(cb); }; },
-      cap: mocks.cap, invoke: mocks.invoke, call: async () => { throw new Error("no Board here"); },
+      cap: mocks.cap, invoke: mocks.invoke, invokeOrWait: (await import("./waits")).overInvoke(mocks.invoke), call: async () => { throw new Error("no Board here"); },
     },
   };
 });
 import { App } from "../src/App";
+import { answer as answer0, waiting } from "./waits";
 import { PLANS_KEY, PLAN_LENGTH_KEY } from "../src/plannedTimes";
 import { LINK_ELSEWHERE, LINK_GONE } from "../src/links";
 import { menuRows, rowLabel } from "./fixtures/boardMenus";
@@ -215,9 +216,18 @@ it("says plainly when nothing was added, and when it waits for an approval", asy
   expect(el.textContent).not.toContain("ECONN");
   answer[ADD] = { status: "pending" };
   await press();
-  await eventually(() => expect(mocks.toast).toHaveBeenCalledWith("It waits for your approval in Mini."));
+  await eventually(() => expect(notice()?.textContent).toContain("It waits for your approval in Mini."));
+  answer0("denied");
+  await eventually(() => expect(el.textContent).toContain("That time was not added. You did not allow it."));
+  await press();
+  await eventually(() => expect(waiting()).toBe(1));
+  delete answer[ADD];
+  const before = asked(ADD).length;
+  answer0("allowed");
+  await eventually(() => expect(notice()?.textContent).toContain("Set aside tomorrow"));
+  expect(asked(ADD)).toHaveLength(before + 1);
   answer[OPEN] = { status: "error" };
-  await menu(50); await pick("Plan time…");
+  await menu(50); await pick("Plan more time…");
   await eventually(() => expect(panel()?.textContent).toContain("Schedule did not answer."));
 }, 20_000);
 

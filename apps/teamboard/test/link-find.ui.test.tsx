@@ -2,6 +2,7 @@
 // "Link something…" on the real board with real rooms: finding, pasting, the keyboard, a new note, and what a team never gets to see.
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { answer } from "./waits";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "./freshAsks";
 import type { Ctx, Task } from "../src/core";
@@ -15,7 +16,7 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   view: { id: "main", params: undefined }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
   get collab() { return h.collab; },
   kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
-  call: async () => ({}), cap: h.cap, invoke: h.invoke, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, setTitle() {} },
+  call: async () => ({}), cap: h.cap, invoke: h.invoke, invokeOrWait: (await import("./waits")).overInvoke(h.invoke), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, setTitle() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request },
   request: async () => [{ id: "dev.mini.notes", name: "Notes", enabled: true }, { id: "dev.mini.files", name: "Files", enabled: true }],
 } }));
@@ -173,7 +174,7 @@ it("makes a new note named after the task, links it for this person alone and op
   await until(() => expect(button("New note")).toBeTruthy());
   await press(button("New note"));
   await until(() => expect(dialog()).toBeFalsy());
-  expect(h.invoke).toHaveBeenCalledWith("notes.create.v1", { text: "Ship the launch", kind: "note", expectedWorkspace: "acct/ws_1" }, { waitMs: 0 });
+  expect(h.invoke).toHaveBeenCalledWith("notes.create.v1", { text: "Ship the launch", kind: "note", expectedWorkspace: "acct/ws_1" });
   expect(mine()).toMatchObject([{ app: "dev.mini.notes", title: "Ship the launch", back: { params: { noteId: "n_new" } } }]);
   expect(room()).toEqual([]);
   await until(() => expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_new" }, arrive: "glow" }));
@@ -187,6 +188,19 @@ it("says why a note was not made, and leaves the task as it was", async () => {
   await until(() => expect(dialog()?.textContent).toContain("The note was not made. Try again."));
   expect(mine()).toEqual([]);
   expect(h.openView).not.toHaveBeenCalled();
+});
+
+it("says that it waits when Mini asks first, and links the note made after Allow", async () => {
+  const made = answers["notes.create.v1"];
+  answers["notes.create.v1"] = { status: "pending", request: "r" };
+  await open();
+  await until(() => expect(button("New note")).toBeTruthy());
+  await press(button("New note"));
+  await until(() => expect(dialog()?.textContent).toContain("It waits for your approval in Mini."));
+  answers["notes.create.v1"] = made;
+  answer("allowed");
+  await until(() => expect(mine()).toMatchObject([{ app: "dev.mini.notes", title: "Ship the launch" }]));
+  expect(h.invoke.mock.calls.filter(([id]) => id === "notes.create.v1")).toHaveLength(2);
 });
 
 it("lets someone who can only view the board keep links of their own, a page too", async () => {

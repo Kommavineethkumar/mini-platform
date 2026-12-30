@@ -72,6 +72,8 @@ describe("Open in Agent", () => {
     expect(denied).toMatchObject({ ok: false, reason: "denied", message: "Bots are turned off by your organisation." });
     const pending = await addToMyAgent(bot, async () => ({ status: "pending" }));
     expect(pending).toMatchObject({ ok: false, reason: "pending" });
+    const no = await addToMyAgent(bot, async () => ({ status: "denied", error: { code: "request_denied", message: "The request was denied." } }));
+    expect(no).toMatchObject({ ok: false, reason: "denied", message: `“${bot.name}” was not added. You did not allow it.` });
     const gone = await addToMyAgent(bot, async () => { throw Object.assign(new Error("No such action"), { code: "not_found" }); });
     expect(gone).toMatchObject({ ok: false, reason: "unavailable" });
     if (!gone.ok) {

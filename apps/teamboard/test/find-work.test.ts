@@ -155,7 +155,6 @@ it("makes a plain note named after the task, a link only the person sees on a te
   const made = madeNote(ok({ id: "n_7" }), "Ship it", TEAM);
   expect(made).toMatchObject({ work: { app: "dev.mini.notes", title: "Ship it", back: { params: { noteId: "n_7" } } } });
   expect(madeNote(ok({ id: "n_7" }), "Ship it", MINE)).toMatchObject({ work: { from: "notes", back: { noteId: "n_7" } } });
-  expect(madeNote({ status: "pending" }, "Ship it", TEAM)).toContain("Requests");
   for (const wrong of [null, { status: "error" }, ok({}), ok({ id: "../x" })]) expect(madeNote(wrong, "Ship it", TEAM)).toBe("The note was not made. Try again.");
 });
 

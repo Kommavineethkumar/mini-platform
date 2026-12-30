@@ -31,28 +31,29 @@ export function keepPlan(d: Draft, now: number): KeepPlan | null {
   };
 }
 
-export interface KeepApps { note(text: string): Promise<string>; task(t: KeepTask): Promise<string> }
+/** `onWait`: Mini asks the person first, and waits for their answer in Requests. */
+export interface KeepApps { note(text: string, onWait?: () => void): Promise<string>; task(t: KeepTask, onWait?: () => void): Promise<string> }
 /** What was made of one draft already: the note, and tasks by their line. */
 export interface Kept { draft: string; note: string | null; tasks: ReadonlyMap<string, string> }
 export const nothingKept = (draft: string): Kept => ({ draft, note: null, tasks: new Map() });
 export const isAllKept = (plan: KeepPlan, kept: Kept): boolean => kept.note !== null && plan.tasks.every((t) => kept.tasks.has(t.id));
 
 /** Makes what is not made yet, one after another, and stops at the first that did not work. `why`: what went wrong, "" when nothing did. */
-export async function keepAll(plan: KeepPlan, was: Kept, apps: KeepApps, onStep: (k: Kept) => void = () => {}): Promise<{ kept: Kept; why: string }> {
+export async function keepAll(plan: KeepPlan, was: Kept, apps: KeepApps, onStep: (k: Kept) => void = () => {}, onWait?: () => void): Promise<{ kept: Kept; why: string }> {
   let kept = was;
   const step = (k: Kept) => { kept = k; onStep(k); };
   let what = "The note";
   try {
-    if (kept.note === null) step({ ...kept, note: await apps.note(plan.note) });
+    if (kept.note === null) step({ ...kept, note: await apps.note(plan.note, onWait) });
     for (const t of plan.tasks) {
       if (kept.tasks.has(t.id)) continue;
       what = `“${t.title}”`;
-      step({ ...kept, tasks: new Map(kept.tasks).set(t.id, await apps.task(t)) });
+      step({ ...kept, tasks: new Map(kept.tasks).set(t.id, await apps.task(t, onWait)) });
     }
     return { kept, why: "" };
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
-    return { kept, why: code === "request_denied" || code === "denied_by_rule" ? `${what} was not allowed, so it was not made.` : `${what} could not be made.` };
+    return { kept, why: code === "request_denied" || code === "denied_by_rule" ? `${what} was not allowed, so it was not made.` : code === "request_expired" ? `${what} was not made. The request was not answered in time.` : `${what} could not be made.` };
   }
 }
 

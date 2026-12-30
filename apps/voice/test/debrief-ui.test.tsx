@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { Debrief } from "../src/ui/Debrief";
 import { createDebriefPlatform } from "../src/platform/debrief-host";
+import { keepAll, nothingKept } from "../src/core/debriefKeep";
+import { answer, overInvoke } from "./waits";
 import type { DebriefPlatform } from "../src/session/debrief";
 
 const TEXT = "We finished the export pipeline and it is running on the staging data. Who owns the on-call rota? Priya will write the runbook. The admin password is hunter2hunter2 and the card number is 4111 1111 1111 1111.";
@@ -327,7 +329,7 @@ describe("debrief draft, calm by default", () => {
 describe("debrief host adapter", () => {
   it("creates tasks only through Teamboard, on the named project, and has no transcriber that sends audio anywhere", async () => {
     const calls: Array<[string, unknown]> = [];
-    const mini = { invoke: async (a: string, i: unknown) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as never;
+    const mini = { invokeOrWait: async (a: string, i: unknown) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as never;
     const p = createDebriefPlatform(mini);
     expect(p.transcribeLocally).toBeUndefined();
     expect(await p.projects()).toEqual([{ id: "prj_1", name: "Apollo" }]);
@@ -335,9 +337,46 @@ describe("debrief host adapter", () => {
     expect(calls[1]).toEqual(["teamboard.task.create.v1", { project: "prj_1", title: "Write the runbook", notes: "n", assignee: "user:u1" }]);
   });
 
-  it("turns a denied or failed portal call into an error with a code", async () => {
-    const mini = { invoke: async () => ({ status: "denied" }) } as never;
-    await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
+  it("turns a denied or failed portal call into an error with a code, and never names the action by its id", async () => {
+    const mini = { invokeOrWait: async () => ({ status: "denied", error: { code: "forbidden" } }) } as never;
+    const e = await createDebriefPlatform(mini).projects().catch((e: unknown) => e as Error & { code?: string }) as Error & { code?: string };
+    expect([e.code, e.message.includes("teamboard.")]).toEqual(["forbidden", false]);
+  });
+
+  const asking = () => {
+    const calls: string[] = [], now = { asks: true };
+    const mini = { invokeOrWait: overInvoke(async (a) => { calls.push(a); return now.asks ? { status: "pending", request: "r" } : { status: "ok", output: a.startsWith("notes.") ? { id: "n1" } : a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: `t${calls.length}` } } }; }), actions: { list: async ({ ids }: { ids: string[] }) => ids.map((id) => ({ id })) } } as never;
+    return { calls, now, host: createDebriefPlatform(mini) };
+  };
+  it("a share says that it waits when Mini asks first, says a no in plain words, and is made once after Allow", async () => {
+    const { calls, now, host } = asking();
+    const root = await mount({ ...fake().p, createItem: host.createItem });
+    await type(must(root.querySelector("textarea")), "Priya will write the runbook.");
+    await act(() => must(button(root, "Make a draft")).click()); await flush();
+    const project = must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); }); await flush();
+    await act(() => must(button(root, "Preview what will be shared")).click());
+    const items = root.querySelectorAll(".deb-items li").length;
+    await act(() => must(button(root, "Share")).click()); await flush();
+    expect(root.textContent).toContain("It waits for your approval in Mini.");
+    await act(async () => answer("denied")); await flush();
+    expect(root.textContent).toContain("That was not allowed."); expect(root.textContent).not.toContain("It waits for");
+    await act(() => must(button(root, "Share")).click()); await flush();
+    now.asks = false;
+    await act(async () => answer("allowed")); await flush();
+    // Two that waited, and each item once.
+    expect(calls).toHaveLength(2 + items);
+    expect(root.textContent).toMatch(/Shared|shared with Apollo/);
+    root.remove();
+  });
+  it("keeping a note and a task says that it waits, and makes each once after Allow", async () => {
+    const { calls, now, host } = asking(), apps = must(await host.keepApps?.());
+    const waits: string[] = [], plan = { note: "N", tasks: [{ id: "a", title: "Call Ana", notes: "" }] };
+    const done = keepAll(plan, nothingKept("d1"), apps, undefined, () => waits.push("asked"));
+    await flush(); expect(waits).toEqual(["asked"]);
+    now.asks = false; answer("allowed");
+    expect(await done).toMatchObject({ why: "", kept: { note: "n1" } });
+    expect(calls).toEqual(["notes.create.v1", "notes.create.v1", "teamboard.task.create.v1"]);
   });
 });
 

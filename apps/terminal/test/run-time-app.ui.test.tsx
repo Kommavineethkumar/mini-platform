@@ -24,8 +24,7 @@ const f = vi.hoisted(() => ({
   answer: {} as Record<string, unknown>,
 }));
 
-vi.mock("@mini/sdk", () => ({
-  mini: {
+vi.mock("@mini/sdk", async () => { const { overInvoke } = await import("./waits"), mini = {
     theme: "light", get settings() { return f.settings; }, view: { get slot() { return f.slot; }, get params() { return f.params; } }, visible: true,
     wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
     on: (event: string, cb: (payload?: unknown) => void) => { const all = f.on.get(event) ?? new Set(); all.add(cb); f.on.set(event, all); return () => { all.delete(cb); }; },
@@ -64,8 +63,10 @@ vi.mock("@mini/sdk", () => ({
     intents: { send: async () => ({ ok: true }) },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
-  },
-}));
+  };
+  return { mini: Object.assign(mini, { invokeOrWait: overInvoke(mini.invoke as never) }) };
+});
+import { answer } from "./waits";
 
 class FakeWs {
   static all: FakeWs[] = [];
@@ -235,6 +236,32 @@ it("plans the last command at an open time, says so, and takes it back with Undo
   expect(plans()).toEqual([]);
   await tell("command", { name: "toast.action", args: { action: "Show" } }); // that message is over
   expect(f.openView).not.toHaveBeenCalled();
+});
+
+it("says that adding the time waits when Mini asks first; it is added once after Allow, and a no leaves no plan", async () => {
+  await past("npm run release", "/w/shop", [1300, 1310]);
+  await boot();
+  await feed(prompt("/w/shop"));
+  await feed(start("npm run release"));
+  const ask = async () => {
+    f.answer = { "schedule.event.create.v1": { status: "pending", request: "r" } };
+    await more("Plan the last command…");
+    await vi.waitFor(() => expect(dialog()?.textContent).toMatch(/Tomorrow9:00 AM/));
+    await press(document.querySelectorAll<HTMLElement>('.rt-card input[type="radio"]')[1]);
+    await press(add());
+    await vi.waitFor(() => expect(f.toast).toHaveBeenLastCalledWith("Adding it to your Schedule waits for your approval in Mini"));
+    expect(dialog()).toBeNull();
+    f.answer = {};
+  };
+  await ask();
+  await act(async () => answer("denied"));
+  await vi.waitFor(() => expect(f.toast).toHaveBeenLastCalledWith("The time was not added to your Schedule. You did not allow it."));
+  expect([plans(), f.events]).toEqual([[], []]);
+  await ask();
+  await act(async () => answer("allowed"));
+  await vi.waitFor(() => expect(f.toast).toHaveBeenLastCalledWith("Planned for tomorrow, 9:00 AM", "Show", "Undo"));
+  expect(f.events).toHaveLength(1);
+  expect(plans()).toMatchObject([{ command: "npm run release", eventId: "e1", version: 7 }]);
 });
 
 it("takes a time of the person's own, refuses a secret, and keeps what was typed when Schedule says no", async () => {

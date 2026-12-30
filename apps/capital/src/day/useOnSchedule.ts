@@ -7,8 +7,9 @@ import type { Row } from "../core";
 import type { MoreItem } from "../MoreMenu";
 import {
   CREATE_EVENT, createInput, keptLinks, type Link, LINKS_KEY, type Links, messageOf, NEEDED, NOT_ADDED, NOT_TAKEN, offerFor, openDay, placedWords,
-  PUT_EVENTS, putInput, readCreated, readLinks, settled, type Slot, slotOf, stillThere, toAsk, UNDO_EVENT, WAITS, whenWords,
+  PUT_EVENTS, putInput, readCreated, readLinks, settled, type Slot, slotOf, stillThere, toAsk, UNDO_EVENT, whenWords,
 } from "./onSchedule";
+import { WAITS, whyNot, write } from "../write";
 import { ask, miniSources } from "./sources";
 import { dayOf } from "../todayGlanceModel";
 
@@ -19,12 +20,8 @@ export type Offered = (text: string, back?: TakeBack) => void;
 const NONE: Links = {};
 const ADDING = "Putting it on your schedule…";
 /** One of Schedule's actions that changes something. Its answer, or a sentence for why there is none. */
-async function change(action: string, input: object, failed: string): Promise<{ out: unknown } | { words: string }> {
-  try {
-    const r = await mini.invoke(action, input);
-    if (r.status === "pending") return { words: WAITS };
-    return r.status === "ok" ? { out: r.output } : { words: failed };
-  } catch { return { words: failed }; }
+async function change(action: string, input: object, not: string, failed: string, onWait: () => void): Promise<{ out: unknown } | { words: string }> {
+  try { return { out: await write(action, input, onWait) }; } catch (e) { return { words: whyNot(e, not, failed) }; }
 }
 
 export function useOnSchedule({ hours, lookedAt, now, offer }: { hours: Row[]; lookedAt: number; now: Date; /** Says what was done, with its Undo. */ offer: Offered }) {
@@ -60,13 +57,14 @@ export function useOnSchedule({ hours, lookedAt, now, offer }: { hours: Row[]; l
     return () => { current = false; };
   }, [workspace, lookedAt, loaded]);
 
+  const waits = () => { if (live.current && here()) setNote(WAITS); };
   const create = async (id: string, s: Slot): Promise<Link | string> => {
-    const r = await change(CREATE_EVENT, createInput(id, s), NOT_ADDED);
+    const r = await change(CREATE_EVENT, createInput(id, s), "That hour was not put on your schedule.", NOT_ADDED, waits);
     return "words" in r ? r.words : readCreated(r.out, s) ?? messageOf(r.out, NOT_ADDED);
   };
   /** Takes an event back: "" when it went, else why not. */
   const remove = async (l: Link): Promise<string> => {
-    const r = await change(UNDO_EVENT, { id: l.eventId, version: l.version ?? -1 }, NOT_TAKEN);
+    const r = await change(UNDO_EVENT, { id: l.eventId, version: l.version ?? -1 }, "It is still on your schedule.", NOT_TAKEN, waits);
     return "words" in r ? r.words : (r.out as { removed?: unknown } | null)?.removed === true ? "" : messageOf(r.out, NOT_TAKEN);
   };
   const forget = (id: string) => keep((was) => { const { [id]: _gone, ...rest } = was; return rest; });
@@ -97,7 +95,7 @@ export function useOnSchedule({ hours, lookedAt, now, offer }: { hours: Row[]; l
   const back = (what: () => Promise<{ done: boolean; words: string }>): TakeBack => async () => {
     if (working.current || !here()) return { done: false, words: NOT_TAKEN };
     working.current = true;
-    try { return await what(); } catch { return { done: false, words: NOT_TAKEN }; } finally { working.current = false; }
+    try { return await what(); } catch { return { done: false, words: NOT_TAKEN }; } finally { working.current = false; if (live.current && here()) setNote((was) => (was === WAITS ? "" : was)); }
   };
   const today = dayOf(now);
   const put = (h: Row, s: Slot) => run(ADDING, async () => {

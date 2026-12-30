@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   actions: [] as string[], cap: vi.fn(), call: vi.fn(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), intent: vi.fn(), request: vi.fn(), params: undefined as unknown, invoke: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  invokeOrWait: (await import("./waits")).overInvoke(h.invoke),
   view: { id: "main", get params() { return h.params; } }, context: { workspace: "local:ws_p" }, get settings() { return h.settings; },
   kv: { get: h.get, set: h.set, delete: async (k: string) => { h.kv.delete(k); } }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   cap: h.cap, call: h.call, invoke: h.invoke, intents: { send: h.intent }, portal: { request: h.request }, request: async () => ({ comments: [] }),
@@ -26,6 +27,7 @@ vi.mock("../src/live", async (original) => ({ ...(await original<object>()), use
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
 
 import { Board } from "../src/Board";
+import { answer } from "./waits";
 
 const NOW = new Date(2026, 11, 24, 14, 30).getTime(), DAY = "2026-12-24"; // a Thursday, half past two
 const KEY = "teamboard.today.workspace";
@@ -267,11 +269,18 @@ describe("on a personal board", () => {
     schedule([]);
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }] } } });
     await mount(); await open();
-    const answer = h.invoke.getMockImplementation();
-    h.invoke.mockImplementation(async (id: string, input: unknown) => (id === "schedule.event.create.v1" ? { status: "pending", request: "r", expiresAt: 0, invocation: "i" } : answer?.(id, input)));
+    const answer0 = h.invoke.getMockImplementation();
+    h.invoke.mockImplementation(async (id: string, input: unknown) => (id === "schedule.event.create.v1" ? { status: "pending", request: "r", expiresAt: 0, invocation: "i" } : answer0?.(id, input)));
     await press(named("Put it in my schedule"));
     expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toBe("It waits for your approval in Mini.");
     expect(h.invoke.mock.calls.filter(([id]) => id === "schedule.event.create.v1")).toHaveLength(1);
+    await act(async () => { answer("denied"); }); await settle();
+    expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toBe("That time was not added. You did not allow it.");
+    // Allowed: each is added once, by the same press.
+    await press(named("Put it in my schedule"));
+    if (answer0) h.invoke.mockImplementation(answer0);
+    await act(async () => { answer("allowed"); }); await settle();
+    expect(plan()?.querySelector(".pt-foot .pt-said")?.textContent).toContain("2 tasks are in your schedule now.");
     moment();
     await act(async () => { for (const fn of h.on.get("visibility") ?? []) { h.actions = ["schedule.events.list.v1"]; fn(true); } }); await settle();
     expect([named("Put it in my schedule"), !!named("Open my schedule")]).toEqual([undefined, true]);

@@ -17,7 +17,7 @@ import { madeOf, readDebrief, type DebriefWords } from "../core/unfinished";
 import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
 import { AddLine, Group, GrowField } from "./DebriefParts";
 import { HandoffList, HandoffPage, hasOpen, StillOpen } from "./Handoffs";
-import { KeepDebrief } from "./KeepDebrief";
+import { KeepDebrief, WAITS } from "./KeepDebrief";
 import { Listening, notesWithNews } from "./Listening";
 import { MoveLine } from "./MoveLine";
 import { MessagePage, MessagesHere } from "./Said";
@@ -430,6 +430,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
             <Button kind="primary" busy={st.phase === "publishing"} disabled={st.phase === "publishing"} onClick={() => void share()}>{st.phase === "publishing" ? "Sharing…" : st.preview.handoff ? `Share with the ${v?.team?.noun ?? "workspace"}` : "Share"}</Button>
             <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
           </div>
+          {st.waits && <p class="sub" role="status">{WAITS}</p>}
         </section>
       )}
     </div>

@@ -7,9 +7,9 @@ function fake() {
   const calls: unknown[] = [];
   const ctx: WorkerCtx = {
     actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {},
-    invoke: async () => { throw new Error("unexpected invoke"); },
+    async invoke(action, input) { calls.push({ action, input }); return {} as any; },
     async cap(capability, op, args: any) {
-      if (capability === "actions.invoke") { calls.push(args); return {} as any; }
+      if (capability === "actions.invoke") return { status: "pending", request: "r" } as any; // as the host answers when a rule asks first
       if (capability !== "storage.kv") throw new Error("unexpected capability");
       if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
       switch (op.replace(/Guarded$/, "")) {
@@ -88,6 +88,13 @@ describe("Capital worker", () => {
     await worker["capital.promote.teamboard.v1"]({title:"Share", notes:"Approved", score:5, focus:4, privateNotes:"secret", expectedWorkspace:"local:one"},ctx);
     expect(calls).toEqual([{action:"teamboard.task.create.v1",input:{title:"Share",notes:"Approved"}}]);
     await expect(worker["capital.promote.teamboard.v1"]({title:"Share",expectedWorkspace:"other"},ctx)).rejects.toThrow(/Workspace changed/);
+  });
+  it("does not answer as if it was shared when Board was not allowed or nobody has decided", async () => {
+    const {ctx} = fake();
+    for (const code of ["request_denied", "timeout"]) {
+      ctx.invoke = async () => { throw Object.assign(new Error("no"), { code }); };
+      await expect(worker["capital.promote.teamboard.v1"]({title:"Share"},ctx)).rejects.toMatchObject({ code });
+    }
   });
   it("guards updates and deletes against workspace changes", async () => {
     const {ctx} = fake();

@@ -35,7 +35,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   /** Resolves with the bot's chat in the agent when it was added (the card then offers "Open in Agent"). */
   const add = async (bot: TeamBot): Promise<{ conversationId?: string } | undefined> => {
     if (deleted.current.has(bot.id)) return;
-    const r = await addToMyAgent(bot, (action, input) => mini.invoke(action, input) as any);
+    const r = await addToMyAgent(bot, (action, input) => mini.invokeOrWait(action, input, { onPending: () => toast("Your agent is waiting for you to approve adding this bot.") }) as any);
     if (r.ok) { toast(r.message); return { conversationId: r.conversationId }; }
     // The agent could not take it: hand the blueprint over as text so the member is never stuck.
     const copied = r.reason === "unavailable" ? await copyText(r.fallback) : false;

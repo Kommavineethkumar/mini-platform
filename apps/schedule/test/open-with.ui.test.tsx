@@ -8,6 +8,7 @@ import { asha, ben, button, buttons, click, lab, me, press, root, row, setUp, te
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
+import { answer } from "./waits";
 import { App } from "../src/App";
 import { runAddPoint, runTakePoint } from "../src/sharePoint";
 
@@ -64,6 +65,22 @@ it("puts a row on this meeting's list once, also on two presses, and takes it of
   await wait();
   expect(asked(UNDO)).toEqual([{ id: "b_1", expectedWorkspace: "team:first" }]);
   expect(bring()).toBeTruthy();
+});
+
+it("says that it waits when Mini asks first, and puts it on the list once after Allow", async () => {
+  await start();
+  await openEvent("Workshop");
+  await click(head(), "the line");
+  const said = () => box()?.querySelector(".ow-said[role=alert]")?.textContent;
+  lab.asks = ADD;
+  await press("Bring up, Thing 1"); await wait();
+  expect(said()).toBe("It waits for your approval in Mini.");
+  await act(async () => answer("denied")); await wait();
+  expect([said(), asked(ADD)]).toEqual(["It was not added. You did not allow it.", []]);
+  await press("Bring up, Thing 1"); await wait();
+  lab.asks = "";
+  await act(async () => answer("allowed")); await wait();
+  expect([said(), asked(ADD).length, box()?.querySelectorAll(".ow-listed").length]).toEqual([undefined, 1, 1]);
 });
 
 it("says so when it was on the list already, was refused, or could not be taken off", async () => {

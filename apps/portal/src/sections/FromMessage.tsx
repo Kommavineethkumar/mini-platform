@@ -1,6 +1,6 @@
 // "Add to…" on a message: a small form that puts it on a board, in the reader's own Schedule or in their own Notes, each with the
 // way back to the message, pins it to the top of its conversation, saves it for the reader, or copies the link to it. It says who will see it, and adds nothing until its button is pressed.
-import { useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, DateTimeField, Icon, Popover, Segmented, Select, TimeField } from "@mini/kit";
 import { TITLE_MAX } from "@mini/briefs";
 import { whoText, withItems, type Names } from "@mini/sdk/conversations";
@@ -81,7 +81,10 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  /** Mini asks the person first: the form stays and says so, and after Allow the same call is sent once more, also with the form closed. Cancel ends the wait. */
+  const [waits, setWaits] = useState(false), waiting = useRef<AbortController>();
+  const running = useRef(false), shown = useRef(true);
+  useEffect(() => () => { shown.current = false; }, []);
   const id = useId();
   const change = (part: Partial<Draft>) => { setError(""); setD((was) => ({ ...was, ...part })); };
   const place = boards.find((b) => b.value === board)?.label ?? "", people = forWhom(conv.members, me);
@@ -119,12 +122,15 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     catch (e) { setError(toPortalError(e).message || "That did not go through. Try again."); }
     finally { running.current = false; setBusy(false); }
   };
-  const addOwn = async (as: "event" | "note"): Promise<Sent> => {
+  const addOwn = async (as: "event" | "note", signal: AbortSignal): Promise<Sent> => {
+    const o = { signal, onPending: () => setWaits(true) };
     const r = as === "event"
-      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(way ? { notes: backLine(way) } : {}) })
-      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, way), kind: "note", app: "dev.mini.portal" });
-    if (r.status === "pending") return { note: WAITS };
-    if (r.status !== "ok") return { error: (r as { error?: { message?: string } }).error?.message ?? `The ${as} was not added. Try again.` };
+      ? await mini.invokeOrWait("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(way ? { notes: backLine(way) } : {}) }, o)
+      : await mini.invokeOrWait("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, way), kind: "note", app: "dev.mini.portal" }, o);
+    const no = r.status === "denied" ? r.error : undefined;
+    if (no?.code === "request_denied") return { error: `The ${as} was not added. You did not allow it.` };
+    if (no?.code === "request_expired") return { error: `The ${as} was not added. The request was not answered in time.` };
+    if (r.status !== "ok") return { error: no?.message ?? `The ${as} was not added. Try again.` };
     if (as === "note") return { note: "Added to your Notes." };
     const out = (r.output ?? {}) as { created?: boolean; id?: string; message?: string };
     const more = out.message?.replace(/^Added\.\s*/, "");
@@ -137,13 +143,16 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     const problem = as === "pin" || as === "save" ? "" : addProblem(as, d);
     if (problem) { setError(problem); return; }
     running.current = true; setBusy(true); setError("");
+    const wait = new AbortController(), { signal } = wait;
+    waiting.current = wait;
     let got: Sent;
-    try { got = await (as === "pin" ? pin() : as === "save" ? save() : as === "task" ? addTask() : addOwn(as)); }
+    try { got = await (as === "pin" ? pin() : as === "save" ? save() : as === "task" ? addTask() : addOwn(as, signal)); }
     catch (e) { got = { error: toPortalError(e).message || (as === "pin" || as === "save" ? "That did not go through. Try again." : `The ${as} was not added. Try again.`) }; }
-    running.current = false; setBusy(false);
-    if ("error" in got) { setError(got.error); return; }
+    if (signal.aborted) return;
+    running.current = false; setBusy(false); setWaits(false);
+    if ("error" in got) { if (shown.current) setError(got.error); else toast(got.error, "error"); return; }
     toast(got.note, "ok", got.open && { label: got.verb ?? "Open", run: got.open });
-    onDone();
+    if (shown.current) onDone();
   };
   const seen: Record<Place, string> = {
     save: own ? ["You saved this message.", remindText(own, Date.now())].filter(Boolean).join(" ") + (own.remindAt ? "." : "") : "Keeps the message in your own list. Only you see it, and nobody is told.",
@@ -181,10 +190,11 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
         {remind === "pick" && <DateTimeField label="Day and time" value={picked} min={fieldTime(Date.now())} onInput={(v) => { setError(""); setPicked(v); }} />}
       </div>}
       <p id={id} class="brief-keep-who">{seen[as]}</p>
+      {waits && <p class="brief-keep-who" role="status">{WAITS}</p>}
       {error && <p class="brief-keep-error" role="alert"><Icon name="warn" size={12} /> {error}</p>}
       <div class="brief-box-acts">
         {way && <Button size="sm" kind="ghost" class="msg-copy-link" icon="link" title="Paste it in a task, a note or another conversation" onClick={() => void copy(way)}>Copy link</Button>}
-        {as === "save" && own ? <Button size="sm" disabled={busy} onClick={() => void unsave()}>Remove from saved</Button> : <Button size="sm" onClick={onDone}>Cancel</Button>}
+        {as === "save" && own ? <Button size="sm" disabled={busy} onClick={() => void unsave()}>Remove from saved</Button> : <Button size="sm" onClick={() => { waiting.current?.abort(); onDone(); }}>Cancel</Button>}
         <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "save" ? (own ? "Save reminder" : "Save message") : as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
       </div>
       </Panel>

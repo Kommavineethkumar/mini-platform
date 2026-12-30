@@ -10,13 +10,14 @@ import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
 import type { Column, Person, Task } from "./core";
 import { isTyping } from "./keys";
-import { noteBeside, openTodo, todoTask } from "./noteTodos";
+import { LOCKED, noteBeside, openTodo, todoTask } from "./noteTodos";
 import type { NoteTodo, PickedTodo } from "./noteTodos";
 import { dayLabel, isDay } from "./plan";
 import { moveDates, putBack } from "./planDates";
 import type { DateBoard } from "./planDates";
 import { onBack } from "./onBack";
-import { NOT_ADDED, WAITS, ask, place as here } from "./PlanTime";
+import { NOT_ADDED, ask, place as here } from "./PlanTime";
+import { WAITS, whyNot, write } from "./write";
 import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
 import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, planTask, plannedAt, readTimes } from "./taskTime";
@@ -130,6 +131,8 @@ export function PlanToday(p: PlanTodayProps) {
   /** What the last "Put it in my schedule" did. `last`: nothing with a way back of its own was done since. */
   const [put, setPut] = useState<{ text: string; made: PlacedTask[]; last: boolean } | null>(null);
   const [putting, setPutting] = useState<"add" | "undo" | null>(null);
+  /** Mini asked the person first, and waits for their answer. */
+  const [waits, setWaits] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [side, setSide] = useState<Side>("choose");
@@ -227,7 +230,8 @@ export function PlanToday(p: PlanTodayProps) {
   const tickTodo = async (task: Task, todo: PickedTodo, done: boolean) => {
     if (saving.has(task.id)) return;
     setSaving((s) => new Set([...s, task.id]));
-    const why = await p.todos.tick(task.id, todo, done);
+    setNotes((n) => { const m = new Map(n); m.delete(task.id); return m; });
+    const why = await p.todos.tick(task.id, todo, done, (w) => { if (live.current) { setNotes((n) => new Map(n).set(task.id, w)); say(w); } });
     if (!why) change((k) => markTodo(k, day, task.id, done));
     if (!live.current) { if (why) mini.ui.toastError(why); return; }
     setSaving((s) => { const n = new Set(s); n.delete(task.id); return n; });
@@ -327,6 +331,7 @@ export function PlanToday(p: PlanTodayProps) {
       if (lost()) want.current = () => root.current?.querySelector<HTMLElement>(".pt-foot .btn");
     } finally { inHand.current = false; if (live.current) setPutting(null); }
   };
+  const waitsNow = () => { if (live.current) { setWaits(true); say(WAITS); } };
   const putAll = () => {
     const was = here();
     setSaid(null); setBatch(null); setPut(null);
@@ -336,12 +341,11 @@ export function PlanToday(p: PlanTodayProps) {
         next: async (minutes) => { const times = readTimes(await ask(OPEN_TIME, { minutes, limit: 1 }), Date.now()); return times === null ? undefined : times[0] ?? null; },
         add: async (t, slot) => {
           try {
-            const a = await mini.invoke(ADD_EVENT, addInput(t, slot));
-            if (a.status !== "ok") return a.status === "pending" ? WAITS : NOT_ADDED;
-            const out = (a.output ?? {}) as { created?: unknown; id?: unknown; version?: unknown; message?: unknown };
+            const out = (await write(ADD_EVENT, addInput(t, slot), waitsNow)) as { created?: unknown; id?: unknown; version?: unknown; message?: unknown };
             if (out.created === true && typeof out.id === "string" && typeof out.version === "number") return { id: out.id, version: out.version };
             return typeof out.message === "string" ? out.message.slice(0, 200) : NOT_ADDED;
-          } catch { return NOT_ADDED; }
+          } catch (e) { return whyNot(e, "That time was not added.", NOT_ADDED); }
+          finally { if (live.current) setWaits(false); }
         },
       });
       return { text: placedWords(r, day), made: r.made };
@@ -351,7 +355,9 @@ export function PlanToday(p: PlanTodayProps) {
     const made = put?.made;
     if (!made?.length) return;
     void withSchedule("undo", async () => {
-      const r = await takeBackAll(made, async (e) => (await ask(UNDO_EVENT, { ...e }) as { removed?: unknown } | null)?.removed === true);
+      const r = await takeBackAll(made, async (e) => {
+        try { return (await write(UNDO_EVENT, { ...e }, waitsNow) as { removed?: unknown }).removed === true; } catch { return false; } finally { if (live.current) setWaits(false); }
+      });
       return { text: r.words, made: [] };
     });
   };
@@ -482,7 +488,7 @@ export function PlanToday(p: PlanTodayProps) {
             {list.flatMap((x, i) => {
               const { task: t } = x, at = around.planned.get(t.id)?.[0];
               const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? plannedAt(at, day) : "", x.done ? "" : whenDue(t.due, day), x.done ? "" : column(t), x.done ? "" : held(t), withWhom(t), x.todo ? "Notes" : ""].filter(Boolean);
-              const why = x.todo && !saving.has(t.id) ? notes.get(t.id) : undefined;
+              const why = x.todo ? notes.get(t.id) : undefined;
               const here = drop !== null && others()[drop]?.task.id === t.id, last = drop !== null && i === list.length - 1 && drop >= others().length;
               return [
                 ...(said?.at === i ? [<li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>] : []),
@@ -495,10 +501,10 @@ export function PlanToday(p: PlanTodayProps) {
                     step(t.id, e.key === "ArrowUp" ? -1 : 1, e.target instanceof HTMLElement ? e.target : null);
                   }}>
                   {/* biome-ignore lint/a11y/useSemanticElements: the tick follows the board's answer (a review or a blocker can refuse it), which a checkbox input would show too early */}
-                  <button type="button" role="checkbox" aria-checked={x.done} aria-label={`${t.title}, done`} class="mini-check pt-check" aria-busy={saving.has(t.id) || undefined} disabled={x.todo ? !p.todos.canTick : !p.canWrite} onClick={() => toggleDone(x)}>
+                  {x.locked ? null : <button type="button" role="checkbox" aria-checked={x.done} aria-label={`${t.title}, done`} class="mini-check pt-check" aria-busy={saving.has(t.id) || undefined} disabled={x.todo ? !p.todos.canTick : !p.canWrite} onClick={() => toggleDone(x)}>
                     <span class="box" aria-hidden="true" data-checked={x.done ? "" : undefined}>{x.done && <Icon name="check" size={11} />}</span>
-                  </button>
-                  <button type="button" class="pt-title" title={t.title} onClick={() => openIt(t, x.todo)}>
+                  </button>}
+                  <button type="button" class="pt-title" title={x.locked ? LOCKED : t.title} onClick={() => openIt(t, x.todo)}>
                     <span class="pt-t">{t.title}</span>
                     <span class="pt-m">{facts.join(" · ")}</span>
                   </button>
@@ -521,6 +527,7 @@ export function PlanToday(p: PlanTodayProps) {
           {around.schedule && open.length > 0 && <div class="pt-foot">
             <Button kind="primary" icon="cal" busy={!!putting} onClick={toPlace.length ? putAll : () => mini.ui.openView(openDay([...around.planned.values()].flat().sort((a, b) => a.start - b.start)[0]?.day ?? day, Date.now()))}>{putting === "add" ? "Finding open times…" : toPlace.length ? "Put it in my schedule" : "Open my schedule"}</Button>
             {toPlace.length > 0 && !putting && open.some((x) => x.todo) && <p class="muted pt-hint">To-dos from your notes are not put in the schedule from here.</p>}
+            {putting && waits && <SaidLine text={WAITS} />}
             {put && !putting && put.text && <SaidLine text={put.text} onUndo={put.made.length ? undoPut : undefined} />}
           </div>}
         </section>

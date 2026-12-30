@@ -368,6 +368,7 @@ export default defineWorker<Actions>({
     const title = required(i,"title");
     if (i.notes !== undefined && typeof i.notes !== "string") throw Object.assign(new Error("Invalid notes"), { code: "invalid_input" });
     if (i.assignee !== undefined && typeof i.assignee !== "string") throw Object.assign(new Error("Invalid assignee"), { code: "invalid_input" });
-    return c.cap("actions.invoke", "invoke", {action:"teamboard.task.create.v1", input:{title, ...(typeof i.notes === "string" ? {notes:i.notes} : {}), ...(typeof i.assignee === "string" ? {assignee:i.assignee} : {})}});
+    // `invoke` answers with the task, and throws when the person or a rule said no or nobody has decided yet; through the capability those come back as plain values.
+    return c.invoke("teamboard.task.create.v1", {title, ...(typeof i.notes === "string" ? {notes:i.notes} : {}), ...(typeof i.assignee === "string" ? {assignee:i.assignee} : {})});
   },
 });

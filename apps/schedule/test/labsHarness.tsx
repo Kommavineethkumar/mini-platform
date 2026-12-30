@@ -1,5 +1,6 @@
 // The whole app over two in-memory rooms, for the tests of the Labs that sit in Week, Day and the event dialog. A test file
 // mocks the SDK and the kit with these (`vi.mock` has to be in the file itself) and then drives what a person sees.
+import { overInvoke } from "./waits";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -89,6 +90,7 @@ export const lab = {
   onScope: undefined as ((s: { key: string; kind: string }) => void) | undefined,
   /** What the view is opened with. */
   onParams: undefined as ((p: unknown) => void) | undefined,
+  asks: "",
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string; name?: string; enabled?: boolean }[],
@@ -259,6 +261,8 @@ export const sdkMock = (real: object) => ({
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
     invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },
+    /** As the SDK does it; `lab.asks` is the action a rule asks about first, answered with `answer` of waits.ts. */
+    invokeOrWait: overInvoke(async (action, input) => { if (action === lab.asks) return { status: "pending", request: "r" }; try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } }),
     request: async () => lab.apps,
   },
 });
@@ -294,6 +298,7 @@ export function setUp(now: number, width = 1200) {
   for (const l of [...seen]) l(false);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
+  lab.asks = "";
   lab.settingsFail = false;
   lab.onParams = undefined;
   lab.kind = "workspace";

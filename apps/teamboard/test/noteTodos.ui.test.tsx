@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   actions: [] as string[], cap: vi.fn(), call: vi.fn(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), intent: vi.fn(), request: vi.fn(), params: undefined as unknown, invoke: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  invokeOrWait: (await import("./waits")).overInvoke(h.invoke),
   view: { id: "main", get params() { return h.params; } }, context: { workspace: "local:ws_p" }, get settings() { return h.settings; },
   kv: { get: h.get, set: h.set, delete: async (k: string) => { h.kv.delete(k); } }, ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
   cap: h.cap, call: h.call, invoke: h.invoke, intents: { send: h.intent }, portal: { request: h.request }, request: async () => ({ comments: [] }),
@@ -27,6 +28,7 @@ vi.mock("../src/live", async (original) => ({ ...(await original<object>()), use
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
 
 import { Board } from "../src/Board";
+import { answer } from "./waits";
 
 const NOW = new Date(2026, 11, 24, 14, 30).getTime(), DAY = "2026-12-24"; // a Thursday, half past two
 const KEY = "teamboard.today.workspace";
@@ -41,7 +43,7 @@ const kept = (key = KEY) => (h.kv.get(key) as Kept | undefined)?.days;
 const picked = (day = DAY) => kept()?.[day]?.picks.map((p) => p.id);
 
 const DATED = "notes.todos.dated.v1", TICKED = "notes.todos.ticked.v1", TICK = "notes.todo.set.v1";
-interface Line { noteId: string; line: number; words: string; text: string; due: string; ticked: boolean }
+interface Line { noteId: string; line: number; words: string; text: string; due: string; ticked: boolean; locked?: true }
 /** Notes as Board sees it: its lines, asked and ticked by its own actions. */
 let lines: Line[] = [];
 const CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.";
@@ -49,7 +51,7 @@ function notes(): void {
   lines = [{ noteId: "n1", line: 2, words: "Call the bank by Dec 24", text: "Call the bank", due: DAY, ticked: false }, { noteId: "n2", line: 4, words: "Pay the deposit 2026-12-22", text: "Pay the deposit", due: "2026-12-22", ticked: false }];
   h.actions = [DATED, TICKED, TICK];
   h.call.mockImplementation(async (id: string) => {
-    if (id === DATED) return { todos: lines.filter((l) => !l.ticked).sort((a, b) => a.due.localeCompare(b.due)).map((l) => ({ id: `${l.noteId}:${l.line}`, noteId: l.noteId, note: l.noteId === "n1" ? "Home" : "Trip to the coast", text: l.text, due: l.due, open: `${l.line}:${l.words}` })), more: false };
+    if (id === DATED) return { todos: lines.filter((l) => !l.ticked).sort((a, b) => a.due.localeCompare(b.due)).map((l) => ({ id: `${l.noteId}:${l.line}`, noteId: l.noteId, note: l.noteId === "n1" ? "Home" : "Trip to the coast", text: l.text, due: l.due, open: `${l.line}:${l.words}`, ...(l.locked ? { locked: true } : {}) })), more: false };
     if (id === TICKED) return { todos: lines.filter((l) => l.ticked).map((l) => ({ noteId: l.noteId, text: l.text })), more: false };
     return { events: [], now: "", truncated: false };
   });
@@ -143,7 +145,31 @@ describe("to-dos from notes in Plan today", () => {
     await mount(); await open(); await press(named("Add Call the bank to Today"));
     h.invoke.mockResolvedValueOnce({ status: "pending", request: "r" });
     await press(box("Call the bank"));
-    expect([plan()?.querySelector(".pt-why")?.textContent, box("Call the bank")?.getAttribute("aria-checked")]).toEqual(["Waiting for your answer in Requests. The note has not changed yet.", "false"]);
+    const why = () => [plan()?.querySelector(".pt-why")?.textContent, box("Call the bank")?.getAttribute("aria-checked")];
+    expect(why()).toEqual(["Waiting for your answer in Requests. The note has not changed yet.", "false"]);
+    await act(async () => { answer("denied"); }); await settle();
+    expect([why(), lines[0]?.ticked]).toEqual([["It was not ticked. You did not allow it.", "false"], false]);
+    h.invoke.mockResolvedValueOnce({ status: "pending", request: "r" });
+    await press(box("Call the bank"));
+    await act(async () => { answer("allowed"); }); await settle();
+    expect([why(), lines[0]?.ticked]).toEqual([[undefined, "true"], true]);
+  });
+
+  it("has no tick box for one in a locked note, and its press says where to tick it and opens it there", async () => {
+    if (lines[0]) lines[0].locked = true;
+    await mount(); await open(); await press(named("Add Call the bank to Today"));
+    expect(box("Call the bank")).toBeUndefined();
+    const row = plan()?.querySelector<HTMLElement>(".pt-pick .pt-title");
+    expect(row?.title).toBe("This note is locked for other apps. Tick it in Notes.");
+    await press(row);
+    expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "2:Call the bank by Dec 24" } });
+  });
+
+  it("does not pass on what Notes says to agents about a locked note", async () => {
+    await mount(); await open(); await press(named("Add Call the bank to Today"));
+    h.invoke.mockResolvedValueOnce({ status: "denied", error: { code: "forbidden", message: "The person marked this note so that agents can only read it. Leave it as it is; to write something down, make a new note." } });
+    await press(box("Call the bank"));
+    expect(plan()?.querySelector(".pt-why")?.textContent).toBe("This note is locked for other apps. Tick it in Notes.");
   });
 
   it("shows one that was ticked in Notes as done, on the board's line too", async () => {

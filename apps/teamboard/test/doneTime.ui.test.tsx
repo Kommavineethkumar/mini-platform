@@ -10,8 +10,8 @@ import { type PersonalState, personalKey } from "../src/personal";
 
 type Slot = { task: string; eventId: string; start: string; end: string };
 const LIST = "schedule.about.list.v1", FREE = "schedule.about.free.v1", RESTORE = "schedule.about.restore.v1", ALL = [LIST, FREE, RESTORE];
-const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), settings: {} as Record<string, unknown>, here: [] as string[], events: [] as unknown[], gone: null as unknown[] | null, calls: [] as [string, unknown][], refuse: "", hold: null as Promise<void> | null }));
-vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), settings: {} as Record<string, unknown>, here: [] as string[], events: [] as unknown[], gone: null as unknown[] | null, asks: 0, calls: [] as [string, unknown][], refuse: "", hold: null as Promise<void> | null }));
+vi.mock("@mini/sdk", async (original) => { const { overInvoke } = await import("./waits"), mini = {
   view: { id: "main" }, context: { workspace: "local:ws_1" }, get settings() { return h.settings; },
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
   cap: async (_c: string, op: string) => (op === "list" ? { actions: h.here.map((id) => ({ id })) } : {}),
@@ -32,11 +32,12 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: vi.fn() }, request: async () => ({ comments: [] }),
-} }));
+}; return { ...(await original<object>()), mini: Object.assign(mini, { invokeOrWait: overInvoke((action, input) => (h.asks ? (h.asks--, Promise.resolve({ status: "pending", request: "r" })) : mini.invoke(action, input as never))) }) }; });
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: vi.fn(async () => {}), onSidebarActivate: () => () => {} }));
 document.hasFocus = () => true;
 import { Board } from "../src/Board";
+import { answer } from "./waits";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
 const WS = "local:ws_1", root = document.createElement("div");
@@ -126,6 +127,18 @@ it("says nothing when the task went back out of Done before Schedule answered", 
   go(); h.hold = null;
   await settle();
   expect(bar()).toBeNull();
+});
+
+it("says that it waits when Mini asks first, and frees the time once after Allow", async () => {
+  await start();
+  h.events = [plan(id(0))]; h.asks = 1;
+  await finish(id(0));
+  await look();
+  await press("Free it");
+  expect(h.toast).toHaveBeenLastCalledWith("It waits for your approval in Mini.");
+  await act(async () => { answer("allowed"); }); await settle();
+  expect([asked(FREE).length, h.events]).toEqual([1, []]);
+  expect(words()).toEqual([`That time is free again · ${title}`, ""]);
 });
 
 it("says why when the time was not freed", async () => {

@@ -24,8 +24,11 @@ export interface NoteTodo {
 }
 /** What is kept of a picked one. `done`: it was ticked from here. */
 export interface PickedTodo extends NoteTodo { done?: true }
-/** One that can be picked, with the title of its note. */
-export interface OpenTodo extends NoteTodo { id: string; note: string }
+/** One that can be picked, with the title of its note. `locked`: only the person changes that note, in Notes, so a tick from here would be refused. */
+export interface OpenTodo extends NoteTodo { id: string; note: string; locked?: true }
+export const LOCKED = "This note is locked for other apps. Tick it in Notes.";
+/** Why a tick was refused, in words for a person: a Notes that does not say `locked` yet has only words for an agent. */
+export const tickRefused = (said: string | undefined): string => (/agents can only read/i.test(said ?? "") ? LOCKED : said ?? "");
 
 /** What Notes said last. `ticked`: picked ones that were ticked in Notes since the day began. `more`: there are to-dos it did not list. */
 export interface NotesSaid { open: ReadonlyMap<string, OpenTodo>; ticked: ReadonlySet<string>; more: boolean }
@@ -73,7 +76,7 @@ export function readDated(out: unknown, day: string): Pick<NotesSaid, "open" | "
   const open = new Map<string, OpenTodo>();
   for (const x of r.todos) {
     const v = rec(x), t = todoOf(v.noteId, v.open, v.text, v.due);
-    if (t && t.due <= day && !open.has(t.id)) open.set(t.id, { ...t, note: line(v.note, 120) });
+    if (t && t.due <= day && !open.has(t.id)) open.set(t.id, { ...t, note: line(v.note, 120), ...(v.locked === true ? { locked: true as const } : {}) });
   }
   return { open, more: r.more === true };
 }

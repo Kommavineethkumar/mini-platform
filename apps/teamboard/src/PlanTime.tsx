@@ -12,12 +12,13 @@ import { onBack } from "./onBack";
 import {
   ADD_EVENT, BOARD_APP, LENGTH_KEY, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, openForm, plannedWords, readLength, readPlanned, type Length, type PlanTask, type PlannedSlot, type Slot,
 } from "./taskTime";
+import { WAITS, whyNot, write } from "./write";
 
-export const WAITS = "It waits for your approval in Mini.";
-export const NOT_ADDED = "That time was not added. Try again.";
+const FAILED = "That time was not added.";
+export const NOT_ADDED = `${FAILED} Try again.`;
 export const place = () => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
 
-/** Another app's action, or null when it is refused, waits for an approval or fails: this part of Board just goes without. */
+/** Another app's action, or null when it is refused, waits for an approval or fails: this part of Board just goes without. For reads: a change is waited for (write.ts). */
 export async function ask(action: string, input: unknown): Promise<unknown> {
   try {
     const r = await mini.invoke(action, input);
@@ -83,7 +84,7 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
     const still = () => here.current !== "" && here.current === was && was === place();
     setBusy(kind); setNote("");
     let said: string;
-    try { said = await run(still); } catch { said = kind === "add" ? NOT_ADDED : "Could not undo that. Try again."; }
+    try { said = await run(still); } catch (e) { said = kind === "add" ? whyNot(e, FAILED, NOT_ADDED) : whyNot(e, "It is still on your Schedule.", "Could not undo that. Open it in Schedule instead."); }
     working.current = false;
     if (!still()) return;
     await read();
@@ -92,10 +93,7 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
   };
 
   const add = (s: Slot) => change("add", async (still) => {
-    const r = await mini.invoke(ADD_EVENT, addInput(task, s));
-    if (r.status === "pending") return WAITS;
-    if (r.status !== "ok") return NOT_ADDED;
-    const out = (r.output ?? {}) as { created?: unknown; id?: unknown; version?: unknown; message?: unknown };
+    const out = (await write(ADD_EVENT, addInput(task, s), () => { if (still()) setNote(WAITS); })) as { created?: unknown; id?: unknown; version?: unknown; message?: unknown };
     if (out.created !== true) return typeof out.message === "string" ? out.message.slice(0, 200) : NOT_ADDED;
     if (still() && typeof out.id === "string" && typeof out.version === "number") {
       const { id, version } = out;
@@ -110,8 +108,8 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
     // The button that was pressed goes with the line.
     opener.current?.focus();
     void change("undo", async (still) => {
-      const out = await ask(UNDO_EVENT, { id: u.id, version: u.version }) as { removed?: unknown; message?: unknown } | null;
-      if (still()) setUndo(undefined);
+      const out = await write(UNDO_EVENT, { id: u.id, version: u.version }, () => { if (still()) setNote(WAITS); }) as { removed?: unknown; message?: unknown } | null;
+      if (still()) { setUndo(undefined); setNote(""); }
       if (out?.removed === true) return "Taken off your Schedule.";
       return typeof out?.message === "string" ? out.message.slice(0, 200) : "Could not undo that. Open it in Schedule instead.";
     });
@@ -120,7 +118,7 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
   if (!can) return { button: null, said: null, panel: null, line: null };
   // What this person just set aside is said where they pressed, with the way to take it back. The rest is known, not news.
   const fresh = undo && planned.filter((p) => p.eventId === undo.id), known = undo ? planned.filter((p) => p.eventId !== undo.id) : planned;
-  const news = busy === "add" ? "Adding it to your Schedule…" : fresh ? plannedWords(fresh, today) : "", fact = plannedWords(known, today, done ? "" : due);
+  const news = busy === "add" ? (note ? "" : "Adding it to your Schedule…") : fresh ? plannedWords(fresh, today) : "", fact = plannedWords(known, today, done ? "" : due);
   const first = known[0];
   return {
     button: !done || at ? (

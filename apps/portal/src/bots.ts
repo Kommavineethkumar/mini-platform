@@ -162,6 +162,8 @@ export async function addToMyAgent(bot: TeamBot, invoke: Invoke): Promise<AddRes
       const conversationId = conversationIdOf(r);
       return { ok: true, message: `“${bot.name}” was added to your agent.`, ...(conversationId ? { conversationId } : {}) };
     }
+    const code = (r.error as { code?: string } | undefined)?.code;
+    if (code === "request_denied" || code === "request_expired") return { ok: false, reason: "denied", message: `“${bot.name}” was not added. ${code === "request_denied" ? "You did not allow it." : "The request was not answered in time."}`, fallback };
     if (r.status === "pending") return { ok: false, reason: "pending", message: "Your agent is waiting for you to approve adding this bot.", fallback };
     return { ok: false, reason: "denied", message: r.error?.message || "Your agent did not accept this bot.", fallback };
   } catch (e) {

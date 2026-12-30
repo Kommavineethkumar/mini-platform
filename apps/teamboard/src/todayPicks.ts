@@ -234,7 +234,7 @@ export function movedWords(to: string | null, today: string): string {
 // ---------------------------------------------------------------- what is picked
 
 /** `todo`: it is a to-do in a note, and `task` only holds its words and date. */
-export interface TodayTask { task: Task; minutes: number; done: boolean; todo?: PickedTodo }
+export interface TodayTask { task: Task; minutes: number; done: boolean; todo?: PickedTodo; /** An open to-do of a note only the person changes, in Notes. */ locked?: true }
 /**
  * The picked tasks that are on the board, in the person's order, and between them the picked to-dos as `notes` says they stand.
  * Without `notes` (no answer from it, or somebody who can do nothing with a to-do) the to-dos are left out.
@@ -244,7 +244,7 @@ export function todayTasks(picks: readonly Planned[], tasks: readonly Task[], do
   return picks.flatMap((p): TodayTask[] => {
     if (p.todo) {
       const now = notes && standing({ id: p.id, todo: p.todo }, notes);
-      return !now || now === "gone" ? [] : [{ task: todoTask(p.id, p.todo), minutes: p.minutes, done: now === "done", todo: notes?.open.get(p.id) ?? p.todo }];
+      return !now || now === "gone" ? [] : [{ task: todoTask(p.id, p.todo), minutes: p.minutes, done: now === "done", todo: notes?.open.get(p.id) ?? p.todo, ...(notes?.open.get(p.id)?.locked ? { locked: true as const } : {}) }];
     }
     const task = by.get(p.id);
     return task ? [{ task, minutes: p.minutes, done: task.column === doneColumn }] : [];

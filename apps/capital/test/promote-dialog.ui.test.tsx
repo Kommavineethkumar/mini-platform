@@ -30,7 +30,7 @@ it("retires a canceled Capital share and submits the latest fresh draft once", a
     const form = ask(), title = form.querySelector("input"), notes = form.querySelector("textarea");
     if (!title || !notes) throw new Error("Missing share inputs");
     await act(async () => { type(title, "Latest title"); type(notes, "Current notes"); submit(form); submit(form); });
-    expect(share).toHaveBeenCalledExactlyOnceWith("Latest title", "Current notes");
+    expect(share).toHaveBeenCalledExactlyOnceWith("Latest title", "Current notes", expect.anything());
     expect(close).toHaveBeenCalledOnce();
     expect(title.value).toBe("Latest title");
     expect(notes.value).toBe("Current notes");

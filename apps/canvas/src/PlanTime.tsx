@@ -29,7 +29,7 @@ import "./madeMark.css";
 import "./taskMark.css";
 import "./planMark.css";
 
-const NOT_ADDED = "That time was not added. Try again.", WAITS = "It waits for your approval in Mini.";
+const NOT_ADDED = "That time was not added. Try again.", WAITS = "It waits for your approval in Mini.", NOT_GONE = "Could not undo that. Open it in Schedule instead.";
 /** The notice with Undo stays this long: long enough to read the time and change one's mind. */
 const NOTICE_MS = 8000;
 /** Coming back is said twice (the pane shows, the window has focus): the second one within this time reads nothing. */
@@ -41,10 +41,24 @@ const TASK_LETTERS = 12;
 /** And about as many as a mark that is its icon alone takes. */
 const ICON_LETTERS = 5;
 
-/** Another app's action, or null when it is refused, waits for an approval or fails: the board just goes without. */
+/** Another app's action, or null when it is refused, waits for an approval or fails: the board just goes without. For reads. */
 async function ask(action: string, input: unknown): Promise<unknown> {
   try { const r = await mini.invoke(action, input); return r.status === "ok" ? r.output ?? {} : null; } catch { return null; }
 }
+/**
+ * One that changes something, on a press. When a rule asks first, `onWait` says so and the call waits: an allowed call is not run by
+ * Mini itself, so the SDK sends the same one once more. Throws when it did not happen.
+ */
+async function write(action: string, input: unknown, onWait: () => void): Promise<Record<string, unknown>> {
+  const r = await mini.invokeOrWait(action, input, { onPending: onWait });
+  if (r.status !== "ok") throw Object.assign(new Error(""), { code: r.status === "denied" ? r.error?.code : undefined });
+  return rec(r.output);
+}
+/** Why it did not happen, when the answer in Requests was the reason. */
+const whyNot = (e: unknown, not: string, failed: string): string => {
+  const { code } = rec(e);
+  return code === "request_denied" ? `${not} You did not allow it.` : code === "request_expired" ? `${not} The request was not answered in time.` : failed;
+};
 const labNow = (): boolean => { try { return boardTimeLab(mini.settings); } catch { return false; /* not hosted yet */ } };
 const contextKey = (): string => { try { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); } catch { return ""; } };
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
@@ -88,7 +102,7 @@ export interface PlanTime {
 }
 
 interface Shown { here: string; can: boolean; planned: ReadonlyMap<string, readonly PlannedSlot[]>; /** Null where Schedule cannot say, or there is no team. */ team: ReadonlyMap<ShapeId, readonly TeamSlot[]> | null }
-interface Notice { here: string; at: number; text: string; sub?: string; undo?: { id: string; version: number } }
+interface Notice { here: string; at: number; text: string; /** Until the person has answered. */ stays?: true; sub?: string; undo?: { id: string; version: number } }
 const NONE: Shown = { here: "", can: false, planned: new Map(), team: null };
 
 /** One write after another, so two presses in a row do not each write the book they read before the other. */
@@ -164,6 +178,8 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
       if (still(at)) await read("new");
     };
     const tell = (at: string, text: string, ok: boolean) => { if (still(at)) { setNotice(null); live.current.say(text, ok); } };
+    /** An earlier problem still shown would stand over it, so that goes. */
+    const waits = (at: string) => { if (still(at)) { live.current.say("", false); setNotice({ here: at, at: Date.now(), text: WAITS, stays: true }); } };
     return {
       read,
       /** Remembered before Schedule is asked, so a time is found again though the answer to the press was lost. */
@@ -171,10 +187,10 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
       add: (what: { task: string; title: string }, s: Slot) => once(async (at) => {
         setNotice({ here: at, at: Date.now(), text: "Adding it to your Schedule…" });
         await change((r) => withPlan(r, what.task, Date.now()));
-        let r: Awaited<ReturnType<typeof mini.invoke>>;
-        try { r = await mini.invoke(ADD_EVENT, planInput(LINK_APP, { id: what.task, title: what.title }, s)); } catch { tell(at, NOT_ADDED, false); return; }
-        if (r.status !== "ok") { tell(at, r.status === "pending" ? WAITS : NOT_ADDED, r.status === "pending"); return; }
-        const { created, id, version, message } = rec(r.output);
+        let made: Record<string, unknown>;
+        try { made = await write(ADD_EVENT, planInput(LINK_APP, { id: what.task, title: what.title }, s), () => waits(at)); }
+        catch (e) { tell(at, whyNot(e, "That time was not added.", NOT_ADDED), false); return; }
+        const { created, id, version, message } = made;
         if (created !== true) { tell(at, sentence(message, NOT_ADDED), false); return; }
         if (!still(at)) return;
         if (typeof id === "string") setState((was) => (was.here !== at ? was : { ...was, planned: new Map(was.planned).set(what.task, [...(was.planned.get(what.task) ?? []), { ...s, eventId: id }].sort((a, b) => a.start - b.start)) }));
@@ -183,8 +199,10 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
       }),
       takeBack: (u: { id: string; version: number }) => once(async (at) => {
         setNotice(null);
-        const out = rec(await ask(UNDO_EVENT, u)), gone = out.removed === true;
-        tell(at, gone ? "Taken off your Schedule." : sentence(out.message, "Could not undo that. Open it in Schedule instead."), gone);
+        let out: Record<string, unknown>;
+        try { out = await write(UNDO_EVENT, u, () => waits(at)); } catch (e) { tell(at, whyNot(e, "It is still on your Schedule.", NOT_GONE), false); return; }
+        const gone = out.removed === true;
+        tell(at, gone ? "Taken off your Schedule." : sentence(out.message, NOT_GONE), gone);
       }),
     };
   }, []);
@@ -205,7 +223,7 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
     return () => { alive = false; };
   }, [on, host.kv]);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.stays) return;
     const t = setTimeout(() => setNotice((n) => (n === notice ? null : n)), NOTICE_MS);
     return () => clearTimeout(t);
   }, [notice]);

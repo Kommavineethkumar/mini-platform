@@ -62,7 +62,6 @@ export const openDay = (day: string, now: number) => ({ app: SCHEDULE, view: "ma
 
 export const NOT_ADDED = "That hour was not put on your schedule. Try again.";
 export const NOT_TAKEN = "Could not undo that. Open it in Schedule instead.";
-export const WAITS = "It waits for your approval in Mini.";
 export const messageOf = (out: unknown, otherwise: string): string => line(rec(out)?.message, 200) || otherwise;
 
 /** The event Schedule made, or already had for this hour; null when there is none, and `messageOf` says why. */

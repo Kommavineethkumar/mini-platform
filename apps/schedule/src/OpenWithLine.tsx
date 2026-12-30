@@ -98,14 +98,16 @@ export function OpenWith({ id, people, me, team, shared, facts, current, everyon
   const rowOf = (r: OpenRow) => (share ? `all:${r.id}` : r.id);
   const say = (row: string, what: Put) => { if (live.current) setPut((p) => ({ ...p, [row]: what })); };
   /** One write for a row at a time, in the workspace it was shown in. */
-  const write = async (row: string, run: () => Promise<unknown>, came: (answer: unknown) => Put) => {
+  const write = async (row: string, run: (o: { onPending: () => void }) => Promise<unknown>, came: (answer: unknown) => Put) => {
     if (working.current.has(row) || !current()) return;
     working.current.add(row);
     pressed.current = row;
     say(row, { ...put[row], busy: true });
-    const answer = await Promise.resolve().then(run).catch((error: unknown) => ({ status: "error", error }));
+    // When Mini asks the person first, the row says so and waits; after Allow the SDK sends the same call once more.
+    const answer = await Promise.resolve().then(() => run({ onPending: () => say(row, { ...put[row], busy: true, said: "It waits for your approval in Mini." }) })).catch((error: unknown) => ({ status: "error", error }));
     working.current.delete(row);
-    say(row, came(answer));
+    const no = (answer as { error?: { code?: unknown } } | null)?.error?.code === "request_denied";
+    say(row, no ? { ...put[row], said: `${put[row]?.listed ? "It is still on the list." : "It was not added."} You did not allow it.` } : came(answer));
     listChanged();
   };
   const workspace = () => mini.context?.workspace;
@@ -120,14 +122,14 @@ export function OpenWith({ id, people, me, team, shared, facts, current, everyon
       return;
     }
     const at = workspace();
-    void write(rowOf(r), () => mini.invoke(BRING_UP, bringUpInput({ ...f, others: true }, r.bring, at)) as Promise<unknown>, (answer) => {
+    void write(rowOf(r), (o) => mini.invokeOrWait(BRING_UP, bringUpInput({ ...f, others: true }, r.bring, at), o), (answer) => {
       const got = readBroughtUp(answer, f.title);
       return "failed" in got ? { said: got.failed } : (answer as { status?: unknown }).status !== "ok" ? { said: got.said } : { listed: true, ...(got.undo ? { undo: { id: got.undo } } : {}) };
     });
   };
   const undo = (r: OpenRow, line: NonNullable<Put["undo"]>) => {
     const at = workspace(), input = { ...line, ...(at !== undefined ? { expectedWorkspace: at } : {}) };
-    void write(rowOf(r), async () => (share ? { status: "ok", output: await share.undo(input) } : await mini.invoke(BRING_UP_UNDO, input)), (answer) =>
+    void write(rowOf(r), async (o) => (share ? { status: "ok", output: await share.undo(input) } : await mini.invokeOrWait(BRING_UP_UNDO, input, o)), (answer) =>
       (answer as { output?: { removed?: unknown } | null }).output?.removed === true ? {} : { listed: true, said: readTakenBack(answer, !!share) });
   };
   const more = () => { setAll(true); requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>(".ow-open")[SHOWN]?.focus()); };

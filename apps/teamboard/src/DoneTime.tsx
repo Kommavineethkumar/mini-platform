@@ -9,7 +9,8 @@ import { explain } from "./core";
 import type { Task } from "./core";
 import { FREE_TIME, NOT_FREED, RESTORE_TIME, backWords, canFree, freeAsk, freeLabel, freedWords, leftAsk, leftSaid, readFreed, readLeft, readRestored, type TimeLeft } from "./timeLeft";
 import { PLANNED } from "./taskTime";
-import { WAITS, ask, place } from "./PlanTime";
+import { ask, place } from "./PlanTime";
+import { WAITS, whyNot, write } from "./write";
 import { UNDO_DELETE_MS, type TimeOffer, type UndoFreed, type UndoMove, type UndoStep } from "./undo";
 
 /** A press this soon after the button came up was meant for what stood there before. */
@@ -38,12 +39,8 @@ export function useDoneTime(p: { active: { current: UndoStep | null }; show: (u:
     working.current = true; setBusy(true);
     const was = place();
     let out: unknown, why = "";
-    try {
-      const r = await mini.invoke(action, input);
-      if (r.status === "ok") out = r.output;
-      else if (r.status === "pending") why = WAITS;
-      else why = r.error?.message || NOT_FREED;
-    } catch (e) { why = explain(e) || NOT_FREED; }
+    try { out = await write(action, input, () => { if (was === place()) mini.ui.toast(WAITS); }); }
+    catch (e) { why = whyNot(e, "Your schedule was not changed.", explain(e) || NOT_FREED); }
     working.current = false; setBusy(false);
     if (was !== place()) return;
     if (why) mini.ui.toast(why); else then(out);

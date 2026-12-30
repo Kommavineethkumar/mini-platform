@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   here: true, calls: [] as { action: string; input: Record<string, unknown> }[], lists: 0, events: [] as Record<string, unknown>[], answer: {} as Record<string, unknown>, hold: undefined as Promise<void> | undefined,
   context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
 }));
-vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+vi.mock("@mini/sdk", async (original) => { const { overInvoke } = await import("./waits"), mini = {
   view: { id: "main" }, get context() { return h.context; }, get settings() { return h.settings; },
   kv: { get: async (k: string) => h.kv.get(k), set: async () => {} }, ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
@@ -27,11 +27,12 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
     if (action === "schedule.time.open.v1") return { status: "ok", output: { times: [{ start: "2026-03-12T09:00", end: "2026-03-12T11:00" }, { start: "2026-03-13T09:00", end: "2026-03-13T11:00" }] } };
     return { status: "ok", output: {} };
   },
-} }));
+}; return { ...(await original<object>()), mini: Object.assign(mini, { invokeOrWait: overInvoke(mini.invoke as never) }) }; });
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
 
 import { Board } from "../src/Board";
+import { answer, waiting } from "./waits";
 import { TIME_PAUSE_MS } from "../src/TaskLine";
 
 // A Wednesday, ten in the morning.
@@ -207,6 +208,30 @@ it("still adds the task when its time could not be set aside, and Plan time pick
   await press([...document.querySelectorAll<HTMLElement>('[role="dialog"] .mi')].find((b) => /9:00/.test(b.textContent ?? "")));
   expect(asked("schedule.event.create.v1")).toHaveLength(2);
   expect(bar()?.textContent).toMatch(/2 hr tomorrow at 9:00 AM, on your Schedule/);
+});
+
+it("adds the task at once while its time waits for an answer; the time is added once after Allow, and a no is said", async () => {
+  const pending = { "schedule.event.create.v1": { status: "pending", request: "r" } };
+  h.answer = pending;
+  await start(); await type(LINE); await enter();
+  expect(bar()?.textContent).toMatch(/Added to To do.*Its time is not on your Schedule yet\. It waits for your approval in Mini\..*Undo/);
+  h.answer = {};
+  await act(async () => { answer("allowed"); }); await settle(20);
+  expect(asked("schedule.event.create.v1")).toHaveLength(2);
+  expect(bar()?.textContent).toMatch(/2 hr tomorrow at 3:00 PM, on your Schedule.*Undo/);
+  h.answer = pending;
+  await type("Call the bank tomorrow at 5"); await enter();
+  await act(async () => { answer("denied"); }); await settle(20);
+  expect(bar()?.textContent).toMatch(/Its time was not set aside\. You did not allow it\./);
+});
+
+it("Undo of the task while its time waits ends the wait, so that Allow adds nothing", async () => {
+  h.answer = { "schedule.event.create.v1": { status: "pending", request: "r" } };
+  await start(); await type(LINE); await enter();
+  expect(waiting()).toBe(1);
+  await press(bar()?.querySelector<HTMLElement>(".tb-undo-btn")); await settle(20);
+  expect([tasks.length, waiting(), asked("schedule.event.create.v1").length]).toEqual([1, 0, 1]);
+  expect(bar()).toBeNull();
 });
 
 it("makes no event when the task was not added, and keeps the line", async () => {

@@ -277,7 +277,6 @@ export const newNoteInput = (title: string, workspace: string | undefined) => ({
 /** The note that was made as a link, or why there is none, in words. */
 export function madeNote(answer: unknown, title: string, place: Place): Found | string {
   const r = rec(answer);
-  if (r?.status === "pending") return "Mini asks you first. Answer in Requests, then find the note here.";
   const found = r?.status === "ok" ? thing(place, NOTES, { noteId: rec(r.output)?.id }, title || "Untitled", {}, true) : null;
   return found ?? "The note was not made. Try again.";
 }

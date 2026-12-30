@@ -10,7 +10,7 @@ type Event = { id: string; title: string; start: string; end: string; version: n
 const host = vi.hoisted(() => ({
   store: new Map<string, unknown>(), context: { workspace: "local:one" } as Record<string, unknown>, settings: {} as Record<string, unknown>,
   here: true, events: [] as { id: string; title: string; start: string; end: string; version: number; task?: string; busy?: boolean }[], asked: [] as { name: string; input: Record<string, unknown> }[], opened: [] as unknown[],
-  fail: "", board: null as unknown,
+  fail: "", asks: "", board: null as unknown,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const { default: worker } = await import("../src/worker");
@@ -54,7 +54,9 @@ vi.mock("@mini/sdk", async (orig) => {
     if (name.startsWith("teamboard.")) return host.board;
     return schedule[name]?.(input) ?? (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)[name]?.(input, ctx);
   };
+  const { overInvoke } = await import("./waits");
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: {
+    invokeOrWait: overInvoke(async (name, input) => (name === host.asks ? { status: "pending", request: "r" } : { status: "ok", output: await run(name, input as Record<string, unknown>) })),
     get context() { return host.context; }, get settings() { return host.settings; }, kv, on: () => () => {}, activeInterval: () => () => {},
     ui: { setTitle() {}, openView: (v: unknown) => { host.opened.push(v); } }, intents: { send: async () => ({ ok: true }) },
     cap: async () => ({ actions: [...(host.here ? Object.keys(schedule) : []), ...(host.board ? ["teamboard.today.list.v1"] : [])].map((id) => ({ id })) }),
@@ -62,6 +64,7 @@ vi.mock("@mini/sdk", async (orig) => {
   } };
 });
 import { App } from "../src/App";
+import { answer, waiting } from "./waits";
 
 const TODAY = "2026-12-24";
 const root = document.body.appendChild(document.createElement("div"));
@@ -89,7 +92,7 @@ const moveTo = async (time: string) => {
 const Event2 = globalThis.Event;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 10, 13)); host.context = { workspace: `local:${Math.random()}` }; });
-afterEach(() => { closeApp(); vi.useRealTimers(); host.store.clear(); host.events = []; host.asked = []; host.opened = []; host.here = true; host.fail = ""; host.board = null; host.settings = {}; });
+afterEach(() => { closeApp(); vi.useRealTimers(); host.store.clear(); host.events = []; host.asked = []; host.opened = []; host.here = true; host.fail = ""; host.asks = ""; host.board = null; host.settings = {}; });
 
 it("shows the day's events between the hours, plans around them, and opens them in Schedule", async () => {
   seed("a", "13:00", "Launch post"); event("Design review", "15:00", "15:45"); event("A private event", "11:00", "11:30", { busy: true });
@@ -129,6 +132,41 @@ it("puts an hour on the schedule once, says where it is, does not count it as in
   expect(find("Put on my schedule")).toBeUndefined();
   await press("Open in Schedule");
   expect(host.opened).toHaveLength(1);
+});
+
+it("says that it waits when Mini asks first, puts the hour there once after Allow, and says so after a no", async () => {
+  seed("a", "14:00", "Launch post");
+  host.asks = "schedule.event.create.v1";
+  await open();
+  await press("More for Launch post"); await press("Put on my schedule");
+  expect(plain(root.textContent)).toContain("It waits for your approval in Mini.");
+  await act(async () => { answer("denied"); }); await settle();
+  expect(plain(root.textContent)).toContain("That hour was not put on your schedule. You did not allow it.");
+  await press("More for Launch post"); await press("Put on my schedule");
+  host.asks = "";
+  await act(async () => { answer("allowed"); }); await settle();
+  expect(onIt()).toEqual(["14:00 Launch post"]);
+  expect(toast()).toContain("On your schedule today at 2:00 PM");
+});
+
+it("shares to Board only once it is allowed, and says what happened", async () => {
+  const BOARD = "teamboard.task.create.v1", shared = () => host.asked.filter((a) => a.name === BOARD).map((a) => a.input), dialog = () => root.querySelector("dialog");
+  host.store.set("capital.backlog.b", { id: "b", title: "Ship it", minutes: 30, energy: "Low", category: "Learning", status: "open", createdAt: `${TODAY}T00:00:00Z`, updatedAt: `${TODAY}T00:00:00Z` });
+  const share = async () => { await press("More for Ship it"); await press("Share to Board"); await press("Share"); };
+  host.asks = BOARD;
+  await open(); await press("Backlog");
+  await share();
+  expect([dialog()?.textContent?.includes("It waits for your approval in Mini."), root.textContent?.includes("Shared to Board.")]).toEqual([true, false]);
+  await act(async () => { answer("denied"); }); await settle();
+  expect(dialog()?.querySelector("[role=alert]")?.textContent).toBe("It was not shared. You did not allow it.");
+  // Closed while it waits: an Allow after that shares nothing.
+  await press("Share"); await press("Cancel");
+  expect([dialog(), waiting(), shared()]).toEqual([null, 0, []]);
+  await share();
+  host.asks = "";
+  await act(async () => { answer("allowed"); }); await settle();
+  expect(shared()).toEqual([{ title: "Ship it" }]);
+  expect([dialog(), root.querySelector(".sr-only[role=status]")?.textContent]).toEqual([null, "Shared to Board."]);
 });
 
 it("takes it off again with Undo, and leaves it alone once it was changed there", async () => {
