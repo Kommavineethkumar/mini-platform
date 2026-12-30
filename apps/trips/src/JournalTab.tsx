@@ -6,7 +6,8 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { clip, plural } from "./core";
 import { dayName } from "./days";
-import { BEST_MAX, coverOf, daysToTell, type JournalDay, photosOf, TEXT_MAX, TITLE_MAX } from "./journal";
+import { BEST_MAX, coverOf, daysToTell, type DayWords, type JournalDay, photosOf, TEXT_MAX, TITLE_MAX } from "./journal";
+import { editedIn } from "./edits";
 import { ACCEPT, pastedPictures } from "./photo";
 import { dots, enterSaves, useSaving } from "./parts";
 import { Mosaic, Pic, PhotoView } from "./Photos";
@@ -28,9 +29,9 @@ const imagesIn = (e: DragEvent): File[] => [...(e.dataTransfer?.files ?? [])].fi
 const listed = (names: readonly string[], most: number): string => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));
 
 function DayForm({ trip, day, book, onClose }: { trip: string; day: JournalDay; book: JournalDesk; onClose: () => void }) {
-  const { page } = day, [title, setTitle] = useState(page?.title ?? ""), [text, setText] = useState(page?.text ?? ""), [best, setBest] = useState(page?.best ?? "");
+  const { page } = day, /** As the form was opened. */ [opened] = useState<Partial<DayWords>>(page ?? {}), [title, setTitle] = useState(page?.title ?? ""), [text, setText] = useState(page?.text ?? ""), [best, setBest] = useState(page?.best ?? "");
   const kept = useKeptForm(mini, `journal:${trip}:${day.day}`, day.name, { title, text, best }, (v) => { setTitle(v.title); setText(v.text); setBest(v.best); });
-  const { busy, error, errorId, save } = useSaving(async () => { await book.words(day.day, { title, text, best }); onClose(); });
+  const { busy, error, errorId, save } = useSaving(async () => { await book.words(day.day, editedIn({ title: opened.title, text: opened.text, best: opened.best }, { title, text, best })); onClose(); });
   return (
     <Dialog title={dayName(day.day)} sub={day.number ? `Day ${day.number}` : undefined} width={560} first="textarea" typed={[title, text, best]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}

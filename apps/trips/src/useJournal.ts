@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { clip, problem, plural } from "./core";
-import { DAY_PHOTOS, type DayPage, type Journal, type PhotoRef, photosOf, sortByDay, TRIP_PHOTOS, withCaption, withWords } from "./journal";
+import { DAY_PHOTOS, type DayPage, type DayWords, type Journal, type PhotoRef, photosOf, sortByDay, TRIP_PHOTOS, withCaption, withWords, wordsBack } from "./journal";
 import { addPicture, changeBook, changePage, dropPictures, isJournalKey, type Kv, readJournal, readPictures, tidy } from "./journalStore";
 import { dayTitle } from "./days";
 import { readShot, takenOn } from "./photo";
@@ -68,7 +68,8 @@ export interface JournalDesk {
   journal: Journal | null; error: string;
   /** What is being added: "Adding 3 of 12 photos". */
   busy: string;
-  words: (day: string, f: { title: string; text: string; best: string }) => Promise<void>;
+  /** Writes the fields that are given. */
+  words: (day: string, f: Partial<DayWords>) => Promise<void>;
   /** Puts the files on `day`, or without one each on the day it was taken. */
   add: (files: readonly File[], day?: string) => Promise<void>;
   caption: (day: string, id: string, caption: string) => Promise<void>;
@@ -119,8 +120,7 @@ export function useJournal(trip: string, today: string, days: readonly string[],
     words: async (day, f) => {
       const { before, after } = await page(day, (p) => withWords(p, f));
       await load();
-      const back = { title: before.title ?? "", text: before.text ?? "", best: before.best ?? "" };
-      if (JSON.stringify(before) !== JSON.stringify(after)) tell(`Saved: ${dayTitle(day)}`, undoing(() => page(day, (p) => withWords(p, back))));
+      if (JSON.stringify(before) !== JSON.stringify(after)) tell(`Saved: ${dayTitle(day)}`, undoing(() => page(day, (p) => withWords(p, wordsBack(before, after, p)))));
     },
     add: (files, day) => attempt(live.current, async () => {
       if (!files.length) return;
@@ -172,13 +172,13 @@ export function useJournal(trip: string, today: string, days: readonly string[],
     cover: (id) => attempt(live.current, async () => {
       const { before } = await changeBook(kv, trip, (b) => ({ ...b, cover: id }));
       await load();
-      tell("This photo is the cover now", undoing(() => changeBook(kv, trip, ({ cover: _c, ...b }) => ({ ...b, ...(before.cover ? { cover: before.cover } : {}) }))));
+      tell("This photo is the cover now", undoing(() => changeBook(kv, trip, (now) => { if (now.cover !== id) return now; const { cover: _c, ...b } = now; return { ...b, ...(before.cover ? { cover: before.cover } : {}) }; })));
     }),
     whole: async (words) => {
-      const put = (w: string | undefined) => changeBook(kv, trip, ({ words: _w, ...b }) => ({ ...b, ...(w ? { words: w } : {}) }));
-      const { before } = await put(clip(words.trim(), 2000) || undefined);
+      const put = (w: string | undefined, over?: { words?: string }) => changeBook(kv, trip, (now) => { if (over && now.words !== over.words) return now; const { words: _w, ...b } = now; return { ...b, ...(w ? { words: w } : {}) }; });
+      const { before, after } = await put(clip(words.trim(), 2000) || undefined);
       await load();
-      if ((before.words ?? "") !== words.trim()) tell("Saved what you say of the trip", undoing(() => put(before.words)));
+      if ((before.words ?? "") !== words.trim()) tell("Saved what you say of the trip", undoing(() => put(before.words, after)));
     },
   };
 }

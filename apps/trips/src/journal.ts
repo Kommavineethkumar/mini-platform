@@ -37,11 +37,15 @@ export function readBook(v: unknown): Book {
 export const isBlank = (p: DayPage | undefined): boolean => !p || (!p.title && !p.text && !p.best && !p.photos.length);
 
 const oneLine = (s: string, max: number): string => clip(s.replace(/\s+/g, " ").trim(), max);
-/** What was typed for a day, over what was there. A field that is empty now is gone. */
-export function withWords(was: DayPage, f: { title: string; text: string; best: string }): DayPage {
-  const { title: _t, text: _x, best: _b, ...rest } = was;
-  return { ...rest, ...some({ title: text(oneLine(f.title, TITLE_MAX)), text: text(clip(f.text.replace(/\r\n?/g, "\n").trim(), TEXT_MAX)), best: text(oneLine(f.best, BEST_MAX)) }) };
+export interface DayWords { title: string; text: string; best: string }
+/** What was typed for a day, over what was there. A field that is empty now is gone, and one left out stays. */
+export function withWords(was: DayPage, f: Partial<DayWords>): DayPage {
+  const now = { title: was.title, text: was.text, best: was.best, ...some(f) }, { title: _t, text: _x, best: _b, ...rest } = was;
+  return { ...rest, ...some({ title: text(oneLine(now.title ?? "", TITLE_MAX)), text: text(clip((now.text ?? "").replace(/\r\n?/g, "\n").trim(), TEXT_MAX)), best: text(oneLine(now.best ?? "", BEST_MAX)) }) };
 }
+/** What takes the change from `before` to `after` back in what is there `now`: a field that was written again since stays. */
+export const wordsBack = (before: DayPage, after: DayPage, now: DayPage): Partial<DayWords> =>
+  Object.fromEntries((["title", "text", "best"] as const).filter((k) => before[k] !== after[k] && now[k] === after[k]).map((k) => [k, before[k] ?? ""]));
 export const withCaption = (p: DayPage, id: string, caption: string): DayPage => ({ ...p, photos: p.photos.map((x) => { if (x.id !== id) return x; const { caption: _c, ...rest } = x; return { ...rest, ...some({ caption: text(oneLine(caption, CAPTION_MAX)) }) }; }) });
 
 export const photosOf = (j: Journal): (PhotoRef & { day: string })[] => [...j.pages.values()].sort((a, b) => (a.day < b.day ? -1 : 1)).flatMap((p) => p.photos.map((x) => ({ ...x, day: p.day })));

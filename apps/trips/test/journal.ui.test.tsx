@@ -102,6 +102,18 @@ describe("the journal of a trip", () => {
     await press("Undo");
     expect(text()).not.toContain("Under one umbrella");
   });
+  it("leaves alone what was written in another window, in a form that was open and with Undo", async () => {
+    const id = await tuscany("2027-05-03", "2027-05-08"), page = () => host.kv.get(`journal:${id}/2027-05-04`);
+    host.kv.set(`journal:${id}/2027-05-04`, { v: 1, day: "2027-05-04", text: "Rain.", photos: [] });
+    await mount({ trip: id, tab: "journal" });
+    await press("Edit Tuesday"); await type("Best moment", "Gelato");
+    host.kv.set(`journal:${id}/2027-05-04`, { v: 1, day: "2027-05-04", text: "Rain, then sun.", photos: [] });
+    await save();
+    expect(page()).toMatchObject({ text: "Rain, then sun.", best: "Gelato" });
+    host.kv.set(`journal:${id}/2027-05-04`, { v: 1, day: "2027-05-04", text: "Rain, then sun.", best: "Gelato by the river", photos: [] });
+    await press("Undo");
+    expect(page()).toMatchObject({ text: "Rain, then sun.", best: "Gelato by the river" });
+  });
   it("puts each photo on the day it was taken, and says which it could not place", async () => {
     const id = await tuscany("2027-05-03", "2027-05-08"); await mount({ trip: id, tab: "journal" });
     shots.days = { "a.jpg": "2027-05-03", "b.jpg": "2027-05-04", "c.jpg": "2027-05-04", "old.jpg": "2020-01-01" };
