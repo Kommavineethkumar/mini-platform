@@ -153,3 +153,22 @@ it("a link to a usual day opens it, ready to go on its day, and one that is gone
   await leave(); mocks.view = { params: { usualDay: "gone" } }; await open(); await settle();
   expect(document.querySelector(".ud h2")?.textContent).toBe("Usual days");
 });
+
+it("keeps the notes taken while working, though a close-out was begun before them", async () => {
+  keep("Draft"); await open();
+  await press("Close out Draft");
+  await type("close-activity", "Drafted two pages");
+  await key("Escape");
+  await press("Start Draft"); await type("wk-notes", "Ask Priya for the numbers"); await press("Finish"); await settle(60);
+  expect(box("close-activity").value).toBe("Drafted two pages");
+  expect(document.querySelector<HTMLTextAreaElement>(".close-form textarea")?.value).toBe("Ask Priya for the numbers");
+  await act(async () => { document.querySelector<HTMLFormElement>(".close-form")?.requestSubmit(); }); await settle();
+  expect(hours()[0]).toMatchObject({ status: "completed", actualActivity: "Drafted two pages", notes: "Ask Priya for the numbers" });
+});
+
+it("a close-out leaves alone the notes written elsewhere while its form was open", async () => {
+  keep("Draft"); await open(); await press("Close out Draft");
+  await mocks.call("capital.hour.update.v1", { id: "Draft", notes: "From the other window" });
+  await act(async () => { document.querySelector<HTMLFormElement>(".close-form")?.requestSubmit(); }); await settle();
+  expect(hours()[0]).toMatchObject({ status: "completed", notes: "From the other window" });
+});

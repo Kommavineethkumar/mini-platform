@@ -126,4 +126,13 @@ describe("Capital worker", () => {
       expect((await worker["capital.backup.export.v1"]({}, ctx) as {hours: unknown[]}).hours.length).toBe(n);
     }
   });
+  it("closing an hour keeps the notes taken while it was worked on, unless others are given", async () => {
+    const {ctx} = fake();
+    const plan = async () => (await worker["capital.hour.plan.v1"]({date:"2026-03-02", startTime:"09:00", intention:"Draft", category:"Learning", workMode:"human"}, ctx) as {hour:{id:string}}).hour.id;
+    const answers = {actualActivity:"Drafted", score:4, focus:4, energy:"High", interruptions:0}, id = await plan();
+    await worker["capital.hour.update.v1"]({id, notes:"Ask Priya"}, ctx);
+    expect(await worker["capital.hour.close.v1"]({id, ...answers}, ctx)).toMatchObject({hour:{notes:"Ask Priya", output:"", followUp:""}});
+    expect(await worker["capital.hour.close.v1"]({id, ...answers, notes:""}, ctx)).toMatchObject({hour:{notes:""}});
+    await expect(worker["capital.hour.close.v1"]({id:"gone", ...answers}, ctx)).rejects.toMatchObject({code:"not_found"});
+  });
 });

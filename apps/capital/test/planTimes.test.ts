@@ -44,6 +44,7 @@ describe("hours of other days", () => {
   });
   it("closes one as it was planned, without an output, and never without an activity", () => {
     expect(closedAsPlanned(hour("a", "2026-12-23", "09:00"), 4)).toEqual({ id: "a", actualActivity: "a", output: "", score: 4, focus: 3, energy: "Medium", interruptions: 0, notes: "", followUp: "" });
+    expect(closedAsPlanned({ ...hour("a", "2026-12-23", "09:00"), notes: "Ask Priya" }, 4).notes).toBe("Ask Priya");
     expect(closedAsPlanned({ id: "old" }, 3).actualActivity).toBe("Untitled");
   });
 });

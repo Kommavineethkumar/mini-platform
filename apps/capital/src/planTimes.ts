@@ -60,11 +60,11 @@ export const leftOpen = (hours: readonly Row[], today: string): Row[] => outside
 /**
  * What closing an hour with one press saves: it went as intended, with the value the person picked. What was not asked is what
  * the close-out form starts with (focus 3, medium energy, no interruptions); the output stays empty, so an hour closed this way
- * never counts as one with an output.
+ * never counts as one with an output. Notes taken while it was worked on stay.
  */
 export function closedAsPlanned(hour: Row, value: number) {
   const did = typeof hour.intention === "string" && hour.intention.trim() ? hour.intention.trim() : "Untitled";
-  return { id: hour.id, actualActivity: did, output: "", score: value, focus: 3, energy: "Medium", interruptions: 0, notes: "", followUp: "" };
+  return { id: hour.id, actualActivity: did, output: "", score: value, focus: 3, energy: "Medium", interruptions: 0, notes: typeof hour.notes === "string" ? hour.notes : "", followUp: "" };
 }
 
 const when = (h: Row) => `${String(h.date)}T${String(h.startTime ?? "")}`;

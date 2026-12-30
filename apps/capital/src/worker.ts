@@ -268,10 +268,13 @@ export default defineWorker<Actions>({
     const {before, next} = await change(c, "hours", i, patch);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
+  /** Words that are not given stay as they are: the notes taken while the hour was worked on are not in every close-out. */
   async "capital.hour.close.v1"(i, c) {
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw Object.assign(new Error(`Invalid ${field}`), { code: "invalid_input" });
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw Object.assign(new Error("Invalid interruptions"), { code: "invalid_input" });
-    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", ...spentPatch(i.spentMinutes), status: "completed"});
+    guard(i, c);
+    const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace), said = (field: string): string => { const v = i[field] ?? row?.[field]; return typeof v === "string" ? v : ""; };
+    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: said("output"), score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: said("notes"), followUp: said("followUp"), ...spentPatch(i.spentMinutes), status: "completed"});
     await endTimerOf(c, next.id);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
