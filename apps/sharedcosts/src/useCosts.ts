@@ -74,7 +74,7 @@ export function useCosts(tell: (text: string) => void, gone: (group: GroupFull) 
       mini.on("params", (p) => { const id = groupAsked(p); if (id) void open(id); }),
       mini.onResync(soon),
       mini.onActive((active) => { if (active) soon(); }),
-      mini.activeInterval(() => { if (day !== dayOf(new Date())) { day = dayOf(new Date()); setToday(day); } }, DAY_CHECK_MS),
+      mini.activeInterval(() => { if (day !== dayOf(new Date())) { day = dayOf(new Date()); setToday(day); void refresh(); } }, DAY_CHECK_MS),
     ];
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [refresh, open]);

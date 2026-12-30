@@ -1326,3 +1326,15 @@ describe("the insights of a group", () => {
     expect(figs("Who paid, and whose share")).toHaveLength(21);
   });
 });
+
+it("starts a budget for each month again when the month turns while the group is open", async () => {
+  const group = await goa();
+  await run("group.update", { group, budget: 5000, budgetMonthly: true }); await run("cost.add", { group, what: "Rent", amount: 4000 });
+  await open({ group });
+  expect(page()).toContain("₹4,000");
+  expect(page()).toContain("₹1,000 left");
+  host.clock.set(new Date(2027, 0, 1, 0, 0, 5));
+  await act(async () => { for (const f of shell.ticks) f(); }); await settle();
+  expect(page()).toContain("The budget for January is ₹5,000");
+  expect(page()).not.toContain("₹1,000 left");
+});
