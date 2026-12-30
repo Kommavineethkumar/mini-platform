@@ -5,10 +5,11 @@
 // marks, x-ray…) via the handle's `call`. The SDK's iframe fallback is not used: it cannot be read or searched by the Browser's
 // agent actions, so without a desktop host `create` rejects `unsupported_role` and pages.ts switches to its own
 // sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
-import type { Bounds, WebviewCreated } from "@mini/sdk";
+import { type Bounds, MiniApiError, type WebviewCreated } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
 import type { ClearArgs, ClearResult } from "./core/clearData";
 import type { LiveMark } from "./core/highlightsLive";
+import { createPageTurns } from "./core/pageTurns";
 import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
@@ -126,6 +127,9 @@ export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string
 // with no page id (syncCookies, setStorePolicy) are not page ops and go to `host.webview` directly.
 const call = <T = any>(op: string, args: Record<string, unknown>): Promise<T> =>
   typeof args.id === "string" ? mini.webview.attach(args.id).call<T>(op, args) : mini.cap<T>("host.webview", op, args);
+const turn = createPageTurns(() => new MiniApiError("timeout", "The page took too long to answer."));
+/** An op that the page itself answers: a page that hangs must not take every connection of Mini's window with it (core/pageTurns.ts). */
+const ask = <T = any>(op: string, args: Record<string, unknown> & { id: string }): Promise<T> => turn(args.id, () => call<T>(op, args));
 export const toBounds = (r: Bounds) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 
 const listeners = new Map<(e: WebviewEvent) => void, () => void>();
@@ -178,7 +182,7 @@ export const wv = {
     }
   },
   /** `menu`: it is for a right-click just made there, so the answer also says whether the page took it (`menuTaken`). */
-  hitTest: (id: string, x: number, y: number, menu = false) => call<HitTest>("hitTest", { id, x, y, ...(menu ? { menu } : {}) }),
+  hitTest: (id: string, x: number, y: number, menu = false) => ask<HitTest>("hitTest", { id, x, y, ...(menu ? { menu } : {}) }),
   edit: (id: string, action: "copy" | "cut" | "paste" | "selectAll", text?: string) => call<{ text?: string }>("edit", { id, command: action, action, ...(text !== undefined ? { text } : {}) }),
   /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
   setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => {
@@ -209,10 +213,10 @@ export const wv = {
   setKeepAlive: (id: string, on: boolean) => call<{ ok?: boolean; applied?: boolean }>("setKeepAlive", { id, on }),
   list: () => call<{ webviews: { id: string; loading?: boolean }[] }>("list", {}),
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
-  find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
-  eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
+  find: (id: string, text: string, backwards?: boolean) => ask<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
+  eval: async <T = any>(id: string, script: string): Promise<T> => (await ask<{ result: T }>("eval", { id, script })).result,
   /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
-  capture: (id: string, a: { area?: "viewport" | "fullPage"; format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
+  capture: (id: string, a: { area?: "viewport" | "fullPage"; format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => ask<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
   frameAck: (id: string, seq: number, generation?: number) => {
     if ((mini as { ackFrame?: (id: string, seq: number, generation?: number) => boolean }).ackFrame?.(id, seq, generation)) return Promise.resolve({});
@@ -227,16 +231,16 @@ export const wv = {
   },
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.
   /** The page as an accessibility-style tree with refs. */
-  snapshot: (id: string, a: { frameId?: string; maxNodes?: number; includeHidden?: boolean; bounds?: boolean } = {}) => call<Snapshot>("snapshot", { id, ...a }),
+  snapshot: (id: string, a: { frameId?: string; maxNodes?: number; includeHidden?: boolean; bounds?: boolean } = {}) => ask<Snapshot>("snapshot", { id, ...a }),
   /** Click, type, fill, press, select, hover, scroll … on a ref (or a point). Same op name as the off-screen `input` above: this shape has `action`, that one `events`. */
   perform: (id: string, a: InputArgs) => call<Performed>("input", { id, ...a }),
-  frames: (id: string) => call<{ frames: { frameId: string; parentId?: string; url: string; origin: string; name?: string; crossOrigin: boolean }[] }>("frames", { id }),
+  frames: (id: string) => ask<{ frames: { frameId: string; parentId?: string; url: string; origin: string; name?: string; crossOrigin: boolean }[] }>("frames", { id }),
   consoleLog: (id: string, a: { since?: number; levels?: string[]; limit?: number } = {}) => call<{ entries: ConsoleEntry[]; next: number }>("console", { id, ...a }),
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
   /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
   origins: (id: string) => call<OriginsResult>("origins", { id }),
   /** X-ray: cookie counts per domain for the hosts the page reached, and its storage sizes (no names, no values). */
-  stored: (id: string) => call<StoredResult>("stored", { id }),
+  stored: (id: string) => ask<StoredResult>("stored", { id }),
   /** Look again: whether the page's own response asked that no copy be kept (`no-store`) or was meant for one person (`private`). */
   docCache: (id: string) => call<DocCacheResult>("docCache", { id }),
   /** Print the page: an engine pack saves it as a PDF in the Downloads folder, the built-in engine opens the system print dialog. Only an engine whose row says `features.page.print` serves it. */
@@ -244,8 +248,8 @@ export const wv = {
   /** X-ray, cut a site (BRW-20): the page loads nothing more from these hosts (and hosts under them) while it is another site; `[]` lifts it. */
   setBlocked: (id: string, hosts: string[]) => call<{ ok: boolean; blocked: number }>("setBlocked", { id, hosts }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
-  anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
-  marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),
+  anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => ask<T>("anchor", { id, ...a }),
+  marks: <T = MarksResult>(id: string, a: MarksArgs) => ask<T>("marks", { id, ...a }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
   /** While a wait is pending: the page sends `domChanged` events (at most every 40 ms) for `ms` (at most 120000); `0` stops. */

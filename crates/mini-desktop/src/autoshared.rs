@@ -20,11 +20,16 @@ use std::time::Instant;
 /// Reply channel of a native command.
 pub type Reply = tokio::sync::oneshot::Sender<MiniResult<Value>>;
 
+/// A reply the page still owes, taken by whoever answers first.
+pub type Slot = Arc<std::sync::Mutex<Option<Reply>>>;
+
 /// Finishes one prompt on the engine with the answer, then replies to the `answer*` call (`{}`, or `{picked}`).
 pub type Responder = Box<dyn FnOnce(AnswerArgs, Reply)>;
 
 pub struct Shared {
     prompts: RefCell<Prompts<Responder>>,
+    /// What each page was asked and has not answered yet (`waits_for`).
+    owed: RefCell<Vec<(String, std::sync::Weak<std::sync::Mutex<Option<Reply>>>)>>,
     perms: RefCell<PermStore>,
     policies: RefCell<HashMap<Store, CookiePolicy>>,
     registry: Registry,
@@ -75,6 +80,7 @@ impl Shared {
     pub fn new(profile: &Path, registry: Registry, sink: Arc<dyn EventSink>) -> Rc<Shared> {
         Rc::new(Shared {
             prompts: RefCell::new(Prompts::new()),
+            owed: RefCell::default(),
             perms: RefCell::new(PermStore::load(profile)),
             policies: RefCell::new(HashMap::new()),
             registry,
@@ -122,6 +128,29 @@ impl Shared {
         let id = self.prompts.borrow_mut().add(page, kind, Instant::now(), responder);
         fields["requestId"] = json!(id);
         em.emit(kind.name(), fields);
+        if kind == PromptKind::Dialog {
+            let owed = std::mem::take(&mut *self.owed.borrow_mut());
+            let (stuck, rest): (Vec<_>, Vec<_>) = owed.into_iter().partition(|(p, _)| p == page);
+            *self.owed.borrow_mut() = rest;
+            for (_, slot) in stuck {
+                let Some(reply) = slot.upgrade().and_then(|s| s.lock().unwrap_or_else(|e| e.into_inner()).take()) else { continue };
+                let _ = reply.send(Err(err::dialog_open()));
+            }
+        }
+    }
+
+    /// A message of the page (`alert`, `confirm`, `prompt`, "Leave site?") waits for its answer, and none of the page's scripts run
+    /// until it has one.
+    pub fn dialog_open(&self, page: &str) -> bool {
+        self.prompts.borrow().any(page, PromptKind::Dialog)
+    }
+
+    /// `page` was asked something only its scripts can answer. A message that comes up meanwhile ends the wait: each wait holds one of
+    /// the six connections that Mini's window has to its host, so a few of them kept everything in Mini from answering.
+    pub fn waits_for(&self, page: &str, slot: &Slot) {
+        let mut owed = self.owed.borrow_mut();
+        owed.retain(|(_, s)| s.upgrade().is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).is_some()));
+        owed.push((page.to_string(), Arc::downgrade(slot)));
     }
 
     /// `answerDialog`, `answerPermission`, `answerAuth`, `answerFileChooser`.
@@ -359,6 +388,30 @@ mod tests {
 
     fn answer_of(id: &str, rq: &str, a: AnswerArgs) -> Answer {
         Answer { id: id.into(), request_id: rq.into(), answer: a }
+    }
+
+    #[test]
+    fn a_message_of_a_page_ends_the_waits_for_that_page_alone() {
+        let (s, _, reg) = shared();
+        reg.insert("wv_2", entry("a", "v")).unwrap();
+        let ask = |page: &str| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let slot: Slot = Arc::new(std::sync::Mutex::new(Some(tx)));
+            s.waits_for(page, &slot);
+            (slot, rx)
+        };
+        let (_kept, mut stuck) = ask("wv_1");
+        let (_other, mut free) = ask("wv_2");
+        assert!(!s.dialog_open("wv_1"));
+        s.raise("wv_1", PromptKind::Permission, json!({}), Box::new(|_, _| {}));
+        assert!(stuck.try_recv().is_err(), "a page goes on while it asks for a permission");
+        s.raise("wv_1", PromptKind::Dialog, json!({ "kind": "alert" }), Box::new(|_, _| {}));
+        assert!(s.dialog_open("wv_1") && !s.dialog_open("wv_2"));
+        let refused = stuck.try_recv().unwrap().unwrap_err();
+        assert_eq!(refused.detail.unwrap()["reason"], "dialog_open");
+        assert!(free.try_recv().is_err(), "another page still answers");
+        s.drop_page("wv_1");
+        assert!(!s.dialog_open("wv_1"));
     }
 
     #[test]

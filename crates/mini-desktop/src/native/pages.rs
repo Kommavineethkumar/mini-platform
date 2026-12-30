@@ -56,6 +56,16 @@ impl Native {
                 let _ = tx.send(r);
             }
         };
+        // A page that shows a message runs no script until it is answered, so it is not asked and nobody waits for it.
+        if let NativeCmd::Eval { id, .. } | NativeCmd::Find { id, .. } | NativeCmd::Fill { id, .. } | NativeCmd::Capture { id, .. } | NativeCmd::Agent { id, .. } | NativeCmd::Frames { id } = &cmd {
+            if self.shared.dialog_open(id) {
+                return answer(&slot, Err(crate::automation::err::dialog_open()));
+            }
+            // What presses and types may itself bring the message up; the Browser tells that apart (agentPrompts.ts).
+            if !matches!(cmd, NativeCmd::Agent { .. } | NativeCmd::Fill { .. }) {
+                self.shared.waits_for(id, &slot);
+            }
+        }
         match cmd {
             NativeCmd::Eval { id, script } => {
                 let r = self.child(&id).and_then(|c| {

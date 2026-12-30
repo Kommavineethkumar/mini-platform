@@ -58,3 +58,21 @@ describe("native page bounds", () => {
     expect(cap).toHaveBeenLastCalledWith("host.webview", "setBounds", { id: "page", bounds: b });
   });
 });
+
+describe("a page that hangs", () => {
+  it("holds two of the window's connections at most, and never what the person does with the page", async () => {
+    const waiting: (() => void)[] = [];
+    cap.mockClear();
+    cap.mockImplementation((_c, op) => op === "eval" || op === "capture" ? new Promise((r) => { waiting.push(() => r({ result: 1, dataUrl: "" })); }) : Promise.resolve({}));
+    const asked = [...Array(5)].map(() => wv.eval("hung", "1"));
+    asked.push(wv.capture("hung") as never);
+    await Promise.resolve();
+    expect(cap.mock.calls.map((c) => c[1])).toEqual(["eval", "eval"]);
+    await wv.navigate("hung", "https://example.test/");
+    expect(cap).toHaveBeenLastCalledWith("host.webview", "navigate", expect.objectContaining({ id: "hung" }));
+    for (let i = 0; i < 20; i++) { waiting.shift()?.(); await new Promise((r) => setTimeout(r)); }
+    await Promise.all(asked);
+    expect(cap.mock.calls.filter((c) => c[1] !== "navigate")).toHaveLength(6);
+    cap.mockImplementation(async () => ({ id: "page" }));
+  });
+});

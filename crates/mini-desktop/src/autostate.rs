@@ -483,6 +483,11 @@ impl<R> Prompts<R> {
         id
     }
 
+    /// Does `page` wait for an answer of this kind?
+    pub fn any(&self, page: &str, kind: PromptKind) -> bool {
+        self.pending.values().any(|p| p.page == page && p.kind == kind)
+    }
+
     /// `holdPrompt`: push the backstop of `request_id` (of `page`) one full period past `now`, never later than
     /// [`MAX_HOLD`] after it was raised and never earlier than it was.
     pub fn hold(&mut self, request_id: &str, page: &str, now: Instant) -> Result<Instant, Unanswerable> {
