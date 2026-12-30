@@ -367,6 +367,20 @@ fn the_newest_backup_with_the_passwords_stays_when_newer_ones_have_none() {
     assert!(!f.names().contains(&good[1]));
 }
 
+/// A failing disk damages a saved thing: the backups after it miss that, and the one before is where it can come back from.
+#[test]
+fn the_newest_backup_with_everything_in_it_stays_when_newer_ones_miss_something() {
+    let f = Fx::new().on(json!({ "keep": 1 }));
+    f.state().store.kv_set("app:dev.mini.notes:local:ws_1", "note", &json!("hello")).unwrap();
+    assert!(made(f.auto.look()));
+    let good = f.names()[0].clone();
+    rusqlite::Connection::open(f.state().profile.join("mini.db")).unwrap().execute("UPDATE kv SET value = 'damaged' WHERE key = 'note'", []).unwrap();
+    for _ in 0..3 {
+        assert!(made(f.after(DAY_MS)));
+    }
+    assert_eq!((f.names().len(), &f.names()[0]), (2, &good));
+}
+
 /// The plan as the Mini before kept it does not say which files have the passwords: the files themselves do.
 #[test]
 fn a_backup_with_the_passwords_from_an_earlier_mini_stays_too() {

@@ -465,11 +465,14 @@ fn kill_group(pid: Option<u32>) {
 }
 
 async fn write_line(w: &tokio::sync::Mutex<tokio::process::ChildStdin>, v: &Value) -> std::io::Result<()> {
+    write_to(&mut *w.lock().await, v).await
+}
+
+async fn write_to(w: &mut tokio::process::ChildStdin, v: &Value) -> std::io::Result<()> {
     let mut line = serde_json::to_vec(v).unwrap_or_default();
     line.push(b'\n');
-    let mut g = w.lock().await;
-    g.write_all(&line).await?;
-    g.flush().await
+    w.write_all(&line).await?;
+    w.flush().await
 }
 
 /// Read newline-delimited messages from the server's stdout; resolve pending calls; refuse server requests.
@@ -623,7 +626,11 @@ impl Conn {
     /// Write one line to the program, within `limit`. One that stopped reading never takes it: half a line has gone out by then, so
     /// nothing sent after it would make sense, and the program is stopped. The next call starts it again.
     async fn write(&self, s: &StdioConn, msg: &Value, limit: Duration) -> std::io::Result<()> {
-        match tokio::time::timeout(limit, write_line(&s.stdin, msg)).await {
+        // Another call's line may still be on its way. That one has a limit of its own, so waiting here says nothing of the program.
+        let Ok(mut stdin) = tokio::time::timeout(limit, s.stdin.lock()).await else {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "it is still taking in an earlier call"));
+        };
+        match tokio::time::timeout(limit, write_to(&mut stdin, msg)).await {
             Ok(r) => r,
             Err(_) => {
                 self.kill_now();

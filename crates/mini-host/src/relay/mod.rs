@@ -47,6 +47,8 @@ pub struct Relay {
     token: Mutex<Zeroizing<String>>,
     error: Mutex<Option<String>>,
     starting: AtomicBool,
+    /// Starting with Mini did not work yet and is tried again by itself ([`start_until_up`]).
+    retrying: AtomicBool,
     /// Wakes the status loop ([`spawn`]): the relay started or stopped, or its tunnel's phase or address moved.
     changed: Arc<tokio::sync::Notify>,
     sessions: Mutex<sessions::Sessions>,
@@ -89,6 +91,7 @@ impl Relay {
             token: Mutex::new(token),
             error: Mutex::new(error),
             starting: AtomicBool::new(false),
+            retrying: AtomicBool::new(false),
             changed: Default::default(),
             sessions: Default::default(),
             login_throttle: Default::default(),
@@ -222,7 +225,9 @@ impl Relay {
             .unwrap()
             .clone()
             .or_else(|| tunnel.as_ref().and_then(|s| s.error.clone()));
-        let phase = if self.starting.load(Ordering::Relaxed) {
+        // What goes on by itself is never only an error: the page has to offer "Turn off".
+        let coming = tunnel.as_ref().is_some_and(|s| matches!(s.phase, TunnelPhase::Starting | TunnelPhase::Reconnecting));
+        let phase = if coming || self.starting.load(Ordering::Relaxed) || self.retrying.load(Ordering::Relaxed) {
             "starting"
         } else if error.is_some() {
             "error"
@@ -231,7 +236,6 @@ impl Relay {
         } else {
             match tunnel.as_ref().map(|s| s.phase) {
                 Some(TunnelPhase::Running) => "running",
-                Some(TunnelPhase::Starting | TunnelPhase::Reconnecting) => "starting",
                 Some(TunnelPhase::Failed) => "error",
                 _ => "stopped",
             }
@@ -593,6 +597,7 @@ async fn update(
     let token = body.as_object_mut().and_then(|o| o.remove("tunnelToken"));
     let config: Config = serde_json::from_value(body).map_err(failure)?;
     config.validate().map_err(failure)?;
+    let auto_start = config.auto_start;
     let token = token
         .map(|v| {
             v.as_str()
@@ -635,21 +640,34 @@ async fn update(
         s.relay.stop_locked(&s).await;
         s.relay.start_locked(&s, cancelled).await.map_err(failure)?;
     }
+    if !auto_start && s.relay.retrying.load(Ordering::Relaxed) {
+        s.relay.cancel.send_replace(());
+    }
     s.relay.sync_awake(&s);
     Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
 }
 
 /// Starting with Mini can come before the network is there (the computer just woke or started), so it is tried again until it works or
-/// the person starts, stops or changes the relay themselves.
+/// the person starts or stops the relay themselves, or no longer wants it to start with Mini.
 async fn start_until_up(state: &S, mut cancelled: tokio::sync::watch::Receiver<()>) {
-    let mut wait = Duration::from_secs(10);
+    struct Retrying<'a>(&'a Relay);
+    impl Drop for Retrying<'_> {
+        fn drop(&mut self) {
+            self.0.retrying.store(false, Ordering::Relaxed);
+            self.0.changed.notify_one();
+        }
+    }
+    let _done = Retrying(&state.relay);
+    let mut wait = if cfg!(test) { Duration::from_millis(200) } else { Duration::from_secs(10) };
     loop {
         {
             let _operation = state.relay.operation.lock().await;
-            if cancelled.has_changed().unwrap_or(true) || state.relay.start_locked(state, cancelled.clone()).await.is_ok() {
+            let wanted = state.relay.config(state).is_ok_and(|c| c.auto_start);
+            if !wanted || cancelled.has_changed().unwrap_or(true) || state.relay.start_locked(state, cancelled.clone()).await.is_ok() {
                 return;
             }
         }
+        state.relay.retrying.store(true, Ordering::Relaxed);
         tokio::select! {
             _ = cancelled.changed() => return,
             _ = tokio::time::sleep(wait) => {}

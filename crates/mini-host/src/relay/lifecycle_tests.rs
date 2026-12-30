@@ -263,6 +263,40 @@ async fn keep_awake_tracks_starting_disabled_and_stopped() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_start_with_mini_that_does_not_work_yet_is_tried_again_until_it_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin/cloudflared-2026.11.0");
+    std::fs::create_dir_all(&bin).unwrap();
+    let binary = bin.join("cloudflared");
+    crate::test_exec::write_executable(&binary, "#!/bin/sh\nif [ \"$1\" = --version ]; then exit 0; fi\necho '{\"message\":\"https://test.trycloudflare.com\"}' >&2\necho '{\"message\":\"Registered tunnel connection\",\"connIndex\":0}' >&2\nexec /bin/sleep 60\n");
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap();
+    // The port is taken at first: starting fails, as it does while there is no network.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = json!({"autoStart":true,"originPort":taken.local_addr().unwrap().port()});
+    host.state.store.setting_set("relay.config", &config).unwrap();
+    let host = host.serve().await.unwrap();
+    let status = || host.state.relay.snapshot(&host.state).unwrap()["status"].clone();
+    let reach = |want: &'static str| async move {
+        for _ in 0..500 {
+            if status()["state"] == want { return; }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("expected {want}, still {}", status());
+    };
+    for _ in 0..250 {
+        if !status()["error"].is_null() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!status()["error"].is_null(), "the first try failed");
+    reach("starting").await;
+    drop(taken);
+    reach("running").await;
+    host.state.relay.stop(&host.state).await;
+    host.stop().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn auto_start_runs_after_host_listens_and_stop_keeps_it_stopped() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin/cloudflared-2026.11.0");

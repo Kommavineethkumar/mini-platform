@@ -2105,7 +2105,10 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     if purge {
         delete_app_data(state, id, last_install)?;
     } else if last_install {
-        crate::removed_apps::note(state, id, &app.manifest.name)?;
+        // Only its name in a list: the uninstall goes on without it.
+        if let Err(e) = crate::removed_apps::note(state, id, &app.manifest.name) {
+            tracing::warn!(app = id, error = %e.message, "could not write down that the data of a removed app stays");
+        }
     }
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);
@@ -2133,6 +2136,8 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
 pub(crate) fn delete_app_data(state: &HostState, id: &str, last: bool) -> MiniResult<()> {
     migrate::app_write(state, id, || {
         state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
+        // The copy an update that was cut off left would bring it all back.
+        state.store.kv_delete(migrate::JOURNAL_NS, id)?;
         // The data is gone, so it is in no shape but the one the remaining copies (if any) would write (ruling 29).
         let left = state.store.apps_by_id(id)?.iter().map(|a| a.manifest.data_version).max().unwrap_or(0);
         migrate::set_recorded(state, id, left)

@@ -176,10 +176,13 @@ pub fn answer_preview(state: &HostState, choice: &str, now: i64) -> MiniResult<V
 }
 
 /// A restore brought back conversations older than the limit. They are asked about like the ones an upgrade finds, and held back
-/// until then, or the next daily sweep would take what the person just got back. An answer of "keep" already covers them.
+/// until then, or the next daily sweep would take what the person just got back. An answer of "keep" goes for them as well.
 pub fn ask_again_after_restore(state: &HostState, now: i64) -> MiniResult<()> {
-    if preview_doc(state)["answered"] == "keep" || transcripts_older(state, now) == 0 {
+    if transcripts_older(state, now) == 0 {
         return Ok(());
+    }
+    if preview_doc(state)["answered"] == "keep" {
+        return answer_preview(state, "keep", now).map(|_| ());
     }
     state.store.kv_set(NS, "preview", &json!({ "firstSeenAt": now }))
 }
@@ -226,11 +229,15 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
                 let cutoff = now - days * DAY_MS;
                 // "Keep older items": what was last written before that answer never expires, except under an organisation's own limit.
                 let kept_before = match doc["keepBefore"].as_i64() {
-                    Some(t) if answered == Some("keep") && eff["transcripts"]["source"] != "org_max" => t,
+                    Some(t) if answered == Some("keep") => t,
                     _ => i64::MIN,
                 };
+                let org_cutoff = eff["transcripts"]["orgMax"].as_i64().map_or(i64::MIN, |max| now - max * DAY_MS);
                 // An app whose data is being moved to a new version is skipped this time; the next sweep catches up.
-                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_between(&d.app, &d.prefix, kept_before, cutoff)))?;
+                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || {
+                    let kept_too_long = state.store.kv_delete_between(&d.app, &d.prefix, i64::MIN, org_cutoff.min(kept_before))?;
+                    Ok(kept_too_long + state.store.kv_delete_between(&d.app, &d.prefix, kept_before, cutoff)?)
+                }))?;
             }
             report["transcripts"] = json!(n);
             doc["sweptOnce"] = json!(true);
@@ -648,6 +655,18 @@ mod tests {
         super::answer_preview(&state, "delete", later).unwrap();
         super::sweep(&state, later + 2 * super::DAY_MS).unwrap();
         assert!(!has(&state, "conv:back"));
+    }
+
+    #[test]
+    fn keep_also_goes_for_what_a_later_restore_brought_back() {
+        let (_dir, state) = host();
+        let now = super::now_ms();
+        super::answer_preview(&state, "keep", now - super::DAY_MS).unwrap();
+        state.store.kv_set(AGENT_NS, "conv:back", &json!("x")).unwrap();
+        let later = now + 60 * super::DAY_MS;
+        super::ask_again_after_restore(&state, later).unwrap();
+        super::sweep(&state, later + super::DAY_MS).unwrap();
+        assert!(has(&state, "conv:back"));
     }
 
     #[test]

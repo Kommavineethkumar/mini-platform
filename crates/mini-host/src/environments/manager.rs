@@ -251,10 +251,13 @@ impl Manager {
             self.forget(id, &slot);
             return Err(BindError::Unknown(id.to_owned()));
         };
-        if let Some(Running { endpoint, link, .. }) = running.as_ref() {
+        if let Some(Running { endpoint, link, _watch }) = running.as_mut() {
             // A link whose task ended without a final state (its credential could not be read)
             // is started again, once per call; the endpoint and its windows keep the same link.
-            link.revive();
+            if link.revive() {
+                // What followed its notices ended with the link.
+                *_watch = Watch::start(link.clone(), &env, self.current_gate(), self.notices.clone());
+            }
             return Ok(Opened {
                 url: endpoint.url(),
                 window_token: endpoint.window_token().to_owned(),

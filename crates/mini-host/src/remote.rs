@@ -2056,6 +2056,7 @@ async fn http_rotate_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Va
 
     // The relay first: a code that it did not take would pair nothing, and the one before would go on working.
     let session = relay_info.as_ref().map(|((_, sid), _)| sid.clone());
+    let mut relay_error = None;
     if let Some(((rurl, rsid), rsec)) = relay_info {
         let hash = new_hash.clone();
         let took = tokio::task::spawn_blocking(move || {
@@ -2071,12 +2072,18 @@ async fn http_rotate_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Va
                     "pairCodeHash": hash,
                     "pairExpiresAt": new_exp,
                 }));
-            answer.is_ok_and(|r| r.status().is_success())
+            answer.map_or(0, |r| r.status().as_u16())
         })
         .await
-        .unwrap_or(false);
-        if !took {
-            return Err(err(ErrorCode::UpstreamError, "The team server did not take the new code, so the code stays as it was. Try again in a moment."));
+        .unwrap_or(0);
+        if !(200..=299).contains(&took) {
+            // A phone nearby pairs with this computer itself, and a relay that forgot the pairing takes no code any more: there the old
+            // one has to be replaceable all the same.
+            let direct = s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.direct_port.is_some());
+            if !direct && !relay_status_is_terminal(took) {
+                return Err(err(ErrorCode::UpstreamError, "The team server did not take the new code, so the code stays as it was. Try again in a moment."));
+            }
+            relay_error = Some("The team server did not take the new code. It works only near this computer.".to_string());
         }
     }
     {
@@ -2089,6 +2096,9 @@ async fn http_rotate_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Va
         p.pair_code_hash = new_hash;
         p.pair_expires_at = new_exp;
         p.failed_direct_pairs = 0;
+        if relay_error.is_some() {
+            p.relay_error = relay_error;
+        }
     }
 
     broadcast_remote_update(&s, "pairing");

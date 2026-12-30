@@ -83,6 +83,9 @@ struct Written {
     /// Whether the vault is in it. `None`: a file from before this was noted, or one that could not be looked into.
     #[serde(default)]
     vault: Option<bool>,
+    /// How many saved things could not be read, and so are not in it.
+    #[serde(default)]
+    unreadable: usize,
 }
 
 /// Names in use while a file is being written, so that what a crash leaves behind is cleared by the next run.
@@ -343,7 +346,7 @@ impl AutoBackup {
         let made_at = mini_seal::backup::inspect(&bytes).map_err(|_| Trouble::NotMade)?.created_at;
         let name = file_name((self.clock)());
         let written = self.write(&folder, &name, bytes, |back| mini_seal::backup::open(back, &secret).is_ok_and(|plain| Sha256::digest(&plain) == digest))?;
-        Ok(Some((Written { made_at, vault: Some(vault == "in"), ..written }, vault, unreadable)))
+        Ok(Some((Written { made_at, vault: Some(vault == "in"), unreadable, ..written }, vault, unreadable)))
     }
 
     /// Write `bytes` in `folder` under a temporary name, let `check` read them back, then give the file a name nothing there has.
@@ -385,7 +388,7 @@ impl AutoBackup {
                 if let Ok(dir) = std::fs::File::open(folder) {
                     let _ = dir.sync_all();
                 }
-                return Ok(Written { folder: folder.into(), name, bytes: length, made_at: 0, vault: None });
+                return Ok(Written { folder: folder.into(), name, bytes: length, made_at: 0, vault: None, unreadable: 0 });
             }
             Err(Trouble::WriteFailed)
         })();
@@ -655,10 +658,12 @@ fn file_name(at: i64) -> String {
 ///
 /// The newest one with the vault in it stays as well, however many newer ones were made without it: a vault with a passphrase
 /// is locked at each start, and then only that file has the passwords. `look` says it of a file that was not noted; one that
-/// may have them stays until a newer one surely does.
+/// may have them stays until a newer one surely does. So does the newest one with everything in it, while later ones miss what a
+/// failing disk damaged: it is where that can come back from.
 fn prune(plan: &mut Plan, look: impl Fn(&Written) -> Option<bool>) {
     let mut kept = 0;
     let mut passwords = false;
+    let mut complete = false;
     let folder = plan.folder.clone();
     let keep = plan.keep.max(1);
     let mut files = std::mem::take(&mut plan.files);
@@ -673,9 +678,10 @@ fn prune(plan: &mut Plan, look: impl Fn(&Written) -> Option<bool>) {
             f.vault = f.vault.or_else(|| look(f));
         }
         match ours {
-            Some(true) if kept < keep || (!passwords && f.vault != Some(false)) => {
+            Some(true) if kept < keep || (!passwords && f.vault != Some(false)) || (!complete && f.unreadable == 0) => {
                 kept += 1;
                 passwords |= f.vault == Some(true);
+                complete |= f.unreadable == 0;
                 true
             }
             // One that cannot be removed now is tried again after the next backup.
