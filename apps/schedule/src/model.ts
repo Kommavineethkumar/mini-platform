@@ -302,7 +302,10 @@ export function atClock(e: Pick<ScheduleEvent, "zone">, day: number, minute: num
 
 /** The start and the end of the time of a series that falls on a calendar day of its own. */
 export const timeOn = (e: ScheduleEvent, day: number): Span =>
-  ({ start: atClock(e, day, minuteOn(e, e.start)), end: atClock(e, addDays(day, daysBetween(dayOn(e, e.start), dayOn(e, e.end))), minuteOn(e, e.end)) });
+  lasting(e, atClock(e, day, minuteOn(e, e.start)), atClock(e, addDays(day, daysBetween(dayOn(e, e.start), dayOn(e, e.end))), minuteOn(e, e.end)));
+
+/** Clocks that go forward over the start of a short event put it at its end, or after it: that day it is as long as its first time. */
+const lasting = (e: Span, start: number, end: number): Span => ({ start, end: end > start ? end : start + (e.end - e.start) });
 
 // ------------------------------------------------------------------ series
 
@@ -425,9 +428,8 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
       if (d > stop) break;
       const key = dayKey(d);
       if (skipped.has(key)) continue;
-      const start = atClock(e, d, startMinute);
-      const end = atClock(e, addDays(d, spill), endMinute);
-      if (end <= range.start || start >= range.end || end <= start) continue;
+      const { start, end } = lasting(e, atClock(e, d, startMinute), atClock(e, addDays(d, spill), endMinute));
+      if (end <= range.start || start >= range.end) continue;
       out.push({ ...base, id: `${room}${s.id}@${key}`, value: { ...e, start, end }, day: key, repeating: true });
     }
   }

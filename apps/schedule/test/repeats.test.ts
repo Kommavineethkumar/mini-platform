@@ -180,3 +180,9 @@ describe("a repeating event may last a whole calendar day, however many hours th
     expect(eventProblem(event({ start, end: start + 24 * 3_600_000, repeat: "daily" }))).toBe(TOO_LONG);
   }));
 });
+
+it("happens on the day clocks go forward over its start, as long as on any other day", () => inZone("Europe/London", () => {
+  const at = expandEvents([stored({ repeat: "daily", start: on(2025, 3, 28, 1, 45), end: on(2025, 3, 28, 2, 45) })], { start: on(2025, 3, 30, 0), end: on(2025, 3, 31, 0) });
+  // 01:45 is 02:45 that day.
+  expect(at.map((o) => [o.value.start, o.value.end])).toEqual([[on(2025, 3, 30, 2, 45), on(2025, 3, 30, 3, 45)]]);
+}));

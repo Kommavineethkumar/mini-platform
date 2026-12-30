@@ -76,7 +76,11 @@ describe("a series that keeps the clock of a time zone", () => {
       const last = `${year0 + 3}-12-31`, all = daysOf(rule, last);
       rule.skipped = all.filter(() => n(8) === 0).slice(0, 30);
       const next = (day: string) => new Date(Date.parse(`${day}T00:00Z`) + nights * DAY).toISOString().slice(0, 10);
-      const expected = daysOf(rule, last).map((day) => ({ day, start: instant(zone, day, from), end: instant(zone, next(day), to) })).filter((t) => t.end > t.start);
+      const expected = daysOf(rule, last).map((day) => {
+        const start = instant(zone, day, from), end = instant(zone, next(day), to);
+        // Clocks that skip its start put it at its end or after it: then it is as long as it always is.
+        return { day, start, end: end > start ? end : start + instant(zone, next(first), to) - instant(zone, first, from) };
+      });
       const e: ScheduleEvent = {
         title: "x", kind: "meeting", host, attendees: [], start: instant(zone, first, from), end: instant(zone, next(first), to), repeat,
         ...(rule.every > 1 ? { every: rule.every } : {}), ...(rule.count ? { count: rule.count } : {}), ...(rule.until ? { until: rule.until } : {}), ...(rule.skipped.length ? { skipped: rule.skipped } : {}),
