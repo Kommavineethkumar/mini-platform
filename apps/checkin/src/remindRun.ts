@@ -14,8 +14,8 @@ export interface RemindEnv {
   client: Client; now(): number;
   schedule(op: "set" | "remove", args: Record<string, unknown>): Promise<unknown>;
   notify(op: string, args: Record<string, unknown>): Promise<unknown>;
-  /** Whether they said "Not today" for a check-in day of the project (useCheckinDays.ts). */
-  away?(c: Context, me: string): Promise<boolean>;
+  /** Whether they said "Not today" for a check-in day of the project (useCheckinDays.ts), or in Schedule that they are away today (away.ts). */
+  away?(c: Context, me: string, feed: Update[]): Promise<boolean>;
 }
 
 /** The list all windows of a workspace share. It is the person's own: the app's storage on this device. */
@@ -119,7 +119,7 @@ export async function runReminder(env: RemindEnv, c: Context, input: { id?: unkn
     return { shown: false, why: "unread" };
   }
   if (checkedInToday(feed, me, now)) return { shown: false, why: "checked_in" };
-  if (me !== "only-me" && await env.away?.(r.place, me).catch(() => false)) return { shown: false, why: "away" };
+  if (me !== "only-me" && await env.away?.(r.place, me, feed).catch(() => false)) return { shown: false, why: "away" };
   const last = lastOwn(feed, me), { news, name } = await newsSince(client, r.place, last, now);
   if (news && !news.finished && !news.changed) return { shown: false, why: "nothing_new" };
 

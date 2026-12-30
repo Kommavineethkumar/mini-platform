@@ -81,9 +81,10 @@ export function checkEnvFor(ctx: WorkerCtx): CheckEnv {
 }
 /** What a reminder to check in needs from the host: its own times, and a card at the top of Mini. */
 const remindEnvFor = (ctx: WorkerCtx): RemindEnv => ({ client: clientFor(ctx), now: () => Date.now(), schedule: (op, args) => ctx.cap("schedule", op, args), notify: (op, args) => ctx.cap("notify", op, args),
-  away: async (c, me) => {
+  away: async (c, me, feed) => {
     const entries = await roomCopy<DaysValue>(ctx, c, DAYS_ROOM, id => id === KEY || (id.startsWith("a:") && id.endsWith(`~${me}`)), daysProblem), plan = entries?.find(e => e.id === KEY)?.value;
-    return plan?.kind === "days" && !!entries?.some(e => e.id === awayId(dayNow(plan, Date.now()).day, me) && e.by === me);
+    const now = Date.now(), notToday = plan?.kind === "days" && !!entries?.some(e => e.id === awayId(dayNow(plan, now).day, me) && e.by === me);
+    return notToday || isAway(clientFor(ctx), c, feed, me, dayString(now), now);
   } });
 /** Entries read from one room; with more than this nothing is said of what it holds. */
 const READ_CAP = 200;

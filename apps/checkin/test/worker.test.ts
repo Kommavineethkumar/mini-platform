@@ -6,6 +6,7 @@ import manifest from "../manifest.json";
 import { awayId, type DaysValue } from "../src/checkinDays";
 import { REMIND, reminderId, setReminder } from "../src/dayReminder";
 import { OWN_WORDS, setOwn } from "../src/remindMe";
+import { bookKey } from "../src/remindRun";
 import { answerId, askId } from "../src/askHelp";
 import { clearedId, helpId, wayKey } from "../src/openBlockers";
 function context(store = new Map<string, unknown>()) {
@@ -248,6 +249,30 @@ describe("the reminder of somebody on their own", () => {
   it("is quiet on a day they have checked in, on another day, when it was turned off, and for anyone who calls it", async () => {
     for (const o of [{ posted: AT - 3_600_000 }, { now: AT + 2 * 86_400_000 }, { on: false }, { actor: "agent" }, { actor: "user" }]) expect((await run(o)).shown, JSON.stringify(o)).toEqual([]);
     expect((await run({ posted: AT - 86_400_000 })).shown).toHaveLength(1);
+  });
+});
+describe("Remind me to check in, in a project", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it("is quiet while they are away by Schedule, and says it again once they are back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 30, 17, 30) });
+    const c = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, cards: unknown[] = [];
+    const store = new Map<string, unknown>([[bookKey(c), { list: [{ id: "p1", place: { ...c, name: "Launch" }, days: [0, 1, 2, 3, 4, 5, 6], time: "17:30", offset: 0 }] }]]);
+    let away: object[] = [{ person: "Asha", from: "2026-12-24", to: "2027-01-03" }];
+    const cap = async (name: string, op: string, args: unknown): Promise<unknown> => {
+      const a = args as { key: string; keys: string[]; path: string; replacement: { value: unknown } };
+      if (name === "notify") { cards.push(args); return {}; }
+      if (name === "actions.invoke") return { actions: [{ id: "schedule.events.list.v1" }] };
+      if (name === "portal.api") return { status: 200, body: a.path === "me" ? { user: { id: "u1", name: "Asha" } } : a.path.includes("/board") ? { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "t", title: "A", column: "done", updatedAt: Date.now() - 1000 }], people: [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }] } : { updates: [] } };
+      if (name !== "storage.kv") return {};
+      if (op === "getMany") return { values: Object.fromEntries(a.keys.filter(k => store.has(k)).map(k => [k, store.get(k)])) };
+      if (op === "compareExchange") { store.set(a.key, a.replacement.value); return { swapped: true }; }
+      return op === "list" ? { keys: [] } : { value: store.get(a.key) };
+    };
+    const run = () => worker["checkin.remind.run.v1"]({ id: "p1" }, { ...context().ctx, actor: { kind: "app" }, context: c, cap, invoke: async () => ({ events: [], away }) } as unknown as WorkerCtx);
+    expect(await run()).toEqual({ shown: false, why: "away" });
+    away = [{ person: "Asha", from: "2026-12-24", to: "2026-12-29" }, { person: "Ben", from: "2026-12-24", to: "2027-01-03" }];
+    expect(await run()).toMatchObject({ shown: true });
+    expect(cards).toHaveLength(1);
   });
 });
 describe("a person's own reminder on a check-in day", () => {
