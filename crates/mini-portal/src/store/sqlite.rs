@@ -2578,6 +2578,15 @@ pub fn db_err(e: rusqlite::Error) -> MiniError {
         if f.code == rusqlite::ErrorCode::ConstraintViolation {
             return MiniError::new(ErrorCode::Conflict, "already exists or still referenced");
         }
+        // Whoever reads these can do nothing about them but tell the right person, so they say who.
+        let cannot = match f.code {
+            rusqlite::ErrorCode::DiskFull => Some("The disk of the Portal is full, so nothing was saved. Whoever runs the Portal needs to free some space on it."),
+            rusqlite::ErrorCode::ReadOnly => Some("The Portal may not write to its data folder, so nothing was saved. Whoever runs the Portal needs to make the folder writable for it."),
+            _ => None,
+        };
+        if let Some(words) = cannot {
+            return MiniError::internal(words).with_detail(serde_json::json!({"cause": e.to_string()}));
+        }
     }
     MiniError::internal(format!("database error: {e}"))
 }
@@ -10111,6 +10120,22 @@ mod tests {
         let b = SqliteBackend::open(&dir.path().join("portal.db"), 1).unwrap();
         let on: i64 = b.writer.lock().unwrap().pragma_query_value(None, "secure_delete", |r| r.get(0)).unwrap();
         assert_eq!(on, 1);
+    }
+
+    /// A member of a team read "database error: database or disk is full", which says nobody what to do.
+    #[test]
+    fn a_full_disk_and_a_folder_that_is_read_only_are_said_in_plain_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("x.db")).unwrap();
+        c.execute_batch("CREATE TABLE t(b BLOB); PRAGMA max_page_count = 4;").unwrap();
+        let full = db_err(c.execute("INSERT INTO t VALUES (zeroblob(100000))", []).unwrap_err());
+        c.pragma_update(None, "query_only", "ON").unwrap();
+        let closed = db_err(c.execute("INSERT INTO t VALUES (1)", []).unwrap_err());
+        for (e, word) in [(full, "disk"), (closed, "folder")] {
+            assert_eq!(e.code, ErrorCode::Internal);
+            assert!(e.message.contains(word) && e.message.contains("nothing was saved") && !e.message.contains("database"), "{}", e.message);
+            assert!(e.detail.unwrap()["cause"].is_string());
+        }
     }
 
     /// Every write that changes authentication or visibility marks the transaction dirty (so the caches are flushed on
