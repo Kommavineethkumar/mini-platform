@@ -236,9 +236,6 @@
 @media (forced-colors: active) { .st-aw, .st-road { forced-color-adjust: none; } .st-shop[data-state="boarded"] .st-icon { filter: none; } .st-plaque { border-color: CanvasText; } }
 
 /* LIB-23 (labs.libblocked): the plain line in place of Install on a blocked or yanked card, and the same words in the detail sheet. */
-/* A blocked app's card has a pill and Update beside the name: they go under it before the name breaks inside a word. */
-.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-top { flex-wrap: wrap; }
-.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-name { flex-basis: 96px; } /* style-ok: room for a short name on one line */
 .lib-block { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
 .lib-block b { font-weight: var(--fw-semibold); color: var(--ink); }
 .lib-block q { font-style: italic; }
@@ -635,3 +632,7 @@
 /* The app that was just added, where it was: a ring that fades, so the eye finds the card whose button now says Open. */
 .lib-card[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 var(--bw-strong) var(--sys-accent); opacity: 0; pointer-events: none; animation: lib-lit var(--dur-loop) var(--ease-in-out); }
 @keyframes lib-lit { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+
+/* A blocked app's card has a pill and Update beside the name: they go under it before the name breaks inside a word. */
+.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-top { flex-wrap: wrap; }
+.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-name { flex-basis: 96px; } /* style-ok: room for a short name on one line */

@@ -85,7 +85,7 @@ describe("Moving day", () => {
     expect(JSON.stringify(localStorage)).not.toContain("a.example");
 
     // And the way there: the Browser opens on its Bookmarks page.
-    await act(async () => { button("Open Bookmarks")!.click(); });
+    await act(async () => { button("Open Bookmarks")?.click(); });
     expect(layout.value.items.at(-1)).toMatchObject({ appId: "dev.mini.browser", params: { open: "bookmarks" } });
     await act(async () => { button("Undo")!.click(); });
     await settle();
