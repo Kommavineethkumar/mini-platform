@@ -3,7 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import { fileToOpen, openPath } from "../src/openPath";
-import { WORKSPACE } from "../src/paths";
+import { relPath, WORKSPACE } from "../src/paths";
 import worker from "../src/worker";
 
 const ROOT = "/home/ada/mini";
@@ -79,6 +79,13 @@ describe("the Editor's actions take a full path inside the workspace folder", ()
     await worker["editor.write.v1"]({ path: "a.txt ", content: "new" }, ctx);
     await worker["editor.write.v1"]({ path: " b.txt\n", content: "b" }, ctx);
     expect(files).toEqual({ "a.txt": "plain", "a.txt ": "new", "b.txt": "b" });
+  });
+  it("takes a backslash for a letter of the name where the folder has such a file, and else for what Windows writes between folders", async () => {
+    const files: Record<string, string> = { "src/a.ts": "folder", "src\\a.ts": "name", "src/b.ts": "b" }, ctx = ctxFor(files);
+    expect(await worker["editor.read.v1"]({ path: "src\\a.ts" }, ctx)).toMatchObject({ content: "name" });
+    expect(await worker["editor.read.v1"]({ path: `${ROOT}/src\\a.ts` }, ctx)).toMatchObject({ content: "name" });
+    expect(await worker["editor.read.v1"]({ path: "src\\b.ts" }, ctx)).toMatchObject({ path: "src/b.ts", content: "b" });
+    expect([relPath("src\\a.ts", true), relPath("src\\a.ts")]).toEqual(["src\\a.ts", "src/a.ts"]);
   });
   it("never lets a path leave the workspace folder", async () => {
     const files: Record<string, string> = { "src/a.ts": "a" };

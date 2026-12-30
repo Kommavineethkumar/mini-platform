@@ -26,9 +26,20 @@ async function sameFile(full: string, stat: Stat): Promise<string | null> {
   return null;
 }
 
+/**
+ * A path from the workspace folder, as somebody wrote it. A space at an end is most often a slip and a "\" the separator of Windows, but
+ * both can be part of a name: where the folder has just that file, it is meant. Its name says so, as Windows would name only what is after the "\".
+ */
+async function asWritten(input: string, stat: Stat): Promise<string> {
+  if (input.includes("\\") || input !== input.trim()) {
+    try { const rel = relPath(input, true), st = rel ? await stat(toHostPath(rel)) : null; if (st && st.exists !== false && (!rel.includes("\\") || st.name === basename(rel))) return rel; } catch { /* not there */ }
+  }
+  return relPath(input);
+}
+
 /** The workspace path of the file `input` names, for opening it. Throws in plain words when it is not in the workspace folder. */
 export async function openPath(input: string, stat: Stat): Promise<string> {
-  if (!isFullPath(input)) return relPath(input);
+  if (!isFullPath(input)) return asWritten(input, stat);
   const inside = await insideWorkspace(input, stat as FolderStat) ?? await sameFile(input, stat);
   if (inside !== null) return inside;
   // "/src/a.ts", from the workspace folder: only when there is such a file, so a file elsewhere is never taken for one in here.
@@ -46,11 +57,7 @@ export async function openPath(input: string, stat: Stat): Promise<string> {
  */
 export async function actionPath(input: unknown, stat: Stat): Promise<string> {
   const inside = typeof input === "string" && isFullPath(input.trim()) ? await insideWorkspace(input.trim(), stat as FolderStat) : null;
-  if (inside === null && typeof input === "string" && input !== input.trim()) {
-    // A name may begin or end with a space. Only where there is such a file: more often the space is a slip.
-    try { const rel = relPath(input, true); if (rel && (await stat(toHostPath(rel)))?.exists !== false) return rel; } catch { /* not there */ }
-  }
-  return relPath(inside ?? input, inside !== null);
+  return inside !== null ? relPath(inside, true) : typeof input === "string" ? asWritten(input, stat) : relPath(input);
 }
 
 /** The data of `open.file {path, mime?, page?: {line, column?}}` as the Editor's own view params. */

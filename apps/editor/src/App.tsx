@@ -1065,7 +1065,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos, fromOutside = false): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = isFullPath(input) ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input, !fromOutside); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isFullPath(input) || fromOutside ? await openPath(input, (p) => mini.fs.stat(p)) : relPath(input, true); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null); setVersions(null); leaveReview();
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -1724,7 +1724,7 @@ export function App() {
     setNewFileError(null); setNewFileThere(null);
     let rel = "";
     try {
-      rel = relPath(join(dir, name.trim()));
+      rel = relPath(join(dir, relPath(name)), true);
       if (!rel) throw new Error("Give the file a name.");
       const refused = nameRefused(rel);
       if (refused) { setNewFileError(refused); return; }

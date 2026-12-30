@@ -174,6 +174,8 @@ it("reads addresses on every system, and nothing outside the folder is inside it
   expect(pathOfUri(win, "file:///c%3A/users/pat/app/Src/a.ts")).toBe("Src/a.ts");
   expect(share.uri).toBe("file://box/work/app");
   expect(pathOfUri(share, "file://box/work/app/a.ts")).toBe("a.ts");
+  // A Mac or Linux takes a backslash in a name.
+  expect([uriOf("/Users/pat/My app/a\\b.ts"), pathOfUri(mac, "file:///Users/pat/My%20app/a%5Cb.ts")]).toEqual(["file:///Users/pat/My%20app/a%5Cb.ts", "a\\b.ts"]);
   expect(absOfUri("zipfile:///x.zip/a.ts")).toBe("zipfile:///x.zip/a.ts");
 });
 

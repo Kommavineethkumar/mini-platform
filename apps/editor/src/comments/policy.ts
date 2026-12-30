@@ -20,7 +20,7 @@ export function holdsSecrets(path: string): boolean {
 export function mayHaveComments(path: unknown): path is string {
   if (typeof path !== "string" || !path || path.length > MAX_PATH || path.startsWith("draft:") || path.startsWith("~") || path !== path.trim()) return false;
   for (let i = 0; i < path.length; i++) if (path.charCodeAt(i) < 32 || path.charCodeAt(i) === 127) return false;
-  try { if (relPath(path) !== path) return false; } catch { return false; }
+  try { if (relPath(path, true) !== path) return false; } catch { return false; }
   return !holdsSecrets(path);
 }
 

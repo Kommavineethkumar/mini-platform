@@ -20,7 +20,7 @@ const f = vi.hoisted(() => ({
   besideItem: vi.fn(() => () => {}),
 }));
 const ROOT = "/home/ada/mini", CODE = "one\ntwo words\nthree\nfour\n";
-const files: Record<string, string> = { "src/a.ts": CODE, "b.txt": "b\n", Makefile: "all:\n\techo hi\n", "pic.png": "\0png" };
+const files: Record<string, string> = { "src/a.ts": CODE, "b.txt": "b\n", Makefile: "all:\n\techo hi\n", "pic.png": "\0png", "src\\a.ts": "another file\n" };
 const rel = (p: string): string => {
   if (p === WORKSPACE || p === ROOT) return "";
   for (const root of [`${WORKSPACE}/`, `${ROOT}/`]) if (p.startsWith(root)) return p.slice(root.length);
@@ -147,4 +147,11 @@ it("the hand-off a view was opened with is not done again after a restart: the f
   // Asked for once more by a person, it opens.
   await hand({ path: `${ROOT}/src/a.ts`, page: { line: 3 } });
   await vi.waitFor(() => expect(front()).toBe("src/a.ts"));
+});
+
+it("a file with a backslash in its name opens as itself, not as the file in the folder of that name", async () => {
+  await open();
+  await act(async () => { root.querySelector<HTMLElement>(`[data-path="${CSS.escape("src\\a.ts")}"]`)?.click(); }); await flush();
+  await vi.waitFor(() => expect(front()).toBe("src\\a.ts"));
+  expect(root.querySelector(".cm-content")?.textContent).toContain("another file");
 });

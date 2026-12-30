@@ -3,7 +3,8 @@ import { fileUrlPath } from "../paths";
 
 export interface Folder { /** Absolute, with "/" between its parts and none at the end. */ abs: string; uri: string; /** Windows does not tell capitals apart. */ anyCase: boolean }
 
-const slashes = (path: string): string => path.replace(/\\/g, "/");
+/** Only Windows writes "\" between folders; elsewhere it is a letter of a name. */
+const slashes = (path: string): string => (/^(?:[a-zA-Z]:|\\\\)/.test(path) ? path.replace(/\\/g, "/") : path);
 export function uriOf(abs: string): string {
   const p = slashes(abs);
   if (p.startsWith("//")) return `file:${p.split("/").map(encodeURIComponent).join("/")}`; // \\server\share

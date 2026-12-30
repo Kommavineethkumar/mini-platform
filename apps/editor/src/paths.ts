@@ -9,11 +9,12 @@ export const IGNORE_DIRS = new Set([".git", ...FILES_KEEPS, "node_modules", "tar
 
 /**
  * Normalise a person-/agent-supplied path to a clean relative path ("" = workspace root). Throws on anything that could escape.
- * `exact`: it comes from the folder itself, so a space at either end is part of the name: "a.txt " is another file than "a.txt".
+ * `exact`: it comes from the folder itself, so a space at either end is part of the name: "a.txt " is another file than "a.txt". So is
+ * a "\", which a Mac or Linux takes in a name; Windows never lists one.
  */
 export function relPath(input: unknown, exact = false): string {
   if (typeof input !== "string") throw new Error('"path" must be a string');
-  let p = (exact ? input : input.trim()).replace(/\\/g, "/");
+  let p = exact ? input : input.trim().replace(/\\/g, "/");
   if (p.startsWith(WORKSPACE)) p = p.slice(WORKSPACE.length);
   if (p.includes("\0")) throw new Error("path contains a NUL byte");
   if (/^[a-zA-Z]:/.test(p)) throw new Error('"path" must be relative to the workspace folder, not a drive path');
