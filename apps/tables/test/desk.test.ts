@@ -234,6 +234,21 @@ describe("changes not saved yet", () => {
     expect((!!desk.front && desk.wouldLose(desk.front))).toBe(false);
   });
 
+  it("are said to be more than can be kept as soon as they are, once, and not only when the file is closed", async () => {
+    await desk.open("a.csv");
+    desk.type(0, 0, "x".repeat(950 * 1024));
+    await settle();
+    expect(host.toasts.filter((t) => t.error).map((t) => t.text)).toEqual(["Your changes to a.csv can't be kept for later. Save them before you close Mini."]);
+    desk.type(1, 0, "kiwi");
+    await settle();
+    expect(host.toasts.filter((t) => t.error)).toHaveLength(1);
+    desk.type(0, 0, "x");
+    await settle();
+    desk.type(0, 0, "x".repeat(950 * 1024));
+    await settle();
+    expect(host.toasts.filter((t) => t.error)).toHaveLength(2);
+  });
+
   it("can all be taken back at once, and brought again", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "plum"); desk.type(1, 0, "kiwi");

@@ -998,8 +998,17 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** After the changes changed: the screen now, the storage in a moment. */
   private typed(f: OpenFile): void {
     if (f.notice?.kind === "back" || (f.notice?.kind === "failed" && !this.unsaved(f))) f.notice = null;
-    if (f.path || f.made) this.later(`draft:${f.id}`, this.d.settleMs ?? 500, () => { void this.store(f); });
+    if (f.path || f.made) this.later(`draft:${f.id}`, this.d.settleMs ?? 500, () => { void this.store(f).then((kept) => this.saysKept(f, kept)); });
     this.tell();
+  }
+  /** Files whose changes this device can't keep, once the person was told. */
+  private notKept = new WeakSet<OpenFile>();
+  /** A crash or a quit would lose them without a question, so it is said when it begins to be so. */
+  private saysKept(f: OpenFile, kept: boolean): void {
+    if (kept) { this.notKept.delete(f); return; }
+    if (this.notKept.has(f) || !this.files.includes(f) || !this.unsaved(f)) return;
+    this.notKept.add(f);
+    this.d.toastError(`Your changes to ${f.name} can't be kept for later. Save them before you close Mini.`);
   }
 
   private draftOf(f: OpenFile): Draft | null {
