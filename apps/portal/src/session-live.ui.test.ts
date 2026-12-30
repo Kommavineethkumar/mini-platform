@@ -37,11 +37,11 @@ const changed = async (...scopes: string[]) => {
 };
 const refused = () => { throw Object.assign(new Error("The portal is restarting"), { code: "internal", status: 503 }); };
 
-let role = "admin", down = false, waits = 1, signedIn = true;
+let role = "admin", down = false, waits = 1, signedIn = true, added = true;
 const org = (id: string, name: string) => ({ id, name, role, workspaces: [] });
 const portal: Answer = (path) => {
   if (!signedIn) throw Object.assign(new Error("Sign in again: your session is missing or expired."), { code: "unauthenticated", status: 401 });
-  if (path === "/me") return { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [org("org1", "Acme"), org("org2", "Birch")] };
+  if (path === "/me") return { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: added ? [org("org1", "Acme"), org("org2", "Birch")] : [] };
   if (down) return refused();
   if (/^\/orgs\/org1(\?|$)/.test(path)) return { org: { id: "org1", name: "Acme", color: "#111111" } };
   if (/^\/orgs\/org2(\?|$)/.test(path)) return { org: { id: "org2", name: "Birch", color: "#222222" } };
@@ -50,7 +50,7 @@ const portal: Answer = (path) => {
   if (/overview/.test(path)) return { members: { active: 3 }, invited: 0 };
   return {};
 };
-beforeEach(() => { role = "admin"; down = false; waits = 1; signedIn = true; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
+beforeEach(() => { role = "admin"; down = false; waits = 1; signedIn = added = true; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
 afterEach(() => { act(() => render(null, root)); });
 
 it("a role that was changed while the page is open counts at once", async () => {
@@ -126,6 +126,16 @@ it("Try again after the sign-in ended asks the portal, and does not open the app
   await settle();
   expect(boot).toMatchObject({ state: "error", signedOut: true });
   signedIn = true;
+  await act(async () => again());
+  await settle();
+  expect(session().org.name).toBe("Acme");
+});
+
+it("Check again finds the organisation an admin added you to a moment ago", async () => {
+  added = false;
+  await start();
+  expect(boot.state).toBe("empty");
+  added = true;
   await act(async () => again());
   await settle();
   expect(session().org.name).toBe("Acme");
