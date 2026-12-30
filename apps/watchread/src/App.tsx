@@ -40,7 +40,7 @@ const CHOOSE_FROM = 5;
 /** As much of a search as stands on the button that adds it. */
 const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add"; /** To begin with: what a search did not find, or another app sent. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "rename"; list: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit" | "remind"; row: Row };
+type Open = { kind: "add"; /** To begin with: what a search did not find, or another app sent. */ text?: string } | { kind: "export" | "deleted" } | { kind: "goals"; /** The year it was opened for: it stays when the day turns to another one meanwhile. */ year: number } | { kind: "rename"; list: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit" | "remind"; row: Row };
 type Tab = "open" | "finished" | "year";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
@@ -212,10 +212,10 @@ export function App() {
     await reload();
     if (undo) say(`Saved: ${title.name}`, undo);
   }
-  async function setGoals(given: YearGoals) {
-    const { undo } = Object.keys(given).length ? await watchread.call("watchread.goal.set.v1", given) : { undo: null };
+  async function setGoals(of: number, given: YearGoals) {
+    const { undo } = Object.keys(given).length ? await watchread.call("watchread.goal.set.v1", { year: of, ...given }) : { undo: null };
     close();
-    setTab("year"); setYear(undefined);
+    setTab("year"); setYear(of === yearOf(localDay(Date.now())) ? undefined : of);
     await reload();
     if (undo) say("Saved your goals", undo);
   }
@@ -275,7 +275,7 @@ export function App() {
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
             {(tab !== "open" || count("finished") > 0 || goals[yearOf(today)]) && <Segmented label="Which titles" value={tab} onChange={setTab} items={[...([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value: value as Tab, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> })), { value: "year" as Tab, label: "Your year" }]} />}
-            {review ? <YearPage review={review} years={pastYears} today={today} openId={wide ? openId : null} onYear={setYear} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onGoal={() => setDialog({ kind: "goals" })} onCopy={copyYear} /> : <>
+            {review ? <YearPage review={review} years={pastYears} today={today} openId={wide ? openId : null} onYear={setYear} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onGoal={() => setDialog({ kind: "goals", year })} onCopy={copyYear} /> : <>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
             {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters" onKeyDown={intoList}>
               {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} onEnter={openFirst} />}
@@ -307,7 +307,7 @@ export function App() {
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import a list</MenuItem>
         <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export your list</MenuItem>
-        {!none && !looking && <MenuItem icon="flag" onClick={() => { setMore(null); setDialog({ kind: "goals" }); }}>{goals[yearOf(today)] ? "Change your goals" : "Set a goal for the year"}</MenuItem>}
+        {!none && !looking && <MenuItem icon="flag" onClick={() => { setMore(null); setDialog({ kind: "goals", year: yearOf(today) }); }}>{goals[yearOf(today)] ? "Change your goals" : "Set a goal for the year"}</MenuItem>}
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted titles</MenuItem>}
       </Popover>}
       {dialog && (
@@ -319,7 +319,7 @@ export function App() {
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
         : dialog.kind === "export" ? <ExportDialog rows={rows} today={today} onSay={say} onClose={close} />
         : dialog.kind === "rename" ? <RenameDialog list={dialog.list} onRename={(to) => changeList(dialog.list, to)} onClose={close} />
-        : dialog.kind === "goals" ? <GoalDialog year={yearOf(today)} goals={goals[yearOf(today)] ?? {}} rows={rows} onSave={setGoals} onClose={close} />
+        : dialog.kind === "goals" ? <GoalDialog year={dialog.year} goals={goals[dialog.year] ?? {}} rows={rows} onSave={(given) => setGoals(dialog.year, given)} onClose={close} />
         : <DeletedDialog onRestore={async (id) => { await watchread.call("watchread.restore.v1", { ids: [id] }); setToasts([]); await reload(); }} onClose={close} />
       )}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />

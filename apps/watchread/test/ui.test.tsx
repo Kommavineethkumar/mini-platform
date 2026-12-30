@@ -367,6 +367,15 @@ describe("going on and looking back", () => {
     await type("Goal for books", "2"); await press("Save goals"); expect(top()).toBeNull(); expect(root.querySelector(".wr-goal")?.textContent).toContain("1 of 2 books"); expect(buttons().filter((b) => /goal/i.test(nameOf(b)))).toHaveLength(0);
     await press("Your list"); await press("Start Emma"); await run("watchread.goal.set.v1", { film: 3 }); await press("Emma"); await press("Finished", top() ?? undefined); expect(text()).toContain("Finished: Emma. Goal reached, 2 books");
   });
+  it("keeps the goals that are being written for the year they were begun in, also past midnight on New Year's Eve", async () => {
+    host.clock.set(new Date(2026, 11, 31, 23, 59)); await seed("Dune book"); await finish("dune", "2026-03-20"); await run("watchread.goal.set.v1", { book: 2, film: 5 });
+    await mount(); await press("Your year"); await press("Change"); await type("Goal for books", "3");
+    host.clock.set(new Date(2027, 0, 1, 0, 1)); await act(async () => { for (const tick of shell.ticks) tick(); }); await settle(20);
+    expect(top()?.textContent).toContain("Goals for 2026"); expect(top()?.textContent).toContain("1 so far");
+    await press("Save goals"); expect(top()).toBeNull();
+    expect((await run<{ goals: unknown }>("watchread.list.v1", {})).goals).toEqual({ 2026: { book: 3, film: 5 } });
+    expect(root.querySelector(".wr-year-name")?.textContent).toBe("2026");
+  });
   it("says in the dialog what cannot be a goal, and saving nothing new says nothing", async () => {
     await seed("Dune book"); await mount(); await press("More"); await press("Set a goal for the year");
     await type("Goal for books", "2000"); await press("Save goals"); expect(top()?.textContent).toContain("whole number up to 999"); await type("Goal for books", ""); await press("Save goals"); expect(top()).toBeNull(); expect(text()).not.toContain("Saved your goals");
