@@ -50,6 +50,8 @@ describe("one line", () => {
   it("finds the title in a link that holds it, and keeps the link", () => {
     const found = (link: string) => { const { notes, ...rest } = read(link); expect(notes, link).toContain("https://"); return rest; };
     for (const [link, want] of [
+      ["https://letterboxd.com/ana_k/film/heat-1995/", { name: "Heat", kind: "film", year: 1995 }],
+      ["https://www.rottentomatoes.com/m/1000617-alien", { name: "Alien", kind: "film" }], ["https://www.rottentomatoes.com/m/2012", { name: "2012", kind: "film" }],
       ["https://letterboxd.com/film/perfect-days-2023/", { name: "Perfect Days", kind: "film", year: 2023 }],
       ["https://letterboxd.com/film/blade-runner-2049/", { name: "Blade Runner 2049", kind: "film" }],
       ["https://www.goodreads.com/book/show/50202953-piranesi", { name: "Piranesi", kind: "book" }],

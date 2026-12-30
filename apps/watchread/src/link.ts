@@ -7,10 +7,11 @@ export interface Linked { name: string; kind?: Kind; year?: number }
 const SLUG = "([^/?#]+)";
 /** The sites that write the title in the address, by host and path. The last group is the title. */
 const SITES: readonly [host: RegExp, path: RegExp, kind?: Kind | ((part: string) => Kind)][] = [
-  [/^letterboxd\.com$/, new RegExp(`^/film/${SLUG}`), "film"],
+  // Also what one person wrote about it, which is what is passed on most.
+  [/^letterboxd\.com$/, new RegExp(`^/(?:[^/]+/)?film/${SLUG}`), "film"],
   [/^goodreads\.com$/, /\/book\/show\/\d+[-.]([^/?#]+)/, "book"],
   [/^openlibrary\.org$/, new RegExp(`^/(?:works|books)/OL\\w+/${SLUG}`), "book"],
-  [/^rottentomatoes\.com$/, new RegExp(`^/(m|tv)/${SLUG}`), (p) => (p === "m" ? "film" : "series")],
+  [/^rottentomatoes\.com$/, new RegExp(`^/(m|tv)/(?:\\d{6,}[-_])?${SLUG}`), (p) => (p === "m" ? "film" : "series")],
   [/^trakt\.tv$/, new RegExp(`^/(movies|shows)/${SLUG}`), (p) => (p === "movies" ? "film" : "series")],
   [/^themoviedb\.org$/, /^\/(movie|tv)\/\d+-([^/?#]+)/, (p) => (p === "movie" ? "film" : "series")],
   [/^justwatch\.com$/, new RegExp(`^/[a-z]{2}/(movie|tv-show)/${SLUG}`), (p) => (p === "movie" ? "film" : "series")],
