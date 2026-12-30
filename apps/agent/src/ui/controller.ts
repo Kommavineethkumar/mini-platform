@@ -630,7 +630,7 @@ export class Controller {
    *  existed: they wait for that session's chat (`bind`) instead of turning up in the next new chat. */
   private heldDrafts = new Map<AgentSession, HeldDraft>();
   /** Messages on their way from here that no draft fences (`send`): the same one pressed again meanwhile is the same press. */
-  private sending: { sess: AgentSession; text: string; attachments: ContextAttachment[] }[] = [];
+  private sending: { sess: AgentSession; text: string; attachments: ContextAttachment[]; out: Promise<boolean | undefined> }[] = [];
   /** New chats' sessions with a first message on its way (a skill being read): started, though not in `pending` yet. */
   private starting = new Map<AgentSession, number>();
   /**
@@ -2537,7 +2537,7 @@ export class Controller {
     if (l.prefill && l.source !== "palette" && l.source !== "sayit") this.noteHandedIn(l.prefill);
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
-      void this.send(l.prefill, { literal: true });
+      this.sendHanded(l.prefill);
       return;
     }
     // Asked to be sent, and there is no model yet, or none that is known of yet: the box holds it, and it goes once there is one.
@@ -2549,6 +2549,19 @@ export class Controller {
     if (l.bySetup && !this.state.conv) void this.setups.load().then(() => (this.disposed || this.state.conv ? false : this.setups.choose(l.bySetup)));
     if (l.task && !this.state.conv && !this.state.setup) void this.fitTask(l.task);
     if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
+  }
+
+  /**
+   * Send words that came from outside the message box (the palette, another app). They stand in no box, so when they do not go
+   * out (the reason is on screen) they are put in it, or, once the person has moved on, kept unsent for the chat they were for.
+   */
+  private sendHanded(text: string): void {
+    const nav = this.navSeq, chat = this.openId();
+    void this.send(text, { literal: true }).catch((e: unknown) => { this.note(errMessage(e)); return false; }).then((sent) => {
+      if (sent || this.disposed) return;
+      if (nav === this.navSeq && this.openId() === chat) this.set({ prefill: { text, n: (this.state.prefill?.n ?? 0) + 1 } });
+      else this.unsent.release(this.newKeptId(), { kind: "failed", text, attachments: [], ...(chat ? { fromConv: chat } : {}) });
+    });
   }
 
   /** An app's page opens the Canvas side of its active work chat, or starts a new chat on the Canvas side if none exists yet. */
@@ -4662,17 +4675,21 @@ export class Controller {
     // (a double Enter while a skill is read or the chat is saved) still goes only once.
     const shown = opts.fromDraft || !opts.attachments ? this.shownRec() : undefined;
     // Words that are not the box's draft (a starter, a template, Continue) have no draft to fence: the same ones, pressed again
-    // before the first press has gone out, are that press.
-    const going = opts.fromDraft ? undefined : { sess, text: t, attachments: opts.attachments ?? this.state.attachments };
-    if (going && this.sending.some((x) => x.sess === sess && x.text === t && JSON.stringify(x.attachments) === JSON.stringify(going.attachments))) return;
+    // before the first press has gone out, are that press, and end as it does.
+    const chips = opts.attachments ?? this.state.attachments;
+    const twin = opts.fromDraft ? undefined : this.sending.find((x) => x.sess === sess && x.text === t && JSON.stringify(x.attachments) === JSON.stringify(chips));
+    if (twin) return twin.out;
+    let tell: (sent: boolean | undefined) => void = () => {};
+    const going = opts.fromDraft ? undefined : { sess, text: t, attachments: chips, out: new Promise<boolean | undefined>((r) => { tell = r; }) };
     const fenced = this.unsent.fence(shown ?? (opts.fromDraft ? `draft:${this.draftKey(convId) ?? "new"}@${draftRev ?? 0}` : undefined));
     // A new chat's first message is on its way from here: New pressed meanwhile treats that chat as started (`newChat`).
     // (Not one sent while the new chat is becoming its chat: that goes to the chat's own session.)
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     if (going) this.sending.push(going);
+    let out: boolean | undefined;
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, sendPermission, reviewedModel,
+      out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, sendPermission, reviewedModel,
         recoveredRoute && recoveryId ? { id: recoveryId, route: recoveredRoute } : undefined);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
@@ -4681,6 +4698,7 @@ export class Controller {
       return out;
     } finally {
       if (going) this.sending = this.sending.filter((x) => x !== going);
+      tell(out);
       if (fromSlot) {
         const n = (this.starting.get(sess) ?? 1) - 1;
         if (n > 0) this.starting.set(sess, n);

@@ -4,6 +4,7 @@
 import { afterEach, expect, it } from "vitest";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import { parseGraph, saveGraph } from "../src/core/task-graph";
+import { parseLaunch } from "../src/core/launch";
 import type { CompleteRequest, Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { UNSENT_KEY } from "../src/ui/unsent";
@@ -180,7 +181,7 @@ it("a starter, a template or Continue pressed twice at once goes out once", asyn
   await wait();
   expect(requests).toHaveLength(2);
   const run = c.state.conv?.lastRunId ?? "";
-  expect(await Promise.all([c.continueRun(run), c.continueRun(run)])).toEqual([true, false]);
+  expect(await Promise.all([c.continueRun(run), c.continueRun(run)])).toEqual([true, true]);
   await c.session.idle();
   await wait();
   expect(requests).toHaveLength(3);
@@ -267,4 +268,21 @@ it("a message with pages in another script and a picture goes out, and its saved
   go();
   await c.session.idle();
   expect(requests).toHaveLength(2);
+});
+
+it("words asked for elsewhere that could not be sent wait in the message box, or with their chat when it was left", async () => {
+  const { c, id } = await refused("Book a table");
+  // The palette asks in the open chat, which takes nothing until its unsent message is settled.
+  c.applyLaunch(parseLaunch({ prompt: "When is the dentist?", send: true, source: "palette" }));
+  await wait();
+  expect(c.state.error).toContain("Resolve the unsent message");
+  expect(c.state.prefill?.text).toBe("When is the dentist?");
+  c.consumePrefill(c.state.prefill?.n ?? 0);
+  c.applyLaunch(parseLaunch({ prompt: "And the barber?", send: true, source: "palette" }));
+  c.newChat();
+  await wait();
+  expect(c.state.prefill).toBeUndefined();
+  await c.refreshUnsent();
+  await c.open(id);
+  expect(c.state.recovered.map((r) => ({ text: r.text, for: r.fromConv }))).toEqual([{ text: "And the barber?", for: id }]);
 });
