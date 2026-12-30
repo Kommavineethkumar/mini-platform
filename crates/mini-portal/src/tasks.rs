@@ -249,6 +249,9 @@ pub struct TaskPatch {
     /// Position inside the target column (default: the end).
     #[serde(default)]
     pub index: Option<usize>,
+    /// With `index`: the task it was put right under. While that one is in the column it says the place, not the number.
+    #[serde(default)]
+    pub above: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub assignee: Option<Option<AssigneeIn>>,
     /// Ignored, as on create.
@@ -300,7 +303,7 @@ impl TaskPatch {
     fn only_reassigns_to(&self) -> Option<&str> {
         // Every field is named, so one added later does not ride along with a manager's reassignment unnoticed.
         // `via` only says an agent or app made the change for the caller; the assignment is still the manager's.
-        let TaskPatch { base: _, reviewed_revision: _, title, notes, column, workflow_revision: _, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
+        let TaskPatch { base: _, reviewed_revision: _, title, notes, column, workflow_revision: _, index, above: _, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
         let untouched = title.is_none()
             && notes.is_none()
             && column.is_none()
@@ -446,6 +449,9 @@ pub struct MoveIn {
     pub reviewed_revision: Option<String>,
     #[serde(default)]
     pub index: Option<usize>,
+    /// The task it was put right under, as on a patch.
+    #[serde(default)]
+    pub above: Option<String>,
     #[serde(default)]
     pub force: bool,
     /// An agent or app moving the card for the caller, as on a patch (the caller's host stamps it).
@@ -3340,7 +3346,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.assigned_app.as_deref(), t.work.as_ref())?;
     }
     if moved {
-        reposition(tx, &board, &t.id, &target_column, p.index)?;
+        reposition(tx, &board, &t.id, &target_column, p.index, p.above.as_deref())?;
         t.column_id = target_column.clone();
     }
     if !fields.is_empty() {
@@ -3544,6 +3550,7 @@ pub fn move_task(tx: &mut Tx<'_>, user: &User, id: &str, m: MoveIn) -> MiniResul
             workflow_revision: m.workflow_revision,
             reviewed_revision: m.reviewed_revision,
             index: m.index,
+            above: m.above,
             force: m.force,
             via: m.via,
             via_app: m.via_app,
@@ -3893,13 +3900,15 @@ pub fn place(ids: &[String], id: &str, index: Option<usize>) -> Vec<String> {
     out
 }
 
-/// Puts `id` into `column` at `index` and renumbers the columns it touches 0..n.
+/// Puts `id` into `column` at `index` and renumbers the columns it touches 0..n. The number was counted on the board that person
+/// was looking at, which a teammate may have changed since: while `above` is in the column, the place is right under it.
 fn reposition(
     tx: &mut Tx<'_>,
     board: &Board,
     id: &str,
     column: &str,
     index: Option<usize>,
+    above: Option<&str>,
 ) -> MiniResult<()> {
     let rows = tx.task_positions_for_board(&board.id)?;
     let mut moving_col: Option<&str> = None;
@@ -3917,6 +3926,8 @@ fn reposition(
     let moving_col = moving_col.ok_or_else(|| MiniError::not_found("Task not found."))?;
     dest_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
     let dest: Vec<String> = dest_rows.into_iter().map(|(tid, _, _)| tid.to_string()).collect();
+    let under = above.and_then(|a| dest.iter().filter(|tid| *tid != id).position(|tid| tid == a));
+    let index = index.map(|i| under.map_or(i, |u| u + 1));
     for (i, tid) in place(&dest, id, index).iter().enumerate() {
         let cur = by_id.get(tid.as_str()).copied();
         if cur

@@ -63,6 +63,8 @@ describe("portal client: milestones, dependencies, forced moves and approvals", 
     expect(Object.keys(last().body as object)).not.toContain("force");
     await projectApi.moveTask("t1", { column: "doing", index: 0, force: true });
     expect(last().body).toEqual({ column: "doing", index: 0, force: true });
+    await projectApi.moveTask("t1", { column: "doing", index: 2, above: "t7" });
+    expect(last().body).toEqual({ column: "doing", index: 2, above: "t7" });
   });
 
   it("sends milestone, risk and force with a task edit, and milestone and risk with a new task", async () => {

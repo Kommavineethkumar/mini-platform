@@ -11,7 +11,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
+import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, indexFromY, isEmptyValue, missingRequired, moveLocal, taskAbove, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -1988,6 +1988,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur), row }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at ?? (row && cur.column === column ? (totalByColumn[column] ?? []).findIndex((t) => t.id === id) : undefined), Date.now(), row && { change: row, back: rowBack(row, cur) }) : null;
     const before = tasks;
+    // A teammate may have changed the column since this board was read, so the place goes by the card it was put under.
+    const under = personal ? undefined : taskAbove(tasks, id, column, at, (t) => !onlyHere(t)), placed = { index: at, ...(under ? { above: under } : {}) };
     const place = () => {
       bring.current = id;
       setData((d) => {
@@ -2026,11 +2028,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       // Task reads first advertised an exact revision for PATCH. Older move endpoints can ignore it.
       const done = reviewed
-        ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
+        ? await api.updateTask(id, { column, ...placed, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
         : row
           // Its base goes with it, so what a teammate just changed is not written over.
-          ? await api.updateTask(id, { ...(cur.column === column ? {} : { column, workflowRevision: workflow?.revision, ...(force ? { force } : {}) }), ...(at === undefined ? {} : { index: at }), ...row.patch, base: cur })
-          : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
+          ? await api.updateTask(id, { ...(cur.column === column ? {} : { column, workflowRevision: workflow?.revision, ...(force ? { force } : {}) }), ...(at === undefined ? {} : placed), ...row.patch, base: cur })
+          : await api.moveTask(id, { column, ...placed, force, workflowRevision: workflow?.revision });
       const exactDestination = done?.id === id && done.boardId === cur.boardId && done.column === column;
       if (saved && checkStore) {
         // A fulfilled PATCH can still leave completion unconfirmed. Keep the recovery check until

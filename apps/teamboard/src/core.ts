@@ -234,6 +234,13 @@ export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, 
   return out;
 }
 
+/** The task that `id` goes right under at `index` of a column, itself not counted; none at the top. `there`: which ones the Portal knows. */
+export function taskAbove(tasks: readonly Task[], id: string, column: string, index: number | undefined, there: (id: string) => boolean = () => true): string | undefined {
+  if (index === undefined) return undefined;
+  const list = tasks.filter((t) => t.column === column && t.id !== id).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  return list.slice(0, Math.max(0, index)).filter((t) => there(t.id)).at(-1)?.id;
+}
+
 /**
  * The same placement the portal does: remove the task, insert it at `index` (clamped, default the end) in
  * `column`, renumber the two columns it touches. Used to show a drop at once, before the portal answers.

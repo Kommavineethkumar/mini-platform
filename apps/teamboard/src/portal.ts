@@ -216,8 +216,8 @@ function readCompletionReference(value: unknown): CompletionReference | undefine
   return { revision, availability, item: { kind, number, title, state } };
 }
 export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
-export interface TaskPatch { base?: Partial<Task> & { was?: number }; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
-export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
+export interface TaskPatch { base?: Partial<Task> & { was?: number }; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; /** As on `MoveArgs`. */ above?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface MoveArgs { column: string; index?: number; /** The task it was put right under. It says the place while it is in the column, `index` otherwise: a teammate may have changed the column since. */ above?: string; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
 
@@ -403,6 +403,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     moveTask: (id: string, to: string | MoveArgs, index?: number) => {
       const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
       const body: MoveArgs = { column: a.column, index: a.index };
+      if (a.above) body.above = a.above;
       if (a.force) body.force = true;
       if (a.workflowRevision) body.workflowRevision = a.workflowRevision;
       return c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/move`, body).then((r) => r.task);

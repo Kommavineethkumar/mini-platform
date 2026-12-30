@@ -785,6 +785,34 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
 }
 
 #[test]
+fn a_card_lands_under_the_one_it_was_put_under_after_a_teammate_changed_the_column() {
+    let p = start();
+    let c = crew(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let add = |title: &str, column: &str| p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": title, "column": column})))["task"]["id"].as_str().unwrap().to_string();
+    let (one, two, three) = (add("One", "doing"), add("Two", "doing"), add("Three", "doing"));
+    let (mine, new) = (add("Mine", "todo"), add("New", "todo"));
+    let doing = || column_titles(&p.ok(p.get(&format!("{ws}/board"), &c.rahul)), "doing");
+
+    // Rahul saw One, Two, Three and put his under Two, at 2. Meanwhile Priya put New at the top.
+    p.ok(p.post(&format!("/tasks/{new}/move"), &c.priya, json!({"column": "doing", "index": 0})));
+    p.ok(p.post(&format!("/tasks/{mine}/move"), &c.rahul, json!({"column": "doing", "index": 2, "above": two})));
+    assert_eq!(doing(), ["New", "One", "Two", "Mine", "Three"]);
+    // Inside its own column the moved task itself does not count; the same on a patch.
+    p.ok(p.patch(&format!("/tasks/{mine}"), &c.rahul, json!({"index": 0, "above": three})));
+    assert_eq!(doing(), ["New", "One", "Two", "Three", "Mine"]);
+    // One that left the column, was deleted, or is the task itself, says nothing: the number does.
+    p.ok(p.post(&format!("/tasks/{two}/move"), &c.priya, json!({"column": "review"})));
+    for above in [two.as_str(), "tsk_gone", mine.as_str()] {
+        p.ok(p.post(&format!("/tasks/{mine}/move"), &c.rahul, json!({"column": "doing", "index": 1, "above": above})));
+        assert_eq!(doing(), ["New", "Mine", "One", "Three"], "above {above}");
+    }
+    // Without a number a move still goes to the end, and a column alone moves nothing within it.
+    p.ok(p.post(&format!("/tasks/{one}/move"), &c.rahul, json!({"column": "doing", "above": new})));
+    assert_eq!(doing(), ["New", "Mine", "One", "Three"]);
+}
+
+#[test]
 fn one_task_says_where_it_stands_to_those_who_can_see_it_only() {
     let p = start();
     let c = crew(&p);

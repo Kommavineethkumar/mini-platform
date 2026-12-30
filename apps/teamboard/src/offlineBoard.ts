@@ -92,7 +92,7 @@ export const notReached = (e: unknown): boolean => { const c = codeOf(e); return
 const notNow = (e: unknown): boolean => { const c = codeOf(e); return notReached(e) || c === "unauthenticated" || c === "rate_limited" || c === "capability_not_granted"; };
 const trimmed = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 
-const META = ["base", "workflowRevision", "reviewedRevision", "index", "force", "via", "viaApp", "assigneeLabel"];
+const META = ["base", "workflowRevision", "reviewedRevision", "index", "above", "force", "via", "viaApp", "assigneeLabel"];
 const parts = (p: TaskPatch): string[] => Object.keys(p).filter((k) => !META.includes(k) && (p as Record<string, unknown>)[k] !== undefined);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -154,7 +154,7 @@ export function overlay(b: BoardData, ops: readonly Op[], me?: Me): BoardData {
 
 /** One change on top of another of the same task: the newest words, and what the task was before the first of them. Null once nothing is left. */
 export function folded(op: ChangeOp | undefined, id: string, at: number, title: string, patch: TaskPatch, was: Partial<Task>): ChangeOp | null {
-  const { base: given, workflowRevision: _w, reviewedRevision: _r, ...p } = patch;
+  const { base: given, workflowRevision: _w, reviewedRevision: _r, above: _a, ...p } = patch;
   const base: Record<string, unknown> = { ...op?.base };
   const next = { ...op?.patch, ...p } as Record<string, unknown>;
   if (p.fields) next.fields = { ...(op?.patch.fields ?? {}), ...p.fields };
@@ -421,13 +421,13 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
   /** A change as it goes to the Portal, placed under the task it was put under here, wherever that is by now. */
   function asSent(op: ChangeOp, b: BoardData): TaskPatch {
     const revision = op.patch.column !== undefined ? b.board.reviewWorkflow?.revision : undefined, { above } = op;
-    let { index } = op.patch;
+    let { index } = op.patch, under: string | undefined;
     if (index !== undefined && above !== undefined) {
       const list = inColumn(b.tasks, op.patch.column ?? b.tasks.find((t) => t.id === op.id)?.column).filter((t) => t.id !== op.id);
-      const at = above === null ? 0 : list.findIndex((t) => t.id === (sent.get(above) ?? above)) + 1;
-      if (above === null || at > 0) index = at;
+      const real = above === null ? undefined : sent.get(above) ?? above, at = list.findIndex((t) => t.id === real) + 1;
+      if (above === null || at > 0) { index = at; under = real; }
     }
-    return { ...op.patch, ...(index === undefined ? {} : { index }), base: op.base, ...(revision ? { workflowRevision: revision } : {}) };
+    return { ...op.patch, ...(index === undefined ? {} : { index }), ...(under ? { above: under } : {}), base: op.base, ...(revision ? { workflowRevision: revision } : {}) };
   }
   /** The parts of a change that was turned down, one after another: what the Portal takes is saved, and the rest is said. */
   async function sendApart(op: ChangeOp, pieces: readonly ChangeOp[], there: { board: BoardData }): Promise<boolean> {
@@ -556,7 +556,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     return keep(id, (k) => {
       const op = k.ops.find((x) => x.id === id);
       if (op?.kind === "add") {
-        const { base: _b, workflowRevision: _w, index: _i, force: _f, ...p } = patch;
+        const { base: _b, workflowRevision: _w, index: _i, above: _a, force: _f, ...p } = patch;
         return { ...k, ops: k.ops.map((x) => (x === op ? { ...op, input: { ...op.input, ...p, ...(p.fields ? { fields: withFields(op.input.fields as Task["fields"], p.fields) } : {}) } as NewTask } : x)) };
       }
       const next = folded(op, id, clock(), now.title, patch, now), put = (as: ChangeOp | null) => (op ? k.ops.flatMap((x) => (x === op ? (as ? [as] : []) : [x])) : as ? [...k.ops, as] : k.ops);

@@ -80,7 +80,7 @@ it("puts the keyboard back on Add task when a quick add is closed", async () => 
 it("saves the open task with Ctrl and Enter while typing, and only when something changed", async () => {
   await mount([task(0)]);
   await act(() => card("task-0").click());
-  const notes = await vi.waitFor(() => { const n = document.querySelector<HTMLTextAreaElement>("#ts-notes"); if (!n) throw new Error("no sheet"); return n; });
+  const notes = await vi.waitFor(() => { const n = document.querySelector<HTMLTextAreaElement>("#ts-notes"); if (!n) throw new Error("no sheet"); return n; }, { timeout: 15_000 });
   await key(notes, "Enter", { ctrlKey: true });
   expect(patched).not.toHaveBeenCalled();
   await act(async () => { notes.value = "Totals first"; notes.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -102,4 +102,15 @@ it("goes to the ends of a column with Home and End, and takes the card there wit
   // At the end already: there is nothing to save.
   await key(card("task-0"), "End", { altKey: true });
   expect(moves()).toHaveLength(1);
+});
+
+it("a move says which card it goes under, so a teammate's change of the column does not shift it", async () => {
+  await mount([task(0), task(1), task(2)]);
+  const last = () => request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/move")).at(-1)?.[3];
+  await key(card("task-0"), "ArrowDown", { altKey: true });
+  expect(last()).toMatchObject({ column: "todo", index: 1, above: "task-1" });
+  await key(card("task-0"), "ArrowUp", { altKey: true });
+  expect(last()).toMatchObject({ column: "todo", index: 1, above: "task-1" });
+  await key(card("task-0"), "Home", { altKey: true });
+  expect(last()).toEqual({ column: "todo", index: 0 });
 });

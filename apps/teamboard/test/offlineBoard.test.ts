@@ -222,16 +222,19 @@ describe("without a connection", () => {
     const p = portal();
     p.tasks = ["a", "b", "c", "d", "e"].map((id, order) => task(id, { order }));
     const b = open(p), order = () => [...p.tasks].sort((x, y) => x.order - y.order).map((t) => t.id).join("");
+    const save = p.api.updateTask, under: unknown[] = [];
+    p.api.updateTask = async (id, patch) => { under.push([id, patch.above]); return save(id, patch); };
     await b.api.board(); b.remember(ME); await settle();
     p.up = false;
     await b.read().catch(() => {});
-    await b.api.moveTask("e", { column: "todo", index: 1 }); // under a
+    await b.api.moveTask("e", { column: "todo", index: 1, above: "a" }); // under a
     await b.api.moveTask("d", { column: "todo", index: 2 }); // under e
     await b.api.moveTask("c", { column: "todo", index: 0 }); // to the top
     p.up = true;
     p.tasks = moveLocal([...p.tasks, task("x", { order: 9 }), task("y", { order: 10 })], "a", "todo", 6); // a teammate added two and put a last
     await b.api.board();
     expect(order()).toBe("cbxyaed");
+    expect(under).toEqual([["e", "a"], ["d", "e"], ["c", undefined]]); // the Portal hears it too: it may change once more on the way
     expect(b.now().refused).toEqual([]);
   });
 
