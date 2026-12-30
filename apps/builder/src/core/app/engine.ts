@@ -16,7 +16,7 @@ import { namingOf, renameInPage, withNaming } from "../naming";
 import type { Minded } from "../appnotes";
 import type { AppDraft, CapDraft, Draft, Said, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
-import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
+import { applyEdits, type EditResult, type EditFailure, preferFullDocument } from "./edits";
 import { beforeText, KEEP_MAX_TOKENS, keepText, lostText } from "./keepPrompt";
 import { ABOUT_LOOK, type Lost, lostBetween, lostForPeople } from "./kept";
 import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
@@ -1076,6 +1076,9 @@ async function withOldTests(request: TurnRequest, candidate: Candidate, had: rea
 /** A fault found by using the app, by the everyday run or by one of the app's own tests. */
 const ofUse = (code: string): boolean => EVERYDAY_CODES.has(code) || isTestCode(code);
 
+/** The page with every block that fits. For the looks at the end only, where no block needs another. */
+const fitting = (edited: EditResult): string => (edited.ok ? edited.html : edited.partial);
+
 /**
  * The design review (designReview.ts): the first screen as measured, read against the brief's LOOK and a short rubric, and answered
  * with "@@OK" or edit blocks. What it changes is kept only when the app's work is left alone (`sameWork`), the app still runs, and
@@ -1093,11 +1096,12 @@ async function reviewDesign(request: TurnRequest, candidate: Candidate, plan: st
     if (reviewHolds(reply)) return undefined;
     const parsed = parseReply(reply);
     if (parsed.kind !== "edits") return undefined;
-    const edited = applyEdits(candidate.html, parsed.blocks);
-    if (!edited.ok) return undefined;
+    // Each block is a change of its own, and all of it is looked at below: one that does not fit is no reason to lose the others.
+    const html = fitting(applyEdits(candidate.html, parsed.blocks));
+    if (html === candidate.html) return undefined;
     request.emit(PROGRESS.designFix);
     const found: string[] = [];
-    const fixed = clean({ ...candidate, html: edited.html }, found, style);
+    const fixed = clean({ ...candidate, html }, found, style);
     if (fixed.html === candidate.html || !sameWork(candidate.html, fixed.html)) return undefined;
     const now = await inspect(request, fixed);
     const fresh = (list: readonly RepairProblem[], old: readonly RepairProblem[]) => list.some((p) => !old.some((q) => q.code === p.code));
@@ -1174,9 +1178,9 @@ async function makeEasy(request: TurnRequest, candidate: Candidate, old: string 
       try {
         const reply = await stream(request, messages, best.html, { limit: EASE_MAX_TOKENS });
         const parsed = reviewHolds(reply) ? undefined : parseReply(reply);
-        const edited = parsed?.kind === "edits" ? applyEdits(best.html, parsed.blocks) : undefined;
+        const html = parsed?.kind === "edits" ? fitting(applyEdits(best.html, parsed.blocks)) : best.html;
         // What it drew anew may want the same small things as the rest.
-        if (edited?.ok && (await better(edited.html))) await byCode();
+        if (html !== best.html && (await better(html))) await byCode();
       } catch (e) {
         if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
       }

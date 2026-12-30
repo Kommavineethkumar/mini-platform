@@ -1,7 +1,7 @@
 // Edit protocol for the html app engine (build plan §1.3). `parseBlocks` in format.ts reads the
 // SEARCH/REPLACE blocks; this module finds each SEARCH in the current file and applies the
-// blocks in order. Matching is tolerant in three tiers (exact, trailing whitespace, indentation),
-// and the whole edit is atomic: one failed block means nothing is committed.
+// blocks in order. Matching is tolerant in four tiers (exact, trailing whitespace, indentation, any
+// whitespace), and the whole edit is atomic: one failed block means nothing is committed.
 // Pure: no DOM, no Preact.
 import { type EditBlock, withoutBlocks } from "./format";
 
@@ -81,7 +81,25 @@ function findMatch(text: string, search: string): Match {
   const wanted = search.split("\n");
   const trailing = lineMatch(lines, wanted, (line) => line.trimEnd(), false);
   if (trailing.kind !== "none") return trailing;
-  return lineMatch(lines, wanted, (line) => line.trim(), true);
+  const shifted = lineMatch(lines, wanted, (line) => line.trim(), true);
+  return shifted.kind !== "none" ? shifted : looseMatch(text, search);
+}
+
+/** So few signs are found by chance. */
+const LOOSE_MIN = 16;
+/** Tier 4: the same signs in the same order, with a space or a line break more or less somewhere, in one place only. */
+function looseMatch(text: string, search: string): Match {
+  const want = search.replace(/\s+/g, "");
+  if (want.length < LOOSE_MIN) return { kind: "none" };
+  const at: number[] = [];
+  let bare = "";
+  for (let i = 0; i < text.length; i++) if (!/\s/.test(text[i])) { at.push(i); bare += text[i]; }
+  const first = bare.indexOf(want);
+  if (first < 0) return { kind: "none" };
+  if (bare.indexOf(want, first + 1) >= 0) return { kind: "none" };
+  const from = at[first], to = at[first + want.length - 1] + 1;
+  // What stands around the words in SEARCH and REPLACE is the model's own; the file keeps its.
+  return { kind: "one", apply: (replace) => text.slice(0, from) + replace.trim() + text.slice(to) };
 }
 
 /** Tier 1: the SEARCH text appears verbatim, exactly once. */

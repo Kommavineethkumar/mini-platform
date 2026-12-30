@@ -50,6 +50,17 @@ describe("applyEdits: matching tiers", () => {
     expect(r.html).toContain('  function render() {\n    list.textContent = "";\n    count.textContent = "0";\n  }\n  render();');
   });
 
+  it("matches when a space or a line break inside is another one, and only in one place", () => {
+    const source = '<script>\nconst t = {"started":"date","status":"choice: Active"};\nfunction go() { return 1; }\n</script>';
+    const one = applyEdits(source, [{ search: '{"started":"date", "status": "choice: Active"}', replace: '{"started":"date","time":"text","status":"choice: Active"}' }]);
+    expect(one).toMatchObject({ ok: true, html: source.replace('"date",', '"date","time":"text",') });
+    const two = applyEdits(source, [{ search: "function go() {\n  return 1;\n}", replace: "function go() {\n  return 2;\n}" }]);
+    expect(two).toMatchObject({ ok: true, html: expect.stringContaining("\nfunction go() {\n  return 2;\n}\n</script>") });
+    expect(applyEdits(`${source}${source}`, [{ search: "function go() {\n  return 1;\n}", replace: "x" }]).ok).toBe(false);
+    // A short one could stand anywhere.
+    expect(applyEdits("a + b\n", [{ search: "a+b", replace: "x" }]).ok).toBe(false);
+  });
+
   it("reports the line numbers of an ambiguous match", () => {
     const src = "<p>a</p>\n<p>b</p>\n<p>a</p>\n";
     const r = failed(applyEdits(src, [{ search: "<p>a</p>", replace: "<p>c</p>" }]));

@@ -137,6 +137,11 @@ describe("before an app is handed over", () => {
     expect((await made(turn([APP, REAL_BUTTON], { smoke: breaks }).req)).app?.html).toContain('<div class="open" id="open">');
   });
 
+  it("keeps the blocks that fit when another of the same reply does not", async () => {
+    const html = (await made(turn([APP, `${edit("<p>Not in this file at all</p>", "<p>")}\n${REAL_BUTTON}`]).req)).app?.html;
+    expect(html).toContain('<button class="open" id="open">');
+  });
+
   it("asks no model with a small memory", async () => {
     const { req, calls } = turn([APP], { contextWindow: 8192 });
     expect((await made(req)).app?.html).toContain(".quiet2 { color: var(--muted) !important; }");
