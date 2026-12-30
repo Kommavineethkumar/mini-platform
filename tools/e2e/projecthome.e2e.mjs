@@ -113,9 +113,9 @@ async function joinByInvite(h, who) {
 // ---- the Portal's project-home model and task normaliser, bundled from their TypeScript source (what the sheet runs)
 async function loadHome() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite")); // esbuild, as vite ships it
-  // `./host` is the app's bridge to the shell (browser only); the normaliser never touches it.
-  const stubHost = { name: "stub-host", setup(b) { b.onResolve({ filter: /^\.\/host$/ }, () => ({ path: "host", namespace: "stub" })); b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const mini = {}; export const toPortalError = (e) => e;", loader: "js" })); } };
-  const built = await req("esbuild").build({ stdin: { contents: `export * from "./src/projectHome.ts"; export { normTask } from "./src/portal.ts";`, resolveDir: join(root, "apps/portal"), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", plugins: [stubHost] });
+  // `@mini/sdk` is the bridge to the shell (browser only), and nothing here calls it. The app's own host.ts stays real, so a name it gains is found.
+  const stubSdk = { name: "stub-sdk", setup(b) { b.onResolve({ filter: /^@mini\/sdk$/ }, () => ({ path: "sdk", namespace: "stub" })); b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const mini = {}; export class MiniApiError extends Error {}", loader: "js" })); } };
+  const built = await req("esbuild").build({ stdin: { contents: `export * from "./src/projectHome.ts"; export { normTask } from "./src/portal.ts";`, resolveDir: join(root, "apps/portal"), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "error", plugins: [stubSdk] });
   const file = join(tmpRoot, "home.mjs");
   writeFileSync(file, built.outputFiles[0].text);
   return import(pathToFileURL(file).href);
