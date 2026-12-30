@@ -351,6 +351,19 @@ describe("heartbeat runs", () => {
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx)).status).toBe("partial");
   });
 
+  it("a deleted chat leaves what the routine asks as it was, without the event that started it, and brings no deleted routine back", async () => {
+    let gone = () => {};
+    const c = fakeCtx({ invoke: () => { gone(); throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: "conv_1" } }); } });
+    const { routine } = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "Any news?", mode: "full", triggerOnEvent: "browser.bookmarked", cooldownSec: 0 } as never, c.ctx);
+    const happens = async () => { await worker["recipes.trigger.event.v1"]({ event: "browser.bookmarked", payload: { url: "https://a.example" } } as never, { ...c.ctx, actor: { kind: "app", appId: "dev.mini.browser" } as never }); await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx); };
+    await happens();
+    expect(c.store.get(`routine:${routine.id}`)).toMatchObject({ enabled: false, mode: routine.mode, heartbeat: { prompt: "Any news?" } });
+    await worker["recipes.routine.resume.v1"]({ id: routine.id }, c.ctx);
+    gone = () => { c.store.delete(`routine:${routine.id}`); };
+    await happens();
+    expect(c.store.has(`routine:${routine.id}`)).toBe(false);
+  });
+
   it("a deleted chat pauses the routine with the reason, without failing", async () => {
     const { ctx, routine, store, sched } = await hb(() => { throw Object.assign(new Error("That chat no longer exists."), { code: "not_found", detail: { conversation: "conv_1" } }); });
     const rec = await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx);

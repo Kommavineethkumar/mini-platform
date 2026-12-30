@@ -421,7 +421,9 @@ async function fireHeartbeat(ctx: WorkerCtx, routine: Routine, id: string, start
     const d = errDetail(e);
     if (code === "not_found" && (d.conversation !== undefined || /no longer exists/i.test(errText(e)))) {
       // Nothing to continue any more: switch the routine off instead of failing every time.
-      await pauseWithReason(ctx, routine, "The chat was deleted.");
+      // As it is kept: this one may have what happened in its prompt, and may have been changed or deleted while the chat ran.
+      const kept = await kv.get<Routine>(ctx, KEY.routine + id);
+      if (kept) await pauseWithReason(ctx, kept, "The chat was deleted.");
       return { rec: done("error", "The chat was deleted, so the routine is paused.", { error: "The chat was deleted." }), paused: true };
     }
     if (d.reason === "not_accepted") return { rec: done("skipped", "The bot's rules never take a heartbeat like this, so it did not run.") };
