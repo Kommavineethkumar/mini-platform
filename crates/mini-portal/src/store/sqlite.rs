@@ -30,7 +30,7 @@ use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservat
 use crate::events::{MembershipDelta, StreamScopes};
 use crate::model::*;
 use super::review_coverage::CoverageScope;
-use crate::tasks::{Board, Column, TaskComment, TaskRow};
+use crate::tasks::{Board, Column, TaskComment, TaskPlace, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde_json::Value;
@@ -3014,6 +3014,26 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
         approved_at: r.get(23)?,
     })
 }
+/// The `+` keeps SQLite from looking for the blocker among all tasks of the organisation, once for each task in the scope: with
+/// tens of thousands of tasks that took minutes.
+fn summary_edges_sql(scope_column: &str) -> String {
+    format!(
+        "SELECT d.task_id, d.depends_on_task_id FROM tasks a JOIN task_dependencies d ON d.task_id = a.id \
+         JOIN tasks b ON b.id = d.depends_on_task_id AND +b.org_id = a.org_id WHERE a.{scope_column} = ?1 AND a.project_id IS NOT NULL"
+    )
+}
+const PLACE_COLS: &str = "id, board_id, org_id, workspace_id, project_id, column_id, due";
+fn place_row(r: &Row) -> rusqlite::Result<TaskPlace> {
+    Ok(TaskPlace {
+        id: r.get(0)?,
+        board_id: r.get(1)?,
+        org_id: r.get(2)?,
+        workspace_id: r.get(3)?,
+        project_id: r.get(4)?,
+        column_id: r.get(5)?,
+        due: r.get(6)?,
+    })
+}
 fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     Ok(TaskComment {
         from: opt_col(r, 6, address_of)?,
@@ -4211,17 +4231,7 @@ impl SqliteTx<'_> {
             Some(id) => ("project_id", id),
             None => ("workspace_id", workspace_id),
         };
-        self.many(
-            &format!(
-                "SELECT d.task_id, d.depends_on_task_id
-                 FROM tasks a
-                 JOIN task_dependencies d ON d.task_id = a.id
-                 JOIN tasks b ON b.id = d.depends_on_task_id AND b.org_id = a.org_id
-                 WHERE a.{scope_column} = ?1 AND a.project_id IS NOT NULL"
-            ),
-            [scope_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        self.many(&summary_edges_sql(scope_column), [scope_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
     pub fn update_project(&mut self, p: &Project) -> MiniResult<()> {
         self.exec_dirty(false, "UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
@@ -5515,8 +5525,28 @@ impl SqliteTx<'_> {
         // Not a join: `json_each` has an `id` column of its own and `TASK_COLS` is unqualified.
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE id IN (SELECT value FROM json_each(?1))"), [list], task_row)
     }
-    pub fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>> {
-        self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE workspace_id = ?1 ORDER BY created_at DESC, id"), [workspace_id], task_row)
+    /// Where every task of a workspace, or of one of its projects, stands: what a summary counts, without its words.
+    pub fn task_places(&mut self, workspace_id: &str, project_id: Option<&str>) -> MiniResult<Vec<TaskPlace>> {
+        let (scope, id) = match project_id {
+            Some(id) => ("project_id", id),
+            None => ("workspace_id", workspace_id),
+        };
+        self.many(&format!("SELECT {PLACE_COLS} FROM tasks WHERE {scope} = ?1"), [id], place_row)
+    }
+    pub fn task_place(&mut self, id: &str) -> MiniResult<Option<TaskPlace>> {
+        self.one(&format!("SELECT {PLACE_COLS} FROM tasks WHERE id = ?1"), [id], place_row)
+    }
+    /// How many tasks each of these milestones has in each column of each board: `(milestone, a task there, how many)`.
+    pub fn milestone_places(&mut self, milestones: &[&str]) -> MiniResult<Vec<(String, TaskPlace, i64)>> {
+        if milestones.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = serde_json::to_string(milestones).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            &format!("SELECT {PLACE_COLS}, milestone_id, COUNT(*) FROM tasks WHERE milestone_id IN (SELECT value FROM json_each(?1)) GROUP BY milestone_id, board_id, column_id"),
+            [ids],
+            |r| Ok((r.get(7)?, place_row(r)?, r.get(8)?)),
+        )
     }
     pub fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(
@@ -9847,6 +9877,17 @@ mod tests {
         assert!(by_org.contains("(org_id=?)") && by_org.contains("task_comments_task (task_id=?)"), "{by_org}");
         let some = query_plan(&c, COMMENT_COUNTS_FOR, &[V::Text("[\"a\"]".into())]);
         assert!(some.contains("task_comments_task (task_id=?)"), "{some}");
+    }
+
+    /// Summing up a project looks up what each of its tasks waits on by that task, never among all tasks of the organisation.
+    #[test]
+    fn a_project_summary_finds_blockers_by_their_id() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        for scope in ["project_id", "workspace_id"] {
+            let plan = query_plan(&c, &summary_edges_sql(scope), &[rusqlite::types::Value::Text("x".into())]);
+            assert!(!plan.contains("org_id=?") && plan.contains(&format!("({scope}=?)")), "{plan}");
+        }
     }
 
     /// The latest bot message to an address: the same answer as the old whole-org query, read from the address's own

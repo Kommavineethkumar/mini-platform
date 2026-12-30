@@ -8,7 +8,7 @@ use crate::service::orgs::{find_project, find_ws as find_workspace};
 use crate::service::projects::project_json as base_project_json;
 use crate::service::{audit, clean_name, double_option};
 use crate::store::Tx;
-use crate::tasks::{self, TaskRow};
+use crate::tasks::{self, TaskPlace};
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -67,7 +67,7 @@ use tasks::clean_due as clean_date;
 
 fn task_last_columns<'a>(
     tx: &mut Tx<'_>,
-    rows: impl IntoIterator<Item = &'a TaskRow>,
+    rows: impl IntoIterator<Item = &'a TaskPlace>,
 ) -> MiniResult<HashMap<String, String>> {
     let mut last = HashMap::new();
     for task in rows {
@@ -87,24 +87,20 @@ fn task_last_columns<'a>(
     Ok(last)
 }
 
-fn progress(
-    rows: &[TaskRow],
-    last_columns: &HashMap<String, String>,
-) -> HashMap<String, (i64, i64)> {
+/// How many tasks each milestone has, and how many of them are done.
+fn progress(tx: &mut Tx<'_>, milestones: &[Milestone]) -> MiniResult<HashMap<String, (i64, i64)>> {
+    let ids: Vec<&str> = milestones.iter().map(|m| m.id.as_str()).collect();
+    let places = tx.milestone_places(&ids)?;
+    let last_columns = task_last_columns(tx, places.iter().map(|(_, place, _)| place))?;
     let mut counts = HashMap::new();
-    for task in rows {
-        if let Some(milestone_id) = &task.milestone_id {
-            let entry = counts.entry(milestone_id.clone()).or_insert((0, 0));
-            entry.0 += 1;
-            if last_columns
-                .get(&task.board_id)
-                .is_some_and(|last| last == &task.column_id)
-            {
-                entry.1 += 1;
-            }
+    for (milestone_id, place, n) in places {
+        let entry = counts.entry(milestone_id).or_insert((0, 0));
+        entry.0 += n;
+        if last_columns.get(&place.board_id) == Some(&place.column_id) {
+            entry.1 += n;
         }
     }
-    counts
+    Ok(counts)
 }
 
 fn milestone_json(m: &Milestone, counts: &HashMap<String, (i64, i64)>) -> Value {
@@ -147,9 +143,8 @@ fn audit_milestone(tx: &mut Tx<'_>, user: &User, action: &str, m: &Milestone) ->
     )
 }
 
-fn milestones_response(tx: &mut Tx<'_>, milestones: &[Milestone], rows: &[TaskRow]) -> MiniResult<Value> {
-    let columns = task_last_columns(tx, rows)?;
-    let counts = progress(rows, &columns);
+fn milestones_response(tx: &mut Tx<'_>, milestones: &[Milestone]) -> MiniResult<Value> {
+    let counts = progress(tx, milestones)?;
     Ok(json!({"milestones": milestones.iter().map(|m| milestone_json(m, &counts)).collect::<Vec<_>>() }))
 }
 
@@ -188,8 +183,7 @@ pub fn list_workspace_milestones(tx: &mut Tx<'_>, user: &User, workspace_id: &st
     let workspace = find_workspace(tx, workspace_id)?;
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(workspace.id.clone()))?;
     let milestones = tx.milestones_for_workspace(&workspace.id)?;
-    let rows = tx.tasks_for_workspace(&workspace.id)?;
-    milestones_response(tx, &milestones, &rows)
+    milestones_response(tx, &milestones)
 }
 
 pub fn create_workspace_milestone(
@@ -207,8 +201,7 @@ pub fn list_project_milestones(tx: &mut Tx<'_>, user: &User, project_id: &str) -
     let project = find_project(tx, project_id)?;
     perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
     let milestones = tx.milestones_for_project(&project.id)?;
-    let rows = tx.tasks_for_project(&project.id)?;
-    milestones_response(tx, &milestones, &rows)
+    milestones_response(tx, &milestones)
 }
 
 pub fn create_project_milestone(
@@ -254,9 +247,8 @@ pub fn patch_milestone(
     milestone.updated_at = now_ms();
     tx.update_milestone(&milestone)?;
     audit_milestone(tx, user, "milestone.update", &milestone)?;
-    let rows = tx.tasks_for_workspace(&milestone.workspace_id)?;
-    let columns = task_last_columns(tx, &rows)?;
-    Ok(json!({"milestone": milestone_json(&milestone, &progress(&rows, &columns))}))
+    let counts = progress(tx, std::slice::from_ref(&milestone))?;
+    Ok(json!({"milestone": milestone_json(&milestone, &counts)}))
 }
 
 pub fn delete_milestone(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
@@ -525,7 +517,7 @@ pub fn delete_project_update(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResu
 
 #[derive(Debug, Clone, Default)]
 struct RollupData {
-    tasks_by_project: HashMap<String, Vec<TaskRow>>,
+    tasks_by_project: HashMap<String, Vec<TaskPlace>>,
     done_by_task: HashMap<String, bool>,
     blocked_by_project: HashMap<String, i64>,
     member_counts: HashMap<String, i64>,
@@ -538,16 +530,13 @@ fn rollup_tasks(
     workspace_id: &str,
     project_id: Option<&str>,
 ) -> MiniResult<RollupData> {
-    let tasks = match project_id {
-        Some(id) => tx.tasks_for_project(id)?,
-        None => tx.tasks_for_workspace(workspace_id)?,
-    };
+    let tasks = tx.task_places(workspace_id, project_id)?;
     let edges = tx.project_summary_dependency_edges(workspace_id, project_id)?;
     let mut loaded_ids: HashSet<_> = tasks.iter().map(|task| task.id.as_str()).collect();
     let mut external_blockers = Vec::new();
     for (_, blocker_id) in &edges {
         if loaded_ids.insert(blocker_id.as_str()) {
-            external_blockers.extend(tx.task_by_id(blocker_id)?);
+            external_blockers.extend(tx.task_place(blocker_id)?);
         }
     }
 

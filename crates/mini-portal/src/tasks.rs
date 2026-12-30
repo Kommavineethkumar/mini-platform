@@ -125,6 +125,18 @@ pub struct TaskRow {
     pub content_by: BTreeSet<Writer>,
 }
 
+/// Where a task stands, without its words.
+#[derive(Debug, Clone)]
+pub struct TaskPlace {
+    pub id: String,
+    pub board_id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub column_id: String,
+    pub due: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskComment {
     pub id: String,
