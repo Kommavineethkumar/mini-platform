@@ -347,3 +347,16 @@ describe("up next", () => {
     const off = await put("Heat", "off"); expect(await order()).toEqual(["Alien", "Dune"]); expect((await put("Heat", "off")).undo).toBeNull(); await undo(off.undo); expect(await order()).toEqual(["Alien", "Heat", "Dune"]); await expect(run("watchread.upnext.v1", { name: "Heat", to: "top" as never })).rejects.toThrow("first, last or off");
   });
 });
+
+it("a kind, a length or a state there is not is refused by name, not answered with an empty list", async () => {
+  await run("watchread.add.v1", { text: "Heat" });
+  const ask = (action: "watchread.list.v1" | "watchread.pick.v1", input: Record<string, unknown>) => run(action, input as never);
+  for (const action of ["watchread.list.v1", "watchread.pick.v1"] as const) {
+    await expect(ask(action, { kind: "movie" }), action).rejects.toMatchObject({ code: "invalid_input", message: "“kind” is film, series, book, podcast or game." });
+    await expect(ask(action, { length: "2 hours" }), action).rejects.toMatchObject({ code: "invalid_input", message: "“length” is short, evening or long." });
+  }
+  await expect(ask("watchread.list.v1", { state: "watched" })).rejects.toMatchObject({ code: "invalid_input", message: "“state” is waiting, underway or finished." });
+  // Left out, empty or null, it is no choice at all.
+  expect(await names({ kind: "" as never, length: null as never, state: undefined })).toEqual(["Heat"]);
+  expect((await ask("watchread.pick.v1", { kind: null, length: "" }) as Actions["watchread.pick.v1"]["output"]).of).toBe(1);
+});

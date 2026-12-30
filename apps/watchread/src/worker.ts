@@ -8,7 +8,7 @@ import { GOAL_KINDS, type GoalKind, goalName, type Goals, type GoalStand, goalWo
 import type { Given } from "./listFile";
 import { asWritten, compareRows, KIND_WORD, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, upNextOf, type Year, yearsOf } from "./rows";
 import {
-  asGiven, fieldsBack, findByName, fold, KINDS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
+  asGiven, fieldsBack, findByName, fold, KINDS, LENGTHS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
 import { holds, latestFirst, readThoughts, type Thought, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
@@ -88,6 +88,12 @@ async function readUnder(ctx: WorkerCtx, prefix: string): Promise<{ key: string;
   return entries;
 }
 const readState = async (ctx: WorkerCtx, state: State): Promise<Title[]> => (await readUnder(ctx, AT[state])).flatMap((e) => readTitle(e.value, state) ?? []);
+/** What to look for, with a word that is no kind, length or state refused: nothing would fit it, and "you have no films" would be wrong. */
+function known<T extends Wanted>(input: T | undefined): Partial<T> {
+  const one = (name: "kind" | "length" | "state", all: readonly string[]) => { if (input?.[name] && !all.includes(input[name])) throw problem(`“${name}” is ${all.slice(0, -1).join(", ")} or ${all.at(-1)}.`); };
+  one("kind", KINDS); one("length", LENGTHS); one("state", STATES);
+  return input ?? {};
+}
 const readAll = async (ctx: WorkerCtx, states: readonly State[] = STATES): Promise<Title[]> => (await Promise.all(states.map((s) => readState(ctx, s)))).flat();
 
 /** Writes and deletes together or not at all, as long as `checks` still hold. */
@@ -230,13 +236,13 @@ export default defineWorker<Actions>({
   },
 
   async "watchread.list.v1"(input, ctx) {
-    const { limit = 50, ...wanted } = input ?? {}, day = today();
+    const { limit = 50, ...wanted } = known(input), day = today();
     const [all, bin, goals] = await Promise.all([readAll(ctx), keysAt(ctx, BIN), goalsNow(ctx)]), rows = all.map((t) => rowOf(t, day)), found = search(rows, wanted).sort(compareRows);
     return { today: day, summary: summaryText(rows), titles: found.slice(0, Math.min(TITLES_MAX, Math.max(1, Math.floor(limit)))), count: found.length, total: rows.length, years: yearsOf(rows), goals, lists: listsOf(rows), deleted: bin.length };
   },
 
   async "watchread.pick.v1"(input, ctx) {
-    const { not = [], ...wanted } = input ?? {}, day = today();
+    const { not = [], ...wanted } = known(input), day = today();
     const fits = search((await readState(ctx, "waiting")).map((t) => rowOf(t, day)), wanted).filter((r) => !r.soon);
     return { title: pickOne(fits, Array.isArray(not) ? not : [], Math.random()), of: fits.length };
   },
