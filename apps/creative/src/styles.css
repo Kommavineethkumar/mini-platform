@@ -662,6 +662,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 @media (prefers-reduced-motion: reduce) { .creative-app .work, .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; } }
 :root[data-motion="reduced"] .creative-app .work, :root[data-motion="reduced"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }
+/* Several things can stand over the board at once (a stage, a round, a card on the table, a warm-up, Labs). The board keeps room to work in:
+   once they leave less than this, the page scrolls as one. */
+.creative-app.session { overflow-y: auto; }
+.creative-app .work { min-height: min(320px, 50vh); }
 /* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
    the stage and each lane's cards and add field all have room instead of being squeezed into what is left. */
 @media (max-height: 560px) {

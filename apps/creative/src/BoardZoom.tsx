@@ -376,7 +376,9 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   }, [centreOn, flyTo, layout, stopAll]);
   const toggleMap = () => setMapOn((was) => { keepMapOn(!was); sayRef.current(was ? "Map hidden" : "Map shown"); return !was; });
 
-  const beyond = !!layout && !!seen && beyondView(layout, seen.size, z), mapShown = mapOn && beyond;
+  const beyond = !!layout && !!seen && beyondView(layout, seen.size, z);
+  // In a small view the map would lie over most of what can be seen of the board.
+  const mapShown = mapOn && beyond && seen.size.h > 1.5 * MAP_FOOT;
   useLayoutEffect(() => { foot.current = mapShown ? MAP_FOOT : PILL_FOOT; apply(zRef.current); }, [mapShown, apply]);
   return (
     <div class="board-frame">
