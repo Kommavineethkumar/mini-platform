@@ -450,6 +450,20 @@ try {
     await a.page.close(); await b.page.close();
   });
 
+  await check("windows that come and go take none of the watches: after seventeen, a new one and one that stayed open still hear of a file from outside", async () => {
+    const asked = [], stayed = await open({ onPage: (p) => { onPage(p); } });
+    for (let i = 0; i < 17; i++) {
+      const v = await open({ onPage: (p) => { onPage(p); p.on("response", (r) => { if (r.url().endsWith("/cap/host.fs/watch")) asked.push(r.status()); }); } });
+      while (asked.length <= i) await v.page.waitForTimeout(50);
+      await v.page.close();
+    }
+    assert.deepEqual([...new Set(asked)], [200], `${asked}`);
+    const last = await open();
+    await last.page.waitForTimeout(500);
+    put("from-outside.txt", "here\n");
+    for (const v of [stayed, last]) { await row(v.frame, "from-outside.txt").waitFor(); await v.page.close(); }
+  });
+
   await check("the narrow sidebar layout opens a file full-width and has a Back to files button", async () => {
     const s = await t.open(APP, { slot: "sidebar-panel", w: 300, h: 520, onPage });
     await s.frame.waitForSelector(".file-row");
