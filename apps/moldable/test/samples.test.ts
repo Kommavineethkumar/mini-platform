@@ -18,6 +18,15 @@ describe("first run", () => {
     expect(new Set(orders.map((o) => o.status))).toEqual(new Set(["open", "shipped", "late"]));
     expect(orders.every((o) => o.customer && typeof o.total === "number")).toBe(true);
   });
+  it("the tabs that the scripts name are there to press", async () => {
+    const s = new Session(), named = /tabs above it \(([^)]+)\)/.exec(FIRST_SCRIPT)?.[1]?.split(", ");
+    // A pane shows four tabs and keeps the rest under More.
+    expect(s.views.viewsFor(await run(s, FIRST_SCRIPT)).slice(0, 4).map((v) => v.title)).toEqual(expect.arrayContaining(named ?? [""]));
+    // Under a snippet there are no tabs: they come with Inspect.
+    const hello = SAMPLE_PAGES.flatMap((p) => p.snippets).find((x) => x.id === "s_welcome_2")!.source;
+    expect(hello.split("\n")[0]).toMatch(/Inspect.*Raw.*Meta/);
+    expect(s.views.viewsFor(await run(s, hello)).slice(0, 5).map((v) => v.title)).toEqual(expect.arrayContaining(["Raw", "Meta"]));
+  });
   it("the example view shows the orders as a chart, and one changed word shows them another way", async () => {
     const s = new Session();
     const chart = async (script: string) => {

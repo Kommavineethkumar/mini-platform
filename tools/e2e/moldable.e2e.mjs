@@ -74,6 +74,20 @@ try {
     await frame.waitForSelector('[role="option"]:has-text("Order totals")');
     await snap(page, "moldable-spotter");
   });
+
+  await check("in a narrow pane every section stays in sight beside the inspector's button", async () => {
+    const { page: narrow, frame: f } = await t.open("dev.mini.moldable", { w: 320, h: 640 });
+    await f.fill('textarea[aria-label="Script"]', "[1, 2, 3]");
+    await f.click('button:has-text("Run and inspect")');
+    await f.click('button:has-text("Back")');
+    await f.getByRole("button", { name: "Show inspector" }).waitFor();
+    const list = f.getByRole("tablist", { name: "Sections" }), tabs = list.getByRole("tab");
+    assert.equal(await tabs.count(), 5);
+    const box = await list.boundingBox(), last = await tabs.last().boundingBox();
+    assert.ok(last.x + last.width <= box.x + box.width + 1, `Tools ends at ${last.x + last.width}, the row of sections at ${box.x + box.width}`);
+    await snap(narrow, "moldable-narrow");
+    await narrow.close();
+  });
 } finally {
   const errors = t.errors.filter((e) => !/favicon/.test(e));
   await t.close();

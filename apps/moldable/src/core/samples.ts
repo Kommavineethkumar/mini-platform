@@ -6,7 +6,7 @@ const lines = (...l: string[]): string => l.join("\n");
 
 export const FIRST_SCRIPT = lines(
   "// Press Run and inspect: the last line, orders, opens beside this script.",
-  "// Then press the tabs above it (Table, Items, Raw): each shows the same data in another way.",
+  "// Then press the tabs above it (Table, Columns, Groups): each shows the same data in another way.",
   "const orders = [",
   '  { id: 1, customer: "Ada", status: "open", total: 120 },',
   '  { id: 2, customer: "Grace", status: "shipped", total: 80 },',
@@ -203,7 +203,7 @@ export const SAMPLE_PAGES: Page[] = [
       "Practise on [[Orders]], then learn the recipe in [[Writing a view]].",
     )),
     snip("s_welcome_2", "script", lines(
-      "// Run me, then click the tabs above the result: Raw shows the fields, Meta says what the thing is.",
+      "// Run me, then press Inspect. Of its tabs, Raw shows the fields and Meta says what the thing is.",
       'const hello = { greeting: "hi", numbers: [1, 2, 3], nested: { deep: true } };',
       "hello",
     )),

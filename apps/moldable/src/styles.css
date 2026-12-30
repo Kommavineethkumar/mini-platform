@@ -26,7 +26,7 @@
 .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
 .mo-body[data-layout="bottom"] .mo-split { height: 5px; cursor: row-resize; }
 .mo-split:hover, .mo-split:focus-visible { background: var(--accent); }
-@media (max-width: 519px) { .mo-nav .mini-tabs > button { min-width: 40px; justify-content: center; } .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 519px) { .mo-nav .mini-tabs { gap: var(--sp-05); } .mo-nav .mini-tabs > button { min-width: 40px; justify-content: center; } .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* Play */
 .mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
