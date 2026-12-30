@@ -711,3 +711,67 @@ it("goes from the search box to the first entry found with Down", async () => {
   await key("ArrowDown", box);
   expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^tea/);
 });
+
+describe("quicker than the computer", () => {
+  /** Holds the next call of `action` until it is let go. */
+  function hold(action: string): () => void {
+    const call = shell.call;
+    let go = (): void => {};
+    const gate = new Promise<void>((r) => { go = r; });
+    shell.call = async (a, input) => { if (a === action) await gate; return call?.(a, input); };
+    return go;
+  }
+  const submit = async (f: HTMLInputElement): Promise<void> => { await act(async () => { f.form?.requestSubmit(); }); };
+
+  it("keeps the next entry that is typed while the one before is still being saved", async () => {
+    await open();
+    const go = hold("spending.add.v1"), f = await type(LINE, "40 bus");
+    await submit(f);
+    await type(LINE, "40 bus30 tea");
+    go();
+    await settle();
+    expect(rows()).toEqual(["bus Transport₹40"]);
+    expect((control(LINE) as HTMLInputElement).value).toBe("30 tea");
+    await submit(f);
+    await settle();
+    expect(rows()).toHaveLength(2);
+    expect((control(LINE) as HTMLInputElement).value).toBe("");
+  });
+  it("saves an entry and a budget once when Enter is pressed twice, so Undo still puts them back", async () => {
+    await run("spending.add.v1", { text: "40 bus" });
+    await open();
+    await press(/bus/, ".days li button, .days li [role=button], .days li a");
+    let go = hold("spending.update.v1");
+    const what = await type("What it was for", "metro");
+    await submit(what); await submit(what);
+    go();
+    await settle();
+    await press("Undo");
+    expect(rows()).toEqual(["bus Transport₹40"]);
+    await run("spending.limit.set.v1", { limit: 100 });
+    await settle();
+    await act(async () => { render(null, root); });
+    await open();
+    await press("More"); await press("Monthly budget", "button,[role=menuitem]");
+    go = hold("spending.limit.set.v1");
+    const each = await type("Each month (₹)", "900");
+    await submit(each); await submit(each);
+    go();
+    await settle();
+    expect(host.kv.get("book")).toMatchObject({ limit: 90_000 });
+    await press("Undo");
+    expect(host.kv.get("book")).toMatchObject({ limit: 10_000 });
+  });
+  it("says nothing is wrong when a new name of a category is saved with Enter and the field is left at once", async () => {
+    await run("spending.add.v1", { text: "40 bus" });
+    await open();
+    await press("More"); await press("Categories", "button,[role=menuitem]");
+    const go = hold("spending.category.save.v1"), f = await type("Name of Food", "Meals");
+    await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await act(async () => { f.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    go();
+    await settle();
+    expect(all("[role=dialog] [role=alert]").map((e) => e.textContent).filter(Boolean)).toEqual([]);
+    expect(control("Name of Meals")).toBeTruthy();
+  });
+});

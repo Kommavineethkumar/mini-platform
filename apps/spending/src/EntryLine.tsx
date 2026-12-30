@@ -18,7 +18,7 @@ const SAY_MS = 700;
 const LOOK_MS = 160, LOOK_MOST = 200;
 
 export function EntryLine({ desk, text, setText, inputRef, shown, entries, showMonth, onAdded }: {
-  desk: Desk; text: string; setText: (t: string) => void; inputRef: { current: HTMLInputElement | null };
+  desk: Desk; text: string; setText: (t: string | ((was: string) => string)) => void; inputRef: { current: HTMLInputElement | null };
   /** The month on screen, and how to show another one. */
   shown: string; /** Its entries. */ entries: readonly EntryOut[]; showMonth: (month: string) => void; onAdded: (id: string) => void;
 }) {
@@ -72,7 +72,10 @@ export function EntryLine({ desk, text, setText, inputRef, shown, entries, showM
     busy.current = true;
     try {
       const r = await spending.call("spending.add.v1", { amount: toDecimal(reading.minor, money.cash), what: reading.what, date: reading.date, moneyBack: back, ...(category ? { category: category.name } : {}) });
-      setText("");
+      // The next one may have been typed after it by now: only what was saved goes.
+      setText((t) => (t.startsWith(text) ? t.slice(text.length).trimStart() : t));
+      setChosen(null);
+      setSpent(false);
       const month = monthOf(r.entry.date);
       const line = `Added ${sum}${r.entry.what ? ` for ${r.entry.what}` : ""} to ${r.entry.category}${r.entry.date === today ? "" : `, ${dayInWords(r.entry.date, today)}`}.`;
       desk.tell(r.budget ? `${line} ${r.budget}` : line, r.undo, month === shown ? undefined : { label: `Show ${monthName(month, today)}`, run: () => showMonth(month) });

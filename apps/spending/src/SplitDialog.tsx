@@ -35,6 +35,7 @@ export function SplitDialog({ desk, entry, onClose }: { desk: Desk; entry: Entry
   }
 
   async function save(): Promise<void> {
+    if (busy) return;
     const parts: { amount: number; category: string; what?: string }[] = [];
     for (const [i, r] of rows.entries()) {
       const a = r.amount.trim() ? amountIn(r) : { help: "Give this part an amount, or take it out." };

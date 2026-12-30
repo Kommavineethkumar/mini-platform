@@ -41,6 +41,7 @@ export function BudgetDialog({ desk, data, asked, onClose }: { desk: Desk; data:
     }
   }
   function save(): void {
+    if (busy) return;
     if (!read) { setHelp("Type how much it may be in a month."); return; }
     if ("help" in read) { setHelp(read.help); return; }
     if (was !== null && read.minor === minorOf(was, money) && carries === wasCarried) { onClose(); return; }

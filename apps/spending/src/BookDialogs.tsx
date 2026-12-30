@@ -14,6 +14,8 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   const [names, setNames] = useState<Record<string, string>>({});
   const [fresh, setFresh] = useState("");
   const [error, setError] = useState<{ id: string; message: string } | null>(null), [said, setSaid] = useState("");
+  /** The ones whose new name is on its way: Enter and leaving the field are one change. */
+  const naming = useRef(new Set<string>());
   const adding = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
   useListMotion(list, categories.map((c) => c.id));
 
@@ -31,13 +33,17 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   }
   /** A new name is saved with Enter or on leaving the field; an empty one puts the old name back. */
   async function rename(id: string, was: string): Promise<void> {
-    const name = names[id]?.trim();
-    if (name && name !== was && !(await save(id, { category: was, name }, `${was} is now ${name}.`))) return;
-    setNames(({ [id]: _done, ...rest }) => rest);
+    if (naming.current.has(id)) return;
+    naming.current.add(id);
+    const typed = names[id], name = typed?.trim();
+    try {
+      if (name && name !== was && !(await save(id, { category: was, name }, `${was} is now ${name}.`))) return;
+      setNames((all) => { const { [id]: now, ...rest } = all; return now === typed ? rest : all; });
+    } finally { naming.current.delete(id); }
   }
   async function add(): Promise<void> {
     if (!fresh.trim()) return;
-    if (await save("new", { name: fresh }, `Added ${fresh.trim()}.`)) setFresh("");
+    if (await save("new", { name: fresh }, `Added ${fresh.trim()}.`)) setFresh((now) => (now === fresh ? "" : now));
     adding.current?.querySelector("input")?.focus();
   }
 

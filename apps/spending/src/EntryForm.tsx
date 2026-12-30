@@ -37,6 +37,7 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
   }
 
   async function save(): Promise<void> {
+    if (busy) return;
     // An amount left as it was is not read again: it may have more decimals than the currency has now.
     const read = amount === written ? { minor: was } : readMoney(amount, money.cash);
     if ("help" in read) { setProblem({ amount: read.help }); return; }
