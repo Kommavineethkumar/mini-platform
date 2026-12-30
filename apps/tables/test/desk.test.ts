@@ -447,6 +447,18 @@ describe("rows and columns of a file", () => {
     expect(host.text("a.csv")).toBe(CSV);
   });
 
+  it("are taken out by the hundred thousand, and as quickly from a table in many pieces", async () => {
+    host.put("long.csv", `Id,Kind\n${Array.from({ length: 190_000 }, (_, i) => `${i},${i % 3}`).join("\n")}\n`);
+    await desk.open("long.csv");
+    expect(await desk.removeRows(Array.from({ length: 60_000 }, (_, i) => i * 3))).toBe(true);
+    const before = performance.now();
+    expect(await desk.removeRows(Array.from({ length: 129_000 }, (_, i) => i + 500))).toBe(true);
+    expect(performance.now() - before).toBeLessThan(3000);
+    expect([desk.view()?.shown.rows, cell(0, 0), cell(500, 0)]).toEqual([1000, "1", "189500"]);
+    await desk.undo();
+    expect([desk.view()?.shown.rows, cell(500, 0)]).toEqual([130_000, "751"]);
+  }, 30_000);
+
   it("stay beside the row they were asked at in a table that is in another order", async () => {
     await desk.open("a.csv");
     desk.setSort({ column: 1, down: true });
@@ -566,6 +578,12 @@ describe("a table that is no file yet", () => {
     expect([r, host.text("Tea.csv"), desk.front?.path, cell(1, 0)]).toEqual([{ ok: true, path: "Tea.csv" }, "Column 1\r\nTea\r\nCake\r\n", "Tea.csv", "Cake"]);
     expect(host.names()).toEqual(["Tea.csv", "a.csv", "b.xlsx"]);
   });
+
+  it("takes very many pasted cells", async () => {
+    await desk.begin();
+    desk.typeAll(Array.from({ length: 180_000 }, (_, i) => ({ row: Math.floor(i / 3), col: i % 3, text: i < 3 ? `Name ${i}` : String(i) })));
+    expect([desk.view()?.shown.columns.map((c) => c.name), desk.view()?.shown.rows, cell(0, 0)]).toEqual([["Name 0", "Name 1", "Name 2"], 59_999, "3"]);
+  }, 30_000);
 
   it("writes what a page said as text, never as a formula", async () => {
     await desk.make({ name: "Prices", columns: ["Item", "Note"], rows: [["Tea", "=HYPERLINK(\"http://x\")"], ["-5", "+cmd|x"]] });

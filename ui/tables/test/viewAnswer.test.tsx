@@ -32,6 +32,12 @@ it("leads with the figure, says what it is, and says plainly what it leaves out"
   expect(root.querySelector(".tb-left")).toBeNull();
 });
 
+it("draws an answer with a line for each of very many different values", () => {
+  const n = 180_000, sheet = sheetOf([["Customer", "text"], ["Amount", "number"]], Array.from({ length: n }, (_, i) => [`c${i}`, String(i + 1)]));
+  showAnswer({ measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], order: "most" }, { sheet });
+  expect(bars()[0]?.textContent).toBe("c179999180,000");
+});
+
 it("leads with the one that was asked for, and with both where two come to the same", () => {
   const onChoose = showAnswer({ ...byCategory, first: true });
   expect(root.querySelector(".tb-figure")?.textContent).toBe("Category with the most AmountTravel$18.00 of $28.50");

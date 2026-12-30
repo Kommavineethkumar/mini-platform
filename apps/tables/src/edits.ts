@@ -3,7 +3,7 @@
 // what each sheet shows, what to hand `TableFile.save`, and what is not saved yet. Rows and columns go by the numbers they keep
 // (@mini/tables, SheetChanges); `rowAt` and `placeOf` go between those and the places on screen. Pure.
 import type { FileSheet, RowRun, SheetChanges, Work } from "@mini/tables";
-import { countRows, cut, put, rowsIn, runsOf, within, type Filled, usesOf, workTo } from "./parts";
+import { countRows, put, rowsIn, runsOf, within, type Filled, usesOf, workTo } from "./parts";
 
 export type Cells = ReadonlyMap<string, string>;
 export interface Typed { sheet: number; row: number; col: number; text: string }
@@ -196,12 +196,7 @@ export class Edits {
     return this.reshape(sheet, shape, { row: 0, col: 0 }, typed);
   }
   /** What a sheet's rows would be without some, by their numbers. */
-  without(sheet: number, rows: ReadonlySet<number>): RowRun[] {
-    const places: number[] = [];
-    let at = 0;
-    for (const [first, count] of this.rows(sheet)) { for (const r of rows) if (r >= first && r < first + count) places.push(at + r - first); at += count; }
-    return cut(this.rows(sheet), places);
-  }
+  without(sheet: number, rows: ReadonlySet<number>): RowRun[] { return runsOf(rowsIn(this.rows(sheet)).filter((r) => !rows.has(r))); }
   /** What they would be with a new one beside another, or at the end, and its number. */
   with(sheet: number, beside: { row: number; below: boolean } | null): { rows: RowRun[]; row: number } {
     const rows = this.rows(sheet), row = this.fresh(sheet), place = beside ? this.placeOf(sheet, beside.row) : -1;

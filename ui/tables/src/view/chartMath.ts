@@ -4,9 +4,15 @@ import type { Look } from "../types";
 
 export interface Scale { low: number; high: number; ticks: number[] }
 
+/** The smallest and the largest of the values, with nought among them. Not by `Math.min(...values)`: a list as long as a table is more arguments than a call may have. */
+export function reach(values: readonly number[]): { low: number; high: number } {
+  let low = 0, high = 0;
+  for (const v of values) { if (v < low) low = v; if (v > high) high = v; }
+  return { low, high };
+}
 /** Round steps from nought (or from below it, for values that go there) to a little past the largest value. */
 export function scaleOf(values: readonly number[], steps = 3): Scale {
-  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const { low, high } = reach(values);
   if (low === high) return { low: 0, high: 1, ticks: [0] };
   const rough = (high - low) / steps, power = 10 ** Math.floor(Math.log10(rough));
   const step = ([1, 2, 2.5, 5, 10].find((s) => s * power >= rough * 0.999) ?? 10) * power;

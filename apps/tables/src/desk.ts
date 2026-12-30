@@ -133,6 +133,8 @@ const MAX_IDLE = 5;
 /** Words are looked for at once in a table up to this long, and after a short rest in a longer one. */
 const QUICK_ROWS = 5000;
 const clean = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
+/** `Math.min` of a list as long as a table is one argument for each, which is more than a call may have. */
+const least = (list: Iterable<number>): number => { let n = Number.POSITIVE_INFINITY; for (const x of list) if (x < n) n = x; return n; };
 const all = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
 export class Desk {
@@ -707,7 +709,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     let put = free, names: string[] | undefined;
     if (f.made && free.length > 1 && !holdsAnything(v.shown)) {
       // A whole table pasted into an empty one brings its names along.
-      const lines: string[][] = [], top = Math.min(...free.map((c) => c.row)), side = Math.min(...free.map((c) => c.col));
+      const lines: string[][] = [], top = least(free.map((c) => c.row)), side = least(free.map((c) => c.col));
       for (const c of free) { lines[c.row - top] ??= []; lines[c.row - top][c.col - side] = c.text; }
       const made = pastedTable(Array.from(lines, (l) => Array.from(l ?? [], (t) => t ?? "")));
       if (made && made.columns.length > 1) { names = [...made.columns]; put = made.rows.flatMap((r, row) => r.map((text, col) => ({ row, col, text }))); }
@@ -770,8 +772,9 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   async removeRows(places: readonly number[]): Promise<boolean> {
     const f = this.front;
     if (!f || !places.length) return false;
-    const rows = new Set(places.map((p) => f.edits.rowAt(f.sheet, p)).filter((r) => r >= 0));
-    if (!(await this.reshape((e, sheet) => ({ shape: { rows: e.without(sheet, rows) }, at: { row: Math.min(...rows), col: 0 } })))) return false;
+    const all = rowsIn(f.edits.rows(f.sheet)), rows = new Set(places.map((p) => all[p]).filter((r) => r !== undefined));
+    if (!rows.size) return false;
+    if (!(await this.reshape((e, sheet) => ({ shape: { rows: e.without(sheet, rows) }, at: { row: least(rows), col: 0 } })))) return false;
     this.done(f, `Removed ${count(rows.size, "row")}`);
     return true;
   }

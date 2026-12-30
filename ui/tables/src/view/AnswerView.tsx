@@ -4,7 +4,7 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, RollingTally, useListMotion } from "@mini/kit";
 import type { Answer, Group, Sheet } from "../types";
-import { scaleOf, share } from "./chartMath";
+import { reach, scaleOf, share } from "./chartMath";
 import { forms } from "./gridMath";
 import { headline, isRowList, toldRows } from "./headline";
 import { FewRows } from "./FewRows";
@@ -117,7 +117,7 @@ function Bars({ list, plain, level, view, chosen, onChoose, most, name }: { list
   const at = list.findIndex((x) => x.i === chosen), shown = list.filter((x, k) => k < most || k <= at || x.g.marked);
   useListMotion(root, shown.map((x) => x.g.label), { view });
   const parts = list.some((x) => x.g.part !== undefined), marks = list.some((x) => x.g.marked), size = (g: Group): number | null => (parts ? g.part ?? null : g.value);
-  const all = list.flatMap((x) => { const v = size(x.g); return v === null ? [] : [v]; }), low = Math.min(0, ...all), high = Math.max(0, ...all);
+  const all = list.flatMap((x) => { const v = size(x.g); return v === null ? [] : [v]; }), { low, high } = reach(all);
   // Bars run to the longest one, not to a round number: there is no axis to be round for. Shares run to the whole.
   const span = { ...scaleOf(all), low, high: parts ? 1 : high === low ? low + 1 : high }, zero = share(0, span);
   const wide = Math.min(26, Math.max(6, ...shown.map((x) => x.g.label.length + 1))), digits = Math.max(3, ...shown.map((x) => x.g.shown.length));
