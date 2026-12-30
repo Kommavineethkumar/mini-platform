@@ -1,6 +1,7 @@
 // A title as every place shows it, and the lists made of them: what is found, what can be chosen by, what a year held. Pure.
 import { addDays, dateText, daysBetween, LAST_WEEKS, lastText, outText, shortDate, yearOf } from "./days";
 import { leftText } from "./progress";
+import { understand } from "./understand";
 import { compareNames, fold, goesBack, type Kind, KINDS, type Length, type State, notOut, STATES, type Title, type Verdict } from "./title";
 
 export const KIND_WORD: Record<Kind, { one: string; many: string }> = {
@@ -158,17 +159,21 @@ export function summaryText(rows: readonly Row[]): string {
 
 // ---------------------------------------------------------------- the list as text
 
-/** One title in the words that are understood when they are pasted back. */
-const asLine = (r: Row): string => [r.name, KIND_WORD[r.kind].one.toLowerCase(), r.by && `by ${r.by}`, r.soon && r.out ? `out ${shortDate(r.out, yearOf(r.out)).replace(",", "")}` : r.year, r.where && (r.state === "finished" ? "" : r.where), r.from && `from ${r.from}`].filter(Boolean).join(", ");
+/** One title in the words that are understood when they are pasted back. A name that would be cut there, like “Dune - Part Two”, goes in quotes. */
+function asLine(r: Row, thisYear: number): string {
+  const line = lineWith(r, r.name), quoted = lineWith(r, `“${r.name}”`), nameIn = (l: string) => understand(l, { thisYear }).name;
+  return nameIn(line) !== r.name && nameIn(quoted) === r.name ? quoted : line;
+}
+const lineWith = (r: Row, name: string): string => [name, KIND_WORD[r.kind].one.toLowerCase(), r.by && `by ${r.by}`, r.soon && r.out ? `out ${shortDate(r.out, yearOf(r.out)).replace(",", "")}` : r.year, r.where && (r.state === "finished" ? "" : r.where), r.from && `from ${r.from}`].filter(Boolean).join(", ");
 
 /** Everything as plain text: the three lists, and what was finished year by year. */
 export function listText(rows: readonly Row[], today: string): string {
-  const all = [...rows].sort(compareRows), of = (s: State) => all.filter((r) => r.state === s), finished = of("finished");
+  const line = (r: Row) => asLine(r, yearOf(today)), all = [...rows].sort(compareRows), of = (s: State) => all.filter((r) => r.state === s), finished = of("finished");
   const years = [...new Set(finished.map((r) => (r.ended ? yearOf(r.ended) : 0)))];
   const parts: [string, string[]][] = [
-    [STATE_WORD.waiting, [...of("waiting")].sort(compareNames).map(asLine)],
-    [STATE_WORD.underway, of("underway").map((r) => [asLine(r), r.at && small(r.at)].filter(Boolean).join(", "))],
-    ...years.map((y): [string, string[]] => [y ? `Finished in ${y}` : "Finished on a day nobody wrote down", finished.filter((r) => (r.ended ? yearOf(r.ended) : 0) === y).map((r) => [asLine(r), endText(r, today), r.verdict && VERDICT_WORD[r.verdict]].filter(Boolean).join(", "))]),
+    [STATE_WORD.waiting, [...of("waiting")].sort(compareNames).map(line)],
+    [STATE_WORD.underway, of("underway").map((r) => [line(r), r.at && small(r.at)].filter(Boolean).join(", "))],
+    ...years.map((y): [string, string[]] => [y ? `Finished in ${y}` : "Finished on a day nobody wrote down", finished.filter((r) => (r.ended ? yearOf(r.ended) : 0) === y).map((r) => [line(r), endText(r, today), r.verdict && VERDICT_WORD[r.verdict]].filter(Boolean).join(", "))]),
   ];
   return parts.filter(([, lines]) => lines.length).map(([head, lines]) => `${head}\n${lines.join("\n")}`).join("\n\n");
 }

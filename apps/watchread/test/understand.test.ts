@@ -33,6 +33,8 @@ describe("one line", () => {
     ['"Tomorrow, and Tomorrow, and Tomorrow" by Gabrielle Zevin, from Ravi', { name: "Tomorrow, and Tomorrow, and Tomorrow", kind: "book", by: "Gabrielle Zevin", from: "Ravi" }],
     ["“Past Lives” – Celine Song, film, 2023", { name: "Past Lives", kind: "film", by: "Celine Song", year: 2023 }],
     ["“Ted Lasso” - Apple TV+", { name: "Ted Lasso", where: "Apple TV+" }],
+    ["“Tick, Tick... Boom!”, book", { name: "Tick, Tick... Boom!", kind: "book" }],
+    ["\"Dune - Part Two\", book, by Jo March, 2020", { name: "Dune - Part Two", kind: "book", by: "Jo March", year: 2020 }],
     ["“Fleabag” - Series", { name: "Fleabag", kind: "series" }],
   ]));
   it("reads how long it takes and the season somebody is at", () => all([

@@ -164,7 +164,9 @@ export function understand(line: string, known: Known): Understood {
   if (over > 0) {
     const [title = "", maker = "", ...more] = pieces.slice(0, over);
     pieces.slice(over).forEach((p, i) => { const f = read[over + i]; if (f) keep(f); else if (p) notes.push(p); });
-    if (found.kind === "book" && !more.length && /^\p{Lu}\S*(?: \p{Lu}\S*){1,3}$/u.test(maker) && !/\b(?:the|a|and|of)\b/i.test(maker)) { keep({ by: maker }); s = title; }
+    // A title in quotes that are still open goes on: nobody made “Tick,
+    const goesOn = /^[“"«]/.test(title) && !/.[”"»]$/u.test(title);
+    if (found.kind === "book" && !more.length && !goesOn && /^\p{Lu}\S*(?: \p{Lu}\S*){1,3}$/u.test(maker) && !/\b(?:the|a|and|of)\b/i.test(maker)) { keep({ by: maker }); s = title; }
     else s = s.slice(0, s.indexOf(pieces[over] ?? "", pieces.slice(0, over).join("").length)).replace(/[\s,;|·–—-]+$/u, "");
   }
   for (;;) {

@@ -151,6 +151,8 @@ describe("the list", () => {
     expect(pickOne(some, some.map((r) => r.id), 0.5)).toBeNull(); expect(pickOne([], [], 0)).toBeNull();
   });
   it("goes out as text that reads well and can be pasted back", () => {
+    // A name with a comma or a dash in it goes in quotes where it would be cut there when it is pasted back.
+    expect(listText([["Tick, Tick... Boom!", "book"], ["Dune - Part Two", "book"], ["Paris, Texas", "film"], ["Emma", "book"]].map(([name, kind], i) => rowOf(newTitle(`q${i}`, { name, kind }, TODAY), TODAY)), TODAY)).toBe("To watch or read\n“Dune - Part Two”, book\nEmma, book\nParis, Texas, film\n“Tick, Tick... Boom!”, book");
     const text = listText(rows, TODAY);
     expect(text).toBe("To watch or read\nAmélie, film, MUBI, from Ana\nDune, book, Library, from ravi\nPachinko, book, from Ravi\n\nUnder way\nThe Bear, series, Disney+, season 2, episode 4\n\nFinished in 2026\nHeat, film, 12 Mar, Loved it\nUlysses, book, stopped 1 Feb\nEmma, book, 1 Feb\n\nFinished on a day nobody wrote down\nOld one, game");
     expect(understandLines(text.split("\n\nFinished")[0] ?? "", { thisYear: 2026 }).map((l) => l.got)).toEqual([
