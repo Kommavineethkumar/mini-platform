@@ -601,6 +601,10 @@
                 "open": {
                   "type": "string",
                   "description": "The view param todo that opens the note at this line"
+                },
+                "locked": {
+                  "type": "boolean",
+                  "description": "true when the person marked the note so that agents and other apps can only read it: a tick from outside Notes is refused"
                 }
               }
             }
@@ -5161,7 +5165,8 @@
         "app": "$.app",
         "kinFrom": "$.kinFrom",
         "kinPage": "$.kinPage",
-        "kind": "$.kind"
+        "kind": "$.kind",
+        "back": "$.back"
       },
       "result": { "view": "main", "params": { "noteId": "$.id", "made": "app" } }
     }
