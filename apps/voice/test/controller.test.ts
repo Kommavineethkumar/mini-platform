@@ -109,6 +109,45 @@ describe("90-second idle stop", () => {
   });
 });
 
+describe("a start that is given up while its microphone is still opening", () => {
+  /** Microphones that open only when told to. */
+  function slowMic() {
+    const r = rig(), waiting: (() => void)[] = [], events: string[] = [];
+    const p = (r.ctl as unknown as { p: Platform }).p;
+    let n = 0;
+    p.startRecording = () => { const id = ++n; events.push(`ask ${id}`); return new Promise((ok) => waiting.push(() => ok({ stop: async () => ({ mime: "audio/webm", audio: async () => "eA==", durationMs: 1500, peak: 0.2 }), cancel: () => { events.push(`let go ${id}`); } }))); };
+    return { ...r, events, open: async () => { waiting.shift()?.(); await flush(); } };
+  }
+  it("is let go before the next one asks for it, so that one is not told it is in use", async () => {
+    const r = slowMic();
+    void r.ctl.press("shortcut");
+    await flush();
+    r.ctl.end();
+    void r.ctl.press("shortcut");
+    await flush();
+    expect(r.events).toEqual(["ask 1"]);
+    await r.open();
+    expect(r.events).toEqual(["ask 1", "let go 1", "ask 2"]);
+    await r.open();
+    expect(r.ctl.s.phase).toBe("listening");
+  });
+  it("does not make the next one forget that the key was let go: it sends, and does not go on listening", async () => {
+    const r = slowMic();
+    void r.ctl.press("shortcut");
+    await flush();
+    r.ctl.end();
+    void r.ctl.press("shortcut");
+    await flush();
+    await r.open(); // the first one answers, late
+    r.advance(1000);
+    r.ctl.release();
+    await r.open();
+    await flush();
+    expect(r.ctl.s.phase).not.toBe("listening");
+    expect(r.log.handOffs).toBe(1);
+  });
+});
+
 describe("echo and non-speech", () => {
   it("never hands a cough to the Agent", async () => {
     const r = rig({ transcript: "[coughs]" });

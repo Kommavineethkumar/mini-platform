@@ -63,16 +63,19 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
   const id = `mic${++seq}`;
   let peak = 0;
   let shown = 0;
-  onLevel = (raw) => { if (raw > peak) peak = raw; o.onRaw?.(raw); shown = smooth(shown, toMeter(raw)); o.onLevel(shown); };
+  const level = (raw: number) => { if (raw > peak) peak = raw; o.onRaw?.(raw); shown = smooth(shown, toMeter(raw)); o.onLevel(shown); };
+  onLevel = level;
+  // Only its own: another recording may have begun before this one is let go.
+  const quiet = () => { if (onLevel === level) onLevel = null; };
   // After `mic.started` the same id carries exactly one `mic.clip` (or `mic.error`), asked for or at maxMs.
-  const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, levelHz: LEVEL_HZ }, 1500, 60_000, ["mic.started"]).catch((e) => { onLevel = null; throw e; });
+  const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, levelHz: LEVEL_HZ }, 1500, 60_000, ["mic.started"]).catch((e) => { quiet(); throw e; });
   let clipMsg: Msg | undefined;
   let clipErr: Error | undefined;
   let settled = false;
   let waitClip: ((m: Msg) => void) | undefined;
   waiters.set(id, (m) => {
-    if (m.type === "mic.clip") { clipMsg = m; settled = true; waiters.delete(id); onLevel = null; waitClip?.(m); if (!stopped) o.onAutoStop(); }
-    else if (m.type === "mic.error") { clipErr = micError(m); settled = true; waiters.delete(id); onLevel = null; waitClip?.(m); if (!stopped) o.onAutoStop(); }
+    if (m.type === "mic.clip") { clipMsg = m; settled = true; waiters.delete(id); quiet(); waitClip?.(m); if (!stopped) o.onAutoStop(); }
+    else if (m.type === "mic.error") { clipErr = micError(m); settled = true; waiters.delete(id); quiet(); waitClip?.(m); if (!stopped) o.onAutoStop(); }
   });
   let stopped = false;
   const toClip = (m: Msg): Clip => {
@@ -86,13 +89,13 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
       return new Promise<Clip>((resolve, reject) => {
         const finish = (m: Msg) => (clipErr ? reject(clipErr) : resolve(toClip(m)));
         if (settled) return finish(clipMsg ?? ({} as Msg));
-        const t = window.setTimeout(() => { waiters.delete(id); onLevel = null; reject(Object.assign(new Error("The recording did not come back from Mini."), { name: "AbortError" })); }, 15_000);
+        const t = window.setTimeout(() => { waiters.delete(id); quiet(); reject(Object.assign(new Error("The recording did not come back from Mini."), { name: "AbortError" })); }, 15_000);
         waitClip = (m) => { window.clearTimeout(t); finish(m); };
       });
     },
     cancel() {
       stopped = true;
-      onLevel = null;
+      quiet();
       waiters.delete(id);
       post("mic.cancel", { id });
     },

@@ -132,6 +132,10 @@ export class VoiceController {
   private session = 0;
   private speakToken = 0;
   private starting = false;
+  /** Which start `starting` is about: one that was given up may answer long after the next one has begun. */
+  private begun = 0;
+  /** The last recording asked for has opened, failed or been let go: the microphone is asked for once at a time. */
+  private opened: Promise<unknown> = Promise.resolve();
   private pressedAt = 0;
   private releasedWhileStarting = false;
   private rec: Recording | undefined;
@@ -467,6 +471,7 @@ export class VoiceController {
     this.messageKept = false;
     this.releasedWhileStarting = false;
     const mine = ++this.session;
+    const begun = ++this.begun;
     const p = this.p;
     try {
       const providers = await p.speechProviders().catch(() => []);
@@ -489,8 +494,14 @@ export class VoiceController {
       const onRaw = (v: number) => this.onRaw(v, mine);
       if (this.choice.engine === "server") {
         if (!p.canRecord()) throw Object.assign(new Error("recording unsupported"), { name: "unsupported" });
-        const rec = await p.startRecording({ deviceId: settings.inputDevice, onLevel, onRaw, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) this.stopItself(); } });
-        if (mine !== this.session) { rec.cancel(); return; }
+        // One that was ended while its microphone was still opening is let go first, or this one hears that it is in use.
+        await this.opened;
+        if (mine !== this.session) return;
+        const asked = p.startRecording({ deviceId: settings.inputDevice, onLevel, onRaw, maxMs: MAX_RECORD_MS, onAutoStop: () => { if (mine === this.session) this.stopItself(); } })
+          .then((rec) => { if (mine === this.session) return rec; rec.cancel(); return undefined; });
+        this.opened = asked.catch(() => undefined);
+        const rec = await asked;
+        if (!rec || mine !== this.session) { rec?.cancel(); return; }
         this.rec = rec;
       } else {
         this.meter = await p.startMeter(settings.inputDevice, onLevel, onRaw);
@@ -506,7 +517,7 @@ export class VoiceController {
     } catch (e) {
       if (mine === this.session) this.fail(explainMic(e));
     } finally {
-      this.starting = false;
+      if (begun === this.begun) this.starting = false;
     }
   }
 

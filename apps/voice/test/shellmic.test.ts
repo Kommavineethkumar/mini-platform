@@ -47,6 +47,18 @@ describe("shell-mediated microphone", () => {
     expect(await clip.audio()).toBe("QUJD");
   });
 
+  it("one that is let go late leaves the meter of the next one alone", async () => {
+    const s = fakeShell();
+    s.onMessage((m) => { if (m.type === "mic.start") { s.toApp({ mini: 1, type: "mic.pending", re: m.id }); s.toApp({ mini: 1, type: "mic.started", re: m.id, mime: "audio/webm" }); } });
+    const { startShellRecording } = await import("../src/platform/shellmic");
+    const levels: number[] = [], o = { deviceId: "", maxMs: 1000, onAutoStop: () => {} };
+    const first = await startShellRecording({ ...o, onLevel: () => {} });
+    await startShellRecording({ ...o, onLevel: (v) => levels.push(v) });
+    first.cancel();
+    s.toApp({ mini: 1, type: "mic.level", value: 0.3 });
+    expect(levels).toHaveLength(1);
+  });
+
   it("the shell stopping by itself at maxMs ends the recording", async () => {
     const s = fakeShell();
     let startId = "";
