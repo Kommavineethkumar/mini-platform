@@ -72,6 +72,13 @@ async function put(ctx: WorkerCtx, was: Countdown | null, c: Countdown | null): 
   if (JSON.stringify(fromStore(raw)) !== JSON.stringify(was)) throw problem("This was changed somewhere else just now. Try again.", "conflict");
   return (await past.change(ctx, [{ key, was: raw, now: c }])).versions[0] ?? "";
 }
+/** Changes one as it is now. When something else was quicker it is read again and changed as it is by then, so neither is lost. */
+async function change(ctx: WorkerCtx, which: Which | undefined, make: (was: Countdown) => Countdown): Promise<{ was: Countdown; c: Countdown; version: string }> {
+  for (let tries = 1, i = which; ; tries++) {
+    const was = await one(ctx, i), c = make(was);
+    try { return { was, c, version: await put(ctx, was, c) }; } catch (e) { if ((e as { code?: string }).code !== "conflict" || tries === 5) throw e; i = { id: was.id }; }
+  }
+}
 const remove = (c: Countdown): Undo => ({ action: "countdowns.delete.v1", input: { id: c.id }, title: `Remove “${c.name}” again` });
 const room = (n: number): void => { if (n >= MAX) throw problem(`There is room for ${MAX} countdowns. Delete one that has passed first.`); };
 
@@ -92,20 +99,21 @@ export default defineWorker<Actions & OffersData>({
   async "countdowns.update.v1"(input, ctx) {
     const { id, expected, ...fields } = input ?? {};
     if (!id) throw problem("Say which countdown to change, by its id.");
-    const was = await one(ctx, { id }), given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-    if (!isStill(expected, allFields(was))) throw problem(`“${was.name}” was changed again since, so it was left as it is.`, "conflict");
-    const c = withFields(was, given);
-    const version = await put(ctx, was, c);
+    const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    const { was, c, version } = await change(ctx, { id }, (now) => {
+      if (!isStill(expected, allFields(now))) throw problem(`“${now.name}” was changed again since, so it was left as it is.`, "conflict");
+      return withFields(now, given);
+    });
     if (c.photo !== was.photo) await sweep(ctx);
     return changed(was, c, version);
   },
   async "countdowns.restart.v1"(input, ctx) {
-    const was = await one(ctx, input), c = restarted(was, input?.on, input?.note, Date.now());
-    return changed(was, c, await put(ctx, was, c));
+    const { was, c, version } = await change(ctx, input, (now) => restarted(now, input?.on, input?.note, Date.now()));
+    return changed(was, c, version);
   },
   async "countdowns.step.tick.v1"(input, ctx) {
-    const was = await one(ctx, input), c = stepTicked(was, input?.step, input?.done !== false);
-    return changed(was, c, await put(ctx, was, c));
+    const { was, c, version } = await change(ctx, input, (now) => stepTicked(now, input?.step, input?.done !== false));
+    return changed(was, c, version);
   },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));

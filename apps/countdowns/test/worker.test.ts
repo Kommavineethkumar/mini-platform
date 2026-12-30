@@ -49,6 +49,11 @@ describe("adding and changing", () => {
     await undo(r.undo);
     expect((await run("countdowns.list.v1", {})).countdowns[0]).toEqual(c);
   });
+  it("keeps both of two changes made at once", async () => {
+    const { countdown: { id } } = await run("countdowns.add.v1", { text: "Wedding 6 June 2027", steps: [{ id: "a", text: "Hall" }, { id: "b", text: "Food" }] });
+    await Promise.all([run("countdowns.step.tick.v1", { id, step: "a" }), run("countdowns.step.tick.v1", { id, step: "b" }), run("countdowns.update.v1", { id, note: "Outside" })]);
+    expect((await run("countdowns.list.v1", {})).countdowns[0]).toMatchObject({ note: "Outside", steps: [{ id: "a", done: true }, { id: "b", done: true }] });
+  });
   it("deletes by name, brings it back as it was, for 30 days", async () => {
     const { countdown: c } = await run("countdowns.add.v1", { text: "Exam 14 March", note: "Room 4" });
     const r = await run("countdowns.delete.v1", { name: "exam" });

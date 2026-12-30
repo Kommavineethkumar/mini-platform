@@ -28,12 +28,12 @@ function Clock({ to }: { to: number }) {
   return <div class="cd-clock" aria-hidden="true">{days > 0 && cell(String(days), days === 1 ? "day" : "days")}{cell(pad(hours), "hours")}{cell(pad(minutes), "minutes")}{cell(pad(seconds), "seconds")}</div>;
 }
 
-export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps: undoRedo, onSchedule, onCopy, onSave, onAgain, onSay }: { /** What changed in it, and the way back. */ onHistory: () => void; /** Undo and redo, beside Edit. */ steps: ComponentChildren; row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Says that something is done. */ onSay: (text: string) => void; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
+export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps: undoRedo, onSchedule, onCopy, onTick, onSave, onAgain, onSay }: { /** What changed in it, and the way back. */ onHistory: () => void; /** Undo and redo, beside Edit. */ steps: ComponentChildren; row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Says that something is done. */ onSay: (text: string) => void; /** Ticks one step, or opens it again. */ onTick: (step: string, done: boolean) => Promise<void>; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
   const today = localDay(Date.now()), moment = momentFor(row), along = alongOf(row, today, Date.now()), marks = marksOf(row, today), words = inOtherWords(row, today), here = row.day === today && row.group !== "passed";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [open, setOpen] = useState<"cover" | "again" | "remind" | { step?: Step } | null>(null);
   /** Steps that were ticked and are still on their way to the store. */
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map());
-  useEffect(() => setTicked(new Map()), [row]);
+  const presses = useRef(0), last = useRef(new Map<string, number>()), queue = useRef(Promise.resolve());
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [row.id]);
   useEffect(() => {
@@ -42,7 +42,14 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps:
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack]);
   const steps = row.steps ?? [], pick = (run: () => void) => () => { setMenu(null); run(); };
-  const tick = (s: Step, done: boolean) => { setTicked((t) => new Map(t).set(s.id, done)); void onSave({ steps: steps.map((x) => (x.id === s.id ? { ...x, done } : x)) }); };
+  /** Shown at once, and until it is kept: a second press on the same step is then the one that counts. */
+  const tick = (s: Step, done: boolean) => {
+    const press = ++presses.current;
+    last.current.set(s.id, press);
+    setTicked((t) => new Map(t).set(s.id, done));
+    // One after another, so that they are kept in the order they were pressed.
+    queue.current = queue.current.then(() => onTick(s.id, done)).then(() => { if (last.current.get(s.id) === press) setTicked((t) => new Map([...t].filter(([id]) => id !== s.id))); });
+  };
   const isDone = (s: Step) => ticked.get(s.id) ?? !!s.done, did = steps.filter(isDone).length;
   const says = row.group === "since" ? `Since ${dateText(row.date, today)}` : row.when, counts = here && !moment ? "Today" : row.count;
   // On its first day there is nothing to keep yet.

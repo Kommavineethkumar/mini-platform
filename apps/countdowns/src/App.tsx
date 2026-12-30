@@ -133,6 +133,11 @@ export function App() {
     if (!row) setQuery("");
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.version);
   }
+  /** One step, by itself: the others may be on their way to the store too. */
+  async function tick(row: Row, step: string, on: boolean) {
+    try { steps.did((await counts.call("countdowns.step.tick.v1", { id: row.id, step, done: on })).version); } catch (e) { failed(e); }
+    await reload();
+  }
   /** Some of a countdown, from its page. */
   async function some(row: Row, f: Fields, told?: string) {
     try { const r = await counts.call("countdowns.update.v1", { id: row.id, ...f }); await reload(); if (told) say(told, [r.version]); else steps.did(r.version); }
@@ -167,7 +172,7 @@ export function App() {
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
-          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onHistory={() => setPast(shown)} steps={<StepButtons steps={steps} />} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onHistory={() => setPast(shown)} steps={<StepButtons steps={steps} />} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onTick={(step, on) => tick(shown, step, on)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
