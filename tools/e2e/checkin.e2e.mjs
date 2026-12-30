@@ -13,7 +13,7 @@ try {
   const body = () => frame.evaluate(() => document.body.textContent);
 
   await check("opens on Check-ins with an empty feed", async () => {
-    await frame.getByText("No check-ins yet.").waitFor({ timeout: 15000 });
+    await frame.getByText("No check-ins yet", { exact: true }).waitFor({ timeout: 15000 });
     await frame.getByText("Recent check-ins").waitFor();
     await snap(page, "checkin-empty");
   });
@@ -32,7 +32,7 @@ try {
 
   await check("a second check-in with a different health is listed first", async () => {
     await frame.getByLabel("Completed").fill("Fixed flaky test");
-    await frame.getByLabel("Health").selectOption({ label: "At risk" }).catch(async () => { await frame.getByLabel("Health").selectOption("at_risk"); });
+    await frame.getByLabel("How is it going?").selectOption({ label: "At risk" });
     await frame.getByRole("button", { name: "Post check-in" }).click();
     await frame.getByText("Fixed flaky test").first().waitFor({ timeout: 10000 });
     const articles = await frame.locator("article.entry").allInnerTexts();
@@ -58,7 +58,7 @@ try {
   await check("Release gates: local milestone, sign-offs add/tick/persist", async () => {
     await frame.getByRole("tab", { name: "Milestones" }).click();
     await snap(page, "checkin-gates");
-    await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
+    await frame.getByRole("textbox", { name: "Name", exact: true }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
     await frame.getByRole("heading", { name: "Sign-offs" }).waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
@@ -67,10 +67,15 @@ try {
     await add.click();
     await frame.getByText("Checked on a phone").first().waitFor({ timeout: 10000 });
     assert.equal(await frame.getByPlaceholder("Checked on a phone").inputValue(), "");
+    // Without the Board there are no tasks to count: the page says so, and only the sign-offs decide whether the milestone is ready.
+    await frame.getByText("Only what you check off by hand counts here", { exact: false }).waitFor({ timeout: 10000 });
+    await frame.getByText("Not ready", { exact: true }).waitFor({ timeout: 10000 });
+    await frame.getByText("0 / 1 signed off").waitFor({ timeout: 10000 });
     await frame.getByRole("checkbox", { name: /Checked on a phone/ }).click();
     await frame.getByText(/Reviewed by/).first().waitFor({ timeout: 10000 });
-    // Without the Board nobody can say whether its tasks are done, so the signed-off milestone is not called ready or not ready.
-    await frame.getByText("Readiness not confirmed").waitFor({ timeout: 10000 });
+    await frame.getByText("1 / 1 signed off").waitFor({ timeout: 10000 });
+    await frame.getByText("Ready for release", { exact: true }).first().waitFor({ timeout: 10000 });
+    assert.equal(await frame.getByText("Not ready", { exact: true }).count(), 0);
   });
 
   await check("milestone and sign-off survive a reload", async () => {
@@ -88,16 +93,16 @@ try {
 
   // An organisation workspace with a project: a real portal, Alice signed in on the host, the project's own check-in feed,
   // Release gates from the project's milestones, and the recurring Weekly check.
-  let org;
+  let org, w;
   try {
     org = await startOrg(t.host);
     const ctx = org.context;
-    const w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, collab: org.collab, fresh: true });
+    w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, collab: org.collab, fresh: true });
     let of = w.frame;
     w.page.on("response", (r) => { if (r.status() >= 400) void r.text().then((b) => bad.push(`${r.status()} ${r.url()} ${(r.request().postData() ?? "").slice(0, 200)} -> ${b.slice(0, 300)}`)).catch(() => bad.push(`${r.status()} ${r.url()}`)); });
     const reopen = async () => { await w.page.reload(); of = await (await w.page.waitForSelector("#frame", { timeout: 30000 })).contentFrame(); };
     await check("a project's check-in feed starts empty, takes a check-in and keeps it across a reload", async () => {
-      await of.getByText("No check-ins yet.").waitFor({ timeout: 20000 });
+      await of.getByText("No check-ins yet", { exact: true }).waitFor({ timeout: 20000 });
       await of.getByLabel("Completed").fill("Shipped the exporter");
       await of.getByLabel("Up next").fill("Ship the importer");
       await of.getByRole("button", { name: "Post check-in" }).click();
@@ -115,7 +120,7 @@ try {
       await of.getByRole("button", { name: "Sign off “Checked on a phone”" }).click({ timeout: 15000 });
       await of.getByText(/^You signed, /).first().waitFor({ timeout: 15000 });
       await reopen();
-      await of.getByRole("tab", { name: "Release gates" }).click();
+      await of.getByRole("tab", { name: "Milestones" }).click();
       await of.getByRole("button", { name: "Take back your word on “Checked on a phone”" }).waitFor({ timeout: 20000 });
     });
     await check("Weekly check previews, schedules, runs and publishes only on approval", async () => {
@@ -133,7 +138,8 @@ try {
     });
     t.errors.splice(0, t.errors.length, ...t.errors.filter((e) => !/Permissions policy violation/i.test(e)));
   } catch (e) { await check("an organisation workspace with a project is set up", async () => { throw e; }); }
-  finally { await org?.stop(); }
+  // The window goes first: one still open asks for the project again, and a stopped Portal is a 502 in its console.
+  finally { await w?.page.close(); await org?.stop(); }
 
   // Expected console line: the borrowed fake shell's iframe has no clipboard permission. Team board is deliberately not installed:
   // the view says so in words (checked above) and makes no request for its task-list action, so no 404 is seen at all.
