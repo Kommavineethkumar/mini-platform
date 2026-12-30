@@ -165,8 +165,15 @@ const openSheet = async (f) => {
   await waitFor("the sheet to load", async () => !(await sheetOf(f).locator(".spinner, [role=progressbar]").count()));
   return sheetOf(f);
 };
-const tab = (sheet, name) => sheet.getByRole("tab", { name });
-const remembered = async (sheet) => { await tab(sheet, /^Items\b/).click(); return sheet.locator(".mem-text").allTextContents(); };
+/** One view of the sheet. Files and History are rarer: they wait in More memory views, and are a tab only while they are open. */
+const showView = async (sheet, name) => {
+  const tab = sheet.getByRole("tab", { name });
+  if (!(await tab.count())) {
+    await sheet.getByRole("button", { name: "More memory views" }).click();
+    await sheet.page().frameLocator("#frame").getByRole("menuitem", { name }).click();
+  } else await tab.click();
+};
+const remembered = async (sheet) => { await showView(sheet, /^Notes\b/); return sheet.locator(".mem-text").allTextContents(); };
 
 let a;
 // A refused call (the path outside the tree, below) is answered `invalid_input`, which the host sends as HTTP 400 and
@@ -209,12 +216,15 @@ try {
     assert(texts.includes(NOTES[2].text) && texts.includes(NOTES[4].text), `an untouched note is missing: ${JSON.stringify(texts)}`);
     const merged = await sheet.locator("li").filter({ hasText: MERGED }).first().textContent();
     assert(/Tidied/.test(merged), `the merged note does not say the tidy wrote it: ${merged}`);
-    const pref = await sheet.locator("li").filter({ hasText: NOTES[2].text }).first().textContent();
+    const row = sheet.locator("li").filter({ hasText: NOTES[2].text }).first();
+    await row.getByRole("button", { name: `More for: ${NOTES[2].text}` }).click();
+    await a.frame.getByRole("menuitem", { name: "Show details" }).click();
+    const pref = await row.textContent();
     assert(pref.includes(ALIAS), `the preference does not show the word it can now be found by: ${pref}`);
   });
 
   await check("Files shows the same notes as the files the agent reads", async () => {
-    await tab(sheet, /^Files/).click();
+    await showView(sheet, /^Files/);
     const list = sheet.locator('ul[aria-label="Memory files"] li');
     await list.first().waitFor();
     const paths = await sheet.locator('ul[aria-label="Memory files"] .mem-path').allTextContents();
@@ -233,7 +243,7 @@ try {
   });
 
   await check("History lists the saves and the tidy as commits, and a commit opens to what it changed", async () => {
-    await tab(sheet, /^History/).click();
+    await showView(sheet, /^History/);
     const rows = sheet.locator('ul[aria-label="Memory history"] > li');
     await rows.first().waitFor();
     const texts = await rows.allTextContents();
@@ -272,7 +282,7 @@ try {
 
   await check("Tidy now runs a pass on demand, and Undo this tidy takes the first pass back", async () => {
     sheet = await openSheet(a.frame);
-    await tab(sheet, /^History/).click();
+    await showView(sheet, /^History/);
     await sheet.getByRole("button", { name: "Tidy now" }).click();
     await waitFor("the second pass to ask the model", () => model.seen.dreams.length >= 2);
     await waitFor("the pass to report", async () => /needed changing|Tidied/.test(await sheet.textContent()));
@@ -299,7 +309,7 @@ try {
     const s2 = await openSheet(b.frame);
     const texts = await remembered(s2);
     for (const n of NOTES) assert(texts.includes(n.text), `"${n.text}" is gone after reopening: ${JSON.stringify(texts)}`);
-    await tab(s2, /^History/).click();
+    await showView(s2, /^History/);
     const commits = await s2.locator('ul[aria-label="Memory history"] > li').allTextContents();
     assert(commits.length >= 3, `the history did not survive reopening: ${JSON.stringify(commits)}`);
     await snap(b.page, "memory-reopened");
