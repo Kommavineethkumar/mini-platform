@@ -271,6 +271,8 @@ async fn a_schedule_that_asks_first_and_came_due_while_the_host_was_stopped_is_q
     let due = t.stop_with_due(&e, 50 * MINUTE, &[]).await;
     t.restart().await;
     until("the missed window to be delivered", 30, || t.of("fired", "t-ask").len() == 1).await;
+    // The bot notes that it was asked before it writes the item down.
+    until("its item to be written down", 10, || !t.of("queue", "t-ask").is_empty()).await;
     let queue = t.of("queue", "t-ask");
     assert_eq!(queue.len(), 1, "one item waits for the owner's Start: {queue:?}");
     assert_eq!(queue[0]["at"], json!(due), "keyed by the window it was due for");
