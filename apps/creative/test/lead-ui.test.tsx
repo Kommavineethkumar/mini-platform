@@ -57,12 +57,14 @@ const running = (host: boolean): Record<string, unknown> => ({
   me: { id: "me", name: "Rico", hand: false, host },
 });
 
-type Row = { id: string; value: unknown };
+type Row = { id: string; value: unknown; at?: number };
+let team = false;
 function fakeRoom(list: Row[]) {
   const status: CollabStatus = "live";
   const watch = new Set<() => void>();
   return {
-    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
+    scope: team ? { kind: "workspace", key: "k", label: { workspace: "k" }, self: by, role: "member", capabilities: { canWrite: true, canArrange: true, canRead: true, isPersonal: false } }
+      : { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
@@ -154,6 +156,17 @@ describe("follow the host", () => {
     const room = fx.room as ReturnType<typeof fakeRoom>;
     await act(() => { button("Bring everyone here")?.click(); });
     expect(room.update).toHaveBeenCalledWith(LEAD_ID, expect.objectContaining({ call: 1, card: "c1", on: false }));
+  });
+
+  it("says when it was by the session's own clock, so a host whose computer is behind still brings everyone", async () => {
+    team = true;
+    // Ben's card was taken by the portal 45 seconds after what this computer calls now.
+    await open({ labsFollowHost: true }, [...cards.slice(1), { ...cardRow("c1", "First idea"), at: T0 + 45_000 }], hostedByMe("c1"));
+    team = false;
+    const room = fx.room as ReturnType<typeof fakeRoom>;
+    await act(() => { button("Bring everyone here")?.click(); });
+    const sent = (room.update.mock.calls.at(-1) as unknown as [string, Lead])[1];
+    expect(sent.at).toBeGreaterThanOrEqual(T0 + 45_000);
   });
 
   it("has a follower's board go where the host is, with a ring in the host's colour and name", async () => {
