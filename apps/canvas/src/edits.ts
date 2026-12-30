@@ -2,7 +2,7 @@
 // the ones made without a connection, which wait on this device until it is back.
 import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
 import { mergeTables, tableOf } from "./table";
-import { attached, buildTree, emptyHistory, isConnector, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { attached, buildTree, emptyHistory, isConnector, record, sameEnd, transact, type BoxShape, type Connector, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
 export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
@@ -21,6 +21,8 @@ interface Board {
   /** What of an edit may be written on this board (shapeSource.ts): asked once, before anything is applied or kept for Undo. */
   prepare?(ops: DocOp[]): DocOp[];
   replaced?(): void;
+  /** An Undo or Redo went through, but for this many shapes that stay as someone else has made them since. */
+  kept?(dir: Direction, shapes: number): void;
 }
 
 /** Children must be confirmed gone before removing their frame. Restore parents before children.
@@ -114,6 +116,41 @@ function besideOthers(step: DocOp[], values: ReadonlyMap<ShapeId, Shape>, doc: D
   return changed ? { step: ops, values: next } : null;
 }
 
+/**
+ * The shapes of an Undo or Redo step that stay as they are: `changed` (someone changed them since), and what going on without
+ * those, or without what is gone from the board, would leave wrong. A frame stays while something stays in it and a shape while
+ * a line that stays holds to it (one drawn to it since goes with the shape, strays.ts); nothing goes into a frame that is gone (its place there is not one on the board), and
+ * no line is brought back or tied to a shape that is gone, where nobody would see it.
+ */
+function staying(step: readonly DocOp[], changed: Iterable<ShapeId>, doc: Doc): Set<ShapeId> {
+  const stay = new Set(changed), ops = new Map(step.map((op) => [op.id, op]));
+  const going = (id: ShapeId) => !stay.has(id) && ops.get(id)?.op === "delete";
+  /** The shape as the step would leave it. */
+  const after = (id: ShapeId): Shape | undefined => {
+    const op = stay.has(id) ? undefined : ops.get(id), now = doc.get(id);
+    return op?.op === "delete" ? undefined : op?.op === "create" ? now ?? op.shape : op && now ? { ...now, ...op.patch } as Shape : now;
+  };
+  const missing = (e: End | undefined) => !!e && attached(e) && !after(e.shape);
+  const holding = (e: End) => attached(e) && going(e.shape) ? [e.shape] : [];
+  for (let was = -1; was !== stay.size;) {
+    was = stay.size;
+    if (step.some((op) => op.op === "delete")) for (const id of doc.keys()) {
+      const s = after(id);
+      if (!s) continue;
+      if (s.parent.id !== "root" && going(s.parent.id)) stay.add(s.parent.id);
+      if (stay.has(id) && isConnector(s)) for (const end of [...holding(s.from), ...holding(s.to)]) stay.add(end);
+    }
+    for (const op of step) {
+      if (stay.has(op.id) || op.op === "delete") continue;
+      if (op.op === "create") { if (isConnector(op.shape) && (missing(op.shape.from) || missing(op.shape.to))) stay.add(op.id); continue; }
+      const now = doc.get(op.id), { parent, from, to } = op.patch as Partial<Connector>;
+      if (parent && parent.id !== "root" && parent.id !== now?.parent.id && after(parent.id)?.kind !== "frame") stay.add(op.id);
+      if (isConnector(now) && ((from && !sameEnd(from, now.from) && missing(from)) || (to && !sameEnd(to, now.to) && missing(to)))) stay.add(op.id);
+    }
+  }
+  return stay;
+}
+
 export function boardEdits(room: CanvasRoom, board: Board) {
   let history = emptyHistory(), pending = 0, staged = false, extendable = false;
   const requested: Direction[] = [];
@@ -171,7 +208,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     changed();
   }
 
-  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision, receipt?: { current?: EditReceipt }): Promise<boolean> | undefined {
+  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision, receipt?: { current?: EditReceipt }, stayed = 0): Promise<boolean> | undefined {
     const before = board.doc(), t = transact(before, ops);
     if (!t.applied.length || !board.roomFor(before, t.doc)) return;
     let writes: CanvasWrite[];
@@ -256,6 +293,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
         }
         return false;
       }
+      if (dir && stayed) board.kept?.(dir, stayed);
       const next = pending ? undefined : requested.shift();
       if (next) travel(next);
       return confirmed.size === writes.length;
@@ -270,30 +308,25 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     const last = history[dir].at(-1);
     if (!last) { requested.length = 0; return; }
     const doc = board.doc(), held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
-    const { step, values } = beside ?? { step: last, values: held };
-    if (beside) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
-    // Taking back a frame that somebody has put something in since would take that with it: the frame stays, and the step is done with.
-    const takes = new Set(step.flatMap((op) => (op.op === "delete" || (op.op === "update" && op.patch.parent) ? [op.id] : []))), tree = step.some((op) => op.op === "delete" && doc.get(op.id)?.kind === "frame") ? buildTree(doc) : null;
-    if (tree && step.some((op) => op.op === "delete" && tree.children.get(op.id)?.some((id) => !takes.has(id)))) {
-      requested.length = 0;
-      history[dir].pop();
-      changed();
-      board.failed(new Error("Something was put in this frame since. The frame was kept."));
-      return;
-    }
-    for (const op of step) {
+    let { step, values } = beside ?? { step: last, values: held };
+    const changedSince = step.filter((op) => {
       const current = doc.get(op.id), was = values.get(op.id);
       const replaced = op.op === "delete" && was && !ours(op.id);
       const matches = was ? current && matchesShape(current, was, op.op === "update" ? op.patch : undefined) : !current;
-      if (replaced || !matches) {
-        requested.length = 0;
-        history[dir].pop();
-        changed();
-        board.failed(new Error("This shape changed since your edit. The newer change was kept."));
-        return;
-      }
+      return replaced || !matches;
+    }).map((op) => op.id);
+    // One shape someone else has changed since stays as it is, and the rest of the step still goes back.
+    const stay = staying(step, changedSince, doc);
+    if (stay.size) step = step.filter((op) => !stay.has(op.id));
+    if (!step.length) {
+      requested.length = 0;
+      history[dir].pop();
+      changed();
+      board.failed(new Error(changedSince.length ? "This shape changed since your edit. The newer change was kept." : "Something was put in this frame since. The frame was kept."));
+      return;
     }
-    if (!start(step, false, dir)) requested.length = 0;
+    if (beside || stay.size) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
+    if (!start(step, false, dir, undefined, undefined, stay.size)) requested.length = 0;
   }
 
   function begin(ops: DocOp[], extend: boolean, revision?: EditRevision, receipt?: { current?: EditReceipt }) {

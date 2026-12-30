@@ -896,6 +896,7 @@ export function App() {
       },
       failed: e => { travelled.current = null; deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
+      kept: (dir, n) => setToast(`${dir === "undo" ? "Undone" : "Redone"}, except for ${n === 1 ? "a shape" : `${n} shapes`} someone else has changed since.`),
       // Whatever makes a timeline wider or narrower takes what stands on it along, in the same step (timeline.ts).
       // A copy of a part keeps its original's layout (parts.ts).
       prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return arranged(splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope))); },
