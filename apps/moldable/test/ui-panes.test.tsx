@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { Interpreter } from "@mini/moldscript";
+import { useEffect, useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../src/core/session";
 import { RAW_ID } from "../src/core/views";
@@ -119,6 +121,37 @@ describe("a chart as a picture", () => {
     expect(await made[0].text()).toContain("city,n\r\nOslo,2\r\nRome,1\r\n");
     expect(t.q(".mo-pane-said")?.textContent).toBe("Sent 2 rows to your downloads.");
     url.mockRestore(); press.mockRestore();
+  });
+});
+
+describe("a view that is changed elsewhere", () => {
+  it("while a pane opens on it stays on, and the pane shows the newer one", async () => {
+    const { services, store } = fakeServices(), { session } = services;
+    const count = (says: string) => ({ id: "count", title: "Count", source: `defineView({ title: "Count", when: () => true, build: () => text("${says}") })`, enabled: true });
+    await session.saveTool(count("old"));
+    // The pane looks up the tab it showed last; the newer view is on its way in when it knows.
+    let known = () => {};
+    store.get = () => new Promise((ok) => { known = () => ok(undefined); });
+    const value = pane([1]);
+    const Live = () => {
+      const [rev, setRev] = useState(0);
+      useEffect(() => session.onToolsChange(() => setRev((n) => n + 1)), []);
+      return <Pane pane={value} index={0} count={1} services={services} rev={rev} onInspect={noop} onPin={noop} onClose={noop} onCloseOthers={noop} />;
+    };
+    current = mount(<Live />);
+    // Not in `act`, which draws nothing until its end: here the pane draws while the newer view is still starting.
+    let ready = () => {};
+    const wait = new Promise<void>((ok) => { ready = ok; }), run = Interpreter.prototype.run;
+    const slow = vi.spyOn(Interpreter.prototype, "run").mockImplementation(async function (this: Interpreter, ...a) { await wait; return run.apply(this, a); });
+    known();
+    const adopted = session.adoptTool("count", count("new"));
+    await new Promise((r) => setTimeout(r, 60));
+    ready();
+    await adopted;
+    slow.mockRestore();
+    await settle();
+    expect(session.listTools()[0]).toMatchObject({ enabled: true, error: undefined });
+    expect(current.q(".mo-panel")!.textContent).toBe("new");
   });
 });
 

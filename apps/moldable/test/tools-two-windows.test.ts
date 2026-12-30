@@ -58,6 +58,18 @@ describe("views in two windows", () => {
     expect(stored(s, "rows")).toBeUndefined();
   });
 
+  it("a view's own save, which Mini gives back with its fields in another order, does not start it again", async () => {
+    const s = shared(), get = s.store.get, a = await open(s);
+    s.store.get = async <T>(k: string) => { const v = await get<Record<string, unknown>>(k); return (v && Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))) as T | undefined; };
+    let told = 0;
+    await a.run(view("Rows", "mine"));
+    const made = a.views.list().find((d) => d.title === "Rows");
+    a.onToolsChange(() => { told++; });
+    await settle();
+    expect(a.views.list().find((d) => d.title === "Rows")).toBe(made);
+    expect(told).toBe(0);
+  });
+
   it("a view that is off after an error keeps saying why in both, and nothing goes back and forth", async () => {
     const s = shared(), a = await open(s), b = await open(s);
     let writes = 0;

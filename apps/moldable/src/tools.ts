@@ -1,9 +1,13 @@
 // Saved tools in storage.kv, one key per tool: the UI and the Agent worker both write, so each writes only what it changed.
+import { canonicalJson } from "@mini/types/layoutBundle";
 import type { Session, Tool } from "./core/session";
 import type { Services, Store } from "./services";
 import { readPrefix } from "./store";
 
 const key = (id: string) => `tool:${id}`;
+
+/** The host gives a value back with its fields in an order of its own: the same view all the same. */
+const same = (a: Tool | undefined, b: Tool | undefined): boolean => canonicalJson(a) === canonicalJson(b);
 
 const usable = (t: Tool | undefined): t is Tool => typeof t?.id === "string" && typeof t.title === "string" && typeof t.source === "string";
 
@@ -15,10 +19,10 @@ export async function listTools(store: Store): Promise<Tool[]> {
 
 /** Writes the tools that differ between `before` and `after`, and deletes the ones that are gone. */
 export async function syncTools(store: Store, before: Tool[], after: Tool[]): Promise<void> {
-  const old = new Map(before.map((t) => [t.id, JSON.stringify(t)]));
+  const old = new Map(before.map((t) => [t.id, t]));
   const keep = new Set(after.map((t) => t.id));
   await Promise.all([
-    ...after.filter((t) => old.get(t.id) !== JSON.stringify(t)).map((t) => store.set(key(t.id), t)),
+    ...after.filter((t) => !same(old.get(t.id), t)).map((t) => store.set(key(t.id), t)),
     ...before.filter((t) => !keep.has(t.id)).map((t) => store.delete(key(t.id))),
   ]);
 }
@@ -34,7 +38,7 @@ export function keepTools(session: Session, store: Store, onStored?: Services["o
   const off = session.onToolsChange(() => {
     const was = saved, now = session.listTools(), old = new Map(was.map((t) => [t.id, t]));
     saved = now;
-    const ids = new Set([...now.filter((t) => JSON.stringify(old.get(t.id)) !== JSON.stringify(t)), ...was.filter((t) => !now.some((n) => n.id === t.id))].map((t) => t.id));
+    const ids = new Set([...now.filter((t) => !same(old.get(t.id), t)), ...was.filter((t) => !now.some((n) => n.id === t.id))].map((t) => t.id));
     if (!ids.size) return;
     for (const id of ids) writing.set(id, (writing.get(id) ?? 0) + 1);
     void syncTools(store, was, now).catch(() => { /* it stays as it is here, and is written with its next change */ }).finally(() => {
@@ -52,7 +56,7 @@ export function keepTools(session: Session, store: Store, onStored?: Services["o
     try { tool = (await store.get<Tool>(key(id))) ?? undefined; } catch { return; }
     if (reads.get(id) !== mine || writing.has(id) || (tool && !usable(tool))) return;
     const here = saved.find((t) => t.id === id);
-    if (JSON.stringify(here) === JSON.stringify(tool)) return;
+    if (same(here, tool)) return;
     // Known before it is taken in, so that taking it in writes nothing.
     saved = tool ? (here ? saved.map((t) => (t.id === id ? tool : t)) : [...saved, tool]) : saved.filter((t) => t.id !== id);
     await session.adoptTool(id, tool);

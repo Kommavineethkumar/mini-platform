@@ -62,6 +62,8 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
       (spec): Built => ({ spec }),
       (e): Built => ({ error: errorText(e) }),
     ).then((result) => {
+      // Changed or turned off elsewhere while it drew: that stopped it, not a fault of its own. The next `rev` draws the one of now.
+      if (!session.views.list().includes(shown)) return;
       cache.current.set(k, result);
       if ("error" in result && shown.id !== RAW_ID) {
         setNotice(true);
