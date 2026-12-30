@@ -337,3 +337,18 @@ fn a_retired_app_is_required_of_nobody() {
     p.ok(step(&p, &t, &t.asha, "bring_back", json!({})));
     assert!(must());
 }
+
+#[test]
+fn whoever_published_an_app_and_left_gets_no_newer_version_of_it() {
+    let p = start();
+    let t = shared(&p);
+    leave(&p, &t, &t.ravi, json!({}));
+    p.ok(share(&p, &t, &t.asha, "1.0.2", None));
+    let ravi: Who = (p.login("ravi@acme.test"), t.ravi.1.clone());
+    assert_eq!((can_download(&p, &ravi, "1.0.1"), can_download(&p, &ravi, "1.0.2")), (200, 404));
+    let seen = p.ok(p.get(&format!("/packages/{ID}/versions"), &ravi.0));
+    let versions: Vec<&str> = seen["versions"].as_array().unwrap().iter().map(|v| v["version"].as_str().unwrap()).collect();
+    assert_eq!((versions, seen["versions"][0]["listings"].clone()), (vec!["1.0.1"], json!([])), "what they made, not where it went since");
+    assert_eq!(p.get(&format!("/packages/{ID}/use"), &ravi.0).0, 404);
+    assert_eq!((can_download(&p, &t.priya, "1.0.2"), can_download(&p, &t.asha, "1.0.1")), (200, 200));
+}

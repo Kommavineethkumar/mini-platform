@@ -64,6 +64,17 @@ fn may_publish_version(tx: &mut Tx<'_>, user: &User, p: &Package, target_org: Op
     Ok(active && (p.publisher_user_id == user.id || target_org == Some(org)))
 }
 
+/// Whether the app is this person's own: they publish it and, when it belongs to an org, are still there.
+pub(super) fn is_publisher(tx: &mut Tx<'_>, user: &User, p: &Package) -> MiniResult<bool> {
+    if p.publisher_user_id != user.id {
+        return Ok(false);
+    }
+    match p.publisher_org_id.as_deref() {
+        Some(org) if !user.is_operator => Ok(tx.org_member(org, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active)),
+        _ => Ok(true),
+    }
+}
+
 /// Checks done before the blob is written: permission, ownership, new version.
 pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &PublishIn) -> MiniResult<()> {
     let m = scan.manifest.as_ref().ok_or_else(|| MiniError::invalid("Package has no valid manifest."))?;
@@ -553,7 +564,7 @@ fn can_read_pending_in_project(tx: &mut Tx<'_>, user: &User, l: &Listing) -> Min
         && perm::can(tx, user, Perm::ViewProject, &scope_target(l))?)
 }
 
-/// Download authorization: publisher, a visible approved listing of that version, or a reviewer of
+/// Download authorization: publisher (one who left the app's org: only of a version they uploaded), a visible approved listing of that version, or a reviewer of
 /// a pending listing of that version. Returns the version row (blob key and sha256).
 pub fn authorize_download(tx: &mut Tx<'_>, user: &User, package_id: &str, version: &str) -> MiniResult<PackageVersion> {
     let nf = || MiniError::not_found("Package not found.");
@@ -566,7 +577,7 @@ pub fn authorize_download(tx: &mut Tx<'_>, user: &User, package_id: &str, versio
     if v.blocked_at.is_some() {
         return Err(MiniError::forbidden("This version was blocked by the portal operator."));
     }
-    let mut ok = p.publisher_user_id == user.id;
+    let mut ok = is_publisher(tx, user, &p)? || (p.publisher_user_id == user.id && v.created_by == user.id);
     for l in &listings {
         if ok {
             break;
@@ -590,7 +601,7 @@ pub fn authorize_download(tx: &mut Tx<'_>, user: &User, package_id: &str, versio
 }
 
 fn visible_versions(tx: &mut Tx<'_>, user: &User, p: &Package) -> MiniResult<Vec<(PackageVersion, Vec<Listing>)>> {
-    let mine = p.publisher_user_id == user.id;
+    let mine = is_publisher(tx, user, p)?;
     let all = tx.listings_for_package(&p.id)?;
     let mut out = Vec::new();
     for v in tx.versions(&p.id)? {
@@ -600,7 +611,7 @@ fn visible_versions(tx: &mut Tx<'_>, user: &User, p: &Package) -> MiniResult<Vec
                 ls.push(l.clone());
             }
         }
-        if mine || !ls.is_empty() {
+        if mine || (p.publisher_user_id == user.id && v.created_by == user.id) || !ls.is_empty() {
             out.push((v, ls));
         }
     }

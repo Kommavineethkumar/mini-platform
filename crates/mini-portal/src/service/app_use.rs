@@ -69,7 +69,10 @@ fn week_json(week: i64, people: i64) -> Value {
 /// `GET /packages/{id}/use`: for whoever publishes it. `now` is this week up to yesterday, or null on its first day; `weeks` are the
 /// ones before, the newest first.
 pub fn read(tx: &mut Tx<'_>, user: &User, id: &str, now: i64) -> MiniResult<Value> {
-    let p = tx.package_by_id(id)?.filter(|p| p.publisher_user_id == user.id).ok_or_else(not_found)?;
+    let p = tx.package_by_id(id)?.ok_or_else(not_found)?;
+    if !super::packages::is_publisher(tx, user, &p)? {
+        return Err(not_found());
+    }
     let day = day_of(now);
     let week = week_of(day);
     let so_far = (week_of(day - 1) == week).then(|| tx.app_use_marked(&p.id, week, day)).transpose()?;
