@@ -32,7 +32,7 @@ import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
-import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, letDownloadsGo, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { downloads, dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, letDownloadsGo, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
@@ -1958,13 +1958,13 @@ function lifeView(): LifeView {
     },
     // A page that plays sound or shares the screen is never put to sleep.
     audible: sharing.value.size ? new Set([...audible.value, ...sharing.value]) : audible.value,
-    // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
+    // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, held by a profile wait, or saving a file.
     protect: ({ id, url }) => {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
       if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
       return cardInSight(id) || restingForPlayer(id) || isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
-        || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
+        || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting || downloads.value.some((d) => d.state === "started" && d.wvId === p[id]?.wvId);
     },
   };
 }

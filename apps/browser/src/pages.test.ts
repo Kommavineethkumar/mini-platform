@@ -1286,6 +1286,29 @@ describe("pop-ups, downloads, prompts", () => {
     expect(saidText(live)).toContain("film.mp4 downloaded");
   });
 
+  it("a tab behind the others keeps its page while a file is coming from it", async () => {
+    const live = await L();
+    live.downloads.value = [];
+    wv.eval.mockResolvedValue(false);
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "loaded" });
+      const event = { type: "webview.event", id: "wv1", event: "download", url: "https://a.example/film.mp4", path: "/dl/film.mp4" };
+      emit({ ...event, state: "started" });
+      await open("b", "https://b.example/");
+      await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBeTruthy());
+      onPressure?.({ level: "critical" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(wv.close).not.toHaveBeenCalledWith("wv1");
+      expect(live.downloads.value).toMatchObject([{ state: "started" }]);
+      emit({ ...event, state: "completed" });
+      onPressure?.({ level: "critical" });
+      await vi.waitFor(() => expect(wv.close).toHaveBeenCalledWith("wv1"));
+      expect(live.downloads.value).toMatchObject([{ state: "completed" }]);
+    } finally { wv.eval.mockResolvedValue({}); }
+  });
+
   it("a permission request is queued for the tab; a remembered answer is given at once", async () => {
     const live = await L();
     live.prompts.value = []; live.sitePerms.value = {};
