@@ -79,7 +79,7 @@
 .ai-remove { color: var(--muted); }
 
 /* The tray. */
-.ai-tray { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
+.ai-tray { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
 .ai-tray.ended { border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); background: color-mix(in oklab, var(--accent) 6%, var(--raised)); }
 .ai-tray-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .ai-tray-bar .grow { flex: 1; }
