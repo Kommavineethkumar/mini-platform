@@ -13,7 +13,8 @@ import { contentsOver, tripOver, unread } from "./stored";
 
 const TRIP = "trip:", IN = "in:", GONE = "gone:", LIST = "list:";
 const GONE_DAYS = 30;
-const GONE_MAX = 30;
+/** As many as there can be trips: the person is told that each is kept for its days. */
+const GONE_MAX = 300;
 /** Someone who ticks quickly down a list has several changes on their way at once. */
 const TRIES = 12;
 
@@ -59,11 +60,13 @@ export async function readIn(ctx: WorkerCtx, ids: readonly string[]): Promise<Ma
 
 export const readOne = async (ctx: WorkerCtx, id: string): Promise<Contents> => (await readIn(ctx, [id])).get(id) ?? emptyContents();
 
+/** That these values are still as they were read. */
+const checksOf = (read: Values, keys: readonly string[]): Values => Object.fromEntries(keys.map((k) => [k, Object.hasOwn(read, k) ? { present: true, value: read[k] } : { present: false }]));
 /** `raw`: the trip and what is in it as they are stored. */
 type Stored = Whole & { raw: { trip: unknown; contents: unknown }; checks: Values; /** The other values asked for, as they are. */ also: Values };
 async function readWhole(ctx: WorkerCtx, id: string, also: readonly string[] = []): Promise<Stored | null> {
-  const keys = [TRIP + id, IN + id, ...also], before = await getMany(ctx, keys), trip = readTrip(before[TRIP + id]);
-  return trip && { trip, contents: readContents(before[IN + id]), raw: { trip: before[TRIP + id], contents: before[IN + id] }, also: before, checks: Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }])) };
+  const keys = [TRIP + id, IN + id, ...also], before = await getMany(ctx, keys), trip = readTrip(before[TRIP + id]), checks = checksOf(before, keys);
+  return trip && { trip, contents: readContents(before[IN + id]), raw: { trip: before[TRIP + id], contents: before[IN + id] }, also: before, checks };
 }
 const swapIn = async (ctx: WorkerCtx, checks: Values, next: { trip?: Trip; contents?: Contents; also?: Values }, was?: Stored | null, copied = false): Promise<boolean> => {
   const id = Object.keys(checks)[0]?.slice(TRIP.length) ?? "", entries = {
@@ -150,8 +153,7 @@ const write = (ctx: WorkerCtx, entries: Values, deleteKeys: string[] = []) => ct
 export async function rewrite(ctx: WorkerCtx, keys: readonly string[], make: (before: Values) => Values): Promise<void> {
   for (let i = 0; i < TRIES; i++) {
     const before = await getMany(ctx, [...keys]);
-    const checks = Object.fromEntries(keys.map((k) => [k, Object.hasOwn(before, k) ? { present: true, value: before[k] } : { present: false }]));
-    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: make(before) })).swapped) return;
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: checksOf(before, keys), entries: make(before) })).swapped) return;
   }
   throw problem("Your trips are being changed somewhere else. Try again in a moment.", "conflict");
 }
@@ -170,7 +172,13 @@ function goneIn(all: readonly unknown[], days = GONE_DAYS): Gone[] {
     return trip && isDay(g?.on) && daysBetween(g.on, today) <= days ? [{ on: g.on, trip, contents: readContents(g.contents), ...(g.scheduled === true ? { scheduled: true as const } : {}) }] : [];
   }).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
 }
+/** The trip as it is when it goes: what another window or the Agent puts in it at that moment goes along, to come back with it. */
 export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
+  for (let i = 0; i < TRIES; i++) { const trip = await deleteAsRead(ctx, id); if (trip) return trip; }
+  throw elsewhere();
+}
+/** Null when it was changed since it was read. */
+async function deleteAsRead(ctx: WorkerCtx, id: string): Promise<Trip | null> {
   const [values, stored] = await Promise.all([getMany(ctx, [TRIP + id, IN + id]), prefix(ctx, GONE)]);
   const trip = readTrip(values[TRIP + id]);
   if (!trip) throw problem("That trip is not there any more.", "not_found");
@@ -178,7 +186,8 @@ export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
   const kept = new Set(goneIn(stored).slice(0, GONE_MAX - 1).map((g) => g.trip.id));
   // One that cannot be read says neither when it went nor what it was: it stays.
   const old = goneIn(stored, Number.POSITIVE_INFINITY).map((g) => g.trip.id).filter((x) => !kept.has(x) && x !== id);
-  await write(ctx, { [GONE + id]: { on: localDay(Date.now()), trip: values[TRIP + id], contents: values[IN + id] ?? emptyContents() } }, [TRIP + id, IN + id, ...old.map((x) => GONE + x)]);
+  const entries = { [GONE + id]: { on: localDay(Date.now()), trip: values[TRIP + id], contents: values[IN + id] ?? emptyContents() } }, deleteKeys = [TRIP + id, IN + id, ...old.map((x) => GONE + x)];
+  if (!(await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: checksOf(values, [TRIP + id, IN + id]), entries, deleteKeys })).swapped) return null;
   // The journal of a deleted trip waits under its own keys, and goes when the trip can not come back any more.
   for (const x of old) await forgetJournal(ctx, x).catch(() => {});
   return trip;

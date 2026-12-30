@@ -122,6 +122,24 @@ describe("trips", () => {
     await run("trips.delete.v1", { trip: "New" });
     expect([...host.kv.keys()].some((k) => k.includes(id))).toBe(false);
   });
+  it("takes along what is put in it at the very moment it goes", async () => {
+    const { id } = await add(), { cap } = host.ctx;
+    let first = true;
+    const slow = { ...host.ctx, cap: async (...a: Parameters<typeof cap>) => {
+      if (a[1] === "compareExchangeMany" && first) { first = false; await run("trips.plan.add.v1", { trip: id, text: "Dinner at Mario" }); }
+      return cap(...a);
+    } } as typeof host.ctx;
+    await worker["trips.delete.v1"]({ trip: id }, slow);
+    await run("trips.restore.v1", { id });
+    expect((await get(id)).ideas.map((e) => e.text)).toEqual(["Dinner at Mario"]);
+  });
+  it("keeps every deleted trip for its 30 days, however many went", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 35; i++) ids.push((await add(`Trip ${i}`)).id);
+    for (const trip of ids) await run("trips.delete.v1", { trip });
+    expect((await run("trips.list.v1", {})).deleted).toHaveLength(35);
+    expect((await run("trips.restore.v1", { id: ids[33] ?? "" })).trip.name).toBe("Trip 33");
+  });
   it("duplicates for another year, without bookings and ticks", async () => {
     await add();
     await run("trips.plan.add.v1", { text: "Dinner", day: "2027-05-15" });
