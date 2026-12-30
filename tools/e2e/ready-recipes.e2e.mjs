@@ -4,12 +4,14 @@
 // with "Undo this run" and compares what every app holds with how it was before.
 //   node tools/e2e/ready-recipes.e2e.mjs [target/debug/mini] --part=data|empty|missing [--zone=Asia/Kolkata] [--only=id,id] [--share=1/2]
 //   Without --part: `data` in Kolkata, in Los Angeles and a few minutes before and after midnight, then `empty` and `missing`.
-//   One half of a part takes about half a minute, twice that on a busy machine. Needs the packed apps (`pnpm build`).
+//   One half of a part takes about half a minute, twice that on a busy machine; several run at once (--at-once=1 for one by one).
+//   Needs the packed apps (`pnpm build`).
 //   OUT=<dir> keeps every text the recipes wrote, one file for each part, to read it as a person would.
 // Left out, by name, in LEFT_OUT: what needs a web page, a model, a terminal or the Browser's own window.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,8 +30,20 @@ function zoneAt(clock) {
 
 if (!flag("part")) {
   const parts = [["data", "Asia/Kolkata"], ["data", "America/Los_Angeles"], ["data", "23:30"], ["data", "00:10"], ["empty", "Asia/Kolkata"], ["missing", "Asia/Kolkata"]];
-  let bad = 0;
-  for (const [part, zone] of parts) for (const share of ["1/2", "2/2"]) bad += spawnSync(process.execPath, [fileURLToPath(import.meta.url), BIN, `--part=${part}`, `--zone=${zone}`, `--share=${share}`], { stdio: "inherit" }).status ? 1 : 0;
+  const jobs = parts.flatMap(([part, zone]) => ["1/2", "2/2"].map((share) => [`--part=${part}`, `--zone=${zone}`, `--share=${share}`]));
+  // Each has a Mini of its own, so several go at once. What one says comes out in one piece.
+  let bad = 0, next = 0;
+  const one = async () => {
+    while (next < jobs.length) {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), BIN, ...jobs[next++]], { stdio: ["ignore", "pipe", "pipe"] });
+      let said = "";
+      for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8").on("data", (d) => { said += d; });
+      const code = await new Promise((ok) => { child.on("error", (e) => { said += `${e.message}\n`; ok(1); }); child.on("close", ok); });
+      if (code !== 0) bad++;
+      process.stdout.write(said);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, Math.max(1, Number(flag("at-once") ?? Math.ceil(availableParallelism() * 0.75)))) }, one));
   process.exit(bad ? 1 : 0);
 }
 
@@ -50,10 +64,13 @@ const [SHARE, SHARES] = (flag("share") ?? "1/1").split("/").map(Number);
 const NOT_YET = { "what-i-committed": /is not a Git project/, "to-read-this-week": /Turn on “Let recipes/, "highlights-this-week": /Turn on “Let recipes/ };
 /** They write on an empty day too, and why. */
 const KEEPS = {
-  "daily-log": "what the person typed", "focus-and-log": "the focus block that began", "handed-todo": "what was handed over",
+  "daily-log": "what the person typed", "birthday-present": "who and when, as typed", "after-my-trip": "a page for the trip that was named", "new-bill-note": "a page for the bill that was named", "focus-and-log": "the focus block that began", "handed-todo": "what was handed over",
   "open-todos": "the one list that is kept up to date: it says that there are none", "plan-tomorrow": "a page to plan on: it says that nothing was found", "week-ahead": "a page to plan on: it says that nothing was found",
 };
 const APPS = ["platform", "notes", "files", "schedule", "focus", "teamboard", "browser", "habits", "belongings", "bills", "chores", "cookbook", "flashcards", "keepintouch", "sharedcosts", "spending", "trips", "articles", "sysmon", "recipes"].map((a) => `dev.mini.${a}`);
+
+/** A page to fill in has lines that end where the person writes. */
+const TO_FILL_IN = (id) => (id === "new-bill-note" ? ["something left out"] : []);
 
 let failures = 0;
 const say = [];
@@ -339,7 +356,7 @@ try {
       say.push(`\n================ ${r.title} (${r.id}) ${JSON.stringify(inputs)}\nANSWER ${out.status}: ${out.summary}\n${told.map((t) => `TOLD ${t}\n`).join("")}${notes.map((n) => `---- ${n.changed ? "changed" : "new"} note “${n.title}”\n${n.text}\n----`).join("\n")}${did.length ? `\nOTHER\n${did.join("\n")}` : ""}`);
       counts.ran++; if (notes.length || did.length) counts.wrote++;
       check(out.status === "ok", `${r.title}: it works`, `${out.status} ${out.summary} ${JSON.stringify(out.steps.filter((s) => s.status !== "ok").map((s) => [s.label, s.error ?? s.note ?? s.reason]))}`);
-      for (const n of notes) for (const odd of oddities(n.text, r.id === "new-bill-note" ? ["something left out"] : [])) check(false, `${r.title}, in “${n.title}”: ${odd}`);
+      for (const n of notes) for (const odd of oddities(n.text, TO_FILL_IN(r.id))) check(false, `${r.title}, in “${n.title}”: ${odd}`);
       for (const [day] of notes.flatMap((n) => [...`${n.title} ${/Looked on .*/.exec(n.text)?.[0] ?? ""}`.matchAll(/\d{1,2} [A-Z][a-z]+ \d{4}/g)])) check([spelled(0), ...(r.id === "plan-tomorrow" ? [spelled(1)] : [])].includes(day), `${r.title}: the wrong day, ${day}`);
       for (const odd of [out.summary, ...told].flatMap((t) => oddities(unquoted(t)))) check(false, `${r.title}, its answer: ${odd}`);
       for (const f of did.filter((d) => /^a file more: .*\b(?=[a-z]*\d)[a-z0-9]{12,}\.\w+ /.test(d))) check(false, `${r.title}: a file with an id in its name`, f);
@@ -365,7 +382,7 @@ try {
       check(out.status === "ok" || NOT_YET[r.id]?.test(out.summary), `${r.title}: a day with nothing in it is no failure`, out.summary);
       check(!notes.length || KEEPS[r.id], `${r.title}: no note with nothing in it`, notes[0]?.text);
       check(notes.length || out.status !== "ok" || !r.steps.some((x) => x.when) || /^Nothing to do: /.test(out.summary), `${r.title}: says that there was nothing`, out.summary);
-      for (const odd of [...oddities(unquoted(out.summary)), ...notes.flatMap((n) => oddities(n.text))]) check(false, `${r.title}: ${odd}`);
+      for (const odd of [...oddities(unquoted(out.summary)), ...notes.flatMap((n) => oddities(n.text, TO_FILL_IN(r.id)))]) check(false, `${r.title}: ${odd}`);
       await run("recipes.run.undo.v1", { runId: out.id, recipeId: r.id, confirmed: out.steps.map((_, i) => i) }).catch(() => {});
     }
   }
