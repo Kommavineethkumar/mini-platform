@@ -265,7 +265,8 @@ try {
       assert.ok(apart(p, { x: b.x + 240, y: b.y + 420, width: 160, height: 160 }), "the panel covers the note");
       await n.page.close();
     });
-  } finally { await org?.stop(); }
+  // The windows go before the Portal: a calendar still open while the Portal stops asks it for its rooms and writes the refusal to the console.
+  } finally { await t.browser.close(); await org?.stop(); }
 } finally { await t.close(); }
 // Chrome's note on a field with autofocus in the borrowed shell page: Mini's own window has no such frame around it.
 done(t.errors.filter((e) => !/Blocked autofocusing on a <input> element in a cross-origin subframe/.test(e)));

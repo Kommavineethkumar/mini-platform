@@ -224,6 +224,7 @@ try {
     assert.deepEqual([await off.frame.locator(".plan-mark").count(), asked], [0, 0]);
     await off.page.close();
   });
-} finally { await org?.stop(); await alice.close(); await bob.close(); }
+// The windows go before the Portal: a calendar still open while the Portal stops asks it for its rooms and writes the refusal to the console.
+} finally { await alice.close(); await bob.close(); await org?.stop(); }
 // Chrome's note on a field with autofocus in the borrowed shell page: Mini's own window has no such frame around it.
 done([...alice.errors, ...bob.errors].filter((e) => !/Blocked autofocusing on a <input> element in a cross-origin subframe/.test(e)));
