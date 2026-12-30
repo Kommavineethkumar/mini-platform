@@ -452,6 +452,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
 function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, alone, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; /** The only column: there is nothing to close it for. */ alone?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
+  // While a focus block keeps one pane lit, an empty pane goes down with the others.
+  const dimmed = focusDimActive.value && !!focusLit.value;
   const ref = useRef<HTMLDivElement>(null);
   // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
   useLayoutEffect(() => {
@@ -464,6 +466,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, al
     <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {!alone && <span class="slot-x"><IconButton icon="x" size={14} label="Close this pane" onClick={() => { closeEmptyPane(index); focusFrontView(); }} /></span>}
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
+      {dimmed && <div class="fd-scrim" aria-hidden="true" />}
     </div>
   );
 }

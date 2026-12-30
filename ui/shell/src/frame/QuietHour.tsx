@@ -1,11 +1,11 @@
-// Quiet hour (labs.quiet): the band chip while it runs, its rows in the Controls menu, and the account when it ends. The account
+// Quiet hour (labs.quiet): its rows in the Controls menu, which say how it goes and end it, and the account when it ends. The account
 // lists everything the hour took in: what came through and why, what was held and from whom, what became of each held request
 // (never answered for you), and the host's own count of app alerts that Do Not Disturb held.
-import { Button, Dialog, Icon, MenuItem } from "@mini/kit";
+import { Button, Dialog, MenuItem } from "@mini/kit";
 import { labQuiet } from "../state/labSignals";
-import { endQuiet, quietAccount, quietAccountOpen, quietLog, quietNow, quietRun, showQuietAccount, startQuiet } from "../state/quietHour";
+import { endQuiet, quietAccount, quietAccountOpen, quietLog, quietRun, showQuietAccount, startQuiet } from "../state/quietHour";
 import {
-  accountHeadline, END_TEXT, entryAction, hm, QUIET_LENGTHS, REQUEST_STATE_TEXT, minutesText,
+  accountHeadline, END_TEXT, entryAction, hm, QUIET_LENGTHS, REQUEST_STATE_TEXT,
   type QuietAccount, type QuietEntry,
 } from "../state/quietHourModel";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -14,21 +14,6 @@ import { reviewRequestId } from "../state/store";
 import "./quietHour.css";
 
 const heldCount = (log: readonly QuietEntry[]) => log.filter((e) => e.outcome === "held").length;
-
-/** The band chip while an hour runs. Pressing it ends the hour now and opens the account. */
-export function QuietChip() {
-  const run = quietRun.value;
-  if (!labQuiet.value || !run) return null;
-  const held = heldCount(quietLog.value);
-  const left = minutesText(run.endsAt - quietNow.value);
-  return (
-    <button type="button" class="tb-chip tb-dnd-chip tb-quiet-chip nodrag" data-testid="quiet-chip" aria-pressed="true"
-      title={`Quiet hour until ${hm(run.endsAt)} (${left} left). ${held} held so far. Press to end it now and see what was held.`}
-      aria-label={`End quiet hour now. ${held} held so far.`} onClick={() => void endQuiet("you")}>
-      <Icon name="clock" size={12} />Quiet · {hm(run.endsAt)}{held ? ` · ${held} held` : ""}
-    </button>
-  );
-}
 
 /** Rows for the Controls menu: start (with a length), end now, or open the last account. `pick` shows the lengths. */
 export function QuietMenuItems({ close, pick, onPick }: { close: () => void; pick: boolean; onPick: () => void }) {

@@ -48,6 +48,8 @@ import { dnd, dndEnds, setDnd, setDndUntil, wireProactive } from "../state/proac
 import { dndChoices, dndEndText } from "../state/proactiveModel";
 import { QuietMenuItems } from "./QuietHour";
 import { FocusMenuItems } from "./FocusDim";
+import { focusWaiting } from "../state/focusDim";
+import { waitingWords } from "../state/focusDimModel";
 import { focusDimActive } from "../state/focusDimSignals";
 import { quietActive } from "../state/quietSignals";
 import "./intents.css";
@@ -101,12 +103,14 @@ function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean
   // What is on, in the button's name. A running quiet hour or focus block is a timed Do Not Disturb: it counts too.
   const on = [presentingOn && "Presenting", dndOn && "Do Not Disturb", quietActive.value && "Quiet hour", focusDimActive.value && "Focus block"].filter((w): w is string => !!w);
   const live = on.length > 0;
+  // A focus block keeps mentions and approvals out of sight: this is where they show, as a dot that is larger and in words.
+  const waiting = focusDimActive.value ? focusWaiting.value.length : 0;
   // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
   const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
   const noteId = useId();
   // The kit's tip, as on the buttons beside it: the system's own came up over the open menu.
   // While something is on, the tip says what the dot stands for, and until when.
-  const { anchor: { ref: tipRef, ...anchor }, tip } = useTooltip({ label: live ? controlsTip(on, dndOn ? dndEndText(dndEnds.value, Date.now()) : "") : "Controls: presenting, Do Not Disturb, windows" });
+  const { anchor: { ref: tipRef, ...anchor }, tip } = useTooltip({ label: live ? `${controlsTip(on, dndOn ? dndEndText(dndEnds.value, Date.now()) : "")}${waiting ? `. ${waitingWords(waiting)}` : ""}` : "Controls: presenting, Do Not Disturb, windows" });
   const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const place = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setAt({ x: r.right - 248, y: r.bottom + 6 }); };
   const open = (e: MouseEvent) => {
@@ -115,9 +119,9 @@ function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean
   };
   return (
     <span class="tb-ctl nodrag">
-      <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on${waiting ? `. ${waitingWords(waiting)}` : ""}` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
-        {live && <span ref={dot} class="tb-ctl-dot" aria-hidden="true" />}
+        {live && <span ref={dot} class="tb-ctl-dot" data-waiting={waiting ? "" : undefined} aria-hidden="true" />}
         {others > 0 && !live && <span class="quiet-n" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
       {tip}

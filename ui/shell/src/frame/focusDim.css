@@ -24,9 +24,9 @@
   :root[data-focusdim] .pane[data-focus-lit] { outline: 2px solid Highlight; }
 }
 
-/* The band chip's soft dot: something waits for you. Still, never a pulse; it is there when you look. */
-.fd-dot { display: inline-block; width: var(--sp-15, 6px); height: var(--sp-15, 6px); margin-left: var(--sp-1); border-radius: var(--r-pill, 999px); background: var(--accent); vertical-align: middle; }
-@media (forced-colors: active) { .fd-dot { background: Highlight; } }
+/* The soft dot on the top bar's Controls: larger while something waits for you. Still, never a pulse; it is there when you look. */
+.tb-ctl-dot[data-waiting] { width: 9px; height: 9px; right: 2px; top: 2px; background: var(--accent); }
+@media (forced-colors: active) { .tb-ctl-dot[data-waiting] { background: Highlight; } }
 
 /* The start sheet and the digest. */
 .fd-sheet { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink); }

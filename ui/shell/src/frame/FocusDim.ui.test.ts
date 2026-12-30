@@ -30,7 +30,7 @@ import { focusedId, layout, pendingRequests, reviewRequestId, toasts } from "../
 import { endFocus, focusDigest, focusDigestOpen, focusPrefs, focusRun, focusSheetOpen, resetFocusDimForTest, startFocus, wireFocusDim } from "../state/focusDim";
 import type { FocusDigest } from "../state/focusDimModel";
 import { Toasts } from "./Overlays";
-import { FocusChip, FocusDigestMount, FocusMenuItems, FocusSheetMount } from "./FocusDim";
+import { FocusDigestMount, FocusMenuItems, FocusSheetMount } from "./FocusDim";
 
 const T0 = new Date(2026, 11, 9, 14, 0, 0).getTime();
 const req = (id: string): ApprovalRequest => ({
@@ -77,7 +77,7 @@ afterEach(() => {
 describe("Focus dims the world, drawn", () => {
   it("draws nothing with the lab off", () => {
     labFocusDim.value = false;
-    draw(h("div", {}, h(FocusMenuItems, { close: () => {} }), h(FocusChip, {}), h(FocusSheetMount, {})));
+    draw(h("div", {}, h(FocusMenuItems, { close: () => {} }), h(FocusSheetMount, {})));
     expect(root.innerHTML).toBe("<div></div>");
   });
 
@@ -108,23 +108,19 @@ describe("Focus dims the world, drawn", () => {
     expect(focusPrefs.value.minutes).toBe(50);
   });
 
-  it("the chip shows what is held, a soft dot for what waits for you, and ends the block in one press", async () => {
+  it("its row in the menu says what is held and what waits for you, and ends the block in one press", async () => {
     startFocus();
-    draw(h(FocusChip, {}));
-    let chip = must($("[data-testid=focus-chip]"));
-    expect(chip.textContent).toContain("Focus ·");
-    expect($("[data-testid=focus-dot]")).toBeNull();
-    act(() => { toasts.value; });
+    const menu = () => draw(h(FocusMenuItems, { close: () => {} }));
+    menu();
+    expect(byText("Focus block")?.textContent).toMatch(/Until .* · 0 held · press to end now/);
     await act(async () => { pendingRequests.value = [req("a")]; });
-    draw(h(FocusChip, {}));
-    chip = must($("[data-testid=focus-chip]"));
-    expect($("[data-testid=focus-dot]")).not.toBeNull();
-    expect(chip.getAttribute("aria-label")).toBe("End focus block now. 0 notices held so far. 1 thing is waiting for you.");
+    menu();
+    expect(byText("Focus block")?.textContent).toMatch(/Until .* · 1 thing is waiting for you · 0 held · press to end now/);
     // The request is kept out of the toast stack: a dot, never a banner.
     draw(h(Toasts, {}));
     expect((must(stack.props.at(-1)).items as { id: string | number }[]).map((i) => i.id)).not.toContain("req:a");
-    draw(h(FocusChip, {}));
-    await press($("[data-testid=focus-chip]"));
+    menu();
+    await press(byText("Focus block"));
     expect(focusRun.value).toBeNull();
     expect(focusDigest.value?.endedBy).toBe("you");
     draw(h(Toasts, {}));
@@ -135,13 +131,13 @@ describe("Focus dims the world, drawn", () => {
     let finish!: (rows: ApprovalRequest[]) => void;
     const held = new Promise<ApprovalRequest[]>(resolve => { finish = resolve; });
     vi.mocked(api.requests).mockReturnValueOnce(held);
-    const dashboard = () => draw(h("div", {}, h("button", { id: "focusdim-other" }, "Keep typing"), h(FocusChip, {}),
+    const dashboard = () => draw(h("div", {}, h("button", { id: "focusdim-other" }, "Keep typing"),
       h(FocusMenuItems, { close: () => {} }), h(FocusDigestMount, {})));
     await act(() => { startFocus(); pendingRequests.value = [req("fixture")]; });
     dashboard();
     await act(() => { pendingRequests.value = []; });
 
-    if (when !== "turned off") await press($("[data-testid=focus-chip]"));
+    if (when !== "turned off") await press(byText("Focus block"));
     if (when !== "same visit") await act(() => { labFocusDim.value = false; });
     expect(api.requests).toHaveBeenCalledExactlyOnceWith("all");
     expect(document.documentElement.dataset.focusdim).toBeUndefined();

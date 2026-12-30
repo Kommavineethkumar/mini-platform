@@ -224,14 +224,5 @@ export function focusEntryAction(e: Pick<FocusEntry, "action" | "onAction" | "ac
   return { live: false, why: `${e.action} ran out during the block.` };
 }
 
-/** The chip's words: when it ends (or that the Focus app's timer is paused) and what it has held so far. */
-export function chipText(run: Pick<FocusRun, "endsAt">, held: number, at: (t: number) => string): string {
-  return `Focus · ${run.endsAt == null ? "paused" : at(run.endsAt)}${held ? ` · ${held} held` : ""}`;
-}
-
-/** The chip's accessible name: what pressing does, then the soft dot in words. */
-export function chipLabel(held: number, dots: number): string {
-  let s = `End focus block now. ${plural(held, "notice")} held so far.`;
-  if (dots) s += ` ${dots === 1 ? "1 thing is" : `${dots} things are`} waiting for you.`;
-  return s;
-}
+/** What waits for you while a block runs: the soft dot, in words. */
+export const waitingWords = (n: number): string => (n === 1 ? "1 thing is waiting for you" : `${n} things are waiting for you`);

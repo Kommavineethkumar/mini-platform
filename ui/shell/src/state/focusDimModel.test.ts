@@ -3,8 +3,8 @@
 // Focus app's island line, and the digest's words.
 import { describe, expect, it } from "vitest";
 import {
-  addFocusEntry, chipLabel, chipText, clampScrim, DEFAULT_PREFS, digestHeadline, dimmedIds, dotCount, FOCUS_MAX, focusAppTimer, focusEntryAction,
-  focusNoticeVerdict, heldCount, inboxOutcome, parsePrefs, pickLit, requestEntry, SCRIM_DEFAULT, type FocusEntry,
+  addFocusEntry, clampScrim, DEFAULT_PREFS, digestHeadline, dimmedIds, dotCount, FOCUS_MAX, focusAppTimer, focusEntryAction,
+  focusNoticeVerdict, heldCount, inboxOutcome, parsePrefs, pickLit, requestEntry, SCRIM_DEFAULT, waitingWords, type FocusEntry,
 } from "./focusDimModel";
 import { ANSWER_WINDOW_MS } from "./quietHourModel";
 
@@ -114,12 +114,8 @@ describe("the digest's words", () => {
     expect(focusEntryAction({ action: "Undo", onAction: run, actionUntil: 100 }, 150)).toEqual({ live: false, why: "Undo ran out during the block." });
     expect(focusEntryAction({}, 0)).toBeNull();
   });
-  it("words the chip, with the soft dot in its accessible name", () => {
-    const at = (t: number) => `t${t}`;
-    expect(chipText({ endsAt: 5 }, 0, at)).toBe("Focus · t5");
-    expect(chipText({ endsAt: 5 }, 3, at)).toBe("Focus · t5 · 3 held");
-    expect(chipText({ endsAt: null }, 1, at)).toBe("Focus · paused · 1 held");
-    expect(chipLabel(1, 0)).toBe("End focus block now. 1 notice held so far.");
-    expect(chipLabel(0, 2)).toBe("End focus block now. 0 notices held so far. 2 things are waiting for you.");
+  it("words what waits for you", () => {
+    expect(waitingWords(1)).toBe("1 thing is waiting for you");
+    expect(waitingWords(2)).toBe("2 things are waiting for you");
   });
 });

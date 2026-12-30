@@ -12,6 +12,8 @@ import { presenting } from "../state/audience";
 import { statusItems, type ShownStatus } from "../state/status";
 import { savedLayouts, type SavedLayout } from "../state/savedLayouts";
 import { controlsTip } from "./TopBand";
+import { focusLog } from "../state/focusDim";
+import { focusDimActive } from "../state/focusDimSignals";
 import { closeNow } from "../state/now";
 import { must } from "../testSupport";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -279,6 +281,19 @@ describe("Controls", () => {
     // The Presenting chip is gone from the band; the dot and the name say it instead.
     expect(band().querySelector(".tb-pres-chip")).toBeNull();
     expect(c().querySelector(".tb-ctl-dot")).not.toBeNull();
+  });
+
+  it("says what waits for you while a focus block runs, with a larger dot", () => {
+    mount();
+    const c = () => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls");
+    act(() => { focusDimActive.value = true; });
+    expect(c().getAttribute("aria-label")).toBe("Controls: Focus block on");
+    expect(c().querySelector(".tb-ctl-dot[data-waiting]")).toBeNull();
+    act(() => { focusLog.value = [{ id: "m1", kind: "mention", outcome: "dot", from: "Ana", text: "Can you look?", at: 0 }]; });
+    expect(c().getAttribute("aria-label")).toBe("Controls: Focus block on. 1 thing is waiting for you");
+    expect(c().querySelector(".tb-ctl-dot[data-waiting]")).not.toBeNull();
+    act(() => { focusDimActive.value = false; focusLog.value = []; });
+    expect(c().getAttribute("aria-label")).toBe("Controls");
   });
 
   it("has a windows row only when another window is open, in plain words", () => {

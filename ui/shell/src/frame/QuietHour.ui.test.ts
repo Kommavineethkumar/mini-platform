@@ -22,7 +22,7 @@ import { applyProactiveSettings } from "../state/proactive";
 import { endQuiet, quietAccount, quietAccountOpen, quietRun, resetQuietForTest, startQuiet, wireQuiet } from "../state/quietHour";
 import type { QuietAccount } from "../state/quietHourModel";
 import { Toasts } from "./Overlays";
-import { QuietAccountMount, QuietChip, QuietMenuItems } from "./QuietHour";
+import { QuietAccountMount, QuietMenuItems } from "./QuietHour";
 
 const T0 = new Date(2026, 11, 9, 14, 0, 0).getTime();
 const req = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
@@ -80,7 +80,7 @@ describe("Quiet hour, drawn", () => {
     if (!calls) expect(document.querySelector('[data-testid="quiet-account"]')?.textContent).toContain("Undo ran out.");
   });
 
-  it("starts from the Controls menu with a length, and the chip ends it", async () => {
+  it("starts from the Controls menu with a length, and its row there says how it goes and ends it", async () => {
     const close = vi.fn();
     let pick = false;
     const menu = () => draw(h(QuietMenuItems, { close, pick, onPick: () => { pick = true; menu(); } }));
@@ -91,18 +91,18 @@ describe("Quiet hour, drawn", () => {
     expect(close).toHaveBeenCalled();
     expect(quietRun.value?.minutes).toBe(90);
 
-    draw(h(QuietChip, {}));
-    const chip = $("[data-testid=quiet-chip]")!;
-    expect(chip.textContent).toContain("Quiet ·");
-    expect(chip.getAttribute("aria-label")).toBe("End quiet hour now. 0 held so far.");
-    await press(chip);
+    pick = false;
+    menu();
+    const row = byText("Quiet hour")!;
+    expect(row.textContent).toMatch(/Until .* · 0 held · press to end now/);
+    await press(row);
     expect(quietRun.value).toBeNull();
     expect(quietAccount.value?.endedBy).toBe("you");
   });
 
   it("draws nothing with the lab off", () => {
     labQuiet.value = false;
-    draw(h("div", {}, h(QuietMenuItems, { close: () => {}, pick: false, onPick: () => {} }), h(QuietChip, {})));
+    draw(h("div", {}, h(QuietMenuItems, { close: () => {}, pick: false, onPick: () => {} })));
     expect(root.innerHTML).toBe("<div></div>");
   });
 

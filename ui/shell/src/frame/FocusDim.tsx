@@ -1,17 +1,17 @@
-// Focus dims the world (labs.focusdim): the band chip while a block runs (with its soft dot), its row in the Controls menu, the
-// start sheet (which pane stays lit, how long, how dark, one pane lit) and the digest when the block ends. The digest lists what
+// Focus dims the world (labs.focusdim): its row in the Controls menu, which also says what waits for you while a block runs (the top
+// bar's Controls button carries the soft dot, frame/TopBand.tsx), the start sheet (which pane stays lit, how long, how dark, one pane lit) and the digest when the block ends. The digest lists what
 // waited with one press to open each: a request opens its review, an inbox row opens what it is about, a notice opens the pane
 // that raised it. Nothing here answers anything; a press only opens.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Icon, MenuItem, Radio } from "@mini/kit";
+import { Button, Checkbox, Dialog, MenuItem, Radio } from "@mini/kit";
 import { labFocusDim } from "../state/labSignals";
 import {
-  endFocus, focusDigest, focusDigestOpen, focusDigestShown, focusLog, focusNow, focusPrefs, focusRun, focusSheetOpen, focusWaiting, openFocusSheet,
+  endFocus, focusDigest, focusDigestOpen, focusDigestShown, focusLog, focusPrefs, focusRun, focusSheetOpen, focusWaiting, openFocusSheet,
   runDigestAction, setFocusPrefs, showFocusDigest, startFocus,
 } from "../state/focusDim";
 import {
-  chipLabel, chipText, digestHeadline, FOCUS_END_TEXT, FOCUS_LENGTHS, FOCUS_REQUEST_TEXT, focusEntryAction, heldCount, hm, minutesText,
-  pickLit, SCRIM_MAX, SCRIM_MIN, type FocusDigest, type FocusEntry,
+  digestHeadline, FOCUS_END_TEXT, FOCUS_LENGTHS, FOCUS_REQUEST_TEXT, focusEntryAction, heldCount, hm,
+  pickLit, SCRIM_MAX, SCRIM_MIN, waitingWords, type FocusDigest, type FocusEntry,
 } from "../state/focusDimModel";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
@@ -22,31 +22,13 @@ import { focusFrontView } from "./focusReturn";
 import { tidePane } from "./TideLine";
 import "./focusDim.css";
 
-/** The band chip while a block runs. Pressing it ends the block now (one press) and opens the digest. The soft dot says that
- *  something waits for you; it never moves and never raises a banner. */
-export function FocusChip() {
-  const run = focusRun.value;
-  if (!labFocusDim.value || !run) return null;
-  const held = heldCount(focusLog.value);
-  const dots = focusWaiting.value.length;
-  const left = run.endsAt == null ? "the Focus app's timer is paused" : `${minutesText(run.endsAt - focusNow.value)} left`;
-  return (
-    <button type="button" class="tb-chip tb-dnd-chip tb-focus-chip nodrag" data-testid="focus-chip" aria-pressed="true"
-      title={`Focus block${run.endsAt != null ? ` until ${hm(run.endsAt)}` : ""} (${left}). ${run.litName ? `${run.litName} stays lit. ` : ""}Press to end it now and see what waited.`}
-      aria-label={chipLabel(held, dots)} onClick={() => void endFocus("you")}>
-      <Icon name="eye" size={12} />{chipText(run, held, hm)}
-      {dots > 0 && <span class="fd-dot" data-testid="focus-dot" aria-hidden="true" />}
-    </button>
-  );
-}
-
 /** Rows for the Controls menu: start (opens the sheet), end now, or open the last digest. */
 export function FocusMenuItems({ close }: { close: () => void }) {
   if (!labFocusDim.value) return null;
   const run = focusRun.value;
   if (run) {
-    const held = heldCount(focusLog.value);
-    return <MenuItem icon="eye" check sub={`${run.endsAt != null ? `Until ${hm(run.endsAt)}` : "Paused in Focus"} · ${held} held · press to end now`} onClick={() => { close(); void endFocus("you"); }}>Focus block</MenuItem>;
+    const held = heldCount(focusLog.value), waiting = focusWaiting.value.length;
+    return <MenuItem icon="eye" check sub={`${run.endsAt != null ? `Until ${hm(run.endsAt)}` : "Paused in Focus"}${waiting ? ` · ${waitingWords(waiting)}` : ""} · ${held} held · press to end now`} onClick={() => { close(); void endFocus("you"); }}>Focus block</MenuItem>;
   }
   return (
     <>
@@ -77,7 +59,7 @@ function FocusSheet() {
   const close = () => { focusSheetOpen.value = false; };
   const start = () => { setFocusPrefs({ minutes }); startFocus({ minutes, lit }); };
   return (
-    <Dialog title="Start a focus block" sub="Every other pane dims and notices wait for the end of the block. Mentions of you and approvals waiting for you show as a soft dot on the chip, never a banner." width={460} onClose={close}
+    <Dialog title="Start a focus block" sub="Every other pane dims and notices wait for the end of the block. Mentions of you and approvals waiting for you show as a soft dot on Controls in the top bar, never a banner." width={460} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={start}>Start {minutes} min</Button></>}>
       <div class="fd-sheet" data-testid="focus-sheet">
         {panes.length > 0 && (
@@ -100,7 +82,7 @@ function FocusSheet() {
         </div>
         <Checkbox checked={p.onePaneLit} onChange={(v) => setFocusPrefs({ onePaneLit: v })} label="One pane lit" sub="The sidebar dims too, so only the pane you chose stays bright." />
         <Checkbox checked={p.followFocusApp} onChange={(v) => setFocusPrefs({ followFocusApp: v })} label="Dim when the Focus app starts a block" sub="A block started in Focus dims the world for its timer, and ends with it." />
-        <p class="fd-note">Nothing is sent and nobody is told you are focusing. Nothing that waits is answered for you. End the block any time from its chip.</p>
+        <p class="fd-note">Nothing is sent and nobody is told you are focusing. Nothing that waits is answered for you. End the block any time from Controls.</p>
       </div>
     </Dialog>
   );
