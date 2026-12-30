@@ -189,6 +189,13 @@ define_class!(
             }
         }
 
+        // Nothing else takes a page away that closed itself: it stayed on screen, dead.
+        #[unsafe(method(webViewDidClose:))]
+        fn did_close(&self, _wv: &AnyObject) {
+            let hub = &self.ivars().hub;
+            hub.shared.closes_itself(&hub.page);
+        }
+
         // The file panel: a `fileChooser` prompt; only the person's `pick: true` opens the system panel (as a sheet on the window).
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn open_panel(&self, wv: &AnyObject, params: &AnyObject, _frame: &AnyObject, done: &Block<dyn Fn(*const NSArray<NSURL>)>) {

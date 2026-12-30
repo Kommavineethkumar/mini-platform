@@ -110,6 +110,13 @@ impl Shared {
         Some(Emitter { sink: self.sink.clone(), app_id: e.app_id, id: page.to_string() })
     }
 
+    /// The page closed itself (`window.close()`): its tab is the app's to close, and the page stays until the app does.
+    pub fn closes_itself(&self, page: &str) {
+        if let Some(em) = self.emitter(page) {
+            em.emit("closesItself", json!({}));
+        }
+    }
+
     pub fn store_of(&self, page: &str) -> Option<Store> {
         self.registry.get(page).map(|e| e.store)
     }

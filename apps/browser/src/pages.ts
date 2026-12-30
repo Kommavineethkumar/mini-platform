@@ -1564,6 +1564,10 @@ export async function capturePageRect(tabId: string, rect: PageRect, maxSide?: n
   return data ? { mediaType: "image/png", data } : null;
 }
 
+let closeItself: ((tabId: string) => void) | undefined;
+/** What a tab does whose page closed itself (`window.close()`). One listener: selfClose.ts. */
+export const onClosesItself = (fn: typeof closeItself) => { closeItself = fn; };
+
 const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
 /** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
 export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
@@ -3314,6 +3318,7 @@ function onEvent(e: WebviewEvent) {
       void markHibernated(tabId).catch(() => {});
       break;
     }
+    case "closesItself": closeItself?.(tabId); break;
     case "closed": {
       setFormDirty(tabId, false);
       // Nobody waits for an answer any more: a sign-in or an alert left up would lie over the note that the page crashed.

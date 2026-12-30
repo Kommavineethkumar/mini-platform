@@ -250,6 +250,7 @@ Delivered as host events `{type:"webview.event", appId, id, event, …}` to the 
 | `loadError` | `url`, `error` (the page did not open; Linux), or `crashed: true` (the process that draws the page ended) |
 | `newWindow` | `url` (a `window.open` or `target=_blank`; no native window is opened, the Browser app opens a tab) |
 | `download` | `state` (`started`, `completed`, `failed`), `url`, `path`, `filename` (saved to `~/Downloads`) |
+| `closesItself` | (the page called `window.close()` and the engine let it: the app closes the tab; the page stays until then) |
 | `closed` | |
 
 ### Cookies (`cookies.export`, `cookies.import`)

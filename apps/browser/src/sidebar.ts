@@ -52,6 +52,7 @@ import { askingLines } from "./askPulse";
 import { prompts } from "./live";
 import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
+import { startSelfClose } from "./selfClose";
 import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
 import { offerTabsNote, tabsNoteOffer } from "./tabsNoteOffer";
 import { loadUpdates, markUpdatesSeen, placedUpdates, startUpdates, wayToChange } from "./updatesView";
@@ -323,9 +324,11 @@ export function startSidebarPublisher(): () => void {
   const stopPlayer = watchPlayerLab();
   // So does clearing the blank New Tab page you just left.
   const stopBlankClear = startBlankClear();
+  // And closing the tab of a page that closed itself.
+  const stopSelfClose = startSelfClose();
   // Marks and rows for watched pages that changed, and noticing when the person looks at one.
   const stopUpdates = startUpdates();
-  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); stopUpdates(); if (timer) { clearTimeout(timer); timer = null; } };
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); stopSelfClose(); stopUpdates(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */

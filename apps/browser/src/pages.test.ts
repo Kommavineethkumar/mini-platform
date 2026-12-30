@@ -1805,6 +1805,23 @@ describe("a lost load event does not leave the spinner spinning", () => {
   });
 });
 
+describe("a page that closes itself", () => {
+  it("takes its tab with it, with Undo; and quietly where another page opened it", async () => {
+    const { startSelfClose } = await import("./selfClose");
+    const close = vi.fn(async (_id: string) => true), closeWithUndo = vi.fn(async (_id: string) => true);
+    const end = startSelfClose({ close, closeWithUndo });
+    await open("a", "https://a.example/");
+    await open("b", "https://signin.example/", { parentId: "a" });
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBeTruthy());
+    emit({ type: "webview.event", id: P.pages.value.b?.wvId, event: "closesItself" });
+    expect(close).toHaveBeenCalledExactlyOnceWith("b");
+    emit({ type: "webview.event", id: P.pages.value.a?.wvId, event: "closesItself" });
+    expect(closeWithUndo).toHaveBeenCalledExactlyOnceWith("a");
+    expect(P.pages.value.a?.failed).toBeUndefined();
+    end();
+  });
+});
+
 describe("a page caught in its own script", () => {
   const opened = async () => {
     await open("a", "https://a.example/");

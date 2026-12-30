@@ -24,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{take_pwstr, BasicAuthenticationRequestedEventHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ScriptDialogOpeningEventHandler};
+use webview2_com::{take_pwstr, BasicAuthenticationRequestedEventHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ScriptDialogOpeningEventHandler, WindowCloseRequestedEventHandler};
 use windows::core::{Interface, HSTRING, PWSTR};
 
 type Done = Box<dyn FnOnce(Result<Value, String>)>;
@@ -244,6 +244,19 @@ pub fn attach(view: &wry::WebView, shared: &Rc<Shared>, page: &str) -> Page {
         });
     }
 
+    // A page that closed itself: wry destroys its window, so the app hears that the tab is left with nothing.
+    let closes = WindowCloseRequestedEventHandler::create(Box::new({
+        let (shared, page) = (shared.clone(), page.to_string());
+        move |_, _| {
+            shared.closes_itself(&page);
+            Ok(())
+        }
+    }));
+    let mut token = Default::default();
+    // SAFETY: a COM call on a live interface; the registration keeps the handler alive for as long as the page.
+    if let Err(error) = unsafe { wv.add_WindowCloseRequested(&closes, &mut token) } {
+        tracing::warn!("a page that closes itself will not say so: {error}");
+    }
     attach_prompts(&wv, shared, page);
     attach_file_chooser(view, &wv, shared, page);
     p

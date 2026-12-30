@@ -85,6 +85,10 @@ pub fn attach(view: &wry::WebView, a: Attach) {
         );
         ucm.add_script(&agent);
     }
+    on_close(&wk, {
+        let a = a.clone();
+        move || a.shared.closes_itself(&a.page)
+    });
     wk.connect_script_dialog({
         let a = a.clone();
         move |_, dialog| on_dialog(&a, dialog)
@@ -150,6 +154,19 @@ pub fn let_go(view: wry::WebView) {
             view.webview().terminate_web_process();
         }
     });
+}
+
+/// Tell when the page closes itself, in place of wry's own answer: that one destroys the widget while Mini still has the page, which
+/// left a blank tab that no address could bring back.
+fn on_close(wk: &webkit2gtk::WebView, tell: impl Fn() + 'static) {
+    use gtk::glib::{self, translate::IntoGlib as _};
+    let object: *mut glib::gobject_ffi::GObject = wk.upcast_ref::<glib::Object>().as_ptr();
+    // SAFETY: `wk` is alive for the whole block, its class knows the signal, and this runs on the GTK main thread.
+    unsafe {
+        let signal = glib::gobject_ffi::g_signal_lookup(c"close".as_ptr(), wk.type_().into_glib());
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched(object, glib::gobject_ffi::G_SIGNAL_MATCH_ID, signal, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    }
+    wk.connect_close(move |_| tell());
 }
 
 fn not_opened(at: webkit2gtk::LoadEvent, error: &gtk::glib::Error) -> bool {
