@@ -39,24 +39,25 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 | `session/new` | once per process | `cwd` is an empty temporary directory, or the chat's project folder. `mcpServers` is empty. |
 | `session/set_config_option` or `session/set_model` | when a model other than `default` is chosen | The config option whose `category` is `model` is used if the session offers one, otherwise `set_model`. |
 | `session/prompt` | every turn | One text block. |
-| `session/cancel` | when the person stops the turn | The agent then has 2 seconds before its process is ended. |
+| `session/cancel` | when the person stops the turn | The agent then has 10 seconds to end its turn before its process is ended. A stop while the agent still starts ends it at once. |
 
 ### What Mini reads
 
 - `session/update` with `agent_message_chunk` (the reply), `agent_thought_chunk` (thinking), `tool_call` and `tool_call_update` (shown as steps of the run), and `plan` (shown as the run's plan, first 50 entries).
-- `session/request_permission`: shown to the person as a request, with up to 8 of the offered choices and a card built from the agent's title (see [When an agent asks](#when-an-agent-asks)). The answer picks `allow_once`, `allow_always` or `reject_once` from what was offered. If nobody answers, the outcome is `cancelled`. Time spent waiting for the person does not count against the turn.
+- `session/request_permission`: shown to the person as a request, with up to 8 of the offered choices and a card built from the agent's title (see [When an agent asks](#when-an-agent-asks)). The answer picks `allow_once`, `allow_always` or `reject_once` from what was offered. If nobody answers, the outcome is `cancelled`. Time spent waiting for the person does not count against the turn. The card goes away without an answer when the agent stops waiting for one: it takes the request back (`$/cancel_request`), answers the prompt, or exits.
+- A line that is not a JSON object is skipped, so a notice printed on standard output does no harm. The words after a `tool_call` start a new paragraph of the reply.
 - Any other request from the agent (file system, terminal) gets error `-32601`. Mini advertises no client capabilities, so a well-behaved agent does not send them.
 
 ### Limits
 
-- A turn may take 180 seconds, or 30 minutes in a project folder, not counting time waiting for the person. The person can stop it at any time.
+- A turn may take 180 seconds, or 30 minutes in a project folder, not counting time waiting for the person. An agent gets 180 seconds to start, in a project folder too. The person can stop it at any time.
 - A runtime may write 16 MB in one turn, or 160 MB in a project folder.
 - These limits and the two below apply to all four kinds of external agent, not only ACP.
 - An agent is kept for 10 minutes after its last turn. At most 4 are kept; past that the one that has waited longest is ended.
 
 ### What "kept" means for your harness
 
-On the next turn of the same conversation, a kept agent is sent only what the person added since its last reply. It is expected to remember the rest.
+On the next turn of the same conversation, a kept agent is sent only what the person added since its last reply. It is expected to remember the rest. What it wrote between the turns is read and left out, and a question it asked then is refused: it belongs to no turn.
 
 If the conversation no longer matches what the agent was sent (an earlier message was edited or removed, or the model, the registration or the project folder changed), Mini ends that process, starts a new one, and sends the whole conversation as text.
 
@@ -92,6 +93,7 @@ Claude Code (`can_use_tool`), Codex (past its sandbox) and ACP agents (`session/
 
 - **The cells.** Claude Code and Codex send the call itself (tool, input, working folder), so What and Where come from it in Mini's voice ("Run: npm test", "Terminal · ~/Projects/site", "Edit app.ts", "Files · ~/Projects/site"). Where Mini only has the agent's words, as with an ACP title, the cell is marked as from the agent. Cost is "Not stated". Undo is "Can't be undone" and "Runs outside Mini's checkpoints", except for a read. The agent's own words go in the because line, quoted: Codex's reason ("Asked because it wants to go beyond its sandbox: …") or the call's description (`{agent} says: "…"`).
 - **The buttons.** Don't allow, Allow once and, where a task yes would be offered at that risk and the agent offers a lasting choice, **Allow for this conversation**. Never Always: the harness has no Mini rule to write. At high risk (a command Mini can't see, a delete, a sensitive file) only Allow once and Don't allow. The card's note says who keeps the choice: "{agent} keeps this until it exits or Mini ends it (idle 10 minutes)." for Claude Code and Codex, and "This agent keeps this choice itself. Mini can end it by ending the agent." for an ACP agent.
+- **A question is not a permission.** Claude Code's question form (`AskUserQuestion`) comes the same way, but a card with Allow and Don't allow cannot fill it in. Mini shows no card for it and tells Claude Code to write the question in its reply; the person answers with their next message.
 - **What the agent is told.** Allow for this conversation is Claude Code's session-only rule (`destination: "session"`), Codex's `acceptForSession`, and an ACP agent's `allow_always` when it offered one.
 - **The harness line.** That answer also records a line in Settings › Agent and access › Trust: `harness:<agentId>:<n>`, source `harness`, "This conversation", "Ends with the conversation". It is kept in memory and lives as long as the agent's process; when the process ends (idle, replaced, or the conversation changed) the line ends with it and a `trust.ended` activity row is written. Pi asks nothing, and the ledger has a static row saying so.
 - **Ending it.** Striking a harness line (`POST /api/v1/trust/harness:<agentId>:<n>/revoke`, body `{when: "after_turn" | "now"}`, default `after_turn`) ends the kept agent process: after the current turn, or at once, when the turn fails with "Mini ended this agent because you struck its permission." It cannot be restored (`harness_cannot_restore`); the next turn starts a new agent, which asks again.

@@ -11,9 +11,10 @@ use crate::acp_session::{Place, Sessions};
 use crate::agent_failure::{self, Tail};
 use mini_contract::{BoxFuture, LocalProject, LocalTurn};
 use serde_json::{json, Value};
-use std::{collections::HashMap, future::Future, path::Path, sync::Arc, time::Duration};
+use futures_util::future::poll_immediate;
+use std::{collections::{HashMap, VecDeque}, future::Future, path::Path, sync::Arc, time::Duration};
 use tempfile::TempDir;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Take};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Take};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -35,6 +36,8 @@ const FIRST_PROMPT: u64 = 4;
 const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 /// The same in a project folder: ten times the time, and the files it writes and reads are in what it reports.
 const PROJECT_OUTPUT_LIMIT: u64 = 160 * 1024 * 1024;
+/// What a turn comes to when its agent did not start in [`TURN_LIMIT`].
+const NOT_STARTED: &str = "The agent did not start within three minutes. Check that it runs in a terminal, then try again.";
 /// What a turn comes to when the person stopped it.
 const STOPPED: &str = "The turn was cancelled.";
 
@@ -122,22 +125,82 @@ pub(crate) async fn send(input: &mut ChildStdin, frame: Value) -> Result<(), &'s
         .map_err(|_| "The runtime stopped accepting requests.")
 }
 
-/// The next line of runtime output. Fails once the runtime has closed or gone over the output limit.
-async fn next_line(output: &mut Output) -> Result<String, &'static str> {
-    let mut line = String::new();
-    if output
-        .read_line(&mut line)
-        .await
-        .map_err(|_| "Could not read runtime output.")?
-        == 0
-    {
-        return Err("The runtime closed or exceeded the output limit before completing the turn.");
+/// The next frame in `lines`: a line that holds a JSON object. Any other line is skipped, because CLIs print one of their
+/// own now and then (a new version, a warning, a blank line). `part` keeps a line whose end is not here yet, so a read may be
+/// left off and taken up again. `None` once the output has ended.
+pub(crate) async fn next_frame(
+    lines: &mut (impl AsyncBufRead + Unpin),
+    part: &mut Vec<u8>,
+) -> std::io::Result<Option<Value>> {
+    loop {
+        let ended = lines.read_until(b'\n', part).await? == 0;
+        let line = std::mem::take(part);
+        if let Some(frame) = serde_json::from_slice::<Value>(&line).ok().filter(Value::is_object) {
+            return Ok(Some(frame));
+        }
+        if ended {
+            return Ok(None);
+        }
     }
-    Ok(line)
 }
 
+const UNREADABLE: &str = "Could not read runtime output.";
+const CLOSED: &str = "The runtime closed or exceeded the output limit before completing the turn.";
+
 pub(crate) async fn read(output: &mut Output) -> TurnResult {
-    serde_json::from_str(&next_line(output).await?).map_err(|_| "The runtime sent invalid JSON.")
+    next_frame(output, &mut Vec::new()).await.map_err(|_| UNREADABLE)?.ok_or(CLOSED)
+}
+
+/// What an agent says in its turns, frame by frame.
+pub(crate) struct Frames {
+    lines: Output,
+    part: Vec<u8>,
+    /// Frames that came while a question was with the person, for the turn to go on with.
+    ahead: VecDeque<Value>,
+}
+
+impl Frames {
+    fn of(lines: Output) -> Self {
+        Self { lines, part: Vec::new(), ahead: VecDeque::new() }
+    }
+
+    /// The next frame. Fails once the agent has closed or gone over the output limit. Nothing is lost when the read is
+    /// left off.
+    async fn next(&mut self) -> TurnResult {
+        match self.ahead.pop_front() {
+            Some(frame) => Ok(frame),
+            None => self.read_on().await,
+        }
+    }
+
+    async fn read_on(&mut self) -> TurnResult {
+        next_frame(&mut self.lines, &mut self.part).await.map_err(|_| UNREADABLE)?.ok_or(CLOSED)
+    }
+
+    /// Completes when no answer to the request `id` can matter any more: the agent took it back, ended its turn without
+    /// it, or is gone.
+    async fn moot(&mut self, id: &Value) {
+        while let Ok(frame) = self.read_on().await {
+            let settled = settles(&frame, id);
+            self.ahead.push_back(frame);
+            if settled {
+                return;
+            }
+        }
+    }
+}
+
+/// Whether `frame` says that the agent no longer waits for an answer to its request `id`: Claude Code's
+/// `control_cancel_request`, Codex's `serverRequest/resolved`, JSON-RPC's `$/cancel_request`, or the end of the turn
+/// (Claude Code's `result`, an ACP prompt's answer).
+fn settles(frame: &Value, id: &Value) -> bool {
+    match (frame["type"].as_str(), frame["method"].as_str()) {
+        (Some("control_cancel_request"), _) => frame["request_id"] == *id,
+        (Some("result"), _) => true,
+        (_, Some("serverRequest/resolved" | "$/cancel_request")) => frame["params"]["requestId"] == *id,
+        (_, None) => frame["result"]["stopReason"].is_string(),
+        _ => false,
+    }
 }
 
 pub(crate) async fn delta(
@@ -304,18 +367,27 @@ impl Asker<'_> {
         *self.process.lock().unwrap() = Some((process, cwd));
     }
 
-    pub(crate) async fn ask(&self, mut ask: PermissionAsk) -> Permission {
+    /// Asks the person about request `id`. `None` when the agent stopped waiting for the answer meanwhile, so none is sent:
+    /// the card is taken down. What the agent says in that time stays in `output`.
+    pub(crate) async fn ask(&self, mut ask: PermissionAsk, id: &Value, output: &mut Frames) -> Option<Permission> {
         let Some(permit) = self.permit else {
-            return Permission::Unanswered;
+            return Some(Permission::Unanswered);
         };
+        // Taken back before its turn to be asked came.
+        if output.ahead.iter().any(|frame| settles(frame, id)) {
+            return None;
+        }
+        // The run hears that the person is asked, so it does not take the silence for a stuck agent.
+        let _ = self.tx.send(json!({"type":"agent_asks"})).await;
         if let Some((process, cwd)) = self.process.lock().unwrap().clone() {
             ask.process = Some(process);
             ask.cwd.get_or_insert(cwd);
         }
         let answered = async {
             tokio::select! {
-                answer = permit(ask) => answer,
-                _ = self.tx.closed() => Permission::Unanswered,
+                answer = permit(ask) => Some(answer),
+                _ = self.tx.closed() => Some(Permission::Unanswered),
+                _ = output.moot(id) => None,
             }
         };
         self.limit.paused(answered).await
@@ -392,6 +464,7 @@ fn chosen_option(options: &Value, answer: Permission) -> Option<&str> {
 /// host method is refused, because Mini lends the agent no files or terminals.
 async fn answer_request(
     input: &mut ChildStdin,
+    output: &mut Frames,
     frame: &Value,
     asker: &Asker<'_>,
     labels: &ToolLabels,
@@ -403,9 +476,12 @@ async fn answer_request(
     let options = &params["options"];
     // With no option that allows the call, no answer could let it run, so the person is not asked.
     let answer = if chosen_option(options, Permission::Lasting).is_some() {
-        asker.ask(permission_ask(params, labels)).await
+        asker.ask(permission_ask(params, labels), &frame["id"], output).await
     } else {
-        Permission::Refused
+        Some(Permission::Refused)
+    };
+    let Some(answer) = answer else {
+        return Ok(());
     };
     let outcome = match chosen_option(options, answer) {
         Some(id) => json!({"outcome":"selected","optionId":id}),
@@ -468,7 +544,7 @@ pub(crate) struct Session {
     /// Ends the agent's whole process tree when the session is dropped (a stopped, failed or ended conversation).
     _group: ProbeGroup,
     input: ChildStdin,
-    output: Output,
+    output: Frames,
     /// What the agent wrote last on stderr, for the reason it failed.
     stderr: Tail,
     /// The id Codex gave the turn now running, which is what stopping it takes.
@@ -504,6 +580,8 @@ pub(crate) struct Heard {
     pub(crate) said: String,
     /// The newest usage the agent reported, for the ones that report it before the turn ends.
     pub(crate) tokens: Value,
+    /// Whether an ACP agent started a step since its last words.
+    pub(crate) worked: bool,
     /// Whether the newest reply ended in an error, which the agent may still put right by itself.
     pub(crate) failed: bool,
 }
@@ -627,7 +705,7 @@ impl Session {
             child,
             _group: group,
             input,
-            output,
+            output: Frames::of(output),
             stderr,
             running: None,
             interrupted: None,
@@ -660,11 +738,32 @@ impl Session {
         self.stderr.why(&mut self.child, error).await
     }
 
+    /// Reads what a kept agent wrote since its last turn (a background command that ended, say), so the next turn does not
+    /// take it for its own reply. A question it asked meanwhile is refused. `false` when the agent is gone.
+    async fn catch_up(&mut self) -> bool {
+        while let Some(frame) = poll_immediate(self.output.next()).await {
+            let Ok(frame) = frame else { return false };
+            let reply = match self.protocol {
+                Protocol::Acp if frame["method"] == "session/request_permission" && !frame["id"].is_null() => {
+                    Some(permission_reply(&frame, json!({"outcome":"cancelled"})))
+                }
+                Protocol::Claude => crate::claude_runtime::refusal(&frame),
+                _ => refusal(&frame),
+            };
+            if let Some(reply) = reply {
+                if send(&mut self.input, reply).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// Sends the agent `text` as the conversation's next prompt.
     async fn ask(&mut self, text: &str) -> Result<(), &'static str> {
         self.prompt += 1;
         // The limit is for one turn, and a kept agent has more than one.
-        self.output.set_limit(if self.project.is_some() { PROJECT_OUTPUT_LIMIT } else { OUTPUT_LIMIT });
+        self.output.lines.set_limit(if self.project.is_some() { PROJECT_OUTPUT_LIMIT } else { OUTPUT_LIMIT });
         let prompt = match self.protocol {
             Protocol::Acp => {
                 json!({"jsonrpc":"2.0","id":self.prompt,"method":"session/prompt","params":{
@@ -690,11 +789,11 @@ impl Session {
         self.interrupted = None;
         loop {
             let frame = tokio::select! {
-                frame = read(&mut self.output) => frame?,
+                frame = self.output.next() => frame?,
                 _ = tx.closed() => return Err(self.wind_down(heard.said).await),
             };
             if self.protocol == Protocol::Codex && self.running.is_none() {
-                self.running = crate::codex_runtime::started(&frame, self.prompt);
+                self.running = crate::codex_runtime::started(&frame, self.prompt, &self.id);
             }
             match self.frame(&frame, tx, asker, &mut heard).await {
                 Ok(Some(done)) => return Ok((done, heard.said)),
@@ -717,10 +816,10 @@ impl Session {
         let input = &mut self.input;
         match self.protocol {
             Protocol::Acp => self.acp_frame(frame, tx, asker, heard).await,
-            Protocol::Claude => crate::claude_runtime::frame(input, frame, tx, asker, heard).await,
+            Protocol::Claude => crate::claude_runtime::frame(input, &mut self.output, frame, tx, asker, heard).await,
             Protocol::Codex => {
                 let counted = &mut self.counted;
-                crate::codex_runtime::frame(input, frame, self.prompt, counted, tx, asker, heard)
+                crate::codex_runtime::frame(input, &mut self.output, frame, self.prompt, &self.id, counted, tx, asker, heard)
                     .await
             }
             Protocol::Pi => crate::pi_runtime::frame(frame, tx, heard).await,
@@ -746,7 +845,7 @@ impl Session {
             return Ok(Some(done(stop, usage(&frame["result"]["usage"]))));
         }
         if frame["method"] != "session/update" || frame["params"]["sessionId"] != self.id.as_str() {
-            answer_request(&mut self.input, frame, asker, &heard.labels).await?;
+            answer_request(&mut self.input, &mut self.output, frame, asker, &heard.labels).await?;
             return Ok(None);
         }
         let update = &frame["params"]["update"];
@@ -754,11 +853,18 @@ impl Session {
         let said = (content["type"] == "text").then(|| &content["text"]);
         match (update["sessionUpdate"].as_str(), said) {
             (Some("agent_message_chunk"), Some(text)) => {
-                heard.said.push_str(text.as_str().unwrap_or_default());
-                delta(tx, "text", text).await?
+                // Words after a step start a new paragraph of the reply. ACP does not say where one ends.
+                if std::mem::take(&mut heard.worked) && !heard.said.is_empty() {
+                    let own = heard.said.ends_with('\n') || text.as_str().is_some_and(|text| text.starts_with('\n'));
+                    if !own {
+                        heard.say(tx, &"\n\n".into()).await?;
+                    }
+                }
+                heard.say(tx, text).await?
             }
             (Some("agent_thought_chunk"), Some(text)) => delta(tx, "thinking", text).await?,
-            (Some("tool_call" | "tool_call_update"), _) => {
+            (Some(step @ ("tool_call" | "tool_call_update")), _) => {
+                heard.worked |= step == "tool_call";
                 let chunk = tool_activity(update);
                 if let Some(chunk) = &chunk {
                     remember_tool(&mut heard.labels, chunk);
@@ -802,11 +908,7 @@ impl Session {
     /// Reads on until the agent says the stopped turn has ended, which is `true`. Whatever it still
     /// asks for in that time is refused, so it is not left waiting on an answer nobody will give.
     async fn settle(&mut self) -> bool {
-        while let Ok(line) = next_line(&mut self.output).await {
-            // The stop may have cut a read short, so the first line here can be the rest of a frame.
-            let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
+        while let Ok(frame) = self.output.next().await {
             let reply = match self.protocol {
                 Protocol::Acp => {
                     if frame["id"] == self.prompt && frame.get("method").is_none() {
@@ -826,7 +928,7 @@ impl Session {
                     crate::claude_runtime::refusal(&frame)
                 }
                 Protocol::Codex => {
-                    if frame["method"] == "turn/completed" {
+                    if frame["method"] == "turn/completed" && !crate::codex_runtime::of_another_thread(&frame, &self.id) {
                         return true;
                     }
                     refusal(&frame)
@@ -875,7 +977,7 @@ async fn kept_turn(
     if let Some(thread) = &thread {
         if let Some((mut session, news)) = kept.resume(thread, &started, &turn.messages) {
             // A kept agent that no longer takes input is replaced by a new one.
-            if session.ask(&news).await.is_ok() {
+            if session.catch_up().await && session.ask(&news).await.is_ok() {
                 resumed = Some(session);
             }
         }
@@ -883,7 +985,12 @@ async fn kept_turn(
     let mut session = match resumed {
         Some(session) => session,
         None => {
-            let mut session = Session::open(kept, account, registration, model, accounts, project).await?;
+            let opened = Session::open(kept, account, registration, model, accounts, project);
+            let mut session = tokio::select! {
+                // Opening is no work in the folder: a project's longer time is not for it.
+                opened = tokio::time::timeout(TURN_LIMIT, opened) => opened.map_err(|_| NOT_STARTED)??,
+                _ = tx.closed() => return Err(STOPPED),
+            };
             let asked = match project {
                 Some(_) => crate::agent_project::briefed(&turn.prompt),
                 None => turn.prompt.clone(),
@@ -975,6 +1082,9 @@ pub(crate) fn usage(raw: &Value) -> Value {
 pub(crate) fn done(stop: &str, usage: Value) -> Value {
     json!({"type":"done","stopReason": stop,"usage": usage})
 }
+
+#[cfg(test)]
+mod faults;
 
 #[cfg(test)]
 mod tests {
@@ -1099,15 +1209,17 @@ mod tests {
         assert_eq!(outcome, "out of time");
     }
 
-    /// An agent that takes the prompt and never answers, on a clock that jumps to the next thing due.
+    /// An agent that takes the prompt, says a word and never ends its turn. Once it has the prompt the clock jumps to the next
+    /// thing due (not before: starting has a limit of its own, which would be the next thing due).
     #[cfg(unix)]
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_turn_in_a_project_folder_gets_thirty_minutes_and_any_other_three() {
         let dir = tempfile::tempdir().unwrap();
         let script = r#"while IFS= read -r line; do
   case "$line" in
     *'"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
     *'"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}' ;;
+    *'"session/prompt"'*) printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hm"}}}}' ;;
   esac
 done"#;
         let registration = || Registration {
@@ -1120,9 +1232,17 @@ done"#;
         let project = LocalProject { folder: dir.path().to_path_buf(), edit: true };
         for (project, minutes) in [(None, 3), (Some(project), 30)] {
             let turn = LocalTurn { prompt: "hello".into(), project, ..LocalTurn::default() };
-            let (tx, _rx) = mpsc::channel(8);
+            let (tx, mut rx) = mpsc::channel(8);
             let began = Instant::now();
-            let error = run(&Sessions::default(), "acct", registration(), "default", &turn, &tx, None, &[]).await.unwrap_err();
+            let sessions = Sessions::default();
+            let at_work = async {
+                rx.recv().await;
+                tokio::time::pause();
+                rx
+            };
+            let (result, _rx) = tokio::join!(run(&sessions, "acct", registration(), "default", &turn, &tx, None, &[]), at_work);
+            tokio::time::resume();
+            let error = result.unwrap_err();
             assert_eq!(began.elapsed().as_secs() / 60, minutes, "{error}");
             assert!(error.contains(if minutes == 3 { "three minutes" } else { "30 minutes" }), "{error}");
         }
@@ -1414,10 +1534,10 @@ done"#;
         assert_eq!(stop["method"], "turn/interrupt");
         assert_eq!(stop["params"], json!({"threadId":"t1","turnId":"u1"}));
         let answer = json!({"id":7,"result":{"turn":{"id":"u1"}}});
-        assert_eq!(codex_runtime::started(&answer, 7).as_deref(), Some("u1"));
-        assert_eq!(codex_runtime::started(&answer, 8), None);
+        assert_eq!(codex_runtime::started(&answer, 7, "t1").as_deref(), Some("u1"));
+        assert_eq!(codex_runtime::started(&answer, 8, "t1"), None);
         let notice = json!({"method":"turn/started","params":{"turn":{"id":"u2"}}});
-        assert_eq!(codex_runtime::started(&notice, 7).as_deref(), Some("u2"));
+        assert_eq!(codex_runtime::started(&notice, 7, "t1").as_deref(), Some("u2"));
 
         assert_eq!(claude_runtime::interrupt()["request"]["subtype"], "interrupt");
         let ask = json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool"}});

@@ -1,8 +1,9 @@
 //! Local provider registrations and on-demand model and quota discovery.
+use crate::acp_turn::next_frame;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 pub(crate) mod proc_guard;
@@ -224,17 +225,10 @@ impl Registration {
                 .await
                 .map_err(|_| "Pi stopped accepting input.")?;
             loop {
-                let mut line = String::new();
-                if output
-                    .read_line(&mut line)
+                let message = next_frame(&mut output, &mut Vec::new())
                     .await
                     .map_err(|_| "Could not read Pi output.")?
-                    == 0
-                {
-                    return Err("Pi closed without a model catalog.");
-                }
-                let message: Value =
-                    serde_json::from_str(&line).map_err(|_| "Pi sent invalid JSON.")?;
+                    .ok_or("Pi closed without a model catalog.")?;
                 if message["type"] != "response" || message["command"] != "get_available_models" {
                     continue;
                 }
@@ -397,26 +391,25 @@ pub(crate) async fn rpc(
         .await
         .map_err(|_| "The runtime stopped accepting input.")?;
     loop {
-        let mut line = String::new();
-        if output
-            .read_line(&mut line)
+        let message = next_frame(output, &mut Vec::new())
             .await
             .map_err(|_| "Could not read runtime output.")?
-            == 0
-        {
-            return Err("The runtime closed without a response.");
+            .ok_or("The runtime closed without a response.")?;
+        // A request of its own gets an answer here too: an agent may wait for it before it answers ours.
+        if message.get("method").is_some() {
+            crate::acp_turn::reject_request(input, &message).await?;
+            continue;
         }
-        let message: Value =
-            serde_json::from_str(&line).map_err(|_| "The runtime sent invalid JSON.")?;
-        if message["id"] != id || message.get("method").is_some() {
+        if message["id"] != id {
             continue;
         }
         if message["error"]["code"] == -32000 && method == "session/new" {
             return Err("The agent could not open a session. Check its sign-in and configuration.");
         }
-        return message.get("result").cloned().ok_or(
-            "The runtime rejected the request. Check its setup and protocol compatibility.",
-        );
+        return message.get("result").cloned().ok_or_else(|| {
+            crate::agent_failure::reason(message["error"]["message"].as_str().unwrap_or_default())
+                .unwrap_or("The runtime rejected the request. Check its setup and protocol compatibility.")
+        });
     }
 }
 

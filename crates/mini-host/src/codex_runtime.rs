@@ -4,7 +4,7 @@
 //! on for the run to show.
 use crate::acp_registration::rpc;
 use crate::acp_turn::{
-    activity, clip, delta, done, reject_request, remember_tool, send, usage, Asker, Heard, Output,
+    activity, clip, delta, done, reject_request, remember_tool, send, usage, Asker, Frames, Heard, Output,
     Permission, PermissionAsk, ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS, PLAN_ENTRIES,
 };
 use crate::agent_failure::{self, reason};
@@ -155,6 +155,7 @@ fn since(total: &Value, before: &Value) -> Value {
 /// Puts Codex's request to go beyond its sandbox to the person, and sends their answer back.
 async fn answer(
     input: &mut ChildStdin,
+    output: &mut Frames,
     frame: &Value,
     asker: &Asker<'_>,
     heard: &Heard,
@@ -190,7 +191,10 @@ async fn answer(
         lasting: Some(if edits { "file changes" } else { "commands" }.to_owned()),
         ..PermissionAsk::default()
     };
-    let decision = match asker.ask(ask).await {
+    let Some(answer) = asker.ask(ask, &frame["id"], output).await else {
+        return Ok(());
+    };
+    let decision = match answer {
         Permission::Once => "accept",
         Permission::Lasting => "acceptForSession",
         Permission::Refused | Permission::Unanswered => "decline",
@@ -207,10 +211,16 @@ pub(crate) fn interrupt(thread: &str, turn: &str) -> Value {
     json!({"id":"interrupt","method":"turn/interrupt","params":{"threadId":thread,"turnId":turn}})
 }
 
-/// The id of the turn that request `prompt` started, when `frame` is where Codex gives it: its
+/// Whether `frame` tells of another thread than `thread`. Codex reports the threads of its helpers on the same connection:
+/// their words are not the reply, and their end is not the end of the turn.
+pub(crate) fn of_another_thread(frame: &Value, thread: &str) -> bool {
+    frame["params"]["threadId"].as_str().is_some_and(|id| id != thread)
+}
+
+/// The id of the turn that request `prompt` started on `thread`, when `frame` is where Codex gives it: its
 /// answer to the request, or its notice that the turn began.
-pub(crate) fn started(frame: &Value, prompt: u64) -> Option<String> {
-    let turn = if frame["method"] == "turn/started" {
+pub(crate) fn started(frame: &Value, prompt: u64, thread: &str) -> Option<String> {
+    let turn = if frame["method"] == "turn/started" && !of_another_thread(frame, thread) {
         &frame["params"]["turn"]
     } else if frame["id"] == prompt && frame.get("method").is_none() {
         &frame["result"]["turn"]
@@ -246,12 +256,15 @@ fn failure(error: &Value) -> &'static str {
     }
 }
 
-/// Handles one frame of the turn that request `prompt` started. `Some` is the finished turn.
+/// Handles one frame of the turn that request `prompt` started on `thread`. `Some` is the finished turn.
 /// `counted` is what Codex had counted when the turn began.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn frame(
     input: &mut ChildStdin,
+    output: &mut Frames,
     frame: &Value,
     prompt: u64,
+    thread: &str,
     counted: &mut Value,
     tx: &mpsc::Sender<Value>,
     asker: &Asker<'_>,
@@ -262,6 +275,10 @@ pub(crate) async fn frame(
             .unwrap_or("Codex rejected the prompt. Check sign-in and model access."));
     }
     let params = &frame["params"];
+    // A helper's question still goes to the person; the rest of what it reports is its own.
+    if frame["id"].is_null() && of_another_thread(frame, thread) {
+        return Ok(None);
+    }
     match frame["method"].as_str() {
         Some("item/agentMessage/delta") => heard.say(tx, &params["delta"]).await?,
         Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
@@ -296,7 +313,7 @@ pub(crate) async fn frame(
         Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval")
             if !frame["id"].is_null() =>
         {
-            answer(input, frame, asker, heard).await?
+            answer(input, output, frame, asker, heard).await?
         }
         _ => reject_request(input, frame).await?,
     }

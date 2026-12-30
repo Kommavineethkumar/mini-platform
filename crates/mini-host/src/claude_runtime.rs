@@ -3,12 +3,12 @@
 //! is asked, and their answer is sent back. Its tool calls are passed on for the run to show.
 use crate::acp_registration::Status;
 use crate::acp_turn::{
-    activity, clip, done, send, usage, Asker, Heard, Permission, PermissionAsk,
+    activity, clip, done, next_frame, send, usage, Asker, Frames, Heard, Permission, PermissionAsk,
     ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS,
 };
 use serde_json::{json, Value};
 use std::time::Duration;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+use tokio::io::AsyncBufRead;
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc;
 
@@ -52,19 +52,6 @@ pub(crate) fn configure_turn(command: &mut Command, edit: bool) {
     }
 }
 
-async fn read(output: &mut (impl AsyncBufRead + Unpin)) -> Result<Value, &'static str> {
-    let mut line = String::new();
-    if output
-        .read_line(&mut line)
-        .await
-        .map_err(|_| "Could not read Claude output.")?
-        == 0
-    {
-        return Err("Claude closed before replying.");
-    }
-    serde_json::from_str(&line).map_err(|_| "Claude sent invalid JSON.")
-}
-
 async fn control(
     input: &mut ChildStdin,
     output: &mut (impl AsyncBufRead + Unpin),
@@ -79,7 +66,10 @@ async fn control(
     )
     .await?;
     loop {
-        let frame = read(output).await?;
+        let frame = next_frame(output, &mut Vec::new())
+            .await
+            .map_err(|_| "Could not read Claude output.")?
+            .ok_or("Claude closed before replying.")?;
         if frame["type"] != "control_response" || frame["response"]["request_id"] != subtype {
             continue;
         }
@@ -284,16 +274,25 @@ fn covered_by(rules: &[Value]) -> Option<String> {
     (!names.is_empty()).then(|| clip(&names.join(", "), ACTIVITY_LABEL_CHARS))
 }
 
+/// Claude Code's form for a question to the person. Its answers would have to come with the permission to use it, and an
+/// approval card has only Allow and Don't allow: allowed, the form counts as answered with nothing, and nobody saw the question.
+const QUESTION_TOOL: &str = "AskUserQuestion";
+/// What Claude Code is told instead, so the question reaches the person as words in the chat.
+const ASK_IN_WORDS: &str = "This form cannot be shown here. Write the question and its choices in your reply and end your turn. The person answers with their next message.";
+
 /// Answers a request Claude Code makes of Mini. A tool call goes to the person; anything else is
 /// refused.
 async fn answer(
     input: &mut ChildStdin,
+    output: &mut Frames,
     frame: &Value,
     asker: &Asker<'_>,
 ) -> Result<(), &'static str> {
     let request = &frame["request"];
     let id = &frame["request_id"];
-    let response = if request["subtype"] == "can_use_tool" {
+    let response = if request["subtype"] == "can_use_tool" && request["tool_name"] == QUESTION_TOOL {
+        json!({"subtype":"success","request_id":id,"response":{"behavior":"deny","message":ASK_IN_WORDS}})
+    } else if request["subtype"] == "can_use_tool" {
         let tool = request["tool_name"].as_str().unwrap_or_default();
         let rules = lasting_rules(&request["permission_suggestions"]);
         let mut offered = vec!["Allow once".to_owned()];
@@ -314,7 +313,11 @@ async fn answer(
             ..PermissionAsk::default()
         };
         let allow = |rules: Vec<Value>| json!({"behavior":"allow","updatedInput":request["input"],"updatedPermissions":rules});
-        let decided = match asker.ask(ask).await {
+        // Claude Code takes a question back when something else decided it. It then waits for no answer.
+        let Some(answer) = asker.ask(ask, id, output).await else {
+            return Ok(());
+        };
+        let decided = match answer {
             Permission::Once => allow(Vec::new()),
             Permission::Lasting => allow(rules),
             Permission::Refused => {
@@ -338,6 +341,7 @@ async fn answer(
 /// Handles one frame of the running turn. `Some` is the finished turn.
 pub(crate) async fn frame(
     input: &mut ChildStdin,
+    output: &mut Frames,
     frame: &Value,
     tx: &mpsc::Sender<Value>,
     asker: &Asker<'_>,
@@ -369,7 +373,7 @@ pub(crate) async fn frame(
                 activity(tx, tool_activity(block)).await?;
             }
         }
-        Some("control_request") => answer(input, frame, asker).await?,
+        Some("control_request") => answer(input, output, frame, asker).await?,
         Some("result") => {
             if frame["is_error"] == true || frame["subtype"] != "success" {
                 // A failed turn's `result` is Claude Code's own words for why.
