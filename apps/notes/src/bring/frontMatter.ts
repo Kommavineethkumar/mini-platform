@@ -80,13 +80,17 @@ export function readFrontMatter(text: string): FrontMatter {
   const { look, whole } = lookFromHeader((key) => props.find((p) => p.plain && p.name === key)?.values[0]);
   // A picture of another program is not in the Pictures folder here: its line stays where it can be read.
   if (whole && hasLook(look) && (!isPictureCover(look.cover) || look.cover.startsWith("Pictures/"))) out.look = look;
+  const isTime = (p: (typeof props)[number], of: ReadonlySet<string>): boolean => p.plain && of.has(keyOf(p.name)) && timeOf(p.values[0]) !== undefined;
+  // "date" beside "created" is a day the note is about. One time of each kind is the note's; any other stays where it can be read.
+  const made = props.find((p) => isTime(p, CREATED) && keyOf(p.name) !== "date") ?? props.find((p) => isTime(p, CREATED)), changed = props.find((p) => isTime(p, UPDATED));
+  out.createdAt = timeOf(made?.values[0]);
+  out.updatedAt = timeOf(changed?.values[0]);
   for (const p of props) {
     const key = keyOf(p.name), value = p.values[0];
     if (p.plain && key === "title" && value) out.title = value;
     else if (p.plain && out.look && LOOK_KEYS.includes(p.name)) continue;
     else if (p.plain && (key === "tags" || key === "tag")) out.tags.push(...p.values.flatMap((v) => (p.values.length === 1 && !/^\s*"/.test(p.raw[0]?.split(":")[1] ?? "") ? v.split(/[,\s]+/) : [v])).filter(Boolean));
-    else if (p.plain && CREATED.has(key) && timeOf(value) !== undefined) out.createdAt ??= timeOf(value);
-    else if (p.plain && UPDATED.has(key) && timeOf(value) !== undefined) out.updatedAt ??= timeOf(value);
+    else if (p === made || p === changed) continue;
     else if (!p.plain) odd.push(...p.raw);
     else if (p.values.length) lines.push(`${p.name}: ${p.values.join(", ")}`);
   }

@@ -16,4 +16,9 @@ describe("the day a note was made", () => {
     for (const raw of ["04/03/2026", "04-03-2026 15:12", "31.02.2026", "31/31/2026"]) expect(at(raw), raw).toMatchObject({ rest: `created: ${raw}`, body: "words" });
     expect(at("04/03/2026").createdAt).toBeUndefined();
   });
+  it("does not swallow a second day that stands beside it", () => {
+    const both = "date: 2026-01-05\ncreated: 2025-12-30\nmodified: 2026-02-01\nupdated: 2026-02-02";
+    expect(readFrontMatter(`---\n${both}\n---\nwords`)).toMatchObject({ createdAt: on(2025, 12, 30), updatedAt: on(2026, 2, 1), rest: "date: 2026-01-05\nupdated: 2026-02-02" });
+    expect(readFrontMatter("---\ndate: 2026-01-05\n---\nwords")).toMatchObject({ createdAt: on(2026, 1, 5), rest: "" });
+  });
 });
