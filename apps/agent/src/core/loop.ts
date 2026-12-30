@@ -3924,6 +3924,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   /** Changes made as one group (core/together-run.ts): each goes through `execTool`, as if it had been called by itself. */
   let group: { id: string; stop: AbortSignal } | undefined;
+  /** Steps Mini was closed in that may have happened: `askBeforeRepeat` asks before one is done again. */
+  const unsure = (steps: UnsureStep[]) => {
+    if (!run.resume || !steps.length) return;
+    run.resume.unsure = [...(run.resume.unsure ?? []), ...steps].slice(-20);
+    opts.unsure = run.resume.unsure;
+  };
   const execTogether = async (tu: ToolUse): Promise<ContentBlock> => {
     // A change under way when the person presses Stop gets a moment to say how it ended, so that it can be put back.
     const late = new AbortController();
@@ -3961,6 +3967,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           }
           return undefined;
         },
+        maybeMade: (c) => (run.resume?.unsure ?? opts.unsure)?.some((u) => mayRepeat(u, c.action.id, c.input)) ?? false,
+        unsure: (step) => unsure([step]),
         make: async (use) => {
           const action = resolveTool(tools, use.name);
           const key = invokeKey(runId, 0, use.id);
@@ -6214,11 +6222,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       turnHeld = "";
       planGate?.batch(uses.map((u) => changeKey(u.name, resolveTool(tools, u.name), u.input)));
       const cutTitle = (use: ToolUse) => resolveTool(tools, use.name)?.title ?? toolNameWords(use.name);
-      const unsure = (steps: UnsureStep[]) => {
-        if (!run.resume || !steps.length) return;
-        run.resume.unsure = [...(run.resume.unsure ?? []), ...steps].slice(-20);
-        opts.unsure = run.resume.unsure;
-      };
       /** What became of a call that was sent before the run was cut off, found out without the person where that is possible. */
       const findAfterCut = async (use: ToolUse, pending: ResumeTool): Promise<Extract<ContentBlock, { type: "tool_result" }> | "run" | undefined> => {
         const result = (content: string, isError = false) => ({ type: "tool_result" as const, toolUseId: use.id, content, ...(isError ? { isError } : {}) });

@@ -299,6 +299,11 @@ describe("words", () => {
     expect(mayRepeat(u({ to: "ana" }), "b", { to: "ana" })).toBe(false);
     expect(mayRepeat(u({ title: "Milk" }), "a", { title: "Eggs" })).toBe(false);
     expect(mayRepeat(u({ amount: 5 }), "a", { amount: 6 })).toBe(true);
+    // One recipient is the same one in a list, and a list in another order is the same list.
+    expect(mayRepeat(u({ to: "Ana@x.org" }), "a", { to: ["ana@x.org"] })).toBe(true);
+    expect(mayRepeat(u({ to: ["Ana@x.org", "ben@x.org"] }), "a", { to: ["ben@x.org", "ana@x.org "] })).toBe(true);
+    expect(mayRepeat(u({ to: ["ana@x.org", "ben@x.org"] }), "a", { to: "ana@x.org, ben@x.org" })).toBe(true);
+    expect(mayRepeat(u({ to: ["ana@x.org"] }), "a", { to: ["ben@x.org"] })).toBe(false);
     const q: AskQuestion["prompt"] = unsureQuestion("Send mail", { to: ["a@x.org", "b@x.org"], subject: "Hi" });
     expect(q).toBe("“Send mail” (“a@x.org, b@x.org”, “Hi”) may already have happened: Mini closed while it was being done. Please check, then choose.");
   });

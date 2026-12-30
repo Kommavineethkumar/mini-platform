@@ -282,6 +282,22 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   expect(states(listOf(r.run).together)).toEqual(["back", "unknown"]);
 });
 
+it.each(["by itself", "in a new list"])("asks before a change that may have been made when Mini closed is made again, %s", async (how) => {
+  const { p, kept, invoke } = setup([TRIP, BILL]);
+  p.invokeImpl = (a, i) => (a === "bills.add.v1" ? new Promise<never>(() => {}) : invoke(a, i));
+  void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
+  await vi.waitFor(() => expect(did(p)).toContain("bills.add.v1"));
+  const again = how === "by itself" ? [tool("b2", ...BILL), next] : [group([TRIP, BILL], "g2"), next];
+  const q = new FakePlatform({ actions: ACTIONS, script: [again, ...(how === "by itself" ? [] : [[tool("b2", ...BILL), next]]), [text("Left as it is."), done()]], invoke });
+  q.store = Object.create(p.store) as typeof p.store;
+  q.answerWith(() => ({ status: "answered", choiceId: "done" }));
+  const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
+  await resumeRun(q, found!.id);
+  expect(q.asked.map((a) => a.q.prompt)).toEqual([expect.stringContaining("may already have happened")]);
+  if (how === "in a new list") expect(said(q.requests[1], "g2").content).toMatch(/Nothing was changed\. Change 2 .*may already have happened/);
+  expect([...kept.values()]).not.toContainEqual(BILL[1]);
+});
+
 it.each([
   ["not made", { state: "not_started" }, ["back", "not-made"], "none"],
   ["made, though its answer is lost", { state: "done", outcome: "ok" }, ["back", "made"], "partly"],

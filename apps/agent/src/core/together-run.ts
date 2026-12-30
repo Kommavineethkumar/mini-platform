@@ -11,7 +11,7 @@ import {
 import { fileRecord } from "./files";
 import { snapshotRefs, type SnapshotRecorder } from "./snapshots";
 import { stepTitle } from "./prompt";
-import type { ActionInfo, AgentPlatform, ContentBlock, Mode, Run, RunContext, Step, WaitResult } from "./types";
+import type { ActionInfo, AgentPlatform, ContentBlock, Mode, Run, RunContext, Step, UnsureStep, WaitResult } from "./types";
 
 type Result = Extract<ContentBlock, { type: "tool_result" }>;
 interface ToolUse { id: string; name: string; input: unknown }
@@ -37,6 +37,10 @@ export interface GroupRun {
   fits: (steps: number) => boolean;
   /** Why the run may change nothing yet: a plan the person has not started. `unseen`: nobody is asked about this list, so a big one needs one. */
   held: (changes: readonly PlannedChange[], unseen: boolean) => string | undefined;
+  /** Whether a change may already have been made, in a step Mini was closed in (`mayRepeat`): the person is asked about that one by itself. */
+  maybeMade: (change: PlannedChange) => boolean;
+  /** One that Mini was closed in, and nobody can say whether it was made: it is not made again without asking. */
+  unsure: (step: UnsureStep) => void;
   /** Every change asks for itself anyway: no list to say yes to. */
   asksEach: boolean;
   dryRun: boolean;
@@ -139,6 +143,8 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
   const planned = planTogether(found);
   if ("error" in planned) return res(`Nothing was changed. ${planned.error}`, true);
   const { changes } = planned;
+  const twice = changes.find((c) => g.maybeMade(c));
+  if (twice) return res(`Nothing was changed. Change ${twice.asked} (${twice.tool}) may already have happened: Mini was closed while it was being made. Look in the app first. If it is not there, call ${twice.tool} by itself, and Mini asks the person. Send the others in a list without it.`, true);
   let mode = g.mode();
   for (const c of changes) {
     const r = await g.rules(c.action, c.input);
@@ -302,7 +308,10 @@ async function settleCut(g: GroupRun, c: TogetherChange, child: Step, callId: st
     child.status = "ok";
     child.summary = "Done before Mini closed";
     delete child.error;
-  } else c.state = "unknown";
+  } else {
+    c.state = "unknown";
+    g.unsure({ action: c.action, title: c.title, input: child.input, at: child.startedAt });
+  }
 }
 
 /** The app was closed while a group was being made: put back what was, instead of leaving half of it or making it twice. */

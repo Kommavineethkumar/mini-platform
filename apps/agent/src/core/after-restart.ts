@@ -99,8 +99,9 @@ export function lookFirst(title: string, app: string, looks: readonly string[]):
 /** Whom or what a call acts on, and failing that what it is called. */
 const TARGETS = ["to", "recipient", "recipients", "email", "cc", "bcc", "channel", "channelId", "conversation", "conversationId", "chat", "chatId", "thread", "threadId", "url", "path", "file", "id", "taskId", "eventId", "noteId", "itemId", "tabId"];
 const NAMES = ["title", "name", "subject", "summary", "date", "start", "at"];
+/** One value, a list of them and several in one text say the same thing, in any order: "ana@x.org" and ["Ana@x.org"]. */
 const same = (a: unknown, b: unknown) => {
-  const flat = (v: unknown) => stableStringify(typeof v === "string" ? v.trim().toLowerCase() : v);
+  const flat = (v: unknown) => (Array.isArray(v) ? v : [v]).flatMap((x) => typeof x === "string" ? x.toLowerCase().split(/[,;]/).map((t) => t.trim()).filter(Boolean) : [stableStringify(x)]).sort().join("\n");
   return flat(a) === flat(b);
 };
 /**
