@@ -1811,7 +1811,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "wrapupcreative",
     name: "Wrap-up when a session ends",
-    sentence: "When a live Creative session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready to send to Builder or Canvas or copy as a checklist, and the board filling up again over time, to play or scrub through.",
+    sentence: "When a live Creative session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person with what they brought and the kudos they were given, what happens next ready to send to Builder or Canvas or copy as a checklist, and the board filling up again over time, to play or scrub through.",
     where: "Creative, when a live session ends, and Wrap-up in the session's recap",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsWrapUp" },
   },

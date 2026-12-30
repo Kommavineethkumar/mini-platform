@@ -14,6 +14,7 @@
 // wrap-up asks whoever runs the session to show them, which is the reveal.
 import { peerHue, peerInitials } from "@mini/kit";
 import { LEAD } from "./handoff";
+import { kudosCount } from "./kudos";
 import { hashOf } from "./lightUp";
 import {
   CARD_APP_NAME, isLabel, LABEL_TEXT, LIMITS, oneLine, veil, voteCount,
@@ -86,6 +87,8 @@ export interface Credit {
   reactions: number;
   /** Cards this person tucked into stacks or named stacks for (Card stacks, Labs). */
   tidied: number;
+  /** How many times someone here thanked this person (Kudos, Labs). */
+  kudos: number;
   /** Plain words for what stands out: "Wrote the first card", "Hosted the session". */
   roles: string[];
   /** The numbers in words: "3 cards · 5 votes". */
@@ -119,7 +122,7 @@ export function creditsOf(
     let p = people.get(id);
     if (!p) {
       const shown = name.trim() || "Someone";
-      p = { id, name: shown, initials: app ? shown.slice(0, 1).toUpperCase() : peerInitials(shown), hue: hueOf(shown), ...(app ? { app } : {}), cards: 0, votes: 0, reactions: 0, tidied: 0, roles: [], line: "", firstAt: at };
+      p = { id, name: shown, initials: app ? shown.slice(0, 1).toUpperCase() : peerInitials(shown), hue: hueOf(shown), ...(app ? { app } : {}), cards: 0, votes: 0, reactions: 0, tidied: 0, kudos: 0, roles: [], line: "", firstAt: at };
       people.set(id, p);
     }
     if (at < p.firstAt) p.firstAt = at;
@@ -137,6 +140,9 @@ export function creditsOf(
       if (onBoard.has(v.card)) get(v.by.id, v.by.name, v.at).reactions += 1;
     } else if (v.t === "stack" || v.t === "stackname") {
       if (onBoard.has(v.card)) get(v.by.id, v.by.name, v.at).tidied += 1;
+    } else if (v.t === "kudos") {
+      // A thank-you is for a question or a save as much as for a card, so it alone is worth a place here.
+      get(v.to.id, v.to.name, v.at).kudos += 1;
     }
   }
   // Who stands out, each said of one person only: a role two people share is nobody's.
@@ -161,17 +167,18 @@ export function creditsOf(
     const parts = [p.cards > 0 ? count(p.cards, "card", "cards") : ""];
     if (opts.veiled) parts.push(p.votes > 0 ? "Voted" : "");
     else parts.push(p.votes > 0 ? voteCount(p.votes) : "", p.reactions > 0 ? count(p.reactions, "reaction", "reactions") : "");
+    if (p.kudos > 0) parts.push(kudosCount(p.kudos));
     const { firstAt: _f, ...credit } = p;
     out.push({ ...credit, roles: p.app ? [ROLE.app] : (roles.get(p.id) ?? []), line: parts.filter(Boolean).join(" · ") });
   }
-  const weight = (c: Credit) => c.cards * 3 + c.votes + c.reactions + c.tidied;
+  const weight = (c: Credit) => c.cards * 3 + c.votes + c.reactions + c.tidied + c.kudos;
   const first = new Map([...people.values()].map((p) => [p.id, p.firstAt]));
   return out.sort((a, b) => Number(!!a.app) - Number(!!b.app) || weight(b) - weight(a) || (first.get(a.id) ?? 0) - (first.get(b.id) ?? 0) || (a.name < b.name ? -1 : 1));
 }
 
 /** "Made by 6 people" or "Made by Asha and Ben": the credits' heading. */
 export function madeByText(credits: readonly Credit[]): string {
-  const people = credits.filter((c) => !c.app && (c.cards + c.votes + c.reactions + c.tidied > 0 || c.roles.length > 0));
+  const people = credits.filter((c) => !c.app && (c.cards + c.votes + c.reactions + c.tidied + c.kudos > 0 || c.roles.length > 0));
   if (people.length === 0) return "Made together";
   const [a, b] = people;
   if (people.length === 1 && a) return `Made by ${a.name}`;

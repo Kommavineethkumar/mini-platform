@@ -78,6 +78,14 @@ describe("the credits", () => {
     expect(credits.flatMap((c) => c.roles)).not.toContain(ROLE.top);
   });
 
+  it("counts the kudos each person was given, and names someone thanked who left nothing else", () => {
+    const kd = (id: string, to: { id: string; name: string }): Entry<Item> => ({ id: `kd:${id}`, value: { t: "kudos", to, by: asha, at: T0 + 500_000, stamp: "thanks" } } as Entry<Item>);
+    const credits = creditsOf([...entries, kd("1", { id: "b", name: "Ben" }), kd("2", { id: "b", name: "Ben" }), kd("3", { id: "z", name: "Zoe" })], board, { veiled: false, host: asha });
+    expect(credits.find((c) => c.name === "Ben")?.line).toBe("1 card · 2 votes · 2 kudos");
+    expect(credits.at(-1)).toMatchObject({ name: "Zoe", line: "1 kudos" });
+    expect(madeByText(credits)).toBe("Made by 4 people");
+  });
+
   it("credits an app that wrote cards after the people", () => {
     const withApp = [...entries, { id: "app1", value: { t: "card", text: "What changed in Builder", lane: "ideas", at: T0 + 400_000, fromApp: { app: "builder", at: T0 } } } as Entry<Item>];
     const credits = creditsOf(withApp, boardOf(withApp, "brainstorm", "a"), { veiled: false });
