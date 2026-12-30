@@ -44,6 +44,19 @@ it("offers ways to begin only while there are no events", async () => {
   expect(line()).toBeNull();
 });
 
+it("keeps the line, and what is typed in it, when a teammate adds the first event meanwhile", async () => {
+  await start();
+  const field = need(root.querySelector<HTMLInputElement>('[aria-label="Type an event"]'), "line");
+  const type = (words: string) => act(async () => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("Lunch with Asha Friday 1pm");
+  await act(async () => { lab.shared.rows = [row("a", { title: "Planning", start: on(6, 10), end: on(6, 11) })]; lab.shared.tell(); });
+  expect(root.querySelector('[aria-label="Type an event"]')).toBe(field);
+  expect(field.value).toBe("Lunch with Asha Friday 1pm");
+  await press("Fill in the event");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toContain("Lunch");
+  expect(line()).toBeNull();
+});
+
 it("fills in the event form from a typed line, and saves nothing by itself", async () => {
   await start();
   const field = need(root.querySelector<HTMLInputElement>('[aria-label="Type an event"]'), "line");

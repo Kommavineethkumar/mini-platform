@@ -1,6 +1,6 @@
 // While a schedule has no events at all: a few ways to put the first ones on it, where one sentence used to be. The typed line is
 // read by typeEvent.ts and only fills in the event form; nothing is saved from here.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import type { Draft } from "./form";
 import { localeDayFirst } from "./locale";
@@ -11,7 +11,7 @@ import { leading, typedOver, type EventTemplate } from "./templates";
 
 export interface StartLineProps {
   /** The line to type in; left out where the person does not read English, the one language it reads. */
-  typed?: { base: (now: number) => Draft; names: string[]; now: number; weekStart: WeekStart; hour12: boolean; onOpen: (draft: Draft, exact: boolean) => void;
+  typed?: { /** Told whether there are words in the line, so that a teammate's first event does not take them away. */ onWords: (some: boolean) => void; base: (now: number) => Draft; names: string[]; now: number; weekStart: WeekStart; hour12: boolean; onOpen: (draft: Draft, exact: boolean) => void;
     /** As in TypeEventLine.tsx. */ templates?: readonly EventTemplate[]; fromTemplate?: (t: EventTemplate, base: Draft) => Draft; onTemplate?: (t: EventTemplate, base: Draft, then: (d: Draft) => Draft) => void };
   onBlocks?: () => void;
   onImport?: () => void;
@@ -22,13 +22,16 @@ export interface StartLineProps {
 /** The line reads English only (typeEvent.ts). */
 export const readsEnglish = (language: string | undefined): boolean => /^en\b/i.test(language ?? "");
 
-function TypedStart({ base, names, now, weekStart, hour12, onOpen, templates = [], fromTemplate, onTemplate }: NonNullable<StartLineProps["typed"]>) {
-  const [line, setLine] = useState("");
+function TypedStart({ onWords, base, names, now, weekStart, hour12, onOpen, templates = [], fromTemplate, onTemplate }: NonNullable<StartLineProps["typed"]>) {
+  const [line, setText] = useState("");
+  const setLine = (text: string) => { setText(text); onWords(text.trim() !== ""); };
+  useEffect(() => () => onWords(false), []);
   const named = useMemo(() => (fromTemplate ? leading(templates, line) : null), [templates, line]), words = named ? named.rest : line;
   const read = useMemo(() => readTyped(words, { now, weekStart, names, dayFirst: localeDayFirst(), several: true }), [words, now, weekStart, names]);
   const often = repeatSaid(read, now);
   const open = () => {
     if (!line.trim()) return;
+    onWords(false); // the form has them from here
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
     const at = Date.now(), t = readTyped(words, { now: at, weekStart, names, dayFirst: localeDayFirst(), several: true });
     if (named && onTemplate) onTemplate(named.t, base(at), (d) => typedOver(d, t));

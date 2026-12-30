@@ -463,6 +463,8 @@ export function App() {
   };
   /** "Block out my week" (weekBlocks.ts): what is ticked while its panel is open. */
   const [blocks, setBlocks] = useState<BlocksChoice | null>(null);
+  /** Somebody is typing in the line that an empty schedule begins with: it stays when a teammate's first event comes in. */
+  const [startWords, setStartWords] = useState(false);
   const [addingBlocks, setAddingBlocks] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
@@ -3609,9 +3611,9 @@ export function App() {
     <WeekBlocksPanel choice={blocks ?? firstChoice()} events={blocksNow} onlyMe={planWhere === "private"} day={todayStart} hour12={hour12} busy={addingBlocks}
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
-    : stored.length === 0 && eventsRead && !q && !fitSays ? (
+    : (stored.length === 0 || startWords) && eventsRead && !q && !fitSays ? (
       <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(homeDates()) ? () => setOpen({ mode: "paste" }) : undefined}
-        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12, templates: templates.list, onTemplate: (t, base, then) => newFrom(t, base, then), fromTemplate: (t, base) => draftFrom(t, base, me, templateSeen(t)),
+        typed={readsEnglish(homeDates()) ? { onWords: setStartWords, base: plainDraft, names: otherNames, now, weekStart, hour12, templates: templates.list, onTemplate: (t, base, then) => newFrom(t, base, then), fromTemplate: (t, base) => draftFrom(t, base, me, templateSeen(t)),
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
 
