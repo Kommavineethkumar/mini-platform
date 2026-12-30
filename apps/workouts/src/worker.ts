@@ -13,7 +13,7 @@ import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, o
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
 import { checkSet, counted, isBlank, isKind, isWhole, KIND_WORDS, type Kind, misfit, type SetVals, type Units } from "./sets";
-import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REST_MAX, type Setup } from "./store";
+import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REST_MAX, REWRITE_STEP, type Setup, type Trashed } from "./store";
 import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -137,6 +137,26 @@ function known(d: Draft, id: string): string {
   if (d.exercise(id)) return id;
   const gone = d.trash.find((t) => t.kind === "exercise" && t.id === id), e = gone?.kind === "exercise" ? gone.exercise : COMMON.find((c) => c.id === id);
   return e ? again(d, { id: e.id, name: e.name, kind: e.kind }) : id;
+}
+/** Years of an exercise do not fit in one write, so they go and come back some months at a time. At least one step, for its plans. */
+const stepsOf = (months: readonly string[]): string[][] => Array.from({ length: Math.max(1, Math.ceil(months.length / REWRITE_STEP)) }, (_, i) => months.slice(i * REWRITE_STEP, (i + 1) * REWRITE_STEP));
+/** Brings a deleted exercise back with its sets. What is not back yet stays where it can be asked for again. */
+async function exerciseBack(ctx: WorkerCtx, t: Extract<Trashed, { kind: "exercise" }>): Promise<Done> {
+  const steps = stepsOf([...new Set([...t.gone, ...t.taken].map((w) => monthOf(w.date)))].sort());
+  let done: Done = { message: "" };
+  for (const months of steps) {
+    done = await change(ctx, months, (d) => {
+      const back = d.fromTrash(t.id);
+      if (back?.kind !== "exercise") throw refuse("That can no longer be brought back.", "not_found");
+      const ex = again(d, back.exercise), here = (w: { date: string }): boolean => months.includes(monthOf(w.date)), rest = { gone: back.gone.filter((w) => !here(w)), taken: back.taken.filter((p) => !here(p)) };
+      for (const w of back.gone.filter(here)) d.put({ ...w, items: w.items.map((i) => ({ ...i, ex })) });
+      for (const p of back.taken.filter(here)) { const w = d.find(p.workout); if (w) d.replace(w, { ...w, items: [...w.items.slice(0, p.index), { ex, sets: p.sets }, ...w.items.slice(p.index)] }); }
+      if (rest.gone.length || rest.taken.length) d.trash = [{ ...back, ...rest }, ...d.trash];
+      else for (const p of back.plans) { const plan = d.plans.find((x) => x.id === p.id); if (plan) plan.items.splice(p.index, 0, { ...p.item, ex }); }
+      return { message: `Brought back ${d.exercise(ex)?.name ?? back.exercise.name}.` };
+    });
+  }
+  return done;
 }
 const withKnown = <I extends { ex: string }>(d: Draft, items: readonly I[]): I[] => items.map((i) => ({ ...i, ex: known(d, i.ex) }));
 
@@ -336,8 +356,9 @@ export default defineWorker<Actions>({
   async "workouts.restore.v1"(input, ctx) {
     const id = idOf(input?.id), late = refuse("That can no longer be brought back.", "not_found"), t = (await read(ctx)).trash.find((x) => x.id === id);
     if (!t) throw late;
+    if (t.kind === "exercise") return exerciseBack(ctx, t);
     // A finished workout that is opened again stands in its month under the same id.
-    const months = t.kind === "workout" ? [t.workout.date] : t.kind === "exercise" ? [...t.gone, ...t.taken].map((w) => w.date) : t.kind === "current" ? [t.current.date] : [];
+    const months = t.kind === "workout" ? [t.workout.date] : t.kind === "current" ? [t.current.date] : [];
     return change(ctx, months.map(monthOf), (d) => {
       const back = d.fromTrash(id);
       if (!back) throw late;
@@ -353,11 +374,7 @@ export default defineWorker<Actions>({
         d.current = { ...back.current, items: withKnown(d, back.current.items), rev: back.current.rev + 1 };
         return { message: "The workout goes on." };
       }
-      const ex = again(d, back.exercise);
-      for (const w of back.gone) d.put({ ...w, items: w.items.map((i) => ({ ...i, ex })) });
-      for (const p of back.taken) { const w = d.find(p.workout); if (w) d.replace(w, { ...w, items: [...w.items.slice(0, p.index), { ex, sets: p.sets }, ...w.items.slice(p.index)] }); }
-      for (const p of back.plans) { const plan = d.plans.find((x) => x.id === p.id); if (plan) plan.items.splice(p.index, 0, { ...p.item, ex }); }
-      return { message: `Brought back ${d.exercise(ex)?.name ?? back.exercise.name}.` };
+      throw late;
     });
   },
 
@@ -398,26 +415,32 @@ export default defineWorker<Actions>({
   },
 
   async "workouts.exercise.delete.v1"(input, ctx) {
-    const k = await read(ctx), { id } = namedExercise(k, input), months = monthsWith(k.used, id);
-    return change(ctx, months, (d) => {
-      const e = d.exercise(id);
-      if (!e) throw gone("exercise");
-      if (d.current?.items.some((i) => i.ex === id)) throw refuse(`${e.name} is in the workout under way. Take it out there first.`, "conflict");
-      const goneWith: Workout[] = [], taken: { workout: string; date: string; index: number; sets: SetVals[] }[] = [];
-      for (const w of [...d.months.values()].flat()) {
-        const rest = w.items.filter((i) => i.ex !== id);
-        if (rest.length === w.items.length) continue;
-        if (!rest.length) { d.take(w); goneWith.push(w); continue; }
-        w.items.forEach((i, index) => { if (i.ex === id) taken.push({ workout: w.id, date: w.date, index, sets: i.sets }); });
-        d.replace(w, { ...w, items: rest });
-      }
-      const plans = d.plans.flatMap((p) => p.items.flatMap((item, index) => (item.ex === id ? [{ id: p.id, index, item }] : [])));
-      d.plans = d.plans.map((p) => ({ ...p, items: p.items.filter((i) => i.ex !== id) }));
-      d.exercises = d.exercises.filter((x) => x.id !== id);
-      d.bin({ id, at: d.now, kind: "exercise", exercise: e, gone: goneWith, taken, plans });
-      const n = goneWith.length + new Set(taken.map((t) => t.workout)).size;
-      return { message: `Deleted ${e.name}${n ? ` from ${counted(n, "workout")}` : ""}.`, undo: takeBack(id, e.name) };
-    });
+    const k = await read(ctx), { id } = namedExercise(k, input), steps = stepsOf(monthsWith(k.used, id));
+    let done: Done | undefined;
+    for (const [n, months] of steps.entries()) {
+      done = await change(ctx, months, (d) => {
+        const e = d.exercise(id), last = n === steps.length - 1;
+        if (!e) throw gone("exercise");
+        if (d.current?.items.some((i) => i.ex === id)) throw refuse(`${e.name} is in the workout under way. Take it out there first.`, "conflict");
+        // What an earlier step took out, also of a time that broke off.
+        const was = d.trash.find((t) => t.id === id), begun = was?.kind === "exercise" && was.part ? was : undefined, goneWith = [...(begun?.gone ?? [])], taken = [...(begun?.taken ?? [])];
+        for (const w of [...d.months.values()].flat()) {
+          const rest = w.items.filter((i) => i.ex !== id);
+          if (rest.length === w.items.length) continue;
+          if (!rest.length) { d.take(w); goneWith.push(w); continue; }
+          w.items.forEach((i, index) => { if (i.ex === id) taken.push({ workout: w.id, date: w.date, index, sets: i.sets }); });
+          d.replace(w, { ...w, items: rest });
+        }
+        const item = { id, at: d.now, kind: "exercise" as const, exercise: e, gone: goneWith, taken }, many = goneWith.length + new Set(taken.map((t) => t.workout)).size;
+        if (!last) { d.bin({ ...item, plans: [], part: true }); return { message: "" }; }
+        const plans = d.plans.flatMap((p) => p.items.flatMap((i, index) => (i.ex === id ? [{ id: p.id, index, item: i }] : [])));
+        d.plans = d.plans.map((p) => ({ ...p, items: p.items.filter((i) => i.ex !== id) }));
+        d.exercises = d.exercises.filter((x) => x.id !== id);
+        d.bin({ ...item, plans });
+        return { message: `Deleted ${e.name}${many ? ` from ${counted(many, "workout")}` : ""}.`, undo: takeBack(id, e.name) };
+      });
+    }
+    return done ?? { message: "" };
   },
 
   async "workouts.plan.list.v1"(_input, ctx) {

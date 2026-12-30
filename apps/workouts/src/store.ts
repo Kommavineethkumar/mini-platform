@@ -12,9 +12,12 @@ import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan,
 
 const MONTH = "month:";
 const SMALL = ["setup", "exercises", "plans", "current", "used", "trash", "imports"] as const;
-const TRASH_MAX = 40, TRASH_MS = 7 * 86_400_000, TRIES = 6;
+/** The trash is one stored value, which holds up to 1 MB: the oldest goes before it is full, or nothing could be deleted or finished any more. */
+const TRASH_MAX = 40, TRASH_MS = 7 * 86_400_000, TRASH_BYTES = 800_000, TRIES = 6;
 /** Months that one read or one step of an import opens. */
 export const STEP = 24;
+/** Months that one step of deleting an exercise, or of bringing it back, rewrites: each is in the step as it was and as it will be. */
+export const REWRITE_STEP = 12;
 
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
@@ -56,9 +59,17 @@ function readUsed(v: unknown): Used | null {
 
 export type Trashed = { id: string; at: number } & (
   | { kind: "workout"; workout: Workout } | { kind: "plan"; plan: Plan; index: number } | { kind: "current"; current: UnderWay }
-  | { kind: "exercise"; exercise: Exercise; /** A workout that went whole, or the sets taken out of one that stayed. */ gone: Workout[]; taken: { workout: string; date: string; index: number; sets: SetVals[] }[]; plans: { id: string; index: number; item: PlanItem }[]; current?: UnderWay }
+  | { kind: "exercise"; exercise: Exercise; /** A workout that went whole, or the sets taken out of one that stayed. */ gone: Workout[]; taken: { workout: string; date: string; index: number; sets: SetVals[] }[]; plans: { id: string; index: number; item: PlanItem }[]; current?: UnderWay; /** Not all of it is taken out yet. */ part?: true }
 );
 const readTrash = (v: unknown): Trashed[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((t): t is Trashed => isObj(t) && typeof t.id === "string" && typeof t.at === "number" && typeof t.kind === "string" && isObj(t[t.kind])) : []);
+
+/** How many bytes it takes in storage. */
+function bytesOf(v: unknown): number {
+  const text = JSON.stringify(v);
+  let n = text.length;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c > 0x7ff) n += 2; else if (c > 0x7f) n++; }
+  return n;
+}
 
 /** Something is kept here, and not all of the list in it was read. */
 const partly = (v: unknown, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v.items) && v.items.length === read);
@@ -144,7 +155,11 @@ export class Draft {
     if (this.exercises.length >= EXERCISES_MAX) throw refuse(`There can be up to ${EXERCISES_MAX} exercises. Delete one you do not use.`, "conflict");
     this.exercises.push(e);
   }
-  bin(t: Trashed): void { this.trash = [t, ...this.trash.filter((x) => x.id !== t.id && x.at > this.now - TRASH_MS)].slice(0, TRASH_MAX); }
+  bin(t: Trashed): void {
+    let room = TRASH_BYTES;
+    const all = [t, ...this.trash.filter((x) => x.id !== t.id && x.at > this.now - TRASH_MS)].slice(0, TRASH_MAX), full = all.findIndex((x, i) => { room -= bytesOf(x); return i > 0 && room < 0; });
+    this.trash = full < 0 ? all : all.slice(0, full);
+  }
   fromTrash(id: string): Trashed | undefined { const t = this.trash.find((x) => x.id === id); this.trash = this.trash.filter((x) => x !== t); return t; }
 
   /** The write, holding only what changed. */

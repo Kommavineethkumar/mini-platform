@@ -7,7 +7,7 @@ import { newlyAside } from "../src/aside";
 import { addDays } from "../src/days";
 import type { Actions } from "../src/worker";
 import worker from "../src/worker";
-import type { UnderWay } from "../src/workout";
+import { keepWorkout, type UnderWay, type Workout } from "../src/workout";
 import { mismatch } from "./schema";
 
 const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
@@ -433,4 +433,41 @@ describe("what comes back after more was changed", () => {
     expect((await run("workouts.plan.list.v1", {})).plans[0]?.text).toBe("Cable crunch 3 sets");
     expect((await run("workouts.current.get.v1", {})).exercises.map((e) => e.name)).toEqual(["Cable crunch"]);
   });
+});
+
+describe("years of workouts", () => {
+  /** 1,900 workouts over ten years, each with the same eight exercises. */
+  const years = (): Record<string, unknown> => {
+    const exercises = "ABCDEFGH".split("").map((c) => ({ id: `x_${c}`, name: `Machine ${c}`, kind: "weight" as const })), months = new Map<string, Workout[]>();
+    for (let i = 0; i < 1900; i++) {
+      const date = addDays("2016-01-01", i * 2), key = `month:${date.slice(0, 7)}`;
+      months.set(key, [...(months.get(key) ?? []), { id: `w_${i}`, date, at: i, name: "", note: "", items: exercises.map((e, n) => ({ ex: e.id, sets: [0, 1, 2, 3].map((s) => kg(40 + n * 5 + s, 8)) })) }]);
+    }
+    return { setup: { v: 1, weight: "kg", distance: "km", rest: 0 }, exercises: { v: 1, items: exercises }, ...Object.fromEntries([...months].map(([k, w]) => [k, { v: 1, items: w.reverse().map(keepWorkout) }])) };
+  };
+  it("deletes an exercise from all of them and brings it back, and a workout can still be finished after several", async () => {
+    restore(); start(new Date(2026, 11, 23, 10), years());
+    const months = (): string => JSON.stringify([...host.kv].filter(([k]) => k.startsWith("month:")).sort(([a], [b]) => (a < b ? -1 : 1))), before = months();
+    const r = await run("workouts.exercise.delete.v1", { name: "Machine A" });
+    expect(r.message).toBe("Deleted Machine A from 1900 workouts.");
+    expect((await run("workouts.recent.v1", { limit: 1 })).workouts[0]?.exercises).toHaveLength(7);
+    await undo(r.undo);
+    expect(months() === before).toBe(true);
+    for (const c of "ABC") await run("workouts.exercise.delete.v1", { name: `Machine ${c}` });
+    await run("workouts.start.v1", {});
+    const c = await now();
+    await run("workouts.current.save.v1", { current: { ...c, items: [{ key: "a", ex: "x_F", sets: [{ v: kg(50, 5) }] }] } });
+    expect((await run("workouts.finish.v1", {})).message).toBe("Saved Machine F, 50 kg × 5.");
+  }, 60_000);
+  it("goes on with a delete that broke off, and brings back all of it", async () => {
+    restore(); start(new Date(2026, 11, 23, 10), years());
+    const months = (): string => JSON.stringify([...host.kv].filter(([k]) => k.startsWith("month:")).sort(([a], [b]) => (a < b ? -1 : 1))), before = months();
+    let writes = 0;
+    const ctx = host.ctx, full = { ...ctx, cap: (async (cap: string, op: string, args: unknown) => { if (op === "compareExchangeMany" && ++writes === 3) throw new Error("The disk is full."); return ctx.cap(cap, op, args); }) as typeof ctx.cap };
+    await expect(worker["workouts.exercise.delete.v1"]?.({ name: "Machine A" }, full)).rejects.toThrow("The disk is full.");
+    const r = await run("workouts.exercise.delete.v1", { name: "Machine A" });
+    expect(r.message).toBe("Deleted Machine A from 1900 workouts.");
+    await undo(r.undo);
+    expect(months() === before).toBe(true);
+  }, 60_000);
 });
