@@ -651,7 +651,7 @@
     {
       "id": "reader.selection.v1",
       "title": "What the person is looking at",
-      "description": "The current page, its text, the chapter and any text the person selected.",
+      "description": "The current page, its text, the chapter and any text the person selected. `truncated` and `left` say when only the start of a long one is given.",
       "input": {
         "type": "object",
         "properties": {

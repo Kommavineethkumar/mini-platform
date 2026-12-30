@@ -52,6 +52,10 @@ function pageIn(page: number, total: number): number {
   return page;
 }
 
+/** Most of a selection, and of a page beside it, in one answer. What is cut is said. */
+export const MOST_OF_ONE = 20_000;
+const startOf = (t: string): string => (t.length <= MOST_OF_ONE ? t : t.slice(0, MOST_OF_ONE).replace(/[\ud800-\udbff]$/, ""));
+
 export function makeHandlers(session: SessionLike, ui: Ui) {
   const requireDocument = (generation: number) => {
     const s = session.state;
@@ -186,8 +190,9 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       // Read the page alongside the live selection, not from before waiting for text extraction.
       const current = requireDocument(s.generation);
       const page = model.pages[current.page - 1];
-      const selected = ui.selectionText().trim().slice(0, 4000);
-      return { ...meta(current), page: current.page, label: page?.label ?? String(current.page), chapter: chapterAt(current.outline, current.page)?.title ?? null, view: ui.view(), selection: selected || null, pageText: (page?.text ?? "").slice(0, 12_000) };
+      const selected = ui.selectionText().trim(), text = page?.text ?? "", given = startOf(selected), onPage = startOf(text);
+      const left = [given === selected ? "" : `The first ${given.length} of the selection's ${selected.length} characters.`, onPage === text ? "" : `The first ${onPage.length} of the page's ${text.length} characters: reader.text.v1 gives the rest, with fromPage and toPage ${current.page} and a larger maxChars.`];
+      return { ...meta(current), page: current.page, label: page?.label ?? String(current.page), chapter: chapterAt(current.outline, current.page)?.title ?? null, view: ui.view(), selection: given || null, pageText: onPage, truncated: left.some(Boolean), ...(left.some(Boolean) ? { left: left.filter(Boolean).join(" ") } : {}) };
     },
 
     async "reader.cite.v1"(input: { path?: string; page: number; quote?: string }) {

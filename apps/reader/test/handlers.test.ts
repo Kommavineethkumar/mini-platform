@@ -65,6 +65,17 @@ describe("agent actions on a real PDF", async () => {
     expect(r.pageText).toContain("Structured Reflow Fixture");
   });
 
+  it("reader.selection.v1 gives a long selection and a long page as far as they go in one answer, and says what is left out", async () => {
+    const first = structured.pages[0];
+    if (!first) throw new Error("Expected a fixture page");
+    const ask = async (chosen: number, page: number) => { const long = { ...structured, pages: [{ ...first, text: "p".repeat(page) }] }, { h, ui } = fake(long); ui.selectionText = () => "s".repeat(chosen); return h["reader.selection.v1"]({}); };
+    const whole = await ask(9000, 15_000);
+    expect([whole.selection?.length, whole.pageText.length, whole.truncated, "left" in whole]).toEqual([9000, 15_000, false, false]);
+    const cut = await ask(25_000, 50_000);
+    expect([cut.selection?.length, cut.pageText.length, cut.truncated]).toEqual([20_000, 20_000, true]);
+    expect(cut).toMatchObject({ left: expect.stringMatching(/first 20000 of the selection's 25000 characters.*first 20000 of the page's 50000 characters: reader\.text\.v1/) });
+  });
+
   it("pairs the live selection with its current page after waiting for Reader text", async () => {
     const first = structured.pages[0];
     if (!first) throw new Error("Expected a fixture page");
