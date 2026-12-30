@@ -349,7 +349,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const many = (n: number) => `${n} layout${n === 1 ? "" : "s"}`;
   const count = !record.entries.length ? "No layout history yet."
     : !results.length ? (sureCount ? "Nothing fits what you are sure of." : "Nothing left to show.")
-    : !anyClue ? `Your ${many(results.length)} most recent.`
+    : !anyClue ? (results.length === 1 ? "Your most recent layout." : `Your ${results.length} most recent layouts.`)
     : sureCount ? `${many(results.length)} with what you are sure of, best fit first.`
     : `${many(results.length)}, best fit first. Maybe clues only change the order.`;
 
