@@ -30,7 +30,7 @@ try {
     return v;
   };
   const row = (f, name) => f.locator(".file-list .file-row", { has: f.locator(".file-name", { hasText: new RegExp(`^${name}$`) }) });
-  const names = (f) => f.locator(".file-list .file-name").allInnerTexts();
+  const names = (f) => f.locator(".file-list .file-name").allTextContents();
   const arrow = (f, name) => row(f, name).locator("[data-tree-arrow]").click();
   const crumbs = async (f) => (await f.getByRole("navigation", { name: "Breadcrumbs" }).textContent()).replace(/\s+/g, " ").trim();
 
@@ -107,7 +107,7 @@ try {
     const bar = v.frame.getByRole("group", { name: "Picked items" });
     await bar.getByRole("button", { name: "Rename…" }).click();
     const sheet = v.frame.getByRole("dialog", { name: "Rename 2 items" });
-    await sheet.getByRole("tab", { name: "Add before or after" }).click();
+    await sheet.getByRole("radio", { name: "Add before or after" }).click();
     await sheet.getByLabel("Words to add").fill("2026 ");
     await sheet.getByRole("button", { name: "Rename 2" }).click();
     const line = v.frame.locator('[data-mini-region="file-column/job-result"]');

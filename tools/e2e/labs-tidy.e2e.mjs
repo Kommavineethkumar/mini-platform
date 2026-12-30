@@ -56,10 +56,10 @@ try {
     const sheet = await tidy(frame);
     await sheet.getByText("Already in “Pictures”").waitFor();
     await snap(page, "tidy-kind-light-wide");
-    await sheet.getByRole("tab", { name: "By month" }).click();
+    await sheet.getByRole("radio", { name: "By month" }).click();
     await sheet.getByRole("heading", { name: "2026-03 March" }).waitFor();
     await snap(page, "tidy-month-light-wide");
-    await sheet.getByRole("tab", { name: "By name" }).click();
+    await sheet.getByRole("radio", { name: "By name" }).click();
     assert.deepEqual(await sheet.locator("h3").allInnerTexts(), ["Harbour launch", "NW-104", "Team rota"]);
     await snap(page, "tidy-name-light-wide");
     assert.deepEqual(readdirSync(desk).sort(), before);
@@ -67,7 +67,7 @@ try {
 
   await check("leaves out, renames, moves for real, and one Undo puts everything back", async () => {
     const sheet = frame.getByRole("dialog", { name: "Tidy Shared desk" });
-    await sheet.getByRole("tab", { name: "By kind" }).click();
+    await sheet.getByRole("radio", { name: "By kind" }).click();
     await sheet.getByText("1 file stays where it is").waitFor();
     await sheet.getByRole("button", { name: "Rename the folder Documents" }).focus();
     await page.keyboard.press("Enter");
@@ -100,7 +100,7 @@ try {
       await sheet.getByText(/Something else here is called/).waitFor();
       assert.equal(await sheet.getByRole("button", { name: /^Move / }).isDisabled(), true);
       await snap(v.page, `tidy-wrong-${name}`);
-      await sheet.getByRole("tab", { name: "By name" }).click();
+      await sheet.getByRole("radio", { name: "By name" }).click();
       await snap(v.page, `tidy-name-${name}`);
       await v.page.close();
     });
