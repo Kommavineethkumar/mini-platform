@@ -1984,6 +1984,7 @@ fn finish_authorized_install(
         None,
         None,
     );
+    state.widgets.touched(&app.id);
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
     // The language its server needs, which the review named: on its way before the app is first opened.
     if state.store.grants_for(&app.id, crate::service::CAPABILITY).is_ok_and(|g| g.iter().any(|g| g.decision == RuleDecision::Allow)) {
@@ -2184,6 +2185,10 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
         }
     }
     state.store.app_set_enabled(id, &app.scope, enabled)?;
+    // A widget that came due while the app was off keeps "not available" until its next turn: with the app back, that is now.
+    if enabled {
+        state.widgets.touched(id);
+    }
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
     Ok(())
 }

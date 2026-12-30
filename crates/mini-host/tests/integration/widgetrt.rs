@@ -397,6 +397,26 @@ async fn an_app_that_is_off_or_gone_shows_off_and_keeps_its_data() {
     assert_eq!((r["status"].as_str(), r["reason"].as_str()), (Some("off"), Some("not_installed")));
 }
 
+/// A widget on screen that came due while its app was off holds "not available", and must not go on saying so once the app is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_widget_that_came_due_while_its_app_was_off_is_read_again_when_it_is_back() {
+    let t = T::start().await;
+    t.watch(&["echo"]).await;
+    assert_eq!(t.read("echo", false).await["status"], "ok");
+    t.post(&format!("/api/v1/apps/{APP}/disable"), json!({})).await;
+    t.host.widgets_skew(61_000);
+    t.watch(&["echo"]).await;
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while t.read("echo", false).await["error"].is_null() && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!t.read("echo", false).await["error"].is_null(), "it came due while the app was off");
+    t.post(&format!("/api/v1/apps/{APP}/enable"), json!({})).await;
+    t.host.widgets_skew(2_000);
+    let back = t.read("echo", false).await;
+    assert_eq!((back["status"].as_str(), back["error"].is_null()), (Some("ok"), true), "{back}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn detail_runs_the_detail_action_and_apps_need_actions_invoke() {
     let t = T::start().await;
