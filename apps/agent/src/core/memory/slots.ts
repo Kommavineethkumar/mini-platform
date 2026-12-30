@@ -37,12 +37,16 @@ function objectSet(text: string): Set<string> {
 
 export type Relation = "same" | "update" | "conflict" | "none";
 
+/** The numbers and single letters of a statement ("spot 7", "team B", "10:30"): often the whole of what it says, and no words of it. */
+const values = (text: string): string => [...new Set(String(text ?? "").toLowerCase().normalize("NFKC").match(/\p{N}[\p{L}\p{N}.,:/-]*|(?<![\p{L}\p{M}\p{N}'’.])[b-hj-z](?![\p{L}\p{M}\p{N}'’]|\.\p{L})/gu) ?? [])].map((v) => v.replace(/[.,:/-]+$/, "").replace(/,(?=\d{3})/g, "")).sort().join(" ");
+
 /** How a new statement relates to an existing one. `cue` is whether the new text says it replaces something. */
 export function relate(fresh: string, old: string): { relation: Relation; strength: number } {
   const a = contentSet(fresh);
   const b = contentSet(old);
   const polarity = isNegated(fresh) === isNegated(old);
-  if (polarity && jaccard(a, b) >= 0.8) return { relation: "same", strength: 1 };
+  const same = polarity && jaccard(a, b) >= 0.8 && values(fresh) === values(old);
+  if (same) return { relation: "same", strength: 1 };
   const pa = predicateOf(fresh);
   const sharedPredicate = !!pa && pa === predicateOf(old);
   const oa = objectSet(fresh);
@@ -52,7 +56,7 @@ export function relate(fresh: string, old: string): { relation: Relation; streng
   const attitude = (x: Set<string>) => new Set([...x].filter((w) => !ATTITUDE.test(w)));
   const ov = overlap(attitude(a), attitude(b));
   // Same subject matter said again with a different value: "deploy window is Friday" / "deploy window is now Thursday".
-  const sameTopic = ov >= 0.5 && !(polarity && jaccard(a, b) >= 0.8);
+  const sameTopic = ov >= 0.5;
   if (sameTopic || (sharedPredicate && objectOverlap < 0.5) || (!polarity && ov >= 0.6)) {
     return { relation: hasChangeCue(fresh) ? "update" : "conflict", strength: Math.max(ov, sharedPredicate ? 0.5 : 0) };
   }
