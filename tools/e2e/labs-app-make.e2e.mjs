@@ -90,10 +90,10 @@ try {
     } else assert.ok(r.app || r.status === "installed", `installed: ${JSON.stringify(r).slice(0, 200)}`);
   };
 
-  await check("a lab whose app is not installed says so by the app's name, and its switch is disabled", async () => {
+  await check("the labs of an app that is not installed say so once, by the app's name, and their switches are disabled", async () => {
     await openLabs();
     for (const [id, name] of [["doorwaycreative", "Creative"], ["doorway", "Canvas"], ["annotate", "Canvas"]]) {
-      await row(id).getByText(`Needs ${name}, which is not installed.`).waitFor();
+      await page.getByText(`${name} is not installed`, { exact: true }).waitFor();
       assert.equal(await toggle(id).isDisabled(), true, `${id} is disabled`);
     }
     assert.equal(await page.getByText(/Needs dev\.mini\./).count(), 0, "no row shows a raw app id");
@@ -193,18 +193,26 @@ try {
 
   // ── Builder ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
   let builder = await appFrame("Builder", "dev.mini.builder");
-  // The two ways to start sit on "Set up your app"; "Export a copy" is where the First look editor is.
-  const reopenBuilder = async () => { builder = await appFrame("Builder", "dev.mini.builder"); await builder.getByRole("button", { name: "Set up your app", exact: true }).first().click(); };
+  // The two ways to begin are on Start. "Export a copy", in the pages behind a template, is where the First look editor is.
+  const reopenBuilder = async () => { builder = await appFrame("Builder", "dev.mini.builder"); await builder.getByRole("heading", { name: "What do you want to make?" }).waitFor(); };
+  const toShip = async () => {
+    const ship = builder.getByRole("button", { name: "Export a copy", exact: true });
+    if (!(await ship.count())) {
+      await builder.getByRole("button", { name: "Start from a template", exact: true }).click();
+      const sheet = builder.getByRole("dialog");
+      await sheet.getByRole("button", { name: /^App/ }).first().click();
+      await sheet.getByRole("textbox", { name: "Name" }).fill("Harbour log");
+      await sheet.getByRole("button", { name: "Create", exact: true }).click();
+    }
+    await ship.click();
+  };
   const TALK = "section[aria-label='Set up by talking']";
   const SENTENCE = "section[aria-label='From sentence to app']";
   const NOTE = "section[aria-label='First look']";
 
-  await check("Builder with every lab off: no talking, no sentence, no First look editor", async () => {
+  await check("Builder with every lab off: Start has no talking and no sentence", async () => {
     assert.equal(await builder.getByRole("button", { name: "Set up by talking" }).count(), 0);
     assert.equal(await builder.getByRole("button", { name: "From a sentence" }).count(), 0);
-    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
-    await page.waitForTimeout(1200);
-    assert.equal(await builder.locator(NOTE).count(), 0);
   });
 
   await check("Set up by talking: on, one sentence starts the conversation even with no Agent model; off, it is gone", async () => {
@@ -220,7 +228,7 @@ try {
     await talk.getByText("Plant watering tracker").first().waitFor();
     await snap(page, "labs-app-make-setuptalk-on");
     await setLab("setuptalk", false);
-    await reopenBuilder();
+    builder = await appFrame("Builder", "dev.mini.builder");
     assert.equal(await builder.locator(TALK).count(), 0, "the open conversation closes with the switch");
     assert.equal(await builder.getByRole("button", { name: "Set up by talking" }).count(), 0);
   });
@@ -238,7 +246,7 @@ try {
     await page.waitForTimeout(1500); // the parts come in one after another
     await snap(page, "labs-app-make-sentenceapp-on");
     await setLab("sentenceapp", false);
-    await reopenBuilder();
+    builder = await appFrame("Builder", "dev.mini.builder");
     assert.equal(await builder.locator(SENTENCE).count(), 0, "the open sentence closes with the switch");
     assert.equal(await builder.getByRole("button", { name: "From a sentence" }).count(), 0);
   });
@@ -262,14 +270,14 @@ try {
     await appFrame("Intro Demo", DEMO);
     assert.equal(await card.count(), 0, "seen notes do not come back after a reload");
 
-    await reopenBuilder();
-    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
+    builder = await appFrame("Builder", "dev.mini.builder");
+    await toShip();
     await builder.locator(NOTE).getByRole("button", { name: /Add a First look note/ }).click();
     await builder.locator(NOTE).getByText("0 of 60").waitFor();
     await snap(page, "labs-app-make-firstlook-editor");
     await setLab("firstlook", false);
-    await reopenBuilder();
-    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
+    builder = await appFrame("Builder", "dev.mini.builder");
+    await toShip();
     await page.waitForTimeout(1200);
     assert.equal(await builder.locator(NOTE).count(), 0, "the editor goes with the switch");
   });
