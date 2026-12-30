@@ -112,6 +112,20 @@ describe("Drafts widget worker", () => {
     expect(calls.every((c) => c.startsWith("storage.kv.get"))).toBe(true);
     expect(JSON.stringify(w).length).toBeLessThan(50 * 1024);
   });
+  it("leaves out a template that was only looked at, as Start does, and so do the lists of apps for the bar and the Agent", async () => {
+    const { ctx, store } = fakeKv();
+    const kv = { get: async (k: string) => store.get(k) ?? null, set: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); } };
+    const s = new Store(kv);
+    // Starting an app from a template keeps what was open before it: the template itself, though nobody touched it.
+    await s.save(draftOf("focus"));
+    await s.create("Release tracker");
+    expect((await s.projects()).map((p) => p.name)).toContain("Focus");
+    const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
+    expect(w.items?.map((i) => i.title)).toEqual(["Release tracker"]);
+    expect(w.glance?.text).toBe("1 draft");
+    expect(JSON.stringify(await worker["builder.launcher.apps.v1"]({}, ctx))).not.toContain("legacy:");
+    expect((await worker["builder.apps.list.v1"]({}, ctx)).apps.map((a) => a.name)).toEqual(["Release tracker"]);
+  });
   it("is empty on a fresh install and reads at most MAX_ROWS drafts", async () => {
     expect((await worker["builder.widget.drafts.v1"](undefined, fakeKv().ctx)).kind).toBe("empty");
     const init: Record<string, unknown> = { [PROJECTS_KEY]: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, blueprint: "b", updatedAt: i })) };

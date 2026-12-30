@@ -58,7 +58,7 @@ import { runTurn } from "./core/app/engine";
 import { type HostModel, hostModel, type SdkModel } from "./core/app/model";
 import { uniqueId } from "./core/visual";
 import type { LauncherAnswer } from "@mini/types/launcher";
-import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
+import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, madeRows, projectKey, projectRows, type BuilderWidget } from "./widgets";
 
 export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
@@ -165,7 +165,7 @@ const changeHere = (ctx: WorkerCtx, model: HostModel): Change => async (draft, a
 
 export default defineWorker<BuilderActions & OffersData>({
   async "builder.widget.drafts.v1"(_input, ctx) {
-    const rows = projectRows(await get(ctx, PROJECTS_KEY));
+    const rows = madeRows(projectRows(await get(ctx, PROJECTS_KEY)));
     const shown = rows.slice(0, MAX_ROWS);
     // A failed read leaves every summary out, as a failed `get` did for its own row: the list itself still shows.
     const values = await getMany(ctx, shown.map((r) => projectKey(r.id))).catch((): Record<string, unknown> => ({}));
@@ -197,7 +197,7 @@ export default defineWorker<BuilderActions & OffersData>({
   },
   async "builder.launcher.apps.v1"(input, ctx) {
     const [projects, own, team] = await Promise.all([get(ctx, PROJECTS_KEY), ownStarters(kvOf(ctx)), teamStartersOf(teamStartersHere(ctx))]);
-    return readyFound(appsFound(projectRows(projects)), input?.query, own ?? [], team ?? []);
+    return readyFound(appsFound(madeRows(projectRows(projects))), input?.query, own ?? [], team ?? []);
   },
   async "builder.app.change.v1"(input, ctx) {
     return keepChange(kvOf(ctx), input);

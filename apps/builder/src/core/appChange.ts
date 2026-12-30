@@ -5,7 +5,7 @@
 // the storage names. Pure apart from the storage it is given.
 import { changeKey, type KvLike } from "./persist";
 import type { Draft, SentVersion } from "./types";
-import { projectKey, projectRows, PROJECTS_KEY, type ProjectRow } from "../widgets";
+import { madeRows, projectKey, projectRows, PROJECTS_KEY, type ProjectRow } from "../widgets";
 
 export const APPS_LIST = "builder.apps.list.v1";
 export const APP_CHANGE = "builder.app.change.v1";
@@ -54,7 +54,7 @@ function rowOf(p: ProjectRow, raw: unknown, waiting: string): AppRow {
 /** The person's apps in Builder, last changed first. */
 export async function listApps(kv: KvLike, input: { find?: unknown } | null | undefined): Promise<{ apps: AppRow[]; more: number }> {
   const find = oneLine(input?.find, 100).toLowerCase();
-  const all = projectRows(await kv.get(PROJECTS_KEY)).filter((p) => !find || p.name.toLowerCase().includes(find));
+  const all = madeRows(projectRows(await kv.get(PROJECTS_KEY))).filter((p) => !find || p.name.toLowerCase().includes(find));
   const apps: AppRow[] = [];
   // One at a time: a draft can be most of a megabyte, and the worker has little memory.
   for (const p of all.slice(0, MAX_LISTED)) apps.push(rowOf(p, await kv.get(projectKey(p.id)), waitingOf(await kv.get(changeKey(p.id)))));

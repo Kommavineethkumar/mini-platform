@@ -28,6 +28,9 @@ export function projectRows(raw: unknown): ProjectRow[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** The ones the person made. A template that was only looked at is kept as `legacy:<template>`, and Start doesn't list it either. */
+export const madeRows = (rows: readonly ProjectRow[]): ProjectRow[] => rows.filter((p) => !p.id.startsWith("legacy:"));
+
 /** What is next for a draft, in words, from the draft as stored (any shape: one that is not a draft says nothing). */
 export function nextStep(raw: unknown): string {
   if (!raw || typeof raw !== "object") return "";
