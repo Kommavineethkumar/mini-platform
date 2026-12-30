@@ -100,13 +100,14 @@ export function applySiteZoom(t: Tab, opts: { onlyRemembered?: boolean } = {}): 
  */
 export function startSiteZoom(): () => void {
   const seen = new Map<string, string | null>();
-  let live = true;
+  let live = true, last: SiteZooms | undefined;
   let stop = () => {};
   void loadSiteZooms().then(() => {
     if (!live) return;
     stop = effect(() => {
       const list = tabs.value.tabs;
-      siteZooms.value; // a change from another view reaches the open tabs too
+      const same = siteZooms.value === last;
+      last = siteZooms.value;
       const ids = new Set<string>();
       for (const t of list) {
         ids.add(t.id);
@@ -114,11 +115,25 @@ export function startSiteZoom(): () => void {
         const had = seen.has(t.id);
         const before = seen.get(t.id);
         seen.set(t.id, key);
-        if (!key) continue;
+        // A tab that got another zoom where it is got it in another window, whose saved zoom for the site is on its way here.
+        if (!key || (same && had && before === key)) continue;
         void applySiteZoom(t, { onlyRemembered: !had || before === key })?.catch(() => {});
       }
       for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
     });
   });
-  return () => { live = false; stop(); };
+  const stopStored = mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
+    if (e.key === KV.siteZoom && e.appId === mini.app?.id && e.workspace === mini.context?.workspace) void followStored();
+  });
+  return () => { live = false; stop(); stopStored(); };
+}
+/** Another window zoomed a site: the site's pages in this one take the zoom, and those that open next. */
+async function followStored(): Promise<void> {
+  const was = siteZooms.peek();
+  await loadSiteZooms();
+  const now = siteZooms.peek();
+  for (const t of tabs.peek().tabs) {
+    const k = tabKeepsSiteZoom(t) && isWebUrl(t.url) ? siteKey(t.url) : null;
+    if (k && (was[k] ?? 1) !== (now[k] ?? 1)) await setZoom(t.id, now[k] ?? 1).catch(() => {});
+  }
 }

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
+const stored = new Set<(e: unknown) => void>();
 let afterZoomRead: (() => void) | undefined;
 const get = async (k: string) => {
   const snapshot = store.get(k);
@@ -25,7 +26,8 @@ vi.mock("./mini", () => ({
   iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: () => {}, on: () => () => {},
+    handle: () => {}, app: { id: "dev.mini.browser" }, context: { workspace: "w" },
+    on: (event: string, fn: (e: unknown) => void) => { if (event === "storage.changed") stored.add(fn); return () => { stored.delete(fn); }; },
     kv: {
       get, compareExchange,
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
@@ -183,5 +185,28 @@ describe("zoom per site", () => {
     await start();
     await new Promise((r) => setTimeout(r, 10));
     expect(zoomOf("a")).toBe(1.3);
+  });
+
+  it.each([["another factor", 1.5], ["Reset", 1]])("follows a zoom made in another window and does not undo it (%s)", async (_what, factor) => {
+    store.set(KEY, { "docs.example": 1.25 });
+    await open("theirs", "https://docs.example/one");
+    await open("mine", "https://docs.example/two");
+    await start();
+    await vi.waitFor(() => expect([zoomOf("theirs"), zoomOf("mine")]).toEqual([1.25, 1.25]));
+    P.pages.value = { mine: { wvId: "wv1", loading: false } };
+    wv.zoom.mockClear();
+    try {
+      // The other window writes the tabs first, and the site's zoom once its pages have it.
+      for (const id of ["theirs", "mine"]) await S.dispatch({ type: "update", id, patch: { zoom: factor } });
+      await new Promise((r) => setTimeout(r, 10));
+      expect([zoomOf("theirs"), zoomOf("mine")]).toEqual([factor, factor]);
+      store.set(KEY, factor === 1 ? {} : { "docs.example": factor });
+      for (const fn of stored) fn({ appId: "dev.mini.browser", workspace: "w", key: KEY });
+      await vi.waitFor(() => expect(wv.zoom).toHaveBeenLastCalledWith("wv1", factor));
+      expect([zoomOf("theirs"), zoomOf("mine")]).toEqual([factor, factor]);
+      await open("next", "https://docs.example/three");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(zoomOf("next")).toBe(factor);
+    } finally { P.pages.value = {}; }
   });
 });
