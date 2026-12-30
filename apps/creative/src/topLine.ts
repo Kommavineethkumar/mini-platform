@@ -4,7 +4,7 @@
 // of the board (undo.tsx).
 
 /** Every line that can stand above the board, the one that matters most first. */
-export const TOP_LINES = ["error", "failed", "draft", "offline", "notice", "catchUp", "lastTime", "doneOnBoard", "start"] as const;
+export const TOP_LINES = ["error", "failed", "draft", "offline", "notice", "unlisted", "catchUp", "lastTime", "doneOnBoard", "start"] as const;
 export type TopLine = (typeof TOP_LINES)[number];
 
 /** The one line to show of those that have something to say, or null. */

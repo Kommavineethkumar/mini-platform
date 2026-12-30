@@ -266,6 +266,10 @@ import { LiveVoice, RECENT_KEYS, RECENT_TITLE, useBoardVoice, useVoiceLab, Voice
 
 /** The line in the notice slot when starting the live session did not go through. */
 export const START_FAILED = "Could not start the session. Try again.";
+/** The session went from the list while it is open here, and what comes of putting it back. */
+export const OFF_LIST = "This session was taken off the list. Its cards are still here.";
+const BACK_ON_LIST = "The session is back on the list";
+const RELIST_FAILED = "The session was not put back on the list";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
 const VOTES_FAILED = "Your votes were not counted";
@@ -2705,6 +2709,8 @@ interface SessionProps {
   /** Cards another app sent, for the lane the person chose (cardsSent.ts), and what to do once they are taken in. */
   sent?: CardsSent;
   onSent?: () => void;
+  /** Somebody took this session off the list while it is open here: puts it back as it was listed. */
+  unlisted?: () => Promise<void>;
   /** Said once as the session opens. */
   note?: string;
   /** Once it has ended, the way on to the session after it (nextSession.ts): one to start, or one that is listed to open. */
@@ -2739,7 +2745,7 @@ const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 /** Where the session came from, without the name when the title over it is the same. */
 const originWords = (o: { from: string; text: string }, title: string): string => (o.text === `From ${o.from}: ${title}` ? `From ${o.from}` : o.text);
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, unsent, unsaved, sessions = NO_SESSIONS, note, onward, onNext, onOpenSession, land, onLanded, arrivedLook, onArrivedLook, sent: cardsSent, onSent, onDoing, onCards, onDoor, remix, onAway, carried, onCarried }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, unsent, unsaved, sessions = NO_SESSIONS, unlisted, note, onward, onNext, onOpenSession, land, onLanded, arrivedLook, onArrivedLook, sent: cardsSent, onSent, onDoing, onCards, onDoor, remix, onAway, carried, onCarried }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -5033,10 +5039,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     onDone: () => { if (land && room?.get(land.card)?.value.t !== "card") setNotice({ text: CARD_GONE, tone: "ok" }); onLanded?.(); },
   });
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
+  // Taken off the list by somebody while people are in it: once they leave, nobody would find it again.
+  const [unlistedAway, setUnlistedAway] = useState(false), [relisting, setRelisting] = useState(false);
+  useEffect(() => { if (!unlisted) setUnlistedAway(false); }, [unlisted]);
+  const relist = () => {
+    if (!unlisted || relisting) return;
+    setRelisting(true);
+    unlisted().then(() => setNotice({ text: BACK_ON_LIST, tone: "ok" }), failed(RELIST_FAILED)).finally(() => setRelisting(false));
+  };
   // The one line above the board (topLine.ts); the slim "not started" line says here that it is one of them.
   const [startLine, setStartLine] = useState(false);
   const above = topLine({
-    error: !!error, failed: notice?.tone === "error", draft: showDraft, offline, notice: !!notice,
+    error: !!error, failed: notice?.tone === "error", draft: showDraft, offline, notice: !!notice, unlisted: !!unlisted && !unlistedAway,
     catchUp: room !== null && !loading && catchUpShown, lastTime: !!last.offer, doneOnBoard: !!doneCards && !doneAway, start: startLine,
   });
   // What's happening (Labs, ActivityLine.tsx): Creative's own `labsActivity` setting, followed live. Off, nothing is followed,
@@ -6008,6 +6022,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ) : (above === "failed" || above === "notice") && notice ? (
             <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}
               action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : undefined}>{notice.text}</Banner>
+          ) : above === "unlisted" ? (
+            <Banner key="unlisted" class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setUnlistedAway(true)}
+              action={rs.readOnly ? undefined : <Button size="sm" busy={relisting} disabled={relisting} onClick={relist}>Put it back</Button>}>{OFF_LIST}</Banner>
           ) : above === "catchUp" && caught ? (
             <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
           ) : above === "lastTime" && last.offer ? (

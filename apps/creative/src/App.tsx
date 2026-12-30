@@ -598,7 +598,16 @@ export function App() {
   const offerHere = useStopsHere(offerTrail, trailOn);
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
-  const title = listed?.title ?? open?.opening.title;
+  // Somebody took the session off the list while it is open here: it is kept as it was listed, so it can go back.
+  const onList = useRef<{ session: string; scope: string; info: SessionInfo } | null>(null);
+  if (open && listed) onList.current = { session: open.opening.session, scope: open.scope, info: listed };
+  const was = onList.current, takenOff = open && !listed && list.status === "live" && index.room?.scope.key === open.scope && was?.session === open.opening.session && was.scope === open.scope ? was.info : null;
+  const relist = useCallback(async () => {
+    const room = index.room, o = onList.current;
+    if (!room || !o || room.scope.key !== o.scope) throw new Error("The sessions here could not be opened.");
+    if (!room.get(o.session)) await room.update(o.session, o.info);
+  }, [index.room]);
+  const title = listed?.title ?? takenOff?.title ?? open?.opening.title;
   const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
@@ -770,7 +779,7 @@ export function App() {
       carried={carried?.session === open.opening.session ? carried : undefined} onCarried={() => setCarried(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       sent={sentIn?.session === open.opening.session ? sentIn.sent : undefined} onSent={() => setSentIn(null)}
-      note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext} onOpenSession={openListed}
+      unlisted={takenOff ? relist : undefined} note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext} onOpenSession={openListed}
       template={templated.get(open.opening.session)}
       onTemplated={() => setTemplated((m) => { if (!m.has(open.opening.session)) return m; const next = new Map(m); next.delete(open.opening.session); return next; })}
       onDoing={activityOn ? setDoing : undefined}
