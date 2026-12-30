@@ -558,6 +558,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     // Keep the visible button's mark/unmark intent without dropping newer edits to other labels.
     if (isDecision({ labels: latest }) === decision) setLabels(withDecisionLabel(latest, !decision).join(", "));
   };
+  const displayedTitle = !data.board.personal && !canEdit ? task.title : title;
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
   const isDone = task.column === boardDoneColumn(data.board);
@@ -599,6 +600,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   };
   // Who may only read from now on is shown the notes as they are saved. What they had typed stands under them, to copy.
   const readOnlyNotes = !canEdit && !data.board.personal && notes.trim() && notes.trimEnd() !== notesBase.trimEnd() ? notes : null;
+  const readOnlyTitle = !canEdit && !data.board.personal && title.trim() && title.trim() !== titleBase.trim() ? title : null;
   const notesBox = (<>
     <textarea id="ts-notes" class="inp notes" data-read={canEdit ? undefined : ""} rows={notesRows(displayedNotes.notes)} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details or links" : "No notes"} maxLength={10000}
       onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
@@ -1250,9 +1252,9 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
       )}
       {bringUp.menu}
       <Sheet label={`Task: ${task.title}`} width={480} onClose={close} start={canEdit ? "body" : "footer"}
-        title={<span class="sheet-title-box" data-title={title}>
+        title={<span class="sheet-title-box" data-title={displayedTitle}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}
-          <textarea class="sheet-title" aria-label="Task title" rows={1} value={title} readOnly={!canEdit || saving} maxLength={200}
+          <textarea class="sheet-title" aria-label="Task title" rows={1} value={displayedTitle} readOnly={!canEdit || saving} maxLength={200}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !modPressed(e)) { e.preventDefault(); if (!e.repeat) saveKey.current(); } }}
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
@@ -1282,6 +1284,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:!canEdit||el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {cover}
+          {readOnlyTitle !== null && <p class="muted" role="status">You can only read this board now, so this title was not saved: “{readOnlyTitle.trim()}”</p>}
           {back.from !== null && <Banner icon="history" role="status" title="Your unsaved words are back" action={<Button size="sm" disabled={saving || posting || !!discard} onClick={takeSaved}>Discard them</Button>}>
             {`Board closed before they were saved. Last typed: ${timeOf(back.from)}.`}
           </Banner>}
