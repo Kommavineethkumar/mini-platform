@@ -139,9 +139,12 @@ export function placeholders(text: string): string[] {
   return out;
 }
 
+/** What was filled in for `name`, never something the object has by itself ("constructor"). */
+const filled = (values: Record<string, string>, name: string): string => (Object.hasOwn(values, name) ? values[name] ?? "" : "");
+
 /** Fill the placeholders. Values are inserted as typed: the person sees the whole line before it runs. */
 export function expandSnippet(text: string, values: Record<string, string>): string {
-  return text.replace(PLACE, (_, k: string) => values[k] ?? "");
+  return text.replace(PLACE, (_, k: string) => filled(values, k));
 }
 
 /** The filled-in text in pieces, for the preview: a part still empty comes back as its name, marked `empty`. */
@@ -151,7 +154,7 @@ export function snippetParts(text: string, values: Record<string, string>): { te
   for (const m of text.matchAll(PLACE)) {
     if (m.index > at) out.push({ text: text.slice(at, m.index), empty: false });
     const name = m[1] ?? "";
-    const value = values[name] ?? "";
+    const value = filled(values, name);
     out.push(value ? { text: value, empty: false } : { text: name, empty: true });
     at = m.index + m[0].length;
   }

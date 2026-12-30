@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PROFILE, expandSnippet, exportName, exportText, placeholders, readProfiles, readSnippets, searchSnippets, snippetInput, spawnArgs, splitArgs, isSshHost, sshArgs, sshHost,
+  DEFAULT_PROFILE, expandSnippet, exportName, exportText, placeholders, readProfiles, readSnippets, searchSnippets, snippetInput, snippetParts, spawnArgs, splitArgs, isSshHost, sshArgs, sshHost,
 } from "../src/profiles";
 import { CommandHistory } from "../src/history";
 import { SCHEME_IDS, contrast, schemeIsDark, schemeTheme } from "../src/theme";
@@ -128,4 +128,10 @@ describe("colour schemes", () => {
     expect(schemeIsDark("contrast", true)).toBe(true);
     expect(schemeIsDark("mini", false)).toBe(false);
   });
+});
+
+it("a part to fill in may be called like something every object has", () => {
+  const text = "new {{constructor}} {{valueOf}}";
+  expect(expandSnippet(text, {})).toBe("new  ");
+  expect(snippetParts(text, { valueOf: "7" }).map((p) => [p.text, p.empty])).toEqual([["new ", false], ["constructor", true], [" ", false], ["7", false]]);
 });
