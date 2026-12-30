@@ -71,6 +71,16 @@ it("brings back what was typed when the form is opened again, and only until it 
   expect(line("To do")?.value).toBe("");
 });
 
+it("puts the keyboard back in its line when New task is pressed while it is open", async () => {
+  await mount();
+  await press("New task");
+  await type(must(line("To do")), "Call the printer");
+  await key("Enter");
+  // The form stays for the next one. New task again: what is typed goes into it, and is no shortcut of the board.
+  await press("New task");
+  expect(document.activeElement).toBe(must(line("To do")));
+});
+
 it("starts empty after words that were rubbed out", async () => {
   await mount();
   await press("Add a task to To do");

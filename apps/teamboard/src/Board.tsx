@@ -850,6 +850,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (draft !== "composing") draft.input?.focus({ preventScroll: true });
       return;
     }
+    // Its form is open already: the keyboard goes back into it, or the letters typed next would be the board's own shortcuts.
+    if (adding === column && addLane === lane) document.querySelector<HTMLInputElement>(".quick > input")?.focus();
     setAdding(column);
     setAddLane(lane);
   };
@@ -3433,6 +3435,13 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
   const day = useDueRead(), reading = useNewTaskWords(day, people, meId), read = reading.of(text);
   // The lines with the day and the person make the form taller.
   useLayoutEffect(() => { if (read) reveal(); }, [!!read?.due, !!read?.who]);
+  // So do the chips of a line and the tasks that may be the same one, which come a moment later.
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !box.current) return;
+    const grown = new ResizeObserver(() => { if (box.current?.contains(document.activeElement)) reveal(); });
+    grown.observe(box.current);
+    return () => grown.disconnect();
+  }, []);
   const missing = missingRequired(defs, values);
   const fieldId = (d: FieldDef) => `qa-${column}-${d.id}`.replace(/\s+/g, "_");
   const ready = !!text.trim() && missing.length === 0;
