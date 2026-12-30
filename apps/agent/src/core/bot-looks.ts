@@ -247,8 +247,29 @@ const JUDGE = [
   'Reply with one JSON object and nothing else: {"worth": true or false, "about": "what to look into and why, in one or two short sentences, in the language of the job; empty when it is not worth it"}.',
 ].join("\n");
 
-export function lookQuestion(o: { bot: Pick<Conversation, "title" | "botRole" | "botInstructions">; looks: BotLooks; day: string; changes: readonly LookChange[]; coming: readonly LookItem[]; already: readonly string[]; jobs?: readonly BotJob[]; first: boolean; follow?: string }): LookAsk {
-  const slim = (i: LookItem) => ({ app: i.app, title: i.title, ...(i.when ? { when: i.when } : {}), ...(i.state ? { state: i.state } : {}), ...(i.text && i.text !== i.title ? { text: i.text } : {}) });
+/** How much of each thing a question holds, the fullest first: the texts give way before the titles, and what changed last. */
+interface Room { title: number; text: number; coming: number; changed: number }
+const ROOMS: readonly [Room, ...Room[]] = [
+  { title: LOOK_LIMITS.title, text: LOOK_LIMITS.text, coming: LOOK_LIMITS.coming, changed: LOOK_LIMITS.changed },
+  { title: LOOK_LIMITS.title, text: 80, coming: LOOK_LIMITS.coming, changed: LOOK_LIMITS.changed },
+  { title: LOOK_LIMITS.title, text: 0, coming: 8, changed: LOOK_LIMITS.changed },
+  { title: 60, text: 0, coming: 8, changed: LOOK_LIMITS.changed },
+  { title: 60, text: 0, coming: 4, changed: 10 },
+];
+
+/** The question at its fullest that takes at most `tokens` as `count` says, and what it takes: more only when it cannot be made shorter. */
+export function fitLookQuestion(o: Parameters<typeof lookQuestion>[0], tokens: number, count: (text: string) => number): LookAsk & { tokens: number } {
+  let out: LookAsk & { tokens: number } | undefined;
+  for (const room of ROOMS) {
+    const q = lookQuestion(o, room);
+    out = { ...q, tokens: count(q.system + q.user) };
+    if (out.tokens <= tokens) break;
+  }
+  return out!;
+}
+
+export function lookQuestion(o: { bot: Pick<Conversation, "title" | "botRole" | "botInstructions">; looks: BotLooks; day: string; changes: readonly LookChange[]; coming: readonly LookItem[]; already: readonly string[]; jobs?: readonly BotJob[]; first: boolean; follow?: string }, room: Room = ROOMS[0]): LookAsk {
+  const slim = (i: LookItem) => ({ app: i.app, title: i.title.slice(0, room.title), ...(i.when ? { when: i.when } : {}), ...(i.state ? { state: i.state } : {}), ...(room.text && i.text && i.text !== i.title ? { text: i.text.slice(0, room.text) } : {}) });
   return {
     system: JUDGE,
     user: JSON.stringify({
@@ -258,8 +279,9 @@ export function lookQuestion(o: { bot: Pick<Conversation, "title" | "botRole" | 
       ...(o.first ? { note: "This is the first glance: everything is new. Judge what is coming up and what clashes." } : {}),
       ...(o.follow ? { leftFromBefore: o.follow } : {}),
       ...(o.jobs?.length ? { carrying: o.jobs.map((j) => ({ job: j.title, ...(j.due ? { due: j.due } : {}), now: jobNow(j)?.text, whose: jobNow(j)?.who })) } : {}),
-      changed: o.changes.slice(0, LOOK_LIMITS.changed).map((c) => ({ how: c.how, ...slim(c) })),
-      comingUp: o.coming.map(slim),
+      changed: o.changes.slice(0, room.changed).map((c) => ({ how: c.how, ...slim(c) })),
+      ...(o.changes.length > room.changed ? { moreChanged: o.changes.length - room.changed } : {}),
+      comingUp: o.coming.slice(0, room.coming).map(slim),
       ...(o.already.length ? { alreadyTold: o.already } : {}),
     }),
   };

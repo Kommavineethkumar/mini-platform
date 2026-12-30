@@ -2,10 +2,11 @@
 // the last look (no model), one short question to the model they agreed to, and, when it is worth it, one run that only reads
 // and may bring them an update. Each model call is held against the one daily limit every background call of Mini shares
 // (core/background-spend.ts) before it goes, and settled with what it cost.
+import { approxTokensOf } from "./background-digest";
 import { type BackgroundModel, type NoModelReason, resolveBackground } from "./background-model";
 import { BgCapReached, type BgReservation, releaseBackground, reserveBackground, settleBackground, toMicros } from "./background-spend";
 import {
-  type BotLooks, comingUp, compareLook, gather, isQuiet, localClock, lookHoursOpen, lookPrompt, lookQuestion, looksOf, nextOpenAt, readLookAnswer, type Seen,
+  type BotLooks, comingUp, compareLook, gather, isQuiet, localClock, fitLookQuestion, lookHoursOpen, lookPrompt, looksOf, nextOpenAt, readLookAnswer, type Seen,
 } from "./bot-looks";
 import { jobDueNow, jobNow, readBotJobs } from "./bot-jobs";
 import { type Added, addBotUpdate, type BotUpdate, parseUpdate, giveBackUpdates, readBotUpdates, takeDueUpdates } from "./bot-updates";
@@ -200,10 +201,10 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   let about = goOn ? `Go on with the job "${goOn.title}": ${jobNow(goOn)?.text ?? "look at it again"}.` : "";
   if (goOn) spent.jobTurns = 1;
   else if (!o.asked) {
-    const q = lookQuestion({
+    const q = fitLookQuestion({
       bot, looks: l, day, changes, coming: comingUp(got.items, day), already: told.slice(0, 15).map((u) => u.title), jobs, first: !was?.seen, ...(was?.left ? { follow: was.left } : {}),
-    });
-    const r = await held(lookAskUsd(model), async () => {
+    }, LOOK_TOKENS.askIn, approxTokensOf);
+    const r = await held(usdOf(model, Math.max(LOOK_TOKENS.askIn, q.tokens), LOOK_TOKENS.askOut), async () => {
       const a = await askDiagnosis(d.complete, { model, system: q.system, user: q.user, signal: d.signal ?? new AbortController().signal, timeoutMs: ASK_MS, maxTokens: LOOK_TOKENS.askOut });
       return { out: a, ...(a.ok || a.why !== "refused" ? { usd: "usd" in a ? a.usd : undefined } : {}), sent: a.ok || a.why !== "refused" };
     });

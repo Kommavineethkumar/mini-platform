@@ -217,6 +217,30 @@ describe("one look", () => {
     expect((await rig({ cap: 0 }).look()).outcome).toBe("limit");
   });
 
+  it("asks no longer a question than the price beside Start says, however much changed", async () => {
+    const r = rig({ reply: notWorth, cap: 1 });
+    await r.look();
+    const long = "Der Vertrag für die Fotos läuft aus, und niemand hat bisher geantwortet. ".repeat(6);
+    r.s.apps["notes.list.v1"].notes = Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, title: `Notiz ${i} ${long}`, text: long }));
+    r.s.apps["schedule.events.list.v1"].events = Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, title: `Termin ${i} ${long}`, start: "2026-12-25T10:00:00Z", notes: long }));
+    r.s.now += 15 * 60_000;
+    expect((await r.look()).outcome).toBe("not_worth");
+    const q = r.s.asked[1], bytes = new TextEncoder().encode(q.system + (q.messages[0].content[0]?.text ?? q.messages[0].content)).length;
+    expect(bytes / 3).toBeLessThanOrEqual(LOOK_TOKENS.askIn);
+    const sent = JSON.parse(q.messages[0].content);
+    expect(sent.changed.length).toBeGreaterThan(5); // what changed gives way last, and its titles stay
+    expect(sent.changed[0].title).toContain("Notiz 0");
+    expect(sent.comingUp.length).toBeGreaterThan(0);
+  });
+
+  it("holds more for a question that cannot be made shorter", async () => {
+    const m = { input: 1, output: 5 } as Loose;
+    const told = Array.from({ length: 20 }, (_, i) => ({ text: `${i} ${"नमस्ते ".repeat(40)}`.slice(0, 200), at: 1 }));
+    const r = rig({ reply: notWorth, cap: lookAskUsd(m) * 1.05 });
+    expect((await r.look(bot({ botLooks: terms({ told }), botInstructions: "नमस्ते ".repeat(200) } as Loose))).outcome).toBe("limit");
+    expect(r.s.asked).toHaveLength(0);
+  });
+
   it("never swaps the model they agreed to", async () => {
     const r = rig({ model: { ...MODEL, id: "other" } });
     expect((await r.look()).outcome).toBe("no_model");
