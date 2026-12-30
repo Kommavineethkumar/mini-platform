@@ -1657,6 +1657,18 @@ export function App() {
     }
   };
 
+  /** Both versions were seen, and the draft is the one to keep. It goes over the disk version only while that is the one compared; Undo has it as a step. */
+  const saveOver = () => {
+    const r = diskReview, v = view.current, core = loadedEditorCore();
+    setDiskReview(null);
+    if (!r || !v || !core || activeRef.current !== r.path || v.state.doc.toString() !== r.draft) return;
+    const theirs = r.disk.replace(/\r\n?/g, "\n");
+    core.replaceDocOnce(v, theirs); core.replaceDocOnce(v, r.draft);
+    saved.current.set(r.path, core.Text.of(theirs.split("\n")));
+    patchTab(r.path, { dirty: true, external: false, apart: false, restored: undefined });
+    void save();
+  };
+
   const loadIndex = useCallback(async (retry = false) => {
     // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
     if (folderTaken() || (retry ? indexed.current !== "failed" : indexed.current)) return;
@@ -3820,7 +3832,7 @@ export function App() {
       )}
       {diskReview && (
         <Dialog title="Compare disk version and draft" sub={diskReview.path} width={760} onClose={() => setDiskReview(null)}
-          footer={<Button onClick={() => setDiskReview(null)}>Back to draft</Button>}>
+          footer={<><Button onClick={() => setDiskReview(null)}>Back to draft</Button><Button onClick={saveOver}>Save your draft over it</Button></>}>
           <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
           <div class="ed-cmp">
             <section aria-label="Disk version"><h3>On disk</h3>

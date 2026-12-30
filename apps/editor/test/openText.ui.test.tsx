@@ -353,3 +353,19 @@ it("has no conflict any more once the other change was taken back", async () => 
   await press("Save");
   expect(host.disk["notes.txt"]).toBe("one\nmine");
 });
+
+it("saves the draft over the disk version once both were compared, and Undo still has the other one", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await press("Compare versions");
+  outside("notes.txt", "newer\n"); // since it was read for the comparison
+  await pressDialog("Save your draft over it");
+  expect(host.disk["notes.txt"]).toBe("newer\n");
+  expect(root.textContent).toContain("changed on disk");
+  await press("Compare versions"); await pressDialog("Save your draft over it");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  expect(root.textContent).not.toContain("changed on disk");
+  expect(text()).toBe("one\nmine");
+  await undo();
+  expect(text()).toBe("newer\n");
+});
