@@ -51,11 +51,11 @@
 .bars { margin-top: var(--sp-4); border-bottom: 1px solid var(--hair2); }
 .bars td { vertical-align: bottom; border-radius: var(--r-xs) var(--r-xs) 0 0; }
 .stack { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 88px; }
-.bar { flex: none; width: calc(100% - 2px); max-width: 16px; min-height: 3px; background: var(--tone-3); }
-.bar:first-child, .top + .bar { border-radius: var(--r-xs) var(--r-xs) 0 0; }
-.bar[data-rest] { background: var(--hair3); }
-.bar[data-rest] + .bar { border-top: 2px solid var(--raised); }
-.bars td[aria-current] .bar:not([data-rest]) { background: var(--tone-4); }
+.stack .bar { flex: none; width: calc(100% - 2px); max-width: 16px; min-height: 3px; background: var(--tone-3); }
+.stack .bar:first-child, .stack .top + .bar { border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.stack .bar[data-rest] { background: var(--hair3); }
+.stack .bar[data-rest] + .bar { border-top: 2px solid var(--raised); }
+.bars td[aria-current] .stack .bar:not([data-rest]) { background: var(--tone-4); }
 .bars td[data-on] { background: var(--fill2); }
 .bars td:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .stack .top { position: absolute; top: calc(-1lh - 1px); font-size: var(--fs-meta); line-height: var(--lh-tight); color: var(--muted); }
@@ -111,8 +111,8 @@
   .heat td > span[data-unknown] { border-style: dotted; }
   .heat td:is(:focus-visible, [data-on], [aria-current]) > span { outline: 2px solid Highlight; outline-offset: 1px; }
   .bars td:focus-visible { outline: 2px solid Highlight; }
-  :is(.bar, .key, .stages > span), .bars td[aria-current] .bar:not([data-rest]), :is(.stages > span, .key)[data-stage="wellKnown"] { border: 1px solid CanvasText; forced-color-adjust: none; background: CanvasText; }
-  :is(.bar, .key)[data-rest], :is(.stages > span, .key)[data-stage="new"] { background: Canvas; }
+  :is(.stack .bar, .key, .stages > span), .bars td[aria-current] .stack .bar:not([data-rest]), :is(.stages > span, .key)[data-stage="wellKnown"] { border: 1px solid CanvasText; forced-color-adjust: none; background: CanvasText; }
+  :is(.stack .bar, .key)[data-rest], :is(.stages > span, .key)[data-stage="new"] { background: Canvas; }
   :is(.stages > span, .key)[data-stage="learning"] { background: repeating-linear-gradient(90deg, CanvasText 0 1px, Canvas 1px 5px); }
   :is(.stages > span, .key)[data-stage="known"] { background: repeating-linear-gradient(90deg, CanvasText 0 2px, Canvas 2px 4px); }
 }
