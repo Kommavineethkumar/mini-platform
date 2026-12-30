@@ -1804,7 +1804,7 @@ export function App() {
       const id = input?.sessionId ?? activeRef.current;
       const s = id ? live.current.get(id) : undefined;
       if (!id || !s) throw refusal("not_found", id ? `Session ${id} is not open in this view` : "No terminal session is open");
-      return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
+      return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, ...coverText(s.text(Math.min(2000, Math.max(1, input?.lines ?? 200)), true)) };
     });
     // The last command from Mini's bar. Only the person's own press: an agent has terminal.run.v1, which asks.
     const own = (ctx: Parameters<typeof byPerson>[0]) => {

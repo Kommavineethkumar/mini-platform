@@ -214,6 +214,20 @@ it("covers what looks like a secret in a selection too, and says so in the quest
   picked.mockRestore();
 });
 
+it("answers an agent that reads the terminal with what looks like a secret covered", async () => {
+  await boot();
+  await feed(ran("env", "API_TOKEN=s3cr3t-value\r\nHOME=/w\r\n"));
+  const read = () => f.handlers.get("terminal.output.v1")?.({ sessionId: "one", lines: 50 }) as Promise<{ text: string; covered: boolean }>;
+  const { text, covered } = await read();
+  expect(text).toContain("API_TOKEN=[covered]\nHOME=/w");
+  expect(covered).toBe(true);
+  // One that is broken at the edge of the terminal is covered to its end, and a long line is one line.
+  await feed(`${"x".repeat(200)} API_TOKEN=${"s3cr3t".repeat(30)} end\r\n`);
+  const long = (await read()).text;
+  expect(long).toContain(`${"x".repeat(200)} API_TOKEN=[covered] end`);
+  expect(long).not.toContain("s3cr3t");
+});
+
 it("asks to explain one that passed, from the right-click menu, where a selection keeps its own question", async () => {
   await boot();
   await feed(ran("ls", "x\r\n"));

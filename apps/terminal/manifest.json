@@ -71,9 +71,9 @@
     {
       "id": "terminal.output.v1",
       "title": "Read terminal output",
-      "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
+      "description": "The visible text and recent scrollback of a terminal session (the active one by default). What looks like a password, token or key reads [covered], and covered is true then. Needs the Terminal view to be open.",
       "input": { "type": "object", "properties": { "sessionId": { "type": "string" }, "lines": { "type": "integer", "minimum": 1, "maximum": 2000, "description": "How many of the last lines to return (default 200)." } } },
-      "output": { "type": "object", "properties": { "sessionId": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" } }, "required": ["text"] },
+      "output": { "type": "object", "properties": { "sessionId": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "covered": { "type": "boolean" } }, "required": ["text"] },
       "sideEffect": "none",
       "handler": "ui"
     },

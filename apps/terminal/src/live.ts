@@ -162,13 +162,17 @@ export function debounce(fn: () => void, wait: number, maxWait = wait * 4) {
   return call;
 }
 
-/** The last `n` lines of a buffer as text, reading only what is needed (not the whole scrollback). */
-export function bufferTail(buf: { length: number; getLine(i: number): { translateToString(trim?: boolean): string } | undefined }, n: number): string {
+/** The last `n` lines of a buffer as text, reading only what is needed (not the whole scrollback). `joined`: a line that is longer than the terminal is wide is one line, as it was printed. */
+export function bufferTail(buf: { length: number; getLine(i: number): { isWrapped?: boolean; translateToString(trim?: boolean): string } | undefined }, n: number, joined = false): string {
   let end = buf.length;
   while (end > 0 && !(buf.getLine(end - 1)?.translateToString(true) ?? "").length) end--;
-  const start = Math.max(0, end - n);
+  let start = Math.max(0, end - n);
+  while (joined && start > 0 && buf.getLine(start)?.isWrapped) start--;
   const out: string[] = [];
-  for (let i = start; i < end; i++) out.push(buf.getLine(i)?.translateToString(true) ?? "");
+  for (let i = start; i < end; i++) {
+    const row = buf.getLine(i), text = row?.translateToString(!(joined && i + 1 < end && buf.getLine(i + 1)?.isWrapped)) ?? "";
+    if (joined && row?.isWrapped && out.length) out[out.length - 1] += text; else out.push(text);
+  }
   return lastLines(out.join("\n"), n);
 }
 
@@ -1381,7 +1385,7 @@ export class LiveSession {
   findColors(): ReturnType<typeof findColors> { return findColors(themeIsDark(this.themeId, this.dark)); }
 
   /** Visible text plus recent scrollback, as plain text. */
-  text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
+  text(lines = 200, joined = false): string { return bufferTail(this.term.buffer.active, lines, joined); }
 
   dispose(): void {
     this.tap?.over("closed");
