@@ -12,6 +12,7 @@ import { quietToast } from "./live";
 import { applySettings, boot, refreshTabs, settings, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
+import { otherViewHoldsPage } from "./otherView";
 import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { laterPageOf } from "./readLater";
@@ -153,7 +154,8 @@ async function start() {
       return;
     }
     await Promise.all([
-      hasOtherMain(root, startup.signal).then((other) => boot({ wipePrivate: !other })),
+      // Private tabs last as long as any Browser view does: a hidden one still has its pages.
+      hasOtherMain(root, startup.signal).then(async (other) => boot({ wipePrivate: !(other || await otherViewHoldsPage()) })),
       loadProfiles(),
       // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),

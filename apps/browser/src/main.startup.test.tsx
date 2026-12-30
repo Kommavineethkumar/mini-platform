@@ -4,6 +4,7 @@ const fx = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<unknown>>(),
   invalidate: vi.fn(),
   boot: vi.fn(async (_options: { wipePrivate: boolean }) => {}),
+  list: vi.fn(async (): Promise<{ webviews: { id: string }[] }> => ({ webviews: [] })), owners: {} as Record<string, unknown>,
   set: vi.fn(), remove: vi.fn(), onViewParams: vi.fn(), start: vi.fn(),
   context: { account: "fixture-account", workspace: "fixture/workspace", project: "fixture-project" },
   listeners: new Set<() => void>(),
@@ -27,6 +28,8 @@ vi.mock("./agent", () => ({ registerAgentActions: fx.start }));
 vi.mock("./viewHandoff", () => ({ handleViewParams: vi.fn() }));
 vi.mock("./live", () => ({ quietToast: vi.fn() }));
 vi.mock("./pages", () => ({ anchorIn: vi.fn(), evalIn: vi.fn(), owners: { value: {} }, pages: { value: {} } }));
+vi.mock("./webview", () => ({ wv: { list: fx.list } }));
+vi.mock("./handoffClaim", () => ({ storedOwners: async () => fx.owners }));
 vi.mock("./engines/registry", () => ({ loadAlways: vi.fn(), loadEngines: vi.fn(), loadRules: vi.fn() }));
 vi.mock("./orgPolicy", () => ({ loadOrgPolicy: vi.fn(), startOrgPolicy: vi.fn() }));
 vi.mock("./siteLayoutLive", () => ({ setRuntimeSource: vi.fn(), startSiteLayout: vi.fn() }));
@@ -78,6 +81,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fx.get.mockReset();
   fx.boot.mockReset().mockResolvedValue(undefined);
+  fx.list.mockReset().mockResolvedValue({ webviews: [] });
+  fx.owners = {};
   fx.context.workspace = "fixture/workspace";
   fx.listeners.clear();
   root = document.body.appendChild(document.createElement("div"));
@@ -175,6 +180,27 @@ it("keeps first-pane startup when a complete hint is old", async () => {
   expect(fx.invalidate).not.toHaveBeenCalled();
   expect(tryAgain()).toBeUndefined();
   noWrites();
+});
+
+it("keeps the private tabs of a view that is out of sight: its page is still open", async () => {
+  fx.get.mockResolvedValueOnce({ instance: "hidden-window", at: Date.now() - 60_000 });
+  fx.owners = { t1: { instance: "hidden-window", at: Date.now() - 60_000, wvId: "wv_7" } };
+  fx.list.mockResolvedValue({ webviews: [{ id: "wv_7" }] });
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: false });
+});
+
+it.each([
+  ["Mini was closed since, so the page is gone", "hidden-window", [{ id: "wv_1" }]],
+  ["the page is this view's own", "fixture-main", [{ id: "wv_7" }]],
+] as const)("clears the last session's private tabs when %s", async (_why, instance, webviews) => {
+  fx.get.mockResolvedValueOnce({ instance, at: Date.now() - 60_000 });
+  fx.owners = { t1: { instance, at: Date.now(), wvId: "wv_7" } };
+  fx.list.mockResolvedValue({ webviews: [...webviews] });
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: true });
 });
 
 it("does not treat a storage refusal as a missing session", async () => {
