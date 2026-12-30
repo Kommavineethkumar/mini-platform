@@ -9,7 +9,7 @@
 // minutes on the live timer (everyone sees "Everyone adds one card", naming nobody), wave at a quieter person (Playful
 // sessions' own wave, seen by them alone), or start a writing round so everyone writes at once. The host can hide the ring
 // for the rest of this session. The ring glows once when something becomes worth a look, never again for the same thing.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, motionLevel, peerHue, Popover, useLiveSession, type CollabPeerLike, type LiveSessionLike } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import {
@@ -79,7 +79,11 @@ export function HeardChip({ live, session, entries, peers, me, wave = false, onR
   const since = state?.startedAt ?? 0;
   const heard = useMemo(() => heardOf({ entries, since, here, me: me.id, seen: seen.current, now: Math.max(now, Date.now()) }),
     [entries, since, here, me.id, now]);
-  const [open, setOpen] = useState<{ x: number; y: number } | null>(null);
+  const [open, setOpen] = useState<{ x: number; y: number; session: string; live: HeardChipProps["live"]; actor: string; since: number } | null>(null);
+  const eligible = hosting && !hidden && !heard.namesOff && heard.people.length >= 2;
+  const hereOpen = eligible && open && open.session === session && open.live === live && open.actor === me.id && open.since === since ? open : null;
+  // Losing the private view retires its open panel, even if the same view becomes available again.
+  useLayoutEffect(() => { if (open && !hereOpen) setOpen(null); }, [open, hereOpen]);
   const chip = useRef<HTMLButtonElement>(null);
 
   // Blooms: a dot that has just been filled in. Glow: the ring asks for a look once each time what is worth a look changes.
@@ -108,20 +112,20 @@ export function HeardChip({ live, session, entries, peers, me, wave = false, onR
     looked.current = look;
   }, [look]);
 
-  if (!hosting || hidden || heard.namesOff || heard.people.length < 2) return null;
+  if (!eligible) return null;
   const openPanel = () => {
     const r = chip.current?.getBoundingClientRect();
-    setOpen(open ? null : { x: r ? Math.max(8, r.right - PANEL_WIDTH) : 8, y: r ? r.bottom + 4 : 8 });
+    setOpen(hereOpen ? null : { x: r ? Math.max(8, r.right - PANEL_WIDTH) : 8, y: r ? r.bottom + 4 : 8, session, live, actor: me.id, since });
   };
   return (
     <>
-      <button ref={chip} type="button" class="heard-chip" aria-label={chipLabel(heard)} aria-haspopup="dialog" aria-expanded={open !== null}
+      <button ref={chip} type="button" class="heard-chip" aria-label={chipLabel(heard)} aria-haspopup="dialog" aria-expanded={hereOpen !== null}
         title="Everyone heard (only you see this)" data-look={look ? "" : undefined} data-glow={full && glow > 0 ? glow % 2 : undefined} onClick={openPanel}>
         <HeardRing heard={heard} bloom={bloom} size="sm" />
         <span class="heard-chip-text" aria-hidden="true">{chipText(heard)}</span>
       </button>
-      {open && (
-        <HeardPanel heard={heard} at={open} live={live as LiveSessionLike} timer={state?.timer !== null && state?.timer !== undefined}
+      {hereOpen && (
+        <HeardPanel heard={heard} at={hereOpen} live={live as LiveSessionLike} timer={state?.timer !== null && state?.timer !== undefined}
           wave={wave} onRound={onRound} bloom={bloom}
           onHide={() => { try { onDevice.setItem(hideKey(session), "1"); } catch { /* private window */ } setHidden(true); setOpen(null); }}
           onClose={() => { setOpen(null); chip.current?.focus(); }} />

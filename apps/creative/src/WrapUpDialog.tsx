@@ -238,10 +238,17 @@ function FilledUp({ fill }: { fill: Fill }) {
   const [t, setT] = useState(fill.end);
   const [playing, setPlaying] = useState(false);
   const raf = useRef(0);
+  const autoplay = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tNow = useRef(t);
   tNow.current = t;
-  const stop = () => { cancelAnimationFrame(raf.current); raf.current = 0; setPlaying(false); };
+  const retireAutoplay = () => {
+    if (autoplay.current === null) return;
+    clearTimeout(autoplay.current);
+    autoplay.current = null;
+  };
+  const stop = () => { retireAutoplay(); cancelAnimationFrame(raf.current); raf.current = 0; setPlaying(false); };
   const play = () => {
+    retireAutoplay();
     cancelAnimationFrame(raf.current);
     const from = tNow.current >= fill.end ? fill.start : tNow.current;
     const left = ((fill.end - from) / span) * FILL_PLAY_MS;
@@ -257,11 +264,12 @@ function FilledUp({ fill }: { fill: Fill }) {
     };
     raf.current = requestAnimationFrame(step);
   };
-  // Once the reveal has had its moment, the board fills up again by itself (full motion only, and only once).
+  // Once the reveal has had its moment, the board fills up again by itself (full motion only, and only
+  // if the viewer has not already chosen where to play or pause). Explicit playback also needs cleanup
+  // when the automatic timer was never scheduled, such as under reduced motion.
   useEffect(() => {
-    if (motionLevel() !== "full") return;
-    const timer = setTimeout(play, AUTOPLAY_AFTER_MS);
-    return () => { clearTimeout(timer); cancelAnimationFrame(raf.current); };
+    if (motionLevel() === "full") autoplay.current = setTimeout(play, AUTOPLAY_AFTER_MS);
+    return () => { retireAutoplay(); cancelAnimationFrame(raf.current); };
   }, []);
   const now = fillAt(fill, t);
   const most = Math.max(1, ...fill.tiles.map((x) => fillAt(fill, fill.end).votes.get(x.id) ?? 0));
@@ -291,13 +299,13 @@ function FilledUp({ fill }: { fill: Fill }) {
       <div class="wu-scrub">
         <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play how it filled up"} size={14} onClick={() => (playing ? stop() : play())} />
         <input type="range" class="wu-range" min={0} max={1000} step={1} value={Math.round(at * 1000)} aria-label="Time in the session" aria-valuetext={line}
-          onInput={(e) => { if (raf.current) stop(); setT(fill.start + (Number((e.target as HTMLInputElement).value) / 1000) * span); }} />
+          onInput={(e) => { stop(); setT(fill.start + (Number((e.target as HTMLInputElement).value) / 1000) * span); }} />
       </div>
       <p class="wu-line wu-meta">{line}</p>
       {fill.moments.length > 0 && (
         <div class="wu-moments">
           {fill.moments.map((m) => (
-            <button key={m.key} type="button" class={`wu-moment${Math.abs(t - m.at) < 1 ? " here" : ""}`} onClick={() => { if (raf.current) stop(); setT(m.at); }}>
+            <button key={m.key} type="button" class={`wu-moment${Math.abs(t - m.at) < 1 ? " here" : ""}`} onClick={() => { stop(); setT(m.at); }}>
               <span class="wu-moment-at">{clock(m.at)}</span>{m.text}
             </button>
           ))}

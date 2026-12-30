@@ -159,17 +159,32 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   const can = live && !readonly;
   const lane = (lanes.find((l) => l.id === RESULT_LANE[kind]) ?? lanes[0])?.title ?? "the first lane";
   // The result lands on the board while this panel is showing: a copy of it drops towards the board.
-  const [flying, setFlying] = useState(false);
+  type Flight = { fold: boolean };
+  const [flying, setFlying] = useState<Flight | null>(null);
+  const flightNow = useRef<Flight | null>(null);
   const wasLanded = useRef(warm.landed === true);
-  useEffect(() => {
-    if (warm.landed && !wasLanded.current) setFlying(true);
+  useLayoutEffect(() => {
+    if (warm.landed && !wasLanded.current) {
+      const flight = { fold: true };
+      flightNow.current = flight;
+      setFlying(flight);
+    } else if (!warm.landed) {
+      flightNow.current = null;
+      setFlying(null);
+    }
     wasLanded.current = warm.landed === true;
   }, [warm.landed]);
+  useLayoutEffect(() => () => { flightNow.current = null; }, []);
   // Once its result is on the board the panel folds down to one line, so the board has the room again. Someone who
   // arrives after it landed sees it folded; the arrow opens it again.
   const [folded, setFolded] = useState(warm.landed === true && !live);
-  useEffect(() => { if (live) setFolded(false); }, [live]);
-  const fold = !live && folded;
+  useLayoutEffect(() => { if (live || !warm.landed) setFolded(false); }, [live, warm.landed]);
+  const fold = !live && warm.landed === true && folded;
+  const foldByHand = (next: boolean) => {
+    // An explicit choice to fold or reopen wins over the remaining result animation.
+    if (flightNow.current) flightNow.current.fold = false;
+    setFolded(next);
+  };
   // The copy of the result flies to its card on the board when that card can be seen, else it drops towards the board.
   const fly = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
@@ -189,7 +204,12 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     const at = document.activeElement;
     if (!can && at?.matches(":disabled") && panel.current?.contains(at)) panel.current.focus({ preventScroll: true });
   }, [can]);
-  const landedAt = () => { setFlying(false); setFolded(true); };
+  const landedAt = () => {
+    if (!flying || flightNow.current !== flying) return;
+    flightNow.current = null;
+    setFlying(null);
+    if (flying.fold) setFolded(true);
+  };
   // Without motion the copy never flies: fold once it would have landed.
   useEffect(() => {
     if (!flying) return;
@@ -208,7 +228,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
           <Button size="sm" kind="ghost" icon={GAME_ICON[warm.game]} onClick={onAgain}>Play again</Button>
         )}
         {!live && warm.landed && (
-          <StripFold what="the warm-up" folded={fold} onFold={setFolded} />
+          <StripFold what="the warm-up" folded={fold} onFold={foldByHand} />
         )}
         {!live && <IconButton icon="x" label="Close the warm-up" onClick={onClose} />}
       </header>
