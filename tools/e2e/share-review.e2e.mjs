@@ -230,8 +230,9 @@ try {
     const closed = new Promise((r) => live.server.close(r)); live.server.closeAllConnections(); await closed;
     const page = await visit(live.url);
     const saved = await hosts.carol.portal("GET", shared.path.replace(/^\/portal\/v1/, ""));
-    // No HTTP answer at all: refused, or a pooled keep-alive socket reset by the stop. Either is "unavailable".
-    must(page.status === 0 && ["ECONNREFUSED", "ECONNRESET"].includes(page.error), "the stopped source still answered", page);
+    // No HTTP answer at all: refused, or a pooled keep-alive socket reset or closed by the stop (Node's fetch calls a closed one
+    // UND_ERR_SOCKET). Each is "unavailable".
+    must(page.status === 0 && ["ECONNREFUSED", "ECONNRESET", "UND_ERR_SOCKET"].includes(page.error), `the stopped source gave status ${page.status} (${page.error ?? page.title})`, page);
     must(saved.status === 200 && saved.json.content === shared.request.content, "the saved item depends on the live source", saved.status);
     metrics.scenarios.unavailable = { live: page.error, savedItem: saved.status };
     return metrics.scenarios.unavailable;
