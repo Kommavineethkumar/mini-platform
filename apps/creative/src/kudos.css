@@ -21,6 +21,8 @@
 .kd-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .kd-chip-has { --kd-c: oklch(76% 0.15 70); color: var(--ink); background: color-mix(in oklch, var(--kd-c) 22%, transparent); } /* style-ok: the chip wears the warm Thank-you ink once kudos are in */
 .kd-chip-has svg { color: color-mix(in oklch, var(--kd-c) 70%, var(--ink)); }
+/* On a phone the empty chip is its sun alone (its name stays for a screen reader), so the header keeps one row. */
+@media (max-width: 480px) { .kd-chip:not(.kd-chip-has) > span { display: none; } }
 
 .kd-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
