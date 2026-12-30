@@ -71,7 +71,7 @@ const otherOf = (p: Pair, item: Known): ItemRef | null => {
 
 // ---------------------------------------------------------------- what the apps say
 
-const providersOf = async (ctx: WorkerCtx): Promise<LinkedProvider[]> => findLinkedProviders(await ctx.cap("actions.invoke", "list", {}));
+const providersOf = async (ctx: WorkerCtx): Promise<LinkedProvider[]> => findLinkedProviders(await ctx.cap("actions.invoke", "list", { ids: ["*.linked.items.v1"] }));
 
 /** An app's answer; null when it gives none in time. One that refuses this reader answers like one that knows nothing. */
 async function ask(ctx: Asking, p: LinkedProvider, input: Record<string, unknown>): Promise<LinkedItem[] | null> {

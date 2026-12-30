@@ -12,7 +12,7 @@ async function ask<T>(work: () => Promise<T>): Promise<T | null> {
   try { return await Promise.race([work(), new Promise<null>((r) => { timer = setTimeout(() => r(null), WAIT_MS); })]); } catch { return null; } finally { clearTimeout(timer); }
 }
 export const focusTimer = (c: WorkerCtx): Promise<Timer | null> => ask(async () => {
-  const listed = await c.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {});
+  const listed = await c.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", { ids: [STATUS] });
   return listed?.actions?.some((a) => a?.id === STATUS) ? readTimer(await c.invoke(STATUS, {})) : null;
 });
 

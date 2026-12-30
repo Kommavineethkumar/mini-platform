@@ -189,7 +189,7 @@ async function readyAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Prom
 async function focusAction(ctx: WorkerCtx, o: Occurrence, onlyMe: boolean): Promise<{ id: string; label: string } | null> {
   const id = focusActionId(o, onlyMe);
   if (!id) return null;
-  const listing = await ctx.cap<unknown>("actions.invoke", "list", {}).catch(() => null), list = Array.isArray(listing) ? listing : (listing as { actions?: unknown } | null)?.actions;
+  const listing = await ctx.cap<unknown>("actions.invoke", "list", { ids: [FOCUS_ACTION] }).catch(() => null), list = Array.isArray(listing) ? listing : (listing as { actions?: unknown } | null)?.actions;
   return Array.isArray(list) && list.some((a) => (a as { id?: unknown } | null)?.id === FOCUS_ACTION) ? { id, label: START_LABEL } : null;
 }
 

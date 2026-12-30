@@ -26,7 +26,7 @@ export async function pickedDates(range: DatesInput, ctx: Pick<WorkerCtx, "cap" 
   if (!labsOf(ctx.settings).appDates) return { dates: [] };
   const picked = parsePicked((await ctx.cap<{ value?: unknown } | null>("storage.kv", "get", { key: PICKED_KEY }))?.value);
   if (!picked.length) return { dates: [] };
-  const apps = findDatesProviders(await ctx.cap("actions.invoke", "list", {}), { exclude: "dev.mini.schedule" }).filter((a) => picked.includes(a.appId));
+  const apps = findDatesProviders(await ctx.cap("actions.invoke", "list", { apps: picked }), { exclude: "dev.mini.schedule" }).filter((a) => picked.includes(a.appId));
   const silent: string[] = [];
   const all = await Promise.all(apps.map(async ({ appId: app, appName, list: action }): Promise<DatesDay["dates"]> => {
     let timer: ReturnType<typeof setTimeout> | undefined;

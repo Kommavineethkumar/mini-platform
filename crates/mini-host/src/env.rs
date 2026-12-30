@@ -350,7 +350,8 @@ pub fn list_actions_with_connect(state: &S, ctx: &Context) -> MiniResult<Vec<Act
 }
 
 /// Which actions a caller asks for. The whole list with every action's schema is a couple of megabytes, so a caller that only
-/// needs to know whether an action or an app is there names it (`GET /actions?ids=a,b&apps=c`). Neither named: every action.
+/// needs to know whether an action or an app is there names it (`GET /actions?ids=a,b&apps=c`, or `ids` and `apps` as lists in
+/// `actions.invoke` `list`). An id may be `*.` and the end of one (`*.linked.items.v1`). Neither named: every action.
 #[derive(Default)]
 pub struct Wanted<'a> {
     pub ids: Option<&'a str>,
@@ -359,7 +360,7 @@ pub struct Wanted<'a> {
 
 impl Wanted<'_> {
     fn has(&self, app: &str, id: &str) -> bool {
-        let named = |list: Option<&str>, it: &str| list.is_some_and(|l| l.split(',').any(|x| x == it));
+        let named = |list: Option<&str>, it: &str| list.is_some_and(|l| l.split(',').any(|x| x == it || (x.starts_with("*.") && it.ends_with(&x[1..]))));
         (self.ids.is_none() && self.apps.is_none()) || named(self.ids, id) || named(self.apps, app)
     }
 }

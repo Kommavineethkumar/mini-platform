@@ -417,6 +417,34 @@ async fn a_widget_that_came_due_while_its_app_was_off_is_read_again_when_it_is_b
     assert_eq!((back["status"].as_str(), back["error"].is_null()), (Some("ok"), true), "{back}");
 }
 
+/// The whole list of actions is over a megabyte: a widget that only wants to know whether another app is there names what it looks for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_lists_only_the_actions_it_names() {
+    let t = T::start().await;
+    let asks = json!({
+        "schema": "mini.app/v1", "id": "dev.test.asks", "name": "Asks", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "actions.invoke", "reason": "x"}],
+    });
+    t.install(asks).await;
+    let tok = t.app_token("dev.test.asks").await;
+    let list = |args: Value| {
+        let (t, tok) = (&t, tok.clone());
+        async move {
+            let (st, r) = t.post_as(&tok, "/api/v1/cap/actions.invoke/list", args).await;
+            assert_eq!(st, 200, "{r}");
+            r["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        }
+    };
+    let all = list(json!({})).await;
+    assert!(all.len() > 3 && all.contains(&"t.fast.v1".into()));
+    assert_eq!(list(json!({ "ids": [] })).await, all, "nothing named: every action");
+    assert_eq!(list(json!({ "ids": ["t.fast.v1", "nobody.does.v1"] })).await, ["t.fast.v1"]);
+    assert_eq!(list(json!({ "ids": ["*.slow.v1"] })).await, ["t.slow.v1"]);
+    assert_eq!(list(json!({ "apps": [APP] })).await.len(), 8);
+    assert_eq!(list(json!({ "apps": ["dev.test.gone"] })).await, Vec::<String>::new());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn detail_runs_the_detail_action_and_apps_need_actions_invoke() {
     let t = T::start().await;

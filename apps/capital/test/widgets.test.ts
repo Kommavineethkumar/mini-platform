@@ -6,6 +6,7 @@ import type { WidgetData } from "@mini/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../src/core";
 import { projectChoices, projectWidget } from "../src/projectWidget";
+import { focusTimer } from "../src/work/focusBlock";
 import { readTimer } from "../src/work/workModel";
 import { nextHourWidget, nextStart, weekWidget } from "../src/widgets";
 import worker from "../src/worker";
@@ -21,6 +22,13 @@ const sound = (w: WidgetData) => {
   expect(w.glance?.text?.length ?? 0).toBeLessThanOrEqual(24);
   for (const b of buttons(w)) expect(manifest.actions.find((a) => a.id === b.id)?.sideEffect).toBe("local");
 };
+
+it("asks Mini only whether Focus is there, never for every app's actions, each time it is drawn", async () => {
+  const asked: unknown[] = [];
+  const ctx = { cap: async (_c: string, op: string, args: unknown) => { asked.push([op, args]); return { actions: [] }; }, invoke: async () => { throw new Error("Focus is not here"); } };
+  expect(await focusTimer(ctx as unknown as WorkerCtx)).toBeNull();
+  expect(asked).toEqual([["list", { ids: ["focus.session.status.v1"] }]]);
+});
 
 describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {

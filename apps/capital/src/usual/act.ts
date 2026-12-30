@@ -105,7 +105,7 @@ export function usualActions(desk: Desk) {
   async function eventsFor(c: WorkerCtx, dates: readonly string[]): Promise<DayEvent[] | null> {
     const all: DayEvent[] = [];
     try {
-      const listed = await c.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {});
+      const listed = await c.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", { ids: [EVENTS_ACTION] });
       if (!listed?.actions?.some((a) => a?.id === EVENTS_ACTION)) return null;
       const sorted = [...dates].sort();
       // A month at a time: Schedule answers with so many events at once.

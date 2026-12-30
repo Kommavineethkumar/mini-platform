@@ -248,4 +248,6 @@ async fn a_caller_gets_only_the_actions_and_apps_it_names() {
     assert_eq!(of(Some("tplans.list.v1,nobody.does.v1"), None), ["tplans.list.v1"]);
     assert_eq!(of(None, Some(NOTES)), all[..2]);
     assert_eq!(of(Some("tplans.list.v1"), Some(NOTES)), ["tnotes.list.v1", "tnotes.create.v1", "tplans.list.v1"], "either one is enough");
+    assert_eq!(of(Some("*.list.v1"), None).iter().filter(|id| id.starts_with('t')).collect::<Vec<_>>(), ["tnotes.list.v1", "tplans.list.v1"], "the end of an id, for every app that answers it");
+    assert_eq!(of(Some("*.nothing.v1,list.v1,tnotes"), None), Vec::<String>::new(), "only a whole id, or `*.` and an end");
 }

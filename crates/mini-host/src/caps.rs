@@ -810,7 +810,9 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             let actions = if call.args.get("connect").and_then(|v| v.as_bool()) == Some(true) {
                 crate::env::list_actions_with_connect(state, &call.context)?
             } else {
-                crate::env::list_actions(state, &call.context, crate::env::Wanted::default())?
+                let named = |key: &str| call.args.get(key).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")).filter(|l| !l.is_empty());
+                let (ids, apps) = (named("ids"), named("apps"));
+                crate::env::list_actions(state, &call.context, crate::env::Wanted { ids: ids.as_deref(), apps: apps.as_deref() })?
             };
             Ok(CapOutput::Json(json!({ "actions": crate::app_limits::marked(state, &actions)? })))
         }
