@@ -13,6 +13,10 @@ describe("the Canvas stylesheet", () => {
     expect(bare.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
   });
 
+  it("keeps the note of a nudged shape above the agent's pill at the foot of the board", () => {
+    expect(/^\.canvas-app \.hop-note \{([^}]*)\}/m.exec(css)?.[1]).toMatch(/bottom: calc\(var\(--sp-6\) \+ var\(--bottom-inset, 0px\)\)/);
+  });
+
   it("never sets type smaller than 12 px", () => {
     const sizes = [...css.matchAll(/font-size:\s*([0-9.]+)px/g)].map((m) => Number(m[1]));
     expect(sizes.filter((n) => n < 12)).toEqual([]);

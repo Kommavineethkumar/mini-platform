@@ -23,7 +23,7 @@ import { stylable } from "./styling";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
 import { WordsButton } from "./WordsBar";
 import { wordsNow, wordyIn, type WordChange } from "./wordOps";
-import { BAR_FILLS, BAR_MARGIN, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_MARGIN, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, roomRound, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
 const TITLE = FRAME_LABEL.size + 2 * FRAME_LABEL.gap;

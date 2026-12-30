@@ -1682,7 +1682,7 @@ export function App() {
     if (peer && (!spot || spotKey(following.key, spot) !== from)) {
       spotRide.current = null;
       setFollowing(null);
-      setToast(`${following.name} ended the spotlight.`);
+      toastDone(`${following.name} ended the spotlight.`);
     }
   }, [following, rs.peers]);
   // The offer to follow someone a tab took me to fades on its own.

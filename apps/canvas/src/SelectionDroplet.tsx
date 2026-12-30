@@ -20,7 +20,7 @@ import { kindName } from "./kinds";
 import { isLocked } from "./layerFlags";
 import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
-import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, placeBar, roomRound, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 import { FRAME_LABEL, LINE } from "./textLayout";
 
 /** The Canvas's own `labsDroplet` setting. */
