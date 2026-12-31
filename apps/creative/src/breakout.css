@@ -64,6 +64,8 @@
 
 /* A card written at a table keeps its colour and a small tag with the table's name. */
 .creative-app .card[data-bo] { position: relative; border-inline-start: 3px solid var(--bo); }
+/* The first card of a lane keeps room for it: the lane scrolls, and would cut its name in half. */
+.creative-app .card[data-bo]:first-child { margin-block-start: var(--sp-2); }
 .creative-app .card[data-bo]::after { content: attr(data-bo-name); position: absolute; inset-block-start: calc(var(--sp-2) * -1); inset-inline-end: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--bo); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; pointer-events: none; }
 
 /* Coming back: each table's cards land in turn, a ring in the table's colour widening off them. */
