@@ -458,3 +458,29 @@ it("a text with no file yet is offered a name made from its title, one that is f
   expect(host.disk["Shopping list copy.md"]).toBe("milk\n");
   expect(host.disk["Shopping list.md"]).toBe("older\n");
 });
+
+it("shows what an open file has become when it is no text to edit any more, and keeps edits as a conflict", async () => {
+  await open("other.txt"); await type("mine"); await open("notes.txt");
+  const stat = mocks.stat.getMockImplementation();
+  mocks.stat.mockImplementation(async (p: string) => ({ ...await stat?.(p), size: 3 * 1048576 }));
+  mocks.read.mockClear(); outside("notes.txt", "grown"); outside("other.txt", "grown"); await back();
+  expect(root.textContent).toContain("3.0 MB is too large to edit here");
+  expect(root.querySelector(".sb.saved")).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalled();
+  await click('.tab[data-tab="other.txt"] button');
+  expect(text()).toBe("two\nmine");
+  expect(root.textContent).toContain("changed on disk while you have unsaved edits");
+});
+
+it("does not go on showing the old text of a file that was written as something else than UTF-8", async () => {
+  await open("notes.txt");
+  const read = mocks.read.getMockImplementation();
+  mocks.read.mockImplementation(async (p: string, o?: { encoding?: string; length?: number }) => {
+    if (name(p) !== "notes.txt") return read?.(p);
+    if (o?.encoding !== "base64") throw Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" });
+    return { data: btoa("caf\xe9 \x93yes\x94\r\n") };
+  });
+  outside("notes.txt", "older"); await back();
+  expect(root.textContent).toContain("This text is in an older form");
+  expect(button("Open a copy")).toBeTruthy();
+});
