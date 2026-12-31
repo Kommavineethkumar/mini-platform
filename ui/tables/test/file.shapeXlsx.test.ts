@@ -140,6 +140,15 @@ describe("a table written as an Excel file", () => {
     expect(xml).not.toContain("<f");
   });
 
+  it("keeps a phone number with its plus and a batch such as 12E4 as they are written", async () => {
+    const rows = [["+919876543210", "12E4", "+91", "+5"], ["+14155552671", "100", "+1", "-3"], ["+442071838750", "1e5", "+44", "+1,200.50"], ["", "7", "", "1.5e-7"]];
+    const t = await newTable({ columns: ["WhatsApp", "Batch", "Country code", "Change"], rows }), s = await (await openTable(await xlsxBytes(await t.sheet(0), "People"), "a.xlsx")).sheet(0);
+    expect(grid(s).slice(1).map((r) => r.slice(0, 3))).toEqual(rows.map((r) => r.slice(0, 3)));
+    // A change of +5 is a figure all the same.
+    expect([0, 1, 2, 3].map((r) => s.key(r, 3))).toEqual([5, -3, 1200.5, 1.5e-7]);
+    expect([s.raw?.(0, 0), s.raw?.(0, 1), s.raw?.(1, 1), s.raw?.(0, 3)]).toEqual(["+919876543210", "12E4", 100, 5]);
+  });
+
   it("keeps the seconds of a time that is written in a way Excel does not show", async () => {
     const t = await newTable({ columns: ["At", "Kind"], rows: [["2026-03-04T14:30:15", "in"], ["2026-03-04T14:30:00", "out"], ["2026-03-05T09:05:59", "in"]] }), s = await (await openTable(await xlsxBytes(await t.sheet(0), "Log"), "a.xlsx")).sheet(0);
     expect(grid(s).slice(1).map((r) => r[0])).toEqual(["2026-03-04 14:30:15", "2026-03-04 14:30", "2026-03-05 09:05:59"]);
