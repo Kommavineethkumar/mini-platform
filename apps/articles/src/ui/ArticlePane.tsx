@@ -209,8 +209,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     } catch (e) { setNotWhole(noConnection(e) ? "There is no connection right now. Try again later." : explain(e)); }
     finally { setFetching(false); }
   };
-  /** The button goes with what it brought: the keyboard goes to the top of the text, unless the person has gone on meanwhile. */
-  const toText = () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) title.current?.focus({ preventScroll: true }); }); };
+  /** The button goes with what it brought: the keyboard goes to the top of the text, unless the person has gone on meanwhile, here or in another part of Mini. */
+  const toText = () => { requestAnimationFrame(() => { if (document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) title.current?.focus({ preventScroll: true }); }); };
   // A post found on its site's page is only a headline here, so its text is fetched without asking. Once: after that there is a button.
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);

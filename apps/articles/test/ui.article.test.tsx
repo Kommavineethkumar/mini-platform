@@ -114,6 +114,17 @@ it("keeps the keyboard in the article when the button that got the whole post is
   expect(document.activeElement).toBe(document.querySelector(".art h1"));
 });
 
+it("leaves the keyboard in another part of Mini when the whole post comes after the person went there", async () => {
+  await start();
+  await press(row("post:harbourledger:ledger-0"));
+  const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    await press("Get the whole post"); await settle(30);
+    expect(button("Save")).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.querySelector(".art h1"));
+  } finally { away.mockRestore(); }
+});
+
 it("goes on with the first post when the ones that came meanwhile are shown", async () => {
   await start({ width: 1100, params: { page: "bread" }, host: (f) => {
     const real = f.mini.call;

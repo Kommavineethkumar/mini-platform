@@ -1,6 +1,6 @@
 // All topics in one place: make, rename, join and remove them, and choose at once everything that is in one.
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, MenuSep, Select } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import type { SavedPage, Site } from "../../core/types";
 import { wordProblem } from "../../core/wordMatch";
 import { has, LONG } from "../Filter";
@@ -20,6 +20,9 @@ const inIt = (state: State, id: string): string => {
 /** `fill`: the topic whose things are chosen first. */
 export function TopicsDialog({ store, state, fill, onClose }: { store: Store; state: State; fill?: string | undefined; onClose: () => void }) {
   const [at, setAt] = useState<At>(fill ? { do: "fill", id: fill } : { do: "list" });
+  // Back in the list, the keyboard is on the topic it came from, not on the first one again.
+  const from = useRef<string>();
+  if ("id" in at) from.current = `.db [data-topic="${CSS.escape(at.id)}"] .topic-open`; else if (at.do === "new") from.current = ".df button";
   const { topics } = state, toList = () => (fill ? onClose() : setAt({ do: "list" }));
   const topic = "id" in at ? topics.topics.find((t) => t.id === at.id) : undefined;
   if (at.do === "new" || (at.do === "edit" && topic)) return (
@@ -34,12 +37,12 @@ export function TopicsDialog({ store, state, fill, onClose }: { store: Store; st
   if (at.do === "join" && topic) return <Join key={topic.id} store={store} state={state} topic={topic} onClose={toList} />;
   const remove = (t: Topic) => void changeTopics(store, (x) => removed(x, t.id), () => ({ text: `Removed the topic ${t.name}.`, sub: "Its sites and saved pages are still here." }));
   return (
-    <Dialog title="Topics" sub="Read one part of what you follow at a time." width={460} onClose={onClose}
+    <Dialog title="Topics" sub="Read one part of what you follow at a time." width={460} onClose={onClose} {...(from.current ? { first: from.current } : {})}
       footer={<><Button icon="plus" onClick={() => setAt({ do: "new" })}>New topic</Button><Button kind="primary" onClick={onClose}>Done</Button></>}>
       {topics.topics.length ? (
         // biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari
         <ul role="list" class="topic-list">{topics.topics.map((t) => (
-          <li key={t.id} data-hue={t.hue}>
+          <li key={t.id} data-hue={t.hue} data-topic={t.id}>
             <button type="button" class="topic-open" onClick={() => setAt({ do: "fill", id: t.id })}>
               <i class="topic-dot" aria-hidden="true" /><span class="topic-words"><b dir="auto">{t.name}</b><span class="muted">{inIt(state, t.id)}</span></span>
             </button>
