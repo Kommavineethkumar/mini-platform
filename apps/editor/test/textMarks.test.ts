@@ -68,6 +68,16 @@ it("makes a link with the cursor where the address goes, or where its words go, 
   expect(run(toggleLink, "«one\ntwo»")).toBe("«one\ntwo»");
 });
 
+it("takes a link off from any of its words, whatever its address holds, and never puts one link inside another", () => {
+  expect(run(toggleLink, "see [the pl|an](https://a.example) now")).toBe("see «the plan» now");
+  expect(run(toggleLink, "[a](x) and [the «plan» b](y)")).toBe("[a](x) and «the plan b»");
+  expect(run(toggleLink, "[Mini|](https://a.example/Mini_(app))")).toBe("«Mini»");
+  expect(run(toggleLink, "[|](x)")).toBe("|");
+  expect(run(toggleLink, "[a](x) pl|an")).toBe("[a](x) [plan](|)");
+  expect(run(toggleLink, "![a pl|an](x.png)")).toBe("![a pl|an](x.png)");
+  expect(run(toggleLink, "- [x] pl|an")).toBe("- [x] [plan](|)");
+});
+
 it("changes nothing in a text that is only read", () => {
   const state = EditorState.create({ doc: "word", extensions: EditorState.readOnly.of(true) });
   for (const command of [bold, toggleLink]) expect(command({ state, dispatch: () => { throw new Error("changed"); } })).toBe(false);

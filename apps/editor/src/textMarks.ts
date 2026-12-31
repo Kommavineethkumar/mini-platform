@@ -114,11 +114,13 @@ export const toggleMark = (mark: TextMark): StateCommand => ({ state, dispatch }
   return true;
 };
 
+/** A link or a picture as it is written, with one pair of brackets allowed inside its address. */
+const WRITTEN = /(!?)\[((?:[^[\]\\]|\\.)*)\]\((?:[^()]|\([^()]*\))*\)/g;
 const ADDRESS = /^(?:https?:\/\/|mailto:)\S+$/i;
 
 /**
  * Make a link of the words selected (or the word the cursor is in), the cursor waiting where its address goes; an address
- * waits for its words instead. On a link's own words it takes the link off and leaves them.
+ * waits for its words instead. On a link's own words, or some of them, it takes the link off and leaves them.
  */
 export const toggleLink: StateCommand = ({ state, dispatch }) => {
   if (state.readOnly) return false;
@@ -126,11 +128,14 @@ export const toggleLink: StateCommand = ({ state, dispatch }) => {
   const from = word?.from ?? main.head, to = word?.to ?? main.head;
   if (!main.empty && state.doc.lineAt(from).number !== state.doc.lineAt(Math.max(from, main.to - 1)).number) return false; // a link stays in its line
   const words = state.sliceDoc(from, to), line = state.doc.lineAt(from);
-  const after = /^\]\([^()\n]*\)/.exec(state.sliceDoc(to, line.to));
+  // Words of the link it stands in: one link inside another is none on a page.
+  const on = [...line.text.matchAll(WRITTEN)].find((m) => { const at = line.from + m.index + (m[1] ?? "").length + 1; return from >= at && to <= at + (m[2] ?? "").length; });
+  if (on?.[1]) return false; // a picture's words
   let changes: ChangeSpec, selection: SelectionRange;
-  if (words && after && state.sliceDoc(from - 1, from) === "[") {
-    changes = [{ from: from - 1, to: from }, { from: to, to: to + after[0].length }];
-    selection = EditorSelection.range(from - 1, to - 1);
+  if (on) {
+    const open = line.from + on.index, shut = open + 1 + (on[2] ?? "").length;
+    changes = [{ from: open, to: open + 1 }, { from: shut, to: open + on[0].length }];
+    selection = words ? EditorSelection.range(open, shut - 1) : EditorSelection.cursor(from - 1);
   } else {
     const address = ADDRESS.test(words);
     changes = { from, to, insert: address ? `[](${words})` : `[${words}]()` };
