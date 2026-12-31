@@ -1,0 +1,26 @@
+// @vitest-environment happy-dom
+// Market till: the day as it is now, and prices in a currency without cents.
+import { afterEach, expect, it, vi } from "vitest";
+import till from "../src/core/ready/pages/till";
+import { use } from "./readyHands";
+
+const saft = { id: "p", name: "Juice", price: 2.5, c: 1, stock: null };
+const sold = (at: Date, total: number) => ({ id: String(+at), at: +at, lines: [{ pid: "p", name: "Juice", price: total, qty: 1, c: 1 }], off: 0, total, pay: "cash", given: null });
+/** The page, with a way to read what stands on its widget. */
+const seen = { ...till, html: till.html.replace("\n</script>\n</body>", '\nwindow.saved = () => JSON.stringify(load("widget", null));\n</script>\n</body>') };
+const widget = (by: { win: unknown }) => (by.win as { saved(): string }).saved();
+afterEach(() => { vi.useRealTimers(); });
+
+it("left open overnight, or opened the next morning, has taken nothing yet today", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 18, 0) });
+  const seed = { "app:currency": "USD", "app:products": [saft], "app:sales": [sold(new Date(2026, 11, 31, 11, 0), 40)] };
+  await use(seen, async (by) => {
+    expect(by.text("#headline")).toContain("$40.00 taken today");
+    vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
+    by.tell(by.win.document as unknown as HTMLElement, "visibilitychange");
+    expect(by.text("#headline")).not.toContain("taken today");
+    expect(widget(by)).toContain("No sales yet today");
+    await by.press("Takings");
+    expect(by.text("#day-name")).toBe("Today");
+  }, seed);
+});

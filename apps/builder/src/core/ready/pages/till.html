@@ -629,7 +629,19 @@ function draw() {
   drawTakings();
   drawProducts();
 }
+/** Opened on another day, or left open overnight: today has its own takings. */
+let known = today();
+function wake() {
+  if (document.hidden || known === today()) return;
+  if (day === known) day = null;
+  known = today();
+  tellMini();
+  draw();
+}
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 setCurrency(currency);
+tellMini();
 draw();
 openView(view);
 </script>
