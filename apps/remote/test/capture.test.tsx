@@ -111,6 +111,41 @@ describe("Capture on the phone", () => {
     expect(sent[1]).toEqual({ sayland: 1, kind: "undo", id });
   });
 
+  it("one the computer took, though its answer never came, is taken back there too, once", async () => {
+    reply = { ok: false, error: { code: "timeout", message: "The connection broke off before your computer answered." } };
+    await show({ d: digest(), online: true });
+    await type("Weekly plan: call the venue");
+    await press(q(".sl-send"));
+    const id = sent[0]?.id ?? "";
+    await press(button("Undo"));
+    expect(q(".sl-item")?.textContent).toContain("Taken back.");
+    reply = { ok: true, status: "ok" };
+    const landed = { id, state: "landed" as const, roomName: "Weekly plan", to: "notes" as const };
+    await show({ d: digest({ results: [landed] }), online: false });
+    expect(sent).toHaveLength(1);
+    await show({ d: digest({ results: [landed] }), online: true });
+    await show({ d: digest({ results: [landed] }), online: true });
+    expect(sent.slice(1)).toEqual([{ sayland: 1, kind: "undo", id }]);
+    expect(q(".sl-item")?.textContent).toContain("Taken back.");
+    // The computer could not: the phone does not go on saying that it is taken back.
+    await show({ d: digest({ results: [{ ...landed, reason: "Could not take it back: open Weekly plan on your computer first." }] }), online: true });
+    expect(q(".sl-item")?.textContent).toContain("Landed in Weekly plan › Notes. Could not take it back: open Weekly plan on your computer first.");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a phone with no room left does not say that a capture is saved, and sends it all the same", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => { throw new DOMException("full", "QuotaExceededError"); } });
+    try {
+      await show({ d: digest(), online: false });
+      await type("Weekly plan: call the venue");
+      await press(q(".sl-send"));
+      expect(say).toHaveBeenCalledWith("Waiting on this page. It lands in Weekly plan when your computer is reachable.", "info");
+      expect(q(".sl-item")?.textContent).toContain("This phone has no room to save it, so keep this page open.");
+      await show({ d: digest(), online: true });
+      expect(sent).toHaveLength(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("offline, a capture waits on the phone and says so, and goes once the link is back", async () => {
     await show({ d: digest(), online: false });
     expect(q('.sl [role="status"]')?.textContent).toBe("Offline: captures wait here");
