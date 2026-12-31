@@ -145,7 +145,13 @@ export function YearDialog({ desk, onClose }: { desk: Desk; onClose: () => void 
   const [year, setYear] = useState<number | undefined>(undefined), [quarter, setQuarter] = useState(0), [by, setBy] = useState<YearBy>("invoiced"), [got, setGot] = useState<YearOut | null>(null), [unread, setUnread] = useState(""), { error, run } = useWork();
   useEffect(() => {
     let live = true;
-    api.call("invoices.year.v1", { ...(year ? { year } : {}), ...(quarter ? { quarter } : {}), by }).then((r) => { if (live) { setGot(r); setUnread(""); } }, (e: unknown) => { if (live) setUnread(messageOf(e)); });
+    api.call("invoices.year.v1", { ...(year ? { year } : {}), ...(quarter ? { quarter } : {}), by }).then((r) => {
+      if (!live) return;
+      // Opened while nothing is in the new year, the one to add up is the year that just ended. Once something is shown, only the person chooses.
+      const [, last] = r.years;
+      if (!got && !year && !quarter && !r.count && last === r.year - 1) { setYear(last); return; }
+      setGot(r); setUnread("");
+    }, (e: unknown) => { if (live) setUnread(messageOf(e)); });
     return () => { live = false; };
   }, [year, quarter, by]);
   const save = (): void => run(async () => {
