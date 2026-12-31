@@ -88,7 +88,13 @@ pub fn withdraw(tx: &mut Tx<'_>, user: &User, project: &str, id: &str) -> MiniRe
     Ok(json!({"withdrawn": true, "id": r.id}))
 }
 
+/// `None` for a request that waits for nobody any more: they can open the project (somebody let them in), or have left.
 fn with_requester(tx: &mut Tx<'_>, r: &ProjectAccessRequest) -> MiniResult<Option<Value>> {
+    if !tx.org_member(&r.org_id, &r.user_id)?.is_some_and(|m| m.status == MemberStatus::Active)
+        || tx.scope_member_role(MemberScope::Project, &r.project_id, &r.user_id)?.is_some()
+    {
+        return Ok(None);
+    }
     let Some(who) = tx.user_by_id(&r.user_id)? else { return Ok(None) };
     let mut v = request_json(r);
     v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});

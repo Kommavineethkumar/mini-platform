@@ -28,14 +28,24 @@ fn can_ask(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
         .is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest))
 }
 
+/// Whether a pending request still waits for an answer: not once they are in (somebody added them, or an invite did), are an
+/// admin who opens every workspace, or have left. One who left and is brought back asks again by it.
+fn still_asks(tx: &mut Tx<'_>, r: &WorkspaceAccessRequest) -> MiniResult<bool> {
+    let may = tx.org_member(&r.org_id, &r.user_id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest && !m.role.is_admin());
+    Ok(may && tx.scope_member_role(MemberScope::Workspace, &r.workspace_id, &r.user_id)?.is_none())
+}
+
 /// Names of who would decide a request for this workspace.
 fn approver_names(tx: &mut Tx<'_>, w: &Workspace) -> MiniResult<Vec<String>> {
-    let mut names: Vec<String> = tx
-        .scope_members(MemberScope::Workspace, &w.id)?
-        .into_iter()
-        .filter(|m| m.role == WsRole::Admin.as_str())
-        .map(|m| m.name)
-        .collect();
+    let mut names = Vec::new();
+    for m in tx.scope_members(MemberScope::Workspace, &w.id)? {
+        // Somebody who became a guest, or is on the way out, keeps the seat and decides nothing (`perm::allowed`).
+        if m.role == WsRole::Admin.as_str()
+            && tx.org_member(&w.org_id, &m.user_id)?.is_some_and(|x| x.status == MemberStatus::Active && x.role != OrgRole::Guest)
+        {
+            names.push(m.name);
+        }
+    }
     if names.is_empty() {
         names = tx
             .org_members_after(&w.org_id, "", 200)?
@@ -72,12 +82,21 @@ pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
         v["workspaceName"] = json!(name_of(&r.workspace_id));
         v
     };
-    let mine_json: Vec<Value> = mine.iter().map(named).collect();
+    let mut mine_json: Vec<Value> = mine.iter().map(named).collect();
+    // Somebody let them in another way: what they asked for has come true.
+    for (r, v) in mine.iter().zip(&mut mine_json) {
+        if r.status == "pending" && !still_asks(tx, r)? {
+            v["status"] = json!("approved");
+        }
+    }
     let withdrawals: Vec<Value> = tx.recent_access_withdrawals(&org.id, &user.id)?.iter().map(named).collect();
     let mut to_decide = Vec::new();
     for r in tx.access_requests_pending_for_org(&org.id)? {
         let Some(w) = workspaces.iter().find(|w| w.id == r.workspace_id) else { continue };
         if !perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.id.clone()))? {
+            continue;
+        }
+        if !still_asks(tx, &r)? {
             continue;
         }
         let Some(who) = tx.user_by_id(&r.user_id)? else { continue };
@@ -125,6 +144,9 @@ pub fn list_pending(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<Value>
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.id.clone()))?;
     let mut out = Vec::new();
     for r in tx.access_requests_pending_for_workspace(&w.id)? {
+        if !still_asks(tx, &r)? {
+            continue;
+        }
         let Some(who) = tx.user_by_id(&r.user_id)? else { continue };
         let mut v = request_json(&r);
         v["requester"] = json!({"userId": who.id, "name": who.name, "email": who.email});

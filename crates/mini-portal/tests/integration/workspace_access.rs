@@ -395,3 +395,47 @@ fn asking_and_deciding_are_told_to_open_apps_without_saying_who() {
     told(since, "approved");
     assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.outsider).0, 200, "and reading again shows the workspace");
 }
+
+/// A request waits for nobody once the person is in another way, or is gone: it is not left for somebody to decide.
+#[test]
+fn a_request_that_came_true_another_way_or_whose_person_left_waits_for_nobody() {
+    let p = start();
+    let c = crew(&p);
+    let olga = p.ok(p.get("/me", &c.outsider))["user"]["id"].as_str().unwrap().to_string();
+    let waits = |by: &str| (overview(&p, &c.w.org, by)["toDecide"].as_array().unwrap().len(), p.ok(p.get(&ask(&c.w.eng), by))["requests"].as_array().unwrap().len());
+    let mine = |token: &str| overview(&p, &c.w.org, token)["mine"][0]["status"].clone();
+    p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    assert_eq!(waits(&c.priya), (1, 1));
+    assert_eq!(mine(&c.outsider), "pending");
+
+    // Added by hand, meanwhile.
+    p.ok(p.post(&format!("/workspaces/{}/members", c.w.eng), &c.priya, json!({"userId": olga, "role": "viewer"})));
+    assert_eq!(waits(&c.priya), (0, 0));
+    assert_eq!(mine(&c.outsider), "approved");
+    p.ok(p.delete(&format!("/workspaces/{}/members/{olga}", c.w.eng), &c.priya));
+    assert_eq!(waits(&c.priya), (1, 1));
+
+    // Removed from the organisation, and brought back.
+    p.ok(p.delete(&format!("/orgs/{}/members/{olga}", c.w.org), &c.w.op));
+    assert_eq!(waits(&c.priya), (0, 0));
+    p.ok(p.post(&format!("/orgs/{}/members/{olga}/restore", c.w.org), &c.w.op, json!({})));
+    assert_eq!(waits(&c.priya), (1, 1));
+}
+
+/// Who asks is told of somebody who can answer: a workspace admin who became a guest, or is leaving, cannot.
+#[test]
+fn a_workspace_admin_who_may_not_decide_any_more_is_not_named() {
+    let p = start();
+    let c = crew(&p);
+    let named = || overview(&p, &c.w.org, &c.outsider)["available"][0]["approvers"].clone();
+    let me = p.ok(p.get("/me", &c.w.op))["user"]["name"].clone();
+    let role = |r: &str| p.ok(p.patch(&format!("/orgs/{}/members/{}", c.w.org, c.priya_id), &c.w.op, json!({"role": r})));
+    assert_eq!(named(), json!(["priya"]));
+    role("guest");
+    assert_eq!(named(), json!([me]), "the organisation's admins decide");
+    role("member");
+    assert_eq!(named(), json!(["priya"]));
+    let later = mini_portal::mini_contract::now_ms() + 3_600_000;
+    p.ok(p.post(&format!("/orgs/{}/members/{}/offboard", c.w.org, c.priya_id), &c.w.op, json!({"at": later})));
+    assert_eq!(named(), json!([me]));
+}
