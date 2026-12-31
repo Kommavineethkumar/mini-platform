@@ -212,7 +212,7 @@ const goals: ReadySpec = {
   description: "What you want to reach this quarter, measured by a few key results.",
   tables: {
     goals: { one: "goal", many: "goals", title: "goal", fields: { goal: "text!", quarter: "text!", who: "text", why: "long" } },
-    results: { one: "key result", many: "key results", title: "result", fields: { result: "text!", goal: "link!: goals", now: "number", target: "number!", unit: "text", who: "text" } },
+    results: { one: "key result", many: "key results", title: "result", fields: { result: "text!", goal: "link!: goals", now: "number", target: "number!", start: "number", unit: "text", who: "text" }, labels: { start: "Where it began, if not at 0" } },
     notes: NOTES("goal"),
   },
   main: "goals",
@@ -226,7 +226,7 @@ const goals: ReadySpec = {
   },
   show: {
     goals: { lead: js("(r) => ring(along(r))"), sub: js('(r) => line(r.who, count(linked("results", "goal", r.id).length, "key result", "key results"))') },
-    results: { sub: js('(r) => line(`${amount(r.now || 0)} of ${amount(r.target)}${r.unit ? ` ${r.unit}` : ""}`, r.who)'), side: js("(r) => percent(share(r))"), bar: js("share") },
+    results: { sub: js('(r) => line(r.start ? `${amount(r.now || 0)}${r.unit ? ` ${r.unit}` : ""}, from ${amount(r.start)} to ${amount(r.target)}` : `${amount(r.now || 0)} of ${amount(r.target)}${r.unit ? ` ${r.unit}` : ""}`, r.who)'), side: js("(r) => percent(share(r))"), bar: js("share") },
     notes: NOTE_LOOK,
   },
   pages: {
@@ -246,13 +246,17 @@ function quarterWords(q) {
   return \`\${month(first)} to \${month(first + 2)} \${q.slice(0, 4)}\`;
 }
 const daysLeft = () => { const q = quarterOf(); return daysTo(dayOf(new Date(Number(q.slice(0, 4)), Number(q.slice(-1)) * 3, 0))); };
-/** How far a key result is, from 0 to 1, and a goal: the average of its key results. */
-const share = (r) => (r.target > 0 ? Math.max(0, Math.min(1, (r.now || 0) / r.target)) : 0);
+/** How far a key result is on its way from where it began to its target, from 0 to 1, up or down, and a goal: the average of its key results. */
+const share = (r) => { const from = r.start || 0, way = r.target - from; return way ? Math.max(0, Math.min(1, ((r.now || 0) - from) / way)) : 0; };
 const along = (goal) => { const all = linked("results", "goal", goal.id); return all.length ? total(all, share) / all.length : 0; };
 const percent = (n) => \`\${Math.round(n * 100)}%\`;
 const amount = (n) => n.toLocaleString();`),
   fresh: { goals: js("() => ({ quarter: quarterOf() })"), results: js("() => ({ now: 0 })") },
-  check: { goals: js('(v) => (/^\\d{4} Q[1-4]$/.test(v.quarter.trim()) ? "" : `Write the quarter like ${quarterOf()}.`)'), results: js('(v) => (v.target > 0 ? "" : "Give a target above zero.")') },
+  check: { goals: js('(v) => (/^\\d{4} Q[1-4]$/.test(v.quarter.trim()) ? "" : `Write the quarter like ${quarterOf()}.`)'), results: js(`(v, id) => {
+      const none = (v.start ?? null) === null;
+      if (v.target === (v.start || 0)) return none ? "Give a target above zero, or write where it began if it should go down." : "Give a target that is not where it began.";
+      return !id && none && v.now > v.target ? "This is past its target already. If it should go down, write where it began. If not, write 0 there." : "";
+    }`) },
   widget: js(`(own) => {
   const now = own("goals").filter((r) => r.quarter === quarterOf());
   return now.length
@@ -279,8 +283,8 @@ const amount = (n) => n.toLocaleString();`),
   plan: {
     who: "A small team or one person who sets a few goals each quarter and wants to see how they go.",
     features: ["Add, edit and remove goals and key results, with Undo", "See this quarter's goals with how far each one is and the days left", "Press a key result to write down where it stands now", "Open a goal for why it matters, its key results and dated notes", "Look back at the goals of earlier quarters"],
-    rules: ["A key result is as far as now is of its target, at most 100%", "A goal is as far as the average of its key results"],
-    widget: "this quarter's goals with how far each one is", doneWhen: ["Setting a key result from 5 to 10 of 10 raises it to 100% and its goal with it"],
+    rules: ["A key result is as far as now is on the way from where it began, or 0, to its target, up or down, at most 100%", "A goal is as far as the average of its key results"],
+    widget: "this quarter's goals with how far each one is", doneWhen: ["Setting a key result from 5 to 10 of 10 raises it to 100% and its goal with it", "A key result that began at 40 with a target of 10 is at 50% when it stands at 25"],
   },
 };
 
