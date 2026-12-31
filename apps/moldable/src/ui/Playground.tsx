@@ -2,6 +2,7 @@
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, ErrorNote, MenuItem, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { whenBack } from "@mini/kit/src/whenBack";
 import type { SheetText } from "@mini/bring/sheet";
 import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData, textOf } from "../core/dataFile";
@@ -53,7 +54,13 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const [exampleLeads, setExampleLeads] = useState(false);
   const [ranOwn, setRanOwn] = useState(false);
 
-  useEffect(() => { store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); }); }, [store]);
+  // Mini gave no answer: nothing is put in the script's place, and it is read again until it is there.
+  useEffect(() => {
+    let gone = false, stop: (() => void) | undefined;
+    const read = () => store.get<string>("play:source").then((kept) => { saved.current ??= kept; setSource((now) => now ?? kept ?? FIRST_SCRIPT); });
+    read().catch(() => { if (!gone) stop = whenBack(read, () => stop?.()); });
+    return () => { gone = true; stop?.(); };
+  }, [store]);
   const edit = (next: string) => { setChosen(true); setSource(next); };
   // The script it takes the place of joins the earlier ones, like one that another script is brought back over.
   useEffect(() => { if (incoming) { keepMine(); edit(incoming.text); } }, [incoming]);

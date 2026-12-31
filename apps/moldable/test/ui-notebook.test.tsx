@@ -39,6 +39,20 @@ describe("Notebook", () => {
     expect(t.store.data.get("nb:page")).toBe("p_writing-a-view");
   });
 
+  it("shows the pages once Mini answers, when they could not be read at first", async () => {
+    const t = makeProps();
+    await t.services.loadSample();
+    const list = t.services.store.list.bind(t.services.store), get = t.services.store.get.bind(t.services.store);
+    let away = true;
+    const no = () => { if (away) throw Object.assign(new Error("Mini is not answering."), { code: "network_error" }); };
+    Object.assign(t.services.store, { list: async (p: string) => { no(); return list(p); }, get: async (k: string) => { no(); return get(k); } });
+    current = mount(<Notebook {...t.props} />);
+    await settle();
+    expect(current.q("nav")).toBeNull();
+    away = false;
+    await vi.waitFor(() => expect(current!.qa('nav [role="option"]')).toHaveLength(SAMPLE_PAGES.length), { timeout: 5000 });
+  });
+
   it("opens the page a navigation request asks for", async () => {
     requestNav({ surface: "notebook", pageId: "p_orders" });
     const t = await open();
