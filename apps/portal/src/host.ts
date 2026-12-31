@@ -58,10 +58,18 @@ export function toPortalError(e: unknown): PortalError {
   return new PortalError(String(code), explain(String(code), raw), status, (e as any)?.detail);
 }
 
+/** What the portal says with an id or a field's name in it, when somebody left while they were being picked. */
+const LEFT_MEANWHILE: [RegExp, string][] = [
+  [/^\S+ is not an active member of the organisation\.$/, "They are not in the organisation any more."],
+  [/^transferTo must be an active member/, "Whoever was to take over is not in the organisation any more. Choose somebody else."],
+];
+
 /** Plain-words reason for an error code. Server messages are kept when they say something useful. */
 export function explain(code: string, message: string): string {
   const m = message.trim();
   if (TRANSPORT_FAILURE.test(m)) return NOT_REACHED;
+  const left = LEFT_MEANWHILE.find(([said]) => said.test(m));
+  if (left) return left[1];
   const generic = !m || /^(forbidden|unauthenticated|not found|bad request|internal server error|http \d+)$/i.test(m);
   switch (code) {
     case "forbidden":
