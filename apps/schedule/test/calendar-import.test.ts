@@ -73,6 +73,15 @@ describe("what other calendars write in an .ics file", () => {
     expect(events[1]?.value.start).toBe(on(2024, 2, 13, 15));
   });
 
+  it("reads the notes Google writes as a web page as words, and leaves other notes as they are", () => {
+    const notes = (description: string, ...more: string[]) => read(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", "SUMMARY:x", `DESCRIPTION:${description}`, ...more))).events[0]?.value.notes;
+    expect(notes("<b>Agenda</b><br><ul><li>Budget &amp\\; plan</li><li>Q&nbsp\\;A</li></ul><p>See <a href=\"https://example.com/a?x=1&amp\\;y=2\" target=\"_blank\">the page</a></p>")).toBe("Agenda\n\n- Budget & plan\n- Q A\nSee the page (https://example.com/a?x=1&y=2)");
+    expect(notes("Join: <a href=\"https://zoom.us/j/1\">https://zoom.us/j/1</a>")).toBe("Join: https://zoom.us/j/1");
+    expect(notes("a < b and c > d &amp\\; <ana@example.com>")).toBe("a < b and c > d &amp; <ana@example.com>");
+    // Written in Schedule: the words are the person's own.
+    expect(notes("Use <b>bold</b>", "X-MINI-KIND:meeting")).toBe("Use <b>bold</b>");
+  });
+
   it("knows Outlook's names for time zones, and the longer ones of older tools", () => {
     const start = (zone: string) => read(calendar(...vevent("UID:x", `DTSTART;TZID=${zone}:20240205T150000`, `DTEND;TZID=${zone}:20240205T160000`, "SUMMARY:x"))).events[0]?.value.start;
     expect(start("India Standard Time")).toBe(Date.UTC(2024, 1, 5, 9, 30));

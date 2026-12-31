@@ -436,6 +436,26 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   });
 }
 
+const HTML = /<\/?(?:a|b|i|u|p|br|em|h[1-6]|li|ol|ul|div|span|font|strong|table|html|body)(?:\s[^<>]*)?\/?>|&nbsp;/i;
+/** As much of such a page is read: far more than notes can hold. */
+const PAGE_MOST = 40_000;
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** Google writes the notes of an event as a piece of a web page ("<b>Agenda</b><br>"): the words of it, on their lines, and where its links go. */
+function wordsOf(text: string): string {
+  return text.replace(/<(style|script|head)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, "")
+    .replace(/<a\s[^<>]*?href\s*=\s*["']([^"'<>]*)["'][^<>]*>([\s\S]*?)<\/a>/gi, (_, to: string, said: string) => {
+      const words = said.replace(/<[^<>]*>/g, "").trim(), href = to.replace(/^mailto:/i, "").trim();
+      return !words || words === href ? href : href ? `${said} (${href})` : said;
+    })
+    .replace(/<li\b[^<>]*>/gi, "\n- ").replace(/<br\b[^<>]*>|<\/(?:p|div|h[1-6]|ul|ol|tr)>/gi, "\n")
+    .replace(/<\/?[a-z][^<>]*>/gi, "")
+    .replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, ten?: string, hex?: string, name?: string) => {
+      const code = ten ? Number(ten) : hex ? Number.parseInt(hex, 16) : 0;
+      return name ? ENTITIES[name.toLowerCase()] ?? all : code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/[ \t\u00a0]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /** The start of a text, never ending in half a character. */
 const cut = (s: string, most: number): string => s.slice(0, most).replace(/[\ud800-\udbff]$/, "");
 
@@ -483,7 +503,10 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     const place = text("LOCATION").replace(/\s+/g, " ").trim();
     // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
     const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), place].find(isJoinLink);
-    let notes = text("DESCRIPTION").trim();
+    // Notes that Schedule wrote are the person's own words, also when those are HTML.
+    const said = text("DESCRIPTION"), page = !one("X-MINI-KIND") && HTML.test(said);
+    if (page && said.length > PAGE_MOST) shortened = true;
+    let notes = (page ? wordsOf(said.slice(0, PAGE_MOST)) : said).trim();
     const where = place === link ? "" : cleanWhere(place);
     // A place that is longer than its field is whole in the notes.
     if (where && where.length < place.length) notes = notes ? `${place}\n${notes}` : place;
