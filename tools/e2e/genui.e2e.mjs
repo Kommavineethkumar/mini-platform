@@ -449,7 +449,7 @@ try {
   await pictured("improve", "improve: the readiness pane lists what the draft's page could do better, and a fix changes the saved draft", async () => {
     await openApp("Builder");
     await pane("Check before sharing");
-    const found = builder.locator('section[aria-label="Interface improvements"]');
+    const found = builder.locator('section[aria-label="How the page reads"]');
     await found.waitFor();
     const twice = found.locator("li", { hasText: "The same heading twice" });
     const form = found.locator("li", { hasText: "A form with nothing to submit it to" });
@@ -485,8 +485,12 @@ try {
     await setLab("rapid", BUILDER, "labsRapid", true);
     await openApp("Builder");
     await start();
-    await builder.getByRole("button", { name: "Rapid", exact: true }).click();
     const rapid = builder.locator('section[aria-label="Rapid"]');
+    // Chrome drops a press in the first moment after a frame comes back into sight: it never reaches the page. Press again, as a person would.
+    await until("Rapid to open", async () => {
+      if (!(await rapid.count())) await builder.getByRole("button", { name: "Rapid", exact: true }).click({ timeout: 2000 }).catch(() => undefined);
+      return rapid.waitFor({ timeout: 2000 }).then(() => true, () => false);
+    });
     await rapid.locator("#rp-in").fill("A habit tracker with a weekly chart");
     await rapid.getByRole("button", { name: "Make 4 takes", exact: true }).click();
     await until("four takes", async () => (await takeKeys()).length === 4);
