@@ -577,7 +577,7 @@ export function explain(e: unknown): string {
     case "network_error":
     case "upstream_error": return "The portal could not be reached. Check your connection and try again.";
     case "timeout": return "That took too long. Try again.";
-    case "not_found": return msg && !/^not found\.?$/i.test(msg) ? msg : "That no longer exists. It may have been deleted, or you may not have access to it any more.";
+    case "not_found": return msg && !/^(task )?not found\.?$/i.test(msg) ? msg : "That no longer exists. It may have been deleted, or you may not have access to it any more.";
     case "forbidden": return msg && msg !== "forbidden" ? msg : "You can view this board but not change it.";
     case "request_denied": return "That change was not allowed.";
     case "request_expired": return "Nobody answered the approval request in time.";
