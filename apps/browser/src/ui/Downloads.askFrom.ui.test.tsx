@@ -17,11 +17,12 @@ const pagesState = signal<Record<string, { wvId?: string; loading: boolean; load
 const navigate = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ navigated: true }));
 const control = vi.fn(async (..._a: unknown[]) => {});
 const pageLeftBy = vi.fn((..._a: unknown[]) => {});
+const openTab = vi.fn(async (..._a: unknown[]) => {});
 
-vi.mock("../state", () => ({ settings, tabs: tabsState }));
+vi.mock("../state", () => ({ settings, tabs: tabsState, activeTab: { peek: () => tabsState.peek().tabs[0] } }));
 vi.mock("../pages", () => ({ pages: pagesState, webviewIdOf: (id: string) => pagesState.value[id]?.wvId, control }));
 vi.mock("../webview", () => ({ wv: { answerPermission: vi.fn(async () => ({})), navigate } }));
-vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn() }));
+vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn(), openTab }));
 vi.mock("../landing", () => ({ downloadsLandOn: signal(false), openShelf: vi.fn() }));
 vi.mock("../lookAgainPageSignIn", () => ({ pageLeftBy }));
 vi.mock("../mini", () => ({
@@ -271,6 +272,25 @@ describe("Try again on a failed download", () => {
     await mount();
     expect(rowText()).toContain("Failed. Try the link again");
     expect(buttons().map((b) => b.textContent)).toEqual(["Try again"]);
+  });
+
+  it("opens the link in a new tab when the page it came from is gone, as after Mini starts again", async () => {
+    const link = () => [...document.body.querySelectorAll("button")].filter((b) => b.textContent === "Open the link again");
+    live.downloads.value = [failedRow("a.zip")];
+    await mount();
+    expect(link()).toHaveLength(0); // Try again is there
+    render(null, root);
+    for (const over of [{ private: true }, { blocked: true }, { url: "blob:https://files.example/1" }, { state: "completed" as const, path: "/x/a.zip" }]) {
+      live.downloads.value = [failedRow("a.zip", { pageUrl: undefined, ...over })];
+      await mount();
+      expect(link(), JSON.stringify(over)).toHaveLength(0);
+      render(null, root);
+    }
+    live.downloads.value = [failedRow("a.zip", { pageUrl: undefined, tabId: "before-restart" })];
+    await mount();
+    await press(link()[0]);
+    expect(openTab).toHaveBeenCalledExactlyOnceWith("https://files.example/a.zip", { after: "t1", parentId: "t1" });
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("loads the same address in the same page once and removes the failed row", async () => {

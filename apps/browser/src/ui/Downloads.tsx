@@ -1,13 +1,13 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
-import { canOpenInReader, canRetry, inProgress, nameWarning, sourceAddress, sourceLine, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
+import { canOpenInReader, canOpenLink, canRetry, inProgress, nameWarning, sourceAddress, sourceLine, statusLine, type Download } from "../core/downloads";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, quietToast, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
 import { blockFor } from "../orgPolicy";
-import { tabs } from "../state";
-import { copyAndToast } from "../tabActions";
+import { activeTab, tabs } from "../state";
+import { copyAndToast, openTab } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { keepable } from "../keepDownload";
@@ -260,6 +260,13 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     const path = live.current && reviewedDownload(d)?.path;
     if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
   };
+  const openLink = (d: Download) => {
+    if (!live.current) return;
+    // The tab goes away by itself when a file comes instead of a page, back to the one in front now.
+    const front = activeTab.peek();
+    close();
+    void openTab(d.url, front && !front.private && !front.agent ? { after: front.id, parentId: front.id } : {}).catch(() => quietToast("Couldn’t open that link."));
+  };
   const copySource = (d: Download) => {
     const address = live.current && sourceAddress(d);
     if (address) void copyAndToast(address, "Address copied", "Couldn't copy the address", () => live.current);
@@ -315,6 +322,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         const from = origin ? downloadOriginLine(origin) : sourceLine(d);
         const warning = nameWarning(d);
         const retryable = canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
+        const linkOnly = !retryable && canOpenLink(d) && !blockFor(d.url);
         const day = dayOf.get(d.id);
         const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
@@ -340,6 +348,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {keepable(d) ? <KeepDownload d={d} sub="dl-sub dl-from" ok={() => live.current && !!reviewedDownload(d)} /> : canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
+            {linkOnly && <Button size="sm" kind="ghost" class="dl-do" title="Opens the file’s address in a new tab" onClick={() => openLink(d)}>Open the link again</Button>}
             {more === d.id && <div class="dl-more">
               {hasLocation(d) && <Button size="sm" kind="ghost" icon="copy" onClick={() => { closeMore(d.id); copyLocation(d); }}>Copy file location</Button>}
               {sourceAddress(d) && <Button size="sm" kind="ghost" icon="link" onClick={() => { closeMore(d.id); copySource(d); }}>Copy address it came from</Button>}
