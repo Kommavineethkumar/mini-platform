@@ -234,6 +234,37 @@ it("keeps a board on screen that a teammate removes, says so, and can put it bac
   expect(host.textContent).not.toContain("removed this board");
 });
 
+it("lists the boards a teammate removed, and puts one back for everyone", async () => {
+  await ashaMakes(LAUNCH, "Launch", 3); await ashaMakes(RETRO, "Retro", 1);
+  await mount();
+  expect(await moreRow("Removed team boards", host)).toBeNull();
+  await closeMenus();
+  await ashaRemoves(LAUNCH); await ashaRemoves(RETRO);
+  expect(titles()).toEqual(["Design"]);
+  const row = await moreRow("Removed team boards", host);
+  await act(async () => { row?.click(); });
+  await settle();
+  const list = () => [...document.querySelectorAll(".removed-boards li")];
+  expect(list().map((li) => li.querySelector(".removed-name")?.textContent).sort()).toEqual(["Launch", "Retro"]);
+  expect(list()[0]?.textContent).toContain("Removed by Asha, ");
+  await act(async () => { list().find((li) => li.textContent?.includes("Launch"))?.querySelector("button")?.click(); });
+  await settle();
+  expect(titles()).toEqual(["Design", "Launch"]);
+  expect(active()).toEqual(["Launch"]);
+  expect(label()).toContain("3 shapes");
+  const hers = await ashaList();
+  expect(at(hers, LAUNCH).gone).toBeNull();
+  hers.close();
+});
+
+it("lists no removed boards for somebody who may only look", async () => {
+  await ashaMakes(LAUNCH, "Launch", 1);
+  await mount(teamScope("viewer"));
+  await ashaRemoves(LAUNCH);
+  expect(await moreRow("Removed team boards", host)).toBeNull();
+  await closeMenus();
+});
+
 it("lets a viewer see and open the team's boards, and change none of it", async () => {
   await ashaMakes(LAUNCH, "Launch", 3);
   await mount(teamScope("viewer"));

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cleanTitle, nextTitle } from "./boards";
 import type { CanvasOp, Coords } from "./collab";
 import { validShape, type Shape } from "./model";
-import { MAX_TEAM_BOARDS, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, newTeamBoard, onList, readTeamBoards, teamBoardProblem, type TeamBoard, type TeamBoardEntry } from "./teamBoards";
+import { MAX_TEAM_BOARDS, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, newTeamBoard, offList, onList, readTeamBoards, teamBoardProblem, type TeamBoard, type TeamBoardEntry } from "./teamBoards";
 
 type ListRoom = CollabRoom<TeamBoardEntry, never>;
 /** A press on a board's row can come before the list is read: it waits this long. */
@@ -23,6 +23,8 @@ export interface TeamBoards {
   canWrite: boolean;
   /** The boards on the list, the oldest first. */
   boards: readonly TeamBoard[];
+  /** Those taken off it that can be put back, the last one first. */
+  removed: readonly TeamBoard[];
   me: string | undefined;
   /** What the project or workspace is called. */
   where: string;
@@ -35,6 +37,7 @@ export interface TeamBoards {
   rename(id: string, title: string): Promise<void>;
   /** Off the list; false when it was not on it. Its shapes stay where they are. */
   remove(id: string): Promise<boolean>;
+  /** On the list again; also true when somebody else was first. */
   putBack(id: string): Promise<boolean>;
 }
 
@@ -63,7 +66,7 @@ export function useTeamBoards(o: { collab: MiniCollab | undefined; /** The first
   const rs = useCollabRoom<TeamBoardEntry, never>(room);
   const known = !!room && (rs.status === "live" || rs.status === "offline");
   const all = useMemo(() => (known ? readTeamBoards(rs.entries) : []), [known, rs.entries]);
-  const boards = useMemo(() => onList(all), [all]);
+  const boards = useMemo(() => onList(all), [all]), removed = useMemo(() => offList(all), [all]);
   const now = useRef({ room, tell: o.tell });
   now.current = { room, tell: o.tell };
 
@@ -112,9 +115,14 @@ export function useTeamBoards(o: { collab: MiniCollab | undefined; /** The first
       },
       async rename(id, title) { const t = cleanTitle(title); if (t) await change(id, (b) => (b.title === t ? null : { title: t })); },
       remove: (id) => change(id, (b) => { const r = now.current.room; return b.gone || !r ? null : { gone: { ...self(r), at: Date.now() } }; }),
-      putBack: (id) => change(id, (b) => (b.gone ? { gone: null } : null)),
+      async putBack(id) {
+        if (find(id)?.gone && onList(read()).length >= MAX_TEAM_BOARDS) throw new Error(TEAM_FULL);
+        if (await change(id, (b) => (b.gone ? { gone: null } : null))) return true;
+        const now = find(id);
+        return !!now && !now.gone;
+      },
     };
   })();
   const { find, ready, make, rename, remove, putBack } = acts.current;
-  return { team: place !== null, known, live: rs.status === "live" && !!room, canWrite: known && !rs.readOnly, boards, me: room?.scope.self?.id, where: room?.scope.label.project ?? room?.scope.label.workspace ?? "your team", find, ready, make, rename, remove, putBack };
+  return { team: place !== null, known, live: rs.status === "live" && !!room, canWrite: known && !rs.readOnly, boards, removed, me: room?.scope.self?.id, where: room?.scope.label.project ?? room?.scope.label.workspace ?? "your team", find, ready, make, rename, remove, putBack };
 }
