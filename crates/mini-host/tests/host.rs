@@ -1,6 +1,6 @@
 //! Integration tests: start the host on port 0 with a temp profile and drive it over real HTTP/WS.
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use mini_contract::{
     Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, InstalledApp, MiniError, MiniResult, SideEffect,
     WorkerExecutor,
@@ -884,6 +884,35 @@ async fn agents_rules_modes_requests() {
     let (st, _) = t.get("/api/v1/actions", &ext).await;
     assert_eq!(st, 401);
     let _ = req3;
+    t.host.stop().await.unwrap();
+}
+
+/// An action that a view answers, with no window open (a `mini serve` nobody has opened): the caller hears it in seconds, not
+/// after the whole time an open view has. One whose window is only just opening is still asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_view_action_with_no_window_open_says_so_soon_and_waits_for_one_that_is_opening() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let notes = t.app_token("dev.test.notes").await;
+    let invoke = || call("POST", t.url("/api/v1/actions/invoke"), Some(t.shell.clone()), Some(json!({ "action": "notes.focus.v1", "input": { "id": "n1" } })));
+
+    // A socket that does not hear such actions is not a window.
+    let mut deaf = t.ws(&t.shell).await;
+    deaf.send(tokio_tungstenite::tungstenite::Message::Text(r#"{"type":"events.sub","types":["contexts.changed"]}"#.into())).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (st, r) = tokio::time::timeout(Duration::from_secs(10), invoke()).await.expect("it waited as if a window were open");
+    assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (504, Some("timeout"), Some("no_window")), "{r}");
+    let said = r["error"]["message"].as_str().unwrap();
+    assert!(said.contains("Is its view open?") && said.contains("open Mini and try again"), "{said}");
+
+    let pending = tokio::spawn(invoke());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut ws = t.ws(&t.shell).await;
+    let ev = next_event(&mut ws, |e| e["type"] == "action.ui_invoke").await;
+    let (st, r) = t.post("/api/v1/actions/ui-result", &notes, json!({ "invocation": ev["invocation"], "output": { "focused": true } })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = pending.await.unwrap();
+    assert_eq!((st, r["output"]["focused"].as_bool()), (200, Some(true)), "{r}");
     t.host.stop().await.unwrap();
 }
 

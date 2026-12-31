@@ -41,7 +41,7 @@ A worker call has 30 seconds by default (an action can ask for up to 10 minutes)
 
 ## My UI-handled action says "Is its view open?"
 
-Actions with `handler: "ui"` are answered by a view with `mini.handle`. When a Mini window is open the shell mounts a hidden instance of the view if none is open. When **nothing** hosts your view (a headless `mini serve` that no browser has opened) the call waits 30 seconds and fails with `timeout`. Use `handler: "worker"` for anything that must work with no window.
+Actions with `handler: "ui"` are answered by a view with `mini.handle`. When a Mini window is open the shell mounts a hidden instance of the view if none is open. When **nothing** hosts your view (a headless `mini serve` that no browser has opened) the call fails after 3 seconds with `timeout` (`detail.reason` is `no_window`). Use `handler: "worker"` for anything that must work with no window.
 
 ## Where do I see what my app did?
 
