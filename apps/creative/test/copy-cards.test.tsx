@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copiesOf, COPY_TO_MAX, copyTargets } from "../src/copyCards";
-import { boardOf, voteId, type Card, type Entry, type Item, type SessionInfo } from "../src/model";
+import { boardOf, validItem, voteId, type Card, type Entry, type Item, type SessionInfo } from "../src/model";
 import { COPY_TO } from "../src/PickedBar";
 import { sharedRoom } from "./support/sharedRoom";
 
@@ -138,6 +138,16 @@ it("lists the sessions nearest to now, and puts a card in the first lane where i
   let n = 0;
   expect(copiesOf([first, second], "brainstorm", ANA, 5, () => `i${++n}`)).toEqual([
     { id: "i1", card: { t: "card", text: "Card b", lane: "ideas", by: BEN, at: 5 } }, { id: "i2", card: { t: "card", text: "Card a", lane: "ideas", by: BEN, at: 6 } }]);
+});
+
+it("takes a card's picture, link or file along, and never puts a name on a card written while names were off", () => {
+  const picture = { k: "picture", src: "data:image/png;base64,AAAA", w: 4, h: 3 } as const, link = { k: "link", url: "https://example.com/plan", host: "example.com" } as const;
+  const { by: _, ...quiet } = card("d").value as Card;
+  const board = boardOf([card("a", { text: "A picture", media: picture }), card("b", { media: link }), { id: "d", value: { ...quiet, anon: true } }], "meeting", "u_ana", true);
+  const made = copiesOf(board.lanes.flatMap((l) => l.cards), "meeting", ANA, NOW).map((m) => m.card);
+  expect(made.map((c) => c.media)).toEqual([picture, link, undefined]);
+  expect(made.map((c) => [c.by?.name, c.anon])).toEqual([["Ben", undefined], ["Ben", undefined], [undefined, true]]);
+  for (const c of made) expect(validItem("x", c)).toBeNull();
 });
 
 it("keeps a card's menu short in a session with many lanes: they are one step behind Move to", async () => {

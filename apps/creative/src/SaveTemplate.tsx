@@ -5,6 +5,7 @@
 // template as the gallery will draw it, and change as cards are kept or let go. Saving writes it to the workspace's
 // templates room; the sheet then says where to find it.
 import { useMemo, useState } from "preact/hooks";
+import { cut } from "./cut";
 import { Button, Checkbox, Dialog, Field, Segmented } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Guide } from "./guide";
@@ -33,7 +34,7 @@ export function SaveTemplate({ title, kind, lanes, cards, guide, me, onClose, on
 }) {
   const all = useMemo(() => cardsOfSession(kind, cards, lanes).slice(0, LIMITS_TPL.cards), [kind, cards, lanes]);
   const fromGuide = useMemo(() => (guide ? stepsFromGuide(kind, guide, lanes) : null), [kind, guide, lanes]);
-  const [name, setName] = useState(() => title.trim().slice(0, LIMITS_TPL.name));
+  const [name, setName] = useState(() => cut(title.trim(), LIMITS_TPL.name));
   const [line, setLine] = useState("");
   const [moment, setMoment] = useState<Moment>(() => momentOfKind(kind));
   const [keepSteps, setKeepSteps] = useState(fromGuide !== null && fromGuide.steps.length > 0);

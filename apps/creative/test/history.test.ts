@@ -119,6 +119,14 @@ describe("the shelf", () => {
     expect(validEntry("c1", s)).not.toBeNull();
   });
 
+  it("leaves out only what is too large to keep, never the votes with it", () => {
+    const stroke = { c: 0, w: 0, p: "x".repeat(40_000) };
+    const big = { t: "detail", card: "c1", part: "notes", text: "x".repeat(40_000), by: me, at: 3 } as unknown as Item;
+    const s = first(shelfOf([{ id: "ink:c1:me", before: { t: "ink", card: "c1", by: me, at: 3, strokes: [stroke] } as unknown as Item }, { id: "dt:c1:notes", before: big }, ...removal], me, 50));
+    expect(s.items.map((i) => i.id)).toEqual(["c1", "v:c1:asha"]);
+    expect(isShelf(s)).toBe(true);
+  });
+
   it("refuses a shelf that smuggles another card's items", () => {
     const s = first(shelfOf(removal, me, 50));
     expect(isShelf({ ...s, items: [...s.items, { id: "v:c9:asha", value: vote("c9") }] })).toBe(false);

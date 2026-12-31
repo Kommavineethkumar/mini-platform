@@ -2,6 +2,7 @@
 // will see it, with every card that came, ticked, and where they go. Nothing is written until the person presses its one button.
 // The cards settle in one after another, after vibrant.design's "Playful Language Switcher Menu" by ozkan. Nothing is copied.
 import { useEffect, useState } from "preact/hooks";
+import { cut } from "./cut";
 import { Button, Checkbox, Dialog, Field, LinkButton, Select, useFieldId } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types/collab";
@@ -54,7 +55,7 @@ export function CarrySheet({ carry, scope, readOnly, blocked, sessions, busy = f
   // A session someone took off the list while the sheet was open is no longer chosen.
   const into = words ? sessions.find((s) => s.session === target) : undefined;
   const chosen = carry.cards.filter((_, i) => picked[i]), all = chosen.length === carry.cards.length;
-  const named = title.trim().slice(0, LIMITS.title);
+  const named = cut(title.trim(), LIMITS.title);
   const ready = !blocked && !busy && scope !== null && (into || named !== "") && (!words || chosen.length > 0);
   const add = () => { if (ready) onAdd({ title: named, into: into?.session ?? null, cards: chosen }); };
   const kind = into?.kind ?? carry.kind;
@@ -73,7 +74,7 @@ export function CarrySheet({ carry, scope, readOnly, blocked, sessions, busy = f
             options={[{ value: NEW, label: "New session" }, ...sessions.map((s) => ({ value: s.session, label: `${oneLine(s.title, 60)} · ${lastDay(s.at)}` }))]}
             hint={strays ? `Cards whose lane is not there go to ${LANES[kind][0]?.title}.` : undefined} />
         )}
-        {!into && <Field label="Title" value={title} disabled={busy} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} onEnter={add} autoFocus />}
+        {!into && <Field label="Title" value={title} disabled={busy} onInput={(v) => setTitle(cut(v, LIMITS.title))} onEnter={add} autoFocus />}
         {!words && <p class="carry-from">{shapeWords(carry)}</p>}
         {words && (
           <fieldset class="offer-cards" aria-describedby={countId} disabled={busy}>

@@ -181,10 +181,22 @@ export function creditsOf(
   return out.sort((a, b) => Number(!!a.app) - Number(!!b.app) || weight(b) - weight(a) || (first.get(a.id) ?? 0) - (first.get(b.id) ?? 0) || (a.name < b.name ? -1 : 1));
 }
 
+/** Whether a card here has no name to it (Names off, Labs). */
+export const unnamedIn = (board: Board): boolean => board.lanes.some((l) => l.cards.some((c) => c.card.anon === true && !c.card.by));
+
+/**
+ * The credits of a board with cards nobody put a name to. Who has no card to their name would say who wrote the ones without, so
+ * only the names are told, in the order of the alphabet, as in the report (report.ts); the host is still named as the host.
+ */
+export const namesOnly = (credits: readonly Credit[]): Credit[] => credits
+  .map((c) => (c.app ? c : { ...c, line: "", roles: c.roles.filter((r) => r === ROLE.host) }))
+  .sort((a, b) => Number(!!a.app) - Number(!!b.app) || a.name.localeCompare(b.name));
+
+export const MADE_TOGETHER = "Made together";
 /** "Made by 6 people" or "Made by Asha and Ben": the credits' heading. */
 export function madeByText(credits: readonly Credit[]): string {
   const people = credits.filter((c) => !c.app && (c.cards + c.votes + c.reactions + c.tidied + c.kudos > 0 || c.roles.length > 0));
-  if (people.length === 0) return "Made together";
+  if (people.length === 0) return MADE_TOGETHER;
   const [a, b] = people;
   if (people.length === 1 && a) return `Made by ${a.name}`;
   if (people.length === 2 && a && b) return `Made by ${a.name} and ${b.name}`;

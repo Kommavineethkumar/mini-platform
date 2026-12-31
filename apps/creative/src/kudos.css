@@ -25,6 +25,7 @@
 @media (max-width: 480px) { .kd-chip:not(.kd-chip-has) > span { display: none; } }
 
 .kd-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.kd-problem { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
 
 /* The note. */
 .kd-note {

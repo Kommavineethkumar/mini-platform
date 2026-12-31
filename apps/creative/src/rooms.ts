@@ -1,6 +1,6 @@
 // Opening a shared room and keeping it the room of the workspace the person is looking at.
 import { createContext } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type { CollabPeerLike } from "@mini/kit";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { followBox } from "./boxHere";
@@ -35,15 +35,18 @@ export const SessionScope = createContext<string | null>(null);
  * The room called `name` in the current workspace or project, or null while it opens (and while `name` is null).
  * When the person switches workspace the room is closed and the one of the new workspace is opened: a room never
  * follows a person across workspaces. `validate` must be the same function on every render.
+ * `retry` is there once opening failed in a way that may pass: it opens the room again.
  */
-export function useRoom<T>(name: string | null, validate: Validate, presenceMs?: number): { room: Room<T> | null; error: string | null } {
+export function useRoom<T>(name: string | null, validate: Validate, presenceMs?: number): { room: Room<T> | null; error: string | null; retry?: () => void } {
   const [room, setRoom] = useState<Room<T> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const again = useRef<(() => void) | undefined>(undefined);
   const pinned = useContext(SessionScope);
 
   useEffect(() => {
     setRoom(null);
     setError(null);
+    again.current = undefined;
     if (name === null) return;
     const c = collabApi();
     if (!c) { setError("This version of Mini cannot open a shared session. Update Mini and try again."); return; }
@@ -66,13 +69,14 @@ export function useRoom<T>(name: string | null, validate: Validate, presenceMs?:
         if (gen === held.gen) setError(explain(e));
       }
     };
+    again.current = () => { if (!held.room) void open(); };
     void open();
     const offBox = followBox(name, () => held.room);
     const off = c.onScope((s) => { if (!held.room || held.room.status === "closed" || s.key !== held.room.scope.key) void open(); });
     return () => { held.gen++; off(); offBox(); held.room?.close(); held.room = null; };
   }, [name, validate, pinned, presenceMs]);
 
-  return { room, error };
+  return { room, error, retry: error === null ? undefined : again.current };
 }
 
 /** Put text on the clipboard. Says whether it got there: an app's frame may be refused. */
