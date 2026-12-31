@@ -294,13 +294,17 @@ async fn a_quiet_feed_still_recovers_abandoned_work_after_its_last_renewal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deferred_work_waits_for_its_time_and_the_router_wakes_for_it() {
     std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
-    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), deferred_until: Some(now() + 2500), ..Default::default() }));
+    // Long enough that a busy computer has the host up, and its queue read, well before.
+    let due = now() + 6000;
+    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), deferred_until: Some(due), ..Default::default() }));
     let url = fake_portal(portal.clone()).await;
     let log: Log = Default::default();
     let (_h, _d) = host("f", &url, &log, Agentness::Granted).await;
     until("the host to read the owner's queue", 30, || portal.lock().unwrap().work_reads >= 1).await;
     tokio::time::sleep(Duration::from_millis(1000)).await;
-    assert!(portal.lock().unwrap().claims.is_empty(), "claimed before its time: {:?}", portal.lock().unwrap().claims);
+    let claims = portal.lock().unwrap().claims.clone();
+    assert!(now() < due, "the host took too long to come up for this test to tell");
+    assert!(claims.is_empty(), "claimed before its time: {claims:?}");
     // nothing else happens on the feed: the router wakes itself when the time comes
     until("the deferred task to be claimed and run", 15, || log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
     let p = portal.lock().unwrap();
