@@ -142,9 +142,23 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])mini\s*\.\s*web(?![\w$])/, 'mini.web, which keeps a page up to date (read it once with await mini.webRead("<id>", {}))'],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
-  [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
+  [/\b(?:notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
   [/(?<![\w$.])(?:import|export)(?=[\s({*])/, "import or export"],
 ];
+
+/** A `currencyDisplay` the worker's `Intl` refuses: any but the three it writes. Read in the code as written, where the word is still there. */
+const CURRENCY_WORDS = /\bcurrencyDisplay\s*:(?!\s*["'`](?:symbol|narrowSymbol|code)["'`])/;
+
+/** What `body` uses that is not there when it runs, each once: where, and what to say. `code` is its [`codeOnly`], as long as it. */
+export function notThere(body: string, code: string): { at: number; what: string }[] {
+  const found = NOT_THERE.flatMap(([re, what]) => {
+    const hit = re.exec(code);
+    return hit ? [{ at: hit.index, what }] : [];
+  });
+  const words = CURRENCY_WORDS.exec(body);
+  if (words && code.startsWith("currencyDisplay", words.index)) found.push({ at: words.index, what: 'a currencyDisplay Mini has only in the page (use "narrowSymbol", or leave it out)' });
+  return found;
+}
 
 /** The script with its comments and string text blanked, so a word in a sentence is not taken for code. */
 export function codeOnly(script: string): string {
@@ -210,9 +224,8 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
     }
     const code = codeOnly(body);
     if (!code.trim()) bad("has no code.");
-    for (const [re, what] of NOT_THERE) {
-      const hit = re.exec(code);
-      if (hit) bad(`uses ${what}. A job runs with no page: it reads and saves with localStorage and mini.table, may call mini.fetch, mini.ask, mini.use and mini.notify, and returns one short sentence.`, bodyAt + hit.index);
+    for (const { at: where, what } of notThere(body, code)) {
+      bad(`uses ${what}. A job runs with no page: it reads and saves with localStorage and mini.table, may call mini.fetch, mini.ask, mini.use and mini.notify, and returns one short sentence.`, bodyAt + where);
     }
     if (problems.length === before) jobs.push({ id, title, when, body, at, bodyAt });
   }

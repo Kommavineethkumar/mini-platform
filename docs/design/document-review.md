@@ -59,7 +59,8 @@ comments and leaves the room. The panel says what others see: "Teammates reading
 `COLLAB_ROOM_NAME` and does not spell the id out. A room belongs to the project in front, while a review belongs to the project it was shared
 in. So Reader joins only when the two are the same: the account, organisation, workspace and project of the review (as
 the Portal returned them) and of the room scope. In another project, in the whole workspace, in a personal workspace, in a Mini
-with no rooms, or when a room cannot open, nothing is joined and the review works as before. A switch of workspace closes the room.
+with no rooms, or when a room cannot open, nothing is joined and the review works as before, and the open panel looks for new comments
+every half minute while it is on screen (`ALONE_MS`). A switch of workspace closes the room.
 
 **Asking politely** (`refetch.ts`). Words that come together make one read, spread over 0.6 s so that ten readers do not ask at
 once; reads are at least 4 s apart; a hidden window asks nothing, and once on return; so does one whose connection came back.
@@ -133,8 +134,8 @@ real window is not covered.
 ## Not done
 
 * No OCR. A scan takes page notes only, and moved pages in a scan cannot be followed.
-* The Portal does not push. A comment written in the Portal app itself, or in a Reader too old for live reviews, still shows only
-  with *Refresh comments* or on opening the review; and the Portal app reloads when you open a review.
+* The Portal does not push. A comment written in the Portal app itself, or in a Reader too old for live reviews, shows when the open
+  panel next looks by itself (within two minutes, `WITH_ROOM` in `live/useLiveReview.ts`), or with *Refresh comments*; and the Portal app reloads when you open a review.
 * No end-to-end run on two hosts and no real-browser test of the panel (`test:browser`); the panel is tested in happy-dom with a fake
   client (`test/review-panel.test.tsx`), and "missing Reader" only with a fake intent sender.
 * In page view a link lands on the page; its passage is marked there only with *Review notes on the page* (Labs) on. The reading view

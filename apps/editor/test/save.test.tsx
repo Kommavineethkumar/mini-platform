@@ -289,6 +289,18 @@ it("keeps the tab picked while the remembered tab is still restoring", async () 
   expect(selected()).toContain("b.txt");
 });
 
+it("brings the remembered tab back by itself when the editor could not be loaded at first", async () => {
+  act(() => render(null, root));
+  kv.get.mockImplementation(async (key: string) => (key.startsWith("mini.editor.open") ? { paths: ["a.txt"], active: "a.txt" } : undefined));
+  chunk.fail = true;
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The text editor could not be loaded"));
+  expect(root.querySelector(".tab")).toBeNull();
+  chunk.fail = false;
+  await vi.waitFor(() => expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("a.txt"), { timeout: 5000 });
+  expect(root.textContent).not.toContain("could not be loaded");
+});
+
 it("builds nothing for a file whose editor was still loading when the Editor closed", async () => {
   let release!: () => void;
   chunk.hold = new Promise<void>((resolve) => { release = resolve; });

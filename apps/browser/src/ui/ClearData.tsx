@@ -1,7 +1,7 @@
 // Clear cookies and site data and Forget this site (PAR10). Both call the host's `data.clear` (CONTRACT § 3.1.1) through wv.clearData,
 // and only when the person presses the button that says so: nothing here clears on its own, on open or for an agent.
 //
-// * ClearDataPanel (History page, "Clear cookies and site data"): which time (Last hour, Today, Everything), which sites (all, or one
+// * ClearDataPanel (History page, "Clear cookies and site data"): which time (Last hour, Today, Last 7 days, Everything), which sites (all, or one
 //   site typed in) and what (cookies and sign-ins, cached files, site data), in the personal profile, in the engine Mini
 //   browses with. The answer is one plain line: what was cleared, or why nothing was (core/clearData.ts `clearProblem`).
 // * ForgetSite (Site information, "Forget this site"): this tab's site, in this tab's profile and engine: its cookies and site

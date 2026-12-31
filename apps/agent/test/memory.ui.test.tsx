@@ -815,6 +815,19 @@ describe("Memory · find.ui", () => {
     chats: [], origin: {}, createdAt: T0, updatedAt: T0, validFrom: T0, uses: 0, importance: 3, status: "active", pinned: false,
   } as MemoryItem);
 
+  it("opens on the words given with /memory, even with few notes, and takes new ones while it is open", async () => {
+    const c = { mini: { settings: { labsNotebook: true } }, closeMemory: vi.fn(), addMemory: vi.fn(), editMemory: vi.fn(), forgetMemory: vi.fn(), undoMemory: vi.fn() } as unknown as Controller;
+    const s = (find?: string) => ({ memory: { open: true, items: [item("a", "The staging server is Orion"), item("b", "Deploys happen on Friday")], ctx: { workspace: "w" }, find }, convs: [], runs: {} }) as unknown as UiState;
+    const said = () => [...env.root.querySelectorAll(".mem-item")].map((x) => x.textContent ?? "").join("|");
+    await act(() => { render(<MemorySheet c={c} s={s("orion")} />, env.root); });
+    expect(env.root.querySelector<HTMLInputElement>('input[aria-label="Find a remembered item"]')?.value).toBe("orion");
+    expect(said()).toContain("Orion");
+    expect(said()).not.toContain("Friday");
+    await act(() => { render(<MemorySheet c={c} s={s("friday")} />, env.root); });
+    expect(said()).toContain("Friday");
+    expect(said()).not.toContain("Orion");
+  });
+
   it("finds a remembered item by its words", async () => {
     const items = [item("a", "The staging server is Orion"), item("b", "Deploys happen on Friday"), item("c", "The team uses pnpm"), item("d", "Orion runs Linux")];
     const c = { mini: { settings: {} }, closeMemory: vi.fn(), addMemory: vi.fn(), editMemory: vi.fn(), forgetMemory: vi.fn(), undoMemory: vi.fn() } as unknown as Controller;

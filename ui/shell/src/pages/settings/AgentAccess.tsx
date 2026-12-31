@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { useContexts } from "../common/data";
 import { rulesTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
+import { agentLimits } from "../common/agentLimits";
 import { orgName } from "../common/scopes";
 import { askConfirm } from "../../state/store";
 import { ErrorState, Loading } from "../common/ui";
@@ -28,6 +29,9 @@ export function AgentAccess(props: PageProps) {
   // Rules made elsewhere (Activity, Requests, the portal's org rules arriving): the table follows.
   useWatch(() => rulesTick.value, () => { void rules.reload(); });
   const tree = useContexts();
+  const here = tree.data?.active;
+  // What the organisation in front holds every agent to, whatever is chosen here. Unread, nothing is said.
+  const limits = useLoad(() => here?.account && here.org ? api.policyIn(here).then((p) => ({ org: here.org, says: agentLimits(p) }), () => undefined) : Promise.resolve(undefined), [here?.account, here?.org, here?.workspace]).data;
   const modeAct = useAction();
   const del = useAction();
   const [editing, setEditing] = useState<{ id?: string; draft: RuleDraft } | undefined>();
@@ -49,6 +53,7 @@ export function AgentAccess(props: PageProps) {
             <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
           ))}
         </ChoiceGroup>
+        {limits?.org === here?.org && !!limits?.says.length && <p class="muted" data-agent-limits="" style={{ margin: "0 0 var(--sp-35)", fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> {orgName(tree.data, here?.org) ?? "Your organisation"} decides this too: {limits?.says.join(" ")}</p>}
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 

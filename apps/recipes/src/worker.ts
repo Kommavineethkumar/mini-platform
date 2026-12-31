@@ -63,6 +63,8 @@ import {
   validZone,
   zoneOffsetAt,
   resolveTz,
+  personClock,
+  byComputerClock,
   MAX_HISTORY,
   PAUSE_AFTER_FAILURES,
   type ActivityRow,
@@ -1290,10 +1292,13 @@ async function listedNow(ctx: WorkerCtx) {
   return { routines: listed, ...(isPaused(pause, Date.now()) ? { paused: pausedNow(pause) } : {}) };
 }
 
-/** The clock of the device the Recipes view was last open on, for days said in words. */
+/** The person's clock: the device the Recipes view was last open on, else this computer's. */
+const clockOf = async (ctx: WorkerCtx) => personClock(await kv.get<unknown>(ctx, KEY.device).catch(() => undefined));
+
+/** The same, for days said in words. */
 async function deviceClock(ctx: WorkerCtx): Promise<Clock> {
-  const d = await kv.get<{ timeZone?: string; tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => null);
-  return { ...(validZone(d?.timeZone) ? { zone: d.timeZone } : {}), tz: resolveTz(undefined, d).tz };
+  const d = await clockOf(ctx);
+  return { ...(d.timeZone ? { zone: d.timeZone } : {}), tz: d.tzOffsetMinutes };
 }
 
 const countOn = async (ctx: WorkerCtx): Promise<number> => (await listRoutinesOnly(ctx)).filter((r) => r.enabled).length;
@@ -1459,7 +1464,7 @@ async function activityDigest(input: { day?: string; tzOffsetMinutes?: number } 
   return digestActivity(r?.items ?? [], from, to, tz, (action) => reads.has(action) || knownRead(action));
 }
 
-/** The time zone for a call: the one given, else the device's that a view recorded, else UTC (flagged). */
+/** The time zone for a call: the one given, else the person's clock (`clockOf`). */
 async function tzFor(ctx: WorkerCtx, given: unknown) {
   return resolveTz(given, given === undefined || given === null ? await kv.get<{ tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => undefined) : undefined);
 }
@@ -2629,10 +2634,10 @@ export default withWholeText(defineWorker<RecipesActions>({
     const form: ScheduleForm = trigger && !hasSchedule(input as unknown as Record<string, unknown>) ? { kind: "event" } : scheduleFromArgs(input as unknown as Record<string, unknown>);
     const zone = await tzFor(ctx, input.tzOffsetMinutes);
     const now = Date.now();
-    // An IANA zone wins over an offset: the one asked for, else (when no offset was given) the device's the Recipes view recorded.
+    // An IANA zone wins over an offset: the one asked for, else (when no offset was given) the person's own.
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
-    const device = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await kv.get<{ timeZone?: string }>(ctx, KEY.device).catch(() => null) : null;
-    const ianaZone = validZone(input.timeZone) ? input.timeZone : validZone(device?.timeZone) ? device.timeZone : undefined;
+    const own = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await clockOf(ctx) : null;
+    const ianaZone = validZone(input.timeZone) ? input.timeZone : own?.timeZone;
     const calendar = hasTimeOfDay(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;
@@ -2696,14 +2701,14 @@ export default withWholeText(defineWorker<RecipesActions>({
       await looking.begin(ctx, routine).catch((e: unknown) => ctx.log("first look failed", errText(e)));
       const pause = routine.enabled ? await pauseAll(ctx) : null;
       const told = [
-        zone.source === "assumed-utc" && !form.timeZone ? "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." : "",
+        own?.source === "computer" && !validZone(input.timeZone) && (calendar || form.kind === "cron") ? byComputerClock(own) : "",
         isPaused(pause, now) ? waitsToo(pause, await deviceClock(ctx), now) : "",
       ].filter(Boolean);
       return {
         routine,
         schedule,
         undo: undoCreate(routine),
-        timeZone: { offsetMinutes: tz, source: form.timeZone ? (validZone(input.timeZone) ? "given" : "device") : zone.source, ...(form.timeZone ? { zone: form.timeZone } : {}) },
+        timeZone: { offsetMinutes: tz, source: form.timeZone && validZone(input.timeZone) ? "given" : zone.source, ...(form.timeZone ? { zone: form.timeZone } : {}) },
         ...(told.length ? { note: told.join(" ") } : {}),
       };
     } catch (e) {
@@ -2720,7 +2725,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const r = await findRoutine(ctx, input?.id), now = Date.now(), who = editorFor(ctx);
     unchangedSince(input?.expectedRoutine, r);
     const [device, recipe] = await Promise.all([
-      kv.get<{ timeZone?: string; tzOffsetMinutes?: number }>(ctx, KEY.device).catch(() => null),
+      clockOf(ctx),
       input.inputs !== undefined && !isHeartbeat(r) && !r.note ? findRecipe(ctx, r.recipeId) : undefined,
     ]);
     const { routine: changed, guessed } = updated(r, input, { who, recipe, device, now });
@@ -2731,7 +2736,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const schedule = await saveChanged(ctx, r, next);
     const pause = next.enabled ? await pauseAll(ctx) : null;
     const told = [
-      guessed ? "No time zone was given and none is recorded, so the times use UTC. Tell the person, and give timeZone or tzOffsetMinutes if that is wrong." : "",
+      guessed ? byComputerClock(device) : "",
       next.enabled ? "" : "It is paused and stays paused.",
       isPaused(pause, now) ? waitsToo(pause, await deviceClock(ctx), now) : "",
     ].filter(Boolean);

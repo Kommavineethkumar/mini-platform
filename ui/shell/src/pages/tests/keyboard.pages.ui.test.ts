@@ -135,8 +135,8 @@ describe("the shortcut recorder", () => {
   beforeEach(async () => { shortcutPrefs.value = EMPTY_PREFS; await mount(h(Shortcuts, page as never)); await press(record()); });
 
   it("comes back to the row's Record button once a key is saved, and after Escape", async () => {
-    key("J", { code: "KeyJ", ...mod, shiftKey: true }); await settle();
-    expect(shortcutPrefs.value.overrides).toEqual({ closeView: { key: "Mod+Shift+J" } });
+    key("O", { code: "KeyO", ...mod, shiftKey: true }); await settle();
+    expect(shortcutPrefs.value.overrides).toEqual({ closeView: { key: "Mod+Shift+O" } });
     expect(at()).toBe(record());
     await press(record());
     key("Escape", { code: "Escape" }); await settle();

@@ -84,6 +84,7 @@ function setup(exists: () => Promise<boolean> = () => Promise.resolve(true)) {
   });
   const written: string[] = [];
   const term = {
+    buffer: { active: { type: "normal" } },
     cols: 80, rows: 24,
     onResize: () => ({ dispose() {} }),
     write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); cb?.(); },

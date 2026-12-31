@@ -569,7 +569,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     const lists = invoked.filter((x) => x.action === "recipes.routine.list.v1").length;
     await act(async () => { need(btn("Turn on schedule"), "Turn on schedule").click(); await new Promise((r) => setTimeout(r, 20)); });
     const create = need(invoked.find((x) => x.action === "recipes.routine.create.v1"), "routine create call");
-    expect(create.input).toEqual({ label: "Daybreak", conversationId: c.state.conv!.id, prompt: "Write this morning's briefing.", mode: "read", tzOffsetMinutes: -new Date().getTimezoneOffset(), daily: "08:30", weekdays: true });
+    expect(create.input).toEqual({ label: "Daybreak", conversationId: c.state.conv!.id, prompt: "Write this morning's briefing.", mode: "read", tzOffsetMinutes: -new Date().getTimezoneOffset(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, daily: "08:30", weekdays: true });
     expect(invoked.filter((x) => x.action === "recipes.routine.list.v1").length).toBeGreaterThan(lists);
     expect(need(root.querySelector(".bd-row .bd-t"), "duty title").textContent).toBe("Daybreak");
     expect(btn("Turn on schedule")).toBeUndefined();

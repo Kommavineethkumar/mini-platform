@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { roomName } from "../src/live/people";
+import { ALONE_MS, WITH_ROOM } from "../src/live/useLiveReview";
 import type { PdfDocument } from "../src/pdf";
 import type { Note, RevisionPages, ReviewView } from "../src/review";
 import { makeHub, scopeOf } from "./live-kit";
@@ -297,6 +298,42 @@ describe("who is reading", () => {
     await openReview(false);
     expect(text()).toContain("First thoughts");
     expect(text()).not.toMatch(/reading this|room full/);
+  });
+
+  it("still brings a teammate's comment by itself with no room, only while the panel is on screen", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      fx.collab = undefined;
+      await openReview(false);
+      portal = { ...portal, comments: [...portal.comments, note("n2", "Asha", "Came while nobody could say so")] };
+      expect(reads()).toBe(0);
+      await act(async () => { vi.advanceTimersByTime(ALONE_MS); });
+      await vi.waitFor(() => expect(text()).toContain("Came while nobody could say so"), { timeout: 4000 });
+      expect(reads()).toBe(1);
+      // Hidden, or with the panel closed, nothing is asked.
+      const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await act(async () => { vi.advanceTimersByTime(3 * ALONE_MS); });
+      seen.mockRestore();
+      await click("Close review");
+      await vi.waitFor(() => expect(host.querySelector(".side.review")).toBeNull());
+      await act(async () => { vi.advanceTimersByTime(3 * ALONE_MS); });
+      await new Promise((ok) => setTimeout(ok, 600));
+      expect(reads()).toBe(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("looks by itself far less often while a room can tell, for what was written in the Portal app", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await openReview();
+      await act(async () => { vi.advanceTimersByTime((WITH_ROOM - 1) * ALONE_MS); });
+      await new Promise((ok) => setTimeout(ok, 600));
+      expect(reads()).toBe(0);
+      portal = { ...portal, comments: [...portal.comments, note("n2", "Asha", "Written in the Portal app")] };
+      await act(async () => { vi.advanceTimersByTime(ALONE_MS); });
+      await vi.waitFor(() => expect(text()).toContain("Written in the Portal app"), { timeout: 4000 });
+      expect(reads()).toBe(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it("leaves the room with the workspace, and does not take it along", async () => {

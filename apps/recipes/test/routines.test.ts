@@ -406,11 +406,12 @@ describe("heartbeat runs", () => {
 });
 
 describe("PL-39: a routine the agent makes uses the person's local time zone, not UTC", () => {
-  it("resolveTz prefers the caller's zone, then the device's, and says when it is guessing UTC", () => {
+  it("resolveTz prefers the caller's zone, then the device's, then this computer's", () => {
     expect(resolveTz(330, { tzOffsetMinutes: -300 })).toEqual({ tz: 330, source: "given" });
     expect(resolveTz(undefined, { tzOffsetMinutes: -300 })).toEqual({ tz: -300, source: "device" });
-    expect(resolveTz(undefined, undefined)).toEqual({ tz: 0, source: "assumed-utc" });
-    expect(resolveTz(null, { at: 1 })).toEqual({ tz: 0, source: "assumed-utc" });
+    const here = -new Date().getTimezoneOffset();
+    expect(resolveTz(undefined, undefined)).toEqual({ tz: here, source: "computer" });
+    expect(resolveTz(null, { at: 1 })).toEqual({ tz: here, source: "computer" });
     expect(resolveTz(99999, undefined).tz).toBe(840);
   });
 
@@ -423,12 +424,21 @@ describe("PL-39: a routine the agent makes uses the person's local time zone, no
     expect(out.note).toBeUndefined();
   });
 
-  it("with no zone anywhere it uses UTC and tells the agent to say so", async () => {
-    const c = fakeCtx({ actor: AGENT });
-    const out = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", daily: "08:30" }, c.ctx);
-    expect(out.routine.tzOffsetMinutes).toBe(0);
-    expect(out.timeZone).toEqual({ offsetMinutes: 0, source: "assumed-utc" });
-    expect(out.note).toMatch(/UTC/);
+  it("with no zone anywhere it runs by the computer's clock, never UTC, and says so", async () => {
+    const was = process.env.TZ;
+    process.env.TZ = "Asia/Kolkata";
+    try {
+      const c = fakeCtx({ actor: AGENT });
+      const out = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", daily: "08:30" }, c.ctx);
+      expect(out.routine).toMatchObject({ tzOffsetMinutes: 330, schedule: { timeZone: expect.stringMatching(/^Asia\/(Kolkata|Calcutta)$/) } });
+      expect(out.timeZone).toMatchObject({ offsetMinutes: 330, source: "computer" });
+      expect(out.note).toMatch(/this computer's clock \(Asia\//);
+      // Every half an hour is the same everywhere: nothing to say about a clock.
+      const every = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", every: 30 }, c.ctx);
+      expect(every.note).toBeUndefined();
+    } finally {
+      if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
+    }
   });
 
   it("a zone the caller gives wins over the recorded one", async () => {

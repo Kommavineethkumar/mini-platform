@@ -485,6 +485,7 @@ export interface Reserved { chord: string; owner: string; note: string }
 
 const TEXT = "Copy, paste and undo";
 const BROWSER = "the Browser, when a Browser pane has focus";
+const AGENT = "the Agent, when an Agent pane has focus";
 const ARRANGE = "pane arrangement";
 /**
  * The Ctrl+Alt keys (Frame.tsx `arrangeKey`), with what each does. They act on the focused pane, except Ctrl+Alt+M (switch the
@@ -514,6 +515,8 @@ export function reservedChords(os: Os): Reserved[] {
   const text = ["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", ...(os === "mac" ? [] : ["Mod+Y"])].map((c) => r(c, TEXT, "Every text field uses it."));
   const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Alt+Shift+S", "Mod+Shift+B", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
     .map((c) => r(c, BROWSER, "Mini does not change another app's keys."));
+  // Dictation (`DICTATE_CHORD`, apps/agent/src/ui/shadesModel.ts). The Agent's other Shift keys are Mini's own defaults too, so they are not listed.
+  const agent = [r("Mod+Shift+J", AGENT, "Mini does not change another app's keys.")];
   const arrange = [...ARRANGE_CHORDS.map((c) => c.chord), ...ARRANGE_SPARE].map((c) => r(c, ARRANGE, "Ctrl and Alt with a key moves panes."));
   const workspace = ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"].map((c) => r(c, "workspace switching", "It switches workspaces outside text fields."));
   const sys = os === "mac"
@@ -522,7 +525,7 @@ export function reservedChords(os: Os): Reserved[] {
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
       : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Alt+Shift+Tab", "Switch windows"], ["Alt+`", "Switch windows of one app"], ["Alt+F1", "App menu"], ["Alt+F2", "Run a command"], ["Alt+F3", "Window menu"], ["Alt+F7", "Move window"], ["Alt+F8", "Resize window"], ["Alt+Space", "Window menu or search"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
-  return [...sys.map(([c, what]) => r(c, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
+  return [...sys.map(([c, what]) => r(c, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...agent, ...arrange, ...workspace];
 }
 
 export type Check =
@@ -554,7 +557,7 @@ function checkAppChord(c: string, parsed: Chord, cmd: string, overrides: Overrid
     if (parsed.mods.includes("Alt") && !parsed.mods.some((m) => m === "Mod" || m === "Ctrl" || m === "Super") && !was.mods.includes("Alt")) return { kind: "invalid", reason: `${o.os === "mac" ? "⌥ on its own types characters" : "Alt with a key opens menus"}. Add ${main}.` };
   }
   if (c !== def) {
-    const res = reservedChords(o.os).find((x) => x.chord === c && x.owner !== BROWSER) ?? (o.os !== "mac" && parsed.mods.includes("Super") ? superKept(c, o.os) : undefined);
+    const res = reservedChords(o.os).find((x) => x.chord === c && x.owner !== BROWSER && x.owner !== AGENT) ?? (o.os !== "mac" && parsed.mods.includes("Super") ? superKept(c, o.os) : undefined);
     if (res) return { kind: "reserved", ...res };
   }
   const other = appBindings(overrides, at.app, o.os).find((b) => b.chord === c && b.cmd !== cmd);

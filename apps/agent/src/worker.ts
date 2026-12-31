@@ -772,7 +772,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
-      tzOffsetMinutes: await personOffsetMinutes(platform.store),
+      ...(await personZone(platform.store)),
       control,
       ...(live ? { saveWords: true } : {}),
       cause: o.cause,
@@ -1051,7 +1051,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     onRun: (run) => control.bind(run.id),
     text: task,
     options: {
-      tzOffsetMinutes: await personOffsetMinutes(platform.store),
+      ...(await personZone(platform.store)),
       control,
       childDepth: parentRun ? 1 : 0,
       childRootRunId: parentRun || undefined,
@@ -1919,7 +1919,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     signal: ac.signal,
     ...(onRun ? { onRun: (run) => onRun(run.id) } : {}),
     options: {
-      tzOffsetMinutes: await personOffsetMinutes(platform.store),
+      ...(await personZone(platform.store)),
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
@@ -2720,7 +2720,7 @@ export default {
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
     const baseOpts: Partial<RunOptions> = {
-      tzOffsetMinutes: await personOffsetMinutes(platform.store),
+      ...(await personZone(platform.store)),
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
       model: modelId,
@@ -3481,6 +3481,13 @@ async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
 async function personOffsetMinutes(kv: { get<T>(key: string): Promise<T | undefined> }): Promise<number> {
   const v = await kv.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
   return typeof v === "number" && Number.isFinite(v) ? v : -new Date().getTimezoneOffset();
+}
+
+/** The same for a run, with the zone's name where this computer is in it: a routine it makes then keeps its hour when the clocks change. */
+async function personZone(kv: Parameters<typeof personOffsetMinutes>[0]): Promise<{ tzOffsetMinutes: number; timeZone?: string }> {
+  const tzOffsetMinutes = await personOffsetMinutes(kv), here = tzOffsetMinutes === -new Date().getTimezoneOffset();
+  const timeZone = here ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+  return { tzOffsetMinutes, ...(timeZone ? { timeZone } : {}) };
 }
 
 /** `since` and `until` of a chat search, read in the person's zone; a date that is not one is an invalid input. */

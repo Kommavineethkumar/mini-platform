@@ -302,6 +302,8 @@ export interface MemorySheetState {
   tidying?: boolean;
   /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
   focus?: string;
+  /** What to look for in the notes, from `/memory <words>`: filled in the sheet's own search when it opens. */
+  find?: string;
   /** Whether the agent remembers in this workspace and in the open chat's project, as last read. Unset until read. */
   here?: { workspace: boolean; project: boolean };
   /** The switches could not be read. Memory counts as off until they can. */

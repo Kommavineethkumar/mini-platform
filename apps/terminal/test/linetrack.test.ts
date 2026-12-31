@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HISTORY_LIMIT, CommandHistory } from "../src/history";
 import { historyStatus, matchRanges } from "../src/HistoryPicker";
 import { LineTracker } from "../src/linetrack";
+import { PromptLine } from "../src/promptLine";
 
 const feed = (...chunks: string[]) => { const t = new LineTracker(); return chunks.flatMap((c) => t.feed(c)); };
 
@@ -21,6 +22,18 @@ describe("LineTracker", () => {
   it("keeps bracketed-paste text and submits several lines from one chunk", () => {
     expect(feed("\x1b[200~npm test\x1b[201~", "\r")).toEqual(["npm test"]);
     expect(feed("a\rb\rc")).toEqual(["a", "b"]);
+  });
+  it("has a paste of several lines submitted by the Enter after it, and not by its own line breaks", () => {
+    const t = new LineTracker(), prompt = new PromptLine();
+    prompt.touch("$");
+    expect(t.feed("\x1b[200~cd web\rrm -r build\r\x1b[201~")).toEqual([]);
+    // It waits at the prompt: Run the last command again must not type its command behind it and press Enter.
+    expect(prompt.typed(t.current, "")).toBe(true);
+    expect(t.feed("\r")).toEqual(["cd web", "rm -r build"]);
+    expect(t.current).toBe("");
+    expect(feed("\x1b[200~rm -r build\rls\x1b[201~", "\x03", "pwd\r")).toEqual(["pwd"]);
+    expect(feed("\x1b[200~npm test\r\x1b[201~", "\x7f", " -w\r")).toEqual(["npm test -w"]);
+    expect(feed("\x1b[200~a\rb\x1b[201~", "\x15", "c\r", "d\r")).toEqual(["d"]);
   });
   it("drops a line the shell edited in ways it cannot follow, then recovers", () => {
     expect(feed("ls\x1b[D\x1b[Dx\r", "pwd\r")).toEqual(["pwd"]); // arrow keys

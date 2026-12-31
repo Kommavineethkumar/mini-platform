@@ -24,7 +24,7 @@ interface Line { row: number; text: string; /** Where each of its rows starts in
 const full = (b: IBuffer, row: number, cols: number): boolean => { const c = b.getLine(row)?.getCell(cols - 1); return !!c && (c.getWidth() === 0 || !!c.getChars().trim()); };
 
 /** One line of the program from its rows, starting at `row`. */
-function readLine(b: IBuffer, row: number, end: number): Line {
+export function readLine(b: IBuffer, row: number, end: number): Line {
   const starts: number[] = [];
   let text = "", i = row;
   do {
