@@ -1,5 +1,5 @@
 // Labs live walk for pull request #106 (Labs round twenty), against the real host and the built shell: the new switch
-// "Change it by pointing, in place" (labs.pointlive), Kin's "Stack N tabs", Gravity's "Bring back", and Look again's count in
+// "Change it by pointing, in place" (labs.pointlive), Kin's "Group N tabs", Gravity's "Bring back", and Look again's count in
 // the address bar. Each one is switched from Settings > Labs as a person would, seen working, seen over a reload, switched off
 // and seen gone. Not in gate-list.txt. Needs the built shell, the packed apps and a Chromium for the engine:
 //   pnpm build:ui && pnpm build:apps
@@ -246,7 +246,7 @@ try {
   if (wants("kin")) {
     const thread = page.locator("section.rm-kin");
     const rowTwo = page.locator("nav.sb-scroll button.sb-r", { hasText: "Harbour two" }).first();
-    const stack = thread.getByRole("button", { name: /^Make a stack of 3 tabs/ });
+    const stack = thread.getByRole("button", { name: /^Group 3 tabs/ });
     const showThread = async () => { await rowTwo.focus(); await page.keyboard.press("k"); await settle(700); };
     await check("kin off: K on a row shows no thread, so there is nothing to stack", async () => {
       await setLab("kin", false);
@@ -254,22 +254,22 @@ try {
       await sidebarLayout(/^Rooms/);
       await showThread();
       assert.equal(await thread.count(), 0, "no thread");
-      assert.equal(await page.getByRole("button", { name: /^Make a stack/ }).count(), 0, "no stack button");
+      assert.equal(await page.getByRole("button", { name: /^Group \d+ tabs/ }).count(), 0, "no stack button");
       await snap(page, "labs-pr106-kin-off");
     });
-    await check("kin on: the thread of a tab offers \"Stack 3 tabs\", and the press groups them in the Browser", async () => {
+    await check("kin on: the thread of a tab offers \"Group 3 tabs\", and the press groups them in the Browser", async () => {
       await setLab("kin", true);
       await openApp("Browser");
       await showThread();
       await thread.waitFor();
       assert.equal(await stack.count(), 1, "one stack button");
-      assert.equal((await stack.textContent())?.trim(), "Stack 3 tabs");
+      assert.equal((await stack.textContent())?.trim(), "Group 3 tabs");
       await snap(page, "labs-pr106-kin-thread");
       await stack.click(); await settle(1500);
       const out = await tabsNow();
       assert.equal(out.groups.length, 1, "one new group");
       assert.equal(out.tabs.filter((t) => t.group).length, 3, "all three tabs are in it");
-      assert.match(await toastText(), /Stacked 3 tabs/);
+      assert.match(await toastText(), /Grouped 3 tabs/);
       await snap(page, "labs-pr106-kin-stacked");
     });
     await check("kin on: Undo on the toast takes the stack apart and closes nothing", async () => {
@@ -371,9 +371,13 @@ try {
     const view = page.getByRole("radiogroup", { name: "Sidebar view" });
     const sort = page.locator('[role=radiogroup][aria-label="Sort tabs"]');
     const offer = page.locator(".th-resurface");
-    const tabsLens = async () => { await openApp("Browser"); await view.getByRole("radio", { name: /Tabs/ }).click(); await settle(1200); };
+    const everything = page.getByRole("button", { name: "Show everything", exact: true });
+    // With the Browser in front the sidebar is the Browser's own; the lists of every app are one press away.
+    const tabsLens = async () => { await openApp("Browser"); if (await everything.count()) { await everything.first().click(); await settle(); } await view.getByRole("radio", { name: /Tabs/ }).click(); await settle(1200); };
     const listed = async () => (await page.locator("nav.sb-scroll .sb-item[data-entry] button.sb-r").allTextContents()).join(" | ");
     await check("gravity on, ten days later: a sunk tab related to the one in front is offered back", async () => {
+      // The list has its sort control from eight rows on: six notes beside the tabs.
+      for (let i = 1; i <= 6; i++) await invoke("notes.create.v1", { text: `Gravity note ${i}`, pinned: true });
       await setLab("gravity", true);
       await sidebarLayout(/^Classic/);
       await tabsLens();
