@@ -5,16 +5,17 @@
 // returns behind the `Intl` global and the five prototype methods.
 //
 // What it covers (and nothing more; see docs/CONTRACT.md "Worker globals"):
-//   Intl.DateTimeFormat  en-US / en-GB, any IANA `timeZone` (bundled tz database), year/month/day/weekday/
+//   Intl.DateTimeFormat  en-US / en-GB / en-IN, any IANA `timeZone` (bundled tz database), year/month/day/weekday/
 //                        hour/minute/second, hour12 / hourCycle, timeZoneName "short" | "shortOffset",
 //                        format, formatToParts, resolvedOptions, supportedLocalesOf
-//   Intl.NumberFormat    decimal / percent / currency, grouping, min/max fraction and min integer digits
+//   Intl.NumberFormat    decimal / percent / currency (symbol, narrowSymbol, code), grouping (3 then 2 digits in en-IN),
+//                        min/max fraction and min integer digits
 //   Intl.Collator        numeric, sensitivity, caseFirst; ICU-root-like ordering for Latin text
 //   Date#toLocale{,Date,Time}String, Number#toLocaleString, String#localeCompare route through the above.
 // Anything else a caller asks for (dateStyle, era, long zone names, compact notation, ...) throws a
 // RangeError naming the option: never a silently different answer. Intl.Segmenter, PluralRules,
 // RelativeTimeFormat and ListFormat are deliberately absent so feature detection stays honest.
-// Any locale other than en-US / en-GB / en formats as en-US and resolvedOptions().locale says "en-US". Where no locale is
+// Any locale other than en-US / en-GB / en-IN / en formats as en-US and resolvedOptions().locale says "en-US". Where no locale is
 // named, a date still goes in the order of the person's country (see `dayFirst`).
 export default function installIntl(tzBridge, tzDefaultBridge) {
   // The prototype methods, by "Owner.name": the prelude's own functions on the prototypes call these.
@@ -28,7 +29,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
   const unsupported = (what) => new RangeError(`${what} is not supported by the Mini worker Intl (English only; see docs/CONTRACT.md)`);
 
   // ---- locales ---------------------------------------------------------------------------------
-  const FORMATTED = ["en-US", "en-GB", "en"];
+  const FORMATTED = ["en-US", "en-GB", "en-IN", "en"];
 
   function canonTag(tag) {
     if (typeof tag !== "string" && (typeof tag !== "object" || tag === null)) throw new TypeError("Incorrect locale information provided");
@@ -60,6 +61,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
   }
   const supportedLocalesOf = (locales) => requested(locales).filter((t) => FORMATTED.includes(t));
   const isGB = (locale) => locale === "en-GB";
+  const isIN = (locale) => locale === "en-IN"; // dates as en-GB, a 12-hour clock, numbers as 1,23,456
 
   // Where a worker names no locale, a date is written in the order used where the person is, as a page's is ("25 Dec 2026", not
   // "Dec 25, 2026"). The host tells a worker the country at each call (`miniCountry`, see the prelude), so it is asked as the date is
@@ -181,7 +183,10 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
   function zoneLabel(slots, abbr, offset, style) {
     if (abbr === "UTC" && style === "short") return "UTC";
     if (style === "short") {
-      if (isGB(slots.locale)) {
+      if (isIN(slots.locale)) {
+        if (abbr === "IST" && /^Asia\/(Kolkata|Calcutta)$/.test(slots.zoneName)) return abbr;
+        if (abbr === "GMT") return abbr;
+      } else if (isGB(slots.locale)) {
         if (/^(GMT|BST|IST|CET|CEST|EET|EEST|WET|WEST)$/.test(abbr) && /^(Europe\/|GMT$|Africa\/Abidjan$)/.test(slots.zoneName)) return abbr;
       } else if (/^(E|C|M|P)[SD]T$|^AK[SD]T$|^H[SD]T$|^GMT$/.test(abbr) && (abbr === "GMT" || US_ZONE.test(slots.zoneName))) return abbr;
     }
@@ -196,7 +201,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
     const zone = zoneAt(slots.timeZone, ms);
     const c = civil(ms, zone.offset);
     const f = slots.fields;
-    const gbClock = isGB(slots.locale), gb = slots.unnamed ? dayFirst() : gbClock;
+    const gbClock = isGB(slots.locale), india = isIN(slots.locale), gb = slots.unnamed ? dayFirst() : gbClock || india;
     const out = [];
     const lit = (value) => out.push({ type: "literal", value });
     const put = (type, value) => out.push({ type, value });
@@ -211,7 +216,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
     if (hasDate) {
       if (textual) {
         const monthFn = () => put("month", gb && f.month === "short" && c.month === 9 ? "Sept" : MONTH[f.month][c.month - 1]);
-        if (f.weekday) { weekdayFn(); lit(gb ? " " : ", "); }
+        if (f.weekday) { weekdayFn(); lit(gb && !india ? " " : ", "); }
         if (gb) {
           const seq = [];
           if (f.day) seq.push(() => dayFn(false));
@@ -226,11 +231,12 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       } else if (f.weekday && !f.month && !f.year && !f.day) {
         weekdayFn();
       } else if (f.weekday && f.day && !f.month && !f.year) {
-        dayFn(false); lit(" "); weekdayFn();
+        if (india) { weekdayFn(); lit(" "); dayFn(false); } else { dayFn(false); lit(" "); weekdayFn(); }
       } else {
-        if (f.weekday) { weekdayFn(); lit(gb ? " " : ", "); }
+        if (f.weekday) { weekdayFn(); lit(gb && !india ? " " : ", "); }
         const seq = [];
-        const padGb = gb && f.month && f.day;
+        // en-IN writes 3/9/2026, but 03/09 and 09/2026.
+        const padGb = india ? f.month === "numeric" && f.day !== "2-digit" && !f.day !== !f.year : gb && f.month && f.day;
         const monthFn = () => put("month", f.month === "2-digit" || padGb ? pad2(c.month) : String(c.month));
         if (gb) {
           if (f.day) seq.push(() => dayFn(padGb));
@@ -265,7 +271,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       sep(seq, ":");
       if (f.hour && slots.hour12) {
         lit(NNBSP);
-        put("dayPeriod", c.hour < 12 ? (gbClock ? "am" : "AM") : gbClock ? "pm" : "PM");
+        put("dayPeriod", c.hour < 12 ? (gbClock || india ? "am" : "AM") : gbClock || india ? "pm" : "PM");
       }
     }
 
@@ -337,8 +343,22 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
   }
 
   // ---- Intl.NumberFormat -----------------------------------------------------------------------
-  const CURRENCY = { USD: ["$", 2], EUR: ["€", 2], GBP: ["£", 2], INR: ["₹", 2], JPY: ["¥", 0], CAD: ["CA$", 2], AUD: ["A$", 2], CNY: ["CN¥", 2] };
-  const GB_SYMBOL = { USD: "US$", JPY: "JP¥" }; // en-GB keeps the dollar and yen signs for other countries
+  const CURRENCY = { USD: "$", EUR: "€", GBP: "£", INR: "₹", JPY: "¥", CAD: "CA$", AUD: "A$", CNY: "CN¥" };
+  // en-GB keeps the dollar and yen signs for other countries, en-IN the yen sign.
+  const symbolIn = (locale, code) => (code === "USD" && isGB(locale) ? "US$" : code === "JPY" && (isGB(locale) || isIN(locale)) ? "JP¥" : CURRENCY[code]);
+  // `currencyDisplay: "narrowSymbol"`: the short sign, also where it is shared by several currencies. One not listed has its code, as in ICU.
+  const NARROW = {};
+  const narrow = (sign, codes) => { for (const c of codes.split(" ")) NARROW[c] = sign; };
+  narrow("$", "ARS AUD BBD BMD BND BSD BZD CAD CLP COP CUC CUP DOP FJD GYD HKD JMD KYD LRD MXN NAD NZD SBD SGD SRD TTD TWD USD UYU XCD");
+  narrow("£", "FKP GBP GIP SHP SSP SYP");
+  narrow("kr", "DKK ISK NOK SEK");
+  narrow("Rs", "LKR MUR NPR PKR");
+  narrow("¥", "CNY JPY");
+  narrow("₩", "KPW KRW");
+  for (const pair of "AFN ؋,AMD ֏,AOA Kz,AZN ₼,BAM KM,BDT ৳,BOB Bs,BRL R$,BWP P,CRC ₡,CZK Kč,EGP E£,EUR €,GEL ₾,GHS GH₵,GNF FG,GTQ Q,HNL L,HUF Ft,IDR Rp,ILS ₪,INR ₹,KHR ៛,KMF CF,KZT ₸,LAK ₭,LBP L£,MGA Ar,MMK K,MNT ₮,MYR RM,NGN ₦,NIO C$,PHP ₱,PLN zł,PYG ₲,RON lei,RUB ₽,RWF RF,THB ฿,TOP T$,TRY ₺,UAH ₴,VND ₫,XAF FCFA,XOF F\u202fCFA,XPF CFPF,ZAR R,ZMW ZK".split(",")) NARROW[pair.slice(0, 3)] = pair.slice(4);
+  // Currencies with no smaller unit, and those with a thousandth (ISO 4217); the rest have two digits.
+  const NO_CENTS = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF".split(" ");
+  const THOUSANDTHS = "BHD JOD KWD LYD OMR TND".split(" ");
   const nfSlots = new WeakMap();
 
   function digitsOf(n) {
@@ -390,10 +410,10 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       if (o.currency === undefined) throw new TypeError("Currency code is required with currency style.");
       currency = String(o.currency).toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) throw new RangeError(`Invalid currency code : ${o.currency}`);
-      if (CURRENCY[currency]) curDigits = CURRENCY[currency][1];
+      curDigits = NO_CENTS.includes(currency) ? 0 : THOUSANDTHS.includes(currency) ? 3 : 2;
     }
     const display = o.currencyDisplay === undefined ? "symbol" : String(o.currencyDisplay);
-    if (!["symbol", "code"].includes(display)) throw unsupported(`The currencyDisplay value "${display}"`);
+    if (!["symbol", "narrowSymbol", "code"].includes(display)) throw unsupported(`The currencyDisplay value "${display}"`);
     const dMin = style === "currency" ? curDigits : 0;
     const dMax = style === "currency" ? curDigits : style === "percent" ? 0 : 3;
     let minFrac = intOption(o, "minimumFractionDigits", 0, 100, undefined);
@@ -411,10 +431,10 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
     const out = [];
     const put = (type, v) => out.push({ type, value: v });
     const neg = typeof value === "bigint" ? value < 0n : value < 0 || Object.is(value, -0);
-    const symbol = isGB(s.locale) && GB_SYMBOL[s.currency] ? GB_SYMBOL[s.currency] : CURRENCY[s.currency]?.[0];
+    const symbol = s.display === "narrowSymbol" ? NARROW[s.currency] : symbolIn(s.locale, s.currency);
     const cur = s.style === "currency" ? (s.display === "code" || !symbol ? s.currency : symbol) : undefined;
     if (neg) put("minusSign", "-");
-    if (cur !== undefined) { put("currency", cur); if (cur.length === 3 && /^[A-Z]+$/.test(cur) && !(typeof value === "number" && !Number.isFinite(value))) put("literal", String.fromCharCode(0xa0)); }
+    if (cur !== undefined) { put("currency", cur); if (/[A-Za-zč-ł]$/.test(cur) && !(typeof value === "number" && !Number.isFinite(value))) put("literal", String.fromCharCode(0xa0)); }
     if (typeof value === "number" && Number.isNaN(value)) put("nan", "NaN");
     else if (typeof value === "number" && !Number.isFinite(value)) put("infinity", "∞");
     else {
@@ -429,9 +449,13 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       if (frac.length < s.minFrac) frac = frac.padEnd(s.minFrac, "0");
       const int = digits.int.padStart(s.minInt, "0");
       if (s.grouping && int.length > 3) {
-        const first = int.length % 3 || 3;
+        const step = isIN(s.locale) ? 2 : 3; // the last group has three digits either way
+        const last = int.length - 3;
+        const first = last % step || step;
         put("integer", int.slice(0, first));
-        for (let i = first; i < int.length; i += 3) { put("group", ","); put("integer", int.slice(i, i + 3)); }
+        for (let i = first; i < last; i += step) { put("group", ","); put("integer", int.slice(i, i + step)); }
+        put("group", ",");
+        put("integer", int.slice(last));
       } else put("integer", int);
       if (frac) { put("decimal", "."); put("fraction", frac); }
     }

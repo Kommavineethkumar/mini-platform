@@ -24,7 +24,7 @@
 // Pure: no DOM at module level, no Preact.
 import { ownDays } from "./days";
 import {
-  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type PageRecords, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
+  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, notThere, pagelessMini, type PageRecords, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
 import { type AppRecord, PLAIN_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
@@ -123,9 +123,8 @@ export function readTools(html: string): { tools: AppTool[]; problems: ToolProbl
     const code = codeOnly(body);
     if (!code.trim()) bad("has no code.");
     else if (!/(?<![\w$.])return(?![\w$])/.test(code)) bad("returns nothing. End it with return { ... } so the one who asked gets an answer.");
-    for (const [re, what] of NOT_THERE) {
-      const hit = re.exec(code);
-      if (hit) bad(`uses ${what}. A tool runs with no page: it takes input, may use localStorage, mini.table, mini.fetch, mini.ask, mini.use and mini.notify, and returns an object.`, bodyAt + hit.index);
+    for (const { at: where, what } of notThere(body, code)) {
+      bad(`uses ${what}. A tool runs with no page: it takes input, may use localStorage, mini.table, mini.fetch, mini.ask, mini.use and mini.notify, and returns an object.`, bodyAt + where);
     }
     if (does === "reads") {
       const hit = /(?<![\w$.])localStorage\s*\.\s*(?:setItem|removeItem|clear)\s*\(|(?<![\w$.])save\s*\(/.exec(code);
