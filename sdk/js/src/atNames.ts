@@ -47,7 +47,8 @@ export interface Named<P> { from: number; to: number; person: P }
  */
 export function namedIn<P extends { name: string }>(text: string, people: readonly P[]): { named: Named<P>[]; unclear: string[] } {
   const named: Named<P>[] = [], unclear = new Set<string>(), all = people.map((person) => ({ person, name: plain(person.name) })).filter((p) => p.name).sort((a, b) => b.name.length - a.name.length);
-  const begins = (at: number, name: string) => text.slice(at, at + name.length).toLowerCase() === name.toLowerCase() && !/^[\p{L}\p{N}]/u.test(text.slice(at + name.length));
+  // A vowel written as a mark (राम, रामा) makes it another name, as a letter does.
+  const begins = (at: number, name: string) => text.slice(at, at + name.length).toLowerCase() === name.toLowerCase() && !/^[\p{L}\p{M}\p{N}]/u.test(text.slice(at + name.length));
   for (const m of text.matchAll(/(^|[^\p{L}\p{N}@])@(?=[\p{L}\p{N}])/gu)) {
     const from = m.index + (m[1] ?? "").length, whole = all.find((p) => begins(from + 1, p.name))?.name, name = whole ?? all.map((p) => first(p.name)).sort((a, b) => b.length - a.length).find((f) => begins(from + 1, f));
     if (name === undefined) continue;

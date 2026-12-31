@@ -13,6 +13,7 @@
 // like "only the host ends it": anyone running a build of Creative without them is not stopped. Nothing here is secret or
 // cannot be undone. Everything in this file is pure; CalmRoom.tsx draws it.
 import type { Card, Entry, Item, Person } from "./model";
+import { writtenAt } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). It gates the host's tools; the effects are honoured always. */
 export const CALM_SETTING = "labsCalmRoom";
@@ -98,9 +99,9 @@ export function calmOf(entries: Iterable<Entry<Item | CalmItem>>): Calm {
   let room: CalmRoom | null = null;
   let people: Map<string, CalmPerson> | null = null;
   let cards: Map<string, CalmCard> | null = null;
-  for (const { id, value: v } of entries) {
+  for (const { id, value: v, at: taken } of entries) {
     if (v.t === "calm" && id === CALM_ID) room = v;
-    else if (v.t === "calmp" && id === calmPersonId(v.person.id)) { people = people ?? new Map(); people.set(v.person.id, v); }
+    else if (v.t === "calmp" && id === calmPersonId(v.person.id)) { people = people ?? new Map(); const at = writtenAt(v.at, taken); people.set(v.person.id, at === v.at ? v : { ...v, at }); }
     else if (v.t === "calmc" && id === calmCardId(v.card)) { cards = cards ?? new Map(); cards.set(v.card, v); }
   }
   if (!room && !people && !cards) return NO_CALM;
@@ -155,7 +156,7 @@ export function withoutCalm<T extends Item>(entries: readonly Entry<T>[], c: Cal
     if (v.t === "card") {
       if (c.cards.has(e.id)) return false;
       const out = v.by ? askedOut(c, v.by.id) : null;
-      return !out || v.at < out.at;
+      return !out || writtenAt(v.at, e.at) < out.at;
     }
     if (v.t === "react") return !quiet.has(v.by.id);
     return true;

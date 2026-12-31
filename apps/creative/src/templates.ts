@@ -332,6 +332,9 @@ export interface TemplateChoice {
   cards: readonly StarterCard[];
 }
 
+/** Said in a new session whose room did not take what the template brings. */
+export const NOT_PLANTED = "This session is new, but the template's lanes, cards and steps could not be added. To try again, go back to all sessions and start from the template once more.";
+
 /**
  * Lists a new session, then writes its lanes, starting cards and steps into its room. The session is listed first, so a room
  * that cannot be written still leaves a session to open: `planted` says whether the cards and steps went in.

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // How it went, for the host (Labs): the pure reading of a session once it has ended.
 import { beforeEach, describe, expect, it } from "vitest";
-import { addSeen, balanceOf, hostNotesLab, hostNotesOf, loadSeen, notesText, openingLine, readSeen, saveSeen, SEEN_MAX, type NotesInput } from "../src/hostNotes";
+import { addSeen, balanceOf, hostNotesLab, hostNotesOf, loadSeen, NO_NAMES_BALANCE, notesText, openingLine, readSeen, saveSeen, SEEN_MAX, type NotesInput } from "../src/hostNotes";
 import { voteId, reactId, stackId, type Entry, type Item, type Person } from "../src/model";
 
 const T0 = 1_700_000_000_000;
@@ -41,6 +41,18 @@ describe("who took part", () => {
     expect(notes.before).toBe(1);
     expect(notes.wrote).toBe(1);
     expect(notes.takers.map((t) => t.name)).toEqual(["Ana"]);
+  });
+});
+
+describe("cards with no name to them", () => {
+  it("does not say that nobody wrote, nor who only watched, and shows every face alike", () => {
+    const unsigned = (id: string, at: number): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane: "ideas", anon: true, at } });
+    const notes = hostNotesOf(input([unsigned("x", T0 + MIN), unsigned("y", T0 + 2 * MIN), card("z", dee, T0 + 3 * MIN), vote("x", cy, T0 + 10 * MIN)], { seen: [ana, ben, cy, dee] }));
+    expect(openingLine(notes)).toBe("It ran for 30 minutes. 4 people came and 1 voted.");
+    expect(notes.balance.text).toBe(NO_NAMES_BALANCE);
+    expect(notes.takers.map((t) => t.name)).toEqual(["Ana", "Ben", "Cy", "Dee"]);
+    expect(new Set(notes.takers.map((t) => t.weight)).size).toBe(1);
+    expect(notes.next.join(" ")).not.toMatch(/watched|quiet minutes/);
   });
 });
 

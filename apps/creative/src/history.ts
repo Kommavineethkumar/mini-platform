@@ -9,7 +9,7 @@
 // - Changes: what everyone did to the board while you were here, newest first, in plain words. Votes and reactions are
 //   left out, so a list of changes never tells who voted while the votes are hidden.
 // - Put back: a card anyone removes (with this switch on) leaves a copy on a small shelf in the session's own room, with
-//   its votes, its reactions, its place in a stack, who removed it and when, so anyone can put it back later, even
+//   its votes, its reactions, its answers, its place in a stack, who removed it and when, so anyone can put it back later, even
 //   someone who was not there. The shelf keeps the latest SHELF_MAX cards.
 
 import { sizeSaid } from "./sizes";
@@ -256,7 +256,8 @@ export const SHELF_CHARS = 30_000;
 
 const isRec = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const KEYS = new Set(["t", "card", "items", "by", "at"]);
-const HANGS = new Set(["vote", "react", "stack", "stackname", "detail", "size", "when"]);
+/** What a removed card takes along (removalOf in model.ts) and brings back, the drawings last, since they can be large. */
+const HANGS = new Set(["vote", "react", "stack", "stackname", "detail", "size", "when", "answer", "task", "planned", "asklook", "sticker", "ink"]);
 
 /** Why a value cannot be kept on the shelf; null when it can. Strict: a card first, then only what hangs on that card. */
 export function shelfProblem(x: unknown): string | null {
@@ -279,20 +280,27 @@ export function shelfProblem(x: unknown): string | null {
 export const isShelf = (x: unknown): x is Shelf => shelfProblem(x) === null;
 
 /**
- * What a removal puts on the shelf, from what the board held just before: the card first, then what hung on it. When
- * the copy would be too large, the card goes alone. Null when no card was removed.
+ * What a removal puts on the shelf, from what the board held just before: the card first, then what hung on it. What
+ * would make the copy too large is left out, and the rest is kept. Empty when no card was removed.
  */
 export function shelfOf(touches: readonly Touch[], by: Person, at: number): Shelf[] {
   const out: Shelf[] = [];
+  const order = [...HANGS];
   for (const t of touches) {
     if (t.after !== undefined || t.before?.t !== "card") continue;
     const card = t.id;
-    const hangs = touches.filter((u) => u.after === undefined && u.before !== undefined && HANGS.has(u.before.t) && (u.before as { card?: string }).card === card)
-      .slice(0, SHELF_ITEMS - 1).flatMap((u) => (u.before ? [{ id: u.id, value: u.before }] : []));
-    const full: Shelf = { t: "shelf", card, items: [{ id: card, value: t.before }, ...hangs], by, at };
-    const alone: Shelf = { ...full, items: [{ id: card, value: t.before }] };
-    if (shelfProblem(full) === null) out.push(full);
-    else if (shelfProblem(alone) === null) out.push(alone);
+    const hangs = touches.flatMap((u) => (u.after === undefined && u.before !== undefined && HANGS.has(u.before.t) && (u.before as { card?: string }).card === card ? [{ id: u.id, value: u.before }] : []))
+      .sort((a, b) => order.indexOf(a.value.t) - order.indexOf(b.value.t));
+    const shelf: Shelf = { t: "shelf", card, items: [{ id: card, value: t.before }], by, at };
+    if (shelfProblem(shelf) !== null) continue;
+    let chars = JSON.stringify(shelf).length;
+    for (const h of hangs) {
+      const more = JSON.stringify(h).length + 1;
+      if (shelf.items.length >= SHELF_ITEMS || chars + more > SHELF_CHARS || itemProblem(h.value) !== null) continue;
+      shelf.items.push(h);
+      chars += more;
+    }
+    out.push(shelf);
   }
   return out;
 }

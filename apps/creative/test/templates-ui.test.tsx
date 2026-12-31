@@ -10,13 +10,14 @@ import { GUIDE_ID, moveTo, newGuide, type Guide } from "../src/guide";
 import type { Item, SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
 import { SaveTemplate } from "../src/SaveTemplate";
-import { stepsOf, templateById } from "../src/templates";
+import { NOT_PLANTED, stepsOf, templateById } from "../src/templates";
 
 const settings: Record<string, unknown> = { labsTemplates: true };
 const written: { op: string; id: string; value: Item }[] = [];
 /** The workspace's templates room: what people saved, kept between renders of one test. */
 const saved = new Map<string, unknown>();
 const heard = new Set<(e: unknown) => void>();
+const refuse = vi.hoisted(() => ({ board: false }));
 const told = () => { for (const f of heard) f({ type: "change" }); };
 const fakeRoom = (name: string) => ({
   name, readOnly: false, status: "live", scope: { key: "k", self: { id: "me", name: "Rico" } },
@@ -26,7 +27,7 @@ const fakeRoom = (name: string) => ({
   get: (id: string) => (saved.has(id) ? { id, value: saved.get(id), seq: 1 } : undefined),
   update: async (id: string, value: unknown) => { saved.set(id, value); told(); return { id, value, seq: 1 }; },
   remove: async (id: string) => { saved.delete(id); told(); },
-  batch: async (ops: typeof written) => { written.push(...ops); },
+  batch: async (ops: typeof written) => { if (refuse.board && name !== "templates") throw new Error("offline"); written.push(...ops); },
   close: () => undefined,
 });
 vi.mock("@mini/sdk", async (original) => ({
@@ -103,6 +104,18 @@ describe("session templates on Home", () => {
     expect(written.find((o) => o.id === GUIDE_ID)?.value).toMatchObject({ t: "guide", name: "Retro", now: -1 });
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Retro · Dec 18", kind: "review" }));
     expect(r.querySelector(".creative-templates")).toBeNull();
+  });
+
+  it("says in the new session that the template's cards and steps did not get there", async () => {
+    refuse.board = true;
+    try {
+      const { root: r, onOpen } = await home();
+      await act(() => button(r, "Templates").click());
+      await act(() => need(r.querySelector<HTMLButtonElement>('[data-template="retro"]')).click());
+      await act(async () => { button(r, "Start session").click(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "review" }), undefined, undefined, NOT_PLANTED);
+    } finally { refuse.board = false; }
   });
 
   it("goes back to all templates and refits the steps to a shorter length", async () => {

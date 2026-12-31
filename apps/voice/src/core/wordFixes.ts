@@ -46,7 +46,7 @@ export function withFix(list: readonly WordFix[], fix: WordFix): WordFix[] | nul
 }
 export const withoutFix = (list: readonly WordFix[], from: string): WordFix[] => list.filter((f) => key(f.from) !== key(from));
 
-const bare = (w: string): string => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+const bare = (w: string): string => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
 /** Longer than this is another way to say it, not a misheard name. */
 const SUGGEST_WORDS = 3;
 

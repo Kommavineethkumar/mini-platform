@@ -298,7 +298,8 @@ it("takes back what an import added: at once, with a question first, and never k
   expect(cardText()).toContain("Took back 3 items.");
   expect(mock.items.map(i => i.id)).toEqual(["v-old"]);
   expect(host.querySelectorAll(".item")).toHaveLength(1);
-  expect(mock.kv.size).toBe(0);
+  // Nothing of the import is left; all there is, is when Vault last changed something (saved.ts): a time and no more.
+  expect([...mock.kv].map(([key, value]) => [key, typeof JSON.parse(value)])).toEqual([["login-saved", "number"]]);
 });
 
 it("offers the last import later from the import window, and leaves what changed since", async () => {
@@ -338,7 +339,7 @@ it("keeps the way back when taking back stops part way", async () => {
   await press("Delete 4 items");
   expect(alertText()).toContain("It stopped early.");
   expect(cardText()).toContain("Took back 1 item.");
-  expect(mock.kv.size).toBe(1);
+  expect([...mock.kv.keys()].sort()).toEqual(["last-import", "login-saved"]);
   await press("Done");
   await choose("Import…");
   await press("Take them back");

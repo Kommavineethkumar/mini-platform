@@ -6,6 +6,7 @@
 //
 // Every pattern here runs in time that grows with the text, not with its square: runs inside brackets and tags are bounded.
 import { parseIntentBack } from "@mini/sdk";
+import { NOT_IN_URL } from "./speechText";
 import { hostOf, webUrl } from "./webUrl";
 
 /** The most of one text Voice reads: about four hours aloud. `share.text` allows a megabyte. */
@@ -83,7 +84,7 @@ export function appLabel(id: string): string {
 const PARK = 0xe000;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 const TAG = /<\/?(?:a|abbr|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|small|span|strike|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?:\s[^<>]{0,500})?\/?>/gi;
-const URL_RE = /https?:\/\/[^\s<>"'`]{1,2000}/gi;
+const URL_RE = new RegExp(`https?:\\/\\/[^\\s<>"'\`${NOT_IN_URL}]{1,2000}`, "gi");
 
 const isWord = (c: string) => /[\p{L}\p{N}]/u.test(c);
 /** Take off emphasis: a run of marks goes unless it stands between spaces, or joins two words or numbers (2*3, snake_case). */

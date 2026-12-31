@@ -2,6 +2,7 @@
 // People may have named, coloured, added or taken off lanes (laneItems.ts): those come too.
 // The rules and the lanes are entries of the session's own room, so both rooms are opened for a moment, without anyone showing as there.
 import type { MiniCollab } from "@mini/sdk";
+import { cut } from "./cut";
 import { laneCopies } from "./laneItems";
 import { shapeOf, type ShapeLane } from "./laneShape";
 import { keepOrder, keptOrder } from "./cardOrder";
@@ -9,7 +10,7 @@ import { FREE_VOTES, LIMITS, roomOf, RULES_ID, rulesOf, validItem, type Item, ty
 import { roomSettled } from "./trail";
 
 /** "Copy of Planning", within a title's limit; a copy of a copy says it once. */
-export const copyTitle = (title: string): string => `Copy of ${copyBase(title)}`.slice(0, LIMITS.title).trim();
+export const copyTitle = (title: string): string => cut(`Copy of ${copyBase(title)}`, LIMITS.title).trim();
 /** The name a copy was made from: "Copy of Planning" is still Planning. */
 export const copyBase = (title: string): string => title.replace(/^Copy of (?=\S)/, "");
 
