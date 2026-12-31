@@ -55,6 +55,12 @@ export function recentMoved(list: readonly RecentFile[], from: string, to: strin
   return readRecent([...moved, ...list.filter((e) => movedPath(e.path, from, to) === null && !there.has(e.path))]);
 }
 
+/** The open files in the order Quick open lists them: the one the person was in before this one first, the one in front last. `visits`: newest first. */
+export function lastFirst(open: readonly string[], visits: readonly string[], front: string | null): string[] {
+  const been = visits.filter((p) => p !== front && open.includes(p)), seen = new Set(been);
+  return [...been, ...open.filter((p) => p !== front && !seen.has(p)), ...open.filter((p) => p === front)];
+}
+
 export interface RecentStoreOptions { now?: () => number; log?: (msg: string, err?: unknown) => void }
 
 /** Records opened files in `kv`, one write at a time per workspace. */
