@@ -18,12 +18,15 @@ const UNIT: Record<string, Unit> = { day: "day", morning: "day", evening: "day",
 const LAST = /[\s,;:.–-]+(?:i\s+)?(?:last\s+(?:done|did(?:\s+it)?|time)|done|last)[\s:]+(?:on\s+|was\s+)?([^,;]+)$/i;
 /** The day it keeps, after how often: "on Monday", "on the 15th", "on the last day". */
 const ON = `(?:\\s+on\\s+((?:the\\s+)?(?:${DAY_WORD}s?|\\d{1,2}(?:st|nd|rd|th)?|last\\s+day)))?`;
-const EVERY = new RegExp(`[\\s,;]+every\\s+(?:${N}\\s+|(other|second)\\s+)?(day|morning|evening|night|week|month|year)s?${ON}\\s*$`, "i");
-const EVERY_WEEKDAY = new RegExp(`[\\s,;]+(?:every\\s+(?:(other|second)\\s+)?(${DAY_WORD})|on\\s+(${DAY_WORD})s)\\s*$`, "i");
+const EVERY = new RegExp(`[\\s,;]+every\\s+(?:${N}\\s+|(other|second|2nd)\\s+)?(day|morning|evening|night|week|month|year)s?${ON}\\s*$`, "i");
+const EVERY_WEEKDAY = new RegExp(`[\\s,;]+(?:every\\s+(?:(other|second|2nd)\\s+)?(${DAY_WORD})|on\\s+(${DAY_WORD})s)\\s*$`, "i");
 const OF_MONTH = /[\s,;]+on\s+(the\s+(?:\d{1,2}(?:st|nd|rd|th)|last\s+day))\s+of\s+(?:every|each|the)\s+month\s*$/i;
-const TIMES = /[\s,;]+(once|twice|(\d|two|three|four)\s+times)\s+(?:a|per|each)\s+(day|week|month|year)\s*$/i;
-const WORD = new RegExp(`[\\s,;]+(daily|weekly|fortnightly|monthly|quarterly|yearly|annually)${ON}\\s*$`, "i");
-const WORDS: Record<string, string> = { daily: "1 day", weekly: "1 week", fortnightly: "2 week", monthly: "1 month", quarterly: "3 month", yearly: "1 year", annually: "1 year" };
+/** "Pay rent every 31st", "every last day". */
+const NTH = /[\s,;]+every\s+(\d{1,2}(?:st|nd|rd|th)|last\s+day)\s*$/i;
+const WEEKEND = /[\s,;]+every\s+weekend\s*$/i;
+const TIMES = /[\s,;]+(once|twice|(\d|two|three|four)(?:\s+times|\s?x))(?:\s*\/\s*|\s+(?:a|per|each)\s+)(day|week|month|year)\s*$/i;
+const WORD = new RegExp(`[\\s,;]+(daily|weekly|biweekly|fortnightly|monthly|quarterly|yearly|annually)${ON}\\s*$`, "i");
+const WORDS: Record<string, string> = { daily: "1 day", weekly: "1 week", biweekly: "2 week", fortnightly: "2 week", monthly: "1 month", quarterly: "3 month", yearly: "1 year", annually: "1 year" };
 /** "Twice a year" is every 6 months. What has no whole step is the nearest one, and the line says which. */
 const DIVIDED: Record<Unit, [number, Unit]> = { day: [1, "day"], week: [7, "day"], month: [30, "day"], year: [12, "month"] };
 const WHOLE: Record<string, string> = { "2 month": "2 week", "4 month": "1 week" };
@@ -66,7 +69,8 @@ export function readLine(text: string, today: string): ReadChore | null {
   /** With the day it keeps. One that does not go with how often, like a month on Monday, is no rhythm and stays in the name. */
   const kept = (often: string, on: string | undefined): string | null => { const day = on ? readDayWords(on, often.split(" ")[1] as Unit) : null; return !on ? often : day ? `${often} on ${dayWords(day)}` : null; };
   const fits = (m: RegExpExecArray | null, often: (m: RegExpExecArray) => string, on: (m: RegExpExecArray) => string | undefined): [RegExpExecArray, string] | null => { const r = m && kept(often(m), on(m)); return m && r ? [m, r] : null; };
-  const every = fits(OF_MONTH.exec(left), () => "1 month", (m) => m[1]) ?? fits(EVERY.exec(left), (m) => `${m[2] ? 2 : number(m[1])} ${UNIT[m[3]?.toLowerCase() ?? ""] ?? "day"}`, (m) => m[4])
+  const every = fits(OF_MONTH.exec(left), () => "1 month", (m) => m[1]) ?? fits(NTH.exec(left), () => "1 month", (m) => m[1]) ?? fits(WEEKEND.exec(left), () => "1 week", () => "Saturday")
+    ?? fits(EVERY.exec(left), (m) => `${m[2] ? 2 : number(m[1])} ${UNIT[m[3]?.toLowerCase() ?? ""] ?? "day"}`, (m) => m[4])
     ?? fits(EVERY_WEEKDAY.exec(left), (m) => `${m[1] ? 2 : 1} week`, (m) => m[2] ?? m[3])
     ?? fits(WORD.exec(left), (m) => WORDS[m[1]?.toLowerCase() ?? ""] ?? "1 month", (m) => m[2]);
   const times = every ? null : TIMES.exec(left), hit = every?.[0] ?? times;
