@@ -8,6 +8,16 @@ import { plainWhen, typedLength, typedWhen, withOffset } from "./widgetWhen";
 const NOW = new Date(2026, 11, 24, 10, 10).getTime(), at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
 const read = (line: string) => { const w = typedWhen(line, NOW); return w && [w.title, w.label.replace(/\s/g, " "), Date.parse(w.when.at)]; };
 
+it("counts full hours by the clock where the person is, also in India", () => {
+  const prior = process.env.TZ;
+  try {
+    for (const zone of ["Asia/Kolkata", "Asia/Kathmandu", "America/St_Johns", "UTC"]) {
+      process.env.TZ = zone;
+      const now = new Date(2026, 11, 24, 10, 10).getTime(), eleven = new Date(2026, 11, 24, 11).getTime();
+      expect([typedWhen("Call mum", now), plainWhen("Call mum", now)].map((w) => Date.parse(w?.when.at ?? ""))).toEqual([eleven, eleven]);
+    }
+  } finally { if (prior === undefined) delete process.env.TZ; else process.env.TZ = prior; }
+});
 it("says so when the time beside \"every 2 days\" can't be kept", () => {
   const notes = (line: string) => parseQuickAdd(line, { now: NOW, order: "dmy" })?.notes;
   expect(notes("remind me to water the plants every 2 days at 9am")).toEqual(["A reminder every few days counts from when you set it, so the time was not used."]);
