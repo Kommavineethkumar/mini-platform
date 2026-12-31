@@ -218,12 +218,13 @@ export function readCode(value: unknown): Code | null {
   if (!v || typeof v !== "object" || typeof v.id !== "string" || !v.id || typeof v.name !== "string") return null;
   const kind = kindOf(v.kind);
   if (!kind || !v.fields || typeof v.fields !== "object") return null;
-  try { contentOf(kind, v.fields); } catch { return null; }
-  return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0, ...lookOf(v.design, contentOf(kind, v.fields)) };
+  let text: string;
+  try { text = contentOf(kind, v.fields); } catch { return null; }
+  return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0, ...lookOf(v.design, text) };
 }
-/** A look that cannot be drawn any more is let go of; what the code says is worth more. */
+/** A look that cannot be drawn any more is let go of; what the code says is worth more. Without one there is nothing to try: what is not too long can be drawn. */
 function lookOf(stored: unknown, text: string): { design?: Design } {
-  try { const design = designOf(stored); styledQr(text, design); return design ? { design } : {}; } catch { return {}; }
+  try { const design = designOf(stored); if (!design) return {}; styledQr(text, design); return { design }; } catch { return {}; }
 }
 export const kindOf = (v: unknown): Kind | null => KINDS.find((k) => k === v) ?? null;
 export const rowOf = (c: Code): CodeRow => ({ id: c.id, name: c.name, kind: c.kind, detail: detailOf(c.kind, c.fields) });
