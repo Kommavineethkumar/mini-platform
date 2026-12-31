@@ -107,7 +107,7 @@ const HOLDS = { uses: "who" };
 const [READY, DIRTY, MISSING, OUT] = ["Ready", "To get ready", "Something is missing", "Out of use"];
 const CHECK = {
   rooms: (v) => (rows("rooms").some((r) => r.id !== editing.id && !r.demo && same(r.name, v.name)) ? `${v.name.trim()} is already here.` : v.seats !== null && v.seats < 0 ? "Give how many people fit, or leave it empty." : ""),
-  uses: (v) => (/^\d\d:\d\d/.test(v.until) ? (to(v) - from(v) > 16 * 3600000 ? "It ends before it starts." : taken(v, editing.id)) : "Give the time until it lasts."),
+  uses: (v) => (/^\d\d:\d\d/.test(v.until) ? (to(v) - from(v) > 16 * 3600000 ? "It ends before it starts." : taken(v, editing.id, editing.later && goAlong({ ...editing.opened, ...v }, editing.opened, editing.later).map((x) => x.id))) : "Give the time until it lasts."),
   marks: (v) => ((v.says === MISSING || v.says === OUT) && !(v.note || "").trim() ? "Say what it is." : ""),
 };
 
@@ -144,9 +144,9 @@ function stateOf(r) {
 /** Whether a room is out of use at a time. */
 const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
 const isFree = (r, a, z, but) => !isOut(r, a) && !inRoom(r.id, a, z, but).length;
-/** Why a booking cannot be, with the rooms that are free then. */
-function taken(u, but) {
-  const r = TABLES.rooms.get(u.room), [other] = r ? inRoom(r.id, from(u), to(u), but) : [];
+/** Why a booking cannot be, with the rooms that are free then. The `along` move with it, so they are not in its way. */
+function taken(u, but, along) {
+  const r = TABLES.rooms.get(u.room), [other] = r ? inRoom(r.id, from(u), to(u), but).filter((x) => !along?.includes(x.id)) : [];
   if (!r || (!other && !isOut(r, from(u)))) return "";
   const free = rooms().filter((x) => x.id !== r.id && isFree(x, from(u), to(u), but)).map((x) => x.name);
   return `${other ? `${line(other.what, other.who)} has ${r.name} then, ${times(other)}` : `${r.name} is out of use then`}. ${free.length ? `Free then: ${free.join(", ")}.` : "No room is free then."}`;
@@ -202,17 +202,25 @@ function added(made, but) {
 
 /** The same booking on a later week, still to come: what a repeat made. */
 const laterOf = (u) => usesOf(u.room).filter((x) => x.starts > u.starts && to(x) > Date.now() && x.starts.slice(10) === u.starts.slice(10) && x.until === u.until && same(x.what, u.what) && same(x.who, u.who) && asDate(dayIs(x)).getDay() === asDate(dayIs(u)).getDay()).sort(byStart);
-/** What was changed in one goes for the later ones as well, but where the room is taken then. */
-function changeLater(now, was, list) {
-  const days = Math.round((asDate(dayIs(now)) - asDate(dayIs(was))) / 86400000), values = Object.fromEntries(["what", "room", "who", "until", "note"].filter((k) => (now[k] ?? "") !== (was[k] ?? "")).map((k) => [k, now[k]]));
-  if (now.starts === was.starts && !Object.keys(values).length) return;
+/** What was changed in one, as the later ones would have it. */
+const changesIn = (now, was) => Object.fromEntries(["what", "room", "who", "until", "note"].filter((k) => (now[k] ?? "") !== (was[k] ?? "")).map((k) => [k, now[k]]));
+/** The later ones as they are after the same change, without those where the room is taken then. */
+function goAlong(now, was, list) {
+  const days = Math.round((asDate(dayIs(now)) - asDate(dayIs(was))) / 86400000), values = changesIn(now, was);
   // Each moves away from where the next one may go. One that stays is in the way again.
   let some = list.map((x) => TABLES.uses.get(x.id)).filter(Boolean).map((x) => ({ ...x, ...values, starts: addDays(dayIs(x), days) + (now.starts === was.starts ? x.starts : now.starts).slice(10) }));
   for (let before = -1; before !== some.length;) {
     before = some.length;
-    const ids = new Set(some.map((x) => x.id));
+    const ids = new Set([now.id, ...some.map((x) => x.id)]);
     some = some.filter((x) => !isOut(get("rooms", x.room), from(x)) && !inRoom(x.room, from(x), to(x)).some((y) => !ids.has(y.id)));
   }
+  return some;
+}
+/** What was changed in one goes for the later ones as well, but where the room is taken then. */
+function changeLater(now, was, list) {
+  const values = changesIn(now, was);
+  if (now.starts === was.starts && !Object.keys(values).length) return;
+  const some = goAlong(now, was, list);
   const not = list.length - some.length, done = [["uses", was, now], ...some.map((x) => ["uses", TABLES.uses.get(x.id), TABLES.uses.update(x.id, { ...values, starts: x.starts })])];
   undoToast(line(`Changed ${count(done.length, "booking")}`, not && `${not} not: the room is taken then`), () => takeBack(done));
 }
@@ -325,7 +333,7 @@ function drawOne() {
   $("one-name").textContent = r.what;
   $("one-is").replaceChildren(make("div", "", make("strong", "", `${nearWords(dayIs(r))}, ${times(r)}`), make("p", "", roomName(r.room)), r.note && make("div", "words", mini.long(r.note)), bad && make("p", "bad", bad)),
     make("div", "toolbar", person(r.who), on && changer("It is free now", "", "uses", id, () => { $("one").close?.(); changeAll("uses", [[id, { until: [timeOf(new Date()), plus(r.starts, 1)].sort()[1].slice(11) }]], `${roomName(r.room)} is free`); }, `free ${id}`), bad && elsewhere(r, "one"), change, ...talk("uses", r)),
-    ...(next.length ? [make("div", "toolbar", make("span", "", `${next.length} more like this, ${next[1] ? "the last " : ""}on ${dateWords(dayIs(next.at(-1)))}`), ours.length > 0 && changer("Change it and the later ones", "", "uses", id, () => { $("one").close?.(); edit("uses", { id, title: "Change it and the later ones", why: `What you change here goes for ${count(ours.length, "later one")} as well.`, then: (now, was) => changeLater(now, was, ours) }); }, `later ${id}`),
+    ...(next.length ? [make("div", "toolbar", make("span", "", `${next.length} more like this, ${next[1] ? "the last " : ""}on ${dateWords(dayIs(next.at(-1)))}`), ours.length > 0 && changer("Change it and the later ones", "", "uses", id, () => { $("one").close?.(); edit("uses", { id, title: "Change it and the later ones", why: `What you change here goes for ${count(ours.length, "later one")} as well.`, then: (now, was) => changeLater(now, was, ours) }); editing.later = ours; }, `later ${id}`),
       out.length > 0 && button("Remove the later ones", "quiet", () => { $("one").close?.(); endHere(out); }, `end ${id}`))] : []),
     ...(may("add", "uses") ? [make("div", "toolbar", make("span", "", "The same again"), weeks, adder("Repeat it", "", "uses", () => { $("one").close?.(); repeat(r, Number(weeks.value)); }, `repeat ${id}`))] : []));
 }

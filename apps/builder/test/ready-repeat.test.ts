@@ -63,3 +63,26 @@ it("Rooms: from one that is over, what was there meanwhile stays", () => use(roo
   expect(past.every((u) => uses.get(u.id))).toBe(true);
   expect(all.some((u) => uses.get(u.id))).toBe(false);
 }));
+
+it("Rooms: a class that starts a week later moves along with all its weeks", () => use(rooms, async (by) => {
+  const { uses, all, when } = await yoga(by), before = when(), starts = () => all.map((u) => uses.get(u.id)?.starts);
+  await by.open("uses", all[0]?.id ?? "");
+  await by.press("Change it and the later ones");
+  await by.fill({ starts: `${day(8)}T18:00` });
+  expect(starts()).toEqual([8, 15, 22, 29].map((n) => `${day(n)}T18:00`));
+  await by.press("Undo");
+  expect(when()).toEqual(before);
+  // A later one that has to stay is in the way, and that is said before anything is changed.
+  uses.add({ what: "Choir", room: all[0]?.room, who: "Tom Reed", starts: `${day(15)}T19:00`, until: "20:00" });
+  await by.open("uses", all[0]?.id ?? "");
+  await by.press("Change it and the later ones");
+  await by.fill({ starts: `${day(8)}T18:00`, until: "19:30" });
+  expect(by.text("#editor")).toContain("Yoga \u00b7 Ana Costa has Hall then");
+  expect(starts()).toEqual(all.map((u) => u.starts));
+  // One alone is refused as before.
+  await by.press("Cancel");
+  await by.open("uses", all[0]?.id ?? "");
+  await by.press("Change");
+  await by.fill({ starts: `${day(8)}T18:00` });
+  expect(by.text("#editor")).toContain("Yoga \u00b7 Ana Costa has Hall then");
+}));
