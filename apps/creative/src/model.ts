@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { isSizeKind, sizePlaceProblem, sizeProblem, type SizeItem } from "./sizeItems";
+import { cut } from "./cut";
 import { detailPlaceProblem, detailProblem, type DetailItem } from "./detailItems";
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
@@ -677,7 +678,7 @@ export function listedFields(o: Opening): Omit<Opening, "session" | "host" | "in
  */
 export function parseParams(params: unknown): Opening | null {
   if (!isRecord(params) || typeof params.session !== "string" || !SESSION_ID.test(params.session)) return null;
-  const title = typeof params.title === "string" ? params.title.trim().slice(0, LIMITS.title) : "";
+  const title = typeof params.title === "string" ? cut(params.title.trim(), LIMITS.title) : "";
   const out: Opening = { session: params.session, title: title || "Untitled session", kind: isKind(params.kind) ? params.kind : "meeting" };
   if (isTime(params.starts) && isTime(params.ends) && params.ends > params.starts) { out.starts = params.starts; out.ends = params.ends; }
   const invite = inviteOf(params);

@@ -6,6 +6,7 @@
 // short credit line (`RemixFrom`), and every remix in the family can be found from that line alone.
 
 import { withRecord } from "./cardRecord";
+import { cut } from "./cut";
 import type { MiniCollab } from "@mini/sdk";
 import {
   LANES,
@@ -106,7 +107,7 @@ export function remixFrom(source: { session: string; title: string; kind: Kind }
   const makers = makersOf(board);
   return {
     session: source.session,
-    title: source.title.slice(0, LIMITS.title),
+    title: cut(source.title, LIMITS.title),
     kind: source.kind,
     makers: makers.slice(0, REMIX_MAKERS),
     people: makers.length,
@@ -119,7 +120,7 @@ export const REMIX_PREFIX = "Remix of ";
 /** The title a remix is offered: "Remix of <title>", once, however many times the family has been remixed. */
 export function remixTitle(title: string): string {
   const t = title.trim();
-  return (t.startsWith(REMIX_PREFIX) ? t : `${REMIX_PREFIX}${t}`).slice(0, LIMITS.title);
+  return cut(t.startsWith(REMIX_PREFIX) ? t : `${REMIX_PREFIX}${t}`, LIMITS.title);
 }
 
 /**

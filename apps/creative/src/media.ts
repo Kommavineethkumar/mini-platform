@@ -16,6 +16,7 @@
 // Everything in this file but `shrinkPicture` and `peekText` is pure, so the tests check it without a browser.
 
 import { smallPicture } from "@mini/sdk/picture";
+import { cut } from "./cut";
 
 /** Creative's own Labs switch, in its manifest (default off). Only making these cards needs it; showing them does not. */
 export const MEDIA_SETTING = "labsMediaCards";
@@ -152,7 +153,7 @@ export function mozLink(text: string): { url: string; title?: string } | null {
 export function cleanWords(text: string): string | null {
   const t = scrub(text, " ", false).replace(/\s+/g, " ").trim();
   if (t === "") return null;
-  return t.length > MEDIA_LIMITS.title ? `${t.slice(0, MEDIA_LIMITS.title - 1).trimEnd()}…` : t;
+  return t.length > MEDIA_LIMITS.title ? `${cut(t, MEDIA_LIMITS.title - 1).trimEnd()}…` : t;
 }
 
 /**
@@ -227,9 +228,9 @@ export function cardWords(m: Incoming): string {
     const u = linkAddress(m.url);
     return u ? linkLine(u) : m.url;
   }
-  const name = stem(cleanWords(m.file.name) ?? "").slice(0, MEDIA_LIMITS.name);
+  const name = cut(stem(cleanWords(m.file.name) ?? ""), MEDIA_LIMITS.name);
   if (m.kind === "picture") return name === "" || PLAIN_NAMES.test(name) ? "A picture" : name;
-  return cleanWords(m.file.name)?.slice(0, MEDIA_LIMITS.name) ?? "A file";
+  return cut(cleanWords(m.file.name) ?? "A file", MEDIA_LIMITS.name);
 }
 
 /** A site's name to show: its host without a leading `www.`. */
@@ -313,12 +314,12 @@ export function peekOf(text: string): string | null {
     .split("\n").map((l) => l.replace(/\s+$/, "")).filter((l, i, all) => l !== "" || (i > 0 && all[i - 1] !== ""));
   const kept = lines.slice(0, 5).join("\n").trim();
   if (kept === "") return null;
-  return kept.length > MEDIA_LIMITS.peek ? `${kept.slice(0, MEDIA_LIMITS.peek - 1).trimEnd()}…` : kept;
+  return kept.length > MEDIA_LIMITS.peek ? `${cut(kept, MEDIA_LIMITS.peek - 1).trimEnd()}…` : kept;
 }
 
 /** The media a file card carries: name, kind and size, and a peek when one was read. */
 export function fileMedia(file: { name: string; type: string; size: number }, peek?: string | null): FileMedia {
-  const name = (cleanWords(file.name) ?? "A file").slice(0, MEDIA_LIMITS.name);
+  const name = cut(cleanWords(file.name) ?? "A file", MEDIA_LIMITS.name);
   const type = TYPE.test(file.type.toLowerCase()) ? file.type.toLowerCase() : "";
   return { k: "file", name, type, size: Math.max(0, Math.floor(file.size)), ...(peek ? { peek } : {}) };
 }
@@ -355,7 +356,7 @@ export async function peekText(file: Blob & { name: string; type: string }): Pro
 export async function mediaOf(m: Incoming): Promise<{ text: string; media: CardMedia } | null> {
   if (m.kind === "link") {
     const media = linkMedia(m.url, m.title);
-    return media ? { text: cardWords(m).slice(0, 500), media } : null;
+    return media ? { text: cut(cardWords(m), 500), media } : null;
   }
   if (m.kind === "picture") {
     const media = await shrinkPicture(m.file);

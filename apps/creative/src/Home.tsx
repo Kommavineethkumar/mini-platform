@@ -1,5 +1,6 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
+import { cut } from "./cut";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { shortLinks } from "./CardWords";
@@ -486,7 +487,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
   // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
   const nameSession = (v: string) => {
-    const words = v.slice(0, LIMITS.title);
+    const words = cut(v, LIMITS.title);
     setTitle(words); setFailed(false);
     const chosen = kindChosen && words.trim() !== "";
     setKindChosen(chosen);
