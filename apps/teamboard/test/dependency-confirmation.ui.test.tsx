@@ -174,7 +174,7 @@ it.each(["restored exact blocker", "kept only the same-title neighbour"] as cons
       await act(async () => { resolve({ task: reply }); await held; });
       expect(removeButtons()).toHaveLength(restored ? 2 : 1);
       expect(search.value).toBe("Waiting on QA");
-      if (restored) expect.soft(root.querySelector('[role="status"]')?.textContent).toBe(message);
+      if (restored) expect.soft(root.querySelector('p[role="status"]')?.textContent).toBe(message);
       else expect(root.textContent).not.toContain(message);
       expect(onChanged).not.toHaveBeenCalled();
       await show({ ...current, updatedAt: 4, blockedBy: [neighbour] });
