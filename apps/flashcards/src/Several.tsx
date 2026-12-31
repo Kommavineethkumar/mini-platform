@@ -11,9 +11,12 @@ export const ORDERS: { value: Order; label: string }[] = [{ value: "added", labe
 const KEY = "cards:order";
 const isOrder = (v: unknown): v is Order => ORDERS.some((o) => o.value === v);
 
+/** Made once: `localeCompare` with options makes one for every two cards, which was most of the time a full deck took. */
+const byFront = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 /** Hardest: forgotten most often, then the ones that come back soonest for how well they are known. */
 export function ordered<T extends Card>(cards: readonly T[], order: Order): T[] {
-  if (order === "az") return [...cards].sort((a, b) => a.front.localeCompare(b.front, undefined, { numeric: true, sensitivity: "base" }));
+  if (order === "az") return [...cards].sort((a, b) => byFront.compare(a.front, b.front));
   if (order === "hard") return [...cards].sort((a, b) => b.plan.lapses - a.plan.lapses || a.plan.ease - b.plan.ease);
   return [...cards];
 }
