@@ -36,6 +36,15 @@ async function fill() {
   await run("bills.cancel.v1", { name: "News" });
 }
 
+it("takes how often from beside the amount where no column says it", async () => {
+  await bring("Name,Price\nDomain,$14.50/yr\nPaper,$3 per week\nMusic,$9.99/mo\nTax,$80 per quarter\nStorage,$20 per annum\nRent,$900\n");
+  expect((await list()).map((b) => [b.name, b.amount, b.howOften, b.perYear]).sort()).toEqual([["Domain", 14.5, "every year", 14.5], ["Music", 9.99, "every month", 119.88], ["Paper", 3, "every week", 156], ["Rent", 900, "every month", 10800], ["Storage", 20, "every year", 20], ["Tax", 80, "every 3 months", 320]]);
+});
+it("goes on from a day without a year that has just been, and does not wait for it until next year", async () => {
+  // Today is 24 December: the 20th was four days ago.
+  await bring("Name,Amount,Due,How often\nMusic,10,20 Dec,monthly\nPaper,3,22 Dec,weekly\nDomain,12,20 Dec,yearly\nPhone,25,5 Jan,monthly\n");
+  expect((await list()).map((b) => [b.name, b.next]).sort()).toEqual([["Domain", "2027-12-20"], ["Music", "2027-01-20"], ["Paper", "2026-12-29"], ["Phone", "2027-01-05"]]);
+});
 it("cuts a long name before an emoji, never through it", async () => {
   const long = `${"n".repeat(59)}😀 more`;
   await bring(`Name,Amount\n${long},5\n`);
