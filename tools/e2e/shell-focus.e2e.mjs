@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { startRealHost } from "./lib.mjs";
+import { openSettingsTab, startRealHost } from "./lib.mjs";
 import { redact } from "./relay-meter.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
@@ -124,8 +124,18 @@ try {
   await page.keyboard.type("echo shell-focus-keyboard\n");
   await until("keyboard PTY output", async () => (await output()).split(/\r?\n/).includes("shell-focus-keyboard"));
   console.log("ok Find and Escape preserve keyboard input");
-  await page.setViewportSize({ width: 1000, height: 800 }); await probe("rail");
+  // A narrow window hides the sidebar completely, unless the person keeps a strip of icons there: they do, for this one.
+  const whenHidden = async (choice) => {
+    await openSettingsTab(page, "Appearance", "Look");
+    await page.locator('[data-setting="sidebar-collapse"]').getByRole("radio", { name: choice, exact: true }).click();
+    await click("Terminal");
+  };
+  await whenHidden("Show icons");
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.locator(".shell.rail").waitFor();
+  await probe("rail");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await whenHidden("Hide completely");
   await probe("launcher-strip", async () => {
     await page.getByRole("button", { name: "Sidebar menu: layout", exact: true }).click();
     await page.getByRole("menuitem", { name: "More…" }).click();
@@ -134,6 +144,8 @@ try {
   });
   await probe("sidebar-sheet", async () => {
     await page.setViewportSize({ width: 760, height: 800 });
+    // The bars this size of window had last come back once it rests (state/bars.ts, REST_MS). This is about the focus after that.
+    await sleep(500);
     await page.getByRole("button", { name: "Show sidebar", exact: true }).click();
   });
   await page.setViewportSize({ width: 1440, height: 900 });
