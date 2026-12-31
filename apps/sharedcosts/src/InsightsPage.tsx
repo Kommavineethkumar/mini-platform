@@ -17,7 +17,7 @@ import { capital, countWord, stateWords } from "./words";
 /** What the insights are asked for: a period by its name, or the first and the last day. */
 export type Asked = { period: Period } | Range;
 type Choice = Period | "days";
-const CHOICES: Record<Choice, string> = { all: "All time", "this-month": "This month", "last-month": "Last month", "this-year": "This year", days: "Choose days" };
+const CHOICES: Record<Choice, string> = { all: "All time", "this-month": "This month", "last-month": "Last month", "this-year": "This year", "last-year": "Last year", days: "Choose days" };
 /** Rows drawn at first; a button draws the rest. */
 const BARS = 12, PEOPLE = 10, COSTS = 12;
 
