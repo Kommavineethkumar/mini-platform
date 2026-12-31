@@ -307,7 +307,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved, or found so by a Save. */ missing?: boolean; /** The same for a file with no edits, seen in passing: only the status bar says it. */ gone?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -1293,6 +1293,7 @@ export function App() {
     const same = !desks.tab(path)?.external && saved.current.get(path)?.toString() === disk.replace(/\r\n?/g, "\n");
     if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
     noteEnding(path, disk);
+    if (!same && saved.current.has(path) && !isEdited(path)) { patchTab(path, { missing: false, unavailable: false }); void reload(path, true); return; } // no text of the person's to compare it with
     patchTab(path, { missing: false, unavailable: false, external: !same, ...(mtime === undefined ? {} : { mtime }) });
   }, [patchTab]);
 
@@ -1382,7 +1383,7 @@ export function App() {
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
-        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, gone: false, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
         autoFailed.current.delete(p); unsure.current.delete(p);
         const said = autoSaid.current.get(p);
@@ -1673,8 +1674,9 @@ export function App() {
           if (seq !== contextSeq.current) return;
           const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now) return;
-          // Moved or deleted: a file with nothing to lose stays as it is, one with edits says so.
-          if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
+          // Moved or deleted: one with edits says so over the text, one with nothing to lose in the status bar.
+          if (st.exists === false) { if (now.dirty || isEdited(now.path)) { if (!now.missing) patchTab(now.path, { missing: true }); } else if (!now.gone) patchTab(now.path, { gone: true }); return; }
+          if (now.gone) patchTab(now.path, { gone: false });
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime && !undone(now)) return;
           await follow(now.path, await fsx.read(now.path), st.mtime, seq);
@@ -3447,7 +3449,7 @@ export function App() {
   // A plain error note that comes with "changed on disk" (a refused save) shows with that banner as one notice: the banner
   // holds the way out (Compare versions, Save a copy).
   const notices: JSX.Element[] = [];
-  const goneFile = !!tab?.missing && !!tab.dirty, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
+  const goneFile = !!tab?.missing, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
   const failCard = premended && saveFail && saveFail.text === error && saveFail.path === tab?.path;
   const errorNote = !error ? null : failCard && saveFail ? (
     <div key="error" class="ed-save-fail" data-failure={saveFail.card.kind}>
@@ -3763,7 +3765,7 @@ export function App() {
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           {since.paused && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" title="The files that changed since the command last passed" onClick={since.resume}>Back to what changed</button>}
           <RunStatus run={runOver} held={runErrors.shown} />
-          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
+          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : goneFile || tab.gone ? <span class="sb unsaved">Not in the folder any more</span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
           {/* Said to a screen reader only; one unseen space tells the second save of a file from the first. */}
           <span class="ed-problem-said" role="status">{savedSaid.n ? `Saved ${savedSaid.name}${savedSaid.n % 2 ? "" : "\u00a0"}` : ""}</span>
           {/* Last, so it stays where it is while the rest of the bar comes and goes. */}
