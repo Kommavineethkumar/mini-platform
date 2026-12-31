@@ -266,11 +266,11 @@ function drawTrip() {
   if (view !== "trip") { mini.viewing?.(); return; }
   if (!t) { show(TABS.some((x) => x.dataset.view === from) ? from : "trips"); return; }
   mini.viewing?.("trips", t.id);
-  const all = bookingsOf(t), people = travellersOf(t), said = changesOf(t), open = openOf(t).sort(soon), cost = all.filter(goes).reduce((n, b) => n + (b.price || 0), 0), money = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const all = bookingsOf(t), people = travellersOf(t), said = changesOf(t), open = openOf(t).sort(soon), cost = Math.round(all.filter(goes).reduce((n, b) => n + (b.price || 0), 0) * 100) / 100, money = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
   const fact = (name, inside) => inside && make("div", "", make("dt", "", name), make("dd", "", inside));
   $("trip").replaceChildren(...[make("div", "", tripState(t), make("h2", "", t.trip)),
     make("dl", "facts", fact("Client", t.client?.name && (t.client.ref ? button(t.client.name, "press", () => clients.show(t.client), "client") : t.client.name)), fact("When", t.start ? range(t.start, t.back) : "No dates yet"), fact("Who looks after it", takes(t)), fact("How far", t.state), fact("Price agreed", t.price !== null && money(t.price)), fact("Costs us", cost > 0 && money(cost))),
-    t.price !== null && cost > t.price && make("p", "bad", `The bookings cost ${money(cost - t.price)} more than the price agreed.`),
+    t.price !== null && cost - t.price > 0.004 && make("p", "bad", `The bookings cost ${money(cost - t.price)} more than the price agreed.`),
     t.notes && make("div", "note", mini.long(t.notes)),
     make("div", "toolbar", changer("Change", "", "trips", t.id, () => edit("trips", { id: t.id }), "change"), all.some(goes) && button("Copy the plan for the client", "", () => copyText("The plan for the client", () => planWords(t)), "plan"), people.some((p) => papersOf(p).some((x) => !x.done)) && button("Copy what we still need", "quiet", () => copyText("What we still need", () => paperWords(t)), "need"), talk("trips", t))].filter(Boolean));
   $("open-box").hidden = !open.length;
