@@ -1,6 +1,6 @@
 // "Back up notes" (`notes.backup.v1`): many notes as Markdown files, some at a time. Pure: bundled into worker.js. Each file is
 // what `notes.export.v1` gives for the note. Whoever asked saves the files; nothing here touches the disk.
-import { clampLimit, requireId, titleOf, type Note } from "./core";
+import { clampLimit, requireId, titleOf, type Note, wrongInput } from "./core";
 import { exportFileName, noteMarkdown } from "./portable";
 import { msOf } from "./todos/list";
 
@@ -25,10 +25,10 @@ export function backupAsk(input: BackupInput | undefined, now: number): BackupAs
   const cursor = input?.cursor;
   // The cursor is the last note of the call before; an empty one is where a recipe starts.
   if (cursor !== undefined && cursor !== null && cursor !== "") {
-    try { requireId(cursor); } catch { throw new Error('"cursor" must be the cursor of the answer before'); }
+    try { requireId(cursor); } catch { throw wrongInput('"cursor" must be the cursor of the answer before'); }
   }
   const changed = input?.changed;
-  if (changed !== undefined && changed !== null && !Object.hasOwn(CHANGED, changed)) throw new Error('"changed" must be anyTime, last7Days or last30Days');
+  if (changed !== undefined && changed !== null && !Object.hasOwn(CHANGED, changed)) throw wrongInput('"changed" must be anyTime, last7Days or last30Days');
   const days = changed ? CHANGED[changed] : 0;
   return { since: msOf(input?.sinceMs, "sinceMs") ?? (days ? now - days * 86_400_000 : 0), limit: clampLimit(input?.limit, BACKUP_MOST, BACKUP_ALL), ...(cursor ? { cursor } : {}), ...(input?.sayWhatIsLeft === true ? { sayLeft: true as const } : {}) };
 }

@@ -2,6 +2,7 @@
 // the edit a choice makes; and what a paste becomes (spreadsheet cells as a table, a web address over words as a link).
 // Every edit is one stretch of the text replaced by another, so one Undo takes it back.
 
+import { folded } from "../accents";
 import { newColumns } from "../columns/model";
 import { OFFERED } from "../rich/box";
 
@@ -109,7 +110,7 @@ export function askedPart(now: Asked | null, isTitle: (title: string) => boolean
   return cut > 0 && title && isTitle(title) ? { kind: "part", at: now.at, query: now.query.slice(cut + 1), title } : null;
 }
 /** The parts whose heading a typed word is in, in the note's own order. */
-export const matchParts = <T extends { heading: string }>(query: string, parts: readonly T[]): T[] => { const q = query.trim().toLowerCase(); return q ? parts.filter((p) => p.heading.toLowerCase().includes(q)) : [...parts]; };
+export const matchParts = <T extends { heading: string }>(query: string, parts: readonly T[]): T[] => { const q = folded(query.trim()); return q ? parts.filter((p) => folded(p.heading).includes(q)) : [...parts]; };
 
 /** The choices a typed word leaves, best first: the label's own start, then a later word of it, then its other names. */
 export function matchChoices(query: string, choices: readonly AddChoice[] = ADD_CHOICES): AddChoice[] {
@@ -129,7 +130,7 @@ export const NOTE_ROWS = 8;
 const LINKABLE = /^[^[\]|\n]+$/;
 /** Note titles for "[[", in the order given (most recent first) among equals: a title's start, then a word's, then anywhere. */
 export function matchTitles(query: string, titles: readonly string[], max = NOTE_ROWS): string[] {
-  const q = query.trim().toLowerCase();
+  const q = folded(query.trim());
   const seen = new Set<string>();
   const groups: [string[], string[], string[]] = [[], [], []];
   for (const raw of titles) {
@@ -137,9 +138,9 @@ export function matchTitles(query: string, titles: readonly string[], max = NOTE
     // A title that holds link marks cannot be pointed at by one.
     if (!title || seen.has(key) || !LINKABLE.test(title)) continue;
     seen.add(key);
-    const at = key.indexOf(q);
+    const low = folded(title), at = low.indexOf(q);
     if (at < 0) continue;
-    groups[at === 0 ? 0 : key.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : 2].push(title);
+    groups[at === 0 ? 0 : low.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : 2].push(title);
     if (groups[0].length >= max) break;
   }
   return groups.flat().slice(0, max);
