@@ -350,6 +350,7 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
+  const dirsRef = useRef(dirs); dirsRef.current = dirs;
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [savedSaid, setSavedSaid] = useState({ name: "", n: 0 });
@@ -384,6 +385,13 @@ export function App() {
   const setSaveAs = (next: SaveAsDraft | null) => {
     activeSaveAs.current = next;
     paintSaveAs(next);
+  };
+  /** Save a copy starts with a name that is free, beside the file: a bare name typed there would go to the top of the workspace. */
+  const askCopy = (path: string) => {
+    const taken = new Set((dirsRef.current[dirname(path)]?.entries ?? []).map((e) => e.name.toLowerCase()));
+    let n = 1;
+    while (taken.has(basename(copyPath(path, n)).toLowerCase())) n++;
+    setSaveAs({ token: Symbol(), path, name: copyPath(path, n), closeAfter: false, copy: true });
   };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
@@ -1337,7 +1345,7 @@ export function App() {
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
-    if (t.unavailable && !t.missing) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
+    if (t.unavailable && !t.missing) { askCopy(p); return false; }
     if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? "", closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
@@ -3478,11 +3486,11 @@ export function App() {
       <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
         details={saveFail.card.details} level={2} focusAction
         action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
-          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
+          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); askCopy(path); } }
           : undefined} />
     </div>
   ) : <div key="error" class="ed-note"><ErrorNote error={error} />
-    {readOnly && readOnly.text === error && readOnly.path === tab?.path && <Button size="sm" onClick={() => { setError(null); setSaveAs({ token: Symbol(), path: readOnly.path, name: "", closeAfter: false, copy: true }); }}>Save a copy</Button>}
+    {readOnly && readOnly.text === error && readOnly.path === tab?.path && <Button size="sm" onClick={() => { setError(null); askCopy(readOnly.path); }}>Save a copy</Button>}
   </div>;
   const errorWithDisk = changedOnDisk && !failCard;
   if (errorNote && !errorWithDisk) notices.push(errorNote);
@@ -3499,14 +3507,14 @@ export function App() {
   );
   if (goneFile && tab) notices.push(
     <Banner key="missing" class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button></>}>
+      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button></>}>
       {tab.name} was moved or deleted. Your text is still here, but it is not saved.
     </Banner>,
   );
   if (changedOnDisk && tab) notices.push(<Fragment key="external">
     {errorWithDisk && errorNote}
     <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
       {tab.name} changed on disk while you have unsaved edits.
     </Banner>
   </Fragment>);

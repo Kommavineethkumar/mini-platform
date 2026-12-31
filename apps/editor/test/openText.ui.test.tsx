@@ -435,3 +435,15 @@ it("says that a file is read-only, not that it is elsewhere, and offers a copy o
   expect(host.disk["notes.txt"]).toBe("one\n");
   expect(root.textContent).not.toContain("Could not save");
 });
+
+it("Save a copy starts with a free name beside the file", async () => {
+  host.disk["notes copy.txt"] = "older copy\n";
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"]')?.click(); }); await flush();
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await press("Save a copy");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("notes copy 2.txt");
+  await pressDialog("Create copy");
+  expect(host.disk["notes copy 2.txt"]).toBe("one\nmine");
+  expect(host.disk["notes copy.txt"]).toBe("older copy\n");
+});
