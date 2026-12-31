@@ -376,6 +376,8 @@ export class LiveSession {
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
   private findGeneration = 0;
+  /** The look for matches in new output that waits for the end of a drag. */
+  private lookLater: (() => void) | null = null;
   private offs: (() => void)[] = [];
   /** Stream position handed to xterm so far (`null`: nothing yet, or the host gives no positions). It belongs to the session, not to a link. */
   private at: number | null = null;
@@ -837,6 +839,9 @@ export class LiveSession {
   private onMouseUp = () => {
     this.stopListeningForUp();
     this.dragging = false;
+    const look = this.lookLater;
+    this.lookLater = null;
+    look?.();
     this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
   };
@@ -1374,6 +1379,19 @@ export class LiveSession {
         this.term.loadAddon(addon);
         const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
         this.offs.push(() => res.dispose());
+        // New output has the addon look again, by itself (`noScroll`), and it selects the match it finds: over what the person had selected
+        // meanwhile, which was then not what Copy copied. So theirs is put back, and nothing is looked for while they drag.
+        type Inner = { noScroll: boolean };
+        const look = addon.findPrevious.bind(addon) as (q: string, so?: ISearchOptions, inner?: Inner) => boolean;
+        const previous = (q: string, so?: ISearchOptions, inner?: Inner): boolean => {
+          if (!inner?.noScroll) return look(q, so, inner);
+          if (this.dragging) { this.lookLater = () => { previous(q, so, inner); }; return false; }
+          const own = this.foundSelection ? undefined : this.term.getSelectionPosition();
+          const hit = look(q, so, inner);
+          if (own) this.term.select(own.start.x, own.start.y, (own.end.y - own.start.y) * this.term.cols + own.end.x - own.start.x);
+          return hit;
+        };
+        addon.findPrevious = previous;
         this.search = addon;
         return addon;
       }, () => { this.searchReady = null; return null; });
@@ -1383,6 +1401,7 @@ export class LiveSession {
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
     const generation = ++this.findGeneration;
+    this.lookLater = null;
     if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); this.highlights?.finding(false); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
@@ -1399,7 +1418,7 @@ export class LiveSession {
     this.setFound(true, hit);
     return hit;
   }
-  clearFind(): void { this.findGeneration++; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.lookLater = null; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** The colours that mark something found, readable in this session's scheme. */
   findColors(): ReturnType<typeof findColors> { return findColors(themeIsDark(this.themeId, this.dark)); }
