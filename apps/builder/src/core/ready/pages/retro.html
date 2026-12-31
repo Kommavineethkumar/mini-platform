@@ -202,6 +202,8 @@ function dueWords(a) {
   if (a.done) return `by ${shortDate(a.due)}`;
   return a.due === inDays(0) ? "today" : a.due === inDays(1) ? "tomorrow" : isLate(a) ? `was due ${shortDate(a.due)}` : `by ${shortDate(a.due)}`;
 }
+/** The same for what is read on another day too: a text that was copied, or Home. */
+const dueOn = (a) => (a.due ? `${isLate(a) ? "was due" : "by"} ${shortDate(a.due)}` : "");
 /** The notes of a column as they stand on the board. */
 function notesOf(s, col) {
   const list = s.notes.filter((n) => n.col === col);
@@ -214,7 +216,7 @@ function tellMini() {
   const mine = sessions.filter((s) => !s.demo);
   if (!mine.length) { save("widget", null); return; }
   const open = everyAction().filter(({ a, s }) => !a.done && !s.demo), all = mine.flatMap((s) => s.actions);
-  if (open.length) save("widget", { label: "Agreed and still open", caption: count(open.length, "action"), items: open.slice(0, 8).map(({ a }) => ({ title: a.text, subtitle: [a.who, dueWords(a)].filter(Boolean).join(", "), ...(isLate(a) ? { tint: "warn" } : {}) })) });
+  if (open.length) save("widget", { label: "Agreed and still open", caption: count(open.length, "action"), items: open.slice(0, 8).map(({ a }) => ({ title: a.text, subtitle: [a.who, dueOn(a)].filter(Boolean).join(", "), ...(isLate(a) ? { tint: "warn" } : {}) })) });
   else save("widget", { value: all.length ? "All done" : count(byDate().filter((s) => !s.demo)[0].notes.length, "note"), label: all.length ? "What you agreed" : "Last look back", caption: byDate().filter((s) => !s.demo)[0].name });
 }
 function keep() { save("sessions", sessions); save("current", currentId); tellMini(); }
@@ -471,7 +473,7 @@ function summaryOf(s) {
   const byVotes = (c) => s.notes.filter((n) => n.col === c.id).sort((a, b) => b.votes - a.votes);
   return [`${s.name}, ${longDate(s.date)}`,
     ...s.columns.map((c) => [c.name, ...(byVotes(c).length ? byVotes(c).map(note) : ["- Nothing written"])].join("\n")),
-    ["What we agreed", ...(s.actions.length ? s.actions.map((a) => `- ${a.done ? "Done: " : ""}${[a.text, a.who, dueWords(a)].filter(Boolean).join(", ")}`) : ["- Nothing yet"])].join("\n")].join("\n\n");
+    ["What we agreed", ...(s.actions.length ? s.actions.map((a) => `- ${a.done ? "Done: " : ""}${[a.text, a.who, dueOn(a)].filter(Boolean).join(", ")}`) : ["- Nothing yet"])].join("\n")].join("\n\n");
 }
 async function copySummary() {
   const area = $("sum-text");
