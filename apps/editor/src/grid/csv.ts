@@ -232,6 +232,17 @@ export function deleteCols(t: Table, a: number, b: number): Change[] {
   return out;
 }
 
+/** Where columns came in or went between two readings of a table, judged by its first row, and how many (less than 0: went). Null when it is as wide as it was. */
+export function movedCols(was: Table, now: Table): { at: number; by: number } | null {
+  const by = now.cols - was.cols, least = Math.min(rowLen(was, 0), rowLen(now, 0));
+  if (!by) return null;
+  // The first row is as long as it was: only a longer row under it grew or shrank, at its end.
+  if (rowLen(was, 0) === rowLen(now, 0)) return { at: Math.min(was.cols, now.cols), by };
+  let i = 0;
+  while (i < least && cellValue(was, 0, i) === cellValue(now, 0, i)) i++;
+  return { at: i, by };
+}
+
 /** The cell a position of the text is in. */
 export function cellAt(t: Table, pos: number): { row: number; col: number } {
   if (!t.rows) return { row: 0, col: 0 };

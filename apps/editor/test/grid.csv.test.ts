@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Change, MAX_ROWS, type Table, applyChanges, cellAt, cellStart, cellValue, colLetter, deleteCols, deleteRows, detectDelim, encodeCell, fromClipboard, insertCol, insertRow, isNumericCol, parseTable, rowLen, setCells, stats, toClipboard, toNumber, usesDecimalComma, viewAfterDelete, viewAfterInsert, viewRows } from "../src/grid/csv";
+import { type Change, MAX_ROWS, type Table, applyChanges, cellAt, cellStart, cellValue, colLetter, deleteCols, deleteRows, detectDelim, encodeCell, fromClipboard, insertCol, insertRow, isNumericCol, movedCols, parseTable, rowLen, setCells, stats, toClipboard, toNumber, usesDecimalComma, viewAfterDelete, viewAfterInsert, viewRows } from "../src/grid/csv";
 import { isGridPath, keepLineEndings } from "../src/grid/eol";
 
 const table = (text: string, delim = ","): Table => { const p = parseTable(text, delim); if (!p.ok) throw new Error(p.reason); return p.table; };
@@ -150,4 +150,14 @@ describe("line endings at a save", () => {
   it("gives back the same bytes for the same text", () => {
     for (const disk of ["a\r\nb\r\n", "a\r\nb\nc", "\r\n\r\n", "x\r\n"]) expect(keepLineEndings(disk, disk.replace(/\r\n?/g, "\n"))).toBe(disk);
   });
+});
+
+it("says where columns came in or went, from the first row", () => {
+  const moved = (was: string, now: string) => { const a = parseTable(was, ","), b = parseTable(now, ","); return a.ok && b.ok ? movedCols(a.table, b.table) : undefined; };
+  expect(moved("a,b,c\n1,2,3\n", "b,c\n2,3\n")).toEqual({ at: 0, by: -1 });
+  expect(moved("a,d\n1,2\n", "a,b,c,d\n1,,,2\n")).toEqual({ at: 1, by: 2 });
+  expect(moved("a,b\n", "a,b,c\n")).toEqual({ at: 2, by: 1 });
+  expect(moved("a,b\n1,2\n", "x,b\n1,3\n")).toBeNull();
+  expect(moved("a\n1,2,3\n", "a\n1,2,3,4\n")).toEqual({ at: 3, by: 1 }); // a short first row says nothing of it
+  expect(moved("", "a,b\n")).toEqual({ at: 0, by: 2 });
 });

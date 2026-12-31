@@ -10,7 +10,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { type CellEdit, type Change, type Sort, type Table, cellAt, cellStart, cellValue, colLetter, deleteCols, deleteRows, detectDelim, fromClipboard, insertCol, insertRow, isNumericCol, parseTable, rowFrom, rowLen, rowTo, setCells, stats, toClipboard, usesDecimalComma, viewAfterDelete, viewAfterInsert, viewRows } from "./csv";
+import { type CellEdit, type Change, type Sort, type Table, cellAt, cellStart, cellValue, colLetter, deleteCols, deleteRows, detectDelim, fromClipboard, insertCol, insertRow, isNumericCol, movedCols, parseTable, rowFrom, rowLen, rowTo, setCells, stats, toClipboard, usesDecimalComma, viewAfterDelete, viewAfterInsert, viewRows } from "./csv";
 import type { GridLink } from "./link";
 
 const HEAD = 30, MIN_W = 48, MAX_W = 340, NEW_W = 120, OVER = 6;
@@ -82,14 +82,18 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
 
   // ------------------------------------------------------------------ reading the document
   const font = (): string => { const s = getComputedStyle(root.current ?? document.body); return `500 ${root.current ? s.fontSize : `${12 * (Number.parseFloat(s.getPropertyValue("--text-scale")) || 1)}px`} ${s.fontFamily || "sans-serif"}`; };
-  /** Read the document again. `keepView`: the rows as shown stay in their order (an edit must not make its row jump away). */
-  const load = (keepView?: number[] | null): boolean => {
+  /** Read the document again. `keepView`: the rows as shown stay in their order (an edit must not make its row jump away). `elsewhere`: the change was not made by a button here, which moves the sort and the widths itself. */
+  const load = (keepView?: number[] | null, elsewhere = false): boolean => {
     const v = view();
     if (!v) return false;
     const doc = v.state.doc, had = model.current, text = had?.doc === doc ? had.table.text : doc.toString();
     const p = had?.doc === doc ? { ok: true as const, table: had.table } : parseTable(text, had && had.table.rows > 0 ? had.table.delim : detectDelim(text, name));
     if (!p.ok) { refusal.current = p.reason; if (had) refuse.current(p.reason); return false; }
-    const t = p.table, L = look.current;
+    const t = p.table, L = look.current, moved = elsewhere && had ? movedCols(had.table, t) : null;
+    // A column that an Undo brings back or takes away: the sort and the widths stay with the columns they were for.
+    if (moved && moved.by > 0) L.widths.splice(moved.at, 0, ...Array.from({ length: moved.by }, (_, i) => fitCol(t, moved.at + i, font())));
+    else if (moved) L.widths.splice(moved.at, -moved.by);
+    if (moved && L.sort && L.sort.col >= moved.at) L.sort = moved.by < 0 && L.sort.col < moved.at - moved.by ? null : { ...L.sort, col: L.sort.col + moved.by };
     if (L.sort && L.sort.col >= t.cols) L.sort = null;
     const cols = Math.max(1, t.cols);
     for (let c = L.widths.length; c < cols; c++) L.widths.push(t.rows ? fitCol(t, c, font()) : NEW_W * 1.5);
@@ -223,7 +227,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
     if (!v || !m) return;
     if (v.state.doc !== m.doc) {
       const e = editing.current;
-      if (!load()) { if (e && area.current && area.current.value !== e.was) lost(area.current.value); editing.current = null; return; }
+      if (!load(undefined, true)) { if (e && area.current && area.current.value !== e.was) lost(area.current.value); editing.current = null; return; }
       const now = model.current;
       if (e && now) {
         const line = (r: number) => (r < now.table.rows ? now.table.text.slice(rowFrom(now.table, r), rowTo(now.table, r)) : "");
@@ -252,7 +256,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
     own.current = true;
     let did = false;
     try { did = which(v); } finally { own.current = false; }
-    if (did && load()) followCaret();
+    if (did && load(undefined, true)) followCaret();
   };
 
   const live = useRef({ endEdit, outside, putCaret, followCaret });
