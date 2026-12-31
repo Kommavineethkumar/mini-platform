@@ -5,6 +5,9 @@
 // element under them. Shift+Escape (the tail's unfurl key) is passed on as `unfurl` unless the app took it first. A
 // password field's caret is never reported. Touch is never looked at (the island is the surface for touch).
 //
+// While nothing runs the shell says so (`quiet: true`): there is no tail to place, so nothing is measured or sent for a letter or a
+// move of the pointer, and only Shift+Escape is passed on. Where the pointer rests is told once when something starts.
+//
 // With the lab off, or in a shell that never sends `tail.watch`, nothing here listens.
 import type { TailRect } from "@mini/types/tail";
 
@@ -32,20 +35,37 @@ const isPassword = (el: Element | null) => !!el && el.tagName === "INPUT" && (el
 const px = (v: string | undefined) => { const n = Number.parseFloat(v ?? ""); return Number.isFinite(n) ? n : 0; };
 const lineOf = (cs: CSSStyleDeclaration) => px(cs.lineHeight) || px(cs.fontSize) * 1.25 || 16;
 
+/** The hidden copies stand in a tree of their own under one box that stays, so a page whose rules ask what it holds (`:has()`)
+ *  is not styled again from its root each time one comes and goes. */
+const rooms = new WeakMap<Document, { box: HTMLElement; room: ShadowRoot }>();
+function roomIn(doc: Document): ShadowRoot {
+  const had = rooms.get(doc);
+  if (had?.box.isConnected) return had.room;
+  const box = doc.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = "position:absolute;top:0;left:-9999px;width:0;height:0;overflow:hidden;visibility:hidden;contain:strict";
+  const room = box.attachShadow({ mode: "closed" });
+  doc.body.appendChild(box);
+  rooms.set(doc, { box, room });
+  return room;
+}
+/** Take the hidden box away again, when nobody asks for the caret any more. */
+export function dropCaretRoom(doc: Document): void { rooms.get(doc)?.box.remove(); rooms.delete(doc); }
+
 /** The place of the first character of `after` in a hidden copy of the field that holds `before` and then it. */
 function placeIn(f: Field, doc: Document, cs: CSSStyleDeclaration, before: string, after: string, firstLine: boolean): { left: number; top: number } {
   const div = doc.createElement("div");
   const st = div.style as unknown as Record<string, string>;
   for (const p of MIRROR) st[p] = (cs as unknown as Record<string, string>)[p] ?? "";
   if (!firstLine) st.textIndent = "0";
-  st.position = "absolute"; st.visibility = "hidden"; st.top = "0"; st.left = "-9999px"; st.overflow = "hidden";
+  st.position = "absolute"; st.visibility = "hidden"; st.top = "0"; st.left = "0"; st.overflow = "hidden";
   st.whiteSpace = f.tagName === "INPUT" ? "pre" : "pre-wrap";
   if (f.tagName !== "INPUT") st.overflowWrap = "break-word";
   div.textContent = before;
   const mark = doc.createElement("span");
   mark.textContent = after || ".";
   div.appendChild(mark);
-  doc.body.appendChild(div);
+  roomIn(doc).appendChild(div);
   const at = { left: mark.offsetLeft, top: mark.offsetTop };
   div.remove();
   return at;
@@ -107,10 +127,17 @@ export function readCaret(doc: Document): TailRect | null {
   return editableCaret(doc);
 }
 
-/** Tell the shell where the pointer and the caret are in `doc`. Returns a function that stops. */
-export function installTail(t: TailTransport, doc: Document): () => void {
+export interface TailWatch {
+  stop(): void;
+  /** Nothing runs, so there is no tail to place: only Shift+Escape is passed on until this is false again. */
+  quiet(on: boolean): void;
+}
+
+/** Tell the shell where the pointer and the caret are in `doc`, until it is stopped. */
+export function installTail(t: TailTransport, doc: Document): TailWatch {
   const win = doc.defaultView;
-  if (!win) return () => {};
+  if (!win) return { stop: () => {}, quiet: () => {} };
+  let quiet = false;
   let point: { x: number; y: number } | null = null;
   let pointTimer: ReturnType<typeof setTimeout> | null = null;
   let caretTimer: ReturnType<typeof setTimeout> | null = null;
@@ -124,7 +151,7 @@ export function installTail(t: TailTransport, doc: Document): () => void {
   const move = (e: PointerEvent) => {
     if (!e.isTrusted || e.pointerType === "touch") return;
     point = { x: r1(e.clientX), y: r1(e.clientY) };
-    pointTimer ??= setTimeout(flushPoint, TAIL_POINT_MS);
+    if (!quiet) pointTimer ??= setTimeout(flushPoint, TAIL_POINT_MS);
   };
   // A `pointerover` that comes from nothing is the pointer arriving in this document. It can arrive without moving: the
   // shell's tail slid under a resting pointer and on again (which this document saw as the pointer leaving, and said so).
@@ -134,11 +161,11 @@ export function installTail(t: TailTransport, doc: Document): () => void {
     if (!e.isTrusted || e.relatedTarget || e.pointerType === "touch") return;
     if (pointTimer) { clearTimeout(pointTimer); pointTimer = null; }
     point = null;
-    t.post("tail.at", { out: true });
+    if (!quiet) t.post("tail.at", { out: true });
   };
   // Typing: an edit, or a key that moves the caret. Only that something was typed is used here, never which key.
   const typed = (e: Event) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || quiet) return;
     caretTimer ??= setTimeout(flushCaret, TAIL_POINT_MS);
   };
   // The app keeps first claim on Shift+Escape: this listens in the bubble phase and leaves a key the app took.
@@ -154,15 +181,17 @@ export function installTail(t: TailTransport, doc: Document): () => void {
   win.addEventListener("input", typed, true);
   win.addEventListener("keyup", typed, true);
   win.addEventListener("keydown", key);
-  return () => {
-    if (pointTimer) clearTimeout(pointTimer);
-    if (caretTimer) clearTimeout(caretTimer);
-    pointTimer = caretTimer = null; point = null;
-    win.removeEventListener("pointermove", move, { capture: true });
-    win.removeEventListener("pointerover", over, { capture: true });
-    win.removeEventListener("pointerout", out, { capture: true });
-    win.removeEventListener("input", typed, true);
-    win.removeEventListener("keyup", typed, true);
-    win.removeEventListener("keydown", key);
+  const drop = () => { if (pointTimer) clearTimeout(pointTimer); if (caretTimer) clearTimeout(caretTimer); pointTimer = caretTimer = null; };
+  return {
+    quiet(on) { if (quiet === on) return; quiet = on; if (on) drop(); else flushPoint(); },
+    stop() {
+      drop(); point = null; dropCaretRoom(doc);
+      win.removeEventListener("pointermove", move, { capture: true });
+      win.removeEventListener("pointerover", over, { capture: true });
+      win.removeEventListener("pointerout", out, { capture: true });
+      win.removeEventListener("input", typed, true);
+      win.removeEventListener("keyup", typed, true);
+      win.removeEventListener("keydown", key);
+    },
   };
 }

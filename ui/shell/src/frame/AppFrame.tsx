@@ -95,7 +95,7 @@ import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { topBar } from "../state/bars";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
-import { tailWatched } from "../state/pointerTailStore";
+import { tailWatchMessage, tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
@@ -763,7 +763,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
             // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is
             // on and the tail can show (not in tablet mode, not on touch), so Shift+Esc stays the app's wherever the tail is not drawn.
-            if (tailWatched.peek()) post(reg.ctx, { type: "tail.watch", on: true });
+            if (tailWatched.peek()) post(reg.ctx, tailWatchMessage());
             // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
             postBatonTo(reg.ctx);
             if (!bundled) post(reg.ctx, { type: "audience", audience: audienceNow });

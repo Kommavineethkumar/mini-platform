@@ -65,7 +65,7 @@ import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
 import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { installInk } from "./ink";
-import { installTail } from "./tail";
+import { installTail, type TailWatch } from "./tail";
 import { installFaultReporter } from "./faults";
 import { watchThrown } from "./thrown";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
@@ -287,7 +287,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let appKeys: AppKeysRuntime | null = null;
   let stopSwipes: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
-  let stopTail: (() => void) | null = null;
+  let tail: TailWatch | null = null;
   let stopFaults: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
@@ -463,8 +463,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** Pointer tail (the shell's lab `labs.pointertail`, ./tail): positions forwarded only while the shell asks. */
   function applyTailWatch(m: Envelope) {
     const doc = getEnv().document;
-    if (m.on !== true || !bridge || !doc?.defaultView) { stopTail?.(); stopTail = null; return; }
-    stopTail ??= installTail(bridge, doc);
+    if (m.on !== true || !bridge || !doc?.defaultView) { tail?.stop(); tail = null; return; }
+    tail ??= installTail(bridge, doc);
+    tail.quiet(m.quiet === true);
   }
 
   /**
@@ -1093,7 +1094,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; appKeys?.stop(); appKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; appKeys?.stop(); appKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; tail?.stop(); tail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

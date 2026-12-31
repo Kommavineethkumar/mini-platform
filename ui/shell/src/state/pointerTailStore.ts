@@ -17,7 +17,7 @@
 // island keeps out of the bar either way (`islandTailed`), so what stands there does not change with the focus.
 import { computed, signal } from "@preact/signals";
 import type { InvokeResponse } from "@mini/types";
-import { readCaret } from "@mini/sdk/tail";
+import { dropCaretRoom, readCaret } from "@mini/sdk/tail";
 import type { TailAtMessage } from "@mini/types/tail";
 import { api } from "../api/client";
 import { broadcast, handleCentrally } from "../frame/bridge";
@@ -136,6 +136,13 @@ export const tailShown = computed(() => tailWatched.value && tailFocused.value);
 export const islandTailed = computed(() => tailShown.value || (tailWatched.value && presented().length === 0 && islandSettled().length === 0));
 /** What it shows: the island's own list, the Agent's runs named. */
 export const tailList = computed<TailItem[]>(() => tailItems(presented(), runsFrom(entries.value), activityNow.value));
+/** Nothing runs, so there is no tail to place: no frame says where the pointer or the caret is, and none is looked for here. The
+ *  caret of a text field is found by laying its words out once more, too much to do at each letter for something not drawn. */
+const tailQuiet = computed(() => tailList.value.length === 0);
+/** What frames are asked for. With the lab off this follows nothing that runs. */
+const tailAsked = computed(() => (!tailWatched.value ? "off" : tailQuiet.value ? "quiet" : "on"));
+/** What a frame is told while the tail can show here (`tailWatched`). */
+export const tailWatchMessage = () => ({ type: "tail.watch" as const, on: true, ...(tailQuiet.peek() ? { quiet: true as const } : {}) });
 
 let pointer: Pt | null = null;
 let lastMove: Pt | null = null;
@@ -390,7 +397,7 @@ function listen(win: Window): () => void {
   // A `pointerout` that goes to no element of the shell: off the window, or into an app's frame (which then says where it is).
   const out = (e: PointerEvent) => { if (!e.relatedTarget && e.pointerType !== "touch") pointerLeft(); };
   const typed = (e: Event) => {
-    if (!e.isTrusted || busy()) return;
+    if (!e.isTrusted || busy() || tailQuiet.peek()) return;
     try { const c = readCaret(win.document); if (c) caretAt(c); } catch { /* no caret to read */ }
   };
   // The tail's own key. A key the shell already took (a dialog's) is left alone.
@@ -415,6 +422,7 @@ function listen(win: Window): () => void {
   const unsubPopover = menubarHasPerson.subscribe((open) => { if (was && !open) lostFocus(); was = open; });
   return () => {
     unsubPopover();
+    dropCaretRoom(win.document);
     win.removeEventListener("pointermove", move, { capture: true });
     win.removeEventListener("pointerout", out, { capture: true });
     win.removeEventListener("input", typed, true);
@@ -430,7 +438,7 @@ function listen(win: Window): () => void {
 let stopWire: (() => void) | null = null;
 /**
  * Follow the lab: while it is on and the tail can show here (`tailWatched`), every app frame is told to say where the pointer
- * and the caret are (`tail.watch`); while it is on, the shell's own window is listened to, and the tail parks until the pointer
+ * and the caret are, or only to pass Shift+Esc on while nothing runs (`tail.watch`); while it is on, the shell's own window is listened to, and the tail parks until the pointer
  * moves. Off (or in tablet mode, or on touch), frames are told to stop; off, the listeners go and everything is forgotten. With the lab never on nothing is sent and nothing listens. Idempotent; called once at start.
  */
 export function wirePointerTail(): void {
@@ -439,8 +447,9 @@ export function wirePointerTail(): void {
   // Frames are asked only where the tail can show: with the lab on in tablet mode or on touch they are told to stop, so they
   // neither report positions nor take Shift+Esc (the app keeps it).
   let was = false;
-  const unsubWatch = tailWatched.subscribe((on) => {
-    if (on || was) broadcast({ type: "tail.watch", on });
+  const unsubWatch = tailAsked.subscribe((asked) => {
+    const on = asked !== "off";
+    if (on || was) broadcast(on ? tailWatchMessage() : { type: "tail.watch", on });
     was = on;
   });
   let unlisten: (() => void) | null = null;

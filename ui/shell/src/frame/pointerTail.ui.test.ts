@@ -141,6 +141,23 @@ describe("Pointer tail", () => {
     expect(bridge.sent).toEqual([{ type: "tail.watch", on: true }, { type: "tail.watch", on: false }]);
   });
 
+  it("asks frames only for Shift+Esc while nothing runs, and looks for no caret in its own window for a letter", () => {
+    const field = document.createElement("textarea"), typed = () => { const e = new Event("input", { bubbles: true }); Object.defineProperty(e, "isTrusted", { value: true }); field.dispatchEvent(e); };
+    const runs = islands.value, rows = sidebarEntries.value;
+    document.body.appendChild(field); field.focus();
+    act(() => { islands.value = {} as never; sidebarEntries.value = []; });
+    on();
+    expect(bridge.sent).toEqual([{ type: "tail.watch", on: true, quiet: true }]);
+    const looked = vi.spyOn(window, "getComputedStyle");
+    typed();
+    expect(looked).not.toHaveBeenCalled();
+    act(() => { islands.value = runs; sidebarEntries.value = rows; });
+    expect(bridge.sent.at(-1)).toEqual({ type: "tail.watch", on: true });
+    typed();
+    expect(looked).toHaveBeenCalled();
+    looked.mockRestore(); field.remove();
+  });
+
   it("on touch or in tablet mode frames are told to stop, so Shift+Esc stays the app's, and are asked again after", () => {
     act(() => { coarsePointer.value = true; });
     on();

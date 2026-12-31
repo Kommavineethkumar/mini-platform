@@ -4,7 +4,7 @@
 // password field's caret, touch, synthetic events and a Shift+Escape the app took are left alone. And the shared check.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseTailAt, TAIL_MAX_COORD } from "@mini/types/tail";
-import { installTail, readCaret, TAIL_POINT_MS } from "../src/tail";
+import { installTail, readCaret, TAIL_POINT_MS, type TailWatch } from "../src/tail";
 
 type Post = { type: string; payload: Record<string, unknown> };
 function must<T>(v: T | null | undefined, what = "value"): T {
@@ -13,7 +13,7 @@ function must<T>(v: T | null | undefined, what = "value"): T {
 }
 
 let posts: Post[];
-let stop: () => void;
+let tail: TailWatch;
 const transport = { post: (type: string, payload: Record<string, unknown>) => { posts.push({ type, payload }); } };
 const fire = (type: string, init: Record<string, unknown> = {}, target: EventTarget = window) => {
   const ev = new Event(type, { bubbles: true, cancelable: true });
@@ -27,9 +27,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   posts = [];
   document.body.innerHTML = "<main><input id=i value='Release train'><input id=pw type=password value=secret><textarea id=t>one\ntwo</textarea><div id=ed contenteditable=true>Note</div><button id=b>Save</button></main>";
-  stop = installTail(transport, document);
+  tail = installTail(transport, document);
 });
-afterEach(() => { stop(); vi.useRealTimers(); document.body.innerHTML = ""; });
+afterEach(() => { tail.stop(); vi.useRealTimers(); document.body.innerHTML = ""; });
 
 describe("installTail", () => {
   it("sends the pointer's position, at most one per interval, the latest one", () => {
@@ -90,7 +90,7 @@ describe("installTail", () => {
 
   it("lays out only the caret's own paragraph while one is typed in, and nothing for a key that changed nothing", () => {
     const t = must(document.querySelector<HTMLTextAreaElement>("#t")), long = "A paragraph of a long note.\n".repeat(4000);
-    const laidOut = vi.spyOn(document.body, "appendChild"), letters = () => { const n = laidOut.mock.calls.reduce((sum, [el]) => sum + (el.textContent ?? "").length, 0); laidOut.mockClear(); return n; };
+    const laidOut = vi.spyOn(ShadowRoot.prototype, "appendChild"), letters = () => { const n = laidOut.mock.calls.reduce((sum, [el]) => sum + (el.textContent ?? "").length, 0); laidOut.mockClear(); return n; };
     t.value = `${long}Typed`; t.focus(); t.setSelectionRange(t.value.length, t.value.length);
     expect(readCaret(document)).not.toBeNull();
     expect(letters()).toBeGreaterThan(long.length);
@@ -103,6 +103,34 @@ describe("installTail", () => {
     expect(readCaret(document)).not.toBeNull();
     expect(laidOut).toHaveBeenCalled();
     laidOut.mockRestore();
+  });
+
+  it("finds the caret without adding to the page each time, and leaves nothing in it once stopped", () => {
+    must(document.querySelector<HTMLTextAreaElement>("#t")).focus();
+    fire("input", {}, must(document.activeElement)); vi.advanceTimersByTime(TAIL_POINT_MS);
+    const there = document.body.children.length, added = vi.spyOn(document.body, "appendChild");
+    fire("input", {}, must(document.activeElement)); vi.advanceTimersByTime(TAIL_POINT_MS);
+    expect(posts).toHaveLength(2);
+    expect(added).not.toHaveBeenCalled();
+    added.mockRestore();
+    tail.stop();
+    expect(document.body.children.length).toBe(there - 1);
+  });
+
+  it("while nothing runs, measures and sends nothing for a letter or a move, passes Shift+Escape on, and then says where the pointer rests", () => {
+    const t = must(document.querySelector<HTMLTextAreaElement>("#t")), looked = vi.spyOn(window, "getComputedStyle");
+    t.focus(); tail.quiet(true);
+    fire("input", {}, t); fire("keyup", {}, t); fire("pointermove", { clientX: 12, clientY: 34, pointerType: "mouse" });
+    vi.advanceTimersByTime(TAIL_POINT_MS * 3);
+    expect(posts).toEqual([]);
+    expect(looked).not.toHaveBeenCalled();
+    fire("keydown", { key: "Escape", shiftKey: true });
+    expect(posts).toEqual([{ type: "tail.at", payload: { unfurl: true } }]);
+    tail.quiet(false);
+    expect(posts.at(-1)).toEqual({ type: "tail.at", payload: { x: 12, y: 34 } });
+    fire("input", {}, t); vi.advanceTimersByTime(TAIL_POINT_MS);
+    expect(posts.at(-1)?.payload).toHaveProperty("caret");
+    looked.mockRestore();
   });
 
   it("measures a textarea's and editable content's caret", () => {
@@ -146,7 +174,7 @@ describe("installTail", () => {
   });
 
   it("stops listening when stopped, and Shift+Escape is the app's again (the shell stops the watch where the tail is not drawn)", () => {
-    stop();
+    tail.stop();
     fire("pointermove", { clientX: 10, clientY: 20, pointerType: "mouse" });
     fire("pointerover", { relatedTarget: null, clientX: 10, clientY: 20, pointerType: "mouse" });
     expect(fire("keydown", { key: "Escape", shiftKey: true }).defaultPrevented).toBe(false);
