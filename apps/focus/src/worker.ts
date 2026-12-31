@@ -16,6 +16,7 @@ import { aboutChoices, focusWidget, lengthChoices, minutesText, startChoice } fr
 import { lastDays } from "./widgetWeek";
 import { AWAY_LAB, labOn } from "./labs";
 import { packPauses, parsePauses, pauseOf, PAUSES_KEY, withPause } from "./pauses";
+import { DAY_RUN_KEY, daysBefore, parseDayRun, withDay } from "./dayRun";
 import { showBlock } from "./blockActivity";
 import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
@@ -80,7 +81,10 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
-    await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
+    const next = [...log, entry], gone = next.slice(0, -KEPT_BLOCKS).map(e => Date.parse(e?.completedAt)).filter(Number.isFinite);
+    // The days in a row still count the days of the blocks that are let go.
+    if (gone.length) await get<unknown>(c, DAY_RUN_KEY).then(v => set(c, DAY_RUN_KEY, gone.map(dayKey).reduce(withDay, parseDayRun(v)), i)).catch(() => {});
+    await set(c, LOG_KEY, next.slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
 /** A log that cannot be read, or a row of it, is left out here and stays as it is stored: a block can still be started. */
@@ -289,6 +293,9 @@ async function digest(i: Input, c: WorkerCtx) {
  // As far back as there are blocks, whatever days were asked for. A day that has none yet does not end it.
  const seen=new Set(log.map(e=>dayKey(Date.parse(e.completedAt)))), on=(back:number)=>seen.has(dayKey(new Date(today.getFullYear(),today.getMonth(),today.getDate()-back).getTime()));
  const newest=on(0) ? 0 : 1; let streakDays=0; while(on(newest+streakDays)) streakDays++;
+ // The run goes on past the oldest block that is left when the ones before it were let go.
+ const oldest=log[log.length-1];
+ if (streakDays===seen.size && oldest) streakDays+=daysBefore(parseDayRun(await get<unknown>(c,DAY_RUN_KEY).catch(()=>undefined)),dayKey(Date.parse(oldest.completedAt)));
  const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
  return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
