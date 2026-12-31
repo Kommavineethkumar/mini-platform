@@ -556,9 +556,18 @@ export function applyArrangement(id: ArrangementId): boolean {
   return true;
 }
 
+const FULL = `You have ${MAX_SAVED_LAYOUTS} saved layouts, the most Mini keeps. Delete one to save this one.`;
+/** Is there room for one more? Says so when there is not: a new layout never takes the place of the oldest without a word. */
+export function layoutRoom(): boolean {
+  const room = savedLayouts.value.length < MAX_SAVED_LAYOUTS;
+  if (!room) toast(FULL, { icon: "warn" });
+  return room;
+}
+
 /**
  * Keep the arrangement on screen. Returns the saved layout. `recipe` saves the workspace's shape and apps with no
- * content (see `captureLayout`); it falls back to a plain structure when nothing is open.
+ * content (see `captureLayout`); it falls back to a plain structure when nothing is open. Ask
+ * `layoutRoom` first: with the list full the oldest one would go.
  */
 export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; recipe?: boolean; pinned?: boolean } = {}): SavedLayout {
   const open = layout.value.items.length > 0;
@@ -581,6 +590,7 @@ export const suggestRecipeName = () => suggestName(layout.value, maxPanes.value,
 export function recipeNameProblem(list: readonly SavedLayout[], name: string): string | null {
   const n = cleanName(name);
   if (!n) return "A template needs a name. Type one, or press Escape to cancel.";
+  if (list.length >= MAX_SAVED_LAYOUTS) return FULL;
   const other = list.find((s) => s.name.toLowerCase() === n.toLowerCase());
   return other ? `Another saved layout is already called “${other.name}”. Pick a different name.` : null;
 }
