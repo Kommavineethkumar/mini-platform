@@ -37,7 +37,7 @@ export const MAX_KIT_INSTRUCTIONS = 8000;
 // ------------------------------------------------------------------ what must never leave
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const LOCAL_PATH = /(^|[\s"'(=])(\/(users|home|private|var\/folders)\/|~\/|[a-z]:\\|file:)/i;
-const SECRET = /(bearer\s|-----begin|sk-live|sk-ant|sk-proj|ghp_|gho_|xoxb-|password=|token=|secret=|api_key=|AKIA[0-9A-Z]{8})/i;
+const SECRET = /(bearer\s|-----begin|sk-live|sk-ant|sk-proj|ghp_|gho_|xoxb-|password=|token=|secret=|api_key=|AKIA[0-9A-Z]{8}|gh[usr]_[a-z0-9]{16}|github_pat_|glpat-|xox[aprs]-|sk_live_|AIza[\w-]{30}|eyJ[\w-]{8,}\.[\w-]{8}|:\/\/[^\s/:@]*:[^\s/@]+@)/i;
 /** Text that looks like a local path or a credential (never exported, never shown as a kit's). */
 export const looksPrivate = (s: string) => LOCAL_PATH.test(s) || SECRET.test(s);
 

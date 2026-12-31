@@ -80,6 +80,14 @@ describe("exporting a kit", () => {
     expect(JSON.stringify(x.kit)).not.toMatch(/token|me:pw|passwd|javascript|ghp_|sk-live/);
   });
 
+  it("leaves out instructions with a key of any of the common services or a sign-in in an address", () => {
+    const mix = "a1B2c3D4e5F6g7H8".repeat(3), of = (instructions: string) => exportKit({ layout: recipe(), instructions });
+    for (const said of [`github${"_pat_"}${mix}`, `gl${"pat-"}${mix}`, `AI${"za"}${mix.slice(0, 35)}`, `xo${"xp-"}${mix}`, `sk${"_live_"}${mix}`, `ey${"J"}${mix}.${mix}`, "Open postgres://app:sunshine@db.example/main"]) {
+      expect(of(`Use ${said} here`).kit!.instructions, said).toBeUndefined();
+    }
+    for (const said of ["Password: ask Ada, and never write it down", "Open https://handbook.acme.test:8443/@ada first"]) expect(of(said).kit!.instructions).toBe(said);
+  });
+
   it("reports why nothing can be exported", () => {
     expect(exportKit({ layout: { ...recipe(), panes: [], dock: undefined, sidePanel: undefined } }).problems[0]).toMatch(/no apps/);
     expect(exportKit({ layout: recipe(), minVersion: "new" }).problems[0]).toMatch(/minimum version/);
