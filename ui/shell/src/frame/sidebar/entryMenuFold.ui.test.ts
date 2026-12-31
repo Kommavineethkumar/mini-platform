@@ -4,8 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { labKeptOnHome, labSiteCards } from "../../state/labSignals";
 import type { SbEntry } from "../../state/sidebarModel";
-import { MENU_BUDGET, MORE_LABEL } from "../menuFold";
+import { MENU_BUDGET, MORE_LABEL, lateRows } from "../menuFold";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ ok: true })) }));
 
@@ -106,6 +107,35 @@ describe("a Browser tab's row menu", () => {
     act(() => render(null, root));
     open(tab());
     expect(row(MORE_LABEL)).toBeDefined();
+  });
+});
+
+describe("with many labs on at once", () => {
+  const kin = { shown: false, run: () => {} };
+  const DANGER = ["Close group", "Close tabs below", "Close other tabs", "Forget this site"].map((label, i) => ({ id: `d${i}`, label, destructive: true }));
+  const openWith = (e: SbEntry) => act(() => render(h(EntryMenu, { m: { e, x: 10, y: 10, kin } as never, onClose: () => {}, onSnooze: () => {} }), root));
+  beforeEach(() => { labSiteCards.value = true; labKeptOnHome.value = true; });
+  afterEach(() => { labSiteCards.value = false; labKeptOnHome.value = false; });
+
+  it("keeps to the budget: the rows used least wait behind More… with the app's own, and none is lost", () => {
+    const e = tab({ actions: [...BROWSER_TAB_ACTIONS.filter((a) => a.id !== "close"), ...DANGER] });
+    openWith(e);
+    expect(rows().length).toBeLessThanOrEqual(MENU_BUDGET);
+    expect(words()).not.toContain("Live card…");
+    expect(words()).toContain("Make a group…");
+    act(() => row(MORE_LABEL)?.click());
+    for (const w of ["Live card…", "Keep on Home", "Pin tab", ...DANGER.map((d) => d.label)]) expect(words().filter((x) => x === w), w).toEqual([w]);
+    expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  });
+
+  it("leaves them at rest while the menu has room", () => {
+    openWith(tab({ actions: [{ id: "pin", label: "Pin tab" }] }));
+    expect(words()).toContain("Live card…");
+    expect(words()).toContain("Keep on Home");
+  });
+
+  it("moves only as many as the budget asks for", () => {
+    expect([lateRows(9, 4), lateRows(10, 4), lateRows(12, 4), lateRows(20, 4)]).toEqual([0, 1, 3, 4]);
   });
 });
 

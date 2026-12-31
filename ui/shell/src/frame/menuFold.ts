@@ -15,6 +15,9 @@ export const MORE_LABEL = "More…";
  *  row would wait (a More… row in place of one row saves nothing). */
 export const folds = (core: number, rest: number): boolean => rest > 1 && core + rest > MENU_BUDGET;
 
+/** How many of a menu's `spare` rows wait behind More… too, when the rows at rest and the More… row pass its budget without them. */
+export const lateRows = (atRest: number, spare: number): number => Math.min(spare, Math.max(0, atRest + 1 - MENU_BUDGET));
+
 /** Whether the rows behind More… are shown, and the call the More… row makes to show them. It starts folded and folds again
  *  when the menu closes: by unmounting when the hook lives inside the menu, or when `menuOpen` turns false when it lives in
  *  the menu's opener. */

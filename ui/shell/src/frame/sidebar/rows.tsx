@@ -48,7 +48,7 @@ import { actIcon } from "./actIcon";
 import { AcrossMenuItem, acrossMenuFor, useAcross } from "./AcrossMenu";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
 import { homeMenuFor } from "../../state/homeKeptStore";
-import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
+import { folds, lateRows, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 import { MenuRoom } from "./MenuRoom";
 
@@ -571,15 +571,26 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const across = acrossMenuFor([e], m);
   // Keep things on Home (labs.keptOnHome): onto the home page, or off it.
   const onHome = homeMenuFor(e);
-  const shellRows = [true, inProject, onHome, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
-    + dangerActs.length + runDangerActs.length;
+  const homeRow = onHome && <MenuItem key="home" icon="star" onClick={() => { onClose(); onHome.run(); }}>{onHome.words}</MenuItem>;
+  const teamRow = toTeam && <MenuItem key="team" icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>;
+  const acrossRow = across && <AcrossMenuItem key="across" row={across} onPick={onClose} />;
+  const cardRow = liveCard && <MenuItem key="card" icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>;
+  const followRow = liveCard && (isFollowed(e) || liveCardsShown.value) && <MenuItem key="follow" icon="pin" onClick={() => { onClose(); if (isFollowed(e)) stopFollowing(); else followCard(e); }}>{isFollowed(e) ? "Stop following its card" : "Follow its card in the top bar"}</MenuItem>;
+  const floatRow = liveCard && (isFloated(e) || mayFloat(e)) && <MenuItem key="float" icon="pip" onClick={() => { onClose(); if (isFloated(e)) stopFloating(); else void floatCard(e); }}>{isFloated(e) ? "Close its card's window" : "Open its card in a window"}</MenuItem>;
+  // With many of them there at once, the ones used least wait behind More… too, the first of these first.
+  const spare = [floatRow, followRow, acrossRow, teamRow, homeRow, cardRow].filter(Boolean);
+  const shellRows = [true, inProject, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, canSnooze, canClose].filter(Boolean).length
+    + spare.length + dangerActs.length + runDangerActs.length;
   // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
   const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
-  const core = shellRows + takers.length - takersLate;
+  const waiting = takersLate + appActs.length + runAppActs.length;
+  const late = shellRows + waiting > MENU_BUDGET ? spare.slice(0, lateRows(shellRows, spare.length)) : [];
+  const atRest = (row: (typeof spare)[number]) => !late.includes(row) && row;
+  const core = shellRows + takers.length - takersLate - late.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
   const keepPlace = useRevealFocus();
-  const folded = !more && folds(core, takersLate + appActs.length + runAppActs.length);
+  const folded = !more && folds(core, waiting + late.length);
   const runAct = (a: { id: string }) => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); };
   const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
   const takerRows = takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
@@ -613,16 +624,18 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
-      {onHome && <MenuItem icon="star" onClick={() => { onClose(); onHome.run(); }}>{onHome.words}</MenuItem>}
-      {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
-      {across && <AcrossMenuItem row={across} onPick={onClose} />}
+      {atRest(homeRow)}
+      {atRest(teamRow)}
+      {atRest(acrossRow)}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
-      {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
-      {liveCard && (isFollowed(e) || liveCardsShown.value) && <MenuItem icon="pin" onClick={() => { onClose(); if (isFollowed(e)) stopFollowing(); else followCard(e); }}>{isFollowed(e) ? "Stop following its card" : "Follow its card in the top bar"}</MenuItem>}
-      {liveCard && (isFloated(e) || mayFloat(e)) && <MenuItem icon="pip" onClick={() => { onClose(); if (isFloated(e)) stopFloating(); else void floatCard(e); }}>{isFloated(e) ? "Close its card's window" : "Open its card in a window"}</MenuItem>}
+      {atRest(cardRow)}
+      {atRest(followRow)}
+      {atRest(floatRow)}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true, pick: waits(e) }); }}>{waits(e) ? `${CHANGE_TIME}…` : "Snooze…"}</MenuItem></>}
       <MenuRoom shows={more}>{folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
+        {late.length > 0 && <MenuSep />}
+        {[...late].reverse()}
         {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
         {takersLate > 0 && takerRows}
         {appActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
