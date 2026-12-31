@@ -197,7 +197,8 @@ export const sizeOf = (v: unknown): CardSize => SIZES.find((s) => s === v) ?? "m
 export interface Group { id: string; label: string; items: NoteView[]; /** The project whose notes these are: its colour. */ color?: string; /** A day of the timeline. */ stop?: DayStop }
 
 const dayStart = (ms: number): number => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-const shift = (day: number, by: number): number => { const d = new Date(day); d.setDate(d.getDate() + by); return d.getTime(); };
+/** Stepped from noon, for the days that begin at one o'clock because the clocks went forward at midnight. */
+const shift = (day: number, by: number): number => { const d = new Date(day); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + by); return dayStart(d.getTime()); };
 /** The first day of the week where the person is, 0 for Sunday; Monday where the engine does not say. */
 export const weekStart = (locale?: string): number => homeWeek(locale).first % 7;
 
