@@ -2,7 +2,8 @@
 // secret gets past `scrub*`. Used by the view and by the worker, each with its own way of calling the host.
 import { EMPTY_BOOK, type Book, trim } from "./history";
 import { type Pretend, coverGiven, readPretend } from "./pretend";
-import { scrubCollection, scrubSet } from "./secrets";
+import { alike, cleanValues, mergeCollection, mergeValues } from "./merge";
+import { scrubCollection } from "./secrets";
 import type { RowsResult } from "./rows";
 import { type Table, scrubTable } from "./table";
 import type { Collection, Values } from "./types";
@@ -40,14 +41,26 @@ export async function loadCollections(cap: Cap): Promise<Collection[]> {
   return order.flatMap((id) => { const c = there.get(id); return readCollection(c) ? [c] : []; });
 }
 export const saveCollection = (cap: Cap, c: Collection): Promise<unknown> => put(cap, KEYS.set + c.id, scrubCollection(c));
+/** Changes what is there and not what was read a while ago: `change` is given it, and once more when another window was quicker. */
+async function swapIn<T>(cap: Cap, key: string, change: (was: unknown) => T): Promise<T> {
+  for (let i = 0; i < 4; i++) {
+    const was = await get<unknown>(cap, key), next = change(was);
+    const r = await cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: was === undefined ? { present: false } : { present: true, value: was }, replacement: { present: true, value: next } });
+    if (r?.swapped !== false) return next;
+  }
+  throw new Error("Another window is saving the same thing.");
+}
+/** Saves a collection together with what another window wrote in it since `base`, the version this one last read or wrote. Answers what is kept now. */
+export const joinCollection = (cap: Cap, c: Collection, base: Collection | undefined): Promise<Collection> =>
+  swapIn(cap, KEYS.set + c.id, (was) => scrubCollection(base && readCollection(was as Collection | undefined) && !alike(was, base) ? mergeCollection(base, c, was as Collection) : c));
 let ordering: Promise<unknown> = Promise.resolve();
 /** Resolves once every order given so far is kept, or could not be. */
 export const orderKept = (): Promise<unknown> => ordering;
 /** Keeps the order, one after another. A collection that is there and cannot be read stays in the list, after the others. */
-export function saveOrder(cap: Cap, order: string[]): Promise<unknown> {
+export function saveOrder(cap: Cap, order: string[], /** The ones that were deleted here. Any other is another window's, and stays too. */ gone?: ReadonlySet<string>): Promise<unknown> {
   const run = ordering.then(async () => {
     const rest = (await orderIn(cap)).filter((id) => !order.includes(id)), there = await recordsOf(cap, rest);
-    return put(cap, KEYS.index, { v: 1, order: [...order, ...rest.filter((id) => there.has(id) && !readCollection(there.get(id)))] } satisfies Index);
+    return put(cap, KEYS.index, { v: 1, order: [...order, ...rest.filter((id) => there.has(id) && (!readCollection(there.get(id)) || (gone && !gone.has(id))))] } satisfies Index);
   });
   ordering = run.catch(() => {});
   return run;
@@ -57,7 +70,12 @@ export async function dropCollection(cap: Cap, id: string): Promise<void> { awai
 export async function loadValues(cap: Cap): Promise<Values> { const v = await get<Values>(cap, KEYS.values); return v && Array.isArray(v.sets) ? v : NO_VALUES; }
 export async function saveValues(cap: Cap, v: Values): Promise<unknown> {
   await notOver(cap, KEYS.values, (was) => Array.isArray((was as Partial<Values>).sets), "Your values");
-  return put(cap, KEYS.values, { ...v, sets: v.sets.map(scrubSet) });
+  return put(cap, KEYS.values, cleanValues(v));
+}
+/** The same for the values. */
+export async function joinValues(cap: Cap, v: Values, base: Values): Promise<Values> {
+  await notOver(cap, KEYS.values, (was) => Array.isArray((was as Partial<Values>).sets), "Your values");
+  return swapIn(cap, KEYS.values, (was) => cleanValues(was !== undefined && !alike(was, base) ? mergeValues(base, v, was as Values) : v));
 }
 
 export async function loadBook(cap: Cap, id: string): Promise<Book> { const b = await get<Book>(cap, KEYS.book + id); return b && Array.isArray(b.runs) ? { runs: b.runs, last: b.last ?? {} } : EMPTY_BOOK; }

@@ -137,7 +137,7 @@ describe("a save that failed", () => {
     const { m, host } = await start(), cap = host.cap;
     const id = m.add((m.fromText("https://a.test/x") as { req: Parameters<Tests["add"]>[0] }).req);
     await m.flush(); await settle();
-    host.cap = (async (c: string, op: string, args: unknown) => { if (op === "set") throw new Error("The disk is full."); return cap(c, op, args); }) as typeof cap;
+    host.cap = (async (c: string, op: string, args: unknown) => { if (op === "set" || op === "compareExchange") throw new Error("The disk is full."); return cap(c, op, args); }) as typeof cap;
     m.change(id, (q) => ({ ...q, name: "Orders" }));
     m.setValue("base", "https://a.test");
     m.addSet({ id: "second", name: "Second", requests: [] });

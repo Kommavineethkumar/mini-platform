@@ -4,11 +4,12 @@ import { labelOf, splitUrl, takeSignIn, withScheme } from "./core/address";
 import { type Opened, fileName, writeFile } from "./core/file";
 import { type Book, EMPTY_BOOK, noteOne, noteRun } from "./core/history";
 import { type PageCheck, freshRef, pageReq } from "./core/pages";
+import { alike, cleanValues, mergeCollection, mergeValues } from "./core/merge";
 import { practiceSet } from "./core/practice";
 import { copyReq, newCollection, newReq } from "./core/request";
 import { type Deps, type Outcome, type RunResult, judge, runAll, runOne } from "./core/run";
-import { scrubReq, secretValue } from "./core/secrets";
-import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, orderKept, saveCollection, saveOrder, savePlace, savePretend, saveTable, saveValues, type Tabled } from "./core/store";
+import { scrubCollection, scrubReq, secretValue } from "./core/secrets";
+import { type Place, NO_VALUES, changeBook, dropCollection, joinCollection, joinValues, loadBooks, loadCollections, loadPlace, loadValues, orderKept, saveOrder, savePlace, savePretend, saveTable, type Tabled } from "./core/store";
 import { type Answer, type Collection, type NamedValue, type Req, type ValueSet, type Values, newId } from "./core/types";
 import { type Lookup, lookIn } from "./core/values";
 import { readCurl, looksLikeCurl } from "./core/curl";
@@ -56,6 +57,12 @@ export class Tests {
   private heard = new Set<() => void>();
   private dirty = new Map<string, ReturnType<typeof setTimeout> | 0>();
   private unsaved = new Map<string, () => Promise<void>>();
+  /** What was last read or written of each collection, and of the values: what another window changed since is told by it. */
+  private known = new Map<string, Collection>();
+  private knownValues: Values = NO_VALUES;
+  /** Deleted here. */
+  private gone = new Set<string>();
+  private line: Promise<unknown> = Promise.resolve();
   private held = false;
   private runs = 0;
   private stop = false;
@@ -74,6 +81,8 @@ export class Tests {
   async load(): Promise<void> {
     try {
       const { cap } = this.host, [sets, values, place] = await Promise.all([loadCollections(cap), loadValues(cap), loadPlace(cap)]);
+      this.known = new Map(sets.map((s) => [s.id, s]));
+      this.knownValues = values;
       const books = await loadBooks(cap, sets.map((s) => s.id));
       await Promise.all([this.rows.load(sets.map((s) => s.id)), this.pretend.load(sets.map((s) => s.id))]);
       const set = sets.find((s) => s.id === place.set) ?? sets[0], request = set?.requests.find((r) => r.id === place.request) ?? set?.requests[0];
@@ -125,9 +134,51 @@ export class Tests {
     this.dirty.delete(id);
     const c = this.state.sets.find((s) => s.id === id);
     if (!c) return;
-    await this.keep(`set:${id}`, async () => { const now = this.state.sets.find((s) => s.id === id); if (now) await saveCollection(this.host.cap, now); });
+    await this.keep(`set:${id}`, () => this.inLine(async () => {
+      const now = this.state.sets.find((s) => s.id === id);
+      if (!now) return;
+      const kept = await joinCollection(this.host.cap, now, this.known.get(id));
+      if (!this.gone.has(id)) this.join(id, kept, scrubCollection(now));
+    }));
   }
-  private keepOrder(): void { void this.keep("order", () => saveOrder(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id))); }
+  private keepOrder(): void { void this.keep("order", () => saveOrder(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id), this.gone)); }
+  /** One save after another: a slow one never puts back what a later one changed. */
+  private inLine(save: () => Promise<unknown>): Promise<unknown> { const run = this.line.then(save); this.line = run.catch(() => {}); return run; }
+  /** Folds what is kept of a collection into the one held here. Whatever was typed here since `base` stays. */
+  private join(id: string, kept: Collection, base = this.known.get(id)): void {
+    this.known.set(id, kept);
+    const ours = this.state.sets.find((s) => s.id === id);
+    if (!ours || alike(kept, base)) return;
+    this.put({ sets: swap(this.state.sets, id, (c) => mergeCollection(base, c, kept)) });
+    this.seen();
+  }
+  private joinedValues(kept: Values, base: Values): void { this.knownValues = kept; if (!alike(kept, base)) this.put({ values: mergeValues(base, this.state.values, kept) }); }
+  /** What is open may have been deleted in another window: the next thing takes its place. */
+  private seen(): void {
+    const { set, request, view } = this.state, c = this.state.sets.find((s) => s.id === set) ?? this.state.sets[0];
+    if (c?.id !== set) this.put({ set: c?.id, request: c?.requests[0]?.id, view: "request" });
+    else if (view === "request" && c && !c.requests.some((r) => r.id === request)) this.put({ request: c.requests[0]?.id });
+  }
+  /** Another window, or this one, wrote something: what is new in it shows here. In line with the saves, so it never reads what one of them is about to change. */
+  follow(): Promise<unknown> {
+    const { cap } = this.host;
+    if (!this.state.ready) return Promise.resolve();
+    return this.inLine(async () => {
+      await orderKept();
+      const [sets, values] = await Promise.all([loadCollections(cap), loadValues(cap)]), there = new Set(sets.map((s) => s.id)), waits = (id: string) => this.dirty.has(id) || this.unsaved.has(`set:${id}`);
+      if (values !== NO_VALUES) this.joinedValues(values, this.knownValues);
+      const fresh = sets.filter((s) => !this.gone.has(s.id) && !this.state.sets.some((x) => x.id === s.id)), lost = this.state.sets.filter((s) => this.known.has(s.id) && !there.has(s.id));
+      for (const s of sets) if (!this.gone.has(s.id)) this.join(s.id, s);
+      if (!fresh.length && !lost.length) return;
+      for (const s of lost) this.known.delete(s.id);
+      // One that was deleted there goes here too, unless something in it waits to be saved: then it takes its place in the list again.
+      const left = this.state.sets.filter((s) => !lost.some((x) => x.id === s.id) || waits(s.id)), rank = new Map(sets.map((s, i) => [s.id, i])), at = (s: Collection) => (s.id === DRAFT ? -1 : rank.get(s.id) ?? sets.length);
+      this.put({ sets: [...left, ...fresh].sort((a, b) => at(a) - at(b)) });
+      this.seen();
+      if (lost.some((s) => waits(s.id))) this.keepOrder();
+      if (fresh.length) await this.refreshBooks();
+    }).catch(() => { /* what is here stays, and the next change or the next look reads again */ });
+  }
   /** Saves one thing. When that fails it is said, and it stays on the list of what "Try again", the next `flush`, saves as it is by then. */
   async keep(what: string, save: () => Promise<unknown>, words = "Your changes are"): Promise<void> {
     try {
@@ -280,11 +331,14 @@ export class Tests {
     const rest = this.state.sets.filter((s) => s.id !== id), next = rest[Math.min(i, rest.length - 1)];
     clearTimeout(this.dirty.get(id) || undefined);
     this.dirty.delete(id);
+    this.known.delete(id);
+    this.gone.add(id);
     this.put({ sets: rest, ...(this.state.set === id ? { set: next?.id, request: next?.requests[0]?.id, view: "request" as const } : {}) });
     this.keepOrder();
     if (this.state.watches[id]) void this.watching.turnOff(id);
     void dropCollection(this.host.cap, id).catch(() => {});
     this.say(`Deleted “${c.name}”`, () => {
+      this.gone.delete(id);
       this.put({ sets: [...this.state.sets.slice(0, i), c, ...this.state.sets.slice(i)], books: { ...this.state.books, [id]: book }, set: id, request: c.requests[0]?.id });
       this.keepOrder();
       this.save(id);
@@ -312,7 +366,7 @@ export class Tests {
   changeValues(change: Change<Values>): void {
     const values = change(this.state.values);
     this.put({ values });
-    void this.keep("values", () => saveValues(this.host.cap, this.state.values));
+    void this.keep("values", () => this.inLine(async () => { const now = this.state.values; this.joinedValues(await joinValues(this.host.cap, now, this.knownValues), cleanValues(now)); }));
   }
   setValue(name: string, value: string): void {
     this.changeValues((v) => intoSet(v, (list) => (list.some((x) => x.name === name) ? list.map((x) => (x.name === name ? { id: x.id, name, value } : x)) : [...list, { id: newId("n"), name, value }])));
