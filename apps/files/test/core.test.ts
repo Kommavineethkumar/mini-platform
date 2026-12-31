@@ -116,6 +116,13 @@ describe("shown text and sizes", () => {
     expect(previewOf("page.html", "<p>a &lt; b &amp;&amp; c &gt; d</p>").content).toBe("a < b && c > d");
   });
 
+  it("shows a web page saved by Word without the settings in its comments, and with its letters", () => {
+    const word = "<html><head><!--[if gte mso 9]><xml><w:Zoom>0</w:Zoom><w:View>Normal</w:View></xml><![endif]--><style>\n<!-- p { margin: 0 } -->\n</style></head><body><!-- a > b --><p>Ana&#8217;s caf&eacute; &ndash; &Uuml;bung&#x2026; &#39;ok&#39;</p></body></html>";
+    expect(previewOf("letter.htm", word).content).toBe("Ana’s café – Übung… 'ok'");
+    expect(previewOf("page.html", "<script>var a = '<!--';</script><p>Seen</p><!-- <script> --><p>Too</p><!-- never ended <p>No</p>").content).toBe("Seen Too");
+    expect(previewOf("page.html", "&bogus; &#0; &#xD800; &amp;eacute; AT&T;").content).toBe("&bogus; &#0; &#xD800; &eacute; AT&T;");
+  });
+
   it("never shows a size as 1024.0 KB: what rounds up to it reads in MB", () => {
     expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MB");
     expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KB");
