@@ -54,6 +54,22 @@ it("a contract that is cancelled after a kept year ends on the next day, not on 
   expect(by.kept.contracts?.get(id)).toMatchObject({ plan: "Keep", renewsOn: day(70) });
 }));
 
+it("reminds of the next last day to cancel as soon as a contract is kept, and of none that is cancelled", () => desk("contracts", async (by) => {
+  const ahead = day(40);
+  kept(by, "Coffee machine", ahead, "Keep");
+  kept(by, "Alarm", ahead, "Not decided");
+  kept(by, "Window cleaning", ahead, "Cancel");
+  kept(by, "Lift", yearOn(ahead, -1), "Keep");
+  await by.press("Contracts");
+  const less = (date: string, n: number) => { const d = new Date(`${date}T09:00`); d.setDate(d.getDate() - n); return +d; };
+  const told = by.saved("reminders") as { text: string; at: number }[], of = (name: string) => told.filter((x) => x.text.includes(name)).map((x) => x.at);
+  // Nobody may open the app again before that day comes.
+  expect(of("Coffee machine")).toEqual([less(yearOn(ahead), 37)]);
+  expect(of("Alarm")).toEqual([less(ahead, 37)]);
+  expect(of("Lift")).toEqual([less(ahead, 37)]);
+  expect(of("Window cleaning")).toEqual([]);
+}));
+
 it("whoever has the app is told what is new in it", async () => {
   const { html } = await makeReady("contracts");
   expect(newsOf(html.replaceAll("renewsOn(r) {", "later(r) {"), html).comes).toEqual(["A contract you keep goes on to its next year by itself"]);

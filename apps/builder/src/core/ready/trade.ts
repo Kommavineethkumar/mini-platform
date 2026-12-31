@@ -264,12 +264,15 @@ const contracts: ReadySpec = {
 }`),
   // A contract that is kept goes on by itself, so nothing is written on its day: nobody may have the app open then. What is kept is the day
   // the decision was for. `renewsOn` reads the next one from it, and a new decision is written with that day (`after`).
-  helpers: js(`/** The day it renews next. One that was kept goes on a year at a time, and one from a 29 February comes back to that day. */
-function renewsOn(r) {
-  if (r.plan !== "Keep" || r.renewsOn >= today()) return r.renewsOn;
+  helpers: js(`/** The first day it renews from \`day\` on, a year at a time. One from a 29 February comes back to that day. */
+function yearsOn(r, day) {
   const [y, m, d] = r.renewsOn.split("-").map(Number), on = (year) => dayOf(new Date(year, m - 1, Math.min(d, new Date(year, m, 0).getDate())));
-  const now = asDate(today()).getFullYear();
-  return on(now) >= today() && now > y ? on(now) : on(Math.max(now, y) + 1);
+  const now = asDate(day).getFullYear();
+  return on(now) >= day && now > y ? on(now) : on(Math.max(now, y) + 1);
+}
+/** The day it renews next. One that was kept goes on by itself. */
+function renewsOn(r) {
+  return r.plan !== "Keep" || r.renewsOn >= today() ? r.renewsOn : yearsOn(r, today());
 }
 /** One that was kept is to decide again once the last day to cancel comes near. */
 const planOf = (r) => (r.plan === "Keep" && renewsOn(r) !== r.renewsOn && daysTo(cancelBy(r)) <= 90 ? "Not decided" : r.plan);
@@ -288,8 +291,11 @@ function cancelBy(r) {
     ? { label: "Last day to cancel", items: next.map((r) => glance(r.contract, nameOf("suppliers", r.supplier), cancelBy(r), "contracts", r.id)) }
     : { label: "Contracts", value: String(own("contracts").length), caption: "Nothing to decide" };
 }`),
-  reminders: js(`(own) => own("contracts").filter((r) => r.plan === "Not decided" || renewsOn(r) !== r.renewsOn).map((r) => {
-  const week = asDate(cancelBy(r));
+  reminders: js(`(own) => own("contracts").filter((r) => r.plan !== "Cancel").map((was) => {
+  // One that is kept has been decided up to its day, so the reminder is for the year after, also where nobody opens the app until then.
+  const next = asDate(was.renewsOn);
+  next.setDate(next.getDate() + 1);
+  const r = was.plan === "Keep" && was.renewsOn >= today() ? { ...was, renewsOn: yearsOn(was, dayOf(next)) } : was, week = asDate(cancelBy(r));
   week.setDate(week.getDate() - 7);
   return { date: dayOf(week), set: r.updatedAt, text: \`\${line(r.contract, nameOf("suppliers", r.supplier))}: the last day to cancel is \${dateWords(cancelBy(r))}\` };
 })`),
