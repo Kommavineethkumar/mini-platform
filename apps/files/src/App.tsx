@@ -756,6 +756,7 @@ export function App() {
     if (noFolder || folderGone) return; // a folder taken back on the map is not watched any more (accessTaken.ts)
     const stop = followFolder(path, {
       watch: (hostPath, onChange) => mini.fs.watch(hostPath, onChange),
+      missed: (cb) => mini.onResync?.(cb),
       refresh: () => {
         if (!mounted.current) return;
         if (dirtyRef.current) deferredFolderRefresh.current = { path, workspace: mini.context?.workspace };

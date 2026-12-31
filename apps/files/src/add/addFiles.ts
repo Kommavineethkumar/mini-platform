@@ -37,11 +37,10 @@ export function folderOf(files: readonly { at: string; file: Incoming }[]): Inco
     let here = top;
     parts.forEach((name, i) => {
       const key = parts.slice(0, i + 1).join("/");
-      let mine = inside.get(key);
-      if (!mine) {
-        const held: Incoming[] = mine = [];
-        inside.set(key, held);
-        here.push({ name, size: 0, folder: true, bytes: async () => new ArrayBuffer(0), inside: async () => held });
+      const mine = inside.get(key) ?? [];
+      if (!inside.has(key)) {
+        inside.set(key, mine);
+        here.push({ name, size: 0, folder: true, bytes: async () => new ArrayBuffer(0), inside: async () => mine });
       }
       here = mine;
     });

@@ -51,7 +51,7 @@ export function usePane(side: Side, on: boolean, workspace: string | undefined, 
   useEffect(() => {
     if (!on) return;
     void load();
-    const stop = followFolder(path, { watch: (at, heard) => mini.fs.watch(at, heard), refresh: () => { void load(); told.current(); }, listing: () => busy.current });
+    const stop = followFolder(path, { watch: (at, heard) => mini.fs.watch(at, heard), missed: (cb) => mini.onResync?.(cb), refresh: () => { void load(); told.current(); }, listing: () => busy.current });
     return () => { stop(); request.current++; busy.current = false; };
   }, [on, path, load]);
 

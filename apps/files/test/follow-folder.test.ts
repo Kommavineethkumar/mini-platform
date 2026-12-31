@@ -143,3 +143,14 @@ it("reads changes missed while the watch was down once its retry succeeds", asyn
     expect(h.io.refresh).toHaveBeenCalledOnce();
   } finally { stop(); }
 });
+
+it("reads the listing again when changes may have been missed, and no more once it is stopped", async () => {
+  const h = host(), heard = new Set<() => void>();
+  const stop = followFolder("", { ...h.io, missed: (cb) => { heard.add(cb); return () => { heard.delete(cb); }; } });
+  await vi.advanceTimersByTimeAsync(0);
+  for (const cb of heard) cb();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+  expect(h.io.refresh).toHaveBeenCalledTimes(1);
+  stop();
+  expect(heard.size).toBe(0);
+});

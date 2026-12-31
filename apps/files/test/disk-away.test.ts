@@ -39,7 +39,7 @@ it("keeps what Trash knows when it is emptied while the disk is away, and clears
   expect(await held()).toEqual(["a.md"]);
   back();
   const [item] = (await worker["files.trash.list.v1"](undefined, f.ctx)).items;
-  await worker["files.trash.restore.v1"]({ id: item!.id }, f.ctx);
+  await worker["files.trash.restore.v1"]({ id: item?.id ?? "" }, f.ctx);
   expect(f.files.get("a.md")?.content).toBe("a");
   // Somebody deleted the Trash folder itself: what it held is gone, and the list can be cleared.
   await worker["files.trash.v1"]({ path: "a.md" }, f.ctx);

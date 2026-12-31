@@ -11,6 +11,8 @@ export interface FollowFolder {
   watch(hostPath: string, onChange: (changes: FsChange[]) => void): Promise<() => void>;
   /** Read the listing again. */
   refresh(): void;
+  /** Calls back when changes may have been missed: Mini started again, or could not be reached (`mini.onResync`). Returns what stops it. */
+  missed?(cb: () => void): (() => void) | undefined;
   /** True while a listing is already being read; the refresh waits for it so it cannot overwrite a navigation that just started. */
   listing(): boolean;
 }
@@ -41,5 +43,6 @@ export function followFolder(folder: string, io: FollowFolder, settleMs = FOLLOW
     );
   };
   start(true);
-  return () => { stopped = true; clearTimeout(timer); clearTimeout(retry); off?.(); off = null; };
+  const offMissed = io.missed?.(() => { if (!stopped) later(); });
+  return () => { stopped = true; clearTimeout(timer); clearTimeout(retry); offMissed?.(); off?.(); off = null; };
 }
