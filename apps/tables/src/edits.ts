@@ -337,7 +337,9 @@ export class Edits {
       if (!base) continue;
       const grown = [...first.keys()].some((k) => cellAt(k).row >= own), shape = this.shapes.get(sheet), then = was.shapes.get(sheet);
       if (!grown && !then && !shape) { if (cells.length) { out.cells = out.cells.concat(cells); out.rows[sheet] = own; } continue; }
-      const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
+      // A row with nothing left in it, once its cells or a column went, is no row when the file is read again.
+      const kept = then?.columns && new Set(then.columns.map((c) => c.col)), fewer = !!kept && base.columns.some((_, c) => !kept.has(c));
+      const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !fewer && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
       const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? this.given(sheet, row, col) ?? "";
       let row = onDisk.length, col = before.length;
       const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col)).map((c) => c.col);
