@@ -59,7 +59,7 @@ describe("a workbook with a worked-out column", () => {
 
   it("opens again with every kind of column still working, and says the same formula twice", async () => {
     const file = await open(SHOP()), s = await file.sheet(0);
-    const all = ["price plus 18%", "10% of price", "price minus 5% discount", "price plus tax", "price divided by pieces", "price divided by 3", "pieces minus 7", "tax times pieces", "half of tax", "share of pieces", "days between ordered and it's \"done\"", "month of ordered", "month and year of ordered", "year of ordered", "weekday of ordered", "first word of name", "last word of name",
+    const all = ["price plus 18%", "10% of price", "price minus 5% discount", "price plus tax", "price divided by pieces", "price divided by 3", "pieces minus 7", "tax times pieces", "half of tax", "tax minus 5", "100 - tax", "'x' when price is not between 1 and 50", "share of pieces", "days between ordered and it's \"done\"", "month of ordered", "month and year of ordered", "year of ordered", "weekday of ordered", "first word of name", "last word of name",
       "'High' when price is over 19.99 otherwise 'Low'", "'say \"hi\" & <go>' when name is bo", "1 when pieces is at least 4 otherwise 0", "'M' when ordered is in march 2026 otherwise 'no'", "'none' when it's \"done\" is empty otherwise 'some'", "'a' when tax is over 10% otherwise 'b'", "'i' when name contains li otherwise 'j'", "'w' when ordered is on a monday otherwise 'v'"];
     const works = all.map((w) => say(s, w)), columns = [...own(s), ...works.map((work, i) => ({ col: 6 + i, name: `New ${i}`, work }))], first = await saved(file, { cells: [], columns });
     expect(first.sheet.columns.slice(6).map((c) => c.work)).toEqual(works);
