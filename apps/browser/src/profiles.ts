@@ -7,6 +7,7 @@ import { mini } from "./mini";
 import { snapshots } from "./lookAgain";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
+import { batchCloseActions } from "./tabActions";
 import { wv } from "./webview";
 import { forgetTyped } from "./typedGate";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
@@ -153,10 +154,10 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   if (!plan) throw new Error("That is not a project profile.");
   await mini.cap("host.webview", "clearStore.check", { store: plan.store });
   const closeTabs = clearPlan(key, tabs.value.tabs)?.closeTabs ?? [];
-  for (const id of closeTabs) {
-    await closePage(id).catch(() => {});
-    await dispatch({ type: "close", id });
-  }
+  for (const id of closeTabs) await closePage(id).catch(() => {});
+  // In one step: what comes in front then is never a page that another window shows, and never one of this profile's own.
+  const going = new Set(closeTabs), leaving = tabs.peek().tabs.filter((t) => going.has(t.id));
+  if (leaving.length) await dispatch(...batchCloseActions(leaving).map((a) => (a.type === "open" ? { ...a, profile: undefined } : a)));
   const r = await wv.clearStore(plan.store);
   await clearHistory((h) => h.profile === plan.store);
   // Look again: the text kept of this profile's pages goes with its history.
