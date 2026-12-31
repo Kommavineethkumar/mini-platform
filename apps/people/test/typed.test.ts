@@ -48,6 +48,9 @@ const LINES: [string, Record<string, unknown>][] = [
   ["Asha Rao, dob 15/08/1990", { name: "Asha Rao", birthday: "15/8/1990" }],
   ["Asha Rao 4 May", { name: "Asha Rao", birthday: "4/5" }],
   ["Ravi, 29 Feb", { name: "Ravi", birthday: "29/2" }],
+  ["Ravi's birthday is on 29 Feb", { name: "Ravi", birthday: "29/2" }],
+  ["Asha Rao’s birthday: January 1st 1990", { name: "Asha Rao", birthday: "1/1/1990" }],
+  ["James' birthday 31 December, +1 212 555 0100", { name: "James", birthday: "31/12", phones: ["+1 212 555 0100"] }],
   // Links.
   ["Asha Rao, linkedin.com/in/asha-rao, https://asha.example.com/about., @asha_rao", { name: "Asha Rao", links: ["linkedin.com/in/asha-rao", "https://asha.example.com/about", "@asha_rao"] }],
   ["Ravi, Twitter: @ravi_k", { name: "Ravi", links: ["@ravi_k (Twitter)"] }],
