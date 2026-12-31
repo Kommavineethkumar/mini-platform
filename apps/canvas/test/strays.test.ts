@@ -145,3 +145,28 @@ describe("Undo of a frame that is in use", () => {
     expect(asha.failed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("somebody who closed Canvas without a connection", () => {
+  it("finds what they put into a frame where they put it, though the frame was deleted and nobody else is there", async () => {
+    const { net, asha, ben } = await two();
+    await ben.offline();
+    ben.edits.commit([create(T, rect({ parent: { id: F, pos: "V" }, x: 5, y: 6 }))]); await settle();
+    ben.edits.commit([create(L, connector({ from: { shape: S, side: "auto" }, to: { x: 50, y: 60 } }))]); await settle();
+    ben.close();
+    take(asha, F); take(asha, S); await settle();
+    asha.close();
+    const again = await net.join("ben", ben.kv);
+    await vi.waitFor(() => expect(net.doc().get(T)).toMatchObject({ parent: { id: "root" }, x: 1005, y: 506 }), { timeout: 5000 });
+    // The line has nothing to join any more, and would be there and never be seen.
+    await vi.waitFor(() => expect([...net.doc().keys()]).toEqual([T]), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await ben.kv.get("held")).toBeUndefined(), { timeout: 5000 });
+    expect(again.doc()).toEqual(net.doc());
+  });
+
+  it("keeps nothing of it on the computer when their changes lean on nothing", async () => {
+    const { ben } = await two();
+    await ben.offline();
+    ben.edits.commit([create(T)]); await settle();
+    expect(await ben.kv.get("held")).toBeUndefined();
+  });
+});
