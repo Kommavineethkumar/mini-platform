@@ -167,3 +167,20 @@ describe("a session that was over before you came", () => {
     } finally { vi.mocked(Date.now).mockRestore(); }
   });
 });
+
+describe("cards with no name to them", () => {
+  it("the wrap-up gives nobody away by who has no card, and does not say that the host made it alone", async () => {
+    fx.settings.labsWrapUp = true;
+    const a = await openAs(amy);
+    await press(a, "Start session");
+    await write(bea, { x1: card(null, "We are too slow") });
+    await write(cal, { k1: card(cal, "Demo Friday"), "v:x1:bea": { t: "vote", card: "x1", by: bea, at: Date.now() } });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await end(a);
+    await vi.waitFor(() => expect(wrapUp(a)).toBeTruthy());
+    const credits = wrapUp(a)?.querySelector('[aria-label="Credits"]');
+    expect(credits?.querySelector("h3")?.textContent).toBe("Made together");
+    expect([...(credits?.querySelectorAll(".wu-credit-words") ?? [])].map((x) => x.textContent)).toEqual(["AmyHosted the session", "Bea", "Cal"]);
+    expect(wrapUp(a)?.querySelector(".wu-stats")?.textContent).not.toMatch(/person|people/);
+  });
+});
