@@ -61,12 +61,39 @@ export function wordsProblem(texts: readonly string[], most: number): string | n
 // ------------------------------------------------------------------ transcript → draft
 
 const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+/** Marks that may end a sentence, with the quotes and brackets that close after them. */
+const ENDS = /(?:[.!?]+|[。！？｡।॥؟۔]+)["'”’)\]»」』]*/gu;
+/** A full stop after one of these is part of it: "Dr. Rao", "e.g. this". */
+const SHORTENED = /(?:^|[\s("'“‘])(?:[Mm]rs?|Ms|[Dd]r|[Pp]rof|vs|approx|e\.g|i\.e)$/u;
+const DAY = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:january|february|march|april|may|june|july|august|september|october|november|december))\b/i;
+/** Whether these marks end a sentence, or stand in "3.5", "5 p.m. tomorrow", "Dr. Rao", an address or a file name. */
+function endsHere(before: string, marks: string, after: string): boolean {
+  if (!after || !/^[.!?]/.test(marks)) return true;
+  if (/^\s/.test(after)) {
+    const next = after.trimStart();
+    if (marks !== "." || !next) return true;
+    if (/(?:^|[\s\d])[ap]\.m$/i.test(before)) return !/^[\p{Ll}\d]/u.test(next) && !DAY.test(next);
+    return !SHORTENED.test(before) && !(/(?:^|\s)No$/.test(before) && /^\d/.test(next));
+  }
+  // No space after it: a sentence only where the next one plainly starts ("agreed.We"), and never in an address or a link.
+  if (/[@/][^\s]*$/.test(before)) return false;
+  return /^\./.test(marks) ? /(?:\p{Ll}{2}|[\p{Lo}\p{M}])$/u.test(before) && /^["“‘(]?[\p{Lu}\p{Lo}]/u.test(after) : true;
+}
+function split(line: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const m of line.matchAll(ENDS)) {
+    const end = m.index + m[0].length;
+    if (endsHere(line.slice(from, m.index), m[0], line.slice(end))) { out.push(line.slice(from, end)); from = end; }
+  }
+  return [...out, line.slice(from)];
+}
 export function sentences(text: string): string[] {
   // A line of its own is a thing of its own: a list typed without full stops stays a list.
-  return text.split(/\n+/).flatMap((line) => norm(line).match(/[^.!?]+(?:[.!?]+|$)/g) ?? []).map((s) => s.trim().replace(/^(?:[-*•]|\[[ x]?\])\s+/i, "")).filter((s) => /[\p{L}\p{N}]/u.test(s));
+  return text.split(/\n+/).flatMap((line) => split(norm(line).replace(/^\d{1,3}[.)]\s+(?=\D)/, ""))).map((s) => s.trim().replace(/^(?:[-*•]|\[[ x]?\])\s+/i, "")).filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
-const QUESTION = /\?\s*$|^(?:open question|question|not sure|unclear|do we know|does anyone know|who owns|we still (?:need|have) to (?:find out|decide|check))\b/i;
+const QUESTION = /[?？؟]["'”’)\]»」』]*\s*$|^(?:open question|question|not sure|unclear|do we know|does anyone know|who owns|we still (?:need|have) to (?:find out|decide|check))\b/i;
 const TASK = /^(?:todo|to-do|action item|action)\b|\b(?:assign(?:ed)? .* to|need(?:s)? to|has to|have to|should|must|let'?s|follow up|going to|will)\b/i;
 // "Call the driver tomorrow", "buy milk": how people say a thing to do to themselves. Many of these words can also name a thing ("Call
 // with Ravi went well", "Order arrived"), so those count only before what they are done to.
@@ -90,7 +117,7 @@ const SUBJECT = new RegExp(`^(?:and |then |so |also )?${NAME} (?:will|needs? to|
 const SAYING = /^(?:(?:and|then|so|also|but)\s+)*(?:(?:i|we)(?:\s+(?:still|also))?\s+(?:(?:will|must|should|need to|have to|has to|got to)|(?:am|are) going to)|(?:i|we)['’](?:ll|m going to|re going to|ve got to)|let['’]?s)\s+(?!not\b|never\b|be\b|have\b|see\b)(?=\S)/i;
 
 export function taskTitle(sentence: string): string {
-  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(SAYING, "").replace(/[.!\s]+$/, "");
+  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(SAYING, "").replace(/(?<!\b[ap]\.m)[.!。！।\s]+$/i, "");
   const t = s.charAt(0).toUpperCase() + s.slice(1);
   return t.length > MAX_TASK_TITLE ? `${t.slice(0, MAX_TASK_TITLE - 1).trimEnd()}…` : t;
 }

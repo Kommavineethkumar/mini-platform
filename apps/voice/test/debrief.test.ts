@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, taskTitle,
+  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, sentences, taskTitle,
   type Member,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
@@ -49,6 +49,30 @@ describe("debrief draft", () => {
     expect(d.keepTranscript).toBe(false);
   });
 
+  it("splits what was said only where a sentence ends, not at a point in a price, a time, a title, an address or a file name", () => {
+    const whole = [
+      "The rent is 3.5 lakh a month.", "Call the shop at 5 p.m. tomorrow.", "Pay Ravi by 10.30 a.m. on Friday.", "Dr. Smith will send the report.", "Bring fruit, e.g. apples.", "The list is in budget.xlsx now.",
+      "Send it to mini.example/files today.", "Is it v2.0?", "Take room No. 5.",
+    ];
+    expect(sentences(whole.join(" "))).toEqual(whole);
+    expect(sentences("We met at 5 p.m. The price is agreed.We ship on Monday! (It went well.) \"Good.\" Next one")).toEqual(["We met at 5 p.m.", "The price is agreed.", "We ship on Monday!", "(It went well.)", "\"Good.\"", "Next one"]);
+    const d = buildDraft({ id: "d", transcript: "It costs 3.5 lakh. Call the shop at 5 p.m. tomorrow.", today: "2026-11-21" });
+    expect([d.summary.map((l) => l.text), d.tasks.map((t) => t.text)]).toEqual([["It costs 3.5 lakh."], ["Call the shop at 5 p.m. tomorrow"]]);
+  });
+  it("takes the number off a line of a typed list, and keeps the thing to do", () => {
+    const d = buildDraft({ id: "d", transcript: "1. Buy milk\n2) Call the driver\n10. The hall is booked", today: "2026-11-21" });
+    expect([d.tasks.map((t) => t.text), d.summary.map((l) => l.text)]).toEqual([["Buy milk", "Call the driver"], ["The hall is booked"]]);
+  });
+  it("splits sentences in languages with full stops of their own", () => {
+    expect(sentences("हमने कीमत तय की। दुकान को कौन बताएगा? कल फ़ोन करना है।")).toEqual(["हमने कीमत तय की।", "दुकान को कौन बताएगा?", "कल फ़ोन करना है।"]);
+    expect(sentences("我们谈好了价格。谁告诉商店？明天打电话！")).toEqual(["我们谈好了价格。", "谁告诉商店？", "明天打电话！"]);
+    expect(buildDraft({ id: "d", transcript: "我们谈好了价格。谁告诉商店？", today: "2026-11-21" }).questions.map((q) => q.text)).toEqual(["谁告诉商店？"]);
+  });
+  it("leaves out a mail address that was said, whole", () => {
+    const d = buildDraft({ id: "d", transcript: "It went well. Her address is meena@example.com for the invoice.", today: "2026-11-21", project: PROJECT });
+    expect(d.excerpts.map((x) => [x.text, x.flagged])).toEqual([["It went well.", false], ["Her address is meena@example.com for the invoice.", true]]);
+    expect(handoffNotes(d)).not.toContain("meena");
+  });
   it("names a task by what is to be done, not by how it was said", () => {
     const said: [string, string][] = [
       ["I need to call the van driver tomorrow.", "Call the van driver tomorrow"], ["and then we should book the hall", "Book the hall"], ["Let's ask Ravi", "Ask Ravi"],
