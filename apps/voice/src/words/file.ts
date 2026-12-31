@@ -11,6 +11,11 @@ const cell = (s: string): string => { const v = /^[=+\-@\t]/.test(s) ? `'${s}` :
 export const toCsv = (w: AllWords): string => `${[
   ["kind", "say", "write"], ...w.fixes.map((f) => ["word", f.from, f.to]), ...w.terms.map((t) => ["word", "", t]), ...w.snippets.map((s) => ["text", s.say, s.text]),
 ].map((r) => r.map((c) => cell(c ?? "")).join(",")).join("\r\n")}\r\n`;
+/** The same as it is saved: the mark in front tells a spreadsheet that the text is UTF-8, or "José" opens there as "JosÃ©". */
+export const fileOf = (w: AllWords): string => `\ufeff${toCsv(w)}`;
+
+/** Why the text of a file cannot be used, or "". A spreadsheet may save in another alphabet, and its letters would be taught wrong. */
+export const fileProblem = (text: string): string => (text.includes("\u0000") ? "That is not a text or CSV file." : text.includes("\ufffd") ? "Some letters in that file cannot be read. Save it again as “CSV UTF-8” in your spreadsheet, then choose it here." : "");
 
 /** The rows of a CSV, with quoted cells that may hold commas, quotes and lines. `by`: what is between two cells. */
 export function rowsOf(csv: string, by = ","): string[][] {
