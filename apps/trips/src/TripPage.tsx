@@ -24,7 +24,9 @@ import { attempt, explain, goAfterAll, trips, under, type Desk, type Place, type
 import type { Made } from "./teamRooms";
 import { StoryPage } from "./Story";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
+import { TicketView } from "./TicketView";
 import { useJournal } from "./useJournal";
+import { useTickets } from "./useTickets";
 import type { TripOut } from "./worker";
 
 const MENU = 280;
@@ -36,7 +38,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   /** There is something to tell of once the trip began, and what was written stays in reach whatever becomes of its dates. */
   const tells = trip.status === "now" || trip.status === "past" || !!book.journal?.pages.size;
   const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = (asked === "costs" && costs === null) || (asked === "journal" && !tells && !!book.journal) ? "plan" : asked;
-  const pages = usePages(data, desk);
+  const pages = usePages(data, desk), tickets = useTickets(data, desk), ticketOf = tickets.shown ? data.bookings.find((b) => b.id === tickets.shown) : undefined;
   const calendar = useOnSchedule(trip, data.today);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
@@ -103,8 +105,8 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
         : shared?.unread && tab !== "packing" ? (sharing?.offline
         ? <EmptyPanel level={2} icon="cloudoff" title="This trip has not been read yet" body="It was shared while this computer was away. It comes as soon as you are online." />
         : <div class="tr-parts" aria-busy="true"><Skeleton height={48} /><Skeleton height={120} /></div>)
-        : tab === "plan" ? <PlanTab data={data} desk={desk} pages={pages} toDo={toDo} onToDo={() => setToDo(false)} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
-        : tab === "bookings" ? <BookingsTab data={data} desk={desk} pages={pages} costs={costs} show={show} onShown={() => setShow(null)} />
+        : tab === "plan" ? <PlanTab data={data} desk={desk} pages={pages} tickets={tickets} toDo={toDo} onToDo={() => setToDo(false)} onDates={edit} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
+        : tab === "bookings" ? <BookingsTab data={data} desk={desk} pages={pages} tickets={tickets} costs={costs} show={show} onShown={() => setShow(null)} />
         : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}
     </div>
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
@@ -141,6 +143,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       if (r.missed) desk.missed(`Saved: ${r.trip.name}`, more, r.trip, false, r.undo); else desk.tell(`Saved: ${r.trip.name}`, r.undo, more || undefined);
       calendar.look();
     }} />}
+    {ticketOf && <TicketView key={ticketOf.id} trip={trip.id} b={ticketOf} shared={!!shared} tickets={tickets} desk={desk} />}
     {open === "export" && <ExportTrip trip={trip} desk={desk} hasDetails={data.bookings.some((b) => b.code || b.phone || b.note)} onClose={() => setOpen(null)} />}
     {open === "copy" && <CopyPlan data={data} onClose={() => setOpen(null)} onCopied={() => { setOpen(null); desk.tell("Copied the plan"); }} />}
     {open === "duplicate" && <DuplicateForm trip={trip} today={data.today} onClose={() => setOpen(null)} onSave={async (v) => {

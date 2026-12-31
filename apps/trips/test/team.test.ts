@@ -52,6 +52,10 @@ describe("a shared trip", () => {
     expect(left?.contents.plan).toEqual([{ id: "plan000002", text: "Fado" }]);
     expect(left?.contents.packing).toEqual(contents.packing);
     expect(leftWith({ ...was, contents: { ...was.contents, plan: [], packing: [] } }, "trip000002")).toBeNull();
+    // A flight that Asha booked for both: Ben has his boarding pass for it.
+    const flight = { id: "book000001", type: "flight" as const, title: "TP 533", by: ASHA }, flown: Whole = { ...was, contents: { ...emptyContents(), bookings: [flight, { ...flight, id: "book000002" }] } };
+    expect(leftWith(flown, "trip000002")).toBeNull();
+    expect(leftWith(flown, "trip000002", false, new Set(["book000001"]))?.contents.bookings.map((b) => b.id)).toEqual(["book000001"]);
   });
   it("stays with whoever shared it, with its note, also when somebody else ends the sharing", () => {
     const was: Whole = { trip: { ...trip, note: "Bring the keys", team: { ...TEAM, going: [] } }, contents: emptyContents() };

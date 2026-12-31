@@ -24,7 +24,7 @@ export const emptyJournal = (): Journal => ({ pages: new Map(), book: { v: 1 } }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 const some = <T extends object>(fields: T): Partial<T> => Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<T>;
-const readPhoto = (v: unknown): PhotoRef[] => (isObj(v) && text(v.id) ? [{ id: v.id as string, ratio: typeof v.ratio === "number" && v.ratio > 0.1 && v.ratio < 10 ? v.ratio : 1.5, ...some({ caption: text(v.caption) }) }] : []);
+export const readPhoto = (v: unknown): PhotoRef[] => (isObj(v) && text(v.id) ? [{ id: v.id as string, ratio: typeof v.ratio === "number" && v.ratio > 0.1 && v.ratio < 10 ? v.ratio : 1.5, ...some({ caption: text(v.caption) }) }] : []);
 /** A stored value as the page of a day, or null when it is none. */
 export function readPage(v: unknown): DayPage | null {
   if (!isObj(v) || !isDay(v.day)) return null;

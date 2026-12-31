@@ -21,12 +21,14 @@ const PHOTO = "data:image/jpeg;base64,/9j/";
 export const isPicture = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max && v.startsWith(PHOTO) && /^[A-Za-z0-9+/]+={0,2}$/.test(v.slice("data:image/jpeg;base64,".length));
 export const LARGE_MAX = 520 * 1024;
 export const SMALL_MAX = 72 * 1024;
+/** The picture of a ticket is kept larger: the code on it has to be read by a machine. */
+export const TICKET_LARGE_MAX = 900 * 1024;
 
-const keysAt = async (kv: Kv, prefix: string): Promise<string[]> => (await kv.cap<{ keys?: string[] }>("storage.kv", "list", { prefix })).keys ?? [];
+export const keysAt = async (kv: Kv, prefix: string): Promise<string[]> => (await kv.cap<{ keys?: string[] }>("storage.kv", "list", { prefix })).keys ?? [];
 async function deleteKeys(kv: Kv, keys: readonly string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += DELETE_AT_ONCE) await kv.cap("storage.kv", "deleteMany", { keys: keys.slice(i, i + DELETE_AT_ONCE) });
 }
-const entriesAt = async (kv: Kv, prefix: string) => (await kv.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 1000 })).entries;
+export const entriesAt = async (kv: Kv, prefix: string) => (await kv.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 1000 })).entries;
 
 export async function readJournal(kv: Kv, trip: string): Promise<Journal> {
   const j = emptyJournal();
@@ -38,14 +40,14 @@ export async function readJournal(kv: Kv, trip: string): Promise<Journal> {
 }
 
 /** Changes one value, and starts again when another window changed it meanwhile. */
-async function change<T>(kv: Kv, key: string, work: (was: unknown) => { value: unknown; out: T }): Promise<T> {
+export async function change<T>(kv: Kv, key: string, work: (was: unknown) => { value: unknown; out: T }, of = "Your journal is"): Promise<T> {
   for (let i = 0; i < TRIES; i++) {
     const { values = {} } = await kv.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: [key] }), there = Object.hasOwn(values, key);
     const { value, out } = work(values[key]);
     const r = await kv.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: there ? { present: true, value: values[key] } : { present: false } }, entries: value === undefined ? {} : { [key]: value }, ...(value === undefined && there ? { deleteKeys: [key] } : {}) });
     if (r.swapped) return out;
   }
-  throw problem("Your journal is being changed in another window. Try again in a moment.", "conflict");
+  throw problem(`${of} being changed in another window. Try again in a moment.`, "conflict");
 }
 /** What was there and cannot be read is never written over. */
 const unreadable = () => problem("What is kept for this day could not be read, so nothing was changed. An update of Trips, or a backup, may bring it back.", "conflict");
@@ -67,7 +69,7 @@ export async function addPicture(kv: Kv, trip: string, id: string, p: Picture): 
 }
 export async function readPictures(kv: Kv, trip: string, ids: readonly string[], large: boolean): Promise<Map<string, string>> {
   const key = large ? largeKey : smallKey, { values = {} } = await kv.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: ids.map((id) => key(trip, id)) });
-  return new Map(ids.flatMap((id) => { const v = values[key(trip, id)]; return isPicture(v, large ? LARGE_MAX : SMALL_MAX) ? [[id, v] as const] : []; }));
+  return new Map(ids.flatMap((id) => { const v = values[key(trip, id)]; return isPicture(v, large ? TICKET_LARGE_MAX : SMALL_MAX) ? [[id, v] as const] : []; }));
 }
 export const dropPictures = (kv: Kv, trip: string, ids: readonly string[]): Promise<void> => deleteKeys(kv, ids.flatMap((id) => [largeKey(trip, id), smallKey(trip, id)]));
 
@@ -81,13 +83,13 @@ export async function tidy(kv: Kv, trip: string, j: Journal, now: number): Promi
 }
 
 export const hasJournal = async (kv: Kv, trip: string): Promise<boolean> => (await keysAt(kv, at(trip))).length > 0;
-/** For a trip that is deleted for good. */
+/** For a trip that is deleted for good: with the tickets of its bookings (tickets.ts). */
 export async function forgetJournal(kv: Kv, trip: string): Promise<void> {
-  await deleteKeys(kv, (await Promise.all([at(trip), largeKey(trip, ""), smallKey(trip, "")].map((p) => keysAt(kv, p)))).flat());
+  await deleteKeys(kv, (await Promise.all([at(trip), `ticket:${trip}/`, largeKey(trip, ""), smallKey(trip, "")].map((p) => keysAt(kv, p)))).flat());
 }
-/** A trip that is not shared any more goes on as one of the person's own, under another id: the journal goes along. */
+/** A trip that is not shared any more goes on as one of the person's own, under another id: the journal goes along, and the tickets do. */
 export async function moveJournal(kv: Kv, from: string, to: string): Promise<void> {
-  for (const name of ["journal", "photo", "small"]) {
+  for (const name of ["journal", "ticket", "photo", "small"]) {
     const was = `${name}:${from}/`;
     for (const key of await keysAt(kv, was)) {
       const { values = {} } = await kv.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: [key] });

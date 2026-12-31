@@ -8,7 +8,7 @@ import { clip, plural } from "./core";
 import { dayName } from "./days";
 import { BEST_MAX, coverOf, daysToTell, type DayWords, type JournalDay, photosOf, TEXT_MAX, TITLE_MAX } from "./journal";
 import { editedIn } from "./edits";
-import { ACCEPT, pastedPictures } from "./photo";
+import { ACCEPT, carries, pastedPictures } from "./photo";
 import { dots, enterSaves, useSaving } from "./parts";
 import { Mosaic, Pic, PhotoView } from "./Photos";
 import type { Desk } from "./shared";
@@ -23,7 +23,6 @@ export function AddPhotos({ label, spoken, primary, disabled, onFiles }: { label
     <Button size="sm" icon="image" kind={primary ? "primary" : undefined} label={spoken} disabled={disabled} onClick={() => input.current?.click()}>{label}</Button>
   </>;
 }
-const carries = (e: DragEvent): boolean => [...(e.dataTransfer?.types ?? [])].includes("Files");
 const imagesIn = (e: DragEvent): File[] => [...(e.dataTransfer?.files ?? [])].filter((f) => !f.type || f.type.startsWith("image/"));
 
 const listed = (names: readonly string[], most: number): string => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));

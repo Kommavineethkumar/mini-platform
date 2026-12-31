@@ -1,12 +1,14 @@
 // Makes a photo the person chose small enough to keep, in two sizes, and says on which day it was taken. All of it happens in this
 // window. The file itself is not kept, nor what a camera writes into it, like the place it was taken: drawing it anew leaves that out.
 import { addDays, dayOf, localDay } from "./days";
-import { isPicture, LARGE_MAX, SMALL_MAX, type Picture } from "./journalStore";
+import { isPicture, LARGE_MAX, SMALL_MAX, TICKET_LARGE_MAX, type Picture } from "./journalStore";
 
 export interface Shot extends Picture { ratio: number }
 export const ACCEPT = "image/*,.heic,.heif";
 /** Longest side and quality, tried in order until the picture is light enough. */
 const LARGE = [[1600, 0.82], [1600, 0.68], [1400, 0.6], [1100, 0.55], [800, 0.5]] as const;
+/** A ticket: the lines of a code on it must stay apart. */
+const TICKET = [[2400, 0.88], [2000, 0.85], [1800, 0.8], [1600, 0.75], [1400, 0.6], [1100, 0.5]] as const;
 const SMALL = [[520, 0.74], [520, 0.55], [400, 0.5], [280, 0.45]] as const;
 
 type Source = { image: CanvasImageSource; width: number; height: number; done: () => void };
@@ -34,12 +36,12 @@ function draw(from: Source, side: number, quality: number): string {
   return canvas.toDataURL("image/jpeg", quality);
 }
 /** The photo in both sizes, or null when this window cannot read the file. */
-export async function readShot(file: Blob): Promise<Shot | null> {
+export async function readShot(file: Blob, ticket = false): Promise<Shot | null> {
   const from = await open(file);
   if (!from) return null;
   try {
     const light = (steps: readonly (readonly [number, number])[], max: number): string => { for (const [side, q] of steps) { const url = draw(from, side, q); if (isPicture(url, max)) return url; } return ""; };
-    const large = light(LARGE, LARGE_MAX), small = light(SMALL, SMALL_MAX);
+    const large = ticket ? light(TICKET, TICKET_LARGE_MAX) : light(LARGE, LARGE_MAX), small = light(SMALL, SMALL_MAX);
     return large && small ? { large, small, ratio: Math.round((from.width / from.height) * 1000) / 1000 } : null;
   } finally { from.done(); }
 }
@@ -58,6 +60,8 @@ export async function takenOn(file: File, today: string): Promise<string | null>
   return stampedDay(new TextDecoder("latin1").decode(bytes), today) ?? (file.lastModified ? localDay(file.lastModified) : null);
 }
 
+/** Whether files are being dragged. */
+export const carries = (e: DragEvent): boolean => [...(e.dataTransfer?.types ?? [])].includes("Files");
 /** Pictures among what was pasted. Pasted text is left to the field. */
 export const pastedPictures = (e: ClipboardEvent): File[] => [...(e.clipboardData?.files ?? [])].filter((f) => !f.type || f.type.startsWith("image/"));
 export const jpegOf = (url: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));

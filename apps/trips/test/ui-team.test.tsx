@@ -737,6 +737,8 @@ describe("a teammate", () => {
     await says("Hotel Alma");
     await says("Nobody will book it yet");
     expect(names().filter((n) => /^(Add|Paste|More for|I’ll|I booked)/.test(n))).toEqual([]);
+    // Their own ticket is theirs to keep, on this computer.
+    expect(names().filter((n) => /ticket/.test(n))).toEqual(["Keep your ticket of Hotel Alma here"]);
     await press("Packing");
     await says("For everyone");
     expect(names().filter((n) => /everyone|bring/.test(n))).toEqual([]);

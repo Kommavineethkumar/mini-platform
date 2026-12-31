@@ -21,6 +21,7 @@ import { clashesOf, endsOf, isBehind } from "./today";
 import { TodayCard, useClock } from "./TodayCard";
 import { useSteady, useWants, Wants } from "./Wants";
 import { TodoPart } from "./TodoPart";
+import type { TicketDesk } from "./useTickets";
 import type { TripOut } from "./worker";
 
 const MENU = 260;
@@ -51,7 +52,7 @@ function EntryRow({ entry, timed, date, news, wanted, clash, behind, now, held, 
   );
 }
 
-export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; /** The trip's menu asks for the list of what to do before it. */ toDo: boolean; /** It is there now. */ onToDo: () => void; onBooking: (id: string) => void; onDates: () => void }) {
+export function PlanTab({ data, desk, pages, tickets, toDo, onToDo, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; tickets: TicketDesk; /** The trip's menu asks for the list of what to do before it. */ toDo: boolean; /** It is there now. */ onToDo: () => void; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, today } = data, { fixed } = desk, ideas = useSteady(data.ideas), wants = useWants(data, desk);
   const sits = useTicks(data, desk, (e: Entry) => !!e.iSitOut, async (e, on) => {
     await sitOut(trip.id, e.id, on);
@@ -148,7 +149,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: every move that dragging makes is in the menu of a row and on Alt with the arrows
     <div ref={box} class="tr-parts" data-dragging={held ? "" : undefined} onDragOver={onOver} onDrop={onDrop} onDragLeave={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) setOver(null); }}>
-      {todays && <TodayCard day={todays} tomorrow={days[at0 + 1]} last={at0 === days.length - 1} nights={nights} bookings={data.bookings} ends={ends} now={now} onFail={desk.fail} onStay={fixed ? undefined : (n) => openBed(n)?.()}
+      {todays && <TodayCard day={todays} tomorrow={days[at0 + 1]} last={at0 === days.length - 1} nights={nights} bookings={data.bookings} tickets={tickets} ends={ends} now={now} onFail={desk.fail} onStay={fixed ? undefined : (n) => openBed(n)?.()}
         onOpen={(e) => (e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e))} />}
       {trip.note && <p class="tr-note">{trip.note}</p>}
       {listed.current && <TodoPart data={data} desk={desk} asked={toDo} onAsked={onToDo} />}

@@ -16,7 +16,11 @@ import { names, type Someone } from "./people";
 import { useSchedule } from "./schedule";
 import { Ways } from "./Ways";
 import { seatsText } from "./seats";
+import { carries, pastedPictures } from "./photo";
 import { attempt, trips, under, type Desk } from "./shared";
+import { TICKETS_MAX } from "./tickets";
+import { usePick } from "./TicketView";
+import type { TicketDesk } from "./useTickets";
 import { StillToBook } from "./StillToBook";
 import { typeOf } from "./paste";
 import { telOf } from "./phone";
@@ -24,13 +28,19 @@ import type { BookingOut, TripOut } from "./worker";
 
 const MENU = 190, FACES = 3;
 
-function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b: BookingOut; page?: PageOut; pages: Pages; /** Opens its form with what its page says. */ onEdit?: () => void; /** On a shared trip. */ people?: readonly Someone[]; desk: Desk; /** Left out where the bookings can only be read. */ onMenu?: (e: MouseEvent) => void }) {
+function BookingCard({ b, people = [], desk, page, pages, tickets, onTicket, onEdit, onMenu }: { b: BookingOut; tickets: TicketDesk; /** Chooses the pictures of a ticket. Who can only read the bookings has a button for it: their tickets are their own. */ onTicket: () => void; page?: PageOut; pages: Pages; /** Opens its form with what its page says. */ onEdit?: () => void; /** On a shared trip. */ people?: readonly Someone[]; desk: Desk; /** Left out where the bookings can only be read. */ onMenu?: (e: MouseEvent) => void }) {
   const call = b.phone && telOf(b.phone);
   const line = (text: string | undefined, what: string, words: ComponentChildren = text) => text && <div class="tr-copy"><span class="tr-pick">{words}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
+  const has = tickets.of(b.id).length, busy = tickets.busy === b.id, [over, setOver] = useState(false);
+  const drop = {
+    onDragOver: (e: DragEvent) => { if (!carries(e)) return; e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(true); },
+    onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false); },
+    onDrop: (e: DragEvent) => { if (!carries(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); void tickets.add(b, [...(e.dataTransfer?.files ?? [])]); },
+  };
   return (
-    <li class="tr-booking mini-home-card" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
+    <li class="tr-booking mini-home-card" data-id={b.id} data-flip-key={b.id} data-over={over ? "" : undefined} tabIndex={-1} aria-label={b.title} {...drop}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
         <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
@@ -43,11 +53,12 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
       {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{dots(`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`, b.freeSeats !== undefined && seatsText(b.freeSeats))}</span></p>}
       {(b.onlyYou || (b.codeWith && !hasCode)) && <p class="muted tr-small tr-shared"><Icon name="lock" size={13} /><span>{b.onlyYou ? `Only you see the ${b.onlyYours === "code" ? "code" : b.onlyYours === "phone" ? "phone number" : "code and phone number"}` : `${b.codeWith} has the code`}</span></p>}
       {b.note && <p class="tr-note">{b.note}</p>}
+      {(has > 0 || busy || (!onMenu && !b.over)) && <div class="tr-ticket-do">{busy ? <p class="muted tr-small" role="status">Adding the ticket…</p> : has ? <Button size="sm" icon="image" haspopup="dialog" label={`Show ${has === 1 ? "the ticket" : `${has} tickets`} of ${b.title}`} onClick={() => tickets.show(b.id)}>{has === 1 ? "Show ticket" : `Show ${has} tickets`}</Button> : <Button size="sm" kind="ghost" icon="plus" label={`Keep your ticket of ${b.title} here`} onClick={onTicket}>Keep your ticket here</Button>}</div>}
     </li>
   );
 }
 
-export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: { data: TripOut; desk: Desk; pages: Pages; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
+export function BookingsTab({ data, desk, pages, tickets, costs, show: asked, onShown }: { data: TripOut; desk: Desk; pages: Pages; tickets: TicketDesk; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
   const { trip, people = [] } = data, { fixed } = desk;
   const me = people.find((p) => p.you)?.id ?? "", isMine = (b: BookingOut) => !b.for || b.for.includes(me);
   // On a shared trip some are for others alone, and the person can leave those out.
@@ -77,6 +88,19 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     });
     return () => cancelAnimationFrame(id);
   }, [show, only]);
+
+  /** The booking that the pictures now being chosen are for. */
+  const picking = useRef<BookingOut | null>(null), { pick, input } = usePick((files) => { if (picking.current) void tickets.add(picking.current, files); });
+  const chooseFor = (b: BookingOut) => { picking.current = b; pick(); };
+  // A pasted picture goes to the booking that has the keyboard.
+  const onPaste = useRef((_e: ClipboardEvent) => {});
+  onPaste.current = (e) => {
+    const files = pastedPictures(e), id = document.activeElement?.closest<HTMLElement>(".tr-booking")?.dataset.id, b = data.bookings.find((x) => x.id === id);
+    if (!files.length || !b || document.querySelector('[role="dialog"]')) return;
+    e.preventDefault();
+    void tickets.add(b, files);
+  };
+  useEffect(() => { const paste = (e: ClipboardEvent) => onPaste.current(e); document.addEventListener("paste", paste); return () => document.removeEventListener("paste", paste); }, []);
 
   const edit = (booking: BookingOut, claim = false) => setOpen({ kind: "edit", booking, claim });
   const save = (was?: BookingOut, news?: PageOut["news"]) => async (v: Parameters<Parameters<typeof BookingForm>[0]["onSave"]>[0]) => {
@@ -117,11 +141,12 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
   const at = menu ? data.bookings.find((b) => b.id === menu.id) : undefined, page = at && pages.of(at.id), timed = plans && at && !at.over ? bookingEvent(at) : null;
   const menuFor = (e: MouseEvent, b: BookingOut) => setMenu({ ...under(e, MENU), id: b.id });
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const cards = (some: readonly BookingOut[]) => <ul role="list" class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} page={pages.of(b.id)} pages={pages} onEdit={fixed ? undefined : () => setOpen({ kind: "edit", booking: b, news: pages.of(b.id)?.news })} onMenu={fixed ? undefined : (e) => menuFor(e, b)} />)}</ul>;
+  const cards = (some: readonly BookingOut[]) => <ul role="list" class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} page={pages.of(b.id)} pages={pages} tickets={tickets} onTicket={() => chooseFor(b)} onEdit={fixed ? undefined : () => setOpen({ kind: "edit", booking: b, news: pages.of(b.id)?.news })} onMenu={fixed ? undefined : (e) => menuFor(e, b)} />)}</ul>;
   const section = (still.length > 0 || (!fixed && trip.status !== "past")) && <StillToBook items={still} people={data.people} {...(fixed ? {} : { onAdd: toBook, onTake: (b) => void take(b, me), onBooked: (b) => edit(b, true), onMenu: menuFor })} />;
   // The menu and the forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
   return <>
-    <div ref={box} class="tr-parts">
+    {/* biome-ignore lint/a11y/noStaticElementInteractions: a file dropped beside a booking must not take the place of this window */}
+    <div ref={box} class="tr-parts" onDragOver={(e) => { if (carries(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; } }} onDrop={(e) => { if (carries(e)) e.preventDefault(); }}>
       {data.bookings.length === 0 ? <>{fixed ? <EmptyPanel level={2} icon="bookmark" title="No bookings yet" body="Whoever plans this trip can add them." /> : (
         <EmptyPanel level={2} icon="bookmark" title="What you need at the counter" body="Keep the code, the times and the address of each booking here. They show on the plan too."
           action={{ label: "Add booking", onClick: () => setOpen({ kind: "add" }), haspopup: "dialog" }} secondary={{ label: "Paste a booking", onClick: () => setOpen({ kind: "paste" }), haspopup: "dialog" }} />
@@ -138,6 +163,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
         {rest.length > 0 ? cards(rest) : bookings.length === 0 && <p class="tr-tip">None of the bookings is for you.</p>}
       </>}
     </div>
+    {input}
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); edit(at); }}>Edit…</MenuItem>
       {at.open && !!trip.shared && (at.taker === me ? <MenuItem icon="x" onClick={() => { setMenu(null); void take(at, ""); }}>I can’t book it</MenuItem> : <>
@@ -152,6 +178,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
         {pages.can && isWatched(page) && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
         {isWatched(page) && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at, page.url); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
+      {!at.open && tickets.of(at.id).length < TICKETS_MAX && <MenuItem icon="image" onClick={() => { setMenu(null); chooseFor(at); }}>{tickets.of(at.id).length ? "Add another ticket…" : "Add a ticket…"}</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
