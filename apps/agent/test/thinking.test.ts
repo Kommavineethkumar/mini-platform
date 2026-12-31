@@ -182,14 +182,14 @@ describe("the composer", () => {
     const c = new Controller(mini as never, { settings: mini.settings, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
     await c.load({ openLast: false });
     await c.send("go");
-    for (let i = 0; i < 50 && !c.state.budgetAsk; i++) await new Promise((r) => setTimeout(r, 5));
-    const shown = c.state.budgetAsk;
+    for (let i = 0; i < 50 && !c.state.budgetAsks?.length; i++) await new Promise((r) => setTimeout(r, 5));
+    const shown = c.state.budgetAsks?.[0];
     expect(shown).toMatchObject({ used: 120, limit: 100 });
     expect(c.budgetStep()).toBe(100);
     if (!shown) throw new Error("No budget question");
     c.answerBudget("continue", shown);
     await c.session.idle();
-    expect(c.state.budgetAsk).toBeUndefined();
+    expect(c.state.budgetAsks).toEqual([]);
     expect(Object.values(c.state.runs)[0]).toMatchObject({ status: "done" });
     c.dispose();
   });

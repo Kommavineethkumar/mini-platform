@@ -542,7 +542,8 @@ export class Controller {
     this.set({ runs });
   }
   private platform: AgentPlatform;
-  private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
+  /** Chats run side by side, so more than one run can wait at its budget: each question has its own answer. */
+  private readonly budgetResolves = new Map<BudgetQuestion, (a: "continue" | "stop") => void>();
   private listeners = new Set<() => void>();
   /** Who draws one run's streamed text: updated once per frame, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
   private runListeners = new Map<string, Set<() => void>>();
@@ -5383,15 +5384,15 @@ export class Controller {
     return new Promise((resolve) => {
       const done = (a: "continue" | "stop") => {
         signal?.removeEventListener("abort", onAbort);
-        this.budgetResolve = undefined;
-        this.set({ budgetAsk: undefined });
+        this.budgetResolves.delete(q);
+        this.set({ budgetAsks: this.state.budgetAsks?.filter((x) => x !== q) });
         resolve(a);
       };
       const onAbort = () => done("stop");
-      this.budgetResolve = done;
       if (signal?.aborted) return done("stop");
+      this.budgetResolves.set(q, done);
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.set({ budgetAsk: q });
+      this.set({ budgetAsks: [...(this.state.budgetAsks ?? []), q] });
     });
   }
 
@@ -5402,9 +5403,9 @@ export class Controller {
 
   /** Only the budget challenge shown in the active run can be answered from its card. */
   answerBudget(a: "continue" | "stop", shown: BudgetQuestion) {
-    const { session, budgetAsk } = this.state;
-    if (this.disposed || !shown || shown !== budgetAsk || !session.running || session.waiting || session.runId !== shown.runId) return;
-    this.budgetResolve?.(a);
+    const { session } = this.state;
+    if (this.disposed || !shown || !session.running || session.waiting || session.runId !== shown.runId) return;
+    this.budgetResolves.get(shown)?.(a);
   }
 
   // ---------------------------------------------------------------- memory (MEM4: type, scope and source on every item)

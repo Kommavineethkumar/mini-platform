@@ -488,8 +488,8 @@ function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: st
 
 /** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
-  const q = s.budgetAsk;
-  if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const q = s.budgetAsks?.find((x) => x.runId === s.session.runId);
+  if (!q || !s.session.running || s.session.waiting) return null;
   const w = budgetWords(q, c.budgetStep());
   return (
     <div class="req" role="alertdialog" aria-label={w.label}>

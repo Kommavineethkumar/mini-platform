@@ -77,7 +77,7 @@ describe("Agent budget card", () => {
     const before = button("Continue"), stop = button("Stop");
     await act(async () => { f.active("run-b", "chat-b"); before.click(); stop.click(); });
     expect(a.settled).not.toHaveBeenCalled();
-    expect(f.c.state.budgetAsk).toBe(q);
+    expect(f.c.state.budgetAsks).toEqual([q]);
     f.show();
     expect(root.querySelector('[role="alertdialog"]')).toBeNull();
 
@@ -108,7 +108,7 @@ describe("Agent budget card", () => {
       });
       await expect(a.result).resolves.toBe("stop");
       expect(b.settled).not.toHaveBeenCalled();
-      expect(f.c.state.budgetAsk).toBe(q);
+      expect(f.c.state.budgetAsks).toEqual([q]);
 
       f.show();
       const fresh = button("Continue"), stop = button("Stop");
@@ -118,6 +118,29 @@ describe("Agent budget card", () => {
       f.noExecution();
     },
   );
+
+  it("keeps each chat's question when two runs reach their budget, whichever is answered or stopped first", async () => {
+    const f = fixture();
+    const a = f.hold(challenge("run-a")), b = f.hold({ ...challenge("run-b"), used: 300 }), d = f.hold({ ...challenge("run-d"), used: 400 });
+    d.abort.abort();
+    await expect(d.result).resolves.toBe("stop");
+
+    f.active("run-a", "chat-a");
+    f.show();
+    expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain("This run has used 120 tokens");
+    await act(async () => button("Continue").click());
+    await expect(a.result).resolves.toBe("continue");
+    expect(b.settled).not.toHaveBeenCalled();
+    f.show();
+    expect(root.querySelector('[role="alertdialog"]')).toBeNull();
+
+    f.active("run-b", "chat-b");
+    f.show();
+    expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain("This run has used 300 tokens");
+    await act(async () => button("Stop").click());
+    await expect(b.result).resolves.toBe("stop");
+    f.noExecution();
+  });
 
   it.each([
     [{ used: 1.018, limit: 1, money: { raised: 2, about: true as const } }, "This run has cost about $1.02", "Your limit is $1.00. Continue up to $2.00, or stop here and keep what it found."],
