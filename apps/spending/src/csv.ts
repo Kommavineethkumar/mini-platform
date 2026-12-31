@@ -244,6 +244,22 @@ function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
   return { minor: Number(m[2]) * 10 ** cash.scale + Number((m[3] ?? "").slice(0, cash.scale).padEnd(cash.scale, "0") || "0"), minus: m[1] === "-" };
 }
 
+/**
+ * The amounts of a file this app made that a spreadsheet saved again, as this app writes them. One set to German or French puts semicolons
+ * between the cells and a comma before the decimals; others group thousands, or put brackets round what is below 0. What could be read in
+ * two ways stays as it is, and the row is then left out with its reason.
+ */
+function ownAgain(cells: readonly string[], between: string, { scale }: Cash): (cell: string) => string {
+  const cents = scale ? `(?:,\\d{1,${scale}})` : "(?!)", commas = between === ";" && cells.some((c) => new RegExp(`\\d${cents}\\)?$`).test(c.trim()));
+  const groups = commas ? new RegExp(`^(?:\\d+|\\d{1,3}(?:\\.\\d{3})+)${cents}?$`) : /^\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d{1,3})?$|^\d+(?:\.\d{1,3})?$/;
+  return (cell) => {
+    const m = /^(?:([-−])?([\d.,'’\s]*\d)|\(([\d.,'’\s]*\d)\))$/.exec(cell.trim()), digits = (m?.[2] ?? m?.[3] ?? "").replace(/['’\s]/g, "");
+    // Between semicolons, or with three decimals, "1,250" is a thousand, or one and a quarter with a comma.
+    if (!groups.test(digits) || (!commas && (between === ";" || scale === 3) && /^\d+,\d{3}$/.test(digits))) return cell;
+    return `${m?.[1] || m?.[3] ? "-" : ""}${commas ? digits.replaceAll(".", "").replace(",", ".") : digits.replaceAll(",", "")}`;
+  };
+}
+
 // ------------------------------------------------------------------ in: the file
 
 /** Choices the person can make when a file can be read in two ways. Left out: the likelier one. */
@@ -293,7 +309,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (!text.trim()) return { help: "This file is empty." };
   const kind = isOfx(text) ? readOfx(text) : isQif(text) ? readQif(text) : null;
   if (kind) return kind.rows.length ? decide(kind, false, cash, choices) : { help: "There are no payments in this file. When you export it, choose an account and the days you want." };
-  const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), lines = readCells(clean, separatorOf(clean));
+  const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), separator = separatorOf(clean), lines = readCells(clean, separator);
   if (!lines.length) return { help: "This file is empty." };
   const none = notThese(lines);
   if (none) return { help: none };
@@ -328,8 +344,9 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   const split = col.debit !== undefined;
   // "Amount (USD)" says it for every row.
   const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
+  const paid = own ? ownAgain(data.flatMap((l) => [cell(l, "amount"), cell(l, "credit")]), separator, cash) : (c: string): string => c;
   const rows = data.map((l) => ({
-    ...(otherHead ? { skip: "currency" as const } : !own && NOT_PAID.test(cell(l, "status")) ? { skip: "failed" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    ...(otherHead ? { skip: "currency" as const } : !own && NOT_PAID.test(cell(l, "status")) ? { skip: "failed" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: paid(cell(l, split ? "debit" : "amount")), ...(split || own ? { into: paid(cell(l, "credit")) } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));

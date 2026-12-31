@@ -175,4 +175,20 @@ describe("the app's own file", () => {
       expect(planImport(file, entries, book, new Map() as never)).toMatchObject({ entries: [], known: entries.length });
     }
   });
+  it("comes back after a spreadsheet saved it again in its own way", () => {
+    const head = ["Date", "Description", "Category", "Amount spent", "Currency", "Note", "Money in"];
+    const back = (cash: Cash, d: string, rows: string[][]) => { const f = readFile([head, ...rows].map((r) => r.join(d)).join("\r\n"), cash); if ("help" in f) throw new Error(f.help); return [f.rows.map((r) => [r.date, r.back ? -r.amount : r.amount]), f.came.map((r) => r.amount), f.left.filter((l) => l.reason !== "in").map((l) => l.text)]; };
+    const EUR: Cash = { code: "EUR", scale: 2 }, KWD: Cash = { code: "KWD", scale: 3 }, JPY: Cash = { code: "JPY", scale: 0 };
+    // Set to German: semicolons, a comma before the decimals, the day first.
+    expect(back(EUR, ";", [["31.12.2026", "Rent", "Home", "1.250,50", "EUR", "", ""], ["01.01.2027", "Tea", "Food", "12,5", "EUR", "", ""], ["01.01.2027", "Tea", "Food", "-3", "EUR", "", ""], ["01.01.2027", "Pay", "", "", "EUR", "", "2000,00"]]))
+      .toEqual([[["2026-12-31", 125_050], ["2027-01-01", 1250], ["2027-01-01", -300]], [200_000], []]);
+    expect(back(KWD, ";", [["31.12.2026", "Rent", "Home", "1,250", "KWD", "", ""]])).toEqual([[["2026-12-31", 1250]], [], []]);
+    expect(back(JPY, ";", [["31.12.2026", "Rent", "Home", "1250", "JPY", "", ""]])).toEqual([[["2026-12-31", 1250]], [], []]);
+    // Set to English, with thousands grouped and money back in brackets.
+    expect(back(USD, ",", [["12/31/2026", "Rent", "Home", '"1,250.50"', "USD", "", ""], ["12/31/2026", "Shoes", "Shopping", "(12.50)", "USD", "", ""]])).toEqual([[["2026-12-31", 125_050], ["2026-12-31", -1250]], [], []]);
+    expect(back({ code: "INR", scale: 2 }, ",", [["31/12/2026", "Rent", "Home", '"1,25,000.50"', "INR", "", ""]])).toEqual([[["2026-12-31", 12_500_050]], [], []]);
+    // A thousand dinars or one and a quarter, a bracket that never closes, a slip: nothing is guessed.
+    expect(back(KWD, ",", [["2026-12-31", "Rent", "Home", '"1,250"', "KWD", "", ""]])).toEqual([[], [], ["1,250"]]);
+    expect(back(EUR, ",", [["2026-12-31", "Rent", "Home", "(12.50", "EUR", "", ""], ["2026-12-31", "Rent", "Home", "about 5", "EUR", "", ""]])).toEqual([[], [], ["(12.50", "about 5"]]);
+  });
 });
