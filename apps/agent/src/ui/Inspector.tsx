@@ -43,6 +43,7 @@ import { SavedAgentProgress } from "./SavedAgentProgress";
 import { IssuesTab } from "./IssuesTab";
 import { AgentsPanel } from "./agents/AgentsPanel";
 import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./agents/family";
+import { failureLine } from "./runFailure";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 import { NumbersMasked, shownMasked } from "./numbersShown";
@@ -687,10 +688,10 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
           <dt class="muted">Runs</dt><dd style={{ margin: 0 }}>{h.totalRuns} ({h.successRuns} done, {h.failedRuns} failed)</dd>
           <dt class="muted">Failures in a row</dt><dd style={{ margin: 0 }}>{h.consecutiveFailures}</dd>
           {h.lastRunAt && <><dt class="muted">Last run</dt><dd style={{ margin: 0 }}>{ago(h.lastRunAt)}</dd></>}
-          {h.lastError && <><dt class="muted">Last error</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{h.lastError}</dd></>}
+          {h.lastError && <><dt class="muted">Last error</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{failureLine(h.lastError)}</dd></>}
         </dl>
       ) : empty("No runs yet.")}
-      {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
+      {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ? failureLine(h.circuitReason) : "It failed too many times in a row and no longer runs by itself."}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" icon="gear" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}

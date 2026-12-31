@@ -13,6 +13,7 @@ import { runStartedBy } from "./bot";
 import { inShell, openRunInPane } from "./common";
 import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
+import { runFailure } from "./runFailure";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
@@ -215,7 +216,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
       latest.resume?.ownerId === held?.resume?.ownerId && latest.resume?.generation === held?.resume?.generation);
   };
   const name = runTitleShown(r, held?.prompt);
-  const error = r.error ? runErrorShown(r.error, held?.error) : undefined;
+  const error = r.error ? runFailure({ error: r.error })?.text ?? runErrorShown(r.error, held?.error) : undefined;
   // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
   const timing = r.status === "interrupted"
     ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
