@@ -13,8 +13,8 @@ import type { MicRequest, MicSaid } from "../../state/micElsewhere";
 export const talkLevel = signal(0);
 const LEVEL_MS = 50;
 
-/** Whether this window can record at all: Linux's own web view cannot. */
-export const canRecord = (): boolean => typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined";
+/** Whether this window can record at all. Where the engine has no recorder of its own, Mini writes the clip (frame/ownRecorder.ts). */
+export const canRecord = (): boolean => typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getUserMedia === "function" && (typeof MediaRecorder !== "undefined" || typeof AudioWorkletNode !== "undefined");
 
 const CLOSED: MicSaid = { op: "error", name: "AbortError", message: "The window was closed." };
 

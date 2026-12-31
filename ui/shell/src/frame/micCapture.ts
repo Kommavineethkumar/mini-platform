@@ -1,6 +1,7 @@
-// Browser side of the microphone bridge: getUserMedia + MediaRecorder + an analyser for the level meter.
+// Browser side of the microphone bridge: getUserMedia + MediaRecorder (ownRecorder.ts on Linux) + an analyser for the level meter.
 // The shell page is not sandboxed, so it may record; app frames cannot (opaque origin). Logic lives in state/mic.ts.
 import type { MicCapture } from "../state/mic";
+import { fileOf, needsOwnRecorder, RATE, tap } from "./ownRecorder";
 
 const MIMES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
 
@@ -25,11 +26,36 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
   const release = (ctx?: AudioContext) => { try { void ctx?.close(); } catch { /* closed */ } stream.getTracks().forEach((t) => { t.enabled = false; t.stop(); }); };
   let ctx: AudioContext | undefined;
   try {
-    ctx = new AudioContext();
+    const own = needsOwnRecorder();
+    ctx = new AudioContext(own ? { sampleRate: RATE } : undefined);
     await ctx.resume().catch(() => {});
     const an = ctx.createAnalyser();
     an.fftSize = 1024;
-    ctx.createMediaStreamSource(stream).connect(an);
+    const heard = ctx.createMediaStreamSource(stream);
+    heard.connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    const level = () => {
+      an.getByteTimeDomainData(buf);
+      let s = 0;
+      for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
+      return Math.sqrt(s / buf.length);
+    };
+    if (own) {
+      const listening = await tap(ctx, heard);
+      let over = false;
+      const end = () => { if (!over) { over = true; listening.stop(); release(ctx); } };
+      const cut = async () => { const { bytes, mime } = await fileOf(await listening.cut()); return { audio: toBase64(bytes), mime }; };
+      return {
+        mime: "audio/ogg;codecs=opus", level, cut, abort: end,
+        async finish() {
+          // Heard to the end first; the microphone does not wait for the file to be written.
+          const samples = await listening.cut();
+          end();
+          const { bytes, mime } = await fileOf(samples);
+          return { audio: toBase64(bytes), mime };
+        },
+      };
+    }
     const mime = MIMES.find((t) => MediaRecorder.isTypeSupported(t));
     const begin = () => {
       const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
@@ -39,7 +65,6 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
       return { rec, chunks };
     };
     let now = begin();
-    const buf = new Uint8Array(an.fftSize);
     const type = now.rec.mimeType || mime || "audio/webm";
     let ended = false;
     const clipOf = async ({ rec, chunks }: typeof now) => {
@@ -50,12 +75,7 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
     const end = () => { if (!ended) { ended = true; release(ctx); } };
     return {
       mime: type,
-      level() {
-        an.getByteTimeDomainData(buf);
-        let s = 0;
-        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
-        return Math.sqrt(s / buf.length);
-      },
+      level,
       async finish() {
         const clip = clipOf(now);
         await clip.catch(() => {});
