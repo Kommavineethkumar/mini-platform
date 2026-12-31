@@ -299,11 +299,18 @@ export function internalPage(url: string): InternalPage | null {
 }
 export const isInternal = (url: string) => internalPage(url) !== null;
 
+/** "localhost/…", "devbox:8080/…", "nas.local/…": a server's name, or any with a port, and then a path. */
+function ownServerPath(text: string): boolean {
+  const authority = /^([^\s/?#@]+)\//.exec(text)?.[1] ?? "";
+  const host = bareHost(authority);
+  return looksLikeHost(authority) && (host !== authority || host.toLowerCase() === "localhost" || LOCAL_SUFFIX_RE.test(host));
+}
+
 /**
  * Decide what the person meant by what they typed.
  * - "localhost:3000", "192.168.0.1:8080/x", "example.com", "https://x.dev" -> url
  * - "mini://history" -> internal
- * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
+ * - explicit HTTP(S) URLs, and paths on a local server or a port, allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
  * - an email address or a file's name on its own ("ada@example.com", "package.json") -> search
  */
@@ -315,7 +322,8 @@ export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Pa
 
   if (/\s/.test(text)) {
     // An explicit HTTP(S) address can contain pasted spaces after the host. Keep it out of search.
-    if (!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) || /[^\S ]/.test(text)) return search();
+    // So can one of the person's own server ("localhost:8000/My notes.html"): no words are written like that.
+    if ((!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) && !ownServerPath(text)) || /[^\S ]/.test(text)) return search();
     text = text.replaceAll(" ", "%20");
   }
 
