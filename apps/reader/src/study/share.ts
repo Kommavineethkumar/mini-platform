@@ -75,9 +75,10 @@ export const excerptsFile = (docs: readonly ShareDoc[]): string => {
   return `# Excerpts from ${docs.length === 1 && first ? headingText(first.title) || first.path : `${docs.length} PDFs`}\n\n${excerptsMarkdown(docs)}\n`;
 };
 
+const colourWord = (hue: string): string => hue.charAt(0).toUpperCase() + hue.slice(1);
 /** "Save as a table": a row for each excerpt, for a spreadsheet. Each says which PDF it is from by name, as its path is this computer's. */
 export const excerptsTable = (docs: readonly ShareDoc[]): string =>
-  toCsv([["Highlight", "Title", "Page", "Chapter", "Note", "Date"], ...docs.flatMap((d) => d.chapters.flatMap((c) => c.excerpts.map((e) => [e.quote, plainTitle(d.title), e.page, c.title, e.note, e.at ? localDay(e.at) : ""])))]);
+  toCsv([["Highlight", "Title", "Page", "Chapter", "Note", "Date", "Colour"], ...docs.flatMap((d) => d.chapters.flatMap((c) => c.excerpts.map((e) => [e.quote, plainTitle(d.title), e.page, c.title, e.note, e.at ? localDay(e.at) : "", colourWord(e.hue)])))]);
 
 /** "Copy with source" on one card. */
 export const excerptMarkdown = (title: string, e: Excerpt): string => excerptsMarkdown([{ title, path: "", chapters: [{ title: "", excerpts: [e] }] }]);
