@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), 
 const listeners = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async () => ({})),
-  kv: { get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
+  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async (_c: string, op: string, a: { path?: string; content?: string }) => { if (op === "create" && a.path) host.disk[a.path.split("/").pop() ?? ""] = a.content ?? ""; return {}; }),
+  kv: { list: async (prefix: string) => Object.keys(host.kv).filter((k) => k.startsWith(prefix)), getPrefix: async (prefix: string) => Object.entries(host.kv).filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })), get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
     compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(host.kv[k]) !== JSON.stringify(was)) return false; if (next == null) delete host.kv[k]; else host.kv[k] = JSON.parse(JSON.stringify(next)); return true; } }, context: { workspace: "ws-auto" }, view: { params: {} }, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
   on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
@@ -135,4 +135,27 @@ it("does not take a saved draft of a file with Windows line ends for unsaved edi
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 5000 });
   expect(editor().state.doc.toString()).toBe("theirs\n");
   expect(root.textContent).not.toContain("changed on disk");
+});
+
+it("saves the copy of a text in an older form with the line ends that text has, also after a restart", async () => {
+  const bytes = "caf\xe9,1\r\ntea,2\r\n", read = mocks.read.getMockImplementation();
+  mocks.read.mockImplementation(async (p: string, o?: { encoding?: string; length?: number }) => {
+    if (name(p) !== "notes.txt") return read?.(p);
+    if (o?.encoding !== "base64") throw Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" });
+    return o.length ? { data: btoa(bytes.slice(0, o.length)) } : btoa(bytes);
+  });
+  await click('.trow[title="notes.txt"]');
+  await press("Open a copy");
+  await vi.waitFor(() => expect(editor().state.doc.toString()).toBe("caf\u00e9,1\ntea,2\n"));
+  await type("milk,3");
+  const start = await again();
+  await start();
+  await vi.waitFor(() => expect(root.querySelector('.tab[data-tab^="draft:"] button')).toBeTruthy(), { timeout: 5000 });
+  await click('.tab[data-tab^="draft:"] button');
+  await vi.waitFor(() => expect(editor().state.doc.toString()).toBe("caf\u00e9,1\ntea,2\nmilk,3"));
+  await press("Save");
+  const make = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Save|Create)/.test(b.textContent ?? ""));
+  expect(make).toBeTruthy();
+  await act(async () => { make?.click(); }); await flush();
+  expect(host.disk["notes copy.txt"]).toBe("caf\u00e9,1\r\ntea,2\r\nmilk,3");
 });
