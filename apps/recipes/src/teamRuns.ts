@@ -47,7 +47,7 @@ function zoneWords(r: Runs): string {
 export function whenOf(routines: readonly (Runs & Pick<Routine, "enabled">)[]): string {
   const rows = routines.filter((r) => r.enabled && (r.schedule.kind !== "event" || (r.triggerOnEvent && !r.after?.gone))).map((r) => ({
     // The recipe it runs after is the person's own, so its name stays out; and the words are read by others.
-    words: startWords({ ...r, after: undefined, schedule: { ...r.schedule, at: clock(r.schedule.at) } }).replace("On its own schedule", "On a custom schedule").replace("hands you something", "hands something over"),
+    words: startWords({ ...r, after: undefined, schedule: { ...r.schedule, at: clock(r.schedule.at), ...(r.schedule.kind === "cron" ? { cron: "" } : {}) } }).replace("On its own schedule", "On a custom schedule").replace("hands you something", "hands something over"),
     // Every 5 minutes is the same everywhere, and a custom schedule names no time.
     zone: ["minutes", "hours", "event", "cron"].includes(r.schedule.kind) ? "" : zoneWords(r),
   }));

@@ -39,7 +39,7 @@ import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./q
 import type { RunAnswerInput } from "./waitingRuns";
 import type { Retry, RunRetryInput } from "./retryRun";
 import type { RunHistoryInput, RunHistoryOutput } from "./runHistory";
-import { MOST_DATED, readCron } from "./cron";
+import { MOST_DATED, plainCron, readCron } from "./cron";
 import { MONTH_STEPS, calendarProblem, calendarWords, daysBack, daysFrom, hintDays, isCalendarKind, readDay, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
@@ -1249,6 +1249,12 @@ export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "a
   return when ? `${describeSchedule(r.schedule)}, and when ${when}` : describeSchedule(r.schedule);
 }
 
+/** What a custom schedule is called that has no plain words. */
+export const CUSTOM_SCHEDULE = "Custom schedule";
+/** "Weekdays 09:00", and the other times of the same day: "Weekdays 09:00, 13:00 and 18:00". */
+export const andTimes = (words: string, more: readonly string[]): string =>
+  words + more.map((t, i) => `${i === more.length - 1 ? " and" : ","} ${saidAt(t)}`).join("");
+
 export function describeSchedule(f: ScheduleForm): string {
   switch (f.kind) {
     case "monthly": case "weeks": case "once": return calendarWords(f);
@@ -1257,7 +1263,7 @@ export function describeSchedule(f: ScheduleForm): string {
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
     case "daily": return `Daily ${saidAt(f.at)}`;
     case "weekdays": return `Weekdays ${saidAt(f.at)}`;
-    case "cron": return `Cron ${f.cron}`;
+    case "cron": { const as = plainCron(f.cron); return as ? andTimes(describeSchedule(as.form), as.more) : CUSTOM_SCHEDULE; }
     default: {
       const d = scheduleDays(f);
       if (d.length === 1) return `${DAYS[d[0]]}s ${saidAt(f.at)}`;
