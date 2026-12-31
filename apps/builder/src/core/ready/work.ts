@@ -470,7 +470,7 @@ const equipment: ReadySpec = {
   },
   show: {
     items: { lead: js("(r) => mark(r.kind)"), sub: js("(r) => line(r.kind, r.label, loanOf(r.id) && `with ${loanOf(r.id).who}`)"), tag: js("(r) => whereIs(r)"), done: js("(r) => gone(r)") },
-    loans: { lead: js("(r) => face(r.who)"), title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item) || "Removed item")'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`)'),
+    loans: { lead: js("(r) => face(r.who)"), title: js('(r, from) => (from === "items" ? r.who : nameOf("items", r.item) || "Removed item")'), sub: js('(r, from) => line(from !== "items" && r.who, r.since && `since ${dateWords(r.since)}`, r.returned && `back ${dateWords(r.returned)}`, twice(r) && `${twice(r).who} has it too`)'),
       due: js("(r) => (r.returned ? null : r.dueBack)"), done: js("(r) => !!r.returned"), tick: js("(r) => ({ returned: r.returned ? null : today() })"), tickWord: "Back" },
   },
   pages: {
@@ -482,11 +482,13 @@ const equipment: ReadySpec = {
   headline: js(`() => {
   const out = rows("loans").filter((r) => !r.returned);
   const late = out.filter((r) => r.dueBack && daysTo(r.dueBack) < 0).length;
-  const repair = rows("items").filter((r) => r.state === "In repair").length;
-  return line(\`\${out.length} of \${count(rows("items").filter((r) => !gone(r)).length, "item", "items")} out\`, late > 0 && \`\${late} late\`, repair > 0 && \`\${repair} in repair\`);
+  const repair = rows("items").filter((r) => r.state === "In repair").length, items = rows("items").filter((r) => !gone(r));
+  return line(\`\${items.filter((r) => loanOf(r.id)).length} of \${count(items.length, "item", "items")} out\`, late > 0 && \`\${late} late\`, repair > 0 && \`\${repair} in repair\`);
 }`),
   helpers: js(`/** The loan an item is out on, if it is. */
 const loanOf = (item) => linked("loans", "item", item).find((r) => !r.returned);
+/** Another loan of the same thing, when two people wrote one down at the same moment. */
+const twice = (r) => !r.returned && linked("loans", "item", r.item).find((x) => !x.returned && x.id !== r.id);
 /** What does not work or is not there says so first; the rest is out on a loan or here. */
 const whereIs = (r) => (r.state && r.state !== "Works" ? r.state : loanOf(r.id) ? "Out" : "Here");
 /** Kept only for what it was: it counts nowhere. */
