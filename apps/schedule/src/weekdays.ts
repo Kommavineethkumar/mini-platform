@@ -7,7 +7,7 @@
 // an older copy, is an event of its own from then on, and no change of the others writes over it.
 import type { Change } from "./fitWrites";
 import { endBefore, fromDate } from "./laterDates";
-import { addDays, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, firstIndexFrom, lastDay, minuteOn, nthDay, timeOn, type ScheduleEvent, type Span, type WeekStart } from "./model";
+import { addDays, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, daysTurned, firstIndexFrom, lastDay, minuteOn, nthDay, timeOn, type ScheduleEvent, type Span, type WeekStart } from "./model";
 import { daysIn, onOf, weekdayOf } from "./onDays";
 
 const CODES = ["su", "mo", "tu", "we", "th", "fr", "sa"];
@@ -30,7 +30,8 @@ export function perWeekday(value: ScheduleEvent, on: string, weekStart: WeekStar
   if (value.repeat !== "weekly" || days.length < 2) return [value];
   // Monday to Friday, and every day, are one repeat already.
   if (every === 1 && days.length === 7) { const { every: _every, ...e } = value; return [{ ...e, repeat: "daily" }]; }
-  if (every === 1 && days.join("") === WORKDAYS) { const { every: _every, ...e } = value; return [{ ...e, repeat: "weekdays" }]; }
+  // Not where it is another day on the clock it keeps: Monday to Friday there would be Sunday to Thursday here.
+  if (every === 1 && days.join("") === WORKDAYS && weekdayOf(dayOn(value, value.start)) === first) { const { every: _every, ...e } = value; return [{ ...e, repeat: "weekdays" }]; }
   const place = (d: number) => (d - weekStart + 7) % 7;
   const shifts = days.map((d) => place(d) - place(first) + (place(d) < place(first) ? 7 * every : 0)).sort((a, b) => a - b);
   return shifts.flatMap((shift, i) => {
@@ -83,6 +84,11 @@ const withTimes = (e: ScheduleEvent, count: number | undefined): ScheduleEvent =
 /** The event as its form shows it: from its first date on, with the times of all its days together. */
 export const asOne = (days: readonly DayKept[], first: ScheduleEvent): ScheduleEvent => withTimes(first, timesOf(days));
 
+/** The dates taken out of a day of the event, once its time at `was` is at `is`: on the clock it keeps that can be the day before or after. */
+const outAt = (e: ScheduleEvent, was: number, is: number): string[] | undefined => {
+  const turn = daysTurned(e, was, is);
+  return turn === 0 ? e.skipped : e.skipped?.map((key) => { const day = dayFromKey(key); return day === null ? key : dayKey(addDays(day, turn)); });
+};
 const withSkipped = (e: ScheduleEvent, skipped: string[] | undefined): ScheduleEvent => { const { skipped: _skipped, ...rest } = e; return skipped?.length ? { ...rest, skipped } : rest; };
 
 /**
@@ -100,14 +106,14 @@ export function changeDays(days: readonly DayKept[], edited: ScheduleEvent, on: 
   const left = [...days], take = (d: DayKept | undefined) => { if (d) left.splice(left.indexOf(d), 1); return d; };
   const placed = next.map((value) => ({ value, of: value.repeat === "weekly" ? take(left.find((d) => weekdayOf(d.value.start) === weekdayOf(value.start))) : take(left[0]) }));
   // "Every day" and "Every weekday" are one event: a date that was taken out on any of its days stays out.
-  const out = edited.repeat !== "weekly" || next[0]?.repeat !== "weekly" ? [...new Set(days.flatMap((d) => d.value.skipped ?? []))].sort() : null;
+  const out = edited.repeat !== "weekly" || next[0]?.repeat !== "weekly" ? [...new Set(days.flatMap((d) => outAt(d.value, d.value.start, edited.start) ?? []))].sort() : null;
   const changes: Change[] = [], isNew: ScheduleEvent[] = [];
   for (const { value, of } of placed) {
     const day = of ?? take(left[0]);
     if (!day) { isNew.push(withSkipped(value, undefined)); continue; }
     const at = stays && of && value.repeat === "weekly" ? daysOn(edited, daysBetween(edited.start, of.value.start)) : { start: value.start, end: value.end };
     const count = every && edited.count === was.count ? day.value.count : value.count;
-    const after = withTimes(withSkipped({ ...value, ...at }, out ?? (of ? of.value.skipped : undefined)), count);
+    const after = withTimes(withSkipped({ ...value, ...at }, out ?? (of ? outAt(of.value, of.value.start, at.start) : undefined)), count);
     // Its first date comes after the new last one, so nothing of it is left.
     if (after.until && dayKeyOn(after, after.start) > after.until) { left.push(day); continue; }
     if (!same(after, day.value)) changes.push({ id: day.id, before: day.value, after, ifSeq: day.seq });
@@ -158,11 +164,12 @@ export function laterAsOne(days: readonly DayKept[], opened: ScheduleEvent, at: 
  */
 export function changeLater(days: readonly DayKept[], from: string, edited: ScheduleEvent, on: string, weekStart: WeekStart, id: string): { changes: Change[]; moved: { from: DayKept; at: number; to: string }[] } {
   const cuts = cutAt(days, from), values = perWeekday(edited, on, weekStart), ids = idsFor(id, values, () => false);
-  const daysOut = (list: Cut[]) => [...new Set(list.flatMap((c) => c.day.value.skipped ?? []))].filter((d) => d > from).sort();
+  const later = (e: ScheduleEvent): ScheduleEvent => withSkipped(e, e.skipped?.filter((d) => d > from));
+  const daysOut = (list: Cut[], is: number) => [...new Set(list.flatMap((c) => outAt(later(c.day.value), timeOn(c.day.value, c.next).start, is) ?? []))].sort();
   const ofDay = (v: ScheduleEvent) => cuts.find((c) => weekdayOf(c.day.value.start) === weekdayOf(v.start));
   const added = values.map((value, i): Change => {
     const was = ofDay(value);
-    return { id: ids[i] ?? id, before: null, after: withSkipped(value, value.repeat === "weekly" ? was && daysOut([was]) : daysOut(cuts)), ifSeq: 0 };
+    return { id: ids[i] ?? id, before: null, after: withSkipped(value, value.repeat === "weekly" ? was && daysOut([was], value.start) : daysOut(cuts, value.start)), ifSeq: 0 };
   });
   return {
     changes: [...cuts.map(endDay), ...added],

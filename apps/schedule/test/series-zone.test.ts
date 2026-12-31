@@ -8,6 +8,8 @@ import { liveParams } from "../src/live";
 import { oneOf } from "../src/oneDate";
 import { nearestTime } from "../src/elsewhere";
 import { dayFromKey, dayKey, dayKeyOn, eventProblem, expandEvents, occurrenceNamed, shiftSeries, skipDay, startOnDay, type Occurrence, type Repeat, type ScheduleEvent, type Span } from "../src/model";
+import { asOne, changeDays, changeLater, laterAsOne } from "../src/weekdays";
+import { draftOf, eventOf } from "../src/form";
 import { eventWhen } from "../src/eventWhen";
 import { findEvent } from "../src/oneEvent";
 import { occurrenceAt } from "../src/openAt";
@@ -143,6 +145,39 @@ describe("a series that keeps the clock of a time zone", () => {
       expect(iso(next.start)).toBe("2027-01-05T07:30");
     });
   });
+
+  it("keeps its dates here, its deleted ones and its end when a new time is past midnight where it keeps its clock", () => inZone("America/New_York", () => {
+    const at = (day: string, clock: string) => new Date(`${day}T${clock}`).getTime(), all = (...list: ScheduleEvent[]) => list.flatMap((e) => times(e, year(2027))).map((t) => t.start).sort((a, b) => a - b);
+    for (const repeat of ["daily", "weekly"] as const) {
+      // 1 PM in New York is 11:30 PM of the same day in Kolkata, and 2 PM is half past midnight of the next. The third date was deleted.
+      const days = repeat === "daily" ? ["2027-01-04", "2027-01-05", "2027-01-07"] : ["2027-01-04", "2027-01-11", "2027-01-25"], [first = "", , last = ""] = days;
+      const e = made("Asia/Kolkata", `${first}T23:30`, "2027-01-05T00:00", { repeat, until: last, skipped: [repeat === "daily" ? "2027-01-06" : "2027-01-18"] });
+      expect(all(e)).toEqual(days.map((d) => at(d, "13:00")));
+      const form = eventOf({ ...draftOf(e), start: "14:00", end: "14:30" }, host, [], e) as ScheduleEvent;
+      expect(all(form), `${repeat}, in the form`).toEqual(days.map((d) => at(d, "14:00")));
+      const second = days[1] ?? "", drag = shiftSeries(e, { start: at(second, "13:00"), end: at(second, "13:30") }, { start: at(second, "14:00"), end: at(second, "14:30") });
+      expect(all(drag), `${repeat}, dragged`).toEqual(days.map((d) => at(d, "14:00")));
+      // And back again.
+      expect(all(eventOf({ ...draftOf(form), start: "13:00", end: "13:30" }, host, [], form) as ScheduleEvent)).toEqual(days.map((d) => at(d, "13:00")));
+      // An end that was typed is the one that was typed.
+      expect(eventOf({ ...draftOf(e), start: "14:00", end: "14:30", until: "2027-02-20" }, host, [], e)?.until).toBe("2027-02-20");
+    }
+  }));
+
+  it("keeps the deleted dates of an event on several weekdays then too", () => inZone("America/New_York", () => {
+    const e = made("Asia/Kolkata", "2027-01-05T23:30", "2027-01-06T00:00", { repeat: "weekly", count: 3 });
+    const days = [{ id: "event-id-1", seq: 1, value: { ...e, skipped: ["2027-01-12"] } }, { id: "event-id-1-th", seq: 1, value: { ...e, start: e.start + 2 * DAY, end: e.end + 2 * DAY, skipped: ["2027-01-21"] } }];
+    const at = (day: number, hour: number) => new Date(2027, 0, day, hour).getTime(), to = { start: at(5, 14), end: at(5, 14) + HOUR / 2 };
+    const after = (changes: ReturnType<typeof changeDays>) => {
+      const rows = new Map(days.map((d): [string, ScheduleEvent | null] => [d.id, d.value]));
+      for (const c of changes) rows.set(c.id, c.after);
+      return [...rows.values()].flatMap((v) => (v ? times(v, year(2027)) : [])).map((t) => t.start).sort((a, b) => a - b);
+    };
+    expect(after(changeDays(days, { ...asOne(days, days[0]?.value as ScheduleEvent), ...to }, "24", 1, () => false))).toEqual([5, 7, 14, 19].map((d) => at(d, 14)));
+    const opened = { start: at(7, 13), end: at(7, 13) + HOUR / 2 }, from = laterAsOne(days, days[1]?.value as ScheduleEvent, opened) as ScheduleEvent;
+    const later = changeLater(days, "2027-01-07", { ...from, start: at(7, 14), end: at(7, 14) + HOUR / 2 }, "24", 1, "event-id-2");
+    expect(after(later.changes)).toEqual([at(5, 13), ...[7, 14, 19].map((d) => at(d, 14))]);
+  }));
 
   it("is cut at the same date for everyone by This and later", () => {
     const e = made("Asia/Kolkata", "2027-01-31T06:00", "2027-01-31T07:00", { repeat: "monthly", count: 6 });

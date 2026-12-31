@@ -1,6 +1,6 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
-import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, daysTurned, minuteOfDay, shiftSeries, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
 import { onMoved, onOf, daysIn, weekdayOf } from "./onDays";
 import { readOrigin, type Origin } from "./origin";
 import { cleanWhere, splitWhere } from "./where";
@@ -210,11 +210,14 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   const was = base && base.where === undefined ? splitWhere(base) : null, untouched = !!was?.where && was.where === place && was.notes.trim() === d.notes.trim();
   const notes = untouched ? base?.notes : d.notes.trim(), where = untouched ? "" : place.length > LIMITS.where ? place : cleanWhere(place);
   const repeating = d.repeat !== "none";
-  const until = repeating ? d.until.trim() : "";
   // What was typed is kept even when it is not a usable number, so the event is refused rather than quietly changed.
   const every = hasEvery(d) && d.every.trim() && d.every.trim() !== "1" ? wholeNumber(d.every) : undefined;
   const count = repeating && d.count.trim() ? wholeNumber(d.count) : undefined;
-  const skipped = repeating && base?.skipped?.length ? base.skipped : undefined;
+  // Another time on the same dates can be on the day before or after where the series keeps its clock: the days it names go along.
+  const turned = base && repeating && base.repeat === d.repeat && (base.every ?? 1) === (every ?? 1) && startOfDay(base.start) === day && daysTurned(base, base.start, start) !== 0
+    ? shiftSeries(base.repeat === "weekdays" ? { ...base, repeat: "daily" } : base, base, { start, end }) : base;
+  const skipped = repeating && turned?.skipped?.length ? turned.skipped : undefined;
+  const until = !repeating ? "" : base?.until !== undefined && d.until === base.until ? turned?.until ?? "" : d.until.trim();
   // The displayed names are not identities: names can collide or contain a comma.
   // Keep the stored people when only appending to their exact displayed list.
   const originalPeople = base && attendeeNames(base.attendees);
