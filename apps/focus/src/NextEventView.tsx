@@ -16,16 +16,17 @@ export const UNREAD: Day = { events: [], kept: NONE_KEPT };
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
-/** Schedule's answer about the day of `at`; null without Schedule, when it does not answer, and once `current` says it is too late. */
-async function askSchedule(at: number, current: () => boolean): Promise<unknown> {
+/** Schedule's answer about the day of `at`, and that of `until`; null without Schedule, when it does not answer, and once `current` says it is too late. */
+async function askSchedule(at: number, until: number, current: () => boolean): Promise<unknown> {
   // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
   const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
-  const ask = async (action: string) => (current() && ids?.has(action) ? mini.call<unknown>(action, askFor(at)).catch(() => null) : null);
+  const ask = async (action: string) => (current() && ids?.has(action) ? mini.call<unknown>(action, askFor(at, until)).catch(() => null) : null);
   return (await ask(DAY_ACTION)) ?? (await ask(EVENTS_ACTION));
 }
 
 /**
- * Today's events of the place in front. `turn` names the block that runs, or that none does, and is undefined until the timer
+ * Today's events of the place in front, and late in the evening tomorrow's too. `turn` names the block that runs, or that none
+ * does, and is undefined until the timer
  * has been read: Schedule is asked when it changes, when Focus is shown again, on another day, and as the next event starts.
  * Never on a timer of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
  */
@@ -36,12 +37,12 @@ export function useDayEvents(turn: string | undefined): Day {
     const mine = ++asked.current, place = here();
     if (!place) { setRead(undefined); return; }
     const current = () => asked.current === mine && samePlace(place, here());
-    const answer = await askSchedule(Date.now(), current);
+    const answer = await askSchedule(Date.now(), Date.now() + AHEAD_MS, current);
     if (current()) setRead({ place, day: { events: eventsOf(answer, !personalPlace(place)), kept: personalPlace(place) ? NONE_KEPT : keptOf(answer) } });
   };
   // Left open overnight, also while the computer slept, it would still have yesterday's. Focus reads its timer again by the minute.
-  const on = turn !== undefined, today = askFor(Date.now()).from;
-  useEffect(() => { if (on) void load(); }, [turn, today]);
+  const on = turn !== undefined, { from, to } = askFor(Date.now(), Date.now() + AHEAD_MS);
+  useEffect(() => { if (on) void load(); }, [turn, from, to]);
   useEffect(() => {
     if (!on) return;
     const offVisible = mini.on("visibility", (v: boolean) => { if (v) void load(); });
@@ -59,16 +60,16 @@ export function useDayEvents(turn: string | undefined): Day {
   return day;
 }
 
-/** The event the person has between `start` and `end`, in the place in front. Asked once for each day `start` is moved to; undefined while that is not known. */
+/** The event the person has between `start` and `end`, in the place in front. Asked once for each day it is moved to; undefined while that is not known. */
 export function useClash(start: number | undefined, end: number, but?: { title: string; start: number }): DayEvent | undefined {
   const [read, setRead] = useState<{ place: TaskPlace; day: string; answer: unknown }>();
-  const day = start === undefined ? undefined : askFor(start).from;
+  const asked = start === undefined ? undefined : askFor(start, end - 1), day = asked && `${asked.from} ${asked.to}`;
   useEffect(() => {
     const place = here();
     if (start === undefined || day === undefined || !place) return;
     let live = true;
     const current = () => live && samePlace(place, here());
-    void askSchedule(start, current).then((answer) => { if (current()) setRead({ place, day, answer }); });
+    void askSchedule(start, end - 1, current).then((answer) => { if (current()) setRead({ place, day, answer }); });
     return () => { live = false; };
   }, [day]);
   if (start === undefined || !read || read.day !== day || !samePlace(read.place, here())) return undefined;

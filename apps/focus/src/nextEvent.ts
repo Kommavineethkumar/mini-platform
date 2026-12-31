@@ -50,15 +50,15 @@ export function isWholeDays(start: number, end: number): boolean {
   return end > start && midnight(start) && midnight(end);
 }
 
-/** The day to ask Schedule for, as it wants it. */
-export function askFor(now: number): { from: string; to: string; limit: number } {
-  const d = new Date(now), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return { from: day, to: day, limit: 100 };
+/** The day to ask Schedule for, as it wants it. With `until`, up to the day of that: a block started at 23:40 runs into a call at 0:15. */
+export function askFor(now: number, until = now): { from: string; to: string; limit: number } {
+  const day = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  return { from: day(now), to: day(until), limit: 100 };
 }
 
 /**
  * The events in Schedule's answer, soonest first. `shared`: the workspace has other people, so an event with no word on whose
- * it is may be anyone's. One Schedule says is not the person's is left out. Anything that is not an event is dropped.
+ * it is may be anyone's. One Schedule says is not the person's is left out, and so are whole days. Anything that is not an event is dropped.
  */
 export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
   const list = rec(answer)?.events;
@@ -67,18 +67,19 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
     const e = rec(x), start = localTime(e?.start);
     // `mine` in the day, `yours` in the list: the same word on whose it is.
     const own = e?.mine ?? e?.yours;
-    if (!e || start === null || own === false) return [];
-    const busy = e.busy === true, end = localTime(e.end), taken = end !== null && end > start && end - start < DAY_MS && !isWholeDays(start, end) && e.kind !== WORK_KIND;
+    const end = localTime(e?.end);
+    if (!e || start === null || own === false || (end !== null && isWholeDays(start, end))) return [];
+    const busy = e.busy === true, taken = end !== null && end > start && end - start < DAY_MS && e.kind !== WORK_KIND;
     return [{ title: busy ? "" : lineOf(e.title), start, team: shared && !busy && own !== true, ...(taken ? { until: end } : {}), ...(e.movable === true ? { movable: true as const } : {}) }];
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 
-/** The first event that runs at some point between `from` and `to`: the person's own before one that may be someone else's. Whole days are none. `but` is no such event: the plan itself, kept free. */
+/** The first event that runs at some point between `from` and `to`: the person's own before one that may be someone else's. `but` is no such event: the plan itself, kept free. */
 export function clashOf(answer: unknown, shared: boolean, from: number, to: number, but?: { title: string; start: number }): DayEvent | undefined {
   const list = rec(answer)?.events;
   const during = (Array.isArray(list) ? list : []).filter((x) => {
     const start = localTime(rec(x)?.start), end = localTime(rec(x)?.end);
-    return start !== null && start < to && Math.max(end ?? start, start + MIN) > from && !(end !== null && isWholeDays(start, end));
+    return start !== null && start < to && Math.max(end ?? start, start + MIN) > from;
   });
   const found = eventsOf({ events: during }, shared).filter((e) => !(but && !e.team && e.start === but.start && e.title === lineOf(but.title)));
   return found.find((e) => !e.team) ?? found[0];

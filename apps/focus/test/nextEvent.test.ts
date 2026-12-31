@@ -26,6 +26,12 @@ describe("eventsOf", () => {
 
 it("asks for today only", () => { expect(askFor(at(23, 59))).toEqual({ from: "2026-06-03", to: "2026-06-03", limit: 100 }); });
 
+it("asks for tomorrow too when a block may last until then, and takes no birthday there for an event at midnight", () => {
+  expect(askFor(at(23, 40), at(23, 40) + 60 * 60_000)).toEqual({ from: "2026-06-03", to: "2026-06-04", limit: 100 });
+  const events = eventsOf({ events: [row({ title: "Zoe's birthday", start: "2026-06-04T00:00", end: "2026-06-05T00:00" }), row({ title: "Call with New York", start: "2026-06-04T00:15", end: "2026-06-04T00:45" })] }, false);
+  expect(idleWords(nextOf(events, at(23, 40)) as DayEvent, 50, at(23, 40), timeOf)).toBe("A 50 minute block would run into Call with New York at 0:15.");
+});
+
 it("finds the next event still to start, within a time when one is given", () => {
   const events = [event({ start: at(9) }), event()];
   expect(nextOf(events, at(10))?.start).toBe(at(11));

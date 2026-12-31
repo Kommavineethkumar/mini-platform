@@ -71,6 +71,19 @@ describe("before a block", () => {
     expect(line()).toBe(`Standup starts at ${t(new Date(2026, 5, 4, 9, 30))}, in 40 minutes.`);
   });
 
+  it("late in the evening, knows what comes just after midnight", async () => {
+    // As Schedule does, only the days that were asked for.
+    host.state.actions.set(LIST, (i) => ({ events: (i as { to: string }).to >= "2026-06-04" ? [{ title: "Call with New York", start: "2026-06-04T00:15", end: "2026-06-04T00:45" }] : [], now: "", truncated: false }));
+    vi.setSystemTime(at(20, 30));
+    await mount();
+    expect(line()).toBeUndefined();
+    vi.setSystemTime(at(23, 40));
+    await act(async () => host.tick()); await flush();
+    expect(line()).toBe(`Call with New York starts at ${t(new Date(2026, 5, 4, 0, 15))}, in 35 minutes.`);
+    await press("50m"); await press("Start");
+    expect(line()).toBe(`Call with New York starts at ${t(new Date(2026, 5, 4, 0, 15))}, before this block ends.`);
+  });
+
   it("stands alone when too little time is left, and says nothing past three hours or without an event", async () => {
     schedule(event("Design review", "10:28"));
     await mount();
