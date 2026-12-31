@@ -6289,7 +6289,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onNote={copyable ? () => { void noteOf(openCard); } : undefined} />
       )}
       {room && wrapOpen && (
-        <WrapUp title={opening.title} kind={kind} board={board} open={stillOpen} entries={entries} veiled={veiled} hues={hues}
+        <WrapUp title={opening.title} kind={kind} board={board} open={stillOpen} actions={actionItems?.actions} entries={entries} veiled={veiled} hues={hues}
           host={liveEnd?.host ?? null} start={liveEnd?.startedAt} end={liveEnd?.endedAt ?? undefined}
           canRun={canRun} onShowVotes={showVotes} canSend={copyable}
           onApp={(id) => { setWrapOpen(false); void makeApp(id ? cardsNow.current.get(id) ?? null : null); }}

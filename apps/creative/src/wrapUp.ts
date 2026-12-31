@@ -21,6 +21,8 @@ import {
   type Board, type CardApp, type CardView, type Entry, type Item, type Kind, type Label,
 } from "./model";
 import { recapParts, type RecapPart, type StillOpen } from "./recapOrder";
+import type { ActionView } from "./actionItems";
+import { dayMonth } from "./whoWhen";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const WRAP_UP_SETTING = "labsWrapUp";
@@ -191,30 +193,40 @@ export function madeByText(credits: readonly Credit[]): string {
 /** How many next steps, and how many open questions, the wrap-up names before it says how many more there are. */
 export const NEXT_MAX = 6;
 
-export interface NextStep { id: string; text: string; lane: string; votes: number; label?: Label }
+export interface NextStep { id: string; text: string; lane: string; votes: number; label?: Label; /** An action item (actionItems.ts): who has it, or null for nobody yet, and by when. */ action?: { owner: string | null; due: string | null } }
 export interface Steps { steps: NextStep[]; more: number }
 
-/** The recap's own parts of one stage (recapOrder.ts), as one short list. */
-function stepsOf(board: Board, kind: Kind, veiled: boolean, stage: RecapPart["stage"], open?: StillOpen): Steps {
-  const pick = recapParts(kind, veiled ? veil(board) : board, { open }).filter((p) => p.stage === stage).flatMap((p) => p.cards);
-  const steps = pick.slice(0, NEXT_MAX).map(({ c, lane }) => ({
-    id: c.id, text: oneLine(c.card.text, 160), lane: lane.title, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
-  }));
-  return { steps, more: Math.max(0, pick.length - steps.length) };
+/** The session's action items (Labs, actionItems.ts), as much of each as a next step says. */
+export type ActionSteps = readonly Pick<ActionView, "card" | "text" | "owner" | "due">[];
+
+/** The recap's own parts of one stage (recapOrder.ts), as one short list: what someone has agreed to do comes first. */
+function stepsOf(board: Board, kind: Kind, veiled: boolean, stage: RecapPart["stage"], open?: StillOpen, actions: ActionSteps = []): Steps {
+  const shown = veiled ? veil(board) : board;
+  const pick = recapParts(kind, shown, { open, told: new Set(actions.map((a) => a.card)) }).filter((p) => p.stage === stage).flatMap((p) => p.cards);
+  const all = [
+    ...(stage === "agreed" ? actions : []).map((a): NextStep => ({ id: a.card, text: oneLine(a.text, 160) || "A card", lane: "", votes: 0, action: { owner: a.owner?.name ?? null, due: a.due } })),
+    ...pick.map(({ c, lane }): NextStep => ({
+      id: c.id, text: oneLine(c.card.text, 160), lane: lane.title, votes: c.votes, ...(isLabel(c.card.label) ? { label: c.card.label } : {}),
+    })),
+  ];
+  return { steps: all.slice(0, NEXT_MAX), more: Math.max(0, all.length - NEXT_MAX) };
 }
 
+/** Who has an action item and by when, as a next step says it: "Ben, by Jan 3", "No one yet"; "" for any other step. */
+export const whoText = (s: NextStep): string => (s.action ? [s.action.owner ?? "No one yet", s.action.due ? `by ${dayMonth(s.action.due)}` : ""].filter(Boolean).join(", ") : "");
+
 /** What the session decided and what to do next, as the recap opens. `lane`: the lane that would hold it. */
-export function nextStepsOf(board: Board, kind: Kind, veiled: boolean, open?: StillOpen): Steps & { lane: string } {
-  return { ...stepsOf(board, kind, veiled, "agreed", open), lane: board.lanes.find((l) => l.lane.id === LEAD[kind][0])?.lane.title ?? "" };
+export function nextStepsOf(board: Board, kind: Kind, veiled: boolean, open?: StillOpen, actions?: ActionSteps): Steps & { lane: string } {
+  return { ...stepsOf(board, kind, veiled, "agreed", open, actions), lane: board.lanes.find((l) => l.lane.id === LEAD[kind][0])?.lane.title ?? "" };
 }
 
 /** The questions nobody has answered yet. */
-export const openQuestionsOf = (board: Board, kind: Kind, veiled: boolean, open: StillOpen): Steps => stepsOf(board, kind, veiled, "open", open);
+export const openQuestionsOf = (board: Board, kind: Kind, veiled: boolean, open: StillOpen, actions?: ActionSteps): Steps => stepsOf(board, kind, veiled, "open", open, actions);
 
 /** The next steps as a Markdown checklist, to paste into a note, a task list or a message. */
 export function checklistText(title: string, steps: readonly NextStep[]): string {
   const out = [`## Next steps from ${oneLine(title, LIMITS.title)}`, ""];
-  for (const s of steps) out.push(`- [ ] ${isLabel(s.label) && s.label !== "action" ? `${LABEL_TEXT[s.label]}: ` : ""}${s.text}`);
+  for (const s of steps) out.push(`- [ ] ${isLabel(s.label) && s.label !== "action" ? `${LABEL_TEXT[s.label]}: ` : ""}${s.text}${s.action ? ` (${whoText(s)})` : ""}`);
   return `${out.join("\n")}\n`;
 }
 

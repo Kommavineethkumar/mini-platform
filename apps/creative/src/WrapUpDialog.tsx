@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { LABEL_ICON, LABEL_TEXT, voteCount, type Board, type Entry, type Item, type Kind } from "./model";
 import {
   checklistText, creditsOf, durationText, FILL_PLAY_MS, fillAt, fillLine, fillOf, madeByText, nextStepsOf, openQuestionsOf, podiumOf,
-  REVEAL_ORDER, type Credit, type Fill, type Place, type Steps,
+  REVEAL_ORDER, whoText, type ActionSteps, type Credit, type Fill, type Place, type Steps,
 } from "./wrapUp";
 import { OPEN_QUESTIONS, type StillOpen } from "./recapOrder";
 import { MAKE_A_REPORT } from "./report";
@@ -39,6 +39,8 @@ export interface WrapUpProps {
   board: Board;
   /** Whether a card is a question nobody has answered. */
   open: StillOpen;
+  /** The session's action items (Labs), which are next steps whatever lane their card is in. */
+  actions?: ActionSteps;
   entries: readonly Entry<Item>[];
   veiled: boolean;
   hues: ReadonlyMap<string, number>;
@@ -64,8 +66,8 @@ export interface WrapUpProps {
 export function WrapUp(p: WrapUpProps) {
   const credits = useMemo(() => creditsOf(p.entries, p.board, { veiled: p.veiled, host: p.host, hues: p.hues }), [p.entries, p.board, p.veiled, p.host, p.hues]);
   const podium = useMemo(() => podiumOf(p.board, p.veiled), [p.board, p.veiled]);
-  const next = useMemo(() => nextStepsOf(p.board, p.kind, p.veiled, p.open), [p.board, p.kind, p.veiled, p.open]);
-  const asked = useMemo(() => openQuestionsOf(p.board, p.kind, p.veiled, p.open), [p.board, p.kind, p.veiled, p.open]);
+  const next = useMemo(() => nextStepsOf(p.board, p.kind, p.veiled, p.open, p.actions), [p.board, p.kind, p.veiled, p.open, p.actions]);
+  const asked = useMemo(() => openQuestionsOf(p.board, p.kind, p.veiled, p.open, p.actions), [p.board, p.kind, p.veiled, p.open, p.actions]);
   const fill = useMemo(() => fillOf(p.entries, p.board, { veiled: p.veiled, start: p.start, end: p.end, hues: p.hues }), [p.entries, p.board, p.veiled, p.start, p.end, p.hues]);
   const people = credits.filter((c) => !c.app).length;
   const span = p.start !== undefined && p.end !== undefined ? durationText(p.end - p.start) : "";
@@ -188,7 +190,7 @@ function StepList({ of, mark, onApp }: { of: Steps; mark?: string; onApp?: (card
             <span class="wu-step-text">{s.text}</span>
             <span class="wu-meta">
               {s.label && !(mark && s.label === "question") && <span class="label-chip" data-label={s.label}><Icon name={LABEL_ICON[s.label]} size={12} />{LABEL_TEXT[s.label]}</span>}
-              {[s.lane, s.votes > 0 ? voteCount(s.votes) : ""].filter(Boolean).join(" · ")}
+              {[whoText(s), s.lane, s.votes > 0 ? voteCount(s.votes) : ""].filter(Boolean).join(" · ")}
             </span>
           </span>
           {onApp && <span class="wu-step-act"><IconButton icon="puzzle" label={`Make an app from “${s.text}”`} size={14} onClick={() => onApp(s.id)} /></span>}

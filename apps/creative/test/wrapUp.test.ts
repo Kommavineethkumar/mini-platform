@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { boardOf, veil, voteId, type Entry, type Item } from "../src/model";
 import {
-  checklistText, creditsOf, creditsText, durationText, fillAt, fillLine, fillOf, madeByText, nextStepsOf, podiumOf, ROLE,
+  checklistText, creditsOf, creditsText, durationText, fillAt, fillLine, fillOf, madeByText, nextStepsOf, podiumOf, ROLE, whoText,
   wrapUpLab, wrapUpShownKey,
 } from "../src/wrapUp";
 
@@ -101,6 +101,13 @@ describe("what happens next", () => {
     expect(next.steps.map((s) => s.id)).toEqual(["4", "5"]);
     expect(next.steps[0]?.votes).toBe(1);
     expect(checklistText("Offsite", next.steps)).toBe("## Next steps from Offsite\n\n- [ ] Card 4\n- [ ] Card 5\n");
+  });
+  it("puts the action items first, with who and by when, and each card once", () => {
+    const next = nextStepsOf(board, "brainstorm", false, undefined, [
+      { card: "4", text: "Card 4", owner: { id: "b", name: "Ben" }, due: "2027-01-03" }, { card: "1", text: "Card 1", owner: null, due: null }]);
+    expect(next.steps.map((s) => s.id)).toEqual(["4", "1", "5"]);
+    expect(next.steps.map(whoText)).toEqual(["Ben, by Jan 3", "No one yet", ""]);
+    expect(checklistText("Offsite", next.steps)).toContain("- [ ] Card 4 (Ben, by Jan 3)\n- [ ] Card 1 (No one yet)\n- [ ] Card 5\n");
   });
   it("keeps the written order and no counts while the votes are hidden", () => {
     const next = nextStepsOf(veil(board), "brainstorm", true);

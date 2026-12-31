@@ -123,6 +123,17 @@ describe("when the session ends", () => {
     expect([...d.querySelectorAll('[aria-label="Open questions"] .wu-step-text')].map((x) => x.textContent)).toEqual(["Which budget?"]);
   });
 
+  it("tells the action items as what happens next, never that there is nothing", async () => {
+    fx.settings = { labsWrapUp: true, labsActionItems: true };
+    await open("wu-actions", [card("a", "ideas"), { id: "ai:a", value: { t: "todo", card: "a", owner: ana, due: null, by: rico, at: T0 + 10 } } as unknown as Entry<Item>]);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await setPhase("ended");
+    const section = must(must(dialog()).querySelector('[aria-label="What happens next"]'));
+    expect(section.textContent).not.toContain("Nothing was put");
+    expect(section.querySelector(".wu-step-text")?.textContent).toBe("Card a");
+    expect(section.querySelector(".wu-step .wu-meta")?.textContent).toBe("Ana");
+  });
+
   it("stays closed with the lab off, and has no Wrap-up in the recap", async () => {
     fx.settings = {};
     await open("wu-2");
