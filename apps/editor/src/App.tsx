@@ -42,7 +42,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { useFileList, useListSlides } from "./fileList";
 import { Leaves, useFileShown, useSavedTick } from "./motion";
-import { type RecentFile, RecentStore } from "./recent";
+import { lastFirst, type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
@@ -368,6 +368,9 @@ export function App() {
   /** The file that could not be saved because it is read-only, and what was said: the line then offers to save a copy. */
   const [readOnly, setReadOnly] = useState<{ path: string; text: string } | null>(null);
   const [quick, setQuick] = useState(false);
+  /** The files that were in front, the latest first, for Quick open: open it and press Enter to go back to the last one. */
+  const visits = useRef<string[]>([]);
+  useEffect(() => { if (active !== null) visits.current = [active, ...visits.current.filter((p) => p !== active)].slice(0, 50); }, [active]);
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
   const [findTurn, setFindTurn] = useState(0);
@@ -3793,7 +3796,7 @@ export function App() {
           {say.panels}
           {dryRun && <BarDryRunView run={dryRun} />}
           {!commits.open && asks}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={lastFirst(tabs.map((t) => t.path), visits.current, active)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} desk={finding} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {taskCode.desk && <LazyTaskViews desk={taskCode.desk} />}
           {codeTodos.desk && <LazyTodosViews desk={codeTodos.desk} />}
