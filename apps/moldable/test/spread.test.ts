@@ -22,6 +22,13 @@ describe("the Spread view", () => {
     expect([gap[0]?.n, gap.at(-1)?.n].every(Boolean)).toBe(true);
   });
 
+  it("tells large numbers that lie close apart", () => {
+    expect(spreadOf([10_000_001, 10_000_002, 10_000_002]).map((r) => r.label)).toEqual(["10,000,001", "10,000,002"]);
+    const labels = spreadOf(Array.from({ length: 30 }, (_, i) => 10_000_001 + i)).map((r) => r.label);
+    expect(labels[0]).toBe("10,000,000 to 10,000,005");
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
   it("counts words that repeat, the most first, and leaves a list of names alone", () => {
     const cities = ["Oslo", "Rome", "Oslo", "Lima", "Oslo", "Rome", "", ""];
     expect(countsOf(cities)?.map((c) => [c.label, c.n])).toEqual([["Oslo", 3], ["(empty)", 2], ["Rome", 2], ["Lima", 1]]);

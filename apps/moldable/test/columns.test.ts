@@ -25,6 +25,10 @@ describe("the Columns view", () => {
     });
   });
 
+  it("says a total of millions whole", () => {
+    expect(rowsOf(Array.from({ length: 5 }, () => ({ pay: 1_234_567 })))?.pay).toEqual(["Numbers", "All", "1,234,567", "1,234,567", "1,234,567", "6,172,835"]);
+  });
+
   it("is offered beside the table for a list worth summing up, and for nothing shorter or of another kind", () => {
     const titles = new Session().views.viewsFor(ORDERS).map((d) => d.title);
     expect(titles[0]).toBe("Table");

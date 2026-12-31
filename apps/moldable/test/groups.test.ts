@@ -26,6 +26,11 @@ describe("groups", () => {
     expect(g.rows[0].value).toEqual([ORDERS[1], ORDERS[4]]);
   });
 
+  it("says a sum of millions whole, so that it is right in a saved file, and a small average as it is", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({ team: i % 2 ? "A" : "B", pay: i < 2 ? 1_234_567.5 : 0, rate: 0.004 }));
+    expect(groupsOf(rows, isWhen)?.rows.map((r) => [r.cells[3], r.cells[6]])).toEqual([["1,234,567.5", "0.004"], ["1,234,567.5", "0.004"]]);
+  });
+
   it("puts the column with the fewest kinds first", () => {
     const more = [...ORDERS, ...ORDERS.map((o) => ({ ...o, customer: "Cy" }))];
     expect(groupsOf(more, isWhen)!.rows.map((r) => r.group).filter((g, i, all) => g !== all[i - 1])).toEqual(["paid", "customer"]);
