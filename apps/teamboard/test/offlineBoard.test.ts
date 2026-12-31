@@ -219,6 +219,15 @@ describe("without a connection", () => {
     expect(p.said.map((c) => [c.taskId, c.body])).toEqual([[made[0]?.id, "Ask Eva"]]);
   });
 
+  it("says who wrote for the person in both steps, so an app does nothing in two that it may not do in one", async () => {
+    const { p, b } = await cutOff(), said: unknown[] = [], update = p.api.updateTask;
+    await b.api.createTask({ title: "Leaflet", column: "done", via: "Helper", viaApp: "app.helper" });
+    p.api.createTask = ((create) => async (i: NewTask) => { said.push([i.column, i.via, i.viaApp]); if (i.column) throw Object.assign(new Error("An app cannot do that."), { code: "forbidden" }); return create(i); })(p.api.createTask);
+    p.api.updateTask = async (id, patch) => { said.push([patch.column, patch.via, patch.viaApp]); return update(id, patch); };
+    p.up = true; await b.read();
+    expect(said).toEqual([["done", "Helper", "app.helper"], [undefined, "Helper", "app.helper"], ["done", "Helper", "app.helper"]]);
+  });
+
   it("does not put a change that is tried again over what a teammate wrote since", async () => {
     const { p, b } = await cutOff();
     await b.api.updateTask("a", { notes: "Mine" });

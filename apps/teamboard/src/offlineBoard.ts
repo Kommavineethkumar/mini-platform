@@ -449,8 +449,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         await change((k) => {
           const now = k.ops.find((x) => x.id === op.id);
           if (now?.kind !== "add") return k;
-          const { via: _v, viaApp: _a, ...input } = now.input;
-          rest = folded(undefined, t.id, now.at, t.title, input as TaskPatch, t);
+          rest = folded(undefined, t.id, now.at, t.title, now.input as TaskPatch, t); // `via` too: what an app may not do, it may not do in two steps
           return { ...k, ops: k.ops.flatMap((x) => (x === now ? (rest ? [rest] : []) : [x])), ...(k.says ? { says: k.says.map((s) => (s.task === op.id ? { ...s, task: t.id } : s)) } : {}) };
         });
         return rest ? send(rest, there, claimed) : true;
