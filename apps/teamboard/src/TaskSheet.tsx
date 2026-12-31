@@ -81,6 +81,12 @@ export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string
 /** Said of a comment written offline, for as long as it waits. */
 const WAITS = "Not sent yet. It goes out when you are online.";
 
+/** Whether these notes have the edit that made `mine` out of `base`: without it they are something else, and with it again they are the same. */
+function holdsEdit(base: string, mine: string, now: string, stored: (notes: string) => string): boolean {
+  const without = mergeText(mine, base, now), again = without === null ? null : mergeText(base, mine, without);
+  return again !== null && stored(again) === stored(now);
+}
+
 export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = null, following = null, onHeard, linked = null, asked, asksKnown = false, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, beside, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
@@ -687,8 +693,13 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         // Portal merges disjoint edits before trimming. Confirm only the exact merge of notes already seen on this task.
         const merged = task.notes === sharedBase.notes ? null : mergeText(sharedBase.notes, patch.notes, task.notes);
         const expectedMerge = merged === null ? null : storedNotes(merged);
-        if (t?.id !== task.id || t.boardId !== task.boardId ||
-            (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
+        const known = t?.id === task.id && t.boardId === task.boardId &&
+          (t.notes === storedNotes(patch.notes) || (expectedMerge !== null && expectedMerge !== task.notes && t.notes === expectedMerge));
+        // A teammate can write elsewhere in the notes before this sheet hears of it. What was saved then holds these words and theirs: read again to be sure.
+        const joined = !known && t?.id === task.id && t.boardId === task.boardId && holdsEdit(sharedBase.notes ?? "", patch.notes, t.notes, storedNotes) &&
+          await api.task(task.id).then((now) => now?.task?.id === t.id && now.task.updatedAt >= t.updatedAt && holdsEdit(sharedBase.notes ?? "", patch.notes ?? "", now.task.notes, storedNotes), () => false);
+        if (!currentSave()) return;
+        if (!known && !joined) {
           throw new Error("Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }

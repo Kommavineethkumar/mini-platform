@@ -719,7 +719,7 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [],
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
-  return { first, show, updateTask, saved, closed, current: () => current,
+  return { first, api, show, updateTask, saved, closed, current: () => current,
     title: () => must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')),
     notes: () => must(root.querySelector<HTMLTextAreaElement>("#ts-notes")) };
 }
@@ -1302,6 +1302,7 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
 
     fx.updateTask.mockResolvedValueOnce(returned);
     await act(async () => must(button("Save")).click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); // what it can't tell from the answer it asks the board again
     expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes: myDraft, base: first });
     if (receipt === "known merge") {
       expect(fx.saved).toHaveBeenCalledExactlyOnceWith(returned);
@@ -1394,4 +1395,18 @@ it("has nothing left to save when a teammate chose the same", async () => {
   expect(must(button("Save")).disabled).toBe(false);
   await fx.show({ ...opened, milestoneId: null, updatedAt: 11 });
   expect(must(button("Save")).disabled).toBe(true);
+});
+
+it.each(["there", "not there"] as const)("is done when the board, asked again, has both the notes saved here and a teammate's that this sheet had not seen: %s", async (second) => {
+  const fx = await sharedTitleFixture();
+  const first = { ...fx.first, notes: "Agenda\nShort\nChecklist" }, mine = "Agenda, final\nShort\nChecklist", both = "Agenda, final\nShort\nChecklist, signed";
+  const answer = { ...first, notes: both, updatedAt: 12 };
+  await fx.show(first);
+  await act(() => editTaskText(fx.notes(), mine));
+  fx.updateTask.mockResolvedValueOnce(answer);
+  fx.api.task = vi.fn(async () => ({ task: second === "there" ? answer : { ...answer, notes: "Agenda\nShort\nChecklist, signed" }, comments: [] }));
+  await act(async () => { must(button("Save")).click(); await new Promise((r) => setTimeout(r, 5)); });
+  expect(fx.api.task).toHaveBeenCalledOnce();
+  expect(fx.closed).toHaveBeenCalledTimes(second === "there" ? 1 : 0);
+  expect(root.textContent?.includes("Board could not confirm these notes.") ?? false).toBe(second !== "there");
 });
