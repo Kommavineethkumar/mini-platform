@@ -129,6 +129,34 @@ describe("terminal.task.run.v1 with waitSeconds", () => {
     expect(await p).toMatchObject({ started: true, mark: "3:100", state: "running", exitCode: null });
   });
 
+  // What bash says of `echo "it`, and of `echo hi )`: a prompt comes back, or asks for more, and no start or end is told.
+  it.each([
+    ["a mistake in it", "$ npm test\nbash: syntax error near unexpected token `)'\n$ ", []],
+    ["a quote left open, which it takes away again", "$ npm test\n> ", [{ id: "pty_1", data: "\x03" }]],
+  ])("does not wait for a line that the shell never ran: one with %s", async (_what, text, after) => {
+    vi.useFakeTimers();
+    const s = { ...free, foreground: null, commandStartedAt: 5 }, h = host([s]);
+    h.text = text;
+    const p = run({ command: "npm test", sessionId: "pty_1", waitSeconds: 30 }, h.ctx);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await p).toMatchObject({ state: "finished", exitCode: null, output: text.trimEnd(), note: expect.stringContaining("never said that it ran this line") });
+    expect(h.of("write").slice(1)).toEqual(after);
+  });
+  it("goes on waiting for a program the shell did not name, and says no more than that it is over when it is", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free, foreground: { name: "node" } }]);
+    let over = false;
+    const p = run({ command: "npm test", sessionId: "pty_1", waitSeconds: 30 }, h.ctx).finally(() => { over = true; });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(over).toBe(false);
+    h.sessions = [{ ...free, foreground: null }];
+    await vi.advanceTimersByTimeAsync(5_000);
+    const r = await p;
+    expect(r).toMatchObject({ state: "finished", exitCode: null });
+    expect(r).not.toHaveProperty("note");
+    expect(h.of("write")).toHaveLength(1);
+  });
+
   it("waits for an agent that does not say, and not when it asks for 0", async () => {
     vi.useFakeTimers();
     for (const actor of [{ kind: "agent", runId: "r", appId: "a" }, { kind: "external", agentId: "e", name: "E" }] as const) {

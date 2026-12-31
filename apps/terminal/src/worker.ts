@@ -3,7 +3,7 @@ import type { PtySession } from "@mini/sdk";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { parseInput, utf8Bytes } from "./input";
 import { refusal } from "./refusal";
-import { parseRun, RUN_WAIT, runTail } from "./run";
+import { asksForMore, DROP_LINE, parseRun, RUN_WAIT, runTail, UNRUN_MS, UNRUN_NOTE } from "./run";
 import { coverText } from "./sendTo";
 import { agentSummary } from "./agents";
 import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, RUNNING_OUTPUT_BYTES, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
@@ -14,7 +14,7 @@ import { workList } from "./atwork/list";
 import type { LauncherAnswer } from "@mini/types";
 
 /** What terminal.run reads from a session beyond the shared PtySession fields; the host sets these when shell integration is on. */
-type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boolean; commandsEnded?: number; lastExitCode?: number };
+type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boolean; commandsEnded?: number; lastExitCode?: number; commandStartedAt?: number | null };
 
 export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
@@ -31,7 +31,7 @@ export type TerminalActions = {
 /** Where a command was started; or, asked to run only in its own session, that it was not: that one is busy or closed. */
 export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionId: string; mark: string; cwd: string; shellIntegration: boolean; reused: boolean }
 /** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
-export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean; /** Something in `output` looked like a password, token or key, and is not in it. */ covered: boolean }
+export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean; /** Something in `output` looked like a password, token or key, and is not in it. */ covered: boolean; /** Why there is no exit code, where that can be told. */ note?: string }
 
 const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
   const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
@@ -39,6 +39,8 @@ const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
 };
 const pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 const endedCount = (s: RunLook) => (typeof s.commandsEnded === "number" ? s.commandsEnded : 0);
+/** The shell is at its prompt: it says that nothing runs, and the host sees no other program in front of it. */
+const atPrompt = (s: RunLook): boolean => s.shellIntegration === true && s.commandRunning === false && s.foreground === null;
 /** How much a session has printed so far, as far as the host still keeps it. */
 const printed = async (ctx: Pick<WorkerCtx, "cap">, id: string): Promise<number> => {
   const r = await ctx.cap<{ bytes?: unknown } | null>("host.pty", "snapshot", { id, maxBytes: 1 });
@@ -97,9 +99,10 @@ const handed = (ctx: Pick<WorkerCtx, "actor">, text: string): { text: string; co
   return a?.kind === "app" && a.appId === "dev.mini.editor" ? { text, covered: false } : coverText(text);
 };
 
-/** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. */
-async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
+/** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. `typed`: the session as it was when it was typed, just now. */
+async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string, mark: Mark, waitSeconds: number, typed?: RunLook): Promise<TaskLook> {
   const start = Date.now();
+  let ran = false, quiet = start;
   // Covered before it is cut, as in terminal.run.v1.
   const since = async (s: RunLook, most: number) => {
     const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title), said = handed(ctx, text), end = runTail(said.text, Infinity, most);
@@ -120,6 +123,13 @@ async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string
       const none = { output: "", truncated: false, covered: false }, now = await since(s, TASK_OUTPUT_BYTES).catch(() => none);
       await pause(DRAIN_MS);
       return { state: "closed", exitCode: view.exitCode, ...(await since(s, TASK_OUTPUT_BYTES).catch(() => now)) };
+    }
+    // No end was told and none will be: the line was never run, or this shell's prompt does not mark how a command ended.
+    if (!atPrompt(s)) { ran = true; quiet = Date.now(); }
+    else if (Date.now() - quiet >= UNRUN_MS) {
+      const said = await since(s, TASK_OUTPUT_BYTES), unrun = !!typed && !ran && s.commandStartedAt === typed.commandStartedAt;
+      if (unrun && asksForMore(said.output)) await ctx.cap("host.pty", "write", { id: sessionId, data: DROP_LINE });
+      return { state: "finished", exitCode: null, ...said, ...(unrun ? { note: UNRUN_NOTE } : {}) };
     }
     const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
     // Its latest words, so a question it waits on or a step it is stuck at can be seen.
@@ -198,7 +208,7 @@ export default defineWorker<TerminalActions>({
     // started and ended between two looks still counts), or a running command stopped. Output alone proves nothing: the
     // echo of the typed line already changes it. Without shell integration the shell never says, so there is nothing to wait for.
     const start = Date.now();
-    let sawRunning = false, finished = false, over = false, gone = false, last = before;
+    let sawRunning = false, finished = false, over = false, gone = false, unrun = false, last = before, quiet = start;
     while (integrated && Date.now() - start < waitSeconds * 1000) {
       await new Promise((r) => setTimeout(r, 250));
       const now = await look();
@@ -210,17 +220,22 @@ export default defineWorker<TerminalActions>({
       else if (sawRunning) { finished = true; break; }
       // It ran: calling that a failure would have it run a second time.
       if (over) { finished = true; break; }
+      if (!atPrompt(last) || last.commandStartedAt !== before.commandStartedAt) quiet = Infinity;
+      if (Date.now() - quiet >= UNRUN_MS) { finished = unrun = true; break; }
     }
     if (!integrated) await new Promise((r) => setTimeout(r, 1_000));
     // Only what came since: a command that prints nothing must not hand over what the one before it printed.
     if (over) await pause(DRAIN_MS);
     const fresh = await printedSince(ctx, sessionId, mark, 32_768, command).catch(() => ({ text: "", truncated: false }));
+    if (unrun && asksForMore(fresh.text)) await ctx.cap("host.pty", "write", { id: sessionId, data: DROP_LINE });
     // Covered before it is cut: a cut inside a value would leave the rest of it without the name that tells what it is.
     const { text, covered } = handed(ctx, fresh.text), tail = runTail(text);
     // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
     const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : over ? toView(last).exitCode : null;
     // A shell that ends stays in the list. One that is not there any more had its tab closed by the person.
-    const note = gone
+    const note = unrun
+      ? UNRUN_NOTE
+      : gone
       ? "This session was closed while the command ran, so nobody can tell how it ended."
       : over
       ? "The command ended the shell, so this session is closed."
@@ -264,7 +279,7 @@ export default defineWorker<TerminalActions>({
     await ctx.cap("host.pty", "write", { id, data: `${reused ? CLEAR_LINE : ""}${command}\r` });
     const integrated = s.shellIntegration === true;
     // Without shell integration the end is never told, so there is nothing to wait for.
-    const look = waitSeconds > 0 && integrated ? await followed(ctx, id, mark, waitSeconds) : {};
+    const look = waitSeconds > 0 && integrated ? await followed(ctx, id, mark, waitSeconds, s) : {};
     return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: integrated, reused, ...look };
   },
 

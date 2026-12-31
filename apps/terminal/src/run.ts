@@ -16,6 +16,17 @@ export const hasControl = (text: string): boolean =>
 /** Ctrl+E, a space, Ctrl+U: the whole line at the prompt goes, wherever the caret is, without a bell on an empty one. */
 export const CLEAR_LINE = "\x05 \x15";
 
+/**
+ * A shell that says nothing of a line it was given, with no program in front of it, for this long did not run it: bash, zsh and fish tell
+ * of no start and no end for a line with a mistake in it, or one that is not complete.
+ */
+export const UNRUN_MS = 3_000;
+export const UNRUN_NOTE = "The shell never said that it ran this line and is waiting again. The line may have a mistake in it, such as a quote that is not closed; output has what the shell said.";
+/** Ctrl+C at a prompt: the line goes, with the open quote before it. */
+export const DROP_LINE = "\x03";
+/** Does the shell ask for the rest of the line (`> `, `dquote> `)? The next command would become a part of this one. */
+export const asksForMore = (output: string): boolean => { const lines = output.trimEnd().split("\n"); return lines.length <= 2 && /^(?:[a-z]+ ?)*>$/.test(lines.at(-1)?.trim() ?? ""); };
+
 export type RunResult = { ok: true; value: { sessionId: string; command: string; waitSeconds: number } } | { ok: false; error: string };
 
 export function parseRun(raw: unknown): RunResult {

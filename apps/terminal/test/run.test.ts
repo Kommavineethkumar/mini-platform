@@ -125,6 +125,18 @@ describe("terminal.run.v1", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(await p).toMatchObject({ finished: false, exitCode: null, note: expect.stringMatching(/not cancelled and is still running/) });
   });
+  it("does not say that a line the shell never ran is still running, and leaves no open quote for the next one", async () => {
+    for (const [said, writes] of [["$ echo hi )\nbash: syntax error near unexpected token `)'\n$ ", 1], ["% echo \"it\ndquote> ", 2]] as const) {
+      vi.useFakeTimers();
+      const f = fake([{ ...on, commandRunning: false, commandsEnded: 3, foreground: null }]), cap = f.ctx.cap as unknown as (...a: unknown[]) => Promise<unknown>;
+      f.ctx.cap = (async (...a: unknown[]) => (a[1] === "snapshot" ? { text: said, bytes: said.length } : cap(...a))) as typeof f.ctx.cap;
+      const p = run({ sessionId: "pty_1", command: "echo" }, f.ctx);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(await p).toMatchObject({ finished: true, exitCode: null, output: said.trimEnd(), note: expect.stringContaining("never said that it ran this line") });
+      expect(f.calls.filter((c) => c.method === "write").slice(1).map((c) => c.args)).toEqual(writes === 2 ? [{ id: "pty_1", data: "\x03" }] : []);
+      vi.useRealTimers();
+    }
+  });
   it("gives up at the wait with finished=false, no exit code and a note that the command was left running", async () => {
     vi.useFakeTimers();
     const f = fake([{ ...on, commandRunning: false }, { ...on, commandRunning: true }]);
