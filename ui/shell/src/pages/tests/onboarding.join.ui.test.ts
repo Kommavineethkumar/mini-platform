@@ -46,6 +46,7 @@ function mockHost() {
     return account;
   });
   vi.spyOn(api, "apps").mockResolvedValue([]);
+  vi.spyOn(api, "policyIn").mockResolvedValue({ org: "org", role: "member", policy: {} } as never);
   vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "x", profile: "p", uptimeMs: 1, portals: [] });
   vi.spyOn(api, "providers").mockResolvedValue([] as never);
   vi.spyOn(api, "catalog").mockResolvedValue([]);
@@ -835,6 +836,13 @@ it("keeps the exact workspace label and drops a stale rules response after leavi
   await click(button("Check again"));
   await vi.waitFor(() => expect(root.textContent).toContain("No organisation rules yet"));
   expect(active).toEqual(delivery);
+  // With no rules, the organisation's policy can still hold the agent back.
+  vi.mocked(api.policyIn).mockResolvedValue({ org: "org_rules", role: "member", policy: { agent: { allowFull: false } } } as never);
+  await act(() => { render(null, root); });
+  await act(() => render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("The agent asks before it changes anything."));
+  expect(api.policyIn).toHaveBeenLastCalledWith(delivery);
+  expect(root.textContent).not.toContain("No organisation rules yet");
 });
 
 it("checks required apps read-only in the exact opened team workspace", async () => {

@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { AccountNode, ContextsTree } from "@mini/types";
 import { api } from "../../api/client";
-import { contexts } from "../../state/store";
+import { contexts, eventTaps } from "../../state/store";
 import { must } from "../../testSupport";
 import { Accounts } from "./Accounts";
 import { focusSetting } from "./SettingsUi";
@@ -28,6 +28,7 @@ const cards = () => [...root.querySelectorAll(".set-group")].map((g) => g.getAtt
 beforeEach(() => {
   vi.spyOn(api, "rules").mockResolvedValue([{ source: "org" }, { source: "org" }] as never);
   vi.spyOn(api, "portal").mockResolvedValue({} as never);
+  vi.spyOn(api, "policyIn").mockResolvedValue({ org: "acct_a/org_a", role: "member", policy: {} } as never);
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); contexts.value = null; vi.restoreAllMocks(); });
@@ -53,6 +54,25 @@ describe("Accounts and organisations", () => {
     expect(row("org-decides").textContent).toContain("Your organisation decides these");
     expect(row("org-decides").textContent).toContain("audit log");
     expect(root.textContent).not.toContain("Set by Studio");
+  });
+
+  it("says what the organisation lets the agent do, also with no rules, and again when that changes", async () => {
+    vi.mocked(api.rules).mockResolvedValue([]);
+    vi.mocked(api.policyIn).mockResolvedValue({ org: "acct_a/org_a", role: "member", policy: { agent: { allowFull: false, domains: ["shop.example"] } } } as never);
+    await mount([account()]);
+    await vi.waitFor(() => expect(row("org-decides").textContent).toContain("The agent asks before it changes anything. On websites it may act only on shop.example."));
+    expect(api.policyIn).toHaveBeenCalledWith({ account: "acct_a", org: "acct_a/org_a", workspace: "acct_a/ws_a" });
+    vi.mocked(api.policyIn).mockResolvedValue({ org: "acct_a/org_a", role: "member", policy: {} } as never);
+    await act(async () => { for (const tap of [...eventTaps]) tap({ type: "policy.changed", at: 0 } as never); });
+    await vi.waitFor(() => expect(row("org-decides").textContent).not.toContain("shop.example"));
+  });
+
+  it("names the organisation when there are several", async () => {
+    const [studio] = account().orgs;
+    vi.mocked(api.policyIn).mockImplementation(async (c) => ({ org: c.org, role: "member", policy: c.org === "acct_a/org_b" ? { agent: { allowFull: false, allowAsk: false } } : {} }) as never);
+    await mount([account({ orgs: [must(studio), { ...must(studio), id: "acct_a/org_b", name: "Bakery" }] })]);
+    await vi.waitFor(() => expect(row("org-decides").textContent).toContain("Bakery: The agent may only look, not change anything."));
+    expect(row("org-decides").textContent).not.toContain("Studio:");
   });
 
   it("keeps leaving behind More, asks first, and a jump from search opens it", async () => {
