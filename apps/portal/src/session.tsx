@@ -11,6 +11,7 @@ import { LIVE_SCOPES, createCoalescer, publishLive, scopesOf, subscribeLive, tou
 import type { Me, MeOrg, Member, Org } from "./types";
 import { FORMER, bare, hostOf } from "./util";
 import { readWaiting, waitingTotal } from "./waitingApprovals";
+import { signedInAgain, signInEnded } from "./typedKept";
 
 export interface Badges { approvals: number; catalog: number; devices: number; members: number; invited: number }
 export interface Nav { section: SectionId; params: Record<string, string> }
@@ -117,7 +118,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     if (attempt) api.clearPortalGetCache(account);
     setBoot({ state: "loading" });
     setMe(null);
-    api.me().then((m) => { if (live) { setMe(m); keepMe(account, m); keepOnlyOf(account, m); } }, async (e) => {
+    api.me().then((m) => { if (live) { signedInAgain(account); setMe(m); keepMe(account, m); keepOnlyOf(account, m); } }, async (e) => {
       // Without a connection it opens as the person it opened as last; every page still asks the portal for what it shows.
       const kept = notReached(e) ? await keptMe(account) : null;
       if (isSessionEnded(e)) void forgetAccount(account);
@@ -184,7 +185,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     if (rows && rosterScope.current === scope && mine === rosterSeq.current) setRoster({ scope, rows });
   }, [scope, org?.id]);
   /** A background call found the sign-in gone while the app is open: stop showing stale data and say so. */
-  const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) { void forgetAccount(account); setBoot(bootErrorFor(e)); } }, [account]);
+  const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) { signInEnded(account); void forgetAccount(account); setBoot(bootErrorFor(e)); } }, [account]);
   const meSeq = useRef(0);
   const reloadMe = useCallback(async () => {
     const mine = ++meSeq.current;

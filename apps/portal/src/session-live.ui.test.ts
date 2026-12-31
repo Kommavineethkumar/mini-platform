@@ -8,6 +8,7 @@ import { useResource } from "./kitx";
 import { clearPortalGetCache } from "./portal";
 import { lookAgain } from "./reach";
 import { useBoot, type Boot } from "./session";
+import { leaveTyped, takeTyped } from "./typedKept";
 
 type Answer = (path: string) => unknown;
 const world = vi.hoisted(() => ({ answer: (() => ({})) as Answer, on: new Map<string, (e: unknown) => void>(), back: () => {}, status: "online", poll: () => {} }));
@@ -158,6 +159,22 @@ it("Try again after the sign-in ended asks the portal, and does not open the app
   await act(async () => again());
   await settle();
   expect(session().org.name).toBe("Acme");
+});
+
+it("a form that goes with the page when the sign-in ends leaves what was typed, and one that is closed does not", async () => {
+  await start();
+  leaveTyped("acct", "form", "closed by the person");
+  expect(takeTyped("form")).toBeUndefined();
+  signedIn = false;
+  await changed("tree");
+  leaveTyped("acct", "form", "half a list");
+  leaveTyped("another", "form", "theirs is fine");
+  signedIn = true;
+  await act(async () => again());
+  await settle();
+  expect(takeTyped("form")).toBe("half a list");
+  leaveTyped("acct", "form", "closed again");
+  expect(takeTyped("form")).toBeUndefined();
 });
 
 it("Check again finds the organisation an admin added you to a moment ago", async () => {
