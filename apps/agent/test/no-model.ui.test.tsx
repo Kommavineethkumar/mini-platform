@@ -25,6 +25,7 @@ const type = (text: string) => act(() => { box().value = text; box().dispatchEve
 
 it("offers what is on this computer, a key and the free app, each one press away", async () => {
   await act(() => render(<NoModels c={c() as never} />, root));
+  expect(root.querySelector('[data-way="key"]')?.textContent).toContain("A code you copy from an AI service you have an account with.");
   await press("Look now");
   await press("Add a key");
   await press("Get Ollama");
