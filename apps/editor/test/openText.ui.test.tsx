@@ -394,3 +394,23 @@ it("saves a draft from before a restart over the disk version too, once both wer
   expect(host.disk["notes.txt"]).toBe("one\nmine");
   expect(root.textContent).not.toContain("changed on disk");
 });
+
+it("finds no conflict after a restart when the file reads as it did, written again or changed back", async () => {
+  await open("notes.txt"); await type("mine");
+  await whileClosed("notes.txt", "one\n");
+  expect(text()).toBe("one\nmine");
+  expect(root.textContent).not.toContain("changed on disk");
+  outside("notes.txt", "theirs\n"); await back(); await wait(700);
+  expect(root.textContent).toContain("changed on disk");
+  outside("notes.txt", "one\n"); await back(); await wait(700);
+  await restart();
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+});
+
+it("lets go of a draft that reads as its file with Windows line ends does, so an old text never comes back later", async () => {
+  host.disk["notes.txt"] = "one\r\ntwo\r\n"; host.kv["mini.editor.fileDraft.v2:notes.txt"] = { text: "one\ntwo\n", mtime: 1, at: Date.now() };
+  await open("notes.txt"); await flush();
+  expect(Object.keys(host.kv).filter((k) => k.includes("fileDraft"))).toEqual([]);
+});
