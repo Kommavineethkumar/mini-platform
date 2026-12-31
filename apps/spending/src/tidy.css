@@ -12,8 +12,9 @@ li[data-picked] .pick-mark { border-color: transparent; background: var(--accent
 .pick-sum { flex: 1 1 auto; min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .pick-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 
-.found-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
-.found-head > .found-line { min-width: 0; }
+.found-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.found-head > .found-line { flex: 1 1 14em; min-width: 0; }
+.found-acts { display: flex; flex: none; gap: var(--sp-2); }
 
 .split-rows { display: grid; gap: var(--sp-2); list-style: none; }
 .split-rows > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; gap: var(--sp-15) var(--sp-2); }
