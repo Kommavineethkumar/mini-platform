@@ -65,6 +65,21 @@ it("accepts a thumbnail payload exactly at the serialized storage limit", async 
   } finally { vi.useRealTimers(); }
 });
 
+it("keeps the previews that another window saved when this one saves its own", async () => {
+  const { KV } = await import("./core/types");
+  const at = (x: string) => `data:image/jpeg;base64,${x}=`;
+  store.set(KV.thumbs, { one: at("AAA"), two: at("BBB") });
+  await T.loadThumbs();
+  vi.useFakeTimers();
+  try {
+    // Meanwhile the other window took a new picture of its page, and one of a new tab.
+    store.set(KV.thumbs, { one: at("AAA"), two: at("CCC"), theirs: at("DDD") });
+    T.setThumb("one", at("EEE"));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.get(KV.thumbs)).toEqual({ one: at("EEE"), two: at("CCC"), theirs: at("DDD") });
+  } finally { vi.useRealTimers(); }
+});
+
 it("prunes a closed tab's saved thumbnail without discarding newer previews from another pane", async () => {
   const { mini } = await import("./mini");
   const { KV } = await import("./core/types");
