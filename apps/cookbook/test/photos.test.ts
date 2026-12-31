@@ -38,6 +38,9 @@ describe("a photo", () => {
   });
   it("that says where it was taken is told apart from one that does not", () => {
     const plain = jpegOf(jpeg(0)), gps = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 10, 1, 2, 0x88, 0x25, 0, 0, 0, 0, 0xff, 0xda]);
+    // The place as words, the way photo programs write it (XMP).
+    const xmp = [...'<rdf:Description exif:GPSLatitude="52,31.2N"/>'].map((c) => c.charCodeAt(0));
+    expect(saysWhere(Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, xmp.length + 2, ...xmp, 0xff, 0xda]))).toBe(true);
     expect(saysWhere(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xda]))).toBe(false); expect(saysWhere(gps)).toBe(true); expect(plain[0]).toBe(0xff);
   });
 });

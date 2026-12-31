@@ -58,11 +58,11 @@ export const pastedPictures = (e: ClipboardEvent): File[] => [...(e.clipboardDat
 /** A kept photo as the bytes of a JPEG file. */
 export const jpegOf = (url: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 
-/** Whether a JPEG says where it was taken: the mark of a GPS part among what the camera wrote. A false alarm only costs a new drawing. */
+/** Whether a JPEG says where it was taken: the mark of a GPS part among what the camera wrote, or “GPS” in the words a photo program added. A false alarm only costs a new drawing. */
 export function saysWhere(b: Uint8Array): boolean {
   for (let i = 2; i + 4 < b.length && b[i] === 0xff && b[i + 1] !== 0xda;) {
     const length = ((b[i + 2] ?? 0) << 8) + (b[i + 3] ?? 0), end = Math.min(b.length, i + 2 + length);
-    if (b[i + 1] === 0xe1) for (let k = i + 4; k + 1 < end; k++) if ((b[k] === 0x88 && b[k + 1] === 0x25) || (b[k] === 0x25 && b[k + 1] === 0x88)) return true;
+    if (b[i + 1] === 0xe1) for (let k = i + 4; k + 1 < end; k++) if ((b[k] === 0x88 && b[k + 1] === 0x25) || (b[k] === 0x25 && b[k + 1] === 0x88) || (b[k] === 0x47 && b[k + 1] === 0x50 && b[k + 2] === 0x53)) return true;
     if (length < 2) return true;
     i = end;
   }
