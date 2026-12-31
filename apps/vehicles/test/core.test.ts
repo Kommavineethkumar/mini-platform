@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bookOf, checkOdometer, dueOf, type Fill, figures, findVehicle, numberText, type Paper, paperRows, rateOf, readAmount, readFill, readNumber, readOdometer, readPaper, readVehicle, readWork, type Vehicle, type Work } from "../src/core";
+import { odometerHint } from "../src/known";
 
 const TODAY = "2026-12-24";
 const car: Vehicle = { v: 1, id: "car:a", name: "Swift", kind: "car", distance: "km", fuel: "l", currency: "INR", at: 1 };
@@ -84,6 +85,18 @@ describe("what runs out", () => {
       "later: at 30,000 km", "later: 3,000 km left · at 30,000 km", "soon: 499.5 km left · at 30,000 km", "over: Reached · at 30,000 km", "over: 120 km ago · at 30,000 km"]);
   });
   it("is due by whichever comes first", () => { expect(text({ until: "2027-10-01", atOdometer: 30000 }, 30001)).toMatch(/^over: 281 days left/); });
+  it("says when the odometer is likely to get there, from how far it went in a year", () => {
+    const due = (fills: Fill[], p: Partial<Paper>) => bookOf(car, fills, [], [paper(p)], TODAY).papers[0]?.text;
+    // 1,000 km in 50 days: 3,000 more take 150 days from the last number, which was on 14 December.
+    const driven = [fill(26000, 30, { day: "2026-10-25" }), fill(27000, 30, { day: "2026-12-14" })];
+    expect(due(driven, { atOdometer: 30000 })).toBe("3,000 km left · likely in May 2027 · at 30,000 km");
+    expect(due(driven, { atOdometer: 27300 })).toBe("300 km left · likely this month · at 27,300 km"); expect(due(driven, { atOdometer: 27100 })).toBe("100 km left · likely by now · at 27,100 km");
+    // Its last day comes first, too few days to tell, a number of long ago, years away, and one that was reached.
+    expect(due(driven, { atOdometer: 30000, until: "2027-03-01" })).toBe("67 days left · 1 Mar · 3,000 km left · at 30,000 km");
+    expect(due([fill(26000, 30, { day: "2026-12-01" }), fill(27000, 30, { day: "2026-12-14" })], { atOdometer: 30000 })).toBe("3,000 km left · at 30,000 km");
+    expect(due([fill(2000, 30, { day: "2024-12-01" }), fill(27000, 30, { day: "2026-12-14" })], { atOdometer: 30000 })).toBe("3,000 km left · at 30,000 km");
+    expect(due(driven, { atOdometer: 90000 })).toBe("63,000 km left · at 90,000 km"); expect(due(driven, { atOdometer: 26500 })).toBe("500 km ago · at 26,500 km");
+  });
   it("puts what is next first", () => {
     const rows = paperRows([paper({ what: "Licence", until: "2030-01-01" }), paper({ what: "Service", atOdometer: 30000 }), paper({ what: "Tax", until: "2027-01-10" }), paper({ what: "Check", until: "2026-12-01" })], 29800, TODAY, car);
     expect(rows.map((r) => r.what)).toEqual(["Check", "Tax", "Service", "Licence"]);
@@ -120,6 +133,20 @@ describe("what is stored", () => {
     expect(readFill({ ...fill(1, 1), amount: Number.NaN })).toBeNull();
     expect(readPaper(paper({}))).toBeNull();
     expect(readVehicle({ ...car, currency: "XX" })).toBeNull();
+  });
+});
+
+describe("under the odometer of a new fill-up", () => {
+  const hint = (fills: Fill[], at: number, amount: number, x = { full: true, missed: false }) => odometerHint(at, amount, x, bookOf(car, fills, [], [], TODAY));
+  const part = [fill(1000, 30, { day: "2026-11-01" }), fill(1200, 10, { day: "2026-11-10", full: false })];
+  it("counts what went in between two full tanks, as the list does once it is added", () => {
+    expect(hint(part, 1600, 20)).toBe("400 km since last time, 20 km/L");
+    expect(bookOf(car, [...part, fill(1600, 20)], [], [], TODAY).fills[0]?.economyText).toBe("20 km/L");
+    expect(hint([fill(1000, 30)], 1500, 25)).toBe("500 km since last time, 20 km/L");
+  });
+  it("claims nothing after a fill-up that was left out, or for one that is not full", () => {
+    expect(hint([...part, fill(1300, 10, { full: false, missed: true })], 1600, 20)).toBe("300 km since last time");
+    expect(hint(part, 1600, 20, { full: false, missed: false })).toBe("400 km since last time"); expect(hint(part, 1600, 20, { full: true, missed: true })).toBe("400 km since last time");
   });
 });
 

@@ -267,6 +267,15 @@ describe("changing one", () => {
     expect((await ask({ dueEndOfNextMonth: true })).already).toBeUndefined();
     expect((await ask({ dueDays: 30 })).already).toBe(true); expect((await ask({ dueEndOfNextMonth: true })).already).toBe(true);
   });
+  it("does not take one that was ended for one that repeats, and says when it is paused", async () => {
+    const ask = () => worker["invoices.repeat.save.v1"]({ client: "Tern Films", lines: LINES, first: "2027-01-20" }, host.ctxFor(AGENT)) as Promise<{ already?: boolean; message: string; repeat: { id: string; state: string } }>;
+    const { id } = (await ask()).repeat;
+    await run("invoices.repeat.step.v1", { id, do: "pause" });
+    expect(await ask()).toMatchObject({ already: true, message: "An invoice for Tern Films repeats like that already, but it is paused.", repeat: { id, state: "paused" } });
+    await run("invoices.repeat.step.v1", { id, do: "end" });
+    const again = await ask();
+    expect(again.already).toBeUndefined(); expect(again.repeat.state).toBe("active");
+  });
   it("sets the same one up once when an assistant asks twice", async () => {
     const ask = () => worker["invoices.repeat.save.v1"]({ client: "Tern Films", lines: LINES, first: "2026-12-20" }, host.ctxFor(AGENT)) as Promise<unknown>;
     await ask();

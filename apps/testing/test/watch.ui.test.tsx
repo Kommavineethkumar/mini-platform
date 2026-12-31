@@ -50,4 +50,18 @@ describe("Run by itself", () => {
     await act(async () => { v.m.removeSet(c.id); }); await settle();
     expect(v.kv.has(`watch:${c.id}`)).toBe(false);
   });
+  it("comes back with the Undo of a deleted collection", async () => {
+    const c = health(), v = await opened(c);
+    await v.press(v.button("Run by itself"));
+    await v.press(v.button("Try it and turn on"));
+    await v.press(v.button("Run by itselfEvery hour")); await v.pick("How often", "15"); await v.press(v.button("Close"));
+    const was = structuredClone(v.kv.get(`watch:${c.id}`));
+    await act(async () => { v.m.removeSet(c.id); }); await settle();
+    expect(v.times.size).toBe(0);
+    await v.press(v.button("Undo"));
+    await act(async () => { await v.m.flush(); }); await settle();
+    expect([v.kv.get(`watch:${c.id}`), [...v.times.values()].map((t) => t.spec.minutes)]).toEqual([was, [15]]);
+    await act(async () => { v.m.showRun(c.id); }); await settle();
+    expect(v.text()).toMatch(/By itself: Passed .* Next about /);
+  });
 });

@@ -1,7 +1,7 @@
 // Amounts and units: what a number and a unit word mean, which units add up, and how an amount reads. Pure.
 //
 // Units of one family can be added (grams and kilos; teaspoons, tablespoons and cups), and so can all that say how much room
-// something takes: 200 ml and a cup are 440 ml. A weight is never turned into one of those: a cup of flour and 200 g of flour
+// something takes: 200 ml and a cup are 440 ml, and all that weighs: 200 g and 8 oz are 427 g. A weight is never turned into one of those: a cup of flour and 200 g of flour
 // stay "200 g + 1 cup", because the weight of a cup is anyone's guess.
 
 /** `max` is set for a range, like 2 to 3 cloves. */
@@ -21,8 +21,8 @@ const UNITS = {
   l: { family: "ml", factor: 1000, one: "l", words: "ltr ltrs litre litres liter liters" },
   oz: { family: "oz", factor: 1, one: "oz", words: "ozs ounce ounces" },
   lb: { family: "oz", factor: 16, one: "lb", words: "lbs pound pounds" },
-  tsp: { family: "tsp", factor: 1, one: "tsp", words: "tsps teaspoon teaspoons" },
-  tbsp: { family: "tsp", factor: 3, one: "tbsp", words: "tbsps tbs tblsp tblsps tablespoon tablespoons" },
+  tsp: { family: "tsp", factor: 1, one: "tsp", words: "tsps teaspoon teaspoons tl" },
+  tbsp: { family: "tsp", factor: 3, one: "tbsp", words: "tbsps tbs tblsp tblsps tablespoon tablespoons el" },
   cup: { family: "tsp", factor: 48, one: "cup", many: "cups", words: "c" },
   floz: { family: "floz", factor: 1, one: "fl oz" },
   pint: plain("pint", "pints", "pt pts"),
@@ -51,6 +51,7 @@ const UNITS = {
   stick: plain("stick", "sticks"),
   slice: plain("slice", "slices"),
   rasher: plain("rasher", "rashers"),
+  leaf: plain("leaf", "leaves"),
   piece: plain("piece", "pieces", "pc pcs"),
   head: plain("head", "heads"),
   knob: plain("knob", "knobs"),
@@ -74,7 +75,7 @@ export const isUnit = (v: unknown): v is UnitId => typeof v === "string" && Obje
 export const isMeasure = (id: UnitId): boolean => MEASURES.has(UNITS[id].family);
 export const isContainer = (id: UnitId): boolean => CONTAINERS.has(UNITS[id].family);
 
-/** The unit a word means. `T` and `t` are the American short forms for a tablespoon and a teaspoon. */
+/** The unit a word means. `T` and `t` are the American short forms for a tablespoon and a teaspoon, and EL and TL the German ones. */
 export function readUnit(word: string): UnitId | null {
   const w = word.replace(/\.$/, "");
   if (w === "T") return "tbsp";
@@ -194,14 +195,16 @@ export const sameFamily = (a: UnitId | undefined, b: UnitId | undefined): boolea
 
 /** Millilitres in the smallest unit of what says how much room something takes. */
 const ROOM: Readonly<Record<string, number>> = { ml: 1, tsp: 5, floz: 29.57 };
-const FLOZ_TSP = 6;
+const FLOZ_TSP = 6, OZ_G = 28.35;
 
 /** Amounts of one thing, so that as few as can be are left to add up: many pinches in teaspoons, also where spoons are there to
- *  add them to; spoons, cups and fluid ounces in millilitres where some of it is, and fluid ounces in spoons beside spoons. */
+ *  add them to; spoons, cups and fluid ounces in millilitres where some of it is, and fluid ounces in spoons beside spoons; ounces and
+ *  pounds in grams beside grams. */
 export function oneKind<T extends { n: number; unit?: UnitId; size?: string }>(parts: readonly T[]): T[] {
   const loose = (p: T, family: string): boolean => !p.size && p.unit !== undefined && UNITS[p.unit].family === family;
   const pinches = parts.reduce((sum, p) => sum + (loose(p, "pinch") ? p.n : 0), 0), spoons = parts.some((p) => loose(p, "tsp"));
-  const said = parts.map((p) => (loose(p, "pinch") && (pinches >= PINCHES || spoons) ? { ...p, n: inSpoons(p.n), unit: "tsp" as const } : p));
+  const grams = parts.some((p) => loose(p, "g"));
+  const said = parts.map((p) => (grams && p.unit && loose(p, "oz") ? { ...p, n: p.n * UNITS[p.unit].factor * OZ_G, unit: "g" as const } : loose(p, "pinch") && (pinches >= PINCHES || spoons) ? { ...p, n: inSpoons(p.n), unit: "tsp" as const } : p));
   const kinds = Object.keys(ROOM).filter((family) => said.some((p) => loose(p, family)));
   if (kinds.length < 2) return said;
   if (!kinds.includes("ml")) return said.map((p) => (loose(p, "floz") ? { ...p, n: p.n * FLOZ_TSP, unit: "tsp" as const } : p));

@@ -183,6 +183,27 @@ it("adds and deletes rows and columns from the menu, and sums a selection", asyn
   expect(doc().split("\n")[0]).toBe("owner,amount");
 });
 
+it("Undo and Redo of a deleted column keep the table sorted by the same column", async () => {
+  await open("items.csv"); await ready();
+  await act(async () => { must(grid().querySelector<HTMLElement>('[aria-label="Sort by amount, small to large"]')).click(); });
+  await vi.waitFor(() => { expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]); });
+  const widths = () => [...grid().querySelectorAll<HTMLElement>(".g-head [data-c]")].map((c) => c.style.width), were = widths();
+  const sorted = () => must(grid().querySelector('[aria-sort="ascending"]')).textContent;
+  await key("Home", { ctrlKey: true });
+  await key("F10", { shiftKey: true });
+  await vi.waitFor(() => expect([...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent === "Delete column")).toBe(true));
+  await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Delete column")).click(); });
+  expect(sorted()).toBe("amount");
+  await key("z", { ctrlKey: true });
+  expect(doc()).toBe(TEXT);
+  expect(sorted()).toBe("amount");
+  expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]);
+  expect(widths()).toEqual(were);
+  await key("z", { ctrlKey: true, shiftKey: true });
+  expect(sorted()).toBe("amount");
+  expect(shown()).toEqual([["Bo", "30.5"], ["Ana", "80"], ["Ana", "120"]]);
+});
+
 it("fits a column to its text from the menu, as a double press on its edge does", async () => {
   await open("items.csv"); await ready();
   await key("Home", { ctrlKey: true });

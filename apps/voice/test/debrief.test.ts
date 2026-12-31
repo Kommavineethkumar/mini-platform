@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, taskTitle,
-  type Member,
+  buildDraft, buildPreview, countTerm, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, sentences, taskTitle,
+  type Member, type PreviewItem,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
 import type { Clip, Recording } from "../src/platform/recorder";
@@ -49,6 +49,48 @@ describe("debrief draft", () => {
     expect(d.keepTranscript).toBe(false);
   });
 
+  it("splits what was said only where a sentence ends, not at a point in a price, a time, a title, an address or a file name", () => {
+    const whole = [
+      "The rent is 3.5 lakh a month.", "Call the shop at 5 p.m. tomorrow.", "Pay Ravi by 10.30 a.m. on Friday.", "Dr. Smith will send the report.", "Bring fruit, e.g. apples.", "The list is in budget.xlsx now.",
+      "Send it to mini.example/files today.", "Is it v2.0?", "Take room No. 5.",
+    ];
+    expect(sentences(whole.join(" "))).toEqual(whole);
+    expect(sentences("We met at 5 p.m. The price is agreed.We ship on Monday! (It went well.) \"Good.\" Next one")).toEqual(["We met at 5 p.m.", "The price is agreed.", "We ship on Monday!", "(It went well.)", "\"Good.\"", "Next one"]);
+    const d = buildDraft({ id: "d", transcript: "It costs 3.5 lakh. Call the shop at 5 p.m. tomorrow.", today: "2026-11-21" });
+    expect([d.summary.map((l) => l.text), d.tasks.map((t) => t.text)]).toEqual([["It costs 3.5 lakh."], ["Call the shop at 5 p.m. tomorrow"]]);
+  });
+  it("takes the number off a line of a typed list, and keeps the thing to do", () => {
+    const d = buildDraft({ id: "d", transcript: "1. Buy milk\n2) Call the driver\n10. The hall is booked", today: "2026-11-21" });
+    expect([d.tasks.map((t) => t.text), d.summary.map((l) => l.text)]).toEqual([["Buy milk", "Call the driver"], ["The hall is booked"]]);
+  });
+  it("is quick with a long text on one line that has no end of a sentence in it", () => {
+    const at = performance.now();
+    expect(sentences("1.5 p.m ".repeat(25_000))).toHaveLength(1);
+    expect(performance.now() - at).toBeLessThan(1000);
+  });
+  it("splits sentences in languages with full stops of their own", () => {
+    expect(sentences("हमने कीमत तय की। दुकान को कौन बताएगा? कल फ़ोन करना है।")).toEqual(["हमने कीमत तय की।", "दुकान को कौन बताएगा?", "कल फ़ोन करना है।"]);
+    expect(sentences("我们谈好了价格。谁告诉商店？明天打电话！")).toEqual(["我们谈好了价格。", "谁告诉商店？", "明天打电话！"]);
+    expect(buildDraft({ id: "d", transcript: "我们谈好了价格。谁告诉商店？", today: "2026-11-21" }).questions.map((q) => q.text)).toEqual(["谁告诉商店？"]);
+  });
+  it("leaves out a mail address that was said, whole", () => {
+    const d = buildDraft({ id: "d", transcript: "It went well. Her address is meena@example.com for the invoice.", today: "2026-11-21", project: PROJECT });
+    expect(d.excerpts.map((x) => [x.text, x.flagged])).toEqual([["It went well.", false], ["Her address is meena@example.com for the invoice.", true]]);
+    expect(handoffNotes(d)).not.toContain("meena");
+  });
+  it("corrects a name in any script, and never inside a longer word", () => {
+    const heard = (transcript: string) => buildDraft({ id: "d", transcript, today: "2026-11-21" });
+    // राम is the start of रामा: the sign after it belongs to the same word.
+    expect(renameTerm(heard("राम और रामा आए।"), "राम", "श्याम").summary.map((l) => l.text)).toEqual(["श्याम और रामा आए।"]);
+    expect(renameTerm(heard("告诉小王明天来。"), "小王", "小黄").summary.map((l) => l.text)).toEqual(["告诉小黄明天来。"]);
+    expect(countTerm(heard("告诉小王明天来。"), "小王")).toEqual({ draft: 1, transcript: 1 });
+  });
+  it("hears the whole of a name with an accent in it", () => {
+    const said = (t: string, members: Member[] = []) => resolveAssignee(t, members);
+    expect(said("Assign the poster to Renée.").heard).toBe("Renée");
+    expect(said("José will call the shop.").heard).toBe("José");
+    expect(said("Émilie Côté should book it.", [{ id: "e", name: "Émilie Côté" }]).member?.id).toBe("e");
+  });
   it("names a task by what is to be done, not by how it was said", () => {
     const said: [string, string][] = [
       ["I need to call the van driver tomorrow.", "Call the van driver tomorrow"], ["and then we should book the hall", "Book the hall"], ["Let's ask Ravi", "Ask Ravi"],
@@ -436,6 +478,31 @@ describe("debrief session", () => {
 it("names a debrief by the day on the person's own calendar", () => {
   expect(localDay(new Date(2026, 11, 24, 0, 30).getTime(), "en-GB")).toBe("24 December 2026");
   expect(localDay(new Date(2026, 0, 5, 23, 30).getTime(), "en-US")).toBe("January 5, 2026");
+});
+
+describe("the day a task names, in a project", () => {
+  it("is in the preview and goes with the task, counted from when it was said", async () => {
+    const made: PreviewItem[] = [], at = new Date(2026, 11, 24, 17, 5).getTime();
+    let now = at;
+    const s = new DebriefSession({
+      now: () => now, newId: () => "d1", after: () => () => {}, canRecord: () => false, startRecording: async () => { throw new Error("not here"); },
+      projects: async () => [PROJECT], members: async () => MEMBERS, createItem: async (_p, item) => { made.push(item); return { id: `t${made.length}` }; },
+    });
+    s.submitTranscript("The hall is booked. Priya will call the shop at 5 p.m. tomorrow. Marta will pay at 7.");
+    now = at + 2 * 86_400_000;
+    await s.chooseProject(PROJECT);
+    expect(s.showPreview()).toBe(true);
+    expect(s.state.preview?.items.map((i) => i.due?.start)).toEqual([undefined, "2026-12-25", undefined]);
+    await s.publish();
+    expect(made.map((i) => i.due?.start)).toEqual([undefined, "2026-12-25", undefined]);
+  });
+  it("is not in a handoff to the workspace, which has only the words", () => {
+    const s = new DebriefSession({ now: () => new Date(2026, 11, 24).getTime(), newId: () => "d1", after: () => () => {}, canRecord: () => false, startRecording: async () => { throw new Error("not here"); }, projects: async () => [], members: async () => [], createItem: async () => ({ id: "t" }) });
+    s.setTeam({ key: "ws", name: "Shop", share: async () => "k" });
+    s.submitTranscript("Priya will call the shop tomorrow.");
+    s.showPreview();
+    expect(s.state.preview?.items.some((i) => i.due)).toBe(false);
+  });
 });
 
 describe("the debrief as text for another app", () => {

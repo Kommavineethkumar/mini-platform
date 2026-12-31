@@ -32,6 +32,8 @@ const MAX_REDIRECTS: usize = 8;
 /// A server that sends nothing for this long is given up on.
 const STALLED: Duration = Duration::from_secs(45);
 const MAX_NAME: usize = 120;
+/// The same in bytes: a file system takes 255 for a whole name, and " file", a number and ".pdf" may still follow.
+const MAX_NAME_BYTES: usize = 240;
 /// How far into a file its `%PDF-` may stand (readers allow this much in front of it).
 const HEAD: usize = 1024;
 
@@ -238,7 +240,7 @@ fn file_name(raw: &str) -> String {
     let cut = clean.len().checked_sub(4).filter(|&at| clean.is_char_boundary(at) && clean[at..].eq_ignore_ascii_case(".pdf"));
     let stem = cut.map_or(clean.as_str(), |at| &clean[..at]);
     let stem: String = stem.trim_matches(['.', ' ']).chars().take(MAX_NAME).collect();
-    let stem = stem.trim_end_matches(['.', ' ']);
+    let stem = crate::keep::cut(&stem, MAX_NAME_BYTES).trim_end_matches(['.', ' ']);
     if stem.is_empty() {
         return String::new();
     }
@@ -765,6 +767,8 @@ mod tests {
             assert_eq!(file_name(raw), name, "{raw}");
         }
         assert_eq!(file_name(&"é".repeat(400)).chars().count(), MAX_NAME + 4);
+        // Three bytes a letter: 120 of them are more than a Linux disk takes.
+        assert_eq!(file_name(&format!("{}.pdf", "न".repeat(400))), format!("{}.pdf", "न".repeat(80)));
         let u = |s: &str| s.parse::<http::Uri>().unwrap();
         assert_eq!(name_for(&u("https://a.example/"), None), "a.example.pdf");
         assert_eq!(name_for(&u("https://a.example/My%20paper.pdf?x=1"), None), "My paper.pdf");

@@ -63,6 +63,12 @@ function hostOf(site: string): string {
 }
 const siteKey = (site: string) => site.trim().toLowerCase().replace(/\/+$/, "");
 const loginKey = (site: string, username: string) => `${siteKey(site)}\n${username.trim()}`;
+/**
+ * A login that the Browser saved has the name of its site alone, "shop.example", and stands for all of it: Mini would count a second one
+ * there as the same login (`save_login` in vault_cap.rs), and neither could then get a new password. A browser's own export names the page.
+ */
+const webHost = (site: string) => /^https?:\/\/(?:[^/?#@]*@)?([^/?#]+)/i.exec(site.trim())?.[1]?.toLowerCase() ?? "";
+const isHostAlone = (site: string) => /^[^\s:/?#@]+$/.test(site.trim());
 const tooLong = (value: string, max: number) => value.length > max || (value.length * 3 > max && new TextEncoder().encode(value).length > max);
 const shortLabel = (text: string) => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
 
@@ -75,11 +81,12 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   if (!read.ok) return read;
   const { format, word, entries, unclosedAt, leftBehind } = read.file;
   const taken = new Set(existing.flatMap(item => (item.kind === "login" && item.site ? [loginKey(item.site, item.username ?? "")] : [])));
+  const takenHosts = new Set(existing.flatMap(item => (item.kind === "login" && item.site && item.username?.trim() && isHostAlone(item.site) ? [loginKey(item.site, item.username)] : [])));
   const takenNotes = new Set(existing.flatMap(item => (item.kind === "note" ? [item.name.trim().toLowerCase()] : [])));
   const seen = new Set<string>();
   const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0, tags: [] };
   for (const entry of entries) {
-    const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
+    const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, takenHosts, seen) : "not_login";
     if (reason) plan.skipped.push({ line: entry.line, label: shortLabel(entry.name || hostOf(entry.sites[0] ?? "") || (entry.sites[0] ?? "")), reason });
   }
   if (unclosedAt) plan.skipped.push({ line: unclosedAt, label: "", reason: "unreadable" });
@@ -88,7 +95,7 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   return { ok: true, plan };
 }
 
-function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: Set<string>): SkipReason | null {
+function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, takenHosts: Set<string>, seen: Set<string>): SkipReason | null {
   const { line, username, password, totp } = entry;
   const web = entry.sites.filter(s => !ODD_SITE.test(s));
   const [site, ...otherSites] = web;
@@ -99,7 +106,7 @@ function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen:
   const notes = [entry.notes, ...extras].filter(Boolean).join("\n");
   if (tooLong(name, MAX_NAME) || [site, username, password, totp].some(v => tooLong(v, MAX_FIELD)) || tooLong(notes, MAX_NOTES)) return "too_long";
   const key = loginKey(site, username);
-  if (taken.has(key)) return "in_vault";
+  if (taken.has(key) || takenHosts.has(loginKey(webHost(site), username))) return "in_vault";
   // Within the file the password is known, so only a row that repeats all three is dropped.
   const exact = `${key}\n${password}`;
   if (seen.has(exact)) return "repeat";

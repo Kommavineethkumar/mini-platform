@@ -26,9 +26,22 @@ describe("groups", () => {
     expect(g.rows[0].value).toEqual([ORDERS[1], ORDERS[4]]);
   });
 
+  it("says a sum of millions whole, so that it is right in a saved file, and a small average as it is", () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({ team: i % 2 ? "A" : "B", pay: i < 2 ? 1_234_567.5 : 0, rate: 0.004 }));
+    expect(groupsOf(rows, isWhen)?.rows.map((r) => [r.cells[3], r.cells[6]])).toEqual([["1,234,567.5", "0.004"], ["1,234,567.5", "0.004"]]);
+  });
+
   it("puts the column with the fewest kinds first", () => {
     const more = [...ORDERS, ...ORDERS.map((o) => ({ ...o, customer: "Cy" }))];
     expect(groupsOf(more, isWhen)!.rows.map((r) => r.group).filter((g, i, all) => g !== all[i - 1])).toEqual(["paid", "customer"]);
+  });
+
+  it("groups by a month and by a financial year, which come many times", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ month: `2026-0${1 + (i % 3)}`, year: i % 2 ? "2024-25" : "2025-26", amount: i }));
+    const spec = await new Session().views.viewsFor(rows).find((d) => d.title === "Groups")?.build(rows);
+    expect(spec?.kind === "table" && spec.rows.map((r) => [r.group, r.cells[0], r.cells[3]])).toEqual([
+      ["year", "2024-25", "36"], ["year", "2025-26", "30"], ["month", "2026-03", "26"], ["month", "2026-02", "22"], ["month", "2026-01", "18"],
+    ]);
   });
 
   it("does not group by dates, ids or words that mostly differ", () => {

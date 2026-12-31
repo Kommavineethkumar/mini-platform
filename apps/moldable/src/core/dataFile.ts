@@ -59,6 +59,8 @@ function readAmounts(rows: Record<string, unknown>[], names: readonly string[]):
 // "12,50", "1.234,5" and then also "2.000", as written with a semicolon between the cells. "0,500" alone may be a thousand's comma, so one
 // cell of the column must say which it is.
 const DECIMAL = /^-?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d+)?$/, SURE = /\..*,|,(?!\d{3}$)/;
+/** A number written the English way, which a sheet with decimal commas has none of. */
+const ENGLISH = /^-?\d+\.(?:\d{1,2}|\d{4,})$|^-?\d{1,3}(?:,\d{2,3})*,\d{3}\.\d+$/;
 /** Turns the columns of numbers written with a decimal comma into numbers. `lines`: the cells as they were written. */
 function readDecimalCommas(rows: Record<string, unknown>[], lines: readonly string[][], names: readonly string[]): Record<string, unknown>[] {
   names.forEach((name, i) => {
@@ -71,8 +73,10 @@ function readDecimalCommas(rows: Record<string, unknown>[], lines: readonly stri
 
 /** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
 export function parseCsv(source: string): Record<string, unknown>[] {
-  const text = source.replace(/^\uFEFF/, "");
-  const separator = separatorOf(text);
+  // Excel's own way to name the separator, in a line before the first.
+  const named = /^\uFEFF?"?sep=(.)"?(?:\r\n|\r|\n)/i.exec(source);
+  const text = named ? source.slice(named[0].length) : source.replace(/^\uFEFF/, "");
+  const separator = named?.[1] ?? separatorOf(text);
   return records(csvFields(text, separator), separator);
 }
 
@@ -88,7 +92,8 @@ function records([head = [], ...lines]: string[][], separator = ","): Record<str
     taken.add(name);
   }
   const rows = readAmounts(lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")]))), names);
-  return separator === ";" ? readDecimalCommas(rows, lines, names) : rows;
+  // Cells copied from a sheet have a tab between them whatever their commas mean: one number with a decimal point says it.
+  return separator === ";" || (separator === "\t" && !lines.some((l) => l.some((c) => ENGLISH.test(c.trim())))) ? readDecimalCommas(rows, lines, names) : rows;
 }
 
 /** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
@@ -109,13 +114,22 @@ function jsonRecords(text: string): Record<string, unknown>[] | null {
 /** What a script has and the names of columns do not. */
 const CODE_IN_NAMES = /[={}[\]<>`]|\w\(|\/\/|^\s*(?:const|let|var|import|return)\b/;
 
+/** A first row that names the columns: words, or words and then years in a row ("Region", "2024", "2025"). */
+function isHeading(row: readonly string[]): boolean {
+  const cells = row.map((c) => cellValue(c.trim())), years = cells.filter((c): c is number => typeof c === "number");
+  if (!cells.every((c) => c !== "")) return false;
+  if (!years.length) return true;
+  const step = (years[1] ?? 0) - (years[0] ?? 0);
+  return typeof cells[0] === "string" && Math.abs(step) === 1 && years.every((y, i) => Number.isInteger(y) && y >= 1900 && y <= 2100 && y === (years[0] ?? 0) + i * step);
+}
+
 /** CSV text copied from a file or a message, or null: names, then at least two rows with a cell under each of them. */
 function csvRecords(text: string): Record<string, unknown>[] | null {
   const separator = separatorOf(text.replace(/^\uFEFF/, "").trimStart());
   if (separator === "\t") return null;
   const rows = csvFields(text.replace(/^\uFEFF/, "").trim(), separator), names = rows[0] ?? [];
   if (rows.length < 3 || names.length < 2 || rows.some((r) => r.length !== names.length)) return null;
-  return names.every((c) => c.trim() && typeof cellValue(c.trim()) === "string" && !GROUPED.test(c.trim()) && !CODE_IN_NAMES.test(c)) && !rows.some((r) => CODE.test(r[0] ?? "") || /[;{(]\s*$/.test(r.at(-1) ?? "")) ? records(rows, separator) : null;
+  return isHeading(names) && names.every((c) => !GROUPED.test(c.trim()) && !CODE_IN_NAMES.test(c)) && !rows.some((r) => CODE.test(r[0] ?? "") || /[;{(]\s*$/.test(r.at(-1) ?? "")) ? records(rows, separator) : null;
 }
 
 /**
@@ -132,8 +146,8 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   const rows = csvFields(text, "\t"), width = rows[0]?.length ?? 0;
   if (rows.length < 2 || width < 2) return null;
   if (rows.some((r) => r.length !== width || CODE.test(r[0])) || rows.every((r) => !r[0].trim())) return null;
-  const named = rows[0].every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
-  return records(named ? rows : [[], ...rows]);
+  const named = isHeading(rows[0]);
+  return records(named ? rows : [[], ...rows], "\t");
 }
 
 const OTHER_SHEETS = new Set(["ods", "numbers"]);

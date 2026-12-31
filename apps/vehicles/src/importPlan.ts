@@ -1,6 +1,6 @@
 // What a file would add to a vehicle: which rows are new, which are here already, and which readings of the odometer do not fit
 // with the days around them. The preview and the import itself both come from here. Pure.
-import { distanceText, fuelWords, type Fill, numberText, type Paper, type VehicleRow, type Work } from "./core";
+import { distanceText, fuelWords, type Fill, numberText, plainly, type Paper, type VehicleRow, type Work } from "./core";
 import { dateText } from "./days";
 import type { FileRead, FromEntry, FromFill, FromPaper, FromWork, Left } from "./fromFile";
 import { plainMoney, toDecimal, toKept } from "./money";
@@ -10,7 +10,7 @@ export interface Plan { fills: FromFill[]; works: FromWork[]; papers: FromPaper[
 
 const decimal = (kept: number | undefined): number | undefined => (kept === undefined ? undefined : toDecimal(kept));
 const fold = (s: string): string => s.toLowerCase();
-const markOf = (e: FromEntry): string => JSON.stringify(e.type === "fill" ? ["f", e.day, e.odometer, e.amount] : e.type === "work" ? ["w", e.day, fold(e.what), e.odometer ?? null, e.cost ?? null] : ["p", fold(e.what), e.until ?? null, e.atOdometer ?? null]);
+const markOf = (e: FromEntry): string => JSON.stringify(e.type === "fill" ? ["f", e.day, plainly(e.odometer), plainly(e.amount)] : e.type === "work" ? ["w", e.day, fold(e.what), e.odometer === undefined ? null : plainly(e.odometer), e.cost ?? null] : ["p", fold(e.what), e.until ?? null, e.atOdometer ?? null]);
 
 /** The most readings that go up together. An odometer never goes back, so what is outside them is a slip, or of another vehicle. */
 function risingOf<T extends { day: string; odometer: number }>(given: readonly T[]): Set<T> {
@@ -32,7 +32,9 @@ export function planImport(file: Pick<FileRead, "entries" | "left">, kept: Kept)
   for (const w of kept.works) add(markOf({ type: "work", line: 0, day: w.day, what: w.what, ...(w.odometer === undefined ? {} : { odometer: w.odometer }), ...(w.cost === undefined ? {} : { cost: decimal(w.cost) as number }) }));
   for (const p of kept.papers) add(markOf({ type: "paper", line: 0, what: p.what, ...(p.until ? { until: p.until } : {}), ...(p.atOdometer === undefined ? {} : { atOdometer: p.atOdometer }) }));
   const plan: Plan = { fills: [], works: [], papers: [], known: 0, left: [...file.left] };
-  const fresh = file.entries.filter((e) => { const m = markOf(e), n = pool.get(m) ?? 0; if (n) { pool.set(m, n - 1); plan.known++; } return !n; });
+  const there = (m: string): boolean => { const n = pool.get(m) ?? 0; if (n) { pool.set(m, n - 1); plan.known++; } return n > 0; };
+  // Work whose reading did not fit was kept without it, and is found again that way.
+  const fresh = file.entries.filter((e) => !there(markOf(e)) && !(e.type === "work" && e.odometer !== undefined && there(markOf({ ...e, odometer: undefined }))));
 
   const read = fresh.flatMap((e) => (e.type !== "paper" && e.odometer !== undefined ? [{ e, day: e.day, odometer: e.odometer }] : [])), rising = risingOf(read);
   // Beside what is here already: the highest number before a day, and the lowest after it.

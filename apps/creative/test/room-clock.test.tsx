@@ -8,7 +8,11 @@ import { breakoutOf, BREAKOUT_ID, cardTables, newBreakout } from "../src/breakou
 import { closeStep, gameOf, GAME_ID, newGame } from "../src/games";
 import type { Entry, Item } from "../src/model";
 import { RoomClock } from "../src/roomClock";
-import { downOf, finished, newRound, ROUND_ID, roundOf } from "../src/round";
+import { calmOf, calmPersonId, NO_CALM, personWith, withoutCalm } from "../src/calm";
+import { floorOf, FLOOR_ID, giving } from "../src/floor";
+import { echoesOf } from "../src/reveal";
+import { downOf, finished, newRound, overText, ROUND_ID, roundCount, roundOf } from "../src/round";
+import { answerId, answersOf, newWarmup } from "../src/warmup";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
@@ -90,6 +94,32 @@ describe("what a computer whose clock is ahead wrote", () => {
     const next = gameOf([{ id: GAME_ID, value: closeStep(g, "a", ben, T + MIN + FAST) as unknown as Item, at: T + MIN }]);
     expect([next?.starts, next?.stepAt]).toEqual([T + FAST, T + MIN]);
   });
+  it("a card counts in the round, and says the same as another's", () => {
+    const r = newRound(3, me, T), mine: Entry<Item> = { id: "a", value: card("a", "Shorter onboarding checklist", T + MIN, me), at: T + MIN };
+    const bens: Entry<Item> = { id: "b", value: card("b", "Shorter onboarding checklist", T + MIN + FAST), at: T + MIN };
+    expect(overText(roundCount([bens], r))).toBe("The round is over. 1 card from 1 person turned over.");
+    expect(roundCount([mine, bens], r)).toEqual({ cards: 2, people: 2 });
+    expect(echoesOf([mine, bens], r)[0]?.cards).toEqual(["a", "b"]);
+  });
+  it("an answer or an idea given in a warm-up counts in it", () => {
+    const poll = newWarmup("pair", "Coffee or tea?", ["Coffee", "Tea"], me, T, "abc123xyz0"), id = answerId(poll.key, "ben");
+    const said = { id, value: { t: "warm" as const, key: poll.key, pick: 1, by: ben, at: T + 5000 + FAST } as Item, at: T + 5000 };
+    expect(answersOf([said], poll).map((a) => [a.by.id, a.at])).toEqual([["ben", T + 5000]]);
+    const sprint = newWarmup("sprint", "Names", [], me, T, "abc123xyz1");
+    expect(answersOf([{ id: "c", value: card("c", "Mini", T + 5000 + FAST), at: T + 5000 }], sprint)).toHaveLength(1);
+    expect(answersOf([{ ...said, at: poll.ends + MIN, value: { ...said.value, at: poll.ends + MIN + FAST } as Item }], poll)).toEqual([]);
+  });
+  it("someone has the floor from when they were given it", () => {
+    expect(floorOf([{ id: FLOOR_ID, value: giving(ben, true, me, T + FAST), at: T }])?.since).toBe(T);
+  });
+  it("what someone wrote before they were asked to leave stays on the board, whoever's clock is ahead", () => {
+    const out = (at: number, taken: number): Entry<Item> => ({ id: calmPersonId("ben"), value: personWith(NO_CALM, ben, { out: true }, me, at) as unknown as Item, at: taken });
+    const before: Entry<Item> = { id: "a", value: card("a", "Before", T + FAST), at: T }, after: Entry<Item> = { id: "b", value: card("b", "After", T + 2 * MIN), at: T + 2 * MIN };
+    for (const asked of [out(T + MIN, T + MIN), out(T + MIN + FAST, T + MIN)]) {
+      const all = [before, after, asked];
+      expect(withoutCalm(all, calmOf(all)).map((e) => e.id)).toEqual(["a", calmPersonId("ben")]);
+    }
+  });
   it("one written offline and sent later keeps its times", () => {
     const r = newRound(3, ben, T);
     expect(roundOf([{ id: ROUND_ID, value: r, at: T + 60 * MIN }])).toBe(r);
@@ -135,5 +165,20 @@ describe("a writing round on a computer whose clock is off", () => {
     expect(texts()).toContain("My own idea");
     expect(root.querySelector(".face-pile")?.getAttribute("aria-label")).toContain("1 card face down, from Ben");
     expect(await goes("Ben's quiet idea")).toBe(true);
+  });
+  it("is over when it ends on one that learned meanwhile that its clock was ahead", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+    try {
+      const portal = Date.now() - MIN, rows = [round(portal), { id: "c1", value: card("c1", "Ben's quiet idea", portal + 10), at: portal + 10 }];
+      const now = await open(rows), mine = card("c2", "My own idea", Date.now(), me);
+      await now([...rows, { id: "c2", value: mine, at: Date.now(), pending: true }]);
+      await now([...rows, { id: "c2", value: mine, at: portal + 20, seq: 5, by: "me" }]);
+      await act(() => { vi.advanceTimersByTime(3 * MIN - 2000); });
+      expect(root.querySelector(".round-bar")).not.toBeNull();
+      await act(() => { vi.advanceTimersByTime(3000); });
+      expect(root.querySelector(".round-bar")).toBeNull();
+      expect(root.querySelector(".face-pile")).toBeNull();
+      expect(texts()).toContain("Ben's quiet idea");
+    } finally { vi.useRealTimers(); }
   });
 });

@@ -54,7 +54,29 @@ describe("a photo from the phone", () => {
     const p = phone(() => ({ ok: false, error: { code: "x", message: "Disk full." } }));
     await p.pick([PNG()]);
     expect(p.said()).toBe("Disk full.");
+    expect(button(p.root, "Try again")).toBeTruthy();
     expect(button(p.root, "Show it on the computer")).toBeUndefined();
+  });
+
+  it("the connection goes in the middle of several: it stops at once, says which may be there, and the rest go with one press", async () => {
+    let n = 0;
+    const p = phone(() => (n++ === 1 ? { ok: false, error: { code: "timeout", message: "The connection broke off before your computer answered. It may have done it, so look there before you try again." } } : { ok: true, output: { path: "Pictures/x.png" } }));
+    await p.pick([PNG(), PNG(), PNG(), PNG()]);
+    expect(p.send).toHaveBeenCalledTimes(2);
+    expect(p.said()).toBe("It is in Pictures on your computer. No answer came for photo 2, so look for it there before you send the rest.");
+    await act(async () => { button(p.root, "Send the rest")?.click(); await new Promise((r) => setTimeout(r, 40)); });
+    const names = p.send.mock.calls.map(([c]) => (c as { input: { name: string } }).input.name.slice(-3));
+    expect(names).toEqual(["(1)", "(2)", "(2)", "(3)", "(4)"]);
+    expect(p.said()).toBe("3 photos are in Pictures on your computer.");
+    expect(button(p.root, "Send the rest")).toBeUndefined();
+  });
+
+  it("one that waits for a yes does not lose the others", async () => {
+    let n = 0;
+    const p = phone(() => (n++ === 1 ? { ok: true, status: "pending" } : { ok: true, output: { path: "Pictures/x.png" } }));
+    await p.pick([PNG(), PNG(), PNG()]);
+    expect(p.said()).toBe("It is in Pictures on your computer. One waits for a yes on your computer. Send the rest after that.");
+    expect(button(p.root, "Send the rest")).toBeTruthy();
   });
 
   it("is not offered on the computer itself, or where Files is not there to keep it", () => {

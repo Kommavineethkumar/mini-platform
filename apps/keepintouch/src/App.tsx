@@ -17,7 +17,8 @@ import { DeletedDialog } from "./DeletedDialog";
 import { FirstPeople, focusNames } from "./FirstPeople";
 import { GiftDialog, NoteDialog, PlanDialog, PromiseDialog, SaidDialog, TalkDialog } from "./FormDialog";
 import { ImportDialog, PersonForm, PersonPage } from "./later";
-import type { Contact } from "./incoming";
+import { type Contact, missingFrom } from "./incoming";
+import type { Fill } from "./ImportDialog";
 import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, PassedList, PromiseList, type Held } from "./PeopleList";
 import type { FormValues } from "./PersonForm";
 import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
@@ -137,10 +138,10 @@ export function App() {
     setToasts((all) => all.filter((t) => t.id !== id));
   }
   /** `more`: another thing to do about it, before Undo. */
-  function say(text: string, sub?: string, undo?: Undo | null, holds?: string, more?: { label: string; run: () => void }) {
+  function say(text: string, sub?: string, undo?: Undo | readonly Undo[] | null, holds?: string, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
-    const back = undo && (async () => {
-      try { await mini.call(undo.action, undo.input); } catch (e) { failed(e); }
+    const back = undo && [undo].flat().length > 0 && (async () => {
+      for (const u of [undo].flat()) try { await mini.call(u.action, u.input); } catch (e) { failed(e); }
       if (holds) hold(holds);
       setToasts((all) => all.filter((t) => t.id !== id));
       await reload();
@@ -245,7 +246,20 @@ export function App() {
     } } as const;
   }
 
-  async function addAll(all: Contact[], step: (done: number) => void) {
+  /** Writes what a file knows of people who are here, as they are now. Answers with the way back for each that was changed. */
+  async function fillIn(fills: readonly Fill[]): Promise<{ undo: Undo[]; problem?: unknown }> {
+    const undo: Undo[] = [];
+    try {
+      for (const { id, from } of fills) {
+        const { person: p } = await keep.call("keepintouch.person.get.v1", { id, contact: true }), fields = missingFrom({ ...p, ...p.contact }, from);
+        if (!fields || !Object.keys(fields).length) continue;
+        const r = await keep.call("keepintouch.person.update.v1", { id, ...fields });
+        if (r.undo) undo.push(r.undo);
+      }
+    } catch (problem) { return { undo, problem }; }
+    return { undo };
+  }
+  async function addAll(all: Contact[], step: (done: number) => void, fills: readonly Fill[] = []) {
     const ids: string[] = [];
     let problem: unknown;
     try {
@@ -256,9 +270,12 @@ export function App() {
         if (ids.length < all.length) step(ids.length);
       }
     } catch (e) { if (!ids.length) throw e; problem = e; }
+    const filled = fills.length ? await fillIn(fills) : { undo: [] };
     setDialog(null);
     await reload();
-    say(`Added ${peopleWord(ids.length)}`, undefined, { action: "keepintouch.person.delete.v1", input: { ids }, title: "" });
+    const said = [ids.length ? `Added ${peopleWord(ids.length)}` : "", filled.undo.length ? `Filled in ${peopleWord(filled.undo.length)}` : fills.length && !ids.length ? "Nothing was missing" : ""].filter(Boolean).join(". ");
+    if (said) say(said, undefined, [...(ids.length ? [{ action: "keepintouch.person.delete.v1", input: { ids }, title: "" }] : []), ...filled.undo]);
+    if (filled.problem) failed(filled.problem);
     if (problem) failed(new Error(`${peopleWord(all.length - ids.length)} could not be added. ${explain(problem)}`));
   }
   const save = (kind: "vcf" | "csv") => attempt(async () => {
@@ -276,7 +293,7 @@ export function App() {
     : dialog.kind === "another-day" ? <TalkDialog form={`talk ${dialog.row.id}`} name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "said" ? <SaidDialog form={`said ${dialog.row.id}`} name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
-    : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} brought={dialog.brought} onClose={() => setDialog(null)} />
+    : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} here={people} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} brought={dialog.brought} onClose={() => setDialog(null)} />
     : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (next) => { await setReminder(next); setDialog(null); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : <DeletedDialog onRestore={async (id) => { await keep.call("keepintouch.person.restore.v1", { id }); await reload(); }} onClose={() => setDialog(null)} />

@@ -118,6 +118,12 @@ it("a dish is there already by its name, whatever its accents and capitals", () 
   expect([plan.add.map((r) => r.name), plan.known, plan.twice]).toEqual([["Pie"], 1, 1]);
 });
 
+it("reads the ½ that a page writes as &frac12;, so that the amount changes with the servings", () => {
+  const out = nothingRead();
+  readRecipes(out, "a.json", JSON.stringify({ "@type": "Recipe", name: "Cake", recipeIngredient: ["1&frac12; cups flour"], recipeInstructions: "Mix." }));
+  expect(out.recipes[0]?.ingredients).toEqual(["1½ cups flour"]);
+});
+
 it("puts a line of ingredients that is longer than one can be on several, and cuts a name between two emoji", () => {
   const out = nothingRead(), words = Array.from({ length: 90 }, (_, i) => `word${i}`);
   readRecipes(out, "a.json", JSON.stringify({ "@type": "Recipe", name: "🎉".repeat(100), recipeIngredient: [words.join(" ")], recipeInstructions: "Mix." }));

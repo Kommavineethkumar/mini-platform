@@ -51,8 +51,10 @@ export function dayInYear(date: string, year: number): string {
   const [, m, d] = parts(date);
   return dayOf(year, m, Math.min(d, monthDays(year, m)));
 }
-/** The first day on or after `from` that a yearly date falls on. */
+/** The first day on or after `from` that a yearly date falls on, and never before the date itself: a wedding in two years has no first
+ *  anniversary next summer. 29 February may have been kept as the next one there is, and is still counted to in the years before it. */
 export function nextYearly(date: string, from: string): string {
+  if (date >= from && !date.endsWith("-02-29")) return date;
   const year = parts(from)[0], day = dayInYear(date, year);
   return day >= from ? day : dayInYear(date, year + 1);
 }

@@ -127,7 +127,8 @@ export interface AsksProps {
   /** The sessions list of this workspace or project: a started ask is listed there. */
   list: Room<SessionInfo> | null;
   now: number;
-  onOpen: (o: Opening) => void;
+  /** `note`: said once in the session as it opens. */
+  onOpen: (o: Opening, note?: string) => void;
 }
 
 /** Open asks: post one, see the others, hop in on one, and start a live session with the people who did. */
@@ -227,15 +228,15 @@ export function Asks({ list, now, onOpen }: AsksProps) {
       setNotice(`The session could not be started: ${explain(e)}`);
       return;
     }
-    let board = true;
+    let note: string | undefined;
     try {
       const r = await mini.collab.room<unknown, unknown>(roomOf(plan.session), { validate: validItem });
       try { await r.update(crypto.randomUUID(), plan.card); } finally { r.close(); }
-    } catch { board = false; }
-    try { await room.update(v.id, plan.ask); } catch { board = false; }
+    } catch { note = "This session is new, but your ask could not be put on its board. Add it as the first card."; }
+    try { await room.update(v.id, plan.ask); } catch { note ??= "This session is new, but your ask still shows as waiting, so the people who offered to help do not see that it started. Tell them yourself."; }
     setStarting(null);
-    if (!board) setNotice("The session started, but your ask could not be put on its board. Add it as the first card.");
-    onOpen({ session: plan.session, title: plan.info.title, kind: plan.info.kind });
+    // The session covers this screen, so what did not get there is said in it.
+    onOpen({ session: plan.session, title: plan.info.title, kind: plan.info.kind }, ...(note ? [note] : []));
   };
 
   const sorted = (v: AskView) => {

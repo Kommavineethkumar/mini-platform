@@ -52,6 +52,8 @@ impl Vault {
             .iter()
             .map(|t| known.iter().find(|k| same(k, t)).unwrap_or(t).clone())
             .collect();
+        // Put in place only once every item is ready: one that is gone or refused must leave the others as they were.
+        let mut ready = Vec::with_capacity(ids.len());
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
             let (idx, mut item) = i.find(id)?;
@@ -71,14 +73,16 @@ impl Vault {
                 }
             }
             if item.tags.len() > MAX_TAGS {
-                i.file = Some(was);
                 return Err(MiniError::invalid(format!(
                     "an item can have {MAX_TAGS} tags at most"
                 )));
             }
-            let enc = i.seal_item(&s, &item)?;
+            ready.push((idx, i.seal_item(&s, &item)?));
             out.push(item.meta());
-            i.file.as_mut().expect("checked").items[idx] = enc;
+        }
+        let file = i.file.as_mut().expect("checked");
+        for (idx, enc) in ready {
+            file.items[idx] = enc;
         }
         i.save_or(was)?;
         Ok(out)

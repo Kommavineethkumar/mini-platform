@@ -15,8 +15,8 @@ export interface Recordings extends Shelf {
   again(): void;
   /** The recording that is going on, or `phase: "off"`. */
   now: RecState;
-  /** Ask the session (service.ts `call`). False when it did not answer. */
-  ask(op: string, id?: string): Promise<boolean>;
+  /** Ask the session (service.ts `call`). How the recording goes now when it says so, and false when it did not answer. */
+  ask(op: string, id?: string): Promise<RecState | boolean>;
   change(r: Recording, fn: (m: Mine) => Mine): Promise<boolean>;
   /** The last one deleted, while it can be had back. */
   gone: Recording | null;
@@ -61,7 +61,7 @@ export function useRecordings(v: VoiceView): Recordings {
   const call = v.call, up = v.status.state === "up";
   const ask = useCallback(async (op: string, id?: string) => {
     const s = await call("rec", { op, ...(id ? { id } : {}) });
-    if (isState(s)) setNow(s);
+    if (isState(s)) { setNow(s); return s; }
     return s !== undefined && s !== null;
   }, [call]);
   const askRef = useRef(ask);

@@ -276,7 +276,7 @@ function weekStep(h: Habit, marks: Marks, from: number, today: number): Step {
 export const dayStepOf = (h: Habit, marks: Marks, day: number, today: number): Step => (planOn(h, today).every === "week" ? weekStep(h, marks, day, today) : dayStep(h, marks, day, today));
 
 /** Where the weeks of a run begin. Weeks were once counted from Monday for everyone, so a run that is longer that way keeps its length. */
-const weekStarts = (day: number, week: number): number[] => (week === 1 ? [mondayOf(day)] : [weekOf(day, week), mondayOf(day)]);
+export const weekStarts = (day: number, week: number): number[] => (week === 1 ? [mondayOf(day)] : [weekOf(day, week), mondayOf(day)]);
 
 /** The run of days that reaches up to `day`, today or one before it. For a habit counted by the week it is none. */
 export function runUpTo(h: Habit, marks: Marks, day: number, today: number): number {

@@ -142,7 +142,8 @@ body { margin: 0; overflow: hidden; }
 .add-person > p:empty { display: none; }
 .people { display: grid; gap: var(--sp-15); }
 .person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); align-items: center; gap: var(--sp-3); min-height: var(--field-h); }
-.person > .muted { font-size: var(--fs-sm); }
+.person > .muted, .person-does > .muted { font-size: var(--fs-sm); }
+.person-does { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
 .person-me { padding-inline-start: var(--sp-25); }
 .says { display: grid; gap: var(--sp-25); }
 .says > p { text-wrap: pretty; overflow-wrap: anywhere; }

@@ -3,7 +3,7 @@
 import { Checkbox, DateField, NumberField, Select } from "@mini/kit";
 import { isDay, shortDay } from "./days";
 import { coming, dateAt, dayIn, dueNow, EVERY_MAX, from, isLastDay, type Repeat, rhythmText, type Rhythm, type Unit, UNITS } from "./repeat";
-import type { RepeatInput } from "./repeatActions";
+import type { RepeatInput, RepeatOut } from "./repeatActions";
 import { MONTH_END } from "./words";
 
 export type Ends = "never" | "on" | "after";
@@ -19,6 +19,12 @@ export const asRepeat = (r: Rhythm, more: Partial<Repeat> = {}): Repeat => ({ v:
 export function startAfter(date: string, every: number, unit: Unit, today: string): string {
   const r = from(asRepeat({ every, unit, first: date, day: dayIn(date) }, { at: 1 }), today);
   return dateAt(r, r.at) ?? date;
+}
+
+/** The date that one that ended goes on with: its first from today on that has no invoice yet. */
+export function restartOf(of: Pick<RepeatOut, "every" | "unit" | "first" | "day" | "made">, today: string): string {
+  const { every, unit, first, day } = of, r = from(asRepeat({ every, unit, first, day }, { made: of.made.map(({ on, id }) => ({ on, id })) }), today);
+  return dateAt(r, r.at) ?? today;
 }
 
 /** What is wrong with it, and at which field, or null. */

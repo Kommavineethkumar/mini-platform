@@ -441,7 +441,7 @@ describe("one person", () => {
 
 describe("files", () => {
   const vcf = (...people: [string, string?][]) => people.map(([n, b]) => `BEGIN:VCARD\nVERSION:3.0\nFN:${n}\n${b ? `BDAY:${b}\n` : ""}END:VCARD`).join("\n");
-  const ticks = () => [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].map((i) => [i.closest("label")?.textContent?.replace(" · , ", " · "), i.checked]);
+  const ticks = () => [...document.querySelectorAll<HTMLInputElement>(".kt-ticks label.mini-check input")].map((i) => [i.closest("label")?.textContent?.replace(" · , ", " · "), i.checked]);
 
   it("ticks those with a birthday who are not here yet, and adds only who is ticked", async () => {
     await add("Ann"); await mount();
@@ -453,6 +453,25 @@ describe("files", () => {
     expect(group("Everyone")).toMatch(/Ann.*Zoë/);
     expect(group("Everyone")).not.toContain("Bo");
     await press("Undo");
+    expect(group("Everyone")).not.toContain("Zoë");
+  });
+  it("fills in what is missing for people who are here already, changes nothing they have, and takes all of it back", async () => {
+    const ann = await add("Ann", { phone: "0171 2345678", birthday: "05-05" }), bo = await add("Bo"), cy = await add("Cy", { birthday: "1990-01-01" });
+    const about = async (id: string) => { const { person: p } = await run("keepintouch.person.get.v1", { id, contact: true }) as unknown as { person: { birthday?: string; contact: { phone?: string; phones?: unknown; email?: string } } }; return { birthday: p.birthday, ...p.contact }; };
+    const was = [await about(ann), await about(bo), await about(cy)];
+    await mount(); await press("More"); await press("Import contacts…");
+    const card = (n: string, ...l: string[]) => ["BEGIN:VCARD", "VERSION:3.0", `FN:${n}`, ...l, "END:VCARD"].join("\n");
+    await file("c.vcf", [card("ann", "BDAY:1980-05-05", "TEL:+49 171 2345678", "EMAIL:ann@example.org"), card("Bo", "BDAY:--02-29", "TEL;TYPE=WORK:1", "TEL:2"), card("Cy", "BDAY:1970-03-03", "TEL:3"), card("Zoë", "BDAY:1990-01-02")].join("\n"));
+    const box = [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].find((i) => i.closest("label")?.textContent?.startsWith("Fill in what is missing for 3 people already here"));
+    expect(box?.checked).toBe(false);
+    await act(async () => { box?.click(); }); await settle();
+    await press("Add 1 person");
+    expect(text()).toContain("Added 1 person. Filled in 2 people");
+    expect(await about(ann)).toEqual({ birthday: "1980-05-05", phone: "0171 2345678", email: "ann@example.org" });
+    expect(await about(bo)).toEqual({ birthday: "02-29", phone: "1", phones: [{ value: "1", label: "work" }, { value: "2" }] });
+    expect(await about(cy)).toEqual(was[2]);
+    await press("Undo");
+    expect([await about(ann), await about(bo), await about(cy)]).toEqual(was);
     expect(group("Everyone")).not.toContain("Zoë");
   });
   it("shows contacts brought in from Mini in the same window, and turns them away while a person is being written", async () => {

@@ -336,7 +336,8 @@ impl RequestWaiter for HttpGateway {
 
 // ---------------------------------------------------------------- connect flow
 
-/// File-name-safe slug of an agent name: `Claude Code` → `claude-code`.
+/// File-name-safe slug of an agent name: `Claude Code` → `claude-code`. The saved token goes by it, so a name whose letters
+/// are all of another script gets a mark of its own: without one, every such agent would use the token of the first.
 pub fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.chars().flat_map(|c| c.to_lowercase()) {
@@ -346,12 +347,14 @@ pub fn slug(name: &str) -> String {
             s.push('-');
         }
     }
-    let s = s.trim_end_matches('-').chars().take(60).collect::<String>();
+    let mut s = s.trim_end_matches('-').chars().take(60).collect::<String>();
     if s.is_empty() {
-        "agent".into()
-    } else {
-        s
+        s = "agent".into();
     }
+    if !name.chars().any(|c| c.is_ascii_alphabetic()) && name.chars().any(char::is_alphanumeric) {
+        s.push_str(&format!("-{:016x}", body_revision(&name.trim().to_lowercase())));
+    }
+    s
 }
 
 fn kind_for(name: &str) -> &'static str {
@@ -810,6 +813,12 @@ mod tests {
         assert_eq!(slug("Claude Code"), "claude-code");
         assert_eq!(slug("  ../Évil//name  "), "vil-name");
         assert_eq!(slug("***"), "agent");
+        // Names in another script are different agents, and never share a token.
+        for (a, b) in [("Клод", "Агент"), ("Клод 2", "Агент 2"), ("助手", "代理")] {
+            assert_ne!(slug(a), slug(b));
+            assert_eq!(slug(a), slug(&format!(" {a} ")));
+            assert!(slug(a).chars().all(|c| c.is_ascii_alphanumeric() || c == '-'), "{}", slug(a));
+        }
     }
 
     #[test]

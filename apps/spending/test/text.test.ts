@@ -112,6 +112,12 @@ describe("the entry line", () => {
     expect(line("2.50 bus 42", INR)).toBe("2.5|bus 42|2026-12-24");
     expect(line("2 coffees 340", USD)).toBe("2|coffees 340|2026-12-24");
   });
+  it("takes the price for the amount in a currency with three decimals, and in every one with none", () => {
+    expect([line("2 coffees 1.250", KWD), line("3 tea 0.750", KWD), line("2 coffees 8.40", KWD), line("1.250 7up", KWD)]).toEqual(["1.25|2 coffees|2026-12-24", "0.75|3 tea|2026-12-24", "8.4|2 coffees|2026-12-24", "1.25|7up|2026-12-24"]);
+    expect([line("2 coffees 3400", { code: "CLP", scale: 0 }), line("2 kg rice 3.400", { code: "CLP", scale: 0 })]).toEqual(["3400|2 coffees|2026-12-24", "3400|2 kg rice|2026-12-24"]);
+    // In euros 1.250 is a thousand and more, so it is not taken for what two coffees cost.
+    expect(line("2 coffees 1.250")).toBe("2|coffees 1.250|2026-12-24");
+  });
   it("never takes the number of a day it does not use for the amount", () => {
     expect(line("lunch 120 dec 30", INR)).toBe("120|lunch dec 30|2026-12-24");
     expect(line("parking 40 until dec 3")).toBe("40|parking until dec 3|2026-12-24");
@@ -157,6 +163,32 @@ describe("the entry line", () => {
     expect(line("lunch 12 GBP")).toContain("without GBP");
     expect(line("$5 lunch", { code: "CAD", scale: 2 })).toBe("5|lunch|2026-12-24");
   });
+  it("reads an amount as the app itself writes it, in every currency there is", () => {
+    for (const { code, digits } of CURRENCIES) for (const minor of [5 * 10 ** digits, 1_234_567]) {
+      const cash: Cash = { code, scale: digits }, said = plainMoney(minor, cash);
+      expect(readEntry(`${said} lunch`, cash, TODAY), `${code} ${said}`).toMatchObject({ ok: true, minor, what: "lunch" });
+      expect(readMoney(said, cash), `${code} ${said}`).toEqual({ minor });
+    }
+    const BRL: Cash = { code: "BRL", scale: 2 };
+    expect([line("R$ 1.234,50 aluguel", BRL), line("padaria R$5", BRL), line("F CFA 1500 taxi", { code: "XOF", scale: 0 })]).toEqual(["1234.5|aluguel|2026-12-24", "5|padaria|2026-12-24", "1500|taxi|2026-12-24"]);
+  });
+  it("reads the digits of other keyboards, and Japanese and Chinese written without spaces", () => {
+    const of = (code: string, scale: number) => (text: string): string => line(text, { code, scale }).replace("|2026-12-24", "");
+    expect(["１２００ ランチ", "￥1,200 ランチ", "1200円ランチ", "ランチ1200円", "１，２００円ランチ", "3丁目カフェ 500円"].map(of("JPY", 0))).toEqual(["1200|ランチ", "1200|ランチ", "1200|ランチ", "1200|ランチ", "1200|ランチ", "500|3丁目カフェ"]);
+    expect(["午餐35.50元", "35元午餐"].map(of("CNY", 2))).toEqual(["35.5|午餐", "35|午餐"]);
+    expect([of("EGP", 2)("٥٠٫٥ قهوة"), of("INR", 2)("१२० चाय"), of("THB", 2)("กาแฟ ๕๐ บาท")]).toEqual(["50.5|قهوة", "120|चाय", "50|กาแฟ"]);
+    // A mark inside a code or a time is still no amount.
+    expect(of("JPY", 0)("A12円")).toContain("Start with the amount");
+  });
+  it("leaves the name of its own money out of the words", () => {
+    expect([line("120 rupees tea", INR), line("tea 120 rupees", INR), line("5 dollars coffee", USD), line("500 yen ramen", JPY)]).toEqual(["120|tea|2026-12-24", "120|tea|2026-12-24", "5|coffee|2026-12-24", "500|ramen|2026-12-24"]);
+    expect(line("2 lakh rupees", INR)).toContain("whole amount in figures");
+  });
+  it("knows the letters dinars go by, and asks for a space where a word touches the amount", () => {
+    expect([line("KD 3.500 lunch", KWD), line("lunch 1,250.500 kd", KWD), line("3.250 KD lunch", KWD)]).toEqual(["3.5|lunch|2026-12-24", "1250.5|lunch|2026-12-24", "3.25|lunch|2026-12-24"]);
+    expect(line("₹300uber", INR)).toBe("Leave a space after the amount, like 600 lunch.");
+    expect(line("$300uber", INR)).toContain("without $");
+  });
   it("says what to type when there is no certain amount", () => {
     expect(line("lunch")).toBe("Start with the amount, like 12.50 lunch.");
     expect(line("bus 42 home")).toBe("Start with the amount, like 12.50 lunch.");
@@ -195,6 +227,22 @@ describe("the day at the end of the line", () => {
     for (const t of ["lunch on thursday", "tickets for friday", "black friday", "train last friday", "party on the 31st"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
   });
 
+  it("takes a number of the month that was a few days ago for last month's, also over the year end", () => {
+    expect(takeDay("taxi on the 31st", "2027-01-01")).toEqual({ rest: "taxi", date: "2026-12-31" });
+    expect(takeDay("taxi on 28th", "2027-03-02")).toEqual({ rest: "taxi", date: "2027-02-28" });
+    // Too long ago, or no such day in the month before.
+    expect(takeDay("taxi on the 25th", "2027-01-01")).toBeNull();
+    expect(takeDay("taxi on the 31st", "2026-12-02")).toBeNull();
+  });
+  it("takes a day in figures that can only be one", () => {
+    for (const t of ["12 lunch 23/12/2026", "12 lunch 23.12.2026", "lunch 12 23-12-2026", "12 lunch 12/23/2026"]) expect(line(t), t).toBe("12|lunch|2026-12-23");
+    for (const t of ["lunch 03/12/2026", "lunch 31.11.2026", "lunch 12.23.2026", "24/7 support", "milk for 23/12/2026"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
+  it("never takes a day with points at the start for the amount", () => {
+    for (const t of ["24.12. lunch 12", "31.12. taxi 12.50"]) expect(line(t), t).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
+    expect(line("12.50. lunch")).toBe("12.5|lunch|2026-12-24");
+  });
+
   it("stays in the text when it could mean something else", () => {
     for (const t of ["parking until 3 dec", "milk for yesterday", "cake for today", "the best of yesterday", "ticket 28 dec", "tax 31 feb", "drinks friday", "lunch 3/12", "lunch 03.12.2026", "song: jan 2025", "book the 3rd december", "pass 3 dec 25"]) {
       expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
@@ -203,6 +251,13 @@ describe("the day at the end of the line", () => {
   it("never takes the only number there is", () => {
     expect(line("3 dec")).toBe("3|dec|2026-12-24");
     expect(line("5 may")).toBe("5|may|2026-12-24");
+  });
+  it("in December, leaves a day of January that may be the next one", () => {
+    expect(line("12 train 5 jan")).toBe("12|train 5 jan|2026-12-24");
+    expect(takeDay("train jan 5", "2026-12-31")).toBeNull();
+    expect(takeDay("train 5 jan 2026", "2026-12-31")).toEqual({ rest: "train", date: "2026-01-05" });
+    expect(takeDay("train 5 jan", "2026-10-31")).toEqual({ rest: "train", date: "2026-01-05" });
+    expect(takeDay("train 5 june", "2026-12-31")).toEqual({ rest: "train", date: "2026-06-05" });
   });
   it("in January, takes a day of last December for last year's", () => {
     expect(takeDay("lunch 28 dec", "2027-01-02")).toEqual({ rest: "lunch", date: "2026-12-28" });

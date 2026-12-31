@@ -432,6 +432,17 @@ describe("bookings", () => {
     await save();
     expect(text()).toContain("Fri 14 May, 15:00 to Mon 17 May, 11:00");
   });
+  it("takes a flight over the date line that lands the day before it left, and nothing else that ends before it starts", async () => {
+    const id = await tuscany(); await mount({ trip: id, tab: "bookings" });
+    await press("Add booking"); await type("Title", "Flight to Honolulu");
+    await type("Leaves, day", "2027-05-15"); await type("Leaves, time", "00:30"); await type("Arrives, day", "2027-05-14"); await type("Arrives, time", "12:40");
+    await save();
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("Sat 15 May, 00:30 to Fri 14 May, 12:40");
+    await press("Add booking"); await type("Title", "Hotel Giotto");
+    await type("Check in, day", "2027-05-15"); await type("Check out, day", "2027-05-14"); await save();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("It ends before it starts");
+  });
   it("asks before Escape throws away a form that was filled in", async () => {
     const id = await tuscany();
     await mount({ trip: id, tab: "bookings" });

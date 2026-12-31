@@ -17,7 +17,7 @@ import { IMPORTANCE } from "./planweek/planWeekModel";
 import { addProject, deleteProject, listProjects, projectPatch, type ProjectStore, putIn, readOne, restoreProject, updateProject } from "./projects/projectWorker";
 import { firstWeekday } from "./weekPlan";
 import { spentPatch, workPatch } from "./work/workModel";
-import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
+import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade, undoTask } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
@@ -321,7 +321,19 @@ export default defineWorker<Actions>({
   },
   async "capital.task.queue.v1"(i,c) { return {task: await insert(c,"tasks",i,{title: required(i,"title"), instructions: typeof i.instructions === "string" ? i.instructions : "", status:"inbox"})}; },
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
-  async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
+  /** Where a task for the Agent stands, and what it says. What is left out stays. */
+  async "capital.task.update.v1"(i,c) {
+    const patch: Input = {};
+    if (i.title !== undefined) patch.title = required(i,"title");
+    if (i.instructions !== undefined) { if (typeof i.instructions !== "string") throw Object.assign(new Error("Invalid instructions"), { code: "invalid_input" }); patch.instructions = i.instructions; }
+    if (i.status !== undefined) patch.status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]);
+    if (typeof i.statusMessage === "string") patch.statusMessage = i.statusMessage;
+    if (!Object.keys(patch).length) throw Object.assign(new Error("Say what to change about the task: status, title or instructions."), { code: "invalid_input" });
+    guard(i,c);
+    if (i.expectedUpdatedAt !== undefined) { const row = await get(c,"tasks",required(i,"id"),i.expectedWorkspace); if (row && row.updatedAt !== i.expectedUpdatedAt) throw Object.assign(new Error(CHANGED_SINCE), { code: "conflict" }); }
+    const {before, next} = await change(c,"tasks",i,patch);
+    return withUndo({task: next}, undoTask(before, next, Object.keys(patch), here(i,c)));
+  },
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
   async "capital.widget.next.v1"(_i,c) { const [hours, timer] = await Promise.all([all(c,"hours"), focusTimer(c)]), at = Date.now(); return nextHourWidget(hours, offersBacklog(hours, at, timer) ? await all(c,"backlog") : [], at, timer); },
   async "capital.widget.weekly.v1"(_i,c) {

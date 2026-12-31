@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 
-const bare = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/['’]s$/i, "");
+const bare = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, "").replace(/['’]s$/i, "");
 
 /** `onPick`: the words pressed, next to each other, as they were heard. */
 export function Teach({ said, onPick }: { said: string; onPick: (heard: string) => void }) {

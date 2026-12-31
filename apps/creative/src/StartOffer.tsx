@@ -2,6 +2,7 @@
 // says where it came from, with the title, the kind and the starting cards that came, each one ticked so the person can leave
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
+import { cut } from "./cut";
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, Segmented, useFieldId } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
@@ -67,7 +68,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
   const [kind, setKind] = useState<Kind>(offer.kind);
   const [picked, setPicked] = useState<readonly boolean[]>(() => offer.cards.map(() => true));
   const chosen = offer.cards.filter((_, i) => picked[i]);
-  const named = title.trim().slice(0, LIMITS.title);
+  const named = cut(title.trim(), LIMITS.title);
   const lane = LANES[kind][0]?.title ?? "the first lane";
   const [seedPicked, setSeedPicked] = useState<readonly boolean[]>(() => seeds.map(() => true));
   const seedLane = LANES[kind].find((l) => l.id === aboutLane(kind))?.title ?? lane;

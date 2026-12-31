@@ -12,6 +12,7 @@ describe("html to words", () => {
     expect(htmlText("a < b and 3 <4")).toBe("a < b and 3 <4");
     expect(looksLikeHtml("a < b & c")).toBe(false);
     expect(looksLikeHtml("a<br>b")).toBe(true);
+    expect([looksLikeHtml("1&frac12; cups"), looksLikeHtml("salt &1; pepper")]).toEqual([true, false]);
   });
   it("drops scripts, styles and comments with what is in them", () => {
     expect(htmlText("<style>.card{color:red}</style>front<script>alert(1)</script><!-- x > y -->!")).toBe("front!");

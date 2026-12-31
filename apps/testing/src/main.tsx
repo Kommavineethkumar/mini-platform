@@ -1,6 +1,7 @@
 import "@mini/kit";
 import { mini } from "@mini/sdk";
 import { render } from "preact";
+import { KEYS } from "./core/store";
 import { hostServices } from "./host";
 import { Tests } from "./model";
 import { App } from "./ui/App";
@@ -37,10 +38,18 @@ mini.ready().then(async () => {
     const a = c.args as { params?: unknown } | undefined;
     take(m, a?.params ?? a);
   });
+  // The same tests may be open in another window: what is changed there shows here, once for all that one change writes.
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  mini.on("storage.changed", (e) => {
+    const { appId, key = "" } = (e ?? {}) as { appId?: string; key?: string };
+    if ((appId && appId !== mini.app.id) || !(key === KEYS.index || key === KEYS.values || key.startsWith(KEYS.set))) return;
+    clearTimeout(soon);
+    soon = setTimeout(() => void m.follow(), 60);
+  });
   // What runs by itself may have a new result while this view is looked at.
   setInterval(() => { if (document.visibilityState !== "hidden" && Object.keys(m.state.watches).length) void m.refreshBooks(); }, 30_000);
   addEventListener("pagehide", () => { void m.flush(); void m.pretend.stop(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else { void m.refreshBooks(); if (m.state.pages || Date.now() - asked > 60_000) { asked = Date.now(); void m.loadPages(); } } });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else { void m.follow(); void m.refreshBooks(); if (m.state.pages || Date.now() - asked > 60_000) { asked = Date.now(); void m.loadPages(); } } });
 }, (e: unknown) => {
   const p = document.createElement("p");
   p.className = "boot-error";

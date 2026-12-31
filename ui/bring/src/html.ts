@@ -24,7 +24,7 @@ const BLOCK = /^\/?(?:p|div|li|ul|ol|tr|table|h[1-6]|hr|blockquote|section|artic
 const UNSEEN = new Set(["script", "style", "template", "noscript", "head", "title"]);
 
 /** Whether this looks like HTML rather than plain words that hold a "<". */
-export const looksLikeHtml = (text: string): boolean => /<\/?[a-z][a-z0-9]*[\s/>]|&(?:#\d+|#x[0-9a-f]+|[a-z]{2,8});/i.test(text);
+export const looksLikeHtml = (text: string): boolean => /<\/?[a-z][a-z0-9]*[\s/>]|&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,7});/i.test(text);
 
 export function htmlText(html: string): string {
   let out = "", i = 0;

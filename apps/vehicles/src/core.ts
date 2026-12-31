@@ -1,7 +1,7 @@
 // What Car and bike knows and works out: vehicles, fill-ups, work done, and papers that run out. Pure.
 // Two rules hold everywhere: a number is kept exactly as it was typed, and a figure that cannot be known is left out.
 import { currencyOf, isCurrency } from "@mini/types/currencies";
-import { addDays, dateText, daysBetween, isDay } from "./days";
+import { addDays, dateText, daysBetween, fullMonth, isDay } from "./days";
 import { fromDecimal, plainMoney, toDecimal } from "./money";
 
 export const KINDS = ["car", "scooter", "bike"] as const;
@@ -42,7 +42,7 @@ export const fuelWords = (f: Fuel) => FUEL_WORDS[f];
 export const distanceWord = (d: Distance): string => (d === "km" ? "km" : "miles");
 
 /** Without what counting in fractions leaves behind: 26.740000000000002 is 26.74. Nobody types more than six decimals. */
-const plainly = (n: number): number => { const t = Math.round(n * 1e6) / 1e6; return t || n; };
+export const plainly = (n: number): number => { const t = Math.round(n * 1e6) / 1e6; return t || n; };
 /** 1234567.5 as "1,234,567.5", or "12,34,567.5" beside rupees. Every decimal that was typed stays. */
 export function numberText(n: number, currency = ""): string {
   const [whole = "0", part] = String(plainly(n)).split(".");
@@ -215,6 +215,17 @@ export function odometerNow(fills: readonly Fill[], works: readonly Work[]): num
   return all.length ? all.reduce((most, r) => Math.max(most, r.odometer), 0) : undefined;
 }
 
+/** How far it goes on a day, and the last day that is known of. */
+export interface Pace { day: string; perDay: number }
+/** The odometer of a year says how much it is driven, and one of a few weeks may have been a holiday. */
+const PACE_DAYS = 365, PACE_MIN_DAYS = 30;
+export function paceOf(fills: readonly Fill[], works: readonly Work[], today: string): Pace | undefined {
+  const own = readings(fills, works).filter((r) => r.day <= today && r.day > addDays(today, -PACE_DAYS)).sort((a, b) => a.odometer - b.odometer || (a.day < b.day ? -1 : 1)), first = own[0], last = own[own.length - 1];
+  if (!first || !last) return undefined;
+  const days = daysBetween(first.day, last.day), far = last.odometer - first.odometer;
+  return days >= PACE_MIN_DAYS && far > 0 ? { day: last.day, perDay: far / days } : undefined;
+}
+
 /** An odometer only goes up: a number that does not fit between the days around it is a slip, and every figure would be wrong. */
 export function checkOdometer(e: { id: string; day: string; odometer?: number }, fills: readonly Fill[], works: readonly Work[], v: Vehicle, today: string): void {
   if (e.odometer === undefined) return;
@@ -273,7 +284,18 @@ function daysText(days: number): string {
 }
 const tidy = (n: number): number => Math.round(n * 1000) / 1000;
 
-export function dueOf(p: Paper, odometer: number | undefined, today: string, v: Vehicle): Due {
+/** No further ahead than this: how much somebody drives changes. */
+const LIKELY_DAYS = 730;
+/** "likely in June", for what goes by the odometer. Nothing when its last day comes first, or when it is too far away to tell. */
+function likely(left: number, until: string | undefined, today: string, pace: Pace): string {
+  const far = Math.ceil(left / pace.perDay);
+  if (far > LIKELY_DAYS) return "";
+  const day = addDays(pace.day, far);
+  if (until !== undefined && until <= day) return "";
+  return day <= today ? "likely by now" : day.slice(0, 7) === today.slice(0, 7) ? "likely this month" : `likely in ${fullMonth(day)}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`}`;
+}
+
+export function dueOf(p: Paper, odometer: number | undefined, today: string, v: Vehicle, pace?: Pace): Due {
   const days = p.until === undefined ? undefined : daysBetween(today, p.until);
   const left = p.atOdometer === undefined || odometer === undefined ? undefined : tidy(p.atOdometer - odometer);
   const over = (days !== undefined && days < 0) || (left !== undefined && left <= 0);
@@ -281,6 +303,7 @@ export function dueOf(p: Paper, odometer: number | undefined, today: string, v: 
   const parts = [
     ...(days === undefined ? [] : [daysText(days), dateText(p.until as string, today)]),
     ...(left === undefined ? [] : [left > 0 ? `${distanceText(left, v)} left` : left === 0 ? "Reached" : `${distanceText(-left, v)} ago`]),
+    ...(left !== undefined && left > 0 && pace ? [likely(left, p.until, today, pace)].filter(Boolean) : []),
     ...(p.atOdometer === undefined ? [] : [`at ${distanceText(p.atOdometer, v)}`]),
   ];
   return { state: over ? "over" : soon ? "soon" : "later", text: parts.join(" · "), ...(days === undefined ? {} : { days }), ...(left === undefined ? {} : { left }) };
@@ -309,8 +332,8 @@ const FINE = 10_000;
 const round = (n: number, by: number): number => Math.round(n * by) / by;
 const newest = (a: { day: string; at: number }, b: { day: string; at: number }): number => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at);
 
-export function paperRows(papers: readonly Paper[], odometer: number | undefined, today: string, v: Vehicle): PaperRow[] {
-  return papers.map((p) => ({ p, what: p.what, due: dueOf(p, odometer, today, v) })).sort(compareDue)
+export function paperRows(papers: readonly Paper[], odometer: number | undefined, today: string, v: Vehicle, pace?: Pace): PaperRow[] {
+  return papers.map((p) => ({ p, what: p.what, due: dueOf(p, odometer, today, v, pace) })).sort(compareDue)
     .map(({ p, due }) => ({ id: p.id, what: p.what, ...(p.until ? { until: p.until } : {}), ...(p.atOdometer === undefined ? {} : { atOdometer: p.atOdometer }), state: due.state, text: due.text }));
 }
 
@@ -331,7 +354,7 @@ export function bookOf(car: Vehicle, fills: readonly Fill[], works: readonly Wor
       id: w.id, what: w.what, day: w.day, ...(w.odometer === undefined ? {} : { odometer: w.odometer }), ...(w.cost === undefined ? {} : { cost: toDecimal(w.cost) }), ...(w.note ? { note: w.note } : {}),
       text: [w.what, dateText(w.day, today), w.odometer === undefined ? "" : `at ${distanceText(w.odometer, v)}`, w.cost === undefined ? "" : money(w.cost, v.currency)].filter(Boolean).join(", "),
     })),
-    papers: paperRows(papers, odometer, today, car),
+    papers: paperRows(papers, odometer, today, car, paceOf(fills, works, today)),
   };
 }
 

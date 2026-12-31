@@ -52,6 +52,13 @@ describe("sharedcosts.insights.v1", () => {
     expect(now.text).toBe("December: ₹750 for 2 costs. About ₹38 a day. ₹150 less than in the same days of November.");
     expect(await run("sharedcosts.insights.v1", { from: "2026-12-01", to: "2026-12-10" })).toMatchObject({ label: "1 to 10 December", total: 300, by: "day" });
   });
+  it("answers the year that ended, month by month, once the next one has costs", async () => {
+    await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Hotel", amount: 900, date: "2025-06-10" });
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 300, date: "2025-12-31" });
+    await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 30, date: "2026-01-01" });
+    expect(await run("sharedcosts.insights.v1", { period: "last-year" })).toMatchObject({ label: "2025", from: "2025-01-01", to: "2025-12-31", total: 1200, costs: 2, by: "month" });
+  });
   it("says nothing of a usual month when most have no cost, and nothing twice", async () => {
     await goa();
     await run("sharedcosts.cost.add.v1", { what: "Hotel", amount: 900, date: "2026-06-10" });
@@ -65,7 +72,7 @@ describe("sharedcosts.insights.v1", () => {
     await goa();
     expect((await run("sharedcosts.insights.v1", {})).text).toBe("In all: no costs.");
     expect(await no({ group: "Rome" })).toMatch(/Rome/);
-    expect(await no({ period: "week" })).toBe("period is one of: all, this-month, last-month, this-year. For other days give from and to.");
+    expect(await no({ period: "week" })).toBe("period is one of: all, this-month, last-month, this-year, last-year. For other days give from and to.");
     expect(await no({ from: "2026-12-01" })).toBe("from and to are days written like 2026-12-03. Give both.");
     expect(await no({ from: "2026-12-05", to: "2026-12-01" })).toBe("from is after to.");
     expect(await no({ period: "all", from: "2026-12-01", to: "2026-12-02" })).toBe("Give period alone, or from and to.");

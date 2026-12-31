@@ -50,5 +50,11 @@ describe("whom a comment names", () => {
   });
   it("nobody where two people have the name, and it says which name", () => { expect(who("@Kim look")).toEqual([[], ["Kim"]]); });
   it("nobody without an @, in an address, or in a longer word", () => { expect(who("Ben, mail ben@ben.example or @Bennet, @@Ben")).toEqual([[], []]); });
+  it("a name in a script that writes vowels as marks is not the beginning of a longer one", () => {
+    const all = [{ name: "राम" }, { name: "रामा देवी" }];
+    expect(namedIn("@रामा कल आओ", all).named.map((n) => n.person.name)).toEqual(["रामा देवी"]);
+    expect(namedIn("@राम, @राम को", all).named.map((n) => n.person.name)).toEqual(["राम", "राम"]);
+    expect(namedIn("@रामू", all).named).toEqual([]);
+  });
   it("nobody where two people have the same whole name", () => { expect(namedIn("@Ben Ode", [{ name: "Ben Ode" }, { name: "Ben Ode" }])).toEqual({ named: [], unclear: ["Ben Ode"] }); });
 });

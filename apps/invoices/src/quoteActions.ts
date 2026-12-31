@@ -206,7 +206,7 @@ export function quoteActions({ pick, newId, assists, undoing, keepClient, blank,
         if (!was) throw gone();
         const live = invoiceFrom(was, d.rows()), there = live && await d.get(live.id), { details } = d.book;
         // Pressed twice, or asked for again: the one that is there, and no second one.
-        if (there) return { quote: quoteOut(was, details, d.rows(), now), invoice: invoiceOut(there, details, now), message: `${was.number} became invoice ${there.number} already.`, already: true, undo: null };
+        if (there) return { quote: quoteOut(was, details, d.rows(), now), invoice: invoiceOut(there, details, now), message: `${was.number} became invoice ${there.number} already${there.over ? ", which was cancelled. Copy that one for a new invoice" : ""}.`, already: true, undo: null };
         if (was.over) throw refuse(`${was.number} was replaced by ${was.over.by.number}. Make the invoice from that one.`, "conflict");
         if (!was.sent) throw refuse(`${was.number} is still a draft. Mark it as sent or accepted first.`, "conflict");
         if (was.answer?.is === "declined") throw refuse(`${was.number} was declined. If the client changed their mind, mark it as accepted first.`, "conflict");

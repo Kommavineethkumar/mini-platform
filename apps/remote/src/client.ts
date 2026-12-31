@@ -19,7 +19,7 @@ import {
   type RemoteSnapshot,
   type StartPairingRequest,
 } from "./protocol";
-import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, normalizeSnapshot, pairCodeFrom, stripPairCode } from "./model";
+import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, isUnreachable, normalizeSnapshot, pairCodeFrom, pairProblem, sessionGone, stripPairCode } from "./model";
 
 import { createTerminalLink, type TerminalLink } from "./terminalview";
 
@@ -48,6 +48,8 @@ export interface SourceListener {
   command?(lifecycle:string):void;
   pairing?(p: PairingStatus | null): void;
   state(c: ConnState, error?: string): void;
+  /** Something the person should know that is no change of the connection. */
+  note?(text: string): void;
   slot?(slot: string): void;
   settings?(s: Record<string, unknown>): void;
   visibility?(visible: boolean): void;
@@ -418,7 +420,7 @@ export async function resolveBootstrap(env: LinkEnv): Promise<RemoteBootstrapMet
   return candidates[0];
 }
 
-export interface SavedClient { clientToken: string; deviceId: string }
+export interface SavedClient { clientToken: string; deviceId: string; /** When its access ends, by this phone's clock. Absent for one that connected before this was kept. */ until?: number }
 
 const storeKey = (sessionId: string) => `mini.remote.client.${sessionId}`;
 
@@ -428,7 +430,7 @@ export function loadSavedClient(env: Pick<LinkEnv, "storage">, sessionId: string
       const raw = s.getItem(storeKey(sessionId));
       if (!raw) continue;
       const v = JSON.parse(raw);
-      if (isObj(v) && typeof v.clientToken === "string" && v.clientToken) return { clientToken: v.clientToken, deviceId: String(v.deviceId ?? "") };
+      if (isObj(v) && typeof v.clientToken === "string" && v.clientToken) return { clientToken: v.clientToken, deviceId: String(v.deviceId ?? ""), ...(typeof v.until === "number" && v.until > 0 ? { until: v.until } : {}) };
     } catch { /* unreadable */ }
   }
   return null;
@@ -461,22 +463,39 @@ function httpError(r: Response, body: unknown): HttpError {
   return new HttpError(r.status, msg, typeof e.code === "string" ? e.code : r.status === 401 ? "unauthorized" : "error");
 }
 
+const timedOut = (message: string): RemoteCommandResult => ({ ok: false, error: { code: "timeout", message } });
+/** It may have been done, so "try again" alone could do it twice. */
+const noAnswer = () => timedOut("Your computer did not answer in time. It may still have done it, so look there before you try again.");
+const cutOff = () => timedOut("The connection broke off before your computer answered. It may have done it, so look there before you try again.");
+const isAbort = (e: unknown) => (e as { name?: string } | null)?.name === "AbortError";
+/** The relay's answer for a command whose own answer never came: still being done, or given up on after it may have begun. */
+const isOpenEnded = (r: unknown) => isObj(r) && (r.lifecycle === "expired" || (r.lifecycle === "accepted" && r.status === undefined && r.output === undefined));
+
 /** Why a press on the phone came to nothing, in words for the person: never the browser's own ("Failed to fetch"). */
 function notSent(e: unknown): RemoteCommandResult {
-  if ((e as { name?: string } | null)?.name === "AbortError") {
-    return { ok: false, error: { code: "timeout", message: "Your computer did not answer in time. It may still have done it, so look there before you try again." } };
-  }
-  return { ok: false, error: { code: errCode(e), message: friendlyError(e) } };
+  if (isAbort(e)) return noAnswer();
+  // Both come as a 504, which is no problem on the computer.
+  if (e instanceof HttpError && e.code === "timeout") return /offline/i.test(e.message) ? timedOut(friendlyError("")) : noAnswer();
+  if (e instanceof HttpError && e.code === "request_expired") return { ok: false, error: { code: e.code, message: "It reached your computer too late, so nothing was done. Try again." } };
+  return { ok: false, error: { code: isUnreachable(e) ? "network_error" : errCode(e), message: friendlyError(e) } };
 }
 
 export interface LinkSource extends RemoteSource {
   sessionId: string;
   deviceId(): string | null;
+  /** When this phone's access ends, or null when the computer did not say. */
+  until?(): number | null;
   /** Exchange a pairing code for a client token, then connect. */
   pair(code: string): Promise<void>;
   /** Forget this phone's token (sign out). */
   forget(): void;
 }
+
+/** The Date of an answer is in whole seconds, and it was on its way for a moment. */
+const CLOCK_SLACK_MS = 5000;
+/** How long the phone only says that it reconnects. */
+export const LOST_MS = 60_000;
+const LOST_SAID = "Check that Mini is open and your computer is awake and online. If Mini was closed or restarted there, choose Connect a phone and scan the new code.";
 
 export interface LinkOptions { backoffMs?: number; maxBackoffMs?: number }
 
@@ -494,6 +513,17 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   let poll: ReturnType<typeof setTimeout> | undefined;
   let backoff = minBackoff;
   let stopped = false;
+  /** Since when nothing came from the computer. */
+  let lostAt: number | null = null;
+  /** How far the other side's clock is from this phone's: what a command is good until is read there. */
+  let ahead = 0;
+  const readClock = (r: Response) => { const at = Date.parse(r.headers?.get("date") ?? ""); if (Number.isFinite(at)) ahead = Math.abs(at - Date.now()) > CLOCK_SLACK_MS ? at - Date.now() : 0; };
+  /** Mini is trying again. After a while it says that a Mini that was closed or restarted does not know this phone any more. */
+  const lost = (why?: string) => {
+    lostAt ??= Date.now();
+    if (Date.now() - lostAt < LOST_MS) listener?.state("reconnecting", why);
+    else listener?.state("offline", LOST_SAID);
+  };
   const visible = () => env.document?.visibilityState !== "hidden";
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
@@ -507,6 +537,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       headers: { Accept: "application/json", Authorization: `Bearer ${saved.clientToken}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
+    readClock(r);
     const data = await readBody(r);
     if (!r.ok) throw httpError(r, data);
     return data;
@@ -549,6 +580,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
 
   function publish(value: unknown) {
     dataVersion++;
+    lostAt = null;
     const snapshot = normalizeSnapshot(value);
     listener?.snapshot(snapshot);
     listener?.state(snapshot.hostOnline === false ? "offline" : (snapshot.snapshotAgeMs ?? 0) > 30_000 ? "reconnecting" : "live",
@@ -581,10 +613,10 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       return true;
     } catch (e) {
       if (stopped || !saved || saved !== client) return false;
-      if (e instanceof HttpError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 410)) { unpaired(e.message); return false; }
+      if (e instanceof HttpError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 410)) { unpaired(sessionGone(e.message)); return false; }
       if (version === dataVersion) {
         if (es) streamError(es);
-        listener?.state("reconnecting", friendlyError(e));
+        lost(friendlyError(e));
       }
       return true;
     }
@@ -617,7 +649,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     src.close();
     es = null;
     restartPoll();
-    listener?.state("reconnecting");
+    lost();
     const wait = backoff * (0.8 + Math.random() * 0.4);
     backoff = Math.min(maxBackoff, backoff * 2);
     retry = setTimeout(() => {
@@ -634,7 +666,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       try { await exchange(code); } catch (e) {
         // An old link opened once more: its code is used up, and this phone may well be connected still.
         if (saved && listener === l && (await resync())) { connect(); return; }
-        if (!saved && listener === l) l.state("unpaired", friendlyError(e));
+        if (!saved && listener === l) l.state("unpaired", pairProblem(e));
       }
       return;
     }
@@ -660,14 +692,18 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify({ code: code.trim(), deviceName: deviceName(env.userAgent ?? "", env.platform ?? "") }),
     });
+    readClock(r);
     const data = await readBody(r);
     // The code is single use: drop it from the address bar whatever happened.
     try { env.history?.replaceState(null, "", stripPairCode(env.location)); } catch { /* sandboxed */ }
     if (!r.ok) throw httpError(r, data);
     const res = data as PairExchangeResponse;
     if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
-    saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
+    saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? ""), ...(typeof res.expiresAt === "number" && res.expiresAt > 0 ? { until: res.expiresAt - ahead } : {}) };
     saveClient(env, boot.sessionId, saved);
+    // The code is used up by now: a phone that keeps nothing (its storage is full or blocked) should not find that out when the page is gone.
+    const held = (env.storage ?? []).some((s) => loadSavedClient({ storage: [s] }, boot.sessionId)?.clientToken === res.clientToken);
+    if (!held) listener?.note?.("This phone has no room to remember the connection. Keep this page open, or you will need a new code.");
     if (isObj(res.snapshot)) publish(res.snapshot);
     else listener?.state("connecting");
     connect();
@@ -677,13 +713,17 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     via: boot.via,
     sessionId: boot.sessionId,
     deviceId: () => saved?.deviceId ?? null,
+    until: () => saved?.until ?? null,
     start(l) {
       listener = l;
       stopped = false;
       l.state("connecting");
       env.document?.addEventListener("visibilitychange", onVisibilityChange);
+      // A link with a new code, opened in the tab that shows this page: only what follows the # changes, so the page is not loaded again.
+      const opened = () => { if (pairCodeFrom(env.location)) void begin(); };
+      globalThis.addEventListener?.("hashchange", opened);
       void begin();
-      return () => { stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
+      return () => { globalThis.removeEventListener?.("hashchange", opened); stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
     },
     async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
@@ -706,15 +746,28 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       if (!body) return unboundAction();
       const commandId=globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       activeCommands.add(commandId);
+      const post = { ...body, commandId, deadline: Date.now() + ahead + 30_000 };
       try {
-        const r = (await authed("POST", "/command", { ...body, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
+        const r = (await authed("POST", "/command", post).catch((e: unknown) => {
+          // Cut off on the way. The relay does a command once however often it is told of it, so it is asked what came of this one.
+          if (boot.via !== "relay" || e instanceof HttpError || isAbort(e) || stale()) throw e;
+          return authed("POST", "/command", post);
+        })) as RemoteCommandResult | null;
         if (stale()) return priorLink();
+        if (isOpenEnded(r)) return noAnswer();
         if (!es) void resync(); // no live stream: pick up the result
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {
         if (stale()) return priorLink();
-        if (e instanceof HttpError && e.status === 401) unpaired(e.message);
-        else if (!(e instanceof HttpError)) void resync(); // the stream may not have noticed yet that the computer is gone
+        if (e instanceof HttpError && e.status === 401) unpaired(sessionGone(e.message));
+        else if (isAbort(e)) void resync();
+        else if (!(e instanceof HttpError)) {
+          // The stream may not have noticed yet that the computer is gone. When it is there after all, it may have heard this one.
+          const back = lostAt === null;
+          const there = await Promise.race([resync().then(() => lostAt === null), new Promise<boolean>((r) => { setTimeout(r, 3000, false); })]);
+          if (stale()) return priorLink();
+          if (back && there) return cutOff();
+        }
         return notSent(e);
       } finally {activeCommands.delete(commandId);}
     },

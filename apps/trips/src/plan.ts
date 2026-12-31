@@ -1,5 +1,5 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, clip, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
+import { capital, clip, lastDayOf, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 import { names } from "./people";
 import { dueText, type Due } from "./todo";
@@ -116,7 +116,7 @@ export function whenText(b: Booking): string {
   if (b.to) return `${at(b.from, b.fromTime)} to ${at(b.to, b.toTime)}`;
   return `${at(b.from, b.fromTime)}${b.toTime ? `${b.fromTime ? "" : ","} to ${b.toTime}` : ""}`;
 }
-export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
+export const isOver = (b: Booking, today: string): boolean => !!b.from && lastDayOf(b) < today;
 
 /** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. `due`: what the person has to do before one, due about now. */
 export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number; /** And to do before it. */ toDo?: number }[], today: string, due: readonly Due[] = []): string | null {

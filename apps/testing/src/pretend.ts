@@ -39,7 +39,7 @@ export class Pretending {
     const { m } = this, c = m.setOf(set), pretend: Pretend = { ...next, answers: next.answers.filter((g) => !g.req || c?.requests.some((r) => r.id === g.req)) };
     if (JSON.stringify(pretend).length > MAX_KEPT) { m.say("These answers together are too long to keep. Take one out or make one shorter.", undefined, true); return false; }
     m.put({ pretends: { ...m.state.pretends, [set]: pretend } });
-    savePretend(m.host.cap, set, pretend).catch((e) => m.put({ saveError: `Your changes are not being saved. ${explain(e)}` }));
+    void m.keep(`pretend:${set}`, async () => { if (m.state.pretends[set]) await savePretend(m.host.cap, set, this.of(set)); });
     return true;
   }
   /** Keeps an answer, new or changed, with passwords and keys replaced. Says how many were. */

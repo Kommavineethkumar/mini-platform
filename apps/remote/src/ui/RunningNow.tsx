@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, useListMotion } from "@mini/kit";
 import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, HOW_OFTEN, fieldTime, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength, type HowOften, type PhoneReminder } from "../model";
+import { undoIn, type UndoCall } from "../keep";
 import { FeedbackOver } from "./bits";
 import { useCame } from "./motion";
 import { useKept } from "./kept";
@@ -42,13 +43,14 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
   const canList = actionProvided(ctl.snapshot, REMINDER_LIST);
   const read = async () => { const r = await ctl.send({ op: "invoke_action", action: REMINDER_LIST, input: {} }); if (r.ok && r.status !== "pending") setKept(readReminders(r.output)); };
   useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); if (canList) void read(); }, []);
-  const ask = async (action: string, input: Record<string, unknown>, key: string): Promise<boolean> => {
-    if (busy) return false;
+  const back = useRef(new Map<string, UndoCall>());
+  const ask = async (action: string, input: Record<string, unknown>, key: string): Promise<{ output?: unknown } | null> => {
+    if (busy) return null;
     setBusy(true);
     ctl.haptic();
     const r = await ctl.send({ op: "invoke_action", action, input }, key);
     setBusy(false);
-    return r.ok && r.status !== "pending";
+    return r.ok && r.status !== "pending" ? { output: r.output } : null;
   };
   const start = async (minutes: number) => {
     if (!(await ask(REMINDER_SET, timerInput(minutes, name), `timer:${minutes}`))) return;
@@ -64,8 +66,16 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
     ctl.say(`Reminder set for ${said}. It shows on your computer.`, "ok");
     used();
   };
-  const takeOff = async (r: PhoneReminder) => { if (await ask(REMINDER_REMOVE, { id: r.id }, `off:${r.id}`)) setOff((x) => [...x, r.id]); };
-  const putBack = async (r: PhoneReminder) => { const input = putBackInput(r); if (input && await ask(REMINDER_SET, input, `off:${r.id}`)) setOff((x) => x.filter((id) => id !== r.id)); };
+  const takeOff = async (r: PhoneReminder) => {
+    const done = await ask(REMINDER_REMOVE, { id: r.id }, `off:${r.id}`);
+    if (!done) return;
+    // The computer says how to bring it back exactly as it was: kept until done, moved this once, or with a time left out.
+    const undo = undoIn(done.output, ctl.snapshot.apps.find((a) => a.actions?.some((x) => x.id === REMINDER_REMOVE)));
+    if (undo) back.current.set(r.id, undo); else back.current.delete(r.id);
+    setOff((x) => [...x, r.id]);
+  };
+  const backBy = (r: PhoneReminder): UndoCall | null => { const input = putBackInput(r); return back.current.get(r.id) ?? (input && { action: REMINDER_SET, input }); };
+  const putBack = async (r: PhoneReminder) => { const by = backBy(r); if (by && await ask(by.action, by.input, `off:${r.id}`)) setOff((x) => x.filter((id) => id !== r.id)); };
   const picked = when ? new Date(when).getTime() : Number.NaN;
   // One that already counts down under Running now has its own buttons there.
   const running = new Set(ctl.settings.showTopbarActivities ? ctl.snapshot.shell.activities.map((a) => a.key) : []);
@@ -96,7 +106,7 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
               <li key={r.id} class={gone ? "gone" : undefined}>
                 <span class="kept-t"><strong>{r.text}</strong><span class="muted">{gone ? "Taken off" : reminderWhen(r)}</span></span>
                 {gone
-                  ? putBackInput(r) && <button type="button" class="tb-btn" disabled={busy} aria-label={`Put back ${r.text}`} onClick={() => void putBack(r)}>Put back</button>
+                  ? backBy(r) && <button type="button" class="tb-btn" disabled={busy} aria-label={`Put back ${r.text}`} onClick={() => void putBack(r)}>Put back</button>
                   : <button type="button" class="tb-btn" disabled={busy} aria-label={`Take off ${r.text}`} onClick={() => void takeOff(r)}>Take off</button>}
               </li>
             );

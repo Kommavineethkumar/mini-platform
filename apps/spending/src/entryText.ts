@@ -3,7 +3,7 @@
 // then stay in the text, or the person is told what to type. Pure.
 import { currencyOf, isCurrency, isSmallUnit } from "@mini/types/currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
-import { amountHelp, type AmountProblem, type Cash, example, readDigits } from "./money";
+import { amountHelp, type AmountProblem, type Cash, decimalsOf, example, readDigits } from "./money";
 
 export const WHAT_MAX = 120;
 
@@ -20,11 +20,13 @@ export type Reading =
 const DOUBT = new Set("for of until till since before after by from to not no like than between and or vs the every each next last".split(" "));
 /** A date without a year may be from the end of last year ("28 dec" typed in January), but not from long ago. */
 const LAST_YEAR_DAYS = 60;
+/** "On the 30th" is one of last month while it is no longer ago than a weekday can be. */
+const LAST_MONTH_DAYS = 6;
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const FEW = ["", "", "two", "three", "four", "five", "six"];
 
-/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
+/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025, 2026-12-03 or 31/12/2026. Null when none is certain. */
 export function takeDay(text: string, today: string): { rest: string; date: string } | null {
   const found = (at: number, date: string | null): { rest: string; date: string } | null => {
     if (!date) return null;
@@ -50,11 +52,21 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   }
   const ofMonth = /(?:^|\s)on (?:the )?(\d{1,2})(?:st|nd|rd|th)$/i.exec(text);
   if (ofMonth) {
-    const date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(ofMonth[1]));
-    return found(ofMonth.index, date && date <= today ? date : null);
+    const day = Number(ofMonth[1]), date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), day);
+    if (date && date <= today) return found(ofMonth.index, date);
+    // "on the 31st" on the 2nd of January: the one of the month before, when it was only a few days ago.
+    const before = addDays(`${today.slice(0, 8)}01`, -1), last = makeDay(Number(before.slice(0, 4)), Number(before.slice(5, 7)), day);
+    return found(ofMonth.index, last && last >= addDays(today, -LAST_MONTH_DAYS) ? last : null);
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);
+
+  // "31/12/2026" is one day however it is written. "03/12/2026" can be two, so it stays in the words.
+  const figures = /(?:^|\s)(\d{1,2})([./-])(\d{1,2})\2(20\d\d)$/.exec(text);
+  if (figures) {
+    const [a, b, year] = [Number(figures[1]), Number(figures[3]), Number(figures[4])];
+    return a > 12 ? found(figures.index, makeDay(year, b, a)) : b > 12 && figures[2] !== "." ? found(figures.index, makeDay(year, a, b)) : null;
+  }
 
   // "3 dec 25" could be the 3rd or the 25th.
   const unclear = /(?:^|\s)\d{1,2}(?:st|nd|rd|th)?\s+(\p{L}+)\.?\s+\d{1,2}$/u.exec(text);
@@ -68,7 +80,9 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   if (!month) return null;
   if (m[3]) return found(m.index, makeDay(Number(m[3]), month, day));
   const year = Number(today.slice(0, 4));
-  const thisYear = makeDay(year, month, day);
+  const thisYear = makeDay(year, month, day), nextYear = makeDay(year + 1, month, day);
+  // In December, "5 jan" is as likely the one about to come as the one almost a year ago.
+  if (nextYear && nextYear <= addDays(today, LAST_YEAR_DAYS)) return null;
   if (thisYear && thisYear <= today) return found(m.index, thisYear);
   // A day still to come could mean last year's or the next one: only last winter's is certain.
   const lastYear = makeDay(year - 1, month, day);
@@ -93,22 +107,30 @@ function dayFrom(text: string): number {
   return text.length;
 }
 /** "3 dec coffee 4": the 3 is a day, or the amount for something of December. Either way a number at the end is another. */
-const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text); return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31; };
+const dayFirst = (text: string): boolean => {
+  // "24.12. lunch 12", as days are written in German: 24.12 is no amount with a point behind it and another number to come.
+  const [, day = "", month = ""] = /^(\d{1,2})\.(\d{1,2})\.\s.*\s\d[\d.,'’]*$/u.exec(text) ?? [];
+  if (makeDay(2000, Number(month), Number(day))) return true;
+  const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text);
+  return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31;
+};
 
 // ------------------------------------------------------------------ the amount
 
 const SIGNS = "$€£¥₹₽₺₩₫₴₪₦₱฿₡₲₵₸₮₭₼₾֏؋৳៛";
 const OTHER_NAMES: Record<string, readonly string[]> = {
-  INR: ["rs.", "rs", "/-"], PKR: ["rs.", "/-"], LKR: ["rs.", "/-"], NPR: ["rs."], MUR: ["rs."], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
-  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
+  INR: ["rs.", "rs", "/-", "rupees"], USD: ["dollars"], CAD: ["dollars"], AUD: ["dollars"], NZD: ["dollars"], SGD: ["dollars"], THB: ["บาท", "baht"], RUB: ["руб.", "руб"], BRL: ["reais"], MXN: ["pesos"], PHP: ["pesos"], PKR: ["rs.", "/-", "rupees"], LKR: ["rs.", "/-", "rupees"], NPR: ["rs.", "rupees"], MUR: ["rs.", "rupees"], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
+  CHF: ["fr.", "sfr."], CNY: ["元", "rmb", "yuan"], JPY: ["円", "yen"], KRW: ["원"], XOF: ["f cfa", "fcfa"], XAF: ["f cfa", "fcfa"], RWF: ["rf", "frw"], GNF: ["fg"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
 };
 
 /** What may stand beside an amount in this currency. Codes count in capitals only: "try", "all" and "pen" are words too. */
-function ownMarks(cash: Cash): { exact: string[]; loose: string[] } {
+export function ownMarks(cash: Cash): { exact: string[]; loose: string[] } {
   const { symbol } = currencyOf(cash.code);
   return { exact: [cash.code, ...(symbol.length === 1 ? [symbol] : []), ...(symbol.endsWith("$") ? ["$"] : [])], loose: [...(symbol.length > 1 ? [symbol] : []), ...(OTHER_NAMES[cash.code] ?? [])].map((m) => m.toLowerCase()) };
 }
 
+/** Marks of languages that put no space between words: "1200円ランチ". */
+const NO_SPACE = /^[円元원]$/u;
 const letterEnds = (s: string): boolean => /[\p{L}\p{N}]$/u.test(s);
 const letterStarts = (s: string): boolean => /^[\p{L}\p{N}]/u.test(s);
 
@@ -116,13 +138,14 @@ const letterStarts = (s: string): boolean => /^[\p{L}\p{N}]/u.test(s);
 function markBefore(before: string, cash: Cash): { mark: string; from: number } | null {
   const near = before.replace(/ $/, "");
   const { exact, loose } = ownMarks(cash);
-  for (const m of [...exact, ...loose]) {
+  // The longest first: "R$" is not a word that ends in R before a "$".
+  for (const m of [...exact, ...loose].sort((a, b) => b.length - a.length)) {
     const part = near.slice(-m.length);
     if (part !== m && !(loose.includes(m) && part.toLowerCase() === m)) continue;
     const from = near.length - m.length;
-    // A mark made of letters is a word of its own, and a single letter (R, K) touches its number.
+    // A mark made of letters is a word of its own, and a single letter (R, K) touches its number, or begins the line.
     if (/^\p{L}/u.test(m) && letterEnds(near.slice(0, from))) continue;
-    if (/^\p{L}$/u.test(m) && near !== before) continue;
+    if (/^\p{L}$/u.test(m) && near !== before && from > 0) continue;
     return { mark: m, from };
   }
   return null;
@@ -135,7 +158,7 @@ function markAfter(after: string, cash: Cash): { mark: string; to: number } | nu
   for (const m of [...exact, ...loose].sort((a, b) => b.length - a.length)) {
     const part = near.slice(0, m.length);
     if (part !== m && !(loose.includes(m) && part.toLowerCase() === m)) continue;
-    if (/\p{L}$/u.test(m) && letterStarts(near.slice(m.length))) continue;
+    if (/\p{L}$/u.test(m) && letterStarts(near.slice(m.length)) && !(NO_SPACE.test(m) && !lead)) continue;
     if (/^\p{L}$/u.test(m) && lead) continue;
     return { mark: m, to: lead + m.length };
   }
@@ -166,9 +189,9 @@ function candidates(text: string, cash: Cash, until: number): Found[] {
     if (!before && !after && /^ ?[ap]\.?m(?![\p{L}\d])/iu.test(text.slice(end))) continue;
     const signed = /(^|\s)[+\-−]$/.test(text.slice(0, start));
     if (signed) start -= 1;
-    const left = text.slice(0, start), right = text.slice(end);
+    const left = text.slice(0, start), right = text.slice(end), touches = !!after && NO_SPACE.test(after.mark) && !/[A-Za-z\d.,:/-]$/.test(left);
     // "7up", "B12", "50%", "2x", "10:30", "1/2" and "12-pack" are words, not amounts.
-    if ((left && !/[\s(]$/.test(left)) || (right && !/^[\s,;)]|^[.:](\s|$)/.test(right))) {
+    if (!touches && (left && !/[\s(]$/.test(left)) || (!touches && right && !/^[\s,;)]|^[.:](\s|$)/.test(right))) {
       const foreign = foreignMark(text.slice(0, m.index), text.slice(m.index + digits.length));
       if (!foreign) continue;
       out.push({ start, end, marked: false, digits, foreign, signed });
@@ -181,9 +204,10 @@ function candidates(text: string, cash: Cash, until: number): Found[] {
   return out;
 }
 
-const looksLikeMoney = (f: Found): boolean => /[.,]\d\d$/.test(f.digits);
-/** "2 coffees 340" in rupees or yen: nothing costs 2, so that is how many. */
-const isCount = (first: Found, last: Found, cash: Cash): boolean => isSmallUnit(cash.code) && /^[1-9]$/.test(first.digits) && Number(last.digits.replace(/\D/g, "")) >= 10;
+/** Written like a price: 8.40, and in dinars 1.250 as well. */
+const looksLikeMoney = (f: Found, cash: Cash): boolean => /[.,]\d\d$/.test(f.digits) || (decimalsOf(cash) === 3 && /[.,]\d{3}$/.test(f.digits));
+/** "2 coffees 340" in rupees, yen or Chilean pesos: nothing costs 2, so that is how many. */
+const isCount = (first: Found, last: Found, cash: Cash): boolean => (isSmallUnit(cash.code) || decimalsOf(cash) === 0) && /^[1-9]$/.test(first.digits) && Number(last.digits.replace(/\D/g, "")) >= 10;
 
 /** Which number is the amount: one with the currency beside it, else the one at the start, unless only the last has decimals ("2 coffees 8.40") or the first can only be a count. */
 function pick(found: Found[], cash: Cash): Found | undefined {
@@ -194,7 +218,7 @@ function pick(found: Found[], cash: Cash): Found | undefined {
   if (foreign) return foreign;
   const [first] = own;
   const last = own[own.length - 1];
-  return first && last && first !== last && !looksLikeMoney(first) && (looksLikeMoney(last) || isCount(first, last, cash)) ? last : first;
+  return first && last && first !== last && !looksLikeMoney(first, cash) && (looksLikeMoney(last, cash) || isCount(first, last, cash)) ? last : first;
 }
 
 /** Reads an amount typed in a field of its own: "12.50", "₹120", "120 rs". */
@@ -204,8 +228,15 @@ export function readMoney(text: string, cash: Cash): { minor: number } | { help:
   return r.what ? { help: amountHelp("unclear", cash) } : { minor: r.minor };
 }
 
+/** The first digit of those that a keyboard for Arabic, Persian, Hindi, Bengali or Thai writes, and the wide ones of Japanese. */
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xe50, 0xff10];
+const WIDE: Record<string, string> = { "٫": ".", "٬": ",", "，": ",", "．": ".", "￥": "¥", "￦": "₩" };
+/** The same number in the digits used here: "１２００", "٥٠" and "५०" are amounts too. */
+const plainDigits = (text: string): string => text.replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\u09e6-\u09ef\u0e50-\u0e59\uff10-\uff19]/g, (c) => String(c.charCodeAt(0) - (ZEROS.find((z) => c.charCodeAt(0) >= z && c.charCodeAt(0) <= z + 9) ?? 0)))
+  .replace(/(?<=\d)[٫٬，．](?=\d)|[￥￦]/g, (c) => WIDE[c] ?? c);
+
 /** Spaces that group digits in pasted text (1 234,50 with a no-break space) become apostrophes; the rest become plain ones. */
-const tidy = (text: string): string => oneLine(text.replace(/(\d)[\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'"), 400);
+const tidy = (text: string): string => oneLine(plainDigits(text).replace(/(\d)[\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'"), 400);
 
 /** "2 lakh" is not 2, and "1.500 lakh" or a "4k screen" would be read wrong: the whole amount is asked for. */
 const LARGE = "(?:lakhs?|lacs?|crores?|cr|thousand|million)(?![\\p{L}\\d])";
@@ -220,6 +251,7 @@ function amountIn(text: string, cash: Cash): { minor: number; what: string } | {
   if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
   if (f && !f.marked && !f.foreign && f.start === 0 && dayFirst(text)) return { help: `Put the day at the end, like ${example(cash)} lunch 3 dec.` };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
+  if (f.foreign && ownMarks(cash).exact.includes(f.foreign)) return { help: `Leave a space after the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };
   if (f.signed) return { help: `Leave out the plus or minus. For money back, write refund, like ${f.digits} refund shoes.` };
   if (IN_WORDS.test(text.slice(f.end))) return { help: IN_FULL };

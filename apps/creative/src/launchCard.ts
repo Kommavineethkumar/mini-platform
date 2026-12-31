@@ -70,9 +70,10 @@ interface Tally { id: string; name: string; cards: number; votes: number; reacts
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+const HOSTED = "Hosted", TOOK_PART = "Took part";
 /** The one line under a name: the thing they did that stands out most, in plain words. */
 function roleOf(t: Tally, most: number, alone: boolean): string {
-  if (t.host) return "Hosted";
+  if (t.host) return HOSTED;
   if (t.top) return "Wrote the top pick";
   if (t.cards > 1 && t.cards === most && alone) return "Wrote the most cards";
   if (t.cards > 0) return t.votes > 0 ? `${plural(t.cards, "card", "cards")}, ${plural(t.votes, "vote", "votes")}` : plural(t.cards, "card", "cards");
@@ -107,6 +108,12 @@ export function creditsOf(entries: Iterable<Entry<Item>>, topCard: string | null
   const alone = all.filter((t) => t.cards === most).length === 1;
   const weight = (t: Tally) => t.cards * 3 + t.votes + t.reacts;
   all.sort((a, b) => Number(b.host) - Number(a.host) || Number(b.top) - Number(a.top) || weight(b) - weight(a) || a.first - b.first || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  // Names off (Labs): beside a card with no name to it, who has none to their own would say who wrote it. Only the names are told then,
+  // in the order of the alphabet, with the host as the host.
+  if (list.some(({ value: v }) => v.t === "card" && v.anon === true && !v.by)) {
+    all.sort((a, b) => Number(b.host) - Number(a.host) || a.name.localeCompare(b.name));
+    return all.map((t) => ({ id: t.id, name: oneLine(t.name, 40), role: t.host ? HOSTED : TOOK_PART }));
+  }
   return all.map((t) => ({ id: t.id, name: oneLine(t.name, 40), role: roleOf(t, most, alone) }));
 }
 

@@ -2,6 +2,7 @@
 // leave out, and one choice of where they go: the session open now, one that is on, a recent one, or a new one. Nothing is added
 // until its one button is pressed, whose words say what happens; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
+import { cut } from "./cut";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented } from "@mini/kit";
 import { cardsText, fromLine, shortenedText, type CardsArrival, type NewCard } from "./arrivals";
@@ -85,7 +86,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
   const one = arrival.cards.length === 1;
   const [words, setWords] = useState(only?.text ?? "");
   const cards = picture && only ? [{ ...only, text: words.trim() || "A picture" }] : arrival.cards.filter((_, i) => picked[i]);
-  const named = title.trim().slice(0, LIMITS.title) || defaultTitle(kind, now);
+  const named = cut(title.trim(), LIMITS.title) || defaultTitle(kind, now);
   const shut = session && (seen?.state === "view" ? VIEW_ONLY : seen?.state === "gone" ? GONE : null);
   const can = !blocked && !busy && !shut && (!session || (cards.length > 0 && !!lane));
   const go = () => { if (can) onAdd(session ? { to: session.session, lane: lane?.id ?? "", cards } : { to: null, title: named, kind, cards }); };
@@ -94,7 +95,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
   const first = choices.slice(0, many), shown = session && !first.includes(session) ? [...first, session] : first;
   const more = choices.length - first.length;
   const places = new Set(arrival.cards.map((c) => (c.source ? sourceWords(c.source) : "")));
-  const cut = shortenedText(arrival.shortened);
+  const shortened = shortenedText(arrival.shortened);
   return (
     <Dialog title={ADD_TITLE} sub={blocked ? <span role="status">{blocked}</span> : undefined} class="creative-offer creative-add" width={560} first=".add-row input:checked" onClose={onCancel}
       footer={<>
@@ -112,13 +113,13 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
         {picture ? (
           <div class="add-picture">
             <img src={picture.src} alt="" width={picture.w} height={picture.h} />
-            <Field label="Words on the card" value={words} onInput={(v) => setWords(v.slice(0, LIMITS.text))} onEnter={go} />
+            <Field label="Words on the card" value={words} onInput={(v) => setWords(cut(v, LIMITS.text))} onEnter={go} />
           </div>
         ) : <Picks paper legend="Cards" cards={arrival.cards.map((c) => c.text)} picked={picked} left={arrival.left} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))}
           // Said under each card only when they would not all say the same, which the line above says already.
           under={places.size > 1 ? (i) => { const s = arrival.cards[i]?.source; return s && <span class="paper-from"><Icon name={sourceIcon(s)} size={12} />{sourceWords(s)}</span>; } : undefined}
           all={arrival.cards.length > 4 && <button type="button" class="link-quiet" onClick={() => setPicked((p) => p.map(() => !p.some(Boolean)))}>{picked.some(Boolean) ? "Leave all out" : "Take all"}</button>} />}
-        {cut && <p class="muted offer-count" role="note">{cut}</p>}
+        {shortened && <p class="muted offer-count" role="note">{shortened}</p>}
         {/* With no session here yet there is nothing to choose between. */}
         {choices.length > 0 && <div role="radiogroup" aria-labelledby={`${name}-where`} class="add-where" {...keysMark}>
           <span id={`${name}-where`} class="offer-label">Where</span>

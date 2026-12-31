@@ -78,6 +78,37 @@ describe("shell-mediated microphone", () => {
     await expect(startShellRecording({ deviceId: "", onLevel: () => {}, maxMs: 1000, onAutoStop: () => {} })).rejects.toMatchObject({ name: "NotAllowedError" });
   });
 
+  it("a start that nobody answered in time is taken back, so allowing the microphone later opens nothing", async () => {
+    const s = fakeShell();
+    let id = "";
+    s.onMessage((m) => { if (m.type === "mic.start") { id = m.id; s.toApp({ mini: 1, type: "mic.pending", re: m.id }); } });
+    const { startShellParts, startShellRecording } = await import("../src/platform/shellmic");
+    for (const open of [
+      () => startShellParts({ deviceId: "", partMs: 15_000, maxMs: 60_000, onRaw: () => {}, onPart: () => {}, onEnd: () => {} }),
+      () => startShellRecording({ deviceId: "", onLevel: () => {}, maxMs: 1000, onAutoStop: () => {} }),
+    ]) {
+      const wait = expect(open()).rejects.toThrow("did not answer in time");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await wait;
+      expect(s.sent.at(-1)).toMatchObject({ type: "mic.cancel", id });
+    }
+  });
+
+  it("a long recording that is told to stop twice ends once", async () => {
+    const s = fakeShell();
+    let id = "";
+    s.onMessage((m) => { if (m.type === "mic.start") { id = m.id; s.toApp({ mini: 1, type: "mic.pending", re: m.id }); s.toApp({ mini: 1, type: "mic.started", re: m.id }); } });
+    const { startShellParts } = await import("../src/platform/shellmic");
+    const onEnd = vi.fn(), rec = await startShellParts({ deviceId: "", partMs: 15_000, maxMs: 60_000, onRaw: () => {}, onPart: () => {}, onEnd });
+    // Paused, and Finish pressed before the last part has come.
+    rec.stop(); rec.stop();
+    s.toApp({ mini: 1, type: "mic.clip", re: id, audio: "QQ==", durationMs: 900, peak: 0.1, reason: "stop" });
+    rec.stop();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(onEnd.mock.calls).toEqual([["stop"]]);
+    expect(s.sent.filter((m) => (m as { type: string }).type === "mic.stop")).toHaveLength(1);
+  });
+
   it("a shell without the bridge never answers: reported as unsupported after a moment, not a hang", async () => {
     fakeShell({ answer: false });
     const { startShellRecording, listShellInputs } = await import("../src/platform/shellmic");

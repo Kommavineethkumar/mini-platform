@@ -136,10 +136,16 @@ export async function putIn(i: Input, s: ProjectStore) {
     if (projectIdOf(row) !== id) rows.push({ list, row });
   }
   const was: Was[] = [];
-  for (const { list, row } of rows) {
-    const at = s.stamp(row.updatedAt);
-    await s.set(list, { ...row, projectId: id, updatedAt: at });
-    was.push([list === "hours" ? "h" : "b", row.id, projectIdOf(row), typeof row.updatedAt === "string" ? row.updatedAt : "", at]);
+  try {
+    for (const { list, row } of rows) {
+      const at = s.stamp(row.updatedAt);
+      await s.set(list, { ...row, projectId: id, updatedAt: at });
+      was.push([list === "hours" ? "h" : "b", row.id, projectIdOf(row), typeof row.updatedAt === "string" ? row.updatedAt : "", at]);
+    }
+  } catch (e) {
+    // All of them or none: what went in has no Undo on the page, so it goes back here.
+    if (was.length) await takeOut(was, id, s).catch(() => {});
+    throw e;
   }
   const n = rows.length, what = n === 1 ? "it" : "them";
   return withWay({ moved: n, project: to ? told(to) : null }, n ? way(s, { rows: was, expected: { projectId: id } }, to ? `Take ${what} out of “${to.name}” again` : `Put ${what} back in the project`) : null);

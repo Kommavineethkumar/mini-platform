@@ -167,3 +167,11 @@ describe("short lists of everyday tables", () => {
     expect(read(sheet, "products in tools", NOW)).toMatchObject({ sure: true, question: { measure: { of: "rows" } } });
   });
 });
+
+describe("a status that says Paid", () => {
+  const sheet = sheetOf(["Name", number("Amount"), "Status"], [["Ravi", "500", "Paid"], ["Asha", "100", "Unpaid"], ["Om", "50", "Cancelled"], ["Ravi", "20", "Paid"], ["Asha", "30", "Unpaid"]]);
+  it.each([
+    ["how many are not paid", "Count the rows, only where Status is not Paid"], ["total not paid", "Add up Amount, only where Status is not Paid"],
+    ["how many are paid", "Count the rows, only where Status is Paid"], ["how much was paid", "Add up Amount, only where Status is Paid"],
+  ])("%s", (words, meant) => { expect([said(sheet, words), read(sheet, words, NOW).missed]).toEqual([meant, []]); });
+});

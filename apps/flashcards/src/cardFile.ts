@@ -8,6 +8,7 @@
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
 import { htmlText } from "@mini/bring/html";
+import { monthFirst } from "@mini/sdk/days";
 import { type Card, cutTo, NAME_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
 import { gapped } from "./gaps";
 import { parseList } from "./paste";
@@ -100,7 +101,10 @@ const columnsOf = (rows: readonly Row[], names: readonly string[] | null, skip: 
 /** Reads a file into rows. `header`: what the person said about the first row; without it the names in it decide. */
 export function openCards(name: string, raw: string, header?: boolean): CardTable | { help: string } {
   if (raw.length > FILE_MAX) return { help: "This file is too large to read at once. Export one deck at a time." };
-  const text = raw.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
+  const whole = raw.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n"), named = /^"?sep=[,;\t]"?\n/i.exec(whole)?.[0].length ?? 0;
+  // Excel's own first line, which names the mark between the cells and is no card. The rows keep the numbers they have in the file.
+  if (named) { const t = openCards(name, whole.slice(named), header), down = <T extends { line: number }>(l: T): T => ({ ...l, line: l.line + 1 }); return "help" in t ? t : { ...t, rows: t.rows.map(down), bad: t.bad.map(down), ...(t.unclosedAt === undefined ? {} : { unclosedAt: t.unclosedAt + 1 }) }; }
+  const text = whole;
   if (!text.trim()) return { help: "This file is empty." };
   if (/^\s*[[{]/.test(text) && isJson(text)) return { help: "This file is not a list of cards. Choose a CSV or text file with a front and a back in each row." };
   const table = /^#[a-z ]+:/i.test(text) ? ankiTable(text) : anyTable(name, text, header);
@@ -231,8 +235,8 @@ function progressReader(table: CardTable): (cells: readonly string[]) => Pick<Fi
   // The names were found by `openCards`; here their places are looked up once more, by name, for a file whose columns were moved.
   const at = new Map(table.columns.map((c) => [columnKey(c.name), c.at]));
   const cell = (cells: readonly string[], name: (typeof OWN)[number]): string => (cells[at.get(columnKey(name)) ?? -1] ?? "").trim();
-  // A spreadsheet that saved the file again may have written the days its own way.
-  const dayFirst = dayOrder(table.rows.map((r) => cell(r.cells, "Due"))).dayFirst === true;
+  // A spreadsheet that saved the file again may have written the days its own way: as they are written where the person is, unless one of them says otherwise.
+  const dayFirst = dayOrder(table.rows.map((r) => cell(r.cells, "Due"))).dayFirst ?? !monthFirst();
   return (cells) => {
     const stage = cell(cells, "Stage"), due = cell(cells, "Due"), number = (name: (typeof OWN)[number]): number => Number(cell(cells, name).replace(",", "."));
     const k = stage === STAGES.review ? "review" : stage === STAGES.learn0 || stage === STAGES.learn1 ? "learn" : "new";

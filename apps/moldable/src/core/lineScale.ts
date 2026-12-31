@@ -10,7 +10,8 @@ function roundStep(raw: number): number {
 export interface Scale { min: number; max: number; ticks: number[] }
 export function scaleOf(values: readonly (number | null)[], wanted = 4): Scale {
   const all = values.filter((n): n is number => n !== null && Number.isFinite(n));
-  let lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1;
+  // Counted one by one: a call can't take a list of some hundred thousand numbers.
+  let lo = all.length ? all.reduce((a, b) => (b < a ? b : a)) : 0, hi = all.length ? all.reduce((a, b) => (b > a ? b : a)) : 1;
   if (lo === hi) { const by = Math.abs(lo) || 1; if (lo > 0) lo = 0; else if (hi < 0) hi = 0; else { lo -= by; hi += by; } }
   // A line may leave zero out, but only when zero would press it flat.
   else if (lo > 0 && lo < (hi - lo) * 2) lo = 0;
@@ -24,6 +25,15 @@ export function scaleOf(values: readonly (number | null)[], wanted = 4): Scale {
 
 /** Every digit that counts, for a figure to read rather than a mark on a scale: 1234567.5 is "1,234,567.5", 245.60000000000002 is "245.6". */
 export const numberInFull = (n: number): string => Number(n.toPrecision(12)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+
+/** An average: two decimals, and three figures that count for one below 1. */
+export const averageSaid = (n: number): string => (Math.abs(n) >= 1 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : numberInFull(Number(n.toPrecision(3))));
+
+/** Marks of a scale, short, unless two of them would then read the same: "10,000,010" and not twice "10M". */
+export function marksSaid(marks: readonly number[]): string[] {
+  const short = marks.map(numberSaid);
+  return new Set(short).size === marks.length ? short : marks.map(numberInFull);
+}
 
 /** 1200 is "1,200", 1200000 is "1.2M", 0.30000000000000004 is "0.3". */
 export function numberSaid(n: number): string {

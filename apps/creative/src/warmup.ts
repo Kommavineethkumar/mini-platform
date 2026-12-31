@@ -19,7 +19,7 @@
 // One entry under `WARMUP_ID` holds the warm-up; each person's answer is an entry of its own, under an id made of the
 // warm-up's key and the person, so two people answering at once never collide and answering again changes your answer.
 import type { Card, Entry, Kind, Person } from "./model";
-import { inRoomTime } from "./roomTime";
+import { inRoomTime, writtenAt } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const WARMUP_SETTING = "labsWarmups";
@@ -141,12 +141,14 @@ export function answersOf(entries: Iterable<Entry<{ t: string }>>, w: Warmup | n
   for (const e of entries) {
     // An idea sprint's ideas are the cards written while it ran, by anyone, in any lane.
     if (w.game === "sprint") {
-      const c = e.value as Card;
-      if (c.t === "card" && e.id !== resultCardId(w.key) && c.by && typeof c.text === "string" && c.at >= w.starts && c.at <= w.ends + LATE_MS) out.push({ t: "warm", key: w.key, word: c.text, by: c.by, at: c.at });
+      const c = e.value as Card, at = writtenAt(c.at, e.at);
+      if (c.t === "card" && e.id !== resultCardId(w.key) && c.by && typeof c.text === "string" && at >= w.starts && at <= w.ends + LATE_MS) out.push({ t: "warm", key: w.key, word: c.text, by: c.by, at });
       continue;
     }
-    const a = e.value as WarmAnswer;
-    if (a.t !== "warm" || a.key !== w.key || !answerAt(e.id, a) || a.at > w.ends + LATE_MS) continue;
+    const v = e.value as WarmAnswer;
+    if (v.t !== "warm" || v.key !== w.key || !answerAt(e.id, v)) continue;
+    const at = writtenAt(v.at, e.at), a = at === v.at ? v : { ...v, at };
+    if (a.at > w.ends + LATE_MS) continue;
     if (w.game === "pen") {
       // A line counts only from the person whose turn it was.
       if (a.line === undefined || a.n === undefined || w.turns?.[a.n]?.id !== a.by.id) continue;

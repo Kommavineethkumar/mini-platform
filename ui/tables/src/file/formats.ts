@@ -12,6 +12,8 @@ export interface Format {
   percent: boolean;
   /** Figures laid out as a code: 00731, (555) 010-0199. */
   code: boolean;
+  /** Sets large figures apart in lakhs. Excel has no sign for it, so whoever wants it spells it out: "##\,##\,##0". */
+  lakh?: boolean;
   /** Shows a time of day beside the date. */
   timed: boolean;
   /** For a day written in figures: whether the day comes before the month. */
@@ -287,7 +289,7 @@ export function makeFormat(code: string, since1904: boolean): Format {
   const signed = !main.scale && !code_ && !main.power && both !== "";
   return {
     is: "number", sign: signed ? both : "", form: signed ? (before.trim() ? before : after) : "", before: signed && before.trim() !== "",
-    decimals: main.scale || main.power ? -1 : main.part.length, percent: main.percent === 1, code: code_, timed: false, dayFirst: undefined, show, words,
+    decimals: main.scale || main.power ? -1 : main.part.length, percent: main.percent === 1, code: code_, ...(/##(?:\\,|",")##(?:\\,|",")##0/.test(code) ? { lakh: true } : {}), timed: false, dayFirst: undefined, show, words,
   };
 }
 

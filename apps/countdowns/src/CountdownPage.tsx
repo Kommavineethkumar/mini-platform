@@ -21,10 +21,12 @@ function useSeconds(on: boolean): number {
   return now;
 }
 
-/** Days, hours, minutes and seconds, each in a box of its own. A screen reader hears the line under the name instead. */
-function Clock({ to }: { to: number }) {
+/** Days, hours, minutes and seconds, each in a box of its own. A screen reader hears the line under the name instead.
+ *  `until`: it counts down, and at zero what is given takes its place: it would count up again, and look like time that is left. */
+function Clock({ to, until }: { to: number; until?: ComponentChildren }) {
   const now = useSeconds(true), { days, hours, minutes, seconds } = clockParts(to - now);
   const cell = (n: string, unit: string) => <span class="cd-cell"><b><RollingFigures text={n} /></b><span>{unit}</span></span>;
+  if (until && now >= to) return <>{until}</>;
   return <div class="cd-clock" aria-hidden="true">{days > 0 && cell(String(days), days === 1 ? "day" : "days")}{cell(pad(hours), "hours")}{cell(pad(minutes), "minutes")}{cell(pad(seconds), "seconds")}</div>;
 }
 
@@ -70,7 +72,7 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps:
         <h2 ref={title} id="cd-title" class="cd-title" tabIndex={-1}>{row.name}</h2>
         <p class="cd-says">{says}</p>
         <p class="sr-only">{row.text}</p>
-        {moment ? <Clock to={moment} /> : <p class="cd-figure" aria-hidden="true"><b><RollingFigures text={counts} /></b>{counts !== "Today" && row.unit && <span>{row.unit}{row.group === "coming" ? " to go" : ""}</span>}</p>}
+        {moment ? <Clock to={moment} {...(row.group === "coming" ? { until: <p class="cd-figure" aria-hidden="true"><b>{row.day > today ? "Now" : "Today"}</b></p> } : {})} /> : <p class="cd-figure" aria-hidden="true"><b><RollingFigures text={counts} /></b>{counts !== "Today" && row.unit && <span>{row.unit}{row.group === "coming" ? " to go" : ""}</span>}</p>}
         {along && <div class="cd-along">
           <div class="cd-track" aria-hidden="true"><span style={{ width: `${Math.round(along.part * 1000) / 10}%` }} /></div>
           <p><span>{row.group === "since" ? `${Math.round(along.part * 100)}% of the way to ${along.next}` : `${Math.round(along.part * 100)}% of the way`}</span><span>{row.group === "since" ? dateText(along.to, today) : `Since ${dateText(along.from, today)}`}</span></p>

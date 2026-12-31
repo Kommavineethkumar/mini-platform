@@ -25,3 +25,10 @@ it("makes a page of the script, under a name of its own", () => {
   expect(page.title).toBe("Totals 3");
   expect(page.snippets.map((s) => [s.kind, s.source])).toEqual([["script", "// Totals\n1 + 1"]]);
 });
+
+it("keeps a script with its data in it, and lets the oldest go when they are too long together", () => {
+  const long = `const rows = "${"x".repeat(60_000)}";`;
+  expect(remember(["old"], long)).toEqual([long, "old"]);
+  const list = Array.from({ length: 6 }, (_, i) => `${i}${long}`).reduce((all, s) => remember(all, s), [] as string[]);
+  expect(list.map((s) => s[0])).toEqual(["5", "4", "3", "2"]);
+});

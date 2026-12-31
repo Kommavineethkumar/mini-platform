@@ -76,13 +76,14 @@ describe("a period", () => {
     const on = (...dates: string[]): string[] => periodsFor(dates.map((date) => ({ date })), TODAY);
     expect(on("2026-12-01", "2026-12-18")).toEqual(["all"]);
     expect(on("2026-11-30", "2026-12-18")).toEqual(["all", "this-month", "last-month"]);
-    expect(on("2025-12-31", "2026-03-18")).toEqual(["all", "this-year"]);
+    expect(on("2025-12-31", "2026-03-18")).toEqual(["all", "this-year", "last-year"]);
     expect(on("2024-03-18")).toEqual(["all"]);
   });
   it("covers whole months, in a leap year and over a year's end", () => {
     expect(rangeOf("last-month", null, "2028-03-31")).toEqual(span("2028-02-01", "2028-02-29"));
     expect(rangeOf("last-month", null, "2027-01-01")).toEqual(span("2026-12-01", "2026-12-31"));
     expect(rangeOf("this-year", null, TODAY)).toEqual(span("2026-01-01", "2026-12-31"));
+    expect(rangeOf("last-year", null, "2027-01-01")).toEqual(span("2026-01-01", "2026-12-31"));
   });
   it("is held against the same days before it, never against more or fewer", () => {
     const old = span("2024-01-01", TODAY), against = (period: Parameters<typeof earlierThan>[0], today: string, s = old, r = rangeOf(period ?? "all", s, today)) => { const e = earlierThan(period, r, s, today); return e && [e.range.from, e.range.to, e.called]; };
@@ -91,6 +92,8 @@ describe("a period", () => {
     expect(against("this-month", "2026-02-28")).toEqual(["2026-01-01", "2026-01-31", "January"]);
     expect(against("last-month", TODAY)).toEqual(["2026-10-01", "2026-10-31", "October"]);
     expect(against("this-year", "2028-02-29", span("2024-01-01", "2028-02-29"))).toEqual(["2027-01-01", "2027-02-28", "the same days of 2027"]);
+    expect(against("last-year", "2027-01-01", span("2025-01-01", "2027-01-01"))).toEqual(["2025-01-01", "2025-12-31", "2025"]);
+    expect(against("last-year", "2027-01-01", span("2025-06-01", "2027-01-01"))).toBeNull();
     expect(against(null, TODAY, old, span("2026-12-01", "2026-12-10"))).toEqual(["2026-11-21", "2026-11-30", "the 10 days before"]);
     expect(against("all", TODAY)).toBeNull();
     // The group began in the middle of that month, or after it: half a month is no fair measure.

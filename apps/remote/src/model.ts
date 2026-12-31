@@ -149,6 +149,17 @@ export const fieldTime = (t: number): string => { const d = new Date(t), p = (n:
 
 /** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
 export interface WentOffOne { key: string; title: string; at: number }
+/** What the computer keeps it under, or null for another app's timer. */
+export const wentId = (w: Pick<WentOffOne, "key">): string | null => (/^core\.timer\/([\w.-]{1,40})$/.exec(w.key)?.[1] ?? null);
+export const REMINDER_MOVE = "platform.reminder.move.v1", REMINDER_DONE = "platform.reminder.done.v1", REMINDER_RESTORE = "platform.reminder.restore.v1";
+/** What became of one that came, in the answer of `platform.reminder.list.v1`: it waits there, it was marked as done, or it only comes again by itself. */
+export interface CameThere { waits: boolean; done?: { text: string; about?: ReminderAbout }; about?: ReminderAbout }
+export function cameThere(out: unknown, id: string): CameThere {
+  const find = (key: string) => (isObj(out) && Array.isArray(out[key]) ? (out[key] as unknown[]).filter(isObj).find((x) => x.id === id) : undefined);
+  const done = find("done"), about = readAbout((find("came") ?? done ?? find("reminders"))?.about), more = about ? { about } : {};
+  return { waits: !!find("came"), ...more, ...(typeof done?.text === "string" && done.text ? { done: { text: done.text, ...more } } : {}) };
+}
+
 /** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
 export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
   if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
@@ -873,6 +884,21 @@ export function notHere(action: string, here: boolean): string {
     : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
 }
 
+/**
+ * Why a code did not connect this phone, in words that say what to do. The relay and the computer answer the same few things; a code that
+ * ran out comes as a 504, which is no problem of the computer's.
+ */
+export function pairProblem(e: unknown): string {
+  const { status, code } = (isObj(e) || e instanceof Error ? e : {}) as { status?: number; code?: string };
+  const said = e instanceof Error ? e.message : "";
+  if (code === "request_expired") return "This code has run out. On your computer, choose Get a new code, then enter that one.";
+  if (status === 404) return "This page is from an earlier connection, so a code no longer works on it. On your computer, choose Connect a phone, then scan the code there with this phone's camera.";
+  if (code === "conflict" && /too many/i.test(said)) return "Too many wrong codes were tried. On your computer, choose Get a new code, then enter that one.";
+  if (code === "conflict" && /device limit/i.test(said)) return "Too many phones are connected. Disconnect one on your computer, then try again.";
+  if (/^(that pairing code is not right|enter a valid pairing code)/i.test(said)) return "That code is not right. Check it on your computer. If the time there has run out, choose Get a new code.";
+  return friendlyError(e);
+}
+
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */
 export function isUnreachable(e: unknown): boolean {
   const status = (e as { status?: number } | null)?.status;
@@ -881,10 +907,16 @@ export function isUnreachable(e: unknown): boolean {
   return e instanceof TypeError || !raw.trim() || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
 }
 
+/** What the phone is told when its session is not there any more: Mini was closed or sharing was stopped while it did not look. */
+export function sessionGone(message: string): string {
+  if (/remote session (is not active|has ended)|relay session closed/i.test(message)) return "Sharing has ended on your computer. To connect again, choose Connect a phone there, then scan the code with this phone.";
+  return /^this paired device was disconnected or expired/i.test(message) ? "This phone was disconnected from Mini, or its time was over. Enter a new code to connect again." : message;
+}
+
 /** What a phone is told when its link ends: the host says why (`expired`, `stopped`, `revoked`); an unknown reason gets the general words. */
 export function disconnectedMessage(reason?: unknown): string {
   if (reason === "expired") return "This phone's access has ended, because it timed out or sharing was reset on your computer. Ask for a new code there to connect again.";
-  if (reason === "stopped") return "Sharing was stopped on your computer. Start it again there, then enter the new code.";
+  if (reason === "stopped") return "Sharing was stopped on your computer. To connect again, choose Connect a phone there, then scan the code with this phone.";
   if (reason === "revoked") return "This phone was disconnected from Mini on your computer. Enter a new code to connect again.";
   return "This phone was disconnected from Mini. Enter a new code to connect again.";
 }

@@ -108,6 +108,8 @@ describe("one file's change", () => {
     expect(rowsOf("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n").note).toBe("Only its permissions changed.");
     expect(rowsOf("diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n").note).toBe("Only its name changed.");
     expect(rowsOf("diff --git a/w.txt b/w.txt\nindex 1..2 100644\n--- a/w.txt\n+++ b/w.txt\n@@ -1 +1 @@\n-x\n+x\r\n").note).toContain("line endings");
+    // A line that moved is a change like any other.
+    expect(rowsOf("diff --git a/w.ts b/w.ts\nindex 1..2 100644\n--- a/w.ts\n+++ b/w.ts\n@@ -1,3 +1,3 @@\n-import b;\n import a;\n+import b;\n import c;\n").note).toBeUndefined();
     expect(rowsOf(patch, true).note).toContain("Only the start");
   });
   it("a new file is every line added", () => {

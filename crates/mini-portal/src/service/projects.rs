@@ -116,11 +116,23 @@ pub fn create_project_with_metadata(tx: &mut Tx<'_>, user: &User, ws_id: &str, i
     let w = find_ws(tx, ws_id)?;
     perm::require(tx, user, Perm::CreateProject, &Target::Workspace(w.id.clone()))?;
     let name = clean_name(&input.name, "Project name")?;
+    let there = tx.projects_for_workspace(&w.id)?;
     let slug = match input.slug.as_deref() {
         Some(s) if !s.trim().is_empty() => check_slug(s.trim())?,
-        _ => slugify(&name),
+        _ => {
+            // Made from the letters a to z of the name. Another script has none, so names that differ can come out the same:
+            // then the next free number goes behind. A project with this very name is one that is there already.
+            let base = slugify(&name);
+            let named = there.iter().any(|p| p.name.to_lowercase() == name.to_lowercase());
+            let (mut slug, mut n) = (base.clone(), 2);
+            while !named && there.iter().any(|p| p.slug == slug) {
+                slug = format!("{}-{n}", base.chars().take(40).collect::<String>());
+                n += 1;
+            }
+            slug
+        }
     };
-    if tx.projects_for_workspace(&w.id)?.iter().any(|p| p.slug == slug) {
+    if there.iter().any(|p| p.slug == slug) {
         return Err(conflict(format!("A project called '{slug}' already exists in this workspace.")));
     }
     let description = clean_project_description(&input.description.unwrap_or_default())?;

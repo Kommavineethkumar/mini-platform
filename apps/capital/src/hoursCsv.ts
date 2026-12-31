@@ -2,7 +2,7 @@
 // in a spreadsheet (a text cell that starts like a formula is kept as text).
 import type { Row } from "./core";
 
-const FIRST = ["date", "startTime", "intention", "category", "workMode", "status", "expectedOutput", "output"];
+const FIRST = ["date", "startTime", "intention", "project", "category", "workMode", "status", "expectedOutput", "output"];
 const FORMULA = /^[=+\-@\t\r]/;
 
 function cell(value: unknown): string {
@@ -11,8 +11,10 @@ function cell(value: unknown): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-/** Every field of every hour; the planning columns lead, the rest follow in first-seen order. Rows end with CRLF. */
-export function hoursToCsv(hours: Row[]): string {
+/** Every field of every hour; the planning columns lead, the rest follow in first-seen order. Rows end with CRLF. `projectOf`: the name
+ *  of the project an hour is in, for a column of its own where any has one: the hour itself only keeps the project's id. */
+export function hoursToCsv(all: Row[], projectOf: (row: Row) => string | undefined = () => undefined): string {
+  const hours = all.map((row) => { const project = projectOf(row); return project ? { ...row, project } : row; });
   const seen = Array.from(new Set(hours.flatMap((row) => Object.keys(row))));
   const fields = [...FIRST.filter((f) => seen.includes(f)), ...seen.filter((f) => !FIRST.includes(f))];
   // A byte-order mark so a spreadsheet reads accents and dashes as UTF-8.

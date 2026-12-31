@@ -147,13 +147,16 @@ export function App() {
 
   const drop = (id: StackToast["id"]) => setToasts((now) => now.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((now) => [...now, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  function say(text: string, undo?: Undo | null, also?: { label: string; run: () => void }) {
+  function say(text: string, undo?: Undo | readonly Undo[] | null, also?: { label: string; run: () => void }) {
     const id = ++toastId.current;
-    const back = async () => {
+    const ways = undo ? [undo].flat() : [], back = async () => {
       drop(id);
-      try { const r = await mini.call<{ message?: string } | undefined>(undo?.action ?? "", undo?.input); await reload(); if (r?.message) say(r.message); } catch (e) { failed(e); }
+      const said: string[] = [];
+      for (const u of ways) try { const r = await mini.call<{ message?: string } | undefined>(u.action, u.input); if (r?.message) said.push(r.message); } catch (e) { failed(e); }
+      await reload();
+      if (said.length) say(said.join(" "));
     };
-    const actions = [...(also ? [{ label: also.label, run: () => { drop(id); also.run(); } }] : []), ...(undo ? [{ label: "Undo", run: () => void back() }] : [])];
+    const actions = [...(also ? [{ label: also.label, run: () => { drop(id); also.run(); } }] : []), ...(ways.length ? [{ label: "Undo", run: () => void back() }] : [])];
     setToasts((now) => [...now, { id, text, duration: TOAST_MS, ...(actions.length ? { actions } : {}) }]);
   }
   /** Runs a change made outside a dialog, where a problem has no form to show in. */

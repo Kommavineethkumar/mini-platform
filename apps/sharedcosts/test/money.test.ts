@@ -28,6 +28,8 @@ describe("reading an amount", () => {
     expect(read(1.234)).toBe("Type at most 2 decimals, as euros have.");
     expect(read("99999999999")).toBe("That amount is too large to keep. The most is €10,000,000,000.");
     expect(read(1e300)).toContain("too large");
+    // Rounded to no cents at all, it would be kept as nothing.
+    expect(read(0.0000001)).toBe("Type at most 2 decimals, as euros have.");
   });
   it("comes back the same from a decimal", () => {
     for (const code of ["JPY", "EUR", "KWD"]) for (const n of [1, 7, 999, 123_457, MAX_MINOR - 1]) expect(fromDecimal(toDecimal(n, code), code)).toBe(n);

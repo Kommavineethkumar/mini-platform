@@ -65,7 +65,10 @@ export function limitWords(total: number, limit: number, month: string, today: s
   const start = `${say(left)} left of ${say(limit)}`;
   if (month !== monthOf(today)) return start;
   const days = daysInMonth(month) - dayNumber(today) + 1;
-  return days === 1 ? `${start} for today` : `${start}, about ${say(roughly(Math.floor(left / days), cash))} a day`;
+  if (days === 1) return `${start} for today`;
+  // ¥10 for 20 days is not "¥0 a day".
+  const each = roughly(Math.floor(left / days), cash);
+  return each > 0 ? `${start}, about ${say(each)} a day` : start;
 }
 
 /** A test for entries: every word looked for is in the description, the note, the category or the name of the app that wrote it, or is the amount. */

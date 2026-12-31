@@ -157,7 +157,7 @@ function amountOn(b: Bill, t: Term, date: string): number {
   const own = b.log[date]?.amount;
   if (own !== undefined || !b.varies) return own ?? t.amount;
   // Cancelling is no new estimate: what was known before it still counts.
-  const since = t.off ? b.terms[b.terms.indexOf(t) - 1]?.from ?? t.from : t.from;
+  const since = t.off ? b.terms.slice(0, b.terms.indexOf(t)).filter((x) => !x.off).pop()?.from ?? t.from : t.from;
   let latest = "", amount = t.amount;
   for (const [day, e] of Object.entries(b.log)) if (e.amount !== undefined && day >= since && day < date && day > latest) { latest = day; amount = e.amount; }
   return amount;
@@ -195,6 +195,10 @@ export function firstWhere(b: Bill, from: string, fits: (p: Payment) => boolean 
 
 const lastTerm = (b: Bill): Term => b.terms[b.terms.length - 1] as Term;
 export const isCancelled = (b: Bill): boolean => lastTerm(b).off === true;
+/** Where the terms of a cancelled bill begin that nothing is paid under: the one from the day it was cancelled, and what was known to change later. */
+const offAt = (b: Bill): number => b.terms.map((t) => !t.off).lastIndexOf(true) + 1;
+/** The day a cancelled bill was cancelled. */
+export const cancelledOn = (b: Bill): string | undefined => b.terms[offAt(b)]?.from;
 /** What holds now, or held last when the bill is over. */
 export const termNow = (b: Bill, day: string): Term => {
   const live = b.terms.filter((t) => !t.off);
@@ -499,16 +503,17 @@ export function changeBill(was: Bill, i: BillInput & PriceInput, cash: Cash, tod
 export function cancelBill(b: Bill, today: string): Bill {
   if (isCancelled(b)) throw problem(`“${b.name}” is marked as cancelled already.`, "conflict");
   const at = termNow(b, today), before = b.terms.filter((t) => t.from < today);
+  // A price or a rhythm that begins later waits with it, for when it is taken up again.
+  const later = b.terms.filter((t) => t.from > today && t !== at).map((t) => ({ ...t, off: true as const }));
   // One added today keeps what it was for a day that has no payment, so there is something to take up again.
-  return { ...b, terms: tidy([...(before.length ? before : [{ ...at, from: addDays(today, -1) }]), { ...at, from: today, off: true }]) };
+  return { ...b, terms: tidy([...(before.length ? before : [{ ...at, from: addDays(today, -1) }]), { ...at, from: today, off: true }, ...later]) };
 }
 /** Takes it up again. The payments it did not have in between stay away. */
 export function resumeBill(b: Bill, today: string): Bill {
-  const off = lastTerm(b);
-  if (!off.off) throw problem(`“${b.name}” is not marked as cancelled.`, "conflict");
-  const { off: _gone, ...live } = off;
-  const open = [...b.terms.slice(0, -1), live], missed = paymentsIn({ ...b, terms: [live] }, off.from, addDays(today, -1)).length > 0;
-  return { ...b, terms: missed ? [...b.terms, { ...live, from: today }] : tidy(open) };
+  if (!isCancelled(b)) throw problem(`“${b.name}” is not marked as cancelled.`, "conflict");
+  const at = offAt(b), open = b.terms.slice(at).map(({ off: _gone, ...live }): Term => live), now = open.filter((t) => t.from <= today).pop() ?? (open[0] as Term);
+  const missed = paymentsIn({ ...b, terms: open }, (open[0] as Term).from, addDays(today, -1)).length > 0;
+  return { ...b, terms: missed ? [...b.terms.filter((t) => t.from < today), { ...now, from: today }, ...open.filter((t) => t.from > today)] : tidy([...b.terms.slice(0, at), ...open]) };
 }
 /** Lets the payment come that could still be avoided. */
 export function keepBill(b: Bill, today: string): Bill {
@@ -521,10 +526,10 @@ export function keepBill(b: Bill, today: string): Bill {
 
 /** Whether there is a price to compare: one amount that comes again, for a bill that still runs. */
 export const hasPrice = (b: Bill, today: string): boolean => !b.varies && !isCancelled(b) && !termNow(b, today).once && nextPayment(b, today) !== undefined;
-/** What the bill costs from its next payment on. */
+/** What the bill costs from its next payment on. What that one payment came to is no price. */
 export function costsOf(b: Bill, cash: Cash, today: string): Costs {
   const at = nextPayment(b, today), t = termNow(b, at?.date ?? today), less = 10 ** (cash.scale - currencyOf(cash.code).digits);
-  return { amount: (at?.amount ?? t.amount) / less, currency: cash.code, every: t.every, unit: t.unit };
+  return { amount: (b.varies ? at?.amount ?? t.amount : t.amount) / less, currency: cash.code, every: t.every, unit: t.unit };
 }
 const paged = (b: Bill): PricePage => { if (!b.page) throw problem(`“${b.name}” has no price page.`, "not_found"); return b.page; };
 
@@ -569,11 +574,14 @@ function trimmed(b: Bill): Bill {
   return { ...b, log: Object.fromEntries(kept.map((d) => [d, b.log[d] ?? {}])), ...(b.manual !== undefined && b.manual < first ? { manual: first } : {}) };
 }
 
-export interface PaidInput { date?: string; amount?: number | string; paid?: boolean }
+export interface PaidInput { date?: string; amount?: number | string; paid?: boolean; /** The day it was really paid, when that was not today. */ paidOn?: string }
 /** Marks payments as paid, writes down what one came to, or takes the mark away. Without a day it means all that wait, else the next one. */
 export function payBill(b: Bill, i: PaidInput, cash: Cash, today: string): { bill: Bill; dates: string[] } {
   const paid = i.paid === undefined ? true : flag(i.paid, "“paid”"), amount = i.amount === undefined ? undefined : parseAmount(i.amount, cash);
   if (b.manual === undefined && amount === undefined) throw problem(`“${b.name}” is paid by itself, so there is nothing to mark. To mark it by hand, turn on “I pay this myself” for it.`, "conflict");
+  const on = i.paidOn === undefined ? undefined : givenDay(i.paidOn, "The day it was paid");
+  if (on !== undefined && !paid) throw problem("A payment that is not paid has no day it was paid on.");
+  if (on !== undefined && on > today) throw problem("The day it was paid can not be a day to come.");
   let dates: string[];
   if (i.date !== undefined) {
     const date = givenDay(i.date, "The day of the payment");
@@ -585,10 +593,11 @@ export function payBill(b: Bill, i: PaidInput, cash: Cash, today: string): { bil
   if (!dates.length) dates = [nextPayment(b, today)?.date ?? ""].filter(Boolean);
   if (!dates.length) throw problem(`“${b.name}” has no payment to mark.`, "not_found");
   if (amount !== undefined && dates.length > 1) throw problem(`${dates.length} payments of “${b.name}” wait. Say which day the amount is for.`);
+  if (on !== undefined && dates.some((d) => !byHand(b, d))) throw problem(`That payment of “${b.name}” is from when it was paid by itself, on its own day.`, "conflict");
   const log = { ...b.log };
   for (const date of dates) {
     const { paid: was, ...rest } = log[date] ?? {};
-    const entry = { ...rest, ...(amount === undefined ? {} : { amount }), ...(paid && byHand(b, date) ? { paid: was ?? today } : {}) };
+    const entry = { ...rest, ...(amount === undefined ? {} : { amount }), ...(paid && byHand(b, date) ? { paid: on ?? was ?? today } : {}) };
     if (Object.keys(entry).length) log[date] = entry; else delete log[date];
   }
   return { bill: trimmed({ ...b, log }), dates };
