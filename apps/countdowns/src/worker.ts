@@ -5,7 +5,7 @@ import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { HistoryActions } from "@mini/sdk/history";
 import { isStill, leftAs } from "@mini/sdk/undo";
-import { allFields, findByName, fromStore, MAX, newCountdown, problem, restarted, rowOf, rowsOf, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
+import { allFields, findByName, fromStore, MANY, MAX, newCountdown, problem, restarted, rowOf, rowsOf, sameKey, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
 import { countdownDates } from "./forSchedule";
 import { GONE, HERE, past, type Deleted } from "./past";
@@ -21,6 +21,7 @@ interface Which { id?: string; name?: string }
 export type Actions = {
   "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[]; /** How many deleted ones can still be brought back. */ deleted: number } };
   "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
+  "countdowns.add.many.v1": { input: { countdowns: Fields[] }; output: { added: Row[]; /** Names of those that were there, and were left as they are. */ already: string[]; undo: Undo | null; versions: string[] } };
   "countdowns.update.v1": { input: Fields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "countdowns.restart.v1": { input: Which & { on?: string; note?: string }; output: Changed };
   "countdowns.step.tick.v1": { input: Which & { step: string; done?: boolean }; output: Changed };
@@ -98,6 +99,23 @@ export default defineWorker<Actions & OffersData>({
     room(all.length);
     const version = await put(ctx, null, c);
     return { countdown: rowOf(c, now), version, undo: remove(c) };
+  },
+  /** All of them or none, in one step that one Undo takes back. Those that are there already stay as they are. */
+  async "countdowns.add.many.v1"(input, ctx) {
+    const given = input?.countdowns, now = Date.now(), today = localDay(now);
+    if (!Array.isArray(given) || !given.length) throw problem("Give the countdowns as a list, each with its name and date.");
+    if (given.length > MANY) throw problem(`Up to ${MANY} countdowns go in at once. Give fewer, and the rest after that.`);
+    const all = await readAll(ctx), there = new Set(all.map((c) => sameKey(c, today))), already: string[] = [], fresh: Countdown[] = [];
+    given.forEach((f, n) => {
+      let c: Countdown;
+      try { c = newCountdown(newId(), { ...f }, today); } catch (e) { throw problem(`${typeof f?.name === "string" && f.name.trim() ? `“${f.name.trim().slice(0, 60)}”` : `Number ${n + 1}`}: ${(e as Error).message}`); }
+      const key = sameKey(c, today);
+      if (there.has(key)) already.push(c.name); else { there.add(key); fresh.push(c); }
+    });
+    if (all.length + fresh.length > MAX) throw problem(all.length < MAX ? `There is room for ${MAX - all.length} more. Choose fewer, or delete some that have passed first.` : `There is room for ${MAX} countdowns. Delete one that has passed first.`);
+    if (!fresh.length) return { added: [], already, undo: null, versions: [] };
+    const { versions } = await past.change(ctx, fresh.map((c) => ({ key: HERE + c.id, was: null, now: c })));
+    return { added: fresh.map((c) => rowOf(c, now)), already, versions, undo: { action: "countdowns.history.restore.v1", input: { undo: versions }, title: `Remove ${fresh.length === 1 ? `“${fresh[0]?.name}”` : `these ${fresh.length} countdowns`} again` } };
   },
   async "countdowns.update.v1"(input, ctx) {
     const { id, expected, ...fields } = input ?? {};

@@ -165,3 +165,22 @@ it("offers the days to come to other apps with the fields it declares, and no no
   expect(rows).toEqual([{ name: "Exam", date: "2027-03-14", days: 80, left: expect.stringContaining("80") }]);
   expect(Object.keys(rows[0]!)).toEqual(manifest.sharedData[0]!.fields.map((f) => f.id));
 });
+
+describe("several at once", () => {
+  const many = (countdowns: Actions["countdowns.add.many.v1"]["input"]["countdowns"]) => run("countdowns.add.many.v1", { countdowns });
+  it("go in together, those that are there stay, and one undo takes them back", async () => {
+    await run("countdowns.add.v1", { name: "Mum", date: "1960-02-03", yearly: true, note: "Flowers" });
+    // The same birthday as another calendar writes it: without its year, and in other letters.
+    const r = await many([{ name: "mum", date: "2027-02-03", yearly: true }, { name: "Exam", date: "2027-03-14", time: "09:30" }, { name: "Exam", date: "2027-03-14", time: "09:30" }, { name: "Exam", date: "2027-03-15" }, { name: "Wedding", date: "2015-06-06" }]);
+    expect(r.already).toEqual(["mum", "Exam"]); expect(r.added.map((c) => [c.name, c.group])).toEqual([["Exam", "coming"], ["Exam", "coming"], ["Wedding", "since"]]); expect(r.versions).toHaveLength(3);
+    expect((await many([{ name: "Wedding", date: "2015-06-06" }]))).toEqual({ added: [], already: ["Wedding"], undo: null, versions: [] });
+    await undo(r.undo); const { countdowns } = await run("countdowns.list.v1", {}); expect(countdowns).toMatchObject([{ name: "Mum", date: "1960-02-03", note: "Flowers" }]); expect(countdowns).toHaveLength(1);
+  });
+  it("are all refused when one is wrong or there is no room, in words that name it", async () => {
+    const wrong: [unknown, string][] = [[undefined, "as a list"], [[], "as a list"], [Array(101).fill({ name: "A", date: "2027-01-01" }), "Up to 100"], [[{ name: "A", date: "2027-01-01" }, { name: "B", date: "2027-02-31" }], "“B”: That day does not exist"], [[{ date: "2027-01-01" }], "Number 1: Give it a name"], [[null], "Number 1"]];
+    for (const [countdowns, says] of wrong) await expect(run("countdowns.add.many.v1", { countdowns } as never), says).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining(says) });
+    for (let n = 0; n < 498; n++) host.kv.set(`count:c${n}`, { v: 1, id: `c${n}`, name: `C${n}`, date: "2027-01-01" });
+    await expect(many([1, 2, 3].map((n) => ({ name: `New ${n}`, date: "2027-01-02" })))).rejects.toMatchObject({ message: expect.stringContaining("There is room for 2 more") });
+    expect((await run("countdowns.list.v1", {})).countdowns).toHaveLength(498);
+  });
+});

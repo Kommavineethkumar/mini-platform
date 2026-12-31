@@ -113,6 +113,11 @@ export function stepTicked(c: Countdown, step: unknown, done: boolean): Countdow
 /** Every field, so that writing it brings `c` back exactly. */
 export const allFields = (c: Countdown): Required<Fields> => ({ name: c.name, date: c.date, time: c.time ?? "", yearly: !!c.yearly, weekdays: !!c.weekdays, up: !!c.up, note: c.note ?? "", tone: c.tone ?? "", every: c.every ?? "", start: c.start ?? "", steps: c.steps ?? [], cover: c.cover ?? "", photo: c.photo ?? "", runs: c.runs ?? [] });
 
+/** What tells two countdowns apart when a list is brought in: the name, the day it comes next and how it comes round. */
+export const sameKey = (c: Countdown, today: string): string => JSON.stringify([fold(c.name), dayFrom(c, today), c.time ?? "", c.yearly ? "year" : c.every ?? ""]);
+/** The most that go in, and back out, in one step. */
+export const MANY = 100;
+
 /** The day it was added, which its id begins with (`newId` in worker.ts); today for one that is not kept yet. */
 export function madeOn(c: Pick<Countdown, "id">, today: string): string {
   const at = Number.parseInt(c.id.slice(0, 8), 36), day = c.id.length > 8 && at > 0 && at < 8.64e15 ? localDay(at) : "";

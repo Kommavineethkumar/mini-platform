@@ -605,6 +605,377 @@
       }
     },
     {
+      "id": "countdowns.add.many.v1",
+      "title": "Add several countdowns",
+      "description": "Adds up to 100 countdowns in one step, like the birthdays of a family or the days in a calendar: all of them or none, and one undo takes them back. Give the name and date of each. One with the same name, day and way of coming round that is there already is left as it is. For a single one use countdowns.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "countdowns": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What it is, like “Exam”",
+                  "maxLength": 240
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, YYYY-MM-DD"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "The time on a 24-hour clock, HH:MM. Empty for none"
+                },
+                "yearly": {
+                  "type": "boolean",
+                  "description": "It comes round every year"
+                },
+                "weekdays": {
+                  "type": "boolean",
+                  "description": "Count Monday to Friday only"
+                },
+                "up": {
+                  "type": "boolean",
+                  "description": "Count up from the day once it has come. Without it, the countdown moves to Passed"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "A short note",
+                  "maxLength": 1000
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "pink",
+                    "violet",
+                    "blue",
+                    "green",
+                    "orange"
+                  ],
+                  "description": "The colour of its number. Empty for none"
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "week",
+                    "month"
+                  ],
+                  "description": "It comes round every week or month, from its date on. Empty for once; for every year give yearly"
+                },
+                "start": {
+                  "type": "string",
+                  "description": "The day that how far along it is counts from, YYYY-MM-DD. Empty for the day it was added"
+                },
+                "steps": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "description": "Steps on the way to the day, like “Send the invitations”. This is the whole list: give those that are there too, with their id",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "Of a step that is there"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "By this day, YYYY-MM-DD"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ]
+                  }
+                },
+                "cover": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "hills",
+                    "sea",
+                    "stars",
+                    "party",
+                    "city",
+                    "waves"
+                  ],
+                  "description": "The picture on top. Empty for the usual one"
+                },
+                "runs": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "description": "The times it ran before it was started again. This is the whole list. To start it again now, use “Start a count again”",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The day it started again, YYYY-MM-DD"
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "date"
+              ]
+            }
+          }
+        },
+        "required": [
+          "countdowns"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day as it was given, YYYY-MM-DD"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "yearly": {
+                  "type": "boolean"
+                },
+                "weekdays": {
+                  "type": "boolean"
+                },
+                "up": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": [
+                    "pink",
+                    "violet",
+                    "blue",
+                    "green",
+                    "orange"
+                  ]
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "week",
+                    "month"
+                  ],
+                  "description": "It comes round every week or month"
+                },
+                "start": {
+                  "type": "string",
+                  "description": "The day that how far along it is counts from"
+                },
+                "steps": {
+                  "type": "array",
+                  "description": "What the person does on the way to the day",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "By this day, YYYY-MM-DD"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ]
+                  }
+                },
+                "cover": {
+                  "type": "string",
+                  "enum": [
+                    "hills",
+                    "sea",
+                    "stars",
+                    "party",
+                    "city",
+                    "waves"
+                  ]
+                },
+                "photo": {
+                  "type": "string",
+                  "description": "It has a picture of the person's own"
+                },
+                "runs": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "description": "The times it ran before it was started again, the first one first",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The day it started again, YYYY-MM-DD"
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ]
+                  }
+                },
+                "group": {
+                  "type": "string",
+                  "enum": [
+                    "coming",
+                    "since",
+                    "passed"
+                  ],
+                  "description": "Still to come, counting up from its day, or passed"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day it counts to: the next one of a yearly date"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "Calendar days from today; below 0 the day has been"
+                },
+                "count": {
+                  "type": "string",
+                  "description": "The number shown, or “Today”"
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The date in words, and how long in years, months and days"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "date",
+                "group",
+                "day",
+                "days",
+                "count",
+                "unit",
+                "when",
+                "text"
+              ]
+            }
+          },
+          "already": {
+            "type": "array",
+            "description": "Names of those that were there already",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "description": "These changes in the history",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "added",
+          "already",
+          "undo",
+          "versions"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds several countdowns, all or none; those that are there already stay as they are"
+      }
+    },
+    {
       "id": "countdowns.update.v1",
       "title": "Change a countdown",
       "description": "Changes the fields you give and leaves the others as they are. Use it to tick or add a step too: give the whole list of steps. Use countdowns.list.v1 first to get its id.",

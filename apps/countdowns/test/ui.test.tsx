@@ -251,3 +251,32 @@ describe("what moves", () => {
     applyMotion("off"); await edit("Exam"); await press("Delete"); expect(root.querySelectorAll("li")).toHaveLength(1); expect(seen).toEqual([]);
   });
 });
+
+describe("a calendar file", () => {
+  const events = (...all: [string, string, string?][]) => ["BEGIN:VCALENDAR", ...all.flatMap(([name, day, rule]) => ["BEGIN:VEVENT", `SUMMARY:${name}`, `DTSTART;VALUE=DATE:${day}`, ...(rule ? [`RRULE:${rule}`] : []), "END:VEVENT"]), "END:VCALENDAR"].join("\r\n");
+  const choose = async (words: string, name = "Family.ics") => { const el = document.querySelector<HTMLInputElement>('input[type="file"]'); Object.defineProperty(el, "files", { configurable: true, value: [new File([words], name)] }); await act(async () => { el?.dispatchEvent(new Event("change", { bubbles: true })); }); for (let i = 0; i < 50 && !dialog() && !document.body.textContent?.includes("not a calendar file"); i++) await settle(10); };
+  const boxes = () => [...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])], box = (name: string) => boxes().find((b) => b.closest("label")?.textContent?.startsWith(name)) as HTMLInputElement;
+  const tick = async (name: string) => { await act(async () => { box(name).click(); }); await settle(); };
+  it("brings in the events that are chosen, keeps yearly ones yearly, and goes back with one Undo", async () => {
+    await mount(); expect(nameOf(button("Add from a calendar file…"))).toBeTruthy();
+    await choose(events(["Mum", "19600203", "FREQ=YEARLY"], ["Exam", "20270314"], ["Class", "20260105", "FREQ=WEEKLY;BYDAY=MO,WE"], ["Moved in", "20150606"], ["", "20270101"]));
+    expect(dialog()?.textContent).toContain("Family.ics · 4 events"); expect(dialog()?.textContent).toContain("Wednesday 3 February 2027 · every year · 67 years"); expect(dialog()?.textContent).toContain("only the next time"); expect(dialog()?.textContent).toContain("1 event left out");
+    expect(boxes().map((b) => b.checked)).toEqual([true, true, true, false]); expect(boxes().map((b) => b.closest("label")?.textContent?.slice(0, 4))).toEqual(["Clas", "Mum4", "Exam", "Show"]); expect(dialog()?.textContent).not.toContain("Moved in");
+    await tick("Class"); await tick("Show 1 that has passed too"); await tick("Moved in"); expect(button("Add 3 countdowns")).toBeTruthy();
+    await primary(); expect(dialog()).toBeNull(); expect(text()).toContain("2 coming up, 1 counting up"); expect(document.body.textContent).toContain("Added 3 countdowns");
+    // Once more: what is there cannot be chosen again.
+    await choose(events(["Mum", "19600203", "FREQ=YEARLY"], ["Exam", "20270314"])); expect(boxes().map((b) => b.disabled)).toEqual([true, true]); expect(dialog()?.textContent).toContain("In your list already");
+    await primary(); expect(dialog()?.textContent).toContain("All of these are in your list already."); await press("Cancel");
+    await press("Undo"); expect(text()).toContain("What are you counting to?");
+  });
+  it("lets a few be found in a long calendar, where none is chosen beforehand", async () => {
+    await mount(); await choose(events(...Array.from({ length: 130 }, (_, n): [string, string] => [n % 13 ? `Meeting ${n}` : `Birthday ${n}`, `2027${String(1 + (n % 12)).padStart(2, "0")}15`])));
+    expect(boxes().filter((b) => b.checked)).toHaveLength(0); expect(boxes()).toHaveLength(100); await press("Show 30 more of 30"); expect(boxes()).toHaveLength(130);
+    await primary(); expect(dialog()?.textContent).toContain("Choose at least one."); await press("Choose all 130"); await primary(); expect(dialog()?.textContent).toContain("Up to 100 go in at once, and 130 are chosen."); await press("Choose none");
+    const find = dialog()?.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement; await act(async () => { find.value = "birth"; find.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+    expect(boxes()).toHaveLength(10); await press("Choose these 10"); await primary(); expect(text()).toContain("10 coming up");
+  });
+  it("says in words that a file is no calendar", async () => {
+    await mount(); await choose("name,day", "days.csv"); expect(dialog()).toBeNull(); expect(document.body.textContent).toContain("This is not a calendar file.");
+  });
+});

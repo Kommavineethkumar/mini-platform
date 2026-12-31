@@ -8,7 +8,8 @@ import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { allFields, farText, search, summary, TONES, type Fields, type Row } from "./core";
 import { daysIn, saveCalendar } from "./calendarFile";
-import { CountdownForm, CountdownPage, YearView } from "./later";
+import type { Brought } from "./CalendarForm";
+import { CalendarForm, calendarRead, CountdownForm, CountdownPage, YearView } from "./later";
 import { DeletedDialog } from "./DeletedDialog";
 import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
@@ -66,6 +67,8 @@ export function App() {
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [past, setPast] = useState<Row | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  /** A calendar file that was chosen, to choose from. */
+  const [brought, setBrought] = useState<Brought | null>(null), picker = useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(false), [query, setQuery] = useState(""), [more, setMore] = useState<{ x: number; y: number } | null>(null), [bin, setBin] = useState(false);
   const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
   /** The key of one that is linked to something in another app, until the list is here. */
@@ -127,6 +130,20 @@ export function App() {
     if (wrong) failed(wrong);
   }
   const addAll = (all: readonly Fields[]) => each(all, (f) => counts.call("countdowns.add.v1", f), (n) => (n < all.length ? `Added ${n} of ${all.length} countdowns` : `Added ${plural(n, "countdown")}`));
+  async function bring(file: File | undefined) {
+    if (!file) return;
+    try {
+      const { FILE_MAX, readCalendar } = await calendarRead();
+      if (file.size > FILE_MAX) throw new Error("This file is larger than 10 MB. Export one calendar, or a shorter time of it.");
+      setBrought({ ...readCalendar(await file.text(), Date.now()), name: file.name });
+    } catch (e) { failed(e); }
+  }
+  async function addBrought(all: Fields[]) {
+    const { added, already, versions } = await counts.call("countdowns.add.many.v1", { countdowns: all });
+    setBrought(null); setQuery(""); await reload();
+    const had = already.length ? `${plural(already.length, "countdown")} ${already.length === 1 ? "was" : "were"} there already` : "";
+    say(added.length ? `Added ${plural(added.length, "countdown")}${had && `. ${had}`}` : had, versions);
+  }
   async function save(f: Fields, row?: Row) {
     // Only what was changed in the form: the rest may have been changed somewhere else while it was open.
     const had = row && allFields({ ...row, v: 1 });
@@ -178,6 +195,7 @@ export function App() {
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
+              <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => picker.current?.click()}>Add from a calendar file…</Button>
               {deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setBin(true)}>Deleted countdowns</Button>}
             </EmptyPanel>
           ) : <>
@@ -201,9 +219,12 @@ export function App() {
       {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       {more && rows && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="copy" onClick={() => { setMore(null); void copyAll(); }}>Copy all as text</MenuItem>
+        <MenuItem icon="cal" onClick={() => { setMore(null); picker.current?.click(); }}>Add from a calendar file…</MenuItem>
         {daysIn(rows) > 0 && <MenuItem icon="download" onClick={() => { const name = `Countdowns ${localDay(Date.now())}.ics`; setMore(null); saveCalendar(rows, name); say(`Saving “${name}” to your downloads.`); }}>Save as a calendar file</MenuItem>}
         {deleted > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setBin(true); }}>Deleted countdowns</MenuItem>}
       </Popover>}
+      <input ref={picker} type="file" hidden tabIndex={-1} aria-label="Calendar file" accept=".ics,.ical,text/calendar" onChange={(e) => { const from = e.currentTarget; void bring(from.files?.[0]); from.value = ""; }} />
+      {brought && rows && <CalendarForm file={brought} rows={rows} onSave={addBrought} onClose={() => setBrought(null)} />}
       {bin && <DeletedDialog onRestore={bringBack} onClose={() => setBin(false)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>

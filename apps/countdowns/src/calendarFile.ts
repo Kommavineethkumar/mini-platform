@@ -15,10 +15,12 @@ function folded(line: string): string {
 /** How it comes round. The 31st is the last day of a shorter month here, which a plain rule would leave out. */
 function ruleOf(r: Row): string[] {
   const [, month, day] = parts(r.date);
-  if (r.yearly) return [month === 2 && day === 29 ? "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" : "RRULE:FREQ=YEARLY"];
+  // The day it was counted from, for this app: the file itself begins with the next one, so a birthday would lose its year.
+  const said = (r.yearly || r.every === "month") && r.date !== r.day ? [`X-MINI-DATE:${flat(r.date)}`] : [];
+  if (r.yearly) return [...said, month === 2 && day === 29 ? "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1" : "RRULE:FREQ=YEARLY"];
   if (r.every === "week") return ["RRULE:FREQ=WEEKLY"];
   if (r.every !== "month") return [];
-  return [day > 28 ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(",")};BYSETPOS=-1` : "RRULE:FREQ=MONTHLY"];
+  return [...said, day > 28 ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(",")};BYSETPOS=-1` : "RRULE:FREQ=MONTHLY"];
 }
 
 /** How many days would be in it: the countdowns to come and their open steps with a day. */
