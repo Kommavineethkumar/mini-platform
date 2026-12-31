@@ -19,7 +19,7 @@ import {
   type RemoteSnapshot,
   type StartPairingRequest,
 } from "./protocol";
-import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, normalizeSnapshot, pairCodeFrom, pairProblem, sessionGone, stripPairCode } from "./model";
+import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, isUnreachable, normalizeSnapshot, pairCodeFrom, pairProblem, sessionGone, stripPairCode } from "./model";
 
 import { createTerminalLink, type TerminalLink } from "./terminalview";
 
@@ -475,7 +475,7 @@ function notSent(e: unknown): RemoteCommandResult {
   // Both come as a 504, which is no problem on the computer.
   if (e instanceof HttpError && e.code === "timeout") return /offline/i.test(e.message) ? timedOut(friendlyError("")) : noAnswer();
   if (e instanceof HttpError && e.code === "request_expired") return { ok: false, error: { code: e.code, message: "It reached your computer too late, so nothing was done. Try again." } };
-  return { ok: false, error: { code: errCode(e), message: friendlyError(e) } };
+  return { ok: false, error: { code: isUnreachable(e) ? "network_error" : errCode(e), message: friendlyError(e) } };
 }
 
 export interface LinkSource extends RemoteSource {
