@@ -9,6 +9,7 @@ import { csvOf } from "./answerFile";
 import type { Place } from "./api";
 import type { OpenFile, SheetView } from "./desk";
 import { FindFile } from "./FindFile";
+import { useGoOn } from "./goOn";
 import { fileNameOf } from "./made";
 import { bestSheet, type Choice, likeScore, openOther, type Other, pairScore } from "./others";
 import { type Compared, compareTables, CompareSentence, differenceRows, Differences, FewCells, foundWords, matchNotes, matchRows, MatchSentence, namesFor, type Older, type Pair, sharedColumns, type Steps, suggestKey, suggestPairs, unmatched } from "./parts";
@@ -60,7 +61,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
   const files = [...lately.map((r) => ({ path: r.path, unsaved: r.unsaved })), ...rest.map((f) => ({ path: f.path, unsaved: undefined }))].sort((a, b) => (kind === "compare" ? common(b) - common(a) : 0));
   const shown = all || words.trim() ? files : files.slice(0, FIRST), waiting = recent === null || (look.state === "looking" && !look.files.length), none = !open.length && !sheets.length && !files.length;
   // With a box to find one, typing is the quickest way: the keyboard starts there, and Down goes on to the files.
-  const start = ".start-find .inp, .files-open", box = useStart(!none, start), many = files.length + open.length > FIRST || !!words;
+  const start = ".start-find .inp, .files-open", box = useStart(!none, start), many = files.length + open.length > FIRST || !!words, goOn = useGoOn(box, ".files-open");
   // The files of the workspace come a moment after the ones opened lately, and the box with them: from the first row, where nobody has moved yet, the keyboard goes up to it.
   useEffect(() => { if (many && document.activeElement && document.activeElement === box.current?.querySelector(".files-open")) box.current?.querySelector<HTMLElement>(".start-find .inp")?.focus({ preventScroll: true }); }, [many]);
   const computer = <><input ref={input} type="file" accept=".csv,.tsv,.xlsx" class="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget, f = i.files?.[0]; i.value = ""; if (f) onChoose({ is: "computer", file: f }); }} /><Button onClick={() => input.current?.click()}>From this computer</Button></>;
@@ -71,7 +72,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
       {sheets.length > 0 && <section aria-label="In this workbook"><h3>In this workbook</h3><ul class="files">{sheets.map((s) => <Pick key={s.index} name={s.name} note="Sheet" onPick={() => onChoose({ is: "sheet", index: s.index })} />)}</ul></section>}
       {open.length > 0 && <section aria-label="Open now"><h3>Open now</h3><ul class="files">{open.map((f) => <Pick key={f.id} name={f.name} note={f.made ? "Not saved yet" : folderOf(f.path)} onPick={() => onChoose({ is: "open", file: f })} />)}</ul></section>}
       {shown.length > 0 && <section aria-label="In this workspace"><h3>In this workspace</h3><ul class="files">{shown.map((f) => <Row key={f.path} path={f.path} time="" note={f.unsaved ? `${count(f.unsaved, "change")} not saved` : ""} onOpen={(path) => onChoose({ is: "file", path, unsaved: f.unsaved })} />)}</ul></section>}
-      {files.length > shown.length && <button type="button" class="start-more" onClick={() => setAll(true)}>Show {files.length - shown.length} more</button>}
+      {files.length > shown.length && <button type="button" class="start-more" onClick={() => { goOn(); setAll(true); }}>Show {files.length - shown.length} more</button>}
       {none && !waiting && <p class="start-note" role="status">{words.trim() ? `No table has “${words.trim()}” in its name.` : "There is no other table in this workspace. Choose one from this computer."}</p>}
     </div>
   );

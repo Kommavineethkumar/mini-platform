@@ -110,6 +110,25 @@ describe("putting things into topics", () => {
     await press("More for Making"); await press(item("Change name and colour")); await type("Name", "Hands"); await press("Red"); await press("Save");
     expect((await kept()).topics).toEqual([{ id: "b", name: "Hands", hue: "rose" }]);
   });
+  it("comes back in the list to the topic the keyboard left, or to New topic", async () => {
+    await open();
+    await press("Edit topics");
+    const at = () => (document.activeElement?.closest("li")?.querySelector("b") ?? document.activeElement)?.textContent;
+    await press("More for Making"); await press(item("Change name and colour")); await press("Cancel"); await settle(40);
+    expect(at()).toBe("Making");
+    await press(must(all(".topic-open")[1])); await press("Cancel"); await settle(40);
+    expect(at()).toBe("Making");
+    await press("New topic"); await press("Cancel"); await settle(40);
+    expect(at()).toBe("New topic");
+  });
+  it("says that a topic was made there, and has the field ready for the next one", async () => {
+    await open();
+    await press("Sites"); await press(row("site:smallrepairs")); await press("Site options"); await press(item("Put in a topic"));
+    const told = must(document.querySelector('[role=dialog] [role="status"]'));
+    expect(told.textContent).toBe("");
+    await type("New topic", "House"); await press("Make");
+    expect([told.isConnected, told.textContent, (document.activeElement as HTMLInputElement).labels?.[0]?.textContent]).toEqual([true, "House is made and ticked.", "New topic"]);
+  });
   it("changes nothing it cannot read, and says why", async () => {
     await start({ host: (f) => { void (f.mini.kv as Kv).set("view:topics", { v: 9, all: "new" }); } });
     await press("More"); await press(item("Topics")); await press("New topic"); await type("Name", "Seaside"); await press("Make topic");

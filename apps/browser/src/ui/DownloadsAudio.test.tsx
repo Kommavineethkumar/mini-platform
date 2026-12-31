@@ -517,6 +517,7 @@ it.each([
   { result: "completed", next: "outside" },
   { result: "failed", next: "focus moved then left" },
   { result: "completed", next: "replacement" },
+  { result: "completed", next: "another part of Mini" },
 ] as const)("keeps useful focus after natural download $result ($next)", async ({ result, next }) => {
   const cancel = vi.spyOn(wv, "cancelDownload");
   const ctx = { wvId: "fixture-view", private: true };
@@ -530,6 +531,8 @@ it.each([
     expect(document.activeElement).toBe(trigger);
     if (next === "outside" || next === "focus moved then left") outside.focus();
     if (next === "focus moved then left") outside.blur();
+    // The sidebar has the keyboard now, so nothing in this frame does.
+    if (next === "another part of Mini") { vi.spyOn(document, "hasFocus").mockReturnValue(false); trigger.blur(); }
     await act(() => {
       if (next === "replacement") {
         // Same rendered row key, but a different transfer should not inherit focus.

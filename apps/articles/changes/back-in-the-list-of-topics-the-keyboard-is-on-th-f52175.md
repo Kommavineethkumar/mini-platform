@@ -1,0 +1,1 @@
+patch: Back in the list of topics the keyboard is on the topic it left, a topic made while filing a page is said and the field is ready for the next name, and a post that arrives late no longer takes the keyboard from another part of Mini

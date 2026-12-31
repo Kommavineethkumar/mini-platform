@@ -55,6 +55,14 @@ describe("adding columns from another table", () => {
     expect(say()).toBe("Match Customer no with Number in Customers.xlsx");
   });
 
+  it("goes on at the first file that Show more brought", async () => {
+    for (let i = 0; i < 60; i++) host.put(`more/list-${i}.csv`, ORDERS);
+    await open("Orders.csv"); await press("More"); await press("Add columns from another table…"); await until(".bring .start-more");
+    const before = all(".bring .files-open").length, more = document.querySelector<HTMLElement>(".bring .start-more");
+    await act(async () => { more?.focus(); more?.click(); }); await wait();
+    expect(all(".bring .files-open").indexOf(document.activeElement as HTMLElement)).toBe(before);
+  });
+
   it("starts the keyboard in the box, also when the files come after the ones opened lately", async () => {
     for (let i = 0; i < 9; i++) host.put(`more/list-${i}.csv`, ORDERS);
     await open("lists/June.csv"); await open("Orders.csv");

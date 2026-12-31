@@ -154,6 +154,14 @@ describe("the page", () => {
     expect(document.activeElement).toBe(links[0]);
   });
 
+  it("goes on at the first page that Show more brought", async () => {
+    await seed(...Array.from({ length: 130 }, (_, n) => item(n)));
+    await show();
+    const before = titles().length;
+    await press(`Show more (${130 - before} remaining)`);
+    expect([titles().length, [...root.querySelectorAll(".rl-row .lnk")].indexOf(document.activeElement as Element)]).toEqual([130, before]);
+  });
+
   it("has a search only once the list is long, and offers all pages when the unread ones hold no match", async () => {
     await seed(...Array.from({ length: 10 }, (_, n) => item(n, n === 9 ? { title: "Lighthouse keepers", readAt: Date.now() } : {})));
     await show();

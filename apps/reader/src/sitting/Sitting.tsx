@@ -526,7 +526,7 @@ function Times({ minutes, named, busy, onPick }: { minutes: number; named: strin
   // The button that was pressed went with its row, and the slip holds the keyboard: it goes on to the first time.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    if (times !== undefined && (!at || at === document.body || at.classList.contains("sit-card"))) list.current?.querySelector("button")?.focus({ preventScroll: true });
+    if (times !== undefined && document.hasFocus() && (!at || at === document.body || at.classList.contains("sit-card"))) list.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [times]);
   if (times === undefined) return <p class="sit-fine" role="status">Looking for open times on your Schedule…</p>;
   return (

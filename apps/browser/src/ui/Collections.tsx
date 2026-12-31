@@ -21,7 +21,7 @@ import { START_TABLE } from "@mini/sdk/readingTable";
 import { useOcclusion } from "../tabActions";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { CollectionPicker, useCollectionChoice } from "./CollectionPicker";
-import { focusFell } from "./focusFell";
+import { focusFell, useGoOn } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import { StoredPicture } from "./StoredPicture";
@@ -214,7 +214,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
   const menu = useMenu(), menuCard = c.cards.find((x) => x.id === menu.at?.id), own = menu.at?.id === "board";
   const pages = cardPages(cards), tables = useReadingTables(pages.length > 1);
 
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement>(null), goOn = useGoOn(list, ".co-open");
   const grid = useRovingGrid<HTMLUListElement>(shown.length);
   useListMotion(list, shown.map((x) => x.id), { view: [search, order].join("\u0001") });
   // Opened: the name is what is read first.
@@ -326,7 +326,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
         ))}
       </ul>
     )}
-    {cards.length > shown.length && <div class="co-rest"><Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + CARDS_STEP)}>{`Show more (${cards.length - shown.length} remaining)`}</Button></div>}
+    {cards.length > shown.length && <div class="co-rest"><Button size="sm" kind="ghost" onClick={() => { goOn(); setLimit((n) => n + CARDS_STEP); }}>{`Show more (${cards.length - shown.length} remaining)`}</Button></div>}
 
     {menu.at && own && (
       <Popup x={menu.at.x} y={menu.at.y} width={ROW_MENU_WIDTH} label="Collection actions" onClose={menu.close}>

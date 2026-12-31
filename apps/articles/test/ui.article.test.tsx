@@ -114,6 +114,19 @@ it("keeps the keyboard in the article when the button that got the whole post is
   expect(document.activeElement).toBe(document.querySelector(".art h1"));
 });
 
+it("leaves the keyboard in another part of Mini when a post comes after the person went there", async () => {
+  await start();
+  host.now.fail.set("articles.post.get.v1", new Error("The post could not be read."));
+  await press(row("post:tidepoolnotes:limpet"));
+  host.now.fail.clear();
+  const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    await press("Try again"); await settle(30);
+    expect(document.querySelector(".art-error")).toBeNull();
+    expect(document.activeElement).not.toBe(document.querySelector(".art h1"));
+  } finally { away.mockRestore(); }
+});
+
 it("goes on with the first post when the ones that came meanwhile are shown", async () => {
   await start({ width: 1100, params: { page: "bread" }, host: (f) => {
     const real = f.mini.call;

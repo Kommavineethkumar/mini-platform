@@ -498,6 +498,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
       <input ref={field} type="search" class="bd-apps-search-in" aria-label="Search your apps" placeholder={count ? `Search ${count} apps` : "Search apps"} value={value} title="Enter opens the first match"
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return; // Enter and Escape belong to the input method while it is open
           if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onInput(""); }
           // Enter opens the first app that matches; Down moves to the list, where Tab and Enter work as usual.
           else if (e.key === "Enter" && value.trim() && onPick) { e.preventDefault(); onPick(); }

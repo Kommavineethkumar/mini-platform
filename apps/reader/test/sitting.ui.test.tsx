@@ -424,6 +424,10 @@ describe("plan a time", () => {
   beforeEach(async () => { await set(ON); fx.offered = [...ALL]; });
   const toTimes = async () => { await open(); await pullTo(14); await vi.waitFor(() => expect(button("Plan a time")).toBeTruthy()); await press(button("Plan a time")); await flush(20); };
   const chips = () => [...must(card()).querySelectorAll<HTMLElement>(".sit-times button")];
+  it("leaves the keyboard in another part of Mini when the times come after the person went there", async () => {
+    const away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try { await toTimes(); expect([chips().length, chips().includes(document.activeElement as HTMLElement)]).toEqual([2, false]); } finally { away.mockRestore(); }
+  });
   it("offers Schedule's next open times and adds one with a press; this and nothing more leaves the Reader", async () => {
     await toTimes();
     expect(fx.calls).toEqual([{ id: "schedule.time.open.v1", input: { minutes: 15, limit: 3 } }]);

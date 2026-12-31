@@ -1,6 +1,7 @@
 // Cover details in a PDF: the bar under the pages, the list beside them and the last step. Fetched when something is first covered.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, IconButton, Popover, MenuItem, Spinner, formatShortcut } from "@mini/kit";
+import { useGoOn } from "../keepFocus";
 import { PanelShell } from "../labs/PanelShell";
 import type { ReaderSession } from "../session";
 import { CoverPage, useDesk } from "./CoverPage";
@@ -91,7 +92,7 @@ const SHORT = 40;
 /** "email addresses" in the middle of a sentence, but "IBANs" as it is. */
 const inLine = (s: string) => (/^.\p{Lu}/u.test(s) ? s : s[0]?.toLowerCase() + s.slice(1));
 function KindItem({ desk, row, open, onOpen, go }: { desk: CoverDesk; row: KindRow; open: boolean; onOpen(): void; go(m: Mention): void }) {
-  const { kind, all, left } = row, name = KIND_NAMES[kind][all.length === 1 ? 0 : 1], [more, setMore] = useState(false), light = () => desk.light(desk.open(all)), off = () => desk.light([]);
+  const { kind, all, left } = row, name = KIND_NAMES[kind][all.length === 1 ? 0 : 1], [more, setMore] = useState(false), each = useRef<HTMLUListElement>(null), goOn = useGoOn(each, ".cover-jump"), light = () => desk.light(desk.open(all)), off = () => desk.light([]);
   return (
     <li class="cover-kind" data-open={open ? "" : undefined}>
       <div class="cover-row" onPointerEnter={light} onPointerLeave={off}>
@@ -99,10 +100,10 @@ function KindItem({ desk, row, open, onOpen, go }: { desk: CoverDesk; row: KindR
         {left ? <Button size="sm" label={`Cover ${left} ${inLine(KIND_NAMES[kind][left === 1 ? 0 : 1])}`} onClick={() => desk.coverKind(kind)}>Cover {left}</Button>
           : <Button size="sm" kind="ghost" icon="check" label={`${name}: covered. Uncover`} title="Uncover" onClick={() => desk.uncoverKind(kind)}>Covered</Button>}
       </div>
-      {open && <ul class="cover-each">{all.slice(0, more ? 2000 : SHORT).map((f, i) => { const on = desk.isUnder(f.page, f.glyphs); return (
+      {open && <ul ref={each} class="cover-each">{all.slice(0, more ? 2000 : SHORT).map((f, i) => { const on = desk.isUnder(f.page, f.glyphs); return (
         <li key={i}><button type="button" class="cover-jump" onClick={() => go(f)}><span>{f.text}</span><i>p. {f.page}</i></button>
           {on ? <IconButton icon="check" size={14} label={`Covered: ${f.text}. Uncover`} title="Uncover" onClick={() => desk.uncoverFound(f)} /> : <Button size="sm" kind="ghost" label={`Cover ${f.text}, page ${f.page}`} onClick={() => desk.coverFound(f)}>Cover</Button>}</li>); })}
-        {!more && all.length > SHORT && <li><Button size="sm" kind="ghost" onClick={() => setMore(true)}>Show all {all.length}</Button></li>}</ul>}
+        {!more && all.length > SHORT && <li><Button size="sm" kind="ghost" onClick={() => { goOn(); setMore(true); }}>Show all {all.length}</Button></li>}</ul>}
     </li>
   );
 }

@@ -1,0 +1,1 @@
+patch: After Show all in the reading log, the references and Cover details the keyboard goes on at the first new row, and a PDF from the web or open times from Schedule no longer take the keyboard from another part of Mini when they arrive

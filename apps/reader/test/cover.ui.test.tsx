@@ -49,6 +49,13 @@ describe("the switch", () => {
 });
 
 describe("covering", () => {
+  it("goes on with the keyboard at the first detail that Show all brought", async () => {
+    const was = PAGES[0]; PAGES[0] = pageOf(Array.from({ length: 50 }, (_, i): [string, number, number] => [`p${i}@post.example`, 50, 50 + i * 14]));
+    await show(); PAGES[0] = was as (typeof PAGES)[number];
+    await press(all(".cover-what")[0]);
+    const before = all(".cover-jump").length, more = by("Show all 50"); more?.focus(); await press(more);
+    expect([all(".cover-jump").length, all(".cover-jump").indexOf(document.activeElement as HTMLElement)]).toEqual([50, before]);
+  });
   it("offers kinds with counts and covers nothing until pressed", async () => {
     const desk = await show();
     expect(all(".cover-kind b").map((b) => b.textContent)).toEqual(["Email address", "Account number", "Amount"]);

@@ -2,6 +2,7 @@
 // the open-a-PDF screen, or as a notice over the PDF that is open.
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
+import { focusLost } from "../keepFocus";
 import { siteOf } from "./home";
 import { howFar, type WebPdf } from "./webPdf";
 import "./webPdf.css";
@@ -12,8 +13,9 @@ const nameOf = (url: string): string => {
 
 export function WebPdfCard({ pdf, onGet, onStop, onBrowser }: { pdf: WebPdf; onGet(url: string): void; onStop(): void; onBrowser(url: string): void }) {
   const card = useRef<HTMLElement>(null);
-  // The button pressed goes away with the state it was in: the keyboard stays on the card.
-  useEffect(() => { if (document.activeElement === document.body) card.current?.focus({ preventScroll: true }); }, [pdf.at]);
+  // The button pressed goes away with the state it was in: the keyboard stays on the card. Not out of the sidebar or another app,
+  // where the person may be by the time the PDF is here or was refused.
+  useEffect(() => { if (focusLost()) card.current?.focus({ preventScroll: true }); }, [pdf.at]);
   const part = pdf.at === "getting" && pdf.total ? Math.min(1, pdf.received / pdf.total) : null;
   return (
     <section ref={card} class="web-pdf" aria-label="PDF from the web" tabIndex={-1} data-at={pdf.at}>

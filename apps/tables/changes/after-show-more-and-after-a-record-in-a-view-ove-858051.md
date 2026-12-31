@@ -1,0 +1,1 @@
+patch: After Show more, and after a record in a view over several apps is finished, the keyboard goes on at the next row and not at the top, and a teammate's change no longer takes the keyboard from another part of Mini

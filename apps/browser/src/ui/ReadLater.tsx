@@ -19,7 +19,7 @@ import { teamNewsCount } from "../teamPassages";
 import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { useStepSettle } from "./rowMotion";
-import { focusFell } from "./focusFell";
+import { focusFell, useGoOn } from "./focusFell";
 import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { LaterReading, type LaterReader } from "./LaterReading";
 import { LaterReadyList, LaterReadyNeeds, LaterReadyOffer } from "./LaterReady";
@@ -113,7 +113,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
   // Shown in another tab, the list starts afresh.
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLUListElement>(null), goOn = useGoOn(list, ".rl-row .lnk");
   // The first page marked as read brings the choice between Unread and All: the person is still looking at the same list, so its row goes and the rest close up.
   // The line that says what was done, with its Undo, comes a moment after the row went.
   const saidRoom = useRef<HTMLDivElement>(null);
@@ -264,7 +264,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
           })}
         </ul>
       )}
-      {rows.length > shown.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + ROWS_STEP)}>{`Show more (${rows.length - shown.length} remaining)`}</Button></div>}
+      {rows.length > shown.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => { goOn(); setLimit((n) => n + ROWS_STEP); }}>{`Show more (${rows.length - shown.length} remaining)`}</Button></div>}
     </>
   );
 }
