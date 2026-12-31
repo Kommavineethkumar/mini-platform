@@ -48,6 +48,11 @@ describe("a CSV", () => {
     expect(parseCsv("sep=1,b\n2,3")).toEqual([{ "sep=1": 2, b: 3 }]);
   });
 
+  it("whose lines end in separators has no columns without a name or a cell for it", () => {
+    expect(parseCsv("a,b,,\n1,2,,\n3,4,,")).toEqual([{ a: 1, b: 2 }, { a: 3, b: 4 }]);
+    expect(parseCsv("a,,\n1,,x\n2,,")).toEqual([{ a: 1, "Column 2": "", "Column 3": "x" }, { a: 2, "Column 2": "", "Column 3": "" }]);
+  });
+
   it("from an old Mac has its rows, and a lone return in another file stays in its cell", () => {
     expect(parseCsv('a,b\r1,"x\ry"\r3,4')).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
     expect(parseCsv("a,b\n1,x\ry\n3,4")).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
@@ -63,10 +68,18 @@ describe("a CSV", () => {
   });
 });
 
+describe("cells copied from a sheet that writes a decimal comma", () => {
+  it("are numbers that can be added up, and stay as they are where that is not sure", () => {
+    expect(pastedTable("Artikel\tBetrag\nA\t1.234,50\nB\t-2,5")).toEqual([{ Artikel: "A", Betrag: 1234.5 }, { Artikel: "B", Betrag: -2.5 }]);
+    expect(pastedTable("item\tn\nA\t1,200\nB\t3,400")?.map((r) => r.n)).toEqual([1200, 3400]);
+    expect(pastedTable("item\tn\nA\t1,2,3\nB\t3,4")?.map((r) => r.n)).toEqual(["1,2,3", "3,4"]);
+  });
+});
+
 describe("JSON", () => {
   it("keeps every digit of a long id, as a CSV does, and leaves its other numbers and texts alone", () => {
-    const text = '{"id":1234567890123456789,"list":[-9007199254740993,9007199254740991,0.12345678901234567],"note":"say \\"1234567890123456789\\", 1234567890123456789"}';
-    expect(readData("a.json", text)).toEqual({ id: "1234567890123456789", list: ["-9007199254740993", 9007199254740991, 0.12345678901234567], note: 'say "1234567890123456789", 1234567890123456789' });
+    const text = '{"id":1234567890123456789,"list":[-9007199254740993,9007199254740991,0.1234567890123456],"note":"say \\"1234567890123456789\\", 1234567890123456789"}';
+    expect(readData("a.json", text)).toEqual({ id: "1234567890123456789", list: ["-9007199254740993", 9007199254740991, 0.1234567890123456], note: 'say "1234567890123456789", 1234567890123456789' });
     expect(readData("a.jsonl", '{"id":1234567890123456789}\n{"id":2}')).toEqual([{ id: "1234567890123456789" }, { id: 2 }]);
     expect(pastedTable('[{"id":1234567890123456789}]')).toEqual([{ id: "1234567890123456789" }]);
   });

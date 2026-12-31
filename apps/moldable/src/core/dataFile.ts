@@ -81,7 +81,7 @@ function readAmounts(rows: Record<string, unknown>[], names: readonly string[]):
   return rows;
 }
 
-// "12,50", "1.234,5" and then also "2.000", as written with a semicolon between the cells. "0,500" alone may be a thousand's comma, so one
+// "12,50", "1.234,5" and then also "2.000", as written with a semicolon or, in cells copied from a sheet, a tab between them. "0,500" alone may be a thousand's comma, so one
 // cell of the column must say which it is.
 const DECIMAL = /^-?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d+)?$/, SURE = /\..*,|,(?!\d{3}$)/;
 /** Turns the columns of numbers written with a decimal comma into numbers. `lines`: the cells as they were written. */
@@ -106,6 +106,8 @@ function records([head = [], ...lines]: string[][], separator = ","): Record<str
   const names: string[] = [], taken = new Set<string>();
   let width = head.length;
   for (const l of lines) width = Math.max(width, l.length);
+  // A line that ends in separators, as sheets often write them, has no more columns for that: one without a name or a cell is left out.
+  while (width > 1 && !head[width - 1]?.trim() && head.length && !lines.some((l) => l[width - 1]?.trim())) width--;
   for (let i = 0; i < width; i++) {
     const base = head[i]?.trim() || `Column ${i + 1}`;
     let name = base;
@@ -114,7 +116,8 @@ function records([head = [], ...lines]: string[][], separator = ","): Record<str
     taken.add(name);
   }
   const rows = readAmounts(lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")]))), names);
-  return separator === ";" ? readDecimalCommas(rows, lines, names) : rows;
+  // Between commas a decimal comma is in quotes, and may as well be a list: "1,5".
+  return separator !== "," ? readDecimalCommas(rows, lines, names) : rows;
 }
 
 /** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
@@ -175,7 +178,7 @@ export function pastedTable(text: string, before = ""): Record<string, unknown>[
   if (rows.length < 2 || width < 2) return null;
   if (rows.some((r) => r.length !== width || CODE.test(r[0])) || rows.every((r) => !r[0].trim())) return null;
   const named = rows[0].every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
-  return records(named ? rows : [[], ...rows]);
+  return records(named ? rows : [[], ...rows], "\t");
 }
 
 const OTHER_SHEETS = new Set(["ods", "numbers"]);
