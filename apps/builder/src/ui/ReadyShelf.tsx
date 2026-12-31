@@ -322,6 +322,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, team, onDescribe, onC
                 <input type="search" class="bd-apps-search-in" aria-label="Search ready-made apps" placeholder={`Search ${all.length} apps`} value={query}
                   onInput={(e) => setQuery(e.currentTarget.value)}
                   onKeyDown={(e) => {
+                    if (e.isComposing || e.keyCode === 229) return; // Enter and Escape belong to the input method while it is open
                     if (e.key === "Enter" && words && shown[0]) { e.preventDefault(); setOpen(shown[0]); }
                     else if (e.key === "ArrowDown" && shown.length) { e.preventDefault(); page.current?.querySelector<HTMLElement>("[data-grid-focus]")?.focus(); }
                   }} />

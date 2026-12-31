@@ -70,7 +70,7 @@ function LeafBox({ leaf, onKeep }: { leaf: Leaf; onKeep: (v: Leaf["value"]) => v
       {was.length > 80 || was.includes("\n")
         ? <textarea {...shared} rows={3} />
         : <input {...shared} type="text" inputMode={typeof leaf.value === "number" ? "decimal" : undefined}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); keep(); } else if (e.key === "Escape" && now !== was) { e.preventDefault(); e.stopPropagation(); setTyped({ was, now: was }); setWrong(""); } }} />}
+            onKeyDown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") { e.preventDefault(); keep(); } else if (e.key === "Escape" && now !== was) { e.preventDefault(); e.stopPropagation(); setTyped({ was, now: was }); setWrong(""); } }} />}
       {wrong && <span class="bd-dv-wrong" role="alert">{wrong}</span>}
     </label>
   );
