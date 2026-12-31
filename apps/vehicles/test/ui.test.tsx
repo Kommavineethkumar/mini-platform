@@ -163,6 +163,15 @@ describe("with a car", () => {
     await press("Save changes", top());
     expect(rows()[0]).toContain("377 days left · 5 Jan 2028");
   });
+  it("keeps the end of the month when it goes on by half a year twice", async () => {
+    await mount();
+    await press("Road tax"); await type("Last day", "2027-08-31");
+    await press("6 months on", top()); expect(field("Last day").value).toBe("2028-02-29");
+    await press("6 months on", top()); expect(field("Last day").value).toBe("2028-08-31");
+    await press("1 year on", top()); expect(field("Last day").value).toBe("2029-08-31");
+    // Another day that is typed is where it goes on from.
+    await type("Last day", "2028-02-29"); await press("6 months on", top()); expect(field("Last day").value).toBe("2028-08-29");
+  });
   it("offers the odometer for a service, not for insurance", async () => {
     await mount();
     await press("Next service");
@@ -203,9 +212,11 @@ describe("what the page works out by itself", () => {
     await run("vehicles.fill.v1", { odometer: 900, amount: 30, cost: 9000, day: "2025-12-30" });
     await mount();
     expect(figure("Spent in 2026")).toBeUndefined();
+    // Until something is written down in the new year, the one that ended stays in sight.
+    expect(figure("Spent in 2025")).toBe("₹9,000");
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 }); await run("vehicles.fill.v1", { odometer: 1400, amount: 30 }); await run("vehicles.work.v1", { what: "Service", cost: 5400.5 });
     await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.vehicles", workspace: "local:ws_1", key: "work:x" }); }); await settle(90);
-    expect(figure("Spent in 2026")).toBe("₹8,400.50₹3,000 on fuel, 1 has no cost");
+    expect(figure("Spent in 2026")).toBe("₹8,400.50₹3,000 on fuel, 1 has no cost"); expect(figure("Spent in 2025")).toBeUndefined();
   });
 
   it("says while the odometer is typed how far it went, and when the number is lower than last time", async () => {

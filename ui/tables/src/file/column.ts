@@ -11,8 +11,10 @@ const TOP = 9;
 /** More digits than this are what a sum happened to leave, not how anyone writes. */
 const MOST_USUAL = 4;
 
+const LAKHS = /\d,\d{2},\d{3}(?!\d)/, THREES = /\d,\d{3},\d{3}(?!\d)/;
+
 /** How a workbook's number is shown, as far as a column cares (formats.ts). */
-export interface NumberLook { sign: string; form: string; before: boolean; decimals: number; code: boolean }
+export interface NumberLook { sign: string; form: string; before: boolean; decimals: number; code: boolean; lakh?: boolean }
 
 export class Tally {
   filled = 0;
@@ -24,6 +26,8 @@ export class Tally {
   codes = 0;
   /** Noughts without a sign, which are as good as any percentage. */
   noughts = 0;
+  /** Large numbers with their thousands apart in lakhs (12,34,567), and in threes (1,234,567). */
+  lakhs = 0; threes = 0;
   /** How many numbers have so many decimals, read each way. */
   readonly pointDecimals = new Int32Array(TOP + 1);
   readonly commaDecimals = new Int32Array(TOP + 1);
@@ -60,6 +64,7 @@ export class Tally {
     if (any) {
       if (a) { this.points += way; this.pointDecimals[Math.min(TOP, a.decimals)] += way; if (!b) this.onlyPoint += way; }
       if (b) { this.commas += way; this.commaDecimals[Math.min(TOP, b.decimals)] += way; if (!a) this.onlyComma += way; }
+      if (marked && s.length > 7) { if (LAKHS.test(s)) this.lakhs += way; else if (THREES.test(s)) this.threes += way; }
       this.sign(any.sign, any.form, any.before, any.unit, way);
       if (!any.n && !any.sign) this.noughts += way;
       return;
@@ -83,6 +88,7 @@ export class Tally {
     const d = Math.min(TOP, decimals);
     this.pointDecimals[d] += way; this.commaDecimals[d] += way;
     if (look.code) this.codes += way;
+    if (look.lakh) this.lakhs += way;
     if (nought && !look.sign) this.noughts += way;
     this.sign(look.sign, look.form, look.before, false, way);
   }
@@ -93,7 +99,7 @@ export class Tally {
 
   copy(): Tally {
     const t = new Tally();
-    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "noughts", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
+    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "noughts", "lakhs", "threes", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
     t.pointDecimals.set(this.pointDecimals); t.commaDecimals.set(this.commaDecimals);
     for (const [k, v] of this.signs) t.signs.set(k, { ...v });
     return t;
@@ -159,7 +165,7 @@ export function settle(name: string, t: Tally, habits: Habits, runs: boolean): {
     let decimals = 0;
     for (let i = TOP; i > 0; i--) if (steps[i] > 0) { decimals = i; break; }
     const usual = steps.findIndex((n, i) => i > 0 && i <= MOST_USUAL && n * 2 > numbers);
-    const { column, how } = made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, ...(usual > 0 ? { usual } : {}), percent: one?.[0] === "%" },
+    const { column, how } = made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, ...(usual > 0 ? { usual } : {}), ...(t.lakhs > t.threes ? { lakh: true as const } : {}), percent: one?.[0] === "%" },
       left.length < 2 && t.codes * 2 < numbers && !(runs && !one) && !namesThings(name), one?.[1].unit ? one[0] : "");
     return { column, how: noPercent ? { ...how, noPercent } : how };
   }

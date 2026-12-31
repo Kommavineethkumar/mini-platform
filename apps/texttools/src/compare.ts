@@ -1,5 +1,5 @@
 // Which words were added and which were taken away between two texts.
-import { counted, num } from "./count";
+import { counted, num, oneEnding } from "./count";
 
 export type Kind = "same" | "added" | "removed";
 export interface Part { kind: Kind; text: string }
@@ -11,8 +11,11 @@ const STEPS = 1500;
 const WHOLE = "\\p{RI}\\p{RI}|\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}]*(?:\\u200D\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*)*|[\\d#*]\\uFE0F?\\u20E3";
 /** Words, marks and spaces, each on its own. Chinese and Japanese letters count one by one. */
 const TOKEN = new RegExp(`${WHOLE}|${/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|\n|[^\S\n]+|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{M}\p{N}'’\p{Join_Control}])+|[^\s\p{L}\p{M}\p{N}]/u.source}`, "gu");
-export const tokens = (t: string): string[] => t.replace(/\r\n?/g, "\n").match(TOKEN) ?? [];
+export const tokens = (t: string): string[] => oneEnding(t).match(TOKEN) ?? [];
 const isWord = (t: string): boolean => /[\p{L}\p{N}]/u.test(t) && !t.endsWith("\u20E3");
+
+/** An é is one character, or an e with its accent behind it: the same word to whoever reads it. */
+const alike = (a: string | undefined, b: string | undefined): boolean => a === b || (a !== undefined && b !== undefined && a.normalize("NFC") === b.normalize("NFC"));
 
 /** Myers' shortest way from a to b, or null when it takes more than STEPS. */
 function way(a: readonly string[], b: readonly string[]): Part[] | null {
@@ -23,7 +26,7 @@ function way(a: readonly string[], b: readonly string[]): Part[] | null {
     for (let k = -d; k <= d; k += 2) {
       const down = k === -d || (k !== d && (v[mid + k - 1] ?? 0) < (v[mid + k + 1] ?? 0));
       let x = down ? (v[mid + k + 1] ?? 0) : (v[mid + k - 1] ?? 0) + 1;
-      while (x < n && x - k < m && a[x] === b[x - k]) x += 1;
+      while (x < n && x - k < m && alike(a[x], b[x - k])) x += 1;
       v[mid + k] = x;
       if (x >= n && x - k >= m) { found = d; break search; }
     }
@@ -44,8 +47,8 @@ function way(a: readonly string[], b: readonly string[]): Part[] | null {
 export function compare(before: string, after: string): Compared {
   const a = tokens(before), b = tokens(after);
   let head = 0, tail = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  while (head < a.length && head < b.length && alike(a[head], b[head])) head += 1;
+  while (tail < a.length - head && tail < b.length - head && alike(a[a.length - 1 - tail], b[b.length - 1 - tail])) tail += 1;
   const x = a.slice(head, a.length - tail), y = b.slice(head, b.length - tail), found = way(x, y);
   const middle = found ?? [{ kind: "removed" as const, text: x.join("") }, { kind: "added" as const, text: y.join("") }];
   const added = found ? found.filter((p) => p.kind === "added" && isWord(p.text)).length : y.filter(isWord).length;

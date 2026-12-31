@@ -2,6 +2,7 @@
 // titles. Out: everything, in columns this can read back. Pure.
 //
 // The column names of Goodreads and Letterboxd are written from what is known of their exports, not checked against a fresh one.
+import { dayOrder, readDay as dayIn } from "@mini/bring/day";
 import { readDay } from "./days";
 import { LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
 import { type KeptThought, readThoughtsCell, THOUGHTS_MAX, thoughtsCell } from "./thoughts";
@@ -35,6 +36,19 @@ export function parseCsv(text: string): Csv {
   // What stands after a mark that never closes is not a row anybody wrote.
   if (quoteAt) out.unclosedAt = quoteAt; else if (cell || row.length) endRow();
   return out;
+}
+
+/** What a file knows of titles that are here and not finished, when it has them as finished: a list that is exported again a year later. */
+export interface Ended { id: string; name: string; fields: { state: "finished"; ended?: string; stopped?: boolean; verdict?: Title["verdict"] } }
+export function endedIn(rows: readonly Row[], items: readonly Given[]): Ended[] {
+  const there = new Shelf(rows), seen = new Set<string>();
+  return items.flatMap((g): Ended[] => {
+    const t = g.state === "finished" ? there.find(g) : undefined;
+    // Finished before it was begun once more: that is the time before this one.
+    if (!t || t.state === "finished" || t.soon || seen.has(t.id) || (g.ended && (t.before?.includes(g.ended) || (t.before?.length && t.began && g.ended < t.began)))) return [];
+    seen.add(t.id);
+    return [{ id: t.id, name: t.name, fields: { state: "finished", ...(g.ended ? { ended: g.ended } : {}), ...(g.stopped ? { stopped: true } : {}), ...(g.verdict ? { verdict: g.verdict } : {}) } }];
+  });
 }
 
 /** A cell that starts like this can run as a formula in a spreadsheet. An apostrophe in front keeps it text. */
@@ -86,12 +100,14 @@ const STATE_CELL: Record<string, State | "stopped"> = Object.fromEntries([
 ]);
 
 /** What the person said about a file that does not say it itself. */
-export interface Said { kind?: Kind; state?: State }
+export interface Said { kind?: Kind; state?: State; /** Whether 03/12/2026 is in December. It counts only when the file's other days do not settle it. */ dayFirst?: boolean }
 export interface ListRead {
   source: "Goodreads" | "Letterboxd" | "own" | "other";
   items: Given[]; left: { line: number; text: string; why: string }[];
   /** What the file does not say, and what goes for all of it until the person chooses. */
   asks: { kind: boolean; state: boolean }; kind: Kind; state: State;
+  /** Set when the days in the file can be read in two ways: one of them, and which way it is read for now, if any. */
+  unsure?: { text: string; dayFirst?: boolean };
   /** Sentences on what was changed, joined or left empty on the way. */
   notes: string[];
 }
@@ -118,7 +134,10 @@ export function readList(text: string, fileName: string, said: Said, today: stri
 
   const cellOf = (cells: readonly string[], c: Column): string => { const v = (cells[at[c]] ?? "").trim(); return own && /^'+[=+\-@]/.test(v) ? v.slice(1) : v; };
   const ratings = data.map((r) => Number.parseFloat(cellOf(r, "rating").replace(",", "."))).filter(Number.isFinite), outOf = Math.max(5, ...ratings) > 5 ? 10 : 5;
-  const out: ListRead = { source, items: [], left: [], asks, kind, state, notes: [] };
+  // A spreadsheet that saved the file again writes 12/3/2026 for 2026-12-03. Any day past the 12th in the file says which number is the day.
+  const order = dayOrder(data.flatMap((r) => (["added", "began", "ended", "out", "until"] as const).map((c) => cellOf(r, c)).concat(cellOf(r, "before").split(/\s+/)))), dayFirst = order.dayFirst ?? said.dayFirst;
+  const dayOf = (v: string): string | undefined => { const d = readDay(v); if (d && d !== "unclear") return d; const a = dayIn(v, true), b = dayIn(v, false); return (a && b && a !== b ? (dayFirst === undefined ? undefined : dayFirst ? a : b) : a ?? b) ?? undefined; };
+  const out: ListRead = { source, items: [], left: [], asks, kind, state, notes: [], ...(order.unclear ? { unsure: { text: order.unclear, ...(dayFirst === undefined ? {} : { dayFirst }) } } : {}) };
   let joined = 0, noDay = 0, shortened = 0, rated = 0, thoughtsCut = 0;
   const shelves = new Map<string, number>(), shelf = new Shelf<Given>([]);
 
@@ -130,7 +149,7 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     if (!itsKind) { leave(`Its kind, ${oneLine(kindCell, 30)}, is not a film, series, book, podcast or game`); return; }
     const g: Given = { name, kind: itsKind };
     for (const c of ["by", "from", "where"] as const) { const v = oneLine(cell(c), LINE_MAX); if (v) g[c] = v; }
-    const day = (c: Column): string | undefined => { const v = cell(c); if (!v) return undefined; const d = readDay(v); if (d && d !== "unclear" && d <= today) return d; noDay++; return undefined; };
+    const day = (c: Column): string | undefined => { const v = cell(c); if (!v) return undefined; const d = dayOf(v); if (d && d <= today) return d; noDay++; return undefined; };
     const whole = (c: Column, max: number): number | undefined => { const n = Number(cell(c) || Number.NaN); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined; };
     const lastYear = Number(today.slice(0, 4)) + YEARS_AHEAD, year = whole("year", lastYear), place = whole("next", TITLES_MAX);
     if (place) g.next = place;
@@ -142,10 +161,10 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     // Goodreads names its own three shelves among the person's, and writes theirs with hyphens.
     const lists = listNames(own ? ownLists(cell("lists")) : cell("lists").split(/[;,]/).map((l) => l.trim().replace(/[-_]+/g, " ")).filter((l) => !STATE_CELL[keyOf(l)]).map((l) => l.trim()).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`));
     if (lists.length) g.lists = lists;
-    const last = readDay(cell("until"));
-    if (last && last !== "unclear" && Number(last.slice(0, 4)) <= lastYear) g.until = last;
-    const comes = readDay(cell("out"));
-    if (comes && comes !== "unclear" && Number(comes.slice(0, 4)) <= lastYear) g.out = comes;
+    const last = dayOf(cell("until"));
+    if (last && Number(last.slice(0, 4)) <= lastYear) g.until = last;
+    const comes = dayOf(cell("out"));
+    if (comes && Number(comes.slice(0, 4)) <= lastYear) g.out = comes;
     const length = LENGTHS.find((l) => keyOf(LENGTH_WORD[l]) === keyOf(cell("length")));
     if (length) g.length = length;
 
@@ -161,7 +180,7 @@ export function readList(text: string, fileName: string, said: Said, today: stri
       const stars = Number.parseFloat(cell("rating").replace(",", ".")) * (outOf === 10 ? 0.5 : 1), said = VERDICTS.find((v) => keyOf(VERDICT_WORD[v]) === keyOf(cell("verdict")));
       if (said) g.verdict = said; else if (stars > 0) { g.verdict = stars >= 4 ? "loved" : stars >= 2.5 ? "fine" : "notForMe"; rated++; }
     }
-    const before = cell("before").split(/\s+/).filter((d) => readDay(d) === d && d <= today);
+    const before = cell("before").split(/\s+/).flatMap((v) => { const d = dayOf(v); return d && d <= today ? [d] : []; });
     if (before.length) g.before = before;
     // Goodreads writes a review as a page. In this app's own file a “<” is one that the person typed.
     const noted = cell("notes"), notes = (own ? noted : noted.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]{1,200}>/g, "")).replace(/\r\n?/g, "\n").trim();

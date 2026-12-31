@@ -151,7 +151,8 @@ export function App() {
     : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
   );
 
-  const year = today.slice(0, 4), spent = v && book ? spentIn(book, year) : null;
+  // In the first days of January it is the year that just ended that a person asks about.
+  const thisYear = today.slice(0, 4), spentNow = v && book ? spentIn(book, thisYear) : null, year = spentNow ? thisYear : String(Number(thisYear) - 1), spent = spentNow ?? (book ? spentIn(book, year) : null);
   const figures: { name: string; value: string; sub?: string }[] = v && book ? [
     ...(book.economy === undefined ? [] : [{ name: isUse(v) ? (v.fuel === "kwh" ? "Power used" : "Fuel used") : v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
     ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),

@@ -72,3 +72,16 @@ it("an SVG opens as its code, and Picture draws what is typed, never as part of 
   expect(root.querySelector(".pic-stage img")?.getAttribute("src")).toMatch(/^blob:/);
   expect(root.querySelector(".pic-stage svg rect[width='48']")).toBeNull();
 });
+
+it("a picture that could not be read for a moment is back when the window is", async () => {
+  await click('.trow[title="a.png"]');
+  await vi.waitFor(() => { expect(root.querySelector<HTMLImageElement>(".pic-stage img")?.src).toMatch(/^blob:/); }, 5_000);
+  const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+  const stat = mocks.stat.getMockImplementation();
+  mocks.stat.mockImplementation(async () => { throw Object.assign(new Error("away"), { code: "network_error" }); });
+  await back();
+  expect(root.querySelector(".pic-none")?.textContent).toContain("Can't reach Mini right now");
+  if (stat) mocks.stat.mockImplementation(stat);
+  await back();
+  await vi.waitFor(() => { expect(root.querySelector<HTMLImageElement>(".pic-stage img")?.src).toMatch(/^blob:/); }, 2_000);
+});

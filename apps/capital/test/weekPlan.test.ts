@@ -24,6 +24,8 @@ it("keeps an hour's own time on another day where that is free, else takes the f
   expect(slotOn([old], old, THU, at(10, 13))).toBe("11:00");
   expect(slotOn([old], old, THU, at(23, 13))).toBeNull();
   expect(slotOn([h], h, "2026-12-23", at(10))).toBeNull();
+  // The one before it goes on past midnight.
+  expect(slotOn([row("late", "2026-12-25", "23:30")], row("night", "2026-12-24", "00:00"), "2026-12-26", at(10))).toBe("09:00");
 });
 
 it("starts the week on Monday where the device does not say", () => {

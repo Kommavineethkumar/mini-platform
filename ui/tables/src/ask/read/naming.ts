@@ -71,7 +71,10 @@ export function meantAsName(draft: Draft, i: number, word: string): boolean {
   }
   // "US" and "IT" are no "us" and "it".
   if (/^\p{Lu}+$/u.test(line.raws[i]) && /\p{Ll}/u.test(line.raws.join("")) && word !== "i" && valueNamed(sheet, [word])) return true;
-  // A value that is an everyday word: only straight after the column it is in.
+  // "How many are not paid", in a table with a status Paid. "Who paid" may still ask for the money.
+  const said = valueNamed(sheet, [word]);
+  if (said && new Set(said.hits.map((h) => h.col)).size === 1 && (back(1) === "not" || (word === "paid" && /^(is|are|was|were)$/.test(back(1))))) return true;
+  // A value that is an everyday word: otherwise only straight after the column it is in.
   const col = line.ref(back(b), "col") ?? (b === 2 && line.ref(back(3), "col"));
   const beside = [...(col ? col.cols : []), ...namedInPart(sheet, [next || "?"])];
   return !!valueNamed(sheet, [word])?.hits.some((h) => beside.includes(h.col));

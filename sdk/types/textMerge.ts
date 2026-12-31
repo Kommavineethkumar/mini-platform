@@ -89,8 +89,11 @@ function slid(base: readonly string[], hunks: readonly Hunk[]): Hunk[] {
 const wordsBetween = (base: readonly string[], a: Hunk, b: Hunk): number =>
   base.slice(Math.min(a.end, b.end), Math.max(a.start, b.start)).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
-/** A line's words, the spaces between them and each other mark, in order: joined, they are the line again. */
-const WORD = /\s+|[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
+/**
+ * A line's words, the spaces between them and each other mark, in order: joined, they are the line again. Vowels that a script writes as
+ * marks (Hindi, Tamil, Arabic) and the joiners between letters belong to their word, and an emoji made of several is one mark.
+ */
+const WORD = /\s+|[\p{L}\p{M}\p{N}_\u200c\u200d]+(?:['’-][\p{L}\p{M}\p{N}_\u200c\u200d]+)*|\p{RI}{2}|[^\s\p{L}\p{M}\p{N}_\u200c\u200d](?:[\p{M}\p{Emoji_Modifier}]|\u200d[^\s\p{L}\p{M}\p{N}_\u200c\u200d])*/gu;
 export const wordsOf = (line: string): string[] => line.match(WORD) ?? [];
 
 /**

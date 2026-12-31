@@ -83,6 +83,20 @@ describe("Capital worker", () => {
     await worker["capital.task.update.v1"]({id:"t",status:"completed"},ctx);
     await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/status must be one of/);
   });
+  it("changes what a task for the Agent says, and takes each change back while nothing came after it", async () => {
+    const {ctx} = fake();
+    type Task = {task: Record<string, unknown>; undo: {action: "capital.task.update.v1"; input: {id: string}}};
+    const run = (input: Record<string, unknown>) => worker["capital.task.update.v1"](input,ctx) as Promise<Task>;
+    const {task} = await worker["capital.task.queue.v1"]({title:"Sort mail",instructions:"By sender"},ctx) as Task, id = String(task.id);
+    const words = await run({id,title:"Sort the mail",instructions:""});
+    expect(words.task).toMatchObject({title:"Sort the mail",instructions:"",status:"inbox"});
+    expect((await run(words.undo.input)).task).toMatchObject({title:"Sort mail",instructions:"By sender",status:"inbox"});
+    const over = await run({id,status:"cancelled"});
+    await run({id,title:"Sort all mail"});
+    await expect(run(over.undo.input)).rejects.toMatchObject({code:"conflict"});
+    await expect(run({id})).rejects.toMatchObject({code:"invalid_input"});
+    await expect(run({id,title:" "})).rejects.toMatchObject({code:"invalid_input"});
+  });
   it("sends only explicitly approved promotion fields", async () => {
     const {ctx,calls} = fake();
     await worker["capital.promote.teamboard.v1"]({title:"Share", notes:"Approved", score:5, focus:4, privateNotes:"secret", expectedWorkspace:"local:one"},ctx);

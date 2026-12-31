@@ -3,7 +3,7 @@
 // command bar and the Reminders page use; here it only gets the shape an app's action takes (@mini/types/widgetWhen).
 import { repeatSaid } from "@mini/types/reminderDays";
 import type { WidgetWhen } from "@mini/types/widgetWhen";
-import { clockSaid, dateOrder, lengthInLine, parseQuickAdd, startOfDay, type DateOrder, type QuickReminder } from "./quickAdd";
+import { clockSaid, dateOrder, lengthInLine, nextHour, parseQuickAdd, startOfDay, type DateOrder, type QuickReminder } from "./quickAdd";
 import { dayLabel, dayOfTime } from "./widgetTyped";
 
 export interface TypedWhen { title: string; /** What will happen, in words: "Tomorrow, Fri 25 Dec, 6:00 PM". */ label: string; when: WidgetWhen; /** The words say no time: this is the box's own guess. */ guess: boolean }
@@ -46,7 +46,7 @@ export function typedWhen(words: string, now = Date.now()): TypedWhen | null {
 }
 /** The words left as they are, for a time the person took off: the next full hour. */
 export function plainWhen(words: string, now = Date.now()): TypedWhen {
-  const at = Math.ceil((now + 60_000) / 3_600_000) * 3_600_000;
+  const at = nextHour(now);
   return { title: words.trim(), label: momentLabel(at, now), guess: true, when: { at: withOffset(at), ...zoneHere() } };
 }
 /** "Pasta 9 min", "25 min", "1 h 30 min for the roast". Null when the words say no length. */

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
 import { columnFoot } from "../core/columnFoot";
+import { writtenDays } from "../core/writtenDays";
 import { shownDate } from "../core/shownDate";
 import { rowsWith } from "../core/tableText";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
@@ -100,13 +101,14 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   const { limit, more } = useLimit();
   const sorted = useMemo(() => {
     if (!sort) return rows;
-    const byCell = [...rows].sort((a, b) => sort.dir * compareCells(a.cells[sort.col] ?? "", b.cells[sort.col] ?? ""));
+    const of = (r: Spec<"table">["rows"][number]) => r.cells[sort.col] ?? "", days = writtenDays(every.map(of).filter(Boolean));
+    const byCell = [...rows].sort((a, b) => sort.dir * (days ? compareCells(of(a) && days(of(a)), of(b) && days(of(b))) : compareCells(of(a), of(b))));
     if (groupBy === undefined) return byCell;
     // A grouped table sorts within each group: the groups keep their order.
     const order = new Map<string, number>();
     for (const r of rows) if (!order.has(r.group ?? "")) order.set(r.group ?? "", order.size);
     return byCell.map((r, k) => ({ r, k })).sort((a, b) => (order.get(a.r.group ?? "") ?? 0) - (order.get(b.r.group ?? "") ?? 0) || a.k - b.k).map((x) => x.r);
-  }, [rows, sort, groupBy]);
+  }, [rows, every, sort, groupBy]);
   useEffect(() => {
     if (shownRows) shownRows.current = sorted;
     return () => { if (shownRows) shownRows.current = undefined; };

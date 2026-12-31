@@ -18,6 +18,13 @@ function exposed<C extends Function>(real: C, statics: string[] = []): C {
 
 const ObjectFacade = Object.freeze({
   ...namespace(Object, ["keys", "values", "entries", "fromEntries", "freeze", "isFrozen", "is", "hasOwn"]),
+  /** The items of a list under the word each one is given: the first step of most sums over a table. */
+  groupBy(items: Iterable<unknown>, key: (item: unknown, i: number) => unknown) {
+    const groups = new Map<string, unknown[]>();
+    let i = 0;
+    for (const item of items) { const k = String(key(item, i++)), had = groups.get(k); if (had) had.push(item); else groups.set(k, [item]); }
+    return Object.fromEntries(groups);
+  },
   // A function is not a target: most that a script can name are shared with the app (interp.ts `notOwn`).
   assign(target: object, ...from: unknown[]) { if (typeof target === "function") throw new TypeError("Object.assign cannot change a function"); return Object.assign(target, ...from); },
 });

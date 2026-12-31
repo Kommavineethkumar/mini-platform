@@ -1,9 +1,7 @@
 // The line under a table sorted by a column of numbers: what the rows found add up to, their average, and the ends. Pure.
 import { isId } from "./columns";
-import { numberInFull as said } from "./lineScale";
+import { averageSaid, numberInFull as said } from "./lineScale";
 import { str } from "./views";
-
-const averageSaid = (n: number): string => (Math.abs(n) >= 1 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : said(Number(n.toPrecision(3))));
 
 /**
  * "sold: sum 19 · average 9.5 · smallest 7 · largest 12", or null when the column holds anything but numbers in these rows, or fewer

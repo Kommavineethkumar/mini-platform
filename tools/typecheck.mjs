@@ -44,10 +44,13 @@ function runTsc(tscBin, pkg, buildInfoFile) {
     child.on("error", (err) => {
       resolvePromise({ pkg, ok: false, ms: performance.now() - t0, output: String(err) });
     });
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       resolvePromise({
         pkg,
         ok: code === 0,
+        // Killed rather than finished: by the system when memory runs out (SIGKILL, or 137 through the shell of `.bin/tsc`),
+        // or by Node at its heap limit (SIGABRT, 134). It found no type error, and it wrote nothing.
+        killed: signal === "SIGKILL" || signal === "SIGABRT" || code === 137 || code === 134,
         ms: performance.now() - t0,
         output: Buffer.concat(chunks).toString("utf8"),
       });
@@ -121,10 +124,24 @@ export async function runTypecheck(argv = process.argv.slice(2), root = REPO_ROO
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, toRun.length) }, () => worker()));
 
+    // A check that was killed says nothing about the types. Side by side, the large packages can need more memory than
+    // the machine has, so each of those runs once more by itself.
+    for (const lost of failures.filter((f) => f.killed)) {
+      const item = toRun.find((x) => x.pkg === lost.pkg);
+      const again = await runTsc(tscBin, item.pkg, join(buildInfoDir, `${item.pkg.slug}.tsbuildinfo`));
+      failures.splice(failures.indexOf(lost), 1);
+      if (again.ok) {
+        try { writeFileSync(item.marker, `${Date.now()}\n`); } catch {}
+      } else {
+        failures.push(again);
+      }
+    }
+
     const elapsed = formatDuration(performance.now() - t0);
     if (failures.length > 0) {
       for (const f of failures) {
-        console.error(`✗ typecheck failed: ${f.pkg.relDir} (${formatDuration(f.ms)})`);
+        const why = f.killed ? ": stopped before it finished, most likely out of memory" : "";
+        console.error(`✗ typecheck failed: ${f.pkg.relDir} (${formatDuration(f.ms)})${why}`);
         if (f.output.trim()) console.error(f.output.trimEnd());
       }
       console.error(`✗ typecheck: ${failures.length} failed, ${toRun.length - failures.length} passed, ${cached.length} cached in ${elapsed}`);

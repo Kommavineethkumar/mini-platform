@@ -45,6 +45,17 @@ describe("expressions", () => {
 });
 
 describe("statements and functions", () => {
+  it("lets a function written as a value call itself by its name, which nothing outside sees", async () => {
+    expect(await val("const f = function g(n) { return n < 2 ? 1 : n * g(n - 1); }; f(5)")).toBe(120);
+    expect((await err("const f = function g() { return 1; }; f(); g()")).message).toBe("g is not defined");
+    // A method is no such function: its name is only a property.
+    expect(await val("const total = () => 3; const o = { total() { return total() * 2; } }; o.total()")).toBe(6);
+  });
+
+  it("comes to the value of a try, not to what its finally tidies up", async () => {
+    expect(await val("let open = true; try { 7 } finally { open = false; }")).toBe(7);
+  });
+
   it("runs loops, break/continue, switch and try/catch/finally", async () => {
     expect(await val("let s = 0; for (let i = 0; i < 10; i++) { if (i % 2) continue; if (i > 6) break; s += i; } s")).toBe(12);
     expect(await val("let s = ''; for (const c of 'abc') s += c.toUpperCase(); for (const k in {x: 1, y: 2}) s += k; s")).toBe("ABCxy");
