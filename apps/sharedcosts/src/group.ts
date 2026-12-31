@@ -135,13 +135,18 @@ const count = (v: unknown): number => (typeof v === "number" && Number.isSafeInt
 const readTeammate = (v: unknown): Teammate | null => (isObj(v) && text(v.id) ? { id: text(v.id), name: text(v.name) } : null);
 const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= MAX_MINOR;
 
-export function readGroup(v: unknown): Group | null {
-  if (!isObj(v) || !text(v.id) || !text(v.name).trim() || !isCurrency(v.currency)) return null;
+export function readPeople(v: unknown): Person[] {
   const people: Person[] = [];
-  for (const p of list(v.people)) {
+  for (const p of list(v)) {
     if (!isObj(p) || !text(p.id) || !text(p.name).trim() || people.some((x) => x.id === p.id)) continue;
     people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}), ...(text(p.user) ? { user: text(p.user) } : {}), ...(p.hasLeft === true ? { hasLeft: true as const } : {}) });
   }
+  return people;
+}
+
+export function readGroup(v: unknown): Group | null {
+  if (!isObj(v) || !text(v.id) || !text(v.name).trim() || !isCurrency(v.currency)) return null;
+  const people = readPeople(v.people);
   const team = readTeam(v.team);
   if (!people.length && !team?.unread) return null;
   const sums = isObj(v.sums) ? v.sums : {};

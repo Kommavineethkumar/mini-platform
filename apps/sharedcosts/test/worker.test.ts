@@ -396,6 +396,18 @@ describe("people", () => {
     await takeBack(gone.undo);
     expect(await states()).toHaveLength(3);
   });
+  it("are back with a deleted cost that they were in, since it would not add up without them", async () => {
+    const group = await goa(["Ana", "Ben"]), { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 10, items: [{ what: "Tea", amount: 10, for: ["Me", "Ben"] }] });
+    const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id });
+    await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
+    await run("sharedcosts.person.save.v1", { group, name: "Ben" });
+    await run("sharedcosts.cost.add.v1", { what: "Soap", amount: 6 });
+    const back = await takeBack(gone.undo) as { entry: unknown; group: unknown; message: string };
+    expect(back.message).toBe("Brought back Tea, ₹10, in Goa. Ben 2 is back in the group with it.");
+    expect(back.group).toMatchObject({ people: ["Me", "Ana", "Ben", "Ben 2"] });
+    expect(back.entry).toMatchObject({ what: "Tea", shares: [{ person: "Me", part: 5 }, { person: "Ben 2", part: 5 }], items: [{ for: ["Me", "Ben 2"] }] });
+    expect(await states()).toEqual(["You get back ₹9", "Ana owes ₹2", "Ben owes ₹2", "Ben 2 owes ₹5"]);
+  });
   it("are never the person again under their own name, and someone else called that is told apart", async () => {
     await run("sharedcosts.myname.set.v1", { name: "Asha" });
     const twice = "asha is your own name, and you are in the group already. Leave it out. For someone else called asha, add something to tell you apart, like asha B.";

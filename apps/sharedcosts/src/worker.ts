@@ -408,9 +408,10 @@ export default defineWorker<Actions>({
   async "sharedcosts.entry.restore.v1"(input, ctx) {
     const id = input?.id, group = groupOfEntry(id);
     const r = await change(ctx, group, (d) => {
-      const e = d.unbin(id);
+      const were = d.group.people.length, e = d.unbin(id), back = d.group.people.slice(were).map((p) => p.name);
       d.put(e);
-      return saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
+      const answer = saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
+      return back.length ? () => { const r = answer(); return { ...r, message: `${r.message} ${andWords(back)} ${back.length === 1 ? "is" : "are"} back in the group with it.` }; } : answer;
     });
     if (!r.entry.inSpending) return withSpending(ctx, r);
     // Its share comes back when it was taken out with it, and not when the person had taken it out before.
