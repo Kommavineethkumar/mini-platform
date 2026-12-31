@@ -187,5 +187,8 @@ export function masked(line: string, ranges: readonly Range[]): string {
   return at ? out + line.slice(at) : line;
 }
 
-/** The same for a command or a message shown outside the terminal's own lines. */
-export const maskedText = (text: string): string => text.split("\n").map((l) => masked(l, secretRanges(l))).join("\n");
+/** The same for a command or a message shown outside the terminal's own lines: with the lines of a private key in it. */
+export function maskedText(text: string): string {
+  const lines = text.split("\n"), found = coverLines(lines, startsInKey(lines));
+  return lines.map((l, i) => masked(l, found[i] ?? [])).join("\n");
+}
