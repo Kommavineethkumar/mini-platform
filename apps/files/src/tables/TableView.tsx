@@ -40,8 +40,9 @@ function Foot({ col, sum }: { col: Column; sum: Sum }) {
   </dl>;
 }
 
-function Sheet({ name, table, note, copy, retry }: { name: string; table: Table; note: string; copy: (text: string) => Promise<boolean>; retry?: () => void }) {
-  const [words, setWords] = useState(""), [sort, setSort] = useState<Sort>(null);
+function Sheet({ name, table, note, copy, retry, find }: { name: string; table: Table; note: string; copy: (text: string) => Promise<boolean>; retry?: () => void; find?: string }) {
+  // Found by words that stand across cells, no row holds them: then all rows are shown.
+  const [words, setWords] = useState(() => find && filterRows(haystack(table), find).length ? find : ""), [sort, setSort] = useState<Sort>(null);
   const hay = useMemo(() => haystack(table), [table]);
   const kept = useMemo(() => filterRows(hay, words), [hay, words]);
   const rows = useMemo(() => sortRows(table, kept, sort), [table, kept, sort]);
@@ -107,8 +108,8 @@ function Sheet({ name, table, note, copy, retry }: { name: string; table: Table;
 }
 
 /** A CSV or TSV file that can be put in order, filtered and added up. Only the view changes: nothing is ever written to the file.
- *  `onTable` hears the table once it is read, and nothing (undefined) when it leaves the screen. */
-export function TableView({ path, preview, copy, onTable }: { path: string; preview: Preview; copy: (text: string) => Promise<boolean>; onTable?: (table: Table | undefined) => void }) {
+ *  `onTable` hears the table once it is read, and nothing (undefined) when it leaves the screen. `find`: the words the file was found by, which begin as its filter. */
+export function TableView({ path, preview, copy, onTable, find }: { path: string; preview: Preview; copy: (text: string) => Promise<boolean>; onTable?: (table: Table | undefined) => void; find?: string }) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [turn, setTurn] = useState(0);
   const read = useTable(path, preview, turn);
@@ -118,5 +119,5 @@ export function TableView({ path, preview, copy, onTable }: { path: string; prev
   if (read.kind === "reading") return <EmptyPanel fill kind="loading" title={`Reading ${name}`} />;
   if (read.kind === "failed") return <EmptyPanel fill kind="error" title={`Could not read ${name}`} body={read.message} action={{ label: "Try again", icon: "refresh", onClick: again }} />;
   if (!read.table.columns.length) return <EmptyPanel fill icon="file" title="This table is empty" body="The file holds no rows." />;
-  return <Sheet name={name} table={read.table} note={read.note} copy={copy} retry={read.note.startsWith("The rest") ? again : undefined} />;
+  return <Sheet name={name} table={read.table} note={read.note} copy={copy} retry={read.note.startsWith("The rest") ? again : undefined} find={find} />;
 }
