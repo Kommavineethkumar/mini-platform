@@ -96,19 +96,19 @@ describe("the drawing", () => {
   });
   it("says the very number under the pointer, and marks that tell the scale", () => {
     draw(line([1_234_510, 1_234_890, 1_234_700]) as Line);
-    const svg = root.querySelector("svg")!;
-    expect(svg.getAttribute("aria-label")).toContain("from 1,234,510 to 1,234,700");
-    act(() => { svg.dispatchEvent(new PointerEvent("pointermove", { clientX: 0, bubbles: true })); });
+    const svg = root.querySelector("svg");
+    expect(svg?.getAttribute("aria-label")).toContain("from 1,234,510 to 1,234,700");
+    act(() => { svg?.dispatchEvent(new PointerEvent("pointermove", { clientX: 0, bubbles: true })); });
     expect([...root.querySelectorAll(".mo-tip text")].map((t) => t.textContent)).toEqual(["1", "1,234,510"]);
   });
   it("draws a list of hundreds of thousands of numbers, alone or by date", async () => {
     const many = Array.from({ length: 200_000 }, (_, i) => i % 700);
     draw(line(many) as Line);
-    expect(root.querySelector("svg")!.getAttribute("aria-label")).toMatch(/^Line chart, 200000 points/);
+    expect(root.querySelector("svg")?.getAttribute("aria-label")).toMatch(/^Line chart, 200000 points/);
     const byDate = many.map((n, i) => ({ at: new Date(i * 60_000).toISOString(), n })), views = new Views().viewsFor(byDate);
     expect(views.map((d) => d.title)).toContain("Line");
-    const spread = new Views().viewsFor(many).find((d) => d.title === "Spread")!;
-    expect(await spread.build(many)).toMatchObject({ kind: "bars" });
+    const spread = new Views().viewsFor(many).find((d) => d.title === "Spread");
+    expect(await spread?.build(many)).toMatchObject({ kind: "bars" });
   });
   it("is the same as a table and as text", () => {
     const s = overTime(sales)!;

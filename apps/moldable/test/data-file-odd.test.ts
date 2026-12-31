@@ -1,6 +1,6 @@
 // Data files as other programs really write them: other encodings, decimal commas, rows longer than the first ones.
 import { describe, expect, it } from "vitest";
-import { parseCsv, separatorOf, textOf } from "../src/core/dataFile";
+import { parseCsv, pastedTable, readData, separatorOf, textOf } from "../src/core/dataFile";
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 const latin = (s: string) => bytes(...[...s].map((c) => (c === "€" ? 0x80 : c.charCodeAt(0))));
@@ -60,5 +60,19 @@ describe("a CSV", () => {
 
   it("written by hand with a space after the comma keeps a quoted cell whole", () => {
     expect(parseCsv('city, note\nOslo, "cold, dark"\nRome, "say ""ciao"""')).toEqual([{ city: "Oslo", note: "cold, dark" }, { city: "Rome", note: 'say "ciao"' }]);
+  });
+});
+
+describe("JSON", () => {
+  it("keeps every digit of a long id, as a CSV does, and leaves its other numbers and texts alone", () => {
+    const text = '{"id":1234567890123456789,"list":[-9007199254740993,9007199254740991,0.12345678901234567],"note":"say \\"1234567890123456789\\", 1234567890123456789"}';
+    expect(readData("a.json", text)).toEqual({ id: "1234567890123456789", list: ["-9007199254740993", 9007199254740991, 0.12345678901234567], note: 'say "1234567890123456789", 1234567890123456789' });
+    expect(readData("a.jsonl", '{"id":1234567890123456789}\n{"id":2}')).toEqual([{ id: "1234567890123456789" }, { id: 2 }]);
+    expect(pastedTable('[{"id":1234567890123456789}]')).toEqual([{ id: "1234567890123456789" }]);
+  });
+
+  it("with a value on each line is a list, though the file is called .json", () => {
+    expect(readData("export.json", '\uFEFF{"a":1}\r\n{"a":2}\r\n')).toEqual([{ a: 1 }, { a: 2 }]);
+    for (const bad of ["{", '{"a":1}\n{"a":', '{"a":1,}']) expect(() => readData("a.json", bad)).toThrow("The file is not valid JSON.");
   });
 });
