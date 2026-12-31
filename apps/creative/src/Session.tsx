@@ -16,7 +16,7 @@ import {
 } from "@mini/kit";
 import {
   appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, storedCard, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
+  overLimitText, spentText, STARTERS, storedCard, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesGiven, votesThatFit, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
@@ -275,6 +275,8 @@ const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
 const VOTES_FAILED = "Your votes were not counted";
 const UNVOTES_FAILED = "Your votes could not be taken back";
+/** Undo, once a vote it would put back has gone to another card: more than the limit is not given. */
+export const VOTES_SPENT = "A vote you have given to another card since was not put back.";
 const REACT_FAILED = "Your reaction did not go through";
 const STICKER_FAILED = "The sticker did not go on";
 const PEEL_FAILED = "The sticker did not come off";
@@ -2655,7 +2657,7 @@ function VoteMeter({ rules, left, used, canRun, onShow, nudged, coins = false }:
           <span class="vote-dots" aria-hidden="true">
             {Array.from({ length: budget }, (_, i) => <span key={i} class={i < Math.min(used, budget) ? "vote-dot on" : "vote-dot"} />)}
           </span>
-          <span key={nudged ? "why" : "left"} class="vote-left">{nudged ? spentText(budget) : votesLeftText(left)}</span>
+          <span key={nudged ? "why" : "left"} class="vote-left">{nudged ? spentText(budget, used) : used > budget ? overLimitText(used - budget) : votesLeftText(left)}</span>
         </span>
       )}
       {rules.hidden && (
@@ -3171,7 +3173,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   callNow.current = agreeLabOn && !rewinding && canRun;
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
-  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes) : undefined);
+  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes, used) : undefined);
   const onStage = stageId === null ? undefined : cards.get(stageId);
   // Several votes on a card (Labs): only with a vote limit, where a vote spent on one card is one fewer for another.
   const coinsOn = coinsLabOn && rules.votes > 0;
@@ -3383,8 +3385,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, used, rules, kind, coins: coinsOn, hold: daysGate?.hold });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, used, rules, kind, coins: coinsOn, hold: daysGate?.hold };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -3439,8 +3441,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!c) { sayVote.current = null; return; }
     if (c.mine === w.mine) return;
     sayVote.current = null;
-    const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
-    setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
+    // While the votes are hidden the board has no counts to say.
+    setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${veiled ? "votes hidden" : voteCount(c.votes)}`);
   }, [cards]);
 
   // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
@@ -3621,7 +3623,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     canKudos(c) { const by = c.card.by; return kudosOpen.current !== null && !!by && by.id !== ctxRef.current.me.id; },
     kudos(c) { const by = c.card.by; if (by) kudosOpen.current?.({ card: c.id, text: c.card.text, to: by }); },
     vote(c, say) {
-      const { room: r, entries, me: self, left: before, rules: now, hold } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, used: given, rules: now, hold } = ctxRef.current;
       if (!r) return;
       if (!c.mine && hold) {
         setSaid("");
@@ -3631,7 +3633,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!c.mine && before === 0) {
         setNudge((n) => n + 1);
         setSaid("");
-        setTimeout(() => setSaid(spentText(now.votes)), 0);
+        setTimeout(() => setSaid(spentText(now.votes, given)), 0);
         return;
       }
       // Counted at once, so two quick presses cannot spend more votes than there are before the board catches up.
@@ -3658,12 +3660,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id, again));
     },
     addVote(c) {
-      const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, used: given, rules: now, hold } = ctxRef.current;
       if (!r || r.readOnly || !c.mine) return;
+      if (hold) { setSaid(""); setTimeout(() => setSaid(hold), 0); return; }
       if (before === 0) {
         setNudge((k) => k + 1);
         setSaid("");
-        setTimeout(() => setSaid(spentText(now.votes)), 0);
+        setTimeout(() => setSaid(spentText(now.votes, given)), 0);
         return;
       }
       if (!canAddVote(c, now, before)) return;
@@ -3840,9 +3843,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
     },
     voteMany() {
-      const { room: r, entries, me: self, left: before } = ctxRef.current, chosen = pickedNow.current, first = chosen[0];
+      const { room: r, entries, me: self, left: before, hold } = ctxRef.current, chosen = pickedNow.current, first = chosen[0];
       if (!r || r.readOnly || !first) return;
       const without = chosen.filter((c) => !c.mine), giving = without.length > 0, going = giving ? without : chosen;
+      // Sessions over days: voting is not open yet, for several cards as for one.
+      if (giving && hold) { setSaid(""); setNotice({ text: hold, tone: "ok" }); return; }
       if (giving && before !== null && before < without.length) {
         setSaid("");
         setNotice({ text: tooFewVotes(before, without.length), tone: "ok" });
@@ -3851,7 +3856,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const ids = new Set(going.map((c) => c.id)), at = Date.now();
       const given = going.map((c) => ({ id: voteId(c.id, self.id), value: { t: "vote" as const, card: c.id, by: self, at } }));
       const mine = () => (ctxRef.current.room === r ? ctxRef.current.entries : entries).filter((e) => e.value.t === "vote" && ids.has(e.value.card) && e.value.by.id === self.id);
-      const had = mine().map((e) => ({ id: e.id, value: e.value }));
+      const had = mine().map((e) => ({ id: e.id, value: e.value })), givenThen = votesGiven(entries);
       if (before !== null) ctxRef.current.left = before + (giving ? -without.length : chosen.reduce((n, c) => n + mineOn(c), 0));
       setSaid("");
       const of = cardsText(going.length), failure = giving ? VOTES_FAILED : UNVOTES_FAILED;
@@ -3859,12 +3864,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         text: giving ? `Voted for ${of}` : `Votes taken back from ${of}`, items: [], said: true, failed: giving ? UNVOTES_FAILED : VOTES_FAILED,
         restore: async () => {
           // Only what is still as this step left it: a card deleted, or voted on again, since is left alone.
-          const ops = giving ? mine().map((e) => ({ op: "del" as const, id: e.id })) : had.filter((e) => r.get(e.id) === undefined && e.value.t === "vote" && r.get(e.value.card) !== undefined).map((e) => ({ op: "set" as const, id: e.id, value: e.value }));
+          const off = giving ? [] : had.filter((e) => r.get(e.id) === undefined && e.value.t === "vote" && r.get(e.value.card) !== undefined);
+          const fit = votesThatFit(off, r.entries(), givenThen, ctxRef.current.rules.votes);
+          const ops = giving ? mine().map((e) => ({ op: "del" as const, id: e.id })) : fit.map((e) => ({ op: "set" as const, id: e.id, value: e.value }));
+          if (fit.length < off.length) setNotice({ text: VOTES_SPENT, tone: "ok" });
           if (ops.length === 0) return false;
           setSaid("");
           await r.batch(ops);
           followFocus.current = { id: first.id, sure: true };
-          setSaid(giving ? `Votes taken back from ${of}` : `Voted for ${of} again`);
+          if (fit.length === off.length) setSaid(giving ? `Votes taken back from ${of}` : `Voted for ${of} again`);
           return true;
         },
       });
@@ -3877,12 +3885,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!r || r.readOnly || !first) return;
       if (cs && picked.some((c) => c.id === sp)) host(lv?.spotlight(null));
       const ids = new Set(picked.flatMap((c) => removalOf(entries, c.id).map((o) => o.id)));
-      const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
+      const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value })), givenThen = votesGiven(entries);
       const offered = offerUndo(r, {
         text: `${cardsText(picked.length)} deleted`, items: [], failed: PUT_BACK_FAILED,
         restore: async () => {
-          const missing = gone.filter((e) => r.get(e.id) === undefined);
+          const off = gone.filter((e) => r.get(e.id) === undefined), missing = votesThatFit(off, r.entries(), givenThen, ctxRef.current.rules.votes);
           if (missing.length === 0) return false;
+          if (off.some((e) => e.value.t === "vote" && e.value.by.id === ctxRef.current.me.id && !missing.includes(e))) setNotice({ text: VOTES_SPENT, tone: "ok" });
           setSaid("");
           await r.batch(missing.map((e) => ({ op: "set" as const, id: e.id, value: e.value })));
           followFocus.current = { id: first.id, sure: true };
@@ -3957,7 +3966,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const ids = new Set(ops.map((o) => o.id));
       const gone = entries.filter((e) => ids.has(e.id)).map((e) => ({ id: e.id, value: e.value }));
       gone.sort((a, b) => (a.id === c.id ? -1 : b.id === c.id ? 1 : 0));
-      const offered = !r.readOnly && gone[0]?.id === c.id ? offerUndo(r, { text: "Card deleted", items: gone }) : null;
+      const givenThen = votesGiven(entries);
+      const offered = !r.readOnly && gone[0]?.id === c.id ? offerUndo(r, { text: "Card deleted", items: gone, fits: (back) => {
+        const fit = votesThatFit(back, r.entries(), givenThen, ctxRef.current.rules.votes);
+        if (back.some((e) => e.value.t === "vote" && e.value.by.id === ctxRef.current.me.id && !fit.includes(e))) setNotice({ text: VOTES_SPENT, tone: "ok" });
+        return fit;
+      } }) : null;
       // Deleting a card again after its delete did not go through puts that line away, so the Undo of this one shows.
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
       track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
