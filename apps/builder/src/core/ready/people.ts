@@ -72,7 +72,7 @@ const rota: ReadySpec = {
   views: {
     week: { kind: "list", label: "Next 7 days",
       top: js('() => rows("shifts").length > 0 && make("div", "", weekStrip((date) => [...new Set(rows("shifts").filter((r) => day(r.starts) === date).sort((a, b) => !!a.person - !!b.person).map((r) => nameOf("people", r.person)))], "No shifts"), nextWeek())'),
-      about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7"),
+      about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => goesOn(r) || (daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7)"),
       search: js('(r) => [r.shift, nameOf("people", r.person), r.notes]'), filters: { Person: js('(r) => nameOf("people", r.person) || "Nobody yet"') }, sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
       empty: ["No shifts this week", "Add one, or press a day under Month."] },
     open: { kind: "list", label: "Needs somebody", about: "coming shifts that nobody has yet", table: "shifts", keep: js("isOpen"), search: js("(r) => [r.shift, r.notes]"), sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
@@ -92,12 +92,14 @@ const rota: ReadySpec = {
   hues: { "Nobody yet": HUE.red },
   headline: js(`() => {
   const open = rows("shifts").filter(isOpen).length;
-  const now = rows("shifts").filter((r) => r.person && day(r.starts) === today()).map((r) => nameOf("people", r.person));
+  const now = rows("shifts").filter((r) => nameOf("people", r.person) && (day(r.starts) === today() || goesOn(r))).map((r) => nameOf("people", r.person));
   return line(now.length ? \`Today: \${few([...new Set(now)])}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
 }`),
   helpers: js(`const isOpen = (r) => !nameOf("people", r.person) && daysTo(day(r.starts)) >= 0;
 const hoursWords = (n) => count(Math.round(n * 10) / 10, "hour", "hours");
 const endOf = (r) => new Date(new Date(r.starts).getTime() + r.hours * 3600000);
+/** A night shift from the day before that is not over yet. */
+const goesOn = (r) => day(r.starts) < today() && endOf(r) > new Date();
 const times = (r) => \`\${clock(r.starts)} to \${clock(endOf(r))}\`;
 /** The shifts a person has from today to the seventh day. */
 const coming = (person) => linked("shifts", "person", person.id).filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7);
@@ -130,7 +132,7 @@ const clash = (v, id) => v.person && linked("shifts", "person", v.person).find((
   return other ? \`\${nameOf("people", v.person)} already has \${other.shift} then, \${times(other)}.\` : "";
 }`) },
   widget: js(`(own) => {
-  const next = own("shifts").filter((r) => day(r.starts) >= today()).sort(byDate("starts"));
+  const next = own("shifts").filter((r) => day(r.starts) >= today() || goesOn(r)).sort(byDate("starts"));
   return next.length
     ? { label: "Next shifts", items: next.map((r) => glance(r.shift, line(nameOf("people", r.person) || "Nobody yet", times(r)), day(r.starts), "shifts", r.id)) }
     : { label: "Next shifts", value: "None", caption: "No shifts are coming" };
