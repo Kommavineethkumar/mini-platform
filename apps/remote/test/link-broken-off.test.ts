@@ -149,5 +149,12 @@ describe("the way back in", () => {
     await t.source.refresh();
     expect(t.heard.at(-1)).toEqual(["unpaired", expect.stringMatching(/^Sharing has ended on your computer\. .*scan the code/)]);
     t.stop();
+    // Its own time was over, or it was taken off the list there, and a press is the first to find out.
+    const p = other({ via: "direct" });
+    await settle();
+    p.on.push(() => refusal(401, "unauthenticated", "This paired device was disconnected or expired."));
+    await p.press();
+    expect(p.heard.at(-1)).toEqual(["unpaired", "This phone was disconnected from Mini, or its time was over. Enter a new code to connect again."]);
+    p.stop();
   });
 });

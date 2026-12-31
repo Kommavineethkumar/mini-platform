@@ -908,8 +908,10 @@ export function isUnreachable(e: unknown): boolean {
 }
 
 /** What the phone is told when its session is not there any more: Mini was closed or sharing was stopped while it did not look. */
-export const sessionGone = (message: string): string =>
-  /remote session (is not active|has ended)|relay session closed/i.test(message) ? "Sharing has ended on your computer. To connect again, choose Connect a phone there, then scan the code with this phone." : message;
+export function sessionGone(message: string): string {
+  if (/remote session (is not active|has ended)|relay session closed/i.test(message)) return "Sharing has ended on your computer. To connect again, choose Connect a phone there, then scan the code with this phone.";
+  return /^this paired device was disconnected or expired/i.test(message) ? "This phone was disconnected from Mini, or its time was over. Enter a new code to connect again." : message;
+}
 
 /** What a phone is told when its link ends: the host says why (`expired`, `stopped`, `revoked`); an unknown reason gets the general words. */
 export function disconnectedMessage(reason?: unknown): string {

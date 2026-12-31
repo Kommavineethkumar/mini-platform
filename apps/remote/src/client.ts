@@ -759,7 +759,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {
         if (stale()) return priorLink();
-        if (e instanceof HttpError && e.status === 401) unpaired(e.message);
+        if (e instanceof HttpError && e.status === 401) unpaired(sessionGone(e.message));
         else if (isAbort(e)) void resync();
         else if (!(e instanceof HttpError)) {
           // The stream may not have noticed yet that the computer is gone. When it is there after all, it may have heard this one.
