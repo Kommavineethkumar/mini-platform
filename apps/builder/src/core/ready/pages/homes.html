@@ -232,6 +232,12 @@ function drawRequest(r) {
     make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { request: r.id, on: today() }, title: short(r.what) }), "write")),
       make("ul", "story", partsOf("story", "request", r.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => make("li", "", make("span", "words", nameOf("story", s, s.text)), make("span", "sub", line(dateWords(s.on), s.addedBy)))), make("li", "", make("span", "", "Written down"), make("span", "sub", line(dateWords(r.told), r.addedBy)))))].filter(Boolean));
 }
+/** Somebody else lives there now. What was asked for before keeps the name of who asked, or it would be the new tenant who did. */
+function movedOut(h, was) {
+  const like = (a, b) => `${a} `.toLowerCase().startsWith(`${b} `.toLowerCase());
+  if (!was?.tenant || like(h.tenant, was.tenant) || like(was.tenant, h.tenant)) return;
+  for (const r of requestsOf(h)) if (!r.from && may("edit", "requests", r.id)) TABLES.requests.update(r.id, { from: was.tenant });
+}
 /** One step on the way: the request changes and it is written down what happened, both with one Undo. */
 function step(r, values, words, opened) {
   const was = TABLES.requests.get(r.id), now = TABLES.requests.update(r.id, values, opened), said = add("story", { request: r.id, text: words, on: today() });
@@ -313,7 +319,7 @@ function drawHome(h) {
   const list = (title, all, kind, sub, more) => make("div", "", make("div", "head", make("h3", "grow", title), more), all.length ? make("ul", "story", upTo(`${kind} ${title} ${h.id}`, all, (x) => [make("li", "", go(kind === "checks" ? line(x.kind, dateWords(x.day)) : x.what, kind, x.id), make("span", "sub", sub(x)))])) : make("p", "sub", "Nothing."));
   $("home").replaceChildren(...[back("homes", h.id),
     make("div", "", make("h2", "one-name", h.home), looming(h).length > 0 && make("p", "far", line(...looming(h)))),
-    make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id }), "change home")),
+    make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id, then: movedOut }), "change home")),
     facts([["Tenant", line(h.tenant, h.reach)], ["Rental ends", dateWords(h.until)], ["Getting in", h.entry], ["Owner", h.owner], ["Next inspection", next && line(dateWords(next), planned(h) ? planned(h).who : "not planned yet")], ["Repairs in 12 months", spent > 0 && money(spent)]]),
     h.note && make("div", "note", mini.long(h.note)),
     make("div", "toolbar", adder("New request here", "primary", "requests", () => newRequest(h.id), "here"), adder("Plan an inspection", "", "checks", () => newCheck(h), "plan"), asked.length + checks.length > 0 && button("Copy for the owner", "quiet", () => copyText(`For the owner: ${h.home}`, () => forOwner(h)), "owner")),
