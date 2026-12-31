@@ -68,3 +68,20 @@ it("a message's menu looks through the chat's runs when it opens, not each time 
   await act(() => { root.querySelector<HTMLButtonElement>('[data-item="r2"] button[aria-label="More actions for this answer"]')?.click(); });
   expect(asked).toHaveBeenCalled();
 });
+
+it("puts away the earlier messages read back to when the person sends one of their own", async () => {
+  await show(turns(30), Array.from({ length: 30 }, (_, i) => run(`run${i}`)));
+  const mounted = () => root.querySelectorAll("[data-item]").length;
+  const earlier = () => act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show earlier messages"))?.click(); });
+  expect(mounted()).toBe(16);
+  for (let i = 0; i < 4; i++) await earlier();
+  expect(mounted()).toBe(40);
+  // An answer that arrives leaves what they are reading where it is.
+  const conv = c.state.conv as Conversation;
+  const answered = [...conv.items, { kind: "note" as const, id: "n", text: "Summarised", at: 40 }];
+  await act(() => { c.set({ conv: { ...conv, items: answered } }); });
+  expect(mounted()).toBe(40);
+  await act(() => { c.set({ conv: { ...conv, items: [...answered, { kind: "user", id: "mine", text: "One more thing", at: 41 }] } }); });
+  expect(mounted()).toBe(16);
+  expect(root.querySelector('[data-item="mine"]')).not.toBeNull();
+});
