@@ -72,6 +72,14 @@ describe("questions about many records", () => {
     expect((await m.run("deals.list", {})).groups).toBeUndefined();
   });
 
+  it("counts a record once in a group that its list names twice", async () => {
+    const m = mini();
+    await m.run("deals.add", { name: "A", value: 5, tags: ["Red", "blue", "red"] });
+    await m.run("deals.add", { name: "B", value: 2, tags: ["red"] });
+    const { groups } = await m.run("deals.list", { groupBy: "tags", totalOf: "value" });
+    expect(groups.map((g: { value: string; records: number; sum: number }) => [g.value, g.records, g.sum])).toEqual([["Red", 2, 7], ["blue", 1, 5]]);
+  });
+
   it("groups by a link's name, each word of a list, yes or no, and dates by month, week, day or year", async () => {
     const m = await filled();
     const groups = async (q: object) => (await m.run("deals.list", q)).groups.map((g: { value: string; records: number }) => `${g.value}=${g.records}`);
