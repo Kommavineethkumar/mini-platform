@@ -14,6 +14,7 @@ import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFram
 export { PACK_FRAMES, type PackFrame };
 import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { ACCENTS } from "./appearance";
+import { keepDamaged } from "./keepDamaged";
 import { sanitizePackStyle } from "./packStyle";
 import { accentTextBound } from "./accentText";
 import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
@@ -751,12 +752,32 @@ export const USER_PACKS_MAX = 24;
 /** Format 2 packs are kept apart from `USER_PACKS_LS`. A shell from before format 2 refuses such a file whole, and its next add or drop rewrites its own key without what it refused; a key it never reads cannot be rewritten by it, so rolling back and returning keeps the person's themes. */
 export const USER_PACKS_V2_LS = "mini.themePacks.v2";
 
+/** A list that does not read at all is copied aside before anything is saved over it. Throws when there is no room for the copy. */
+const keepUnread = (key: string): void => keepDamaged(key, Array.isArray, "your theme packs");
+const packIdIn = (raw: unknown): unknown => (isObj(raw) && isObj(raw.theme) ? raw.theme.id : undefined);
+/**
+ * Write one key. A pack in it that this Mini cannot read (one made for a newer Mini, or that a later check refuses) stays behind the
+ * others, unless `next` has a pack with its id.
+ */
+function writeUserPackKey(key: string, packs: readonly ThemePack[], next: readonly ThemePack[]): void {
+  keepUnread(key);
+  let stored: unknown = [];
+  try { stored = JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { /* copied aside above */ }
+  const unread = (Array.isArray(stored) ? stored : []).filter((raw) => !parseThemePack(raw).ok && !next.some((p) => p.id === packIdIn(raw)));
+  const rows = [...packs.map(packFile), ...unread];
+  if (rows.length || key === USER_PACKS_LS) localStorage.setItem(key, JSON.stringify(rows)); else localStorage.removeItem(key);
+}
+
 function readUserPackKey(key: string, only2: boolean): ThemePack[] {
+  try {
+    keepUnread(key);
+  } catch { /* no room for the copy: `writeUserPackKey` does not write over it */ }
   try {
     const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     if (!Array.isArray(v)) return [];
     const out: ThemePack[] = [];
-    for (const raw of v.slice(0, USER_PACKS_MAX)) {
+    for (const raw of v) {
+      if (out.length >= USER_PACKS_MAX) break;
       const r = parseThemePack(raw);
       if (r.ok && (!only2 || r.pack.format === 2) && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
     }
@@ -834,15 +855,28 @@ export const packFrame = computed<PackFrame>(() => {
   return (id ? allPacks.value.find((p) => p.id === id)?.frame : undefined) ?? "classic";
 });
 
+/** Packs this device's storage refused, as this window has them. */
+let onlyHere: readonly ThemePack[] = [];
+/** The packs as they are kept now, since another window may have added or taken out one, with those only this window has. */
+const packsNow = (): ThemePack[] => [...new Map([...readUserPacks(), ...onlyHere].map((p) => [p.id, p])).values()];
+
 function saveUserPacks(next: readonly ThemePack[]): void {
   userPacks.value = next;
-  const two = next.filter((p) => p.format === 2);
+  // The one in use was taken out in another window, which chose none with it.
+  if (themePackPref.peek() && !packById(themePackPref.peek())) themePackPref.value = null;
   try {
     // The key an older shell does not read goes first: if the second write fails, a format 2 pack is still stored.
-    if (two.length) localStorage.setItem(USER_PACKS_V2_LS, JSON.stringify(two.map(packFile))); else localStorage.removeItem(USER_PACKS_V2_LS);
-    localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.filter((p) => p.format !== 2).map(packFile)));
-  } catch { /* private mode: kept for this window only */ }
+    writeUserPackKey(USER_PACKS_V2_LS, next.filter((p) => p.format === 2), next);
+    writeUserPackKey(USER_PACKS_LS, next.filter((p) => p.format !== 2), next);
+    onlyHere = [];
+  } catch {
+    // Private mode or full: kept for this window only.
+    const kept = new Map(readUserPacks().map((p) => [p.id, JSON.stringify(packFile(p))]));
+    onlyHere = next.filter((p) => kept.get(p.id) !== JSON.stringify(packFile(p)));
+  }
 }
+/** Whether a pack of the person's own is kept on this device, and not only until this window closes. */
+export const packKept = (id: string): boolean => !onlyHere.some((p) => p.id === id);
 
 /**
  * A mod: a theme file that says `"extends": "night"` and gives only what it changes. The pack it names (one that ships
@@ -890,7 +924,7 @@ export function addUserPack(file: unknown): PackResult {
   const r = parseThemePack(raw);
   if (!r.ok) return r;
   if (isBuiltinId(r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };
-  const rest = userPacks.value.filter((p) => p.id !== r.pack.id);
+  const rest = packsNow().filter((p) => p.id !== r.pack.id);
   if (rest.length >= USER_PACKS_MAX) return { ok: false, errors: [`you can keep ${USER_PACKS_MAX} packs of your own; take one out first`] };
   saveUserPacks([...rest, r.pack]);
   return r;
@@ -900,12 +934,13 @@ export function addUserPack(file: unknown): PackResult {
 export function dropUserPack(id: string): boolean {
   if (!isUserPack(id)) return false;
   if (themePackPref.value === id) setThemePack(null);
-  saveUserPacks(userPacks.value.filter((p) => p.id !== id));
+  onlyHere = onlyHere.filter((p) => p.id !== id);
+  saveUserPacks(packsNow().filter((p) => p.id !== id));
   return true;
 }
 
 /** For tests: read the person's packs and the choice from storage again. */
-export function reloadThemePacksForTests(): void { userPacks.value = readUserPacks(); installedPacks.value = readInstalledCache(); themePackPref.value = readChoice(); }
+export function reloadThemePacksForTests(): void { onlyHere = []; userPacks.value = readUserPacks(); installedPacks.value = readInstalledCache(); themePackPref.value = readChoice(); }
 
 /** Choose a pack, or `null` for none. An id that is not a pack changes nothing. */
 export function setThemePack(id: string | null): boolean {
