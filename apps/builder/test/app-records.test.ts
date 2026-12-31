@@ -9,7 +9,7 @@ import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
 import { JOINED_FROM } from "../src/core/app/joined";
 import { launcherNote } from "../src/core/app/launch";
-import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
+import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, recordTools, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { sampleOf } from "../src/core/app/smoke";
 import { surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
@@ -236,6 +236,15 @@ describe("mini.table in the page", () => {
     expect(["12,5", "12,50 €", "1.234,50", "1.234.567,8", "0,125", "-0,5", "−3"].map(kept)).toEqual([12.5, 12.5, 1234.5, 1234567.8, 0.125, -0.5, -3]);
     expect(["1,234", "₹1,23,456", "$1,234.50", "1,234,567", "1.234", "1 200"].map(kept)).toEqual([1234, 123456, 1234.5, 1234567, 1.234, 1200]);
     for (const none of ["€", "12,5,5.5.5", "1-2"]) expect(() => kept(none)).toThrow("The value must be a number.");
+  });
+
+  it("takes a year typed as 26 in a box for a date for 2026", async () => {
+    const mini = fakeMini(), a = await app(mini);
+    const kept = (followUp: string) => a.leads.add({ company: "A", followUp }).followUp;
+    expect(["0026-12-31", "0024-02-29", "0099-12-31", "2026-12-31", "0126-12-31"].map(kept)).toEqual(["2026-12-31", "2024-02-29", "1999-12-31", "2026-12-31", "0126-12-31"]);
+    expect(() => kept("0026-02-29")).toThrow("must be a date");
+    const call = { name: "call", type: "datetime" as const, required: false };
+    expect(recordTools(RECORD_LIMITS).value([], call, "0026-12-31T23:30", () => [])).toBe("2026-12-31T23:30");
   });
 
   it("refuses what does not fit, in a sentence the app can show", async () => {
