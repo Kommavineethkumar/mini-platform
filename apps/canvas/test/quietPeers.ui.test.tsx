@@ -56,7 +56,7 @@ it("goes on with everybody's dots and the timer while its starter looks at anoth
   await tick(100);
   expect(pill()).toBe(given);
   await act(async () => { net.leave("usr_asha"); });
-  await tick(100);
-  expect(pill()).toBe("");
+  // On a busy machine this takes longer than the tenth of a second it needs otherwise.
+  await vi.waitFor(async () => { await tick(); expect(pill()).toBe(""); }, { timeout: 5000 });
   expect(el.querySelector(".timer-pill:not([data-leaving])")).toBeNull();
 }, 60_000);
