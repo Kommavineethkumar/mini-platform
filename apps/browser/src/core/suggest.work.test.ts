@@ -159,3 +159,21 @@ describe("address bar work", () => {
     expect(parses).toBeLessThanOrEqual(2);
   });
 });
+
+it("Return opens a page typed or completed without its www. at the address it was visited at", () => {
+  const visits: HistoryEntry[] = [
+    { url: "https://www.uni.example/courses/", title: "Courses", visitedAt: NOW - 3, by: "you" },
+    { url: "https://www.uni.example/other#part", title: "Other", visitedAt: NOW - 2, by: "you" },
+    { url: "http://www.old.example/", title: "Old", visitedAt: NOW - 1, by: "you" },
+  ];
+  const opens = (text: string) => {
+    const c = resolveCommit(text, enterPick(text, addressSuggestions(text, null, input(visits)), 0, false, "duckduckgo"), {}, "duckduckgo");
+    return c?.kind === "open" ? c.url : c?.kind;
+  };
+  expect(opens("uni.example/courses")).toBe("https://www.uni.example/courses/");
+  // Said in full, or not that very page, or only seen without a secure connection: the address as typed.
+  expect(opens("https://uni.example/courses")).toBe("https://uni.example/courses");
+  expect(opens("uni.example")).toBe("https://uni.example/");
+  expect(opens("uni.example/other")).toBe("https://uni.example/other");
+  expect(opens("old.example")).toBe("https://old.example/");
+});
