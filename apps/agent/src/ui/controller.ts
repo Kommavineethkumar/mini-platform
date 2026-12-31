@@ -483,6 +483,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat `open` went to last (it may still be being read). */
+  private navTo: string | undefined;
   /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
   broughtBack?: { id?: string };
   private skillListSeq = 0;
@@ -2970,6 +2972,7 @@ export class Controller {
       return true;
     }
     const seq = ++this.navSeq;
+    this.navTo = id;
     this.retireAttachmentRead();
     const gen = this.failedSendGen;
     const sameBot = this.state.conv?.id === id;
@@ -8207,14 +8210,18 @@ export class Controller {
    */
   async branchChatFromItem(itemId: string, opts: { edit?: boolean; label?: string } = {}): Promise<boolean> {
     let res: ReturnType<typeof branchFromItem> | undefined;
+    // The chat it was pressed in, whatever is opened while its words are read and the branch is saved.
+    const id = this.state.conv?.id;
+    const moved = this.movedFrom(id);
     const box = await this.takeDirectionDraft();
+    if (moved()) { box?.back(); return false; }
     try {
       await this.editConv((c) => {
         res = branchFromItem(c, itemId, { ...(opts.label ? { label: opts.label } : {}), includeItem: !opts.edit });
         if (!res.ok) return false;
         const from = res.branch.parentBranchId;
         box?.leave(c.branches?.find((b) => b.id === from));
-      });
+      }, id);
     } catch (e) {
       box?.back();
       this.set({ error: errMessage(e) });
@@ -8226,9 +8233,18 @@ export class Controller {
       this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not try another direction there." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
     const add = (r.prefillAttachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
+    if (id && !moved()) await this.open(id);
+    if (id && moved()) {
+      // Its message to change waits in its own box, never in the box of the chat on screen now.
+      const typed = r.prefillText ? await this.draftOf(id) : "";
+      if (r.prefillText) this.saveDraft(id, typed.trim() ? `${typed}\n\n${r.prefillText}` : r.prefillText);
+      if (add.length) {
+        this.chipsOf.set(id, [...(this.chipsOf.get(id) ?? []), ...add]);
+        void this.unsent.schedule(0);
+      }
+      return true;
+    }
     this.set({
       error: undefined,
       ...(r.prefillText ? { prefill: { text: r.prefillText, n: (this.state.prefill?.n ?? 0) + 1 } } : {}),
@@ -8248,10 +8264,18 @@ export class Controller {
     const text = await this.draftOf(id);
     if (this.state.conv?.id !== id) return undefined;
     if (text !== next) this.saveDraft(id, next);
+    const rev = this.draftRevs.get(id);
     return {
       leave: (b) => { if (b) { if (text.trim()) b.draft = text; else delete b.draft; } },
-      back: () => { if (text !== next) this.saveDraft(id, text); },
+      // What was typed since is newer than the words taken out.
+      back: () => { if (text !== next && this.draftRevs.get(id) === rev) this.saveDraft(id, text); },
     };
+  }
+
+  /** Taken as a press begins, answers later: whether the person has since gone, or is on the way, from chat `id` to another. */
+  private movedFrom(id: string | undefined): () => boolean {
+    const nav = this.navSeq;
+    return () => this.disposed || this.state.conv?.id !== id || (nav !== this.navSeq && this.navTo !== id);
   }
 
   /** Runs of the open chat read for its map and for a direction whose history was let go; the runs on screen are used as they are. */
@@ -8270,12 +8294,16 @@ export class Controller {
     const before = this.state.conv;
     const target = before?.branches?.find((b) => b.id === branchId);
     if (before && branchId === (before.activeBranchId ?? MAIN_BRANCH_ID)) return true;
+    const id = before?.id, moved = this.movedFrom(id);
     let box: Awaited<ReturnType<Controller["takeDirectionDraft"]>>;
     try {
       // Storage lets the model's history of an old direction go to save space: it is made again from what was said.
       const runIds = target && !target.history.length ? target.items.flatMap((it) => (it.kind === "run" ? [it.runId] : [])) : [];
       const runs = runIds.length ? await this.readChatRuns(runIds) : {};
+      // Another chat opened meanwhile has directions and words of its own: the press was not for them.
+      if (moved()) return false;
       box = await this.takeDirectionDraft(target?.draft ?? "");
+      if (moved()) { box?.back(); return false; }
       await this.editConv((c) => {
         const to = c.branches?.find((b) => b.id === branchId);
         const from = c.activeBranchId;
@@ -8288,7 +8316,7 @@ export class Controller {
           box.leave(c.branches?.find((b) => b.id === from));
           delete c.branches?.find((b) => b.id === branchId)?.draft;
         }
-      });
+      }, id);
     } catch (e) {
       box?.back();
       this.set({ error: errMessage(e) });
@@ -8299,8 +8327,7 @@ export class Controller {
       this.set({ error: "Could not switch to that direction." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
+    if (id && !moved()) await this.open(id);
     return true;
   }
 
