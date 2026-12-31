@@ -5,7 +5,7 @@ import html from "./habits.html?raw";
 const plan = `APP: Habits - Small things done often: one press a day for each, and the whole year in small squares.
 FOR: Anyone who wants to keep up a few small habits, every day or some days of the week.
 VIEWS:
-- Today: a ring that fills as habits are done, the last seven days to go back to, and one wide button for each habit.
+- Today: a ring that fills as habits are done, the last seven days to go back to and the weeks before them, and one wide button for each habit.
 - Year: every habit as a year of small squares, with how long it has gone on and the longest time.
 - My habits: add, name, colour, order, and how often in a week.
 STYLE: ${STYLES.habits}

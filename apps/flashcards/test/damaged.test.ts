@@ -74,3 +74,24 @@ it("a deleted deck that cannot be read is not thrown away early", async () => {
   await run("flashcards.deck.delete.v1", { deck: last });
   expect(host.kv.has(`gone:${other}`)).toBe(false);
 });
+
+it("what a newer version wrote in a deck or a card stays when you practise, add, rename, delete and bring back", async () => {
+  const deck = await deckOf(3), key = `cards:${deck}:1`, picture = { kind: "photo", key: "p1" };
+  const was = host.kv.get(key) as { cards: { id: string }[] };
+  host.kv.set(key, { v: 1, cards: was.cards.map((c) => (c.id === "1-2" ? { ...c, picture } : c)) });
+  host.kv.set(`deck:${deck}`, { ...(host.kv.get(`deck:${deck}`) as object), folder: "Languages", how: "listen" });
+  const card = () => (host.kv.get(key) as typeof was).cards.find((c) => c.id === "1-2");
+  await run("flashcards.review.answer.v1", { deck, card: "1-1", answer: "good", reps: 0 });
+  expect(card()).toMatchObject({ picture });
+  await run("flashcards.review.answer.v1", { deck, card: "1-2", answer: "good", reps: 0 });
+  await run("flashcards.cards.add.v1", { deck, cards: pairs(2, 9) });
+  await run("flashcards.deck.rename.v1", { deck, name: "Words" });
+  await run("flashcards.deck.delete.v1", { deck });
+  await run("flashcards.deck.restore.v1", { deck });
+  expect(card()).toMatchObject({ picture, plan: { reps: 1 } });
+  expect(host.kv.get(`deck:${deck}`)).toMatchObject({ name: "Words", folder: "Languages", how: "listen" });
+  expect(host.kv.get(`deck:${deck}`)).not.toHaveProperty("goneAt");
+  // Another deck has a card of the same id, and none of this.
+  const other = (await run("flashcards.cards.move.v1", { deck, cards: ["1-1"], to: "Other", create: true })).deck.id;
+  expect(JSON.stringify(host.kv.get(`cards:${other}:1`))).not.toContain("photo");
+});

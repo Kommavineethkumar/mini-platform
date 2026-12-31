@@ -6,7 +6,7 @@ import { another, answerCsv, answerName } from "./answerFile";
 import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, turnOf, unpackAsk, type Asked, type AskPlace } from "./asking";
 import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, type Disk, type Stamp, type Written } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
-import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
+import { bothDrafts, changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
 import { answer, canHold, csvBytes, find, fits, holdsAnything, keep, type GridLayout, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
 import { filtersTo, questionTo, sortTo } from "./shifted";
@@ -364,7 +364,12 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   }
   /** Changes typed into another version of a file, until the person says what to do with them. They are kept apart from new ones. */
   private aside = new Map<OpenFile, Draft>();
-  private async setAside(f: OpenFile, d: Draft): Promise<void> {
+  private waitingIn(f: OpenFile): Notice | null { const d = this.aside.get(f); return d ? { kind: "aside", cells: changesOf(d) } : null; }
+  /** What waits already goes on waiting, with these; all but what the file says by now, for it was saved from another window. */
+  private async setAside(f: OpenFile, now: Draft): Promise<void> {
+    const waiting = this.aside.get(f) ?? await this.d.keep.draft(f.path, "aside").catch(() => null);
+    const says = (c: Typed): boolean => { const base = f.sheets.get(c.sheet)?.base; return !!base && c.row < base.rows && c.col < base.columns.length && base.text(c.row, c.col) === c.text; };
+    const cells = waiting?.cells.filter((c) => !says(c)) ?? [], d = (waiting && cells.length ? bothDrafts({ ...waiting, cells }, now) : null) ?? now;
     this.aside.set(f, d);
     f.notice = { kind: "aside", cells: changesOf(d) };
     this.tell();
@@ -1139,7 +1144,12 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       const bytes = await readAll(this.d.disk, f.path);
       if (!this.files.includes(f) || f.saving) return;
       if (f === this.front) this.finish?.();
-      if (same(bytes, f.bytes)) { f.stamp = { size: bytes.length, mtime: st.mtime }; return; }
+      if (same(bytes, f.bytes)) {
+        f.stamp = { size: bytes.length, mtime: st.mtime };
+        // Whoever changed it took that back: there is nothing to choose any more.
+        if (f.notice?.kind === "changed") { f.notice = this.waitingIn(f); this.tell(); }
+        return;
+      }
       if (f === this.front) this.leaving?.();
       if (this.unsaved(f)) { f.notice = { kind: "changed" }; this.tell(); return; }
       await this.reload(f);
@@ -1165,6 +1175,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     clearTimeout(this.waits.get(`draft:${f.id}`)); this.waits.delete(`draft:${f.id}`);
     this.files = this.files.map((x) => (x === f ? fresh : x));
     if (this.front === f) this.front = fresh;
+    const waiting = this.aside.get(f);
+    if (waiting) { this.aside.delete(f); this.aside.set(fresh, waiting); fresh.notice = this.waitingIn(fresh); }
     if (d) await this.setAside(fresh, d);
     this.note(fresh);
     this.tell();

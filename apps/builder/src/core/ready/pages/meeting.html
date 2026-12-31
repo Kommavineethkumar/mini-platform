@@ -314,12 +314,14 @@ function goTo(i) {
 function finish(keepIt) {
   if (!run) return;
   const now = Date.now(), was = run;
+  // Paused where it was last seen, as over night: it ended then, not now.
   settle(now);
+  const ended = now - was.since > AWAY ? was.since : now;
   run = null;
   save("run", null);
   let made = null;
   if (keepIt) {
-    made = { id: uid(), name: was.name, begun: was.begun, ended: now, people: was.people, rate: was.rate, currency: was.currency, items: was.items.map((x, i) => ({ title: x.title, plan: x.min * 60, took: Math.round(was.took[i] / 1000) })) };
+    made = { id: uid(), name: was.name, begun: was.begun, ended, people: was.people, rate: was.rate, currency: was.currency, items: was.items.map((x, i) => ({ title: x.title, plan: x.min * 60, took: Math.round(was.took[i] / 1000) })) };
     meetings = [made, ...meetings].slice(0, KEPT);
     keepMeetings();
     open = made.id;
@@ -614,11 +616,17 @@ document.addEventListener("keydown", (e) => {
   else if (run && e.key === "ArrowRight" && run.at < run.items.length - 1) { e.preventDefault(); goTo(run.at + 1); }
   else if (run && e.key === "ArrowLeft") { e.preventDefault(); goTo(run.at - 1); }
 });
-document.addEventListener("visibilitychange", drawClock);
-setInterval(() => { if (run && run.going && Date.now() - seen > 10000) keepRun(); drawClock(); }, 500);
-
-// A meeting goes on while the app is closed for a short while. After a long one it is paused where it was last seen.
-if (run && run.going && run.seen && Date.now() - run.seen > AWAY) { settle(run.seen); run.going = false; keepRun(); }
+document.addEventListener("visibilitychange", () => { if (back()) draw(); else drawClock(); });
+/** A meeting goes on while the app is closed or the computer sleeps for a short while. After a long one it is paused where it was last seen. */
+function back() {
+  if (!run || !run.going || !run.seen || Date.now() - run.seen <= AWAY) return false;
+  settle(run.seen);
+  run.going = false;
+  keepRun();
+  return true;
+}
+setInterval(() => { if (back()) draw(); if (run && run.going && Date.now() - seen > 10000) keepRun(); drawClock(); }, 500);
+back();
 show(view);
 </script>
 </body>

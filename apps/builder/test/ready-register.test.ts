@@ -232,3 +232,26 @@ it("prints and copies one month, with how often each was here", { timeout: 60_00
     "tb:months:1": rec("1", { person: "a", month: "2024-02", marks: "6 Here\n13 Away: Ill" }), "tb:months:2": rec("2", { person: "b", month: "2024-02", marks: "6 Late\n13 Excused" }), "tb:months:3": rec("3", { person: "a", month: "2024-03", marks: "5 Here" }),
   });
 });
+
+// Over the year end a class of Tuesdays had five of them in its last four weeks, and two holidays said in advance counted as days missed.
+it("counts four weeks as four, and no day that is still to come", { timeout: 60_000 }, async () => {
+  const rec = (id: string, v: object) => JSON.stringify({ ...v, id, createdAt: 5, updatedAt: 5 });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 5, 10, 0) });
+  try {
+    await open(async (at) => {
+      await at.press("Past weeks");
+      expect(at.text("#grid-title")).toBe("4 days");
+      expect(at.text("#grid .often")).toBe("Here|4 of 4");
+      // The holiday shows where its month is looked at, and counts once it is over.
+      await at.type("#span", "2027-01");
+      expect(at.text("#grid-title")).toBe("3 days");
+      expect(at.text("#grid .often")).toBe("Here|1 of 1");
+      await at.type("#span", "0");
+      expect(at.text("#grid .often")).toBe("Here|4 of 5");
+      expect((await at.handOn()).printed?.text).toContain("Ana40104 of 5");
+    }, {
+      [SEEDED_KEY]: "1", "tb:groups:g": rec("g", { name: "Class 4" }), "tb:people:a": rec("a", { name: "Ana", group: "g", place: 1 }),
+      "tb:months:1": rec("1", { person: "a", month: "2026-12", marks: "8 Away\n15 Here\n22 Here\n29 Here" }), "tb:months:2": rec("2", { person: "a", month: "2027-01", marks: "5 Here\n12 Away: Holiday\n19 Away: Holiday" }),
+    });
+  } finally { vi.useRealTimers(); }
+});

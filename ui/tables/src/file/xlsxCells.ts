@@ -11,7 +11,7 @@ import { MAX_ROWS } from "./limits";
 import type { Raw } from "../types";
 import type { Made, Source } from "./sheet";
 import { askedNumber } from "./typed";
-import { readClock, readNumber, readWhen, readYesNo } from "./values";
+import { onlyWritten, readClock, readNumber, readWhen, readYesNo } from "./values";
 import { colOf, lettersOf } from "./xml";
 
 export const NONE = 0, NUMBER = 1, SHARED = 2, OWN = 3, YESNO = 4, ERROR = 5;
@@ -207,7 +207,7 @@ export class XlsxCells implements Source {
     // A column that keeps its figures as text, such as codes, goes on doing so.
     if (was !== NUMBER && t.asText > t.asNumber) return words;
     const num = readNumber(text);
-    if (!num) return words;
+    if (!num || onlyWritten(text)) return words;
     if (f.percent) return num.sign === "" || num.sign === "%" ? { is: "number", value: Number((num.n / 100).toPrecision(15)) } : words;
     // "€50" in a column of dollars would turn into $50.
     return num.sign === "" || num.sign === f.sign.replace(/\s/g, "") ? { is: "number", value: num.n } : words;

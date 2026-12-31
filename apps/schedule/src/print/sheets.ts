@@ -2,8 +2,8 @@
 // through. Pure: `measure` says how wide words are, everything else is worked out from the events. ops.ts draws what comes out.
 import { awayOn, type Away } from "../away";
 import { dayLabel } from "../freeTime";
-import { KIND_LABEL, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, expandEvents, isWeekend, layoutDay, monthWeeks, rangeLabel, repeatSaid, startOfDay, startOfMonth, startOfWeek, weekDays, type EventKind, type Occurrence, type Span, type Stored, type WeekStart } from "../model";
-import { isWholeDays, wholeSaid } from "../wholeDays";
+import { KIND_LABEL, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, expandEvents, isWeekend, layoutDay, monthWeeks, repeatSaid, startOfDay, startOfMonth, startOfWeek, weekDays, type EventKind, type Occurrence, type Span, type Stored, type WeekStart } from "../model";
+import { fromTo, isWholeDays, wholeSaid } from "../wholeDays";
 import { splitWhere } from "../where";
 import { fitted, roughly, wrap, type Measure, type Op, type Sheet } from "./ops";
 import { COLOUR, GREY, tintFrom, type PaperLook, type Tint } from "./paperLook";
@@ -236,7 +236,7 @@ function hoursGrid(p: Pen, list: readonly Occurrence[], days: readonly number[],
       const at = top + (b.from / 60 - from) * hour, h = Math.max(least, Math.min(((b.to - b.from) / 60) * hour, bottom - at) - 1);
       const o = timed.find((e) => e.id === b.id), v = b.value;
       if (!o) continue;
-      const t = tintOf(p, o), size = one ? 9 : 7.8, when = rangeLabel(v.start, v.end, ask.hour12), room = w - 9;
+      const t = tintOf(p, o), size = one ? 9 : 7.8, when = fromTo(v, ask.hour12), room = w - 9;
       rect(p, x, at, w, h, { fill: t.wash, stroke: look.page, sw: 0.8, r: 3 });
       rect(p, x, at, 2.6, h, { fill: t.edge, r: 1.3 });
       const lines = Math.max(1, Math.floor((h - 3) / (size + 2)));
@@ -416,7 +416,7 @@ function listPages(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet[] {
       if (notes.length > some.length) some[some.length - 1] = `${(some.at(-1) ?? "").replace(/…$/, "")}…`;
       const high = titleLines.length * 13 + (about ? 11 : 0) + some.length * 10.5 + 2;
       if (need(high + 4)) heading(true);
-      const when = isWholeDays(v) ? wholeSaid(v) : v.start < d ? (v.end > addDays(d, 1) ? "Goes on all day" : `Until ${clock(v.end, ask.hour12)}`) : rangeLabel(v.start, v.end, ask.hour12);
+      const when = isWholeDays(v) ? wholeSaid(v) : v.start < d ? (v.end > addDays(d, 1) ? "Goes on all day" : `Until ${clock(v.end, ask.hour12)}`) : fromTo(v, ask.hour12);
       wrap(when, time - 6, 2, 8.6, 550, m).forEach((s, i) => { text(p, x, y + 9.5 + i * 10.5, s, 8.6, look.soft, { weight: 550 }); });
       rect(p, x + time, y + 1, 2.6, high - 3, { fill: t.edge, r: 1.3 });
       let ty = y + 9.8;

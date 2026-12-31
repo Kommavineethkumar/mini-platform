@@ -57,12 +57,25 @@ const confirmed = (out: { path?: unknown; from?: unknown } | undefined, from: st
   return out.path;
 };
 
-/** Take added files away again, to Trash and one at a time. `gone` hears each one, so one that fails does not hide the ones before it. */
-export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void): Promise<void> {
+const isGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "not_found";
+
+/**
+ * Take added files away again, to Trash and one at a time. `gone` hears each one, so one that fails does not hide the ones before it.
+ * One that was deleted or moved some other way does not hold up the rest, and is answered. With none of them there, the disk may only be away: that fails.
+ */
+export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void): Promise<string[]> {
+  const missing: string[] = [];
+  let first: unknown;
   for (const path of paths) {
-    if ((await steps.trash(path))?.item?.from !== path) throw new Error(UNSURE);
+    let out: Awaited<ReturnType<UndoSteps["trash"]>>;
+    try { out = await steps.trash(path); }
+    catch (error) { if (!isGone(error)) throw error; first ??= error; missing.push(path); continue; }
+    if (out?.item?.from !== path) throw new Error(UNSURE);
     gone(path);
   }
+  if (missing.length && missing.length === paths.length) throw first;
+  for (const path of missing) gone(path);
+  return missing;
 }
 
 /** Take one change back. Answers where the item is now; `reached` hears each place on the way, so a second step that fails loses nothing. */
@@ -79,9 +92,13 @@ export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack"
   return at;
 }
 
-/** What the undo did, in a line. */
-export function undoneWords(change: Exclude<Change, { kind: "putBack" }>, now: string): string {
-  if (change.kind === "add") return change.paths.length === 1 ? `Moved ${leaf(change.paths[0] ?? "")} to Trash` : `Moved ${change.paths.length} added files to Trash`;
+/** What the undo did, in a line. `missing`: the added files that were not there any more. */
+export function undoneWords(change: Exclude<Change, { kind: "putBack" }>, now: string, missing: readonly string[] = []): string {
+  if (change.kind === "add") {
+    const went = change.paths.filter((path) => !missing.includes(path));
+    const rest = missing.length ? `. ${missing.length === 1 ? `${leaf(missing[0] ?? "")} was` : `${missing.length} were`} no longer there` : "";
+    return (went.length === 1 ? `Moved ${leaf(went[0] ?? "")} to Trash` : `Moved ${went.length} added files to Trash`) + rest;
+  }
   const folder = parentPath(change.from) || "the workspace folder";
   if (now !== change.from) return `Put back as ${now}, because ${change.from} is in use now`;
   return change.kind === "trash" ? `Put back ${change.from}` : change.kind === "move" ? `Moved ${leaf(now)} back to ${folder}` : `Renamed back to ${leaf(now)}`;

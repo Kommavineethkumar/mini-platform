@@ -190,6 +190,13 @@ describe("saving a workbook", () => {
     expect(["A2", "B2", "B3", "C2", "C3"].map(stored)).toEqual(["15", "$9", "#7", "0012", "#1250"]);
   });
 
+  it("keeps a phone number typed in with its plus", async () => {
+    const f = await open(zip(book(rowsXml([["Name", "Qty"], ["Ann", 5], ["Bo", 6]])))), typed = cells([[0, 1, "+919876543210"], [1, 1, "12E4"], [2, 0, "Cy"], [2, 1, "+7"]]);
+    const s = await (await open(await f.save([{ sheet: 0, cells: typed }]))).sheet(0);
+    expect([0, 1, 2].map((r) => s.text(r, 1))).toEqual(["+919876543210", "12E4", "7"]);
+    expect(withCells(await f.sheet(0), new Map([["0:1", "+919876543210"]])).text(0, 1)).toBe("+919876543210");
+  });
+
   it("does not type over a formula, a joined cell or a protected sheet, and says why", async () => {
     const f = await open(fixture("orders.xlsx"));
     const e = await refusal(f.save([{ sheet: 0, cells: cells([[0, 5, "5"]]) }]));

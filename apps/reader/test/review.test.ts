@@ -70,6 +70,19 @@ describe("anchors and links", () => {
     expect(anchorFor("co-operate and cooperate", "coo-\nperate")).toBeNull();
   });
 
+  it("ends a long passage at whole letters and with no space, so it can be sent and is found again as it was kept", () => {
+    const words = `${"abcd ".repeat(79)}wxyz tail end of the page`; // the 400th character is the space after "wxyz"
+    const long = anchorFor(words, words.slice(0, 410))!;
+    expect(long.quote.endsWith(" wxyz")).toBe(true);
+    expect(words).toContain(`${long.prefix}${long.quote}${long.suffix}`);
+    expect(anchorFor(words, long.quote)).toEqual(long);
+    // Mathematical letters take two units each: a cut never leaves half of one, which the host refuses whole.
+    const x = "\u{1d465}", math = `${x.repeat(20)}a proof of it ${x.repeat(20)}`;
+    const odd = anchorFor(`${math}b`, "a proof of it")!, cut = anchorFor(`a${x.repeat(300)}`, `a${x.repeat(300)}`)!;
+    for (const s of [odd.prefix, odd.suffix, cut.quote, cut.suffix, anchorFor(`${math}.`, " proof of it")!.prefix]) expect(s).toBe(s.replace(/\p{Surrogate}/gu, ""));
+    expect(reviewTarget({ review: { reviewId: "drv_1", revision: 1, page: 1, quote: `a${x.repeat(300)}` } })?.quote).toBe(`a${x.repeat(199)}`);
+  });
+
   it("opens a link at the block holding the passage, and says when it cannot mark it exactly", async () => {
     const v1 = await bytesModel(V1);
     const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "error rate fell to two percent" };

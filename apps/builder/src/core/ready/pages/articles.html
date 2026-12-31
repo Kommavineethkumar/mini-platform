@@ -126,7 +126,9 @@ const stepsOf = (a) => partsOf("steps", "article", a.id).sort(early);
 const picturesOf = (a) => partsOf("pictures", "article", a.id).sort(early);
 const wrongIn = (a) => partsOf("fixes", "article", a.id).sort(early);
 /** What a version holds, as a short word. The last read is for exactly this: once the text is changed, it is read again. */
-const print = (d) => [...JSON.stringify([d.words || "", d.page || "", (d.files || []).map((f) => f.name)])].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
+const print = (d) => [[d.words || "", d.page || "", (d.files || []).map((f) => f.name)], ...(d.files?.length ? [d.files.map((f) => f.size)] : [])].map((x) => [...JSON.stringify(x)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36)).join(".");
+/** Whether somebody was done with the text as it is now. A step from before the size of a file was noted goes by the file's name. */
+const isFor = (seen, d) => !!seen && (seen === print(d) || seen === print(d).split(".")[0]);
 const STAGES = ["To change", "To read last", "To edit", "To write", "Ready", "Out"];
 /** Who has it at each stage, and what "Edited" and the others lead to. */
 const TURN = { "To change": "writer", "To write": "writer", "To edit": "editor", "To read last": "reader" };
@@ -137,10 +139,10 @@ const stageOf = (a) => once(`stage ${a.id}`, () => {
   if (s.step === "Sent back") return "To change";
   if (s.step === "Handed in") return "To edit";
   // Without a last reader, the editor's word is the last one.
-  return s.step === "Edited" && a.reader?.trim() ? "To read last" : s.seen === print(d) ? "Ready" : a.reader?.trim() ? "To read last" : "To edit";
+  return s.step === "Edited" && a.reader?.trim() ? "To read last" : isFor(s.seen, d) ? "Ready" : a.reader?.trim() ? "To read last" : "To edit";
 });
 /** Read, and changed after that: by somebody who was offline, or for one more comma. */
-const changedSince = (a) => { const s = stepsOf(a).pop(), d = last(a); return s && d && (s.step === "Read" || (s.step === "Edited" && !a.reader?.trim())) && s.seen !== print(d) ? s.who : ""; };
+const changedSince = (a) => { const s = stepsOf(a).pop(), d = last(a); return s && d && (s.step === "Read" || (s.step === "Edited" && !a.reader?.trim())) && !isFor(s.seen, d) ? s.who : ""; };
 /** Versions written beside the newest one, from the same text: what they changed is not in it. */
 function besides(a) {
   const all = versionsOf(a), d = all.pop(), from = all.findIndex((v) => v.id === d?.base);

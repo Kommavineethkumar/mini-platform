@@ -21,6 +21,8 @@ interface Limits {
 
 /** What starting an async function counts for. */
 const TASK_STEPS = 100;
+/** How often a run that waits for something looks whether it was stopped. */
+const STOP_LOOK_MS = 100;
 /** How long a call from outside a run may take. */
 const CALL_MS = 5000;
 /** Names no script may read or set on anything. */
@@ -150,7 +152,7 @@ export class Interpreter {
     const run = this.newRun(signal);
     const ctx: Ctx = { run, stack: [{ name: "(top level)", src, p: 0, scope: this.top, base: this.builtins }] };
     try {
-      const end = await this.drive(this.block(parse(src), this.top), ctx);
+      const end = await this.orStopped(run, this.drive(this.block(parse(src), this.top), ctx));
       // A `return` at the top ends the script with its value; without one it is the last expression's.
       return { ok: true, value: end instanceof Return ? end.value : run.lastValue, steps: this.steps };
     } catch (e) {
@@ -221,8 +223,24 @@ export class Interpreter {
         step = () => gen.next();
       } else {
         try { const v = await r.value.await; step = () => gen.next(v); } catch (e) { step = () => gen.throw(e); }
+        // Stopped while it waited: what it waited for is set nowhere any more.
+        const { over } = ctx.run;
+        if (over) step = () => gen.throw(new Halt(over));
       }
     }
+  }
+
+  /** What a run comes to. A Stop ends it also while it waits: a promise may never answer, or only after minutes. */
+  private async orStopped<T>(run: RunState, work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopped = new Promise<never>((_, stop) => {
+      const look = () => {
+        if (!run.signal.aborted) timer = setTimeout(look, STOP_LOOK_MS);
+        else { run.over ||= "Stopped"; stop(new Halt(run.over)); }
+      };
+      timer = setTimeout(look, STOP_LOOK_MS);
+    });
+    try { return await Promise.race([work, stopped]); } finally { clearTimeout(timer); }
   }
 
   /**

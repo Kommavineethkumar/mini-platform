@@ -78,6 +78,8 @@ describe("RIS", () => {
   it("reads entries, values that go on, and one that was never ended", () => {
     const { refs, left } = readRis("\ufeffstray\r\nAU  - Nobody\r\nTY  - JOUR\r\nTI  - Tides and\r\n  harbours\r\nAU  - Lee, Ann\r\nAU  - Ray, Bob\r\nPY  - 2020/03/01\r\nT2  - Sea Letters\r\nDO  - doi:10.1000/tide.1\r\nL1  - file:///C:/papers/tides.pdf\r\nER  - \r\nTY  - BOOK\r\nBT  - Quays\r\nA2  - Low, Cy\r\nPB  - Dock\r\nTY  - GEN\r\nN1  - x\r\nER  - \r\n");
     expect(refs).toEqual([{ line: 3, details: { title: "Tides and harbours", authors: ["Lee, Ann", "Ray, Bob"], year: "2020", publisher: "Sea Letters", doi: "10.1000/tide.1" }, files: ["tides.pdf"] }, { line: 13, details: { title: "Quays", authors: ["Low, Cy"], publisher: "Dock" }, files: [] }]);
+    // M3 is a DOI from some journals and the type of work from others: that is no DOI, and the one in the link counts.
+    expect(readRis("TY  - RPRT\nTI  - Quay walls\nM3  - Technical report\nUR  - https://doi.org/10.1000/quay.2\nER  - \nTY  - JOUR\nTI  - Tides\nM3  - doi: 10.1000/tide.1\nER  - ").refs.map((r) => r.details.doi)).toEqual(["10.1000/quay.2", "10.1000/tide.1"]);
     expect(left).toEqual([{ line: 2, text: "AU  - Nobody", reason: "broken" }, { line: 17, text: "GEN x", reason: "untitled" }]);
   });
 });

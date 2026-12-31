@@ -50,12 +50,13 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
         const edited = change.paths.find(now.current.holdsDraft);
         if (edited) throw new Error(`Save or discard your edits to ${edited} first, then undo.`);
         const left = new Set(change.paths);
-        try { await takeAway(change.paths, steps, (path) => { left.delete(path); if (current()) now.current.gone(path); }); }
+        let missing: string[];
+        try { missing = await takeAway(change.paths, steps, (path) => { left.delete(path); if (current()) now.current.gone(path); }); }
         catch (error) { throw new Error(`Undo did not finish. ${explain(error)}`); }
         // What is still there can be undone once more; what is in Trash is not looked for again.
         finally { held.current = held.current.flatMap((h) => h !== last ? [h] : left.size ? [{ ...h, change: { ...change, paths: [...left] } }] : []); }
         if (!current()) return;
-        mini.ui.toast(undoneWords(change, ""));
+        mini.ui.toast(undoneWords(change, "", missing));
         now.current.heard?.(change);
         now.current.done(change, "");
         return;

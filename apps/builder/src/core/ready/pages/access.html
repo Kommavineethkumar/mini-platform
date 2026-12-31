@@ -180,7 +180,8 @@ function oneLine() {
 }
 function setUp(r) {
   say("It is set up", false, (by) => {
-    const has = hasIt(r), values = { level: r.level, until: r.until, since: today() }, got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system, state: "Has it" });
+    // What was to be taken away from somebody who gets it anew stays with them, as one line.
+    const held = hasIt(r), has = held || rows("access").find((a) => a.state === "To take away" && a.system === r.system && same(a.who, r.who)), values = { level: r.level || held?.level || "", until: r.until, since: held?.since || today(), state: "Has it" }, got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system });
     if (!has) mineNew = got.id;
     const done = [change("asks", r.id, { state: "Set up", doneBy: by, done: true }), ...(has ? [["access", has, got]] : [])];
     undoToast(`${r.who} has ${sys(r)}`, () => { takeBack(done); if (!has) TABLES.access.remove(got.id); });

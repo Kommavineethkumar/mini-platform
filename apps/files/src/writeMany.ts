@@ -11,7 +11,7 @@ import { diskReason, diskWords } from "./diskWords";
 import { joinPath, parentPath, pathSafety, requireLeafName } from "./policy";
 import { type FilesUndo, undoTrash, undoWriteMany } from "./undo";
 import { LISTED, type Skipped } from "./tidy";
-import { plural } from "./tidy/plan";
+import { fold, plural } from "./tidy/plan";
 
 export interface NewFile { name: string; content: string }
 export interface WroteMany {
@@ -129,7 +129,8 @@ export function writeManyActions(host: WriteManyHost) {
         missing.unshift(at);
       }
       const names = new Set(missing.includes(folder) ? [] : (await host.list(ctx, folder)).map((entry) => entry.name));
-      const lower = new Set([...names].map((name) => name.toLowerCase()));
+      // By the name as a disk may take it: capitals, and how an accent is written, do not count.
+      const used = new Map([...names].map((name) => [fold(name), name]));
       let same = 0, held: string | undefined;
       const plan: { name: string; content: string; bytes: number; hash: string }[] = [];
       for (const file of ready) {
@@ -137,15 +138,15 @@ export function writeManyActions(host: WriteManyHost) {
         // "Plan.md", then "Plan 2.md" and so on, until one is free or holds this text already.
         const tried: string[] = [];
         let name = file.name, there = false;
-        while (!there && lower.has(name.toLowerCase())) {
-          const look = tried.length < MOST_TRIED;
-          there = look && names.has(name) && await host.read(ctx, joinPath(folder, name)).then((r) => r.content === file.content, () => false);
-          if (there) break;
+        for (let twin = used.get(fold(name)); twin !== undefined; twin = used.get(fold(name))) {
+          const look = tried.length < MOST_TRIED, at = names.has(name) ? name : twin;
+          there = look && await host.read(ctx, joinPath(folder, at)).then((r) => r.content === file.content, () => false);
+          if (there) { name = at; break; }
           tried.push(name);
           name = nextFreeName(file.name, look ? tried : names);
         }
         if (there) { same++; held = name; continue; }
-        names.add(name); lower.add(name.toLowerCase());
+        names.add(name); used.set(fold(name), name);
         plan.push({ ...file, name, hash });
       }
 

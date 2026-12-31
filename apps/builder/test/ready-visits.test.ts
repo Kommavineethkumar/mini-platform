@@ -7,6 +7,8 @@ import { draftOf } from "../src/core/blueprints";
 import { makeReady } from "../src/core/ready";
 import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
+import { desk } from "./readyDesk";
+import { drawn } from "./readyHands";
 
 const wait = (what: () => void) => vi.waitFor(what, { timeout: 6000, interval: 10 });
 const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
@@ -118,3 +120,21 @@ describe("Site visits in a team", () => {
     expect(b.names()).toEqual([]);
   }, 30_000);
 });
+
+it("a planned visit that nobody made waits no longer once somebody was there, and a visit has the name its place has now", () => desk("visits", async (by) => {
+  const place = by.kept.places?.add({ place: "Old hall", checkEvery: 30 }).id as string;
+  by.kept.visits?.add({ place, date: day(-20), result: "Planned", name: "Old hall, then" });
+  const row = () => by.rows().find((x) => x.includes("hall"));
+  await by.press("Places");
+  expect(row()).toContain("20 days late");
+  by.kept.visits?.add({ place, date: day(-5), result: "All fine", name: "Old hall, then" });
+  by.kept.places?.update(place, { place: "New hall" });
+  await drawn();
+  expect(row()).not.toContain("late");
+  await by.press("Visits");
+  expect(by.rows().filter((x) => x.includes("New hall"))).toHaveLength(2);
+  // One that is planned after that is the next one.
+  by.kept.visits?.add({ place, date: day(1), result: "Planned", name: "New hall, tomorrow" });
+  await by.press("Places");
+  expect(row()).toContain("Tomorrow");
+}));

@@ -26,6 +26,12 @@ describe("eventsOf", () => {
 
 it("asks for today only", () => { expect(askFor(at(23, 59))).toEqual({ from: "2026-06-03", to: "2026-06-03", limit: 100 }); });
 
+it("asks for tomorrow too when a block may last until then, and takes no birthday there for an event at midnight", () => {
+  expect(askFor(at(23, 40), at(23, 40) + 60 * 60_000)).toEqual({ from: "2026-06-03", to: "2026-06-04", limit: 100 });
+  const events = eventsOf({ events: [row({ title: "Zoe's birthday", start: "2026-06-04T00:00", end: "2026-06-05T00:00" }), row({ title: "Call with New York", start: "2026-06-04T00:15", end: "2026-06-04T00:45" })] }, false);
+  expect(idleWords(nextOf(events, at(23, 40)) as DayEvent, 50, at(23, 40), timeOf)).toBe("A 50 minute block would run into Call with New York at 0:15.");
+});
+
 it("finds the next event still to start, within a time when one is given", () => {
   const events = [event({ start: at(9) }), event()];
   expect(nextOf(events, at(10))?.start).toBe(at(11));
@@ -45,6 +51,12 @@ describe("what is on now", () => {
     expect(on(now, row({ kind: "build" }), row({ start: "2026-06-03T00:00", end: "2026-06-04T00:00" }), row({ end: undefined }), row({ end: "2026-06-03T10:00" }))).toBeUndefined();
     expect(onNow(eventsOf({ events: [row()] }, true), now)).toBeUndefined();
     expect(onNow(eventsOf({ events: [row({ mine: true })] }, true), now)?.title).toBe("Design review");
+  });
+  it("is not a whole day either when the clocks go forward in it, and the day has 23 hours", () => {
+    // Whichever day that is where this runs; where the clocks stay, any day will do.
+    const days = Array.from({ length: 365 }, (_, i) => i + 1), short = days.find((d) => new Date(2026, 0, d + 1).getTime() - new Date(2026, 0, d).getTime() < 24 * 60 * 60_000) ?? 1;
+    const day = (n: number) => `${askFor(new Date(2026, 0, n, 12).getTime()).from}T00:00`;
+    expect(on(new Date(2026, 0, short, 11).getTime(), row({ start: day(short), end: day(short + 1) }))).toBeUndefined();
   });
   it("is named with its end, and keeps the words of one that Schedule keeps to itself", () => {
     expect(onWords({ title: "Design review", until: at(11, 30) }, timeOf)).toBe("Design review is on until 11:30.");

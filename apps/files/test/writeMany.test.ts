@@ -127,3 +127,20 @@ it("an undo that could move nothing says so, and can be tried again", async () =
   shut = false;
   expect(await undo(f, out)).toMatchObject({ putAway: 2 });
 });
+
+it("an undo finds the files after their folder was renamed", async () => {
+  const f = fakeCtx({ "x.md": "x" }), out = await write(f, "Backups/Notes", [file("a.md"), file("b.md")]);
+  await worker["files.rename.v1"]({ path: "Backups/Notes", name: "Old notes" }, f.ctx);
+  await worker["files.rename.v1"]({ path: "Backups", name: "Kept" }, f.ctx);
+  expect(await undo(f, out)).toMatchObject({ folder: "Kept/Old notes", putAway: 2, leftCount: 0, foldersRemoved: 2, text: "Moved 2 files from “Old notes” to Trash." });
+  expect(here(f)).toEqual(["x.md"]);
+});
+
+it("a name that is there with its accents written the other way gets a number, or is known by its text", async () => {
+  const f = fakeCtx({ "D/Cafe\u0301.md": "mine", "D/Re\u0301sume\u0301.md": "same", "D/plan.md": "p" });
+  const out = await write(f, "D", [file("Caf\u00e9.md", "new"), file("R\u00e9sum\u00e9.md", "same"), file("Plan.md", "p"), file("Zo\u00eb.md", "1"), file("Zoe\u0308.md", "2")]);
+  // A Mac's disk holds only one of two such names, and refused the second.
+  expect(out).toMatchObject({ written: 3, same: 2, skippedCount: 0 });
+  expect(here(f)).toEqual(["D/Cafe\u0301.md", "D/Caf\u00e9 2.md", "D/Re\u0301sume\u0301.md", "D/Zoe\u0308 2.md", "D/Zo\u00eb.md", "D/plan.md"].sort());
+  expect(await write(f, "D", [file("PLAN.md", "p")])).toMatchObject({ path: "D/plan.md", written: 0, same: 1 });
+});

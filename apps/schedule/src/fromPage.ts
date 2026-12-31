@@ -7,7 +7,7 @@
 import { newDraft, timeInput, type Draft, type Visibility } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, clock, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type Repeat, type Stored, type WeekStart } from "./model";
 import { cutTo, isRecord, oneLine, readBack, webAddress, appId, type Origin, type Origins } from "./origin";
-import { CLOCK_WORDS, plainDates, spokenTimes, type Sent } from "./sentIn";
+import { CLOCK_WORDS, JUST_GONE, plainDates, spokenTimes, type Sent } from "./sentIn";
 import { COUNTS, MANY_MAX, nameOf, type Many, type ManyRow } from "./sentMany";
 import { readStretch } from "./stretch";
 import { daySaid, readLine, repeatSaid } from "./typeEvent";
@@ -206,8 +206,6 @@ function eachDay(line: string): string[] {
 const NAMED_DAY = new RegExp(`(?<!\\d)20\\d\\d-\\d\\d-\\d\\d|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${M}(?![\\p{L}])|\\b${M}\\s+\\d{1,2}(?!\\d)`, "iu");
 const RELATIVE = /\b(?:tomorrow|(?:next|this|coming)\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
 const YEAR = /(?<!\d)20\d\d(?!\d)/;
-/** A day said without its year that seems this far off has only just gone by. */
-const JUST_GONE = 270;
 
 /** The line in the words the reader of a typed event knows, and what stays unsure about its date. */
 function plainLine(text: string, lang: string, order: DayOrder): { text: string; other: string } {

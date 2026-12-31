@@ -43,6 +43,15 @@ export function readNumber(cell: string, comma = false): Num | null {
   return { n: minus && n ? -n : n, decimals: Math.max(0, (fraction?.length ?? 0) - Number(power?.slice(1) ?? 0)), sign: bare, form, before: !!prefix, unit: bare !== "" && IS_UNIT.test(bare) };
 }
 
+/**
+ * Figures that name something and only read as a number: "+919876543210" loses its plus as one, and batch "12E4" becomes 120000.
+ * In a column that is not added up, a country's code ("+91") is one of them too. A file that keeps numbers holds these as text.
+ */
+export function onlyWritten(cell: string, adds = true): boolean {
+  const s = cell.trim();
+  return /^\d+e\d+$/i.test(s) || (adds ? /^\+\d{10,}$/ : /^\+\d+$/).test(s);
+}
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const FULL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const monthOf = (word: string): number => { const w = word.toLowerCase(), i = MONTHS.indexOf(w.slice(0, 3)); return i >= 0 && (w.length === 3 || w === "sept" || FULL[i] === w) ? i + 1 : 0; };

@@ -8,7 +8,7 @@ export interface Kept { add(v: object): Row; update(id: string, v: object): Row;
 export const drawn = () => new Promise((r) => setTimeout(r, 20));
 
 export async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, unknown> = {}) {
-  const { win, close } = await openApp(composePage(page).html.replace(/^const TABLES = .*;$/m, (line) => `${line}\nwindow.kept = TABLES;`).replace("mini.onOpen(", "((fn) => { window.pressed = fn; mini.onOpen(fn); })(").replace("mini.handed?.(", "((fn) => { window.give = fn; })("), Object.fromEntries(Object.entries({ "app:me": "Tom Reed", ...seed }).map(([k, v]) => [k, JSON.stringify(v)])));
+  const { win, close } = await openApp(composePage(page).html.replace(/^const TABLES = .*;$/m, (line) => `${line}\nwindow.kept = TABLES;`).replace("mini.onOpen(", "((fn) => { window.pressed = fn; mini.onOpen(fn); })(").replace("mini.handed?.(", "((fn) => { window.give = fn; })(").replace(/<\/script>(?=\s*<\/body>)/, "window.saved = (key) => load(key, null);\n$&"), Object.fromEntries(Object.entries({ "app:me": "Tom Reed", ...seed }).map(([k, v]) => [k, JSON.stringify(v)])));
   try { await as(hands(win)); } finally { await close(); }
 }
 function hands(win: Window) {
@@ -22,6 +22,7 @@ function hands(win: Window) {
     every: (sel: string) => every(sel).filter(shown),
     text: (sel: string) => every(sel).filter(shown).map((el) => (el.textContent ?? "").trim()).join("|"),
     kept: (win as unknown as { kept: Record<string, Kept> }).kept as Record<string, Kept>,
+    saved: (key: string) => (win as unknown as { saved(k: string): unknown }).saved(key),
     give: (table: string, id: string, to: string | null) => (win as unknown as { give(t: string, i: string, w: string | null): void }).give(table, id, to),
     /** Pressed in Mini's search. */
     async open(table: string, id: string) { (win as unknown as { pressed(r: unknown, t: string): void }).pressed((win as unknown as { kept: Record<string, Kept> }).kept[table]?.get(id), table); await drawn(); },

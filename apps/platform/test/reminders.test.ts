@@ -103,6 +103,12 @@ function host() {
     if (capability === "notify") { told.push(String(a.text)); return {}; }
     if (capability === "storage.kv") {
       if (op === "get") return { value: structuredClone(kv.get(String(a.key)) ?? null) };
+      if (op === "compareExchange") {
+        const key = String(a.key), want = a.expected as { present: boolean; value?: unknown }, put = a.replacement as { value: unknown };
+        if (kv.has(key) !== want.present || (want.present && JSON.stringify(kv.get(key)) !== JSON.stringify(want.value))) return { swapped: false };
+        kv.set(key, structuredClone(put.value));
+        return { swapped: true };
+      }
       if (op === "set") kv.set(String(a.key), structuredClone(a.value)); else kv.delete(String(a.key));
       return {};
     }
@@ -128,6 +134,28 @@ describe("through the actions", () => {
   beforeEach(() => { vi.useFakeTimers({ now: T0 }); h = host(); });
   afterEach(() => { vi.useRealTimers(); });
   const list = async () => (await remindersOf(h.ctx)).map((r) => [r.id, r.when, r.nextAt] as const);
+
+  it("three that come in the same minute all wait to be answered, and three answered at once are all in the Done list", async () => {
+    const ids = ["pill", "bins", "call"], at = new Date(T0 + 5 * MIN).toISOString();
+    for (const id of ids) await setReminder(h.ctx, { id, text: `Do ${id}`, at });
+    vi.setSystemTime(T0 + 5 * MIN);
+    // The host starts each due reminder as a call of its own, without waiting for the others.
+    await Promise.all(ids.map((id) => fireReminder(h.own, { id })));
+    expect(h.told).toHaveLength(3);
+    expect((await waitingOf(h.ctx)).map((c) => c.id).sort()).toEqual([...ids].sort());
+    await Promise.all(ids.map((id) => doneReminder(h.ctx, { id })));
+    expect(await waitingOf(h.ctx)).toEqual([]);
+    expect((await doneOf(h.ctx)).map((d) => d.id).sort()).toEqual([...ids].sort());
+  });
+
+  it("three missed while Mini was closed are counted as three in the one notice", async () => {
+    const ids = ["pill", "bins", "call"], at = new Date(T0 + 5 * MIN).toISOString();
+    for (const id of ids) await setReminder(h.ctx, { id, text: `Do ${id}`, at });
+    vi.setSystemTime(T0 + 2 * HOUR);
+    await Promise.all(ids.map((id) => fireReminder(h.own, { id })));
+    await fireReminder(h.own, { id: "missed-summary", summary: true });
+    expect(h.told).toEqual(["While Mini was closed, 3 reminders came: Do pill, Do bins and 1 more"]);
+  });
 
   it("a typed line is set with its time, and Undo takes it off again", async () => {
     const once = await addReminder(h.ctx, { text: "Call mum", when: { at: "2026-12-24T18:00:00.000Z", timeZone: "UTC" } });

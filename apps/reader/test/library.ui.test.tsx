@@ -274,6 +274,25 @@ describe("a PDF that is read", () => {
     expect(document.querySelector(".log-done .log-title")?.textContent).toBeTruthy();
     await press("Back to the start screen");
   });
+  it("is finished once, with what was read of it under the name it had before", async () => {
+    fx.disk.set("paper.pdf", PAPER);
+    const today = localDay(Date.now()), month = logPrefix("ws-a") + today.slice(0, 7), at = Date.now() + 60_000;
+    const row = (p: string, r: number[]) => ({ p, t: "Paper", n: 3, ms: 60_000, r });
+    const readTheEnd = async (stored: object) => {
+      vi.restoreAllMocks();
+      fx.kv.set(month, { v: 1, done: [], ...stored });
+      await start();
+      have(rec("paper.pdf", 3, 3));
+      await openIt();
+      vi.spyOn(Date, "now").mockImplementation(() => at);
+      await closeIt();
+      return readMonth(fx.kv.get(month)).done.map((d) => d.p);
+    };
+    fx.kv.set(homeKey("ws-a"), { v: 1, pdfs: [], moved: [{ from: "draft.pdf", to: "paper.pdf" }], apart: [] });
+    expect(await readTheEnd({ days: { [today.slice(8)]: [row("draft.pdf", [1, 2])] } })).toEqual(["paper.pdf"]);
+    await act(async () => { render(null, host); });
+    expect(await readTheEnd({ days: { [today.slice(8)]: [row("draft.pdf", [1, 3])] }, done: [{ p: "draft.pdf", t: "Paper", n: 3, at: at - 3 * DAY }] })).toEqual(["draft.pdf"]);
+  });
   it.each([["leafed through", {}, 2], ["read with the log off", { off: true }, 60]])("is not counted when it is %s", async (_name, set, seconds) => {
     fx.disk.set("paper.pdf", PAPER);
     fx.kv.set(logSettingsKey("ws-a"), set);

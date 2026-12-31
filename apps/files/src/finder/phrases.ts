@@ -268,10 +268,13 @@ function whenAt(t: readonly Token[], i: number, clock: Clock): Took<When> {
     const a = namedAt(t, i + k + 1, clock, true), join = a ? word(k + 1 + a.n) : undefined;
     const b = a && join && (lead === "between" ? join === "and" : ["to", "until", "till"].includes(join)) ? namedAt(t, i + k + 2 + a.n, clock, true) : undefined;
     if (a && b && a.span.from !== undefined && b.span.from !== undefined) {
-      // "from November to January": the first one is a year further back, where the second says no year.
-      const yearSaid = t.slice(i, i + k + 2 + a.n + b.n).some((x) => /\d{4}/.test(x.text)), n = k + 2 + a.n + b.n;
+      // "from November to January", "from March to May 2025": without a year of its own, the first is the last one before the second.
+      const n = k + 2 + a.n + b.n, yearSaid = t.slice(i + k + 1, i + k + 1 + a.n).some((x) => /\d{4}|\d[/.-]\d+[/.-]\d/.test(x.text));
       if (a.span.from > b.span.from && !yearSaid && a.soft && b.soft) {
-        const d = new Date(a.span.from), span = { from: new Date(d.getFullYear() - 1, d.getMonth(), d.getDate()).getTime(), to: b.span.to };
+        const d = new Date(a.span.from), back = (years: number) => new Date(d.getFullYear() - years, d.getMonth(), d.getDate()).getTime();
+        let years = 1;
+        while (back(years) > b.span.from) years++;
+        const span = { from: back(years), to: b.span.to };
         return { n, is: { ...span, label: spanWords(span, clock) } };
       }
       const [lo, hi] = a.span.from <= b.span.from ? [a, b] : [b, a], span = { from: lo.span.from, to: hi.span.to };

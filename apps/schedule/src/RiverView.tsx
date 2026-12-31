@@ -16,6 +16,7 @@ import {
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
+import { fromTo, isWholeDays, wholeSaid } from "./wholeDays";
 import { usualOf, type WorkHours } from "./workHours";
 
 /** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
@@ -112,8 +113,10 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
   const nowMinute = nowOnDay(day, now);
   const isToday = day === startOfDay(now);
 
-  // Check-ins are buoys: they float on the water, so they neither break open water nor narrow the river.
-  const islands = useMemo(() => entries.filter((o) => !isBuoy(o.value)), [entries]);
+  // Check-ins are buoys: they float on the water, so they neither break open water nor narrow the river. Whole days (a birthday,
+  // a trip) take none of the hours: they stand at the head of the day, as in the All day row of the week.
+  const islands = useMemo(() => entries.filter((o) => !isBuoy(o.value) && !isWholeDays(o.value)), [entries]);
+  const whole = entries.filter((o) => isWholeDays(o.value));
   const buoys = useMemo(() => buoysOf(entries, day), [entries, day]);
   // Tasks due this day are flags on the bank: at their time, or at the end of the river for a date alone.
   const flags = useMemo(() => flagsOf(tasks), [tasks]);
@@ -190,6 +193,13 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
 
   const plannedSaid = planned ? `Planned “${planned.title}” ${planned.when}, only on this device.${onlyMe && othersSeeBusy ? " Others here see that you are busy then." : ""}` : "";
 
+  const head = (says || whole.length > 0) && (
+    <div class="agenda-says">
+      {whole.map((o) => <button key={o.id} type="button" class="day-says" onClick={() => onOpen(o)}><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={12} /><span class="t">{wholeSaid(o.value)}: {o.value.title}</span></button>)}
+      {says}
+    </div>
+  );
+
   return (
     <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day at a glance" ref={(el) => { view.current = el; if (typeof rootRef === "function") rootRef(el); else if (rootRef) rootRef.current = el; }}>
       {narrow && (
@@ -199,7 +209,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
             {wholeDay ? "Show only the next two islands" : "Show the whole day"}
           </Button>
           {/* The islands are always today's: what another day has to say comes with the whole of that day. */}
-          {says && (isToday || wholeDay) && <div class="agenda-says">{says}</div>}
+          {(isToday || wholeDay) && head}
         </div>
       )}
 
@@ -211,7 +221,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
               <Segmented kind="choice" label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
             </div>
           )}
-          {says && !narrow && <div class="agenda-says">{says}</div>}
+          {!narrow && head}
           <h2>Tasks to plan</h2>
           {/* How to plan is said once there is a task to plan; why planning is off is said whenever it is. */}
           {(tasks.length > 0 || cannotPlan) && <p class="river-hint">
@@ -347,11 +357,11 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
                       type="button"
                       class={`river-stone ${v.kind} ${status}${small ? " xs" : ""}`}
                       style={{ ...along(from, to, 14), ...lane }}
-                      title={`${v.title}, ${rangeLabel(v.start, v.end, hour12)}`}
+                      title={`${v.title}, ${fromTo(v, hour12)}`}
                       onClick={() => onOpen(o)}
                     >
                       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span></span>
-                      <span class="river-stone-when">{rangeLabel(v.start, v.end, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
+                      <span class="river-stone-when">{fromTo(v, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
                     </button>
                   );
                 })}
@@ -433,7 +443,7 @@ export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[
   const isle = (o: Occurrence) => (
     <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={12} /><span class="t">{o.value.title}</span></span>
-      <span class="river-stone-when">{o.private && "Only me · "}{rangeLabel(o.value.start, o.value.end, hour12)}</span>
+      <span class="river-stone-when">{o.private && "Only me · "}{fromTo(o.value, hour12)}</span>
     </button>
   );
   return (

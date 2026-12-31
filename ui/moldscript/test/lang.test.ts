@@ -178,6 +178,18 @@ describe("limits", () => {
     const r = await make({ quiet: (f: () => void) => { try { f(); } catch { /* as a preview does */ } } }, { maxSteps: 20_000 }).run("quiet(() => { while (true) {} }); 'through'");
     expect(r.ok).toBe(false);
   });
+  it("stops while it waits for a promise that never answers, and goes no further when it does answer", async () => {
+    let answer = (_: unknown): void => {};
+    const signal = { aborted: false }, i = make({ slow: () => new Promise((res) => { answer = res; }) });
+    const run = i.run("let n = 0; try { n = await slow(); } catch { n = 2; } n = 3;", signal);
+    setTimeout(() => { signal.aborted = true; }, 5);
+    const r = await run;
+    expect(r.ok ? "" : r.error.message).toBe("Stopped");
+    answer(1);
+    await new Promise((done) => setTimeout(done, 5));
+    expect(i.bindings().n).toBe(0);
+    expect((await i.run("n + 1")).ok).toBe(true);
+  });
   it("runs nothing more once it is ended, nor what still waits", async () => {
     const i = make(), r = await i.run("let n = 0; const f = () => ++n; (async () => { for (let k = 0; k < 50; k++) { await 1; n++; } })(); f");
     if (!r.ok) throw new Error("run failed");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Session } from "../src/core/session";
+import { PRINT_LINES, Session } from "../src/core/session";
 import { entriesOf, preview, typeName, type ViewSpec } from "../src/core/views";
 
 const ok = async (s: Session, src: string) => {
@@ -21,6 +21,16 @@ describe("running", () => {
     expect(o.inspected).toHaveLength(1);
     expect((await ok(s, "xs.length + 1")).result).toMatchObject({ ok: true, value: 3 });
     expect(Object.keys(s.variables())).toContain("xs");
+  });
+  it("keeps the first of a great many printed lines and says how many more there were", async () => {
+    const s = new Session();
+    const o = await s.run("let i = 0; while (true) print('row', ++i)");
+    expect(o.printed).toHaveLength(PRINT_LINES + 1);
+    expect(o.printed[PRINT_LINES - 1]).toBe(`row ${PRINT_LINES}`);
+    expect(o.printed.at(-1)).toMatch(/^… and [\d,]+ more lines, not kept$/);
+    const long = await s.run("print('x'.repeat(3000000)); print('after')");
+    expect([long.printed[0]?.length, long.printed[0]?.slice(-2), ...long.printed.slice(1)]).toEqual([1_000_000, "x…", "… and 1 more line, not kept"]);
+    expect((await s.run("print('a')")).printed).toEqual(["a"]);
   });
   it("serialises overlapping runs", async () => {
     const s = new Session();
@@ -122,6 +132,29 @@ describe("tools", () => {
   it("rejects built-in functions in defineView", async () => {
     const s = new Session();
     expect((await s.run("defineView({ title: 'x', build: JSON.stringify })")).result.ok).toBe(false);
+  });
+});
+
+describe("a view that never ends while it is asked whether it fits", () => {
+  it("is turned off with the reason, once, and works again when it is mended", async () => {
+    const s = new Session(), source = "defineView({ title: 'Big', when: (v) => { let n = v; while (n > 10) {} return true; }, build: () => 'big' })";
+    await s.saveTool({ id: "big", title: "Big", source, enabled: true });
+    const titles = (v: unknown) => s.views.viewsFor(v).map((d) => d.title);
+    expect(titles(1)).toContain("Big");
+    const t0 = s.listTools()[0];
+    expect(titles(50)).not.toContain("Big");
+    // Asked again before the page was drawn: not one more wait.
+    expect(s.views.list().some((d) => d.title === "Big")).toBe(false);
+    expect(s.listTools()[0]).toBe(t0);
+    await Promise.resolve();
+    expect(s.listTools()[0]).toMatchObject({ enabled: false, error: expect.stringContaining("possible endless loop") });
+    await s.saveTool({ id: "big", title: "Big", source: source.replace("while (n > 10) {} ", ""), enabled: true });
+    expect(titles(50)).toContain("Big");
+    // One that only throws for a value it was not made for stays on.
+    await s.saveTool({ id: "len", title: "Len", source: "defineView({ title: 'Len', when: (v) => v.length > 0, build: () => 'x' })", enabled: true });
+    expect(titles(null)).not.toContain("Len");
+    await Promise.resolve();
+    expect(s.listTools().find((t) => t.id === "len")).toMatchObject({ enabled: true });
   });
 });
 

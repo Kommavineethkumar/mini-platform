@@ -2,7 +2,7 @@
 // What somebody said yes to in the ready-made apps: it holds for what they saw and what it cost, and what was pressed by mistake is
 // taken back with one press.
 import type { Window } from "happy-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeReady } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import clientwork from "../src/core/ready/pages/clientwork";
@@ -217,13 +217,13 @@ describe("the next one of what comes back", { timeout: 60_000 }, () => {
     });
   });
   it("contract desk: one that went on ends on the same day a year later, also over a leap year", async () => {
-    await use(legal, async (by) => {
-      const year = new Date().getFullYear(), leap = Array.from({ length: 5 }, (_, i) => year - i).find((y) => new Date(y, 1, 29).getMonth() === 1) as number;
-      table(by, "contracts").add({ contract: "Rent", other: "Quay", signedOn: "2020-01-01", goesOn: "Goes on until somebody cancels", ends: `${leap - 1}-12-31`, notice: 30, who: "Tom Reed" });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2024-01-08T12:00") });
+    try { await use(legal, async (by) => {
+      table(by, "contracts").add({ contract: "Rent", other: "Quay", signedOn: "2020-01-01", goesOn: "Goes on until somebody cancels", ends: "2023-12-31", notice: 30, who: "Tom Reed" });
       await by.press("Signed");
       await by.press("It went on");
-      expect((by.win.document.querySelector('#editor [name="ends"]') as unknown as HTMLInputElement).value).toBe(`${leap}-12-31`);
-    });
+      expect((by.win.document.querySelector('#editor [name="ends"]') as unknown as HTMLInputElement).value).toBe("2024-12-31");
+    }); } finally { vi.useRealTimers(); }
   });
 });
 

@@ -39,6 +39,31 @@ describe("Notebook", () => {
     expect(t.store.data.get("nb:page")).toBe("p_writing-a-view");
   });
 
+  it("stops a script that does not end, and the ones after it when the whole page was run", async () => {
+    const t = await open(false);
+    t.store.data.set("page:p_1", { id: "p_1", title: "Long", updated: 1, snippets: [
+      { id: "s_1", kind: "script", source: "print('begun'); await new Promise(() => {}); print('on')" }, { id: "s_2", kind: "script", source: "const late = 1" }] });
+    t.ui.unmount();
+    current = mount(<Notebook {...t.props} />);
+    const ui = current, at = (id: string) => ui.q(`[data-part="${id}"]`);
+    await settle();
+    click(ui.q(".sf-run-page"));
+    await settle();
+    expect(at("s_1")?.textContent).toContain("Running…");
+    const stop = [...(at("s_1")?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Stop");
+    stop?.focus();
+    click(stop);
+    await vi.waitFor(async () => { await settle(); expect(at("s_1")?.textContent).toContain("Stopped."); });
+    expect(at("s_1")?.querySelector(".sf-printed")?.textContent).toBe("begun");
+    expect(document.activeElement).toBe(at("s_1"));
+    expect(at("s_2")?.querySelector(".sf-result")).toBeNull();
+    expect(t.props.services.session.variables()).not.toHaveProperty("late");
+    // The next one has its turn.
+    click([...(at("s_2")?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Run"));
+    await settle();
+    expect(at("s_2")?.textContent).toContain("Done in");
+  });
+
   it("opens the page a navigation request asks for", async () => {
     requestNav({ surface: "notebook", pageId: "p_orders" });
     const t = await open();

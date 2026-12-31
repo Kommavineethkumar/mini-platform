@@ -250,7 +250,9 @@ function changeStarter(id) {
   edit("starters", { id, then: (s, was) => {
     // Another first day moves what is still to do. What would be over by then is for today, as when somebody is added.
     const moved = between(was.start, s.start), left = moved ? stepsOf(s).filter((x) => !x.done) : [];
-    if (left.length) changeAll("steps", left.map((x) => { const due = addDays(x.due, moved); return [x.id, { due: due < today() && x.due >= today() ? today() : due }]; }), `Moved ${count(left.length, "step")} with the first day`);
+    if (!left.length) return;
+    const done = [["starters", was, s], ...left.map((x) => { const due = addDays(x.due, moved); return ["steps", x, TABLES.steps.update(x.id, { due: due < today() && x.due >= today() ? today() : due })]; })];
+    undoToast(`Moved ${count(left.length, "step")} with the first day`, () => takeBack(done));
   } });
 }
 function openStarter(id) { save("open", id); $("panes").dataset.view = "detail"; show("people"); scrollTo(0, 0); }

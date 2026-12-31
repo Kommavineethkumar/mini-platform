@@ -149,7 +149,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   if (m.key && on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   s.run = null;
   if (back === false || (now && now !== had) || m.stays()) return;
-  const undo = run ? run.undo : typeof back === "function" ? back : m.undo;
+  const own = typeof back === "function" ? back : null, undo = run ? (own ? () => { own(); run.undo(); } : run.undo) : own || m.undo;
   undoToast(m.text, undo);
   s.run = { id: m.id, el: find(), undo };
 }`,

@@ -7,7 +7,7 @@ import { fileIcon, fileTone, formatBytes, rowTime } from "../core";
 import { useRowMenu } from "../handoff/useRowMenu";
 import type { MoreRow } from "../MoreMenu";
 import { leafName } from "../pick/usePicks";
-import { choicesFor, comparedWords, countStates, extrasOf, FILTER_WORDS, FILTERS, filterItems, goWords, planOf, sideWord, startChoice, stepsOf, sumOf, sumWords, WHY_WORDS, type Choice, type Compared, type DiffFilter, type DiffItem, type Direction, type Side, type Step } from "./model";
+import { choicesFor, comparedWords, countStates, extrasOf, FILTER_WORDS, FILTERS, filterItems, goWords, pathOn, planOf, sideWord, startChoice, stepsOf, sumOf, sumWords, WHY_WORDS, type Choice, type Compared, type DiffFilter, type DiffItem, type Direction, type Side, type Step } from "./model";
 import { placeName } from "./Pane";
 
 export type Looking = { state: "looking"; before?: Compared } | { state: "no"; why: string; /** Trying again can help. */ again?: true } | { state: "done"; compared: Compared };
@@ -40,7 +40,7 @@ function Differences({ looking, compared, left, right, narrow, busy, onAgain, on
   const steps = useMemo(() => choices ? stepsOf(items, choices, left, right) : [], [items, choices, left, right]);
   const rowH = useRowHeight(probe, narrow ? 76 : 46), view = useRowWindow(box, rows.length, rowH);
   const at = Math.max(0, rows.findIndex((row) => row.path === cursor)), names = sideNames(left, right), words = CHOICE_WORDS(names);
-  const full = (side: Side, item: DiffItem) => { const folder = side === "left" ? left : right; return folder ? `${folder}/${item.path}` : item.path; };
+  const full = (side: Side, item: DiffItem) => { const folder = side === "left" ? left : right; return folder ? `${folder}/${pathOn(item, side)}` : pathOn(item, side); };
   const has = (item: DiffItem, side: Side) => item.kind === "file" && !!item[side];
   const menu = useRowMenu({ workspace: undefined, shown: rows, point: setCursor, rows: (item): MoreRow[][] => [
     [...(has(item, "left") ? [{ key: "left", label: item.right ? "Open the left one" : "Open", icon: "file", onSelect: () => onOpen(full("left", item)) }] : []),
@@ -73,13 +73,13 @@ function Differences({ looking, compared, left, right, narrow, busy, onAgain, on
   const parts = FILTERS.filter((f) => f !== "all" && counts[f] > 0);
 
   const cell = (item: DiffItem, side: Side, choice: Choice | undefined) => {
-    const file = item[side], name = leafName(item.path), here = !!file || (item.kind === "dir" ? (item.state === "onlyLeft") === (side === "left") : item.why === "kind");
+    const file = item[side], path = pathOn(item, side), name = leafName(path), here = !!file || (item.kind === "dir" ? (item.state === "onlyLeft") === (side === "left") : item.why === "kind");
     const comes = choice === (side === "left" ? "toLeft" : "toRight"), goes = choice === "trash" && here;
     if (!here && !comes) return <span class="two-cell none" data-side={side}><i aria-hidden="true" /></span>;
     const word = goes ? "Goes to Trash" : comes ? (here ? "Is replaced" : "New here") : sideWord(item, side), kind = item.why === "kind" && !file ? "dir" : item.kind;
     return <span class={`two-cell${here ? "" : " ghost"}${comes ? " comes" : ""}${goes ? " goes" : ""}`} data-side={side}>
       <span class={`ficon tone-${fileTone({ kind, name })}`} aria-hidden="true"><Icon name={fileIcon({ kind, name })} size={15} /></span>
-      <span class="two-text"><span class="two-name" title={item.path}>{dirOf(item.path) && <small>{dirOf(item.path)}</small>}<span class="file-name">{name}</span></span><span class="two-facts"><b data-word={goes ? "goes" : comes ? (here ? "replaced" : "comes") : word}>{word}</b>{file ? [rowTime(file.mtime), formatBytes(file.size)].filter(Boolean).join(", ") : kind === "dir" ? "Folder" : ""}</span></span>
+      <span class="two-text"><span class="two-name" title={path}>{dirOf(path) && <small>{dirOf(path)}</small>}<span class="file-name">{name}</span></span><span class="two-facts"><b data-word={goes ? "goes" : comes ? (here ? "replaced" : "comes") : word}>{word}</b>{file ? [rowTime(file.mtime), formatBytes(file.size)].filter(Boolean).join(", ") : kind === "dir" ? "Folder" : ""}</span></span>
     </span>;
   };
   // Where the two sides stand under each other, right is down.

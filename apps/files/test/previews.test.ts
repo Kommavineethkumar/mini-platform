@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { linkTarget, parseInline, parsePage, plain, resolveFrom, slug } from "../src/previews/markdown";
+import { type Block, linkTarget, parseInline, parsePage, plain, resolveFrom, slug, tickLine } from "../src/previews/markdown";
 import { formatWord, makeQueue, pictureLine, pictureMime, scrollTo, splitName, svgSaysSize } from "../src/previews/pictures";
 
 const kinds = (src: string) => parsePage(src).blocks.map((b) => b.t);
@@ -83,4 +83,19 @@ it("runs a few reads at a time, goes on after one fails, and forgets those taken
   await new Promise((r) => setTimeout(r));
   expect(ran).toEqual([0, 1, 3]);
   expect(queue.waiting).toBe(0);
+});
+
+/** A list as its items' words, each with the lists inside it. */
+const nested = (b: Block): unknown => b.t === "list" ? b.items.map((item) => item.children.map(nested)) : b.t === "para" ? plain(b.children) : b.t === "code" ? { code: b.text } : b.t;
+it("nests a list that is indented with tabs as deep as one indented with spaces", () => {
+  const want = [["a", [["b", [["c"]]], ["d"]]], ["e"]];
+  expect(parsePage("- a\n    - b\n        - c\n    - d\n- e").blocks.map(nested)).toEqual([want]);
+  expect(parsePage("- a\n\t- b\n\t\t- c\n\t- d\n- e").blocks.map(nested)).toEqual([want]);
+  expect(parsePage("1. a\n\t- b\n\t\t- c\n\t- d\n2. e").blocks.map(nested)).toEqual([want]);
+  expect(parsePage("-\ta\n\t-\tb\n\t\t-\tc\n\t-\td\n-\te").blocks.map(nested)).toEqual([want]);
+  // A second paragraph belongs to its item, and code in an item keeps its own tabs.
+  expect(parsePage("- a\n\n\tmore\n- b").blocks.map(nested)).toEqual([[["a", "more"], ["b"]]]);
+  expect(parsePage("- a\n\t```\n\tif x:\n\t\tgo()\n\t```\n- b").blocks.map(nested)).toEqual([[["a", { code: "if x:\n\tgo()" }], ["b"]]]);
+  expect(parsePage("\tif x:\n\t\tgo()").blocks.map(nested)).toEqual([{ code: "if x:\n\tgo()" }]);
+  expect(tickLine("- [ ] a\n\t- [ ] b\n\t\t- [ ] c", 2, true)).toBe("- [ ] a\n\t- [ ] b\n\t\t- [x] c");
 });

@@ -160,7 +160,8 @@ export function inspectResult(actionId: string, output: unknown): WebCheck {
   const url = typeof output.url === "string" ? output.url : "";
   if (!WEB_ACTION.test(actionId) && !/^https?:\/\//i.test(url)) return none;
   const strings: string[] = [];
-  stringsOf(output, strings);
+  // The same room as a file or a list of notes has below: a page's title near the end of a long list is looked at too.
+  stringsOf(output, strings, -4, 20_000);
   return withScan(actionId, strings.join("\n"), output);
 }
 

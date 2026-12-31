@@ -236,7 +236,7 @@ export class Edits {
   private where({ at: { sheet, row, col } }: Step, stood: number): { sheet: number; row: number; col: number } {
     let place = this.placeOf(sheet, row);
     if (place < 0 && stood >= 0) place = Math.max(0, Math.min(stood, countRows(this.rows(sheet)) - 1));
-    if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.min(count - 1, row - first); n += count; } }
+    if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.max(0, Math.min(count - 1, row - first)); n += count; } }
     return { sheet, row: place, col: Math.max(0, this.columns(sheet).findIndex((c) => c.col === col)) };
   }
 
@@ -274,7 +274,9 @@ export class Edits {
       n += this.differing(sheet).length;
       if (this.shapes.get(sheet)?.rows !== this.saved.shapes.get(sheet)?.rows) {
         const now = this.rows(sheet), was = this.standing(sheet, this.saved), own = this.base(sheet)?.rows ?? 0;
-        n += minus(was, now).filter((r) => r < own || !this.blank(sheet, r, this.saved)).length + minus(now, was).filter((r) => r < own).length;
+        // An added row counts by its cells. One that was saved away and is back again has none that differ, and is one thing to save.
+        const come = minus(now, was), told = come.length ? new Set(this.differing(sheet).map((c) => c.row)) : null;
+        n += minus(was, now).filter((r) => r < own || !this.blank(sheet, r, this.saved)).length + come.filter((r) => r < own || (!told?.has(r) && !this.blank(sheet, r, this.state))).length;
       }
       if (this.shapes.get(sheet)?.columns !== this.saved.shapes.get(sheet)?.columns) {
         const says = (c: Named): [number, string] => [c.col, `${c.name}\n${JSON.stringify(c.work)}`], now = new Map(this.columns(sheet).map(says)), was = new Map(this.named(sheet, this.saved).map(says));
@@ -284,15 +286,36 @@ export class Edits {
     return n;
   }
 
+  /**
+   * Which columns that were taken out can't be worked with any more from what a file holds: it never had the column, or has it without
+   * what was typed there or without the rows that came since. Null when no column works with one that is gone.
+   */
+  private lost(sheet: number, was: State, columns: readonly Named[]): ((col: number) => boolean) | null {
+    const there = new Set(columns.map((c) => c.col)), gone = new Set(columns.flatMap((c) => (c.work ? usesOf(c.work).filter((x) => !there.has(x)) : [])));
+    if (!gone.size) return null;
+    const had = new Set(this.named(sheet, was).map((c) => c.col)), stood = within(this.standing(sheet, was)), stands = within(this.rows(sheet)), now = this.cells(sheet), first = was.cells.get(sheet) ?? NONE, out = new Set([...gone].filter((c) => !had.has(c)));
+    for (const key of new Set([...now.keys(), ...first.keys()])) {
+      const { row, col } = cellAt(key);
+      if (gone.has(col) && !out.has(col) && stands(row) && (now.get(key) ?? this.original(sheet, key)) !== (stood(row) ? first.get(key) ?? this.original(sheet, key) : "")) out.add(col);
+    }
+    // A row that was brought back says again what the first file had there.
+    if (out.size < gone.size) for (const row of minus(this.rows(sheet), this.standing(sheet, was))) for (const col of gone) if (this.given(sheet, row, col)) out.add(col);
+    return (col) => out.has(col);
+  }
+
   /** What a save writes of one sheet, its rows and columns as `shape` has them. New rows without a cell are not written, unless they are `asked` about. */
   change(sheet: number, shape = this.shapes.get(sheet), asked = false): SheetChanges | null {
     const base = this.base(sheet), own = base?.rows ?? 0, all = this.cells(sheet), there = shape?.columns && new Set(shape.columns.map((c) => c.col));
-    // What was worked out from a column that is in no file and was taken out again is written as it reads: whoever writes the file never hears of that column.
-    const loose = there && shape?.columns ? shape.columns.flatMap((c, i) => (c.work && usesOf(c.work).some((x) => !there.has(x) && x >= (base?.columns.length ?? 0)) ? [i] : [])) : [];
+    // What was worked out from a column that was taken out, and that the file does not have as it read here, is written as it reads: whoever writes the file never hears of that column.
+    const lost = shape?.columns && this.lost(sheet, NOTHING, shape.columns), loose = lost && shape?.columns ? shape.columns.flatMap((c, i) => (c.work && usesOf(c.work).some(lost) ? [i] : [])) : [];
     const wanted = loose.length && shape?.columns ? shape.columns.map((c, i) => (loose.includes(i) ? { col: c.col, name: c.name } : c)) : shape?.columns, columns = wanted && !same(wanted, this.named(sheet, NOTHING)) ? wanted : undefined;
-    const list = [...all].map(([key, text]) => ({ ...cellAt(key), text })).filter((c) => !there || there.has(c.col));
+    let list = [...all].map(([key, text]) => ({ ...cellAt(key), text })).filter((c) => !there || there.has(c.col));
     const now = loose.length && !asked ? this.shown?.(sheet) : undefined;
-    if (now) for (const [place, row] of rowsIn(this.rows(sheet)).entries()) for (const i of loose) { const text = now.text(place, i), col = shape?.columns?.[i].col; if (text && col !== undefined) list.push({ row, col, text }); }
+    if (now) {
+      const width = base?.columns.length ?? 0, cols = new Set(loose.map((i) => shape?.columns?.[i].col));
+      list = list.filter((c) => !cols.has(c.col));
+      for (const [place, row] of rowsIn(this.rows(sheet)).entries()) for (const i of loose) { const text = now.text(place, i), col = shape?.columns?.[i].col; if (col !== undefined && (text || (row < own && col < width))) list.push({ row, col, text }); }
+    }
     if (this.fills.has(sheet) && !asked) for (const { row, col, text } of this.filled(sheet, there ?? [], all)) list.push({ row, col, text });
     list.sort((a, b) => a.row - b.row || a.col - b.col);
     if (!shape?.rows) {
@@ -314,20 +337,22 @@ export class Edits {
       if (!base) continue;
       const grown = [...first.keys()].some((k) => cellAt(k).row >= own), shape = this.shapes.get(sheet), then = was.shapes.get(sheet);
       if (!grown && !then && !shape) { if (cells.length) { out.cells = out.cells.concat(cells); out.rows[sheet] = own; } continue; }
-      const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
+      // A row with nothing left in it, once its cells or a column went, is no row when the file is read again.
+      const kept = then?.columns && new Set(then.columns.map((c) => c.col)), fewer = !!kept && base.columns.some((_, c) => !kept.has(c));
+      const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !fewer && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
       const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? this.given(sheet, row, col) ?? "";
       let row = onDisk.length, col = before.length;
-      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col) && (c.col < base.columns.length || this.fills.get(sheet)?.has(c.col))).map((c) => c.col);
+      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col)).map((c) => c.col);
       for (const c of columns) if (!colOf.has(c.col)) colOf.set(c.col, col++);
       for (const r of rowsIn(this.rows(sheet))) {
         // A row, or a column, that is in the file as it was opened and not in the one on disk is brought back with all it says.
         const missing = !rowOf.has(r);
         if (missing) rowOf.set(r, row++);
         rows.push(rowOf.get(r) as number);
-        if (r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
+        for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
       }
-      const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name, ...(c.work && usesOf(c.work).every((x) => colOf.has(x)) ? { work: workTo(c.work, (x) => colOf.get(x) as number) } : {}) }));
-      // What was worked out from a column that is not in the file any more is brought back as it reads.
+      const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), lost = this.lost(sheet, was, columns), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name, ...(c.work && usesOf(c.work).every((x) => colOf.has(x) && !lost?.(x)) ? { work: workTo(c.work, (x) => colOf.get(x) as number) } : {}) }));
+      // What was worked out from a column that is not in the file any more is brought back as it reads, and so is what was typed or added there and never saved.
       for (const [i, c] of columns.entries()) if (c.work && !next[i].work) for (const [place, r] of rowsIn(this.rows(sheet)).entries()) now.set(cellKey(r, c.col), { sheet, row: r, col: c.col, text: this.shown?.(sheet)?.text(place, i) ?? "" });
       const sheetCells = [...now.values()].map((c) => ({ ...c, row: rowOf.get(c.row) as number, col: colOf.get(c.col) as number })), made: Shape = {};
       if (!same(runs, row ? [[0, row]] : [])) made.rows = runs;

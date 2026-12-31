@@ -166,7 +166,7 @@ function acts(j, all) {
 // ---- The lists ----
 const go = (j, words = j.what) => named(button(words, "press", () => openJob(j.id), `go ${j.id}`), `Open ${j.what}`);
 const slot = (j) => `${j.day} ${j.at} ${key(j.who)}`;
-const clash = (j) => j.who && j.at && once("slots", () => partsBy(open(), slot)).get(slot(j))?.find((x) => x.id !== j.id);
+const clash = (j) => j.who && j.day && j.at && once("slots", () => partsBy(open(), slot)).get(slot(j))?.find((x) => x.id !== j.id);
 function jobRow(j, ...more) {
   const { left } = stand(j), other = clash(j);
   return make("li", "item row", make("span", "at", atWords(j)), make("div", "grow", go(j), make("p", "sub", place(j)), left && make("p", "wait", `Left to do: ${short(left.left)}`), other && make("p", "bad", `${j.who} has another job at this time: ${short(other.what)}`)), stateOf(j), ...more, ...acts(j));

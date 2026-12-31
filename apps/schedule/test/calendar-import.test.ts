@@ -22,6 +22,20 @@ const inZone = <T,>(zone: string, run: () => T): T => {
 };
 
 describe("what other calendars write in an .ics file", () => {
+  it("reads accents and emoji in a file that folds its lines in the middle of one", async () => {
+    const title = "Café à l’été 🎉", bytes = [...new TextEncoder().encode(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", `SUMMARY:${title}`)))];
+    bytes.splice(bytes.indexOf(0xc3) + 1, 0, 13, 10, 32);
+    bytes.splice(bytes.indexOf(0xf0) + 2, 0, 10, 9);
+    for (const one of [file("a.ics", new Uint8Array(bytes)), file("a.zip", zipFile([["a.ics", new Uint8Array(bytes)]]))]) {
+      const { calendars, problems } = await readCalendars([one], me);
+      expect(problems).toEqual([]);
+      expect(calendars[0]?.read.events[0]?.value.title).toBe(title);
+    }
+    // The old Windows letters are still read as those.
+    const old = Uint8Array.from(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", "SUMMARY:Caf\u00e9")), (c) => c.charCodeAt(0));
+    expect((await readCalendars([file("a.ics", old)], me)).calendars[0]?.read.events[0]?.value.title).toBe("Café");
+  });
+
   it("keeps every Monday and Wednesday as one series for each day", () => {
     const { events, skipped } = read(calendar(...vevent("UID:gym", "DTSTART:20240207T090000", "DTEND:20240207T100000", "RRULE:FREQ=WEEKLY;UNTIL=20240301T000000Z;BYDAY=MO,WE", "EXDATE:20240212T090000", "SUMMARY:Gym")));
     expect(skipped).toEqual([]);
@@ -59,6 +73,21 @@ describe("what other calendars write in an .ics file", () => {
     expect(events[1]?.value.start).toBe(on(2024, 2, 13, 15));
   });
 
+  it("reads the notes Google writes as a web page as words, and leaves other notes as they are", () => {
+    const notes = (description: string, ...more: string[]) => read(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", "SUMMARY:x", `DESCRIPTION:${description}`, ...more))).events[0]?.value.notes;
+    expect(notes("<b>Agenda</b><br><ul><li>Budget &amp\\; plan</li><li>Q&nbsp\\;A</li></ul><p>See <a href=\"https://example.com/a?x=1&amp\\;y=2\" target=\"_blank\">the page</a></p>")).toBe("Agenda\n\n- Budget & plan\n- Q A\nSee the page (https://example.com/a?x=1&y=2)");
+    expect(notes("Join: <a href=\"https://zoom.us/j/1\">https://zoom.us/j/1</a>")).toBe("Join: https://zoom.us/j/1");
+    expect(notes("a < b and c > d &amp\\; <ana@example.com>")).toBe("a < b and c > d &amp; <ana@example.com>");
+    // Written in Schedule: the words are the person's own.
+    expect(notes("Use <b>bold</b>", "X-MINI-KIND:meeting")).toBe("Use <b>bold</b>");
+  });
+
+  it("names an event with a rule for dates that are left out, instead of showing those dates", () => {
+    const { events, skipped } = read(calendar(...vevent("UID:x", "DTSTART:20261231T090000", "DTEND:20261231T100000", "RRULE:FREQ=DAILY", "EXRULE:FREQ=WEEKLY", "SUMMARY:Shift")));
+    expect(events).toEqual([]);
+    expect(skipped).toEqual([{ title: "Shift", reason: "It repeats in a way Schedule cannot show." }]);
+  });
+
   it("knows Outlook's names for time zones, and the longer ones of older tools", () => {
     const start = (zone: string) => read(calendar(...vevent("UID:x", `DTSTART;TZID=${zone}:20240205T150000`, `DTEND;TZID=${zone}:20240205T160000`, "SUMMARY:x"))).events[0]?.value.start;
     expect(start("India Standard Time")).toBe(Date.UTC(2024, 1, 5, 9, 30));
@@ -76,6 +105,7 @@ describe("what other calendars write in an .ics file", () => {
   it("finds the video call, and keeps the place in its own field", () => {
     const one = (...lines: string[]) => read(calendar(...vevent("UID:x", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:x", ...lines))).events[0]?.value;
     expect(one("LOCATION:Room 4", "X-GOOGLE-CONFERENCE:https://meet.google.com/abc", "DESCRIPTION:Hi")).toMatchObject({ link: "https://meet.google.com/abc", where: "Room 4", notes: "Hi" });
+    expect(one("LOCATION:Microsoft Teams Meeting", "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19")).toMatchObject({ link: "https://teams.microsoft.com/l/meetup-join/19", where: "Microsoft Teams Meeting" });
     expect(one("LOCATION:https://zoom.us/j/1")).toMatchObject({ link: "https://zoom.us/j/1" });
     expect(one("LOCATION:https://zoom.us/j/1")?.notes).toBeUndefined();
     expect(one("LOCATION:javascript:alert(1)")).toMatchObject({ where: "javascript:alert(1)" });

@@ -221,7 +221,7 @@ function drawRequest(r) {
     "How did it go?": [`The visit was ${nearly(r.visit)}`, `Did ${r.comes || "somebody"} come, and is it fixed?`, () => [ask_("It is fixed", "primary", "fixed"), ask_("Another day", "", "visit"), ask_("It has to wait", "", "wait")]],
     Waiting: [`Waits for: ${r.waits}`, r.again && `Ask again ${nearly(r.again)}`, () => [ask_("The visit is agreed", "", "visit"), ask_("It is fixed", "", "fixed"), ask_("Still waiting", "quiet", "wait")]],
     "Ask again": [`Waits for: ${r.waits}`, `Ask today. The day was ${dateWords(r.again)}.`, () => [ask_("The visit is agreed", "primary", "visit"), ask_("Still waiting", "", "wait"), ask_("It is fixed", "", "fixed")]],
-    "Tell the tenant": [`Tell ${tenant} that it is fixed`, line("Mini sends nothing", h.reach), () => [act(`${tenant === "the tenant" ? "The tenant" : tenant} knows`, "primary", () => step(r, { state: "Done", closedOn: today() }, `${tenant} knows that it is fixed`)), text("Copy for the tenant", "", "fixed"), ask_("It is not fixed", "quiet", "wrong")]],
+    "Tell the tenant": [`Tell ${tenant} that it is fixed`, line("Mini sends nothing", h.reach), () => [act(`${tenant === "the tenant" ? "The tenant" : tenant} knows`, "primary", () => step(r, { state: "Done", closedOn: today(), from: askedBy(r) }, `${tenant} knows that it is fixed`)), text("Copy for the tenant", "", "fixed"), ask_("It is not fixed", "quiet", "wrong")]],
     Done: ["Done", line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`), () => [ask_("It is not fixed", "", "wrong")]],
   }[stage];
   $("request").replaceChildren(...[back("requests", r.id),
@@ -309,7 +309,7 @@ function drawHomes() {
   if (h) drawHome(h);
 }
 function drawHome(h) {
-  const asked = requestsOf(h), checks = checksOf(h), next = nextCheck(h), spent = asked.filter((r) => r.closedOn >= addMonths(today(), -12)).reduce((n, r) => n + (r.cost || 0), 0);
+  const asked = requestsOf(h), checks = checksOf(h), next = nextCheck(h), spent = asked.filter((r) => isOpen(r) || r.closedOn >= addMonths(today(), -12)).reduce((n, r) => n + (r.cost || 0), 0);
   const list = (title, all, kind, sub, more) => make("div", "", make("div", "head", make("h3", "grow", title), more), all.length ? make("ul", "story", upTo(`${kind} ${title} ${h.id}`, all, (x) => [make("li", "", go(kind === "checks" ? line(x.kind, dateWords(x.day)) : x.what, kind, x.id), make("span", "sub", sub(x)))])) : make("p", "sub", "Nothing."));
   $("home").replaceChildren(...[back("homes", h.id),
     make("div", "", make("h2", "one-name", h.home), looming(h).length > 0 && make("p", "far", line(...looming(h)))),
@@ -370,7 +370,8 @@ function drawRoom(c, name, r, base, done) {
 }
 const newCheck = (h) => withOwn("homes", (then) => edit("homes", { given: { lead: me(), every: 12, rooms: USUAL }, title: "First, which home is it?", why: "Add the home and who lives there.", then }),
   (id) => { const at = h || get("homes", id || openHome()); edit("checks", { given: { home: at?.id || "", kind: !at?.tenant && at ? "Move-in" : at?.until && daysTo(at.until) <= 60 ? "Move-out" : "Regular", day: at?.until && daysTo(at.until) >= 0 && daysTo(at.until) <= 60 ? at.until : today(), who: me() }, then: (c) => openOne("checks", c.id) }); });
-function finish(c, values) { changeAll("checks", [[c.id, values]], `Finished: ${short(c.name || c.kind)}`, c); }
+/** One that is done before its day was done today. */
+function finish(c, values) { changeAll("checks", [[c.id, { ...values, day: c.day > today() ? today() : c.day }]], `Finished: ${short(c.name || c.kind)}`, c); }
 /** The inspection as text: for whoever moves in or out, and to keep. */
 function report(c) {
   const base = against(c);
@@ -397,7 +398,7 @@ const reminders = (own) => {
   const at = (date) => +new Date(`${date}T08:30`);
   return [
     ...own("requests").filter((r) => isMe(r.who)).flatMap((r) => [r.state === "Visit agreed" && r.visit && { at: at(r.visit), text: `${r.comes || "Somebody"} comes today: ${line(r.what, homeName(r), r.between)}` }, r.state === "Waiting" && r.again && { at: at(r.again), text: `Ask again today: ${line(r.what, r.waits)}` }]),
-    ...own("checks").filter((c) => !c.doneOn && isMe(c.who)).map((c) => ({ at: at(c.day), text: `Inspection today: ${homeName(c)}` })),
+    ...own("checks").filter((c) => !c.doneOn && isMe(c.who) && !homeOf(c)?.closed).map((c) => ({ at: at(c.day), text: `Inspection today: ${homeName(c)}` })),
     ...own("homes").filter((h) => h.until && !h.closed && isMe(h.lead)).map((h) => ({ at: at(addDays(h.until, -60)), text: `The rental ends in 60 days: ${h.home}` })),
   ].filter(Boolean);
 };

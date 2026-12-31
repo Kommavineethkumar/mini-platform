@@ -102,3 +102,16 @@ it("a block has just ended for a quarter of an hour, by when it ran out and not 
   expect(justEnded({ completedAt: ago(1), endsAt: ago(60), remainingMs: 5 * MIN }, T0)).toBe(true);
   expect(justEnded({}, T0)).toBe(true);
 });
+
+it("gives way to a cancelled block that is brought back, and never says that it is over in the middle of it", async () => {
+  const f = fake();
+  await worker["focus.session.start.v1"]({ minutes: 50 }, f.ctx);
+  await worker["focus.session.cancel.v1"]({}, f.ctx);
+  await worker["focus.break.start.v1"]({ minutes: 5 }, f.ctx);
+  await worker["focus.session.restore.v1"]({}, f.ctx);
+  expect(f.store.has(BREAK_KEY)).toBe(false);
+  expect(f.wakes.has("focus.break.end")).toBe(false);
+  expect(f.shown).toContainEqual({ op: "end", id: "break", dismissAfterMs: 0 });
+  expect(over(f.shown)).toHaveLength(0);
+  expect(await worker["focus.session.status.v1"]({}, f.ctx)).toMatchObject({ status: "active", break: null });
+});

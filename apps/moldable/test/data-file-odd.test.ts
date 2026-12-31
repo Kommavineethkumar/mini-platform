@@ -1,6 +1,6 @@
 // Data files as other programs really write them: other encodings, decimal commas, rows longer than the first ones.
 import { describe, expect, it } from "vitest";
-import { parseCsv, pastedTable, textOf } from "../src/core/dataFile";
+import { parseCsv, pastedTable, readData, separatorOf, textOf } from "../src/core/dataFile";
 import { Session } from "../src/core/session";
 
 const bytes = (...b: number[]) => new Uint8Array(b);
@@ -37,6 +37,31 @@ describe("a CSV", () => {
     expect(parseCsv("v;w\n1,5;a\n1.5;b").map((r) => r.v)).toEqual(["1,5", 1.5]);
     expect(parseCsv("d;e\n1.234;1,5\n2.345;2,5").map((r) => r.d)).toEqual([1.234, 2.345]);
   });
+
+  it("with a line break inside a heading keeps its columns apart", () => {
+    expect(parseCsv('"Name\nfull";Betrag;"Ort"\nA;1,5;Bonn\nB;2,5;Ulm')).toEqual([{ "Name\nfull": "A", Betrag: 1.5, Ort: "Bonn" }, { "Name\nfull": "B", Betrag: 2.5, Ort: "Ulm" }]);
+    expect(separatorOf('"a;b;c","d\r\n;e",f\r\n1;2;3;4;5')).toBe(",");
+    expect(separatorOf('5" pipe;"cost;\n1,2,3,4')).toBe(";");
+  });
+
+  it("whose first line only names the separator, as Excel has it, begins after that line", () => {
+    for (const end of ["\r\n", "\n"]) expect(parseCsv(["\uFEFFsep=;", "a,x;b", "1;2"].join(end))).toEqual([{ "a,x": 1, b: 2 }]);
+    expect(parseCsv("sep=1,b\n2,3")).toEqual([{ "sep=1": 2, b: 3 }]);
+  });
+
+  it("from an old Mac has its rows, and a lone return in another file stays in its cell", () => {
+    expect(parseCsv('a,b\r1,"x\ry"\r3,4')).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
+    expect(parseCsv("a,b\n1,x\ry\n3,4")).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
+  });
+
+  it("with a quote that is never closed keeps every row after it", () => {
+    expect(parseCsv('a,b\n"x,1\ny,2\nz,""')).toEqual([{ a: '"x', b: 1 }, { a: "y", b: 2 }, { a: "z", b: "" }]);
+    expect(parseCsv('a,b\nx,1\ny,"')).toEqual([{ a: "x", b: 1 }, { a: "y", b: '"' }]);
+  });
+
+  it("written by hand with a space after the comma keeps a quoted cell whole", () => {
+    expect(parseCsv('city, note\nOslo, "cold, dark"\nRome, "say ""ciao"""')).toEqual([{ city: "Oslo", note: "cold, dark" }, { city: "Rome", note: 'say "ciao"' }]);
+  });
 });
 
 describe("cells copied from a sheet", () => {
@@ -57,4 +82,17 @@ describe("cells copied from a sheet", () => {
 
 it("a CSV that names its separator in a line of its own, as Excel writes it, begins after that line", () => {
   expect(parseCsv("\uFEFFsep=;\r\nName;Preis\r\nA;1,5\r\nB;2,25")).toEqual([{ Name: "A", Preis: 1.5 }, { Name: "B", Preis: 2.25 }]);
+});
+describe("JSON", () => {
+  it("keeps every digit of a long id, as a CSV does, and leaves its other numbers and texts alone", () => {
+    const text = '{"id":1234567890123456789,"list":[-9007199254740993,9007199254740991,0.12345678901234567],"note":"say \\"1234567890123456789\\", 1234567890123456789"}';
+    expect(readData("a.json", text)).toEqual({ id: "1234567890123456789", list: ["-9007199254740993", 9007199254740991, 0.12345678901234567], note: 'say "1234567890123456789", 1234567890123456789' });
+    expect(readData("a.jsonl", '{"id":1234567890123456789}\n{"id":2}')).toEqual([{ id: "1234567890123456789" }, { id: 2 }]);
+    expect(pastedTable('[{"id":1234567890123456789}]')).toEqual([{ id: "1234567890123456789" }]);
+  });
+
+  it("with a value on each line is a list, though the file is called .json", () => {
+    expect(readData("export.json", '\uFEFF{"a":1}\r\n{"a":2}\r\n')).toEqual([{ a: 1 }, { a: 2 }]);
+    for (const bad of ["{", '{"a":1}\n{"a":', '{"a":1,}']) expect(() => readData("a.json", bad)).toThrow("The file is not valid JSON.");
+  });
 });

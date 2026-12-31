@@ -5,7 +5,7 @@
 import type { Column, FileSheet, Raw, RowRun, SheetChanges } from "../types";
 import { workWords } from "../work/say";
 import { usesOf, workTo } from "../work/terms";
-import { EMPTY_TALLY, type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
+import { commaSays, EMPTY_TALLY, type Habits, type How, keyOf, sameHow, settle, Tally } from "./column";
 import { rowsIn, without } from "./runs";
 import { Work } from "./work";
 import { type Around, type Worked, worked } from "./worked";
@@ -138,7 +138,7 @@ export async function openSheet(source: Source, name: string, work: Work, dayFir
   // One column that can only be read one way settles the others of its file.
   const sum = (f: (t: Tally) => number): number => tallies.reduce((n, t) => n + f(t), 0);
   const day = sum((t) => Math.sign(t.onlyDay - t.onlyMonth));
-  const habits: Habits = { comma: sum((t) => Math.sign(t.onlyComma - t.onlyPoint)) > 0, dayFirst: day ? day > 0 : dayFirst };
+  const habits: Habits = { comma: sum(commaSays) > 0, dayFirst: day ? day > 0 : dayFirst };
   const parts: Part[] = [];
   for (const [i, col] of kept.entries()) {
     const title = nameOf(source, col, i), tally = tallies[i];

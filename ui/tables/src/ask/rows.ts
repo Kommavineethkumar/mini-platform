@@ -67,7 +67,7 @@ export function keep(sheet: Sheet, only: readonly Filter[]): number[] {
 
 /** The rows that hold every word, each in any cell and any case. */
 export function find(sheet: Sheet, words: string, rows?: readonly number[]): number[] {
-  const wanted = [...new Set(words.toLowerCase().split(/\s+/).filter(Boolean))], out: number[] = [];
+  const wanted = [...new Set(fold(words).split(/\s+/).filter(Boolean))], out: number[] = [];
   if (!wanted.length) return rows ? rows.slice() : Array.from({ length: sheet.rows }, (_, r) => r);
   // The longest word is the rarest, most likely.
   wanted.sort((a, b) => b.length - a.length);

@@ -73,11 +73,14 @@ function taskOffer(card: Record<string, unknown>): { label: string } | undefined
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-const SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential|auth/i;
+const SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|private[_-]?key|credential|auth|cookie/i;
 const SECRET_VALUE = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /\b(?:github_pat_|glpat-)[A-Za-z0-9_-]{16,}/,
+  /\bAIza[A-Za-z0-9_-]{30,}/,
+  /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]+:[^\s@/]+@/i,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./,

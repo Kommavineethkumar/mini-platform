@@ -56,6 +56,19 @@ describe("Tools", () => {
     expect(t.services.session.listTools()[0]).toMatchObject({ enabled: true, error: undefined });
   });
 
+  it("says when it is the view's own `when` that failed, not that there is nothing to show", async () => {
+    const t = await open(async ({ services }) => {
+      await services.session.run("const rows = [1, 2]; const none = null;");
+      await services.session.saveTool({ id: "a", title: "A", source: VIEW("A", "isArray(v)"), enabled: true });
+    });
+    expect(t.ui.q('.sf-preview, [role="alert"]')?.textContent).toBe("No variable in Play fits this view. Its when failed for rows: isArray is not defined.");
+    // One that fits a value says nothing of those it stops at.
+    await act(async () => { await t.services.session.saveTool({ id: "a", title: "A", source: VIEW("A", "v.length > 0"), enabled: true }); });
+    await settle();
+    expect(t.ui.q('[role="alert"]')).toBeNull();
+    expect(t.ui.host.textContent).toContain("Shows rows from Play.");
+  });
+
   it("switches a view on and off", async () => {
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
     await click(t.ui.q('button[role="switch"]')!);

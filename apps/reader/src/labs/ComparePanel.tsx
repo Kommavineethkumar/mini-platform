@@ -208,7 +208,12 @@ function Recent({ except, look, onPick }: { except: string; look: boolean; onPic
   </>;
 }
 
-const cut = (t: string) => (t.length > ROW_TEXT ? `${t.slice(0, t.lastIndexOf(" ", ROW_TEXT) || ROW_TEXT)}…` : t);
+const cut = (t: string) => {
+  if (t.length <= ROW_TEXT) return t;
+  // Chinese or Japanese has none near, or only one after a number.
+  const space = t.lastIndexOf(" ", ROW_TEXT);
+  return `${t.slice(0, space > ROW_TEXT * 0.7 ? space : ROW_TEXT).replace(/[\ud800-\udbff]$/, "")}…`;
+};
 
 /** The words of a change: removed ones struck through, added ones underlined, and both named for a screen reader. */
 export function Words({ segments }: { segments: readonly Segment[] }) {
