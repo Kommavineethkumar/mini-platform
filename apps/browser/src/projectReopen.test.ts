@@ -135,8 +135,13 @@ describe("what is kept", () => {
     expect((await keptProjectTabs()).map((r) => r.tabId)).toEqual([t.b]);
     await clearHistorySince(Date.now() + 1000);
     expect(await keptProjectTabs()).toHaveLength(1);
-    await clearHistorySince(0);
+    const answer = vi.spyOn(mini, "request").mockResolvedValue({ host: 0 } as never);
+    const cleared = await clearHistorySince(0);
+    answer.mockRestore();
     expect(await keptProjectTabs()).toEqual([]);
+    await cleared.closed?.();
+    expect((await keptProjectTabs()).map((r) => r.tabId)).toEqual([t.b]);
+    await clearHistorySince(0);
     const newer = JSON.stringify({ v: 9, tabs: "?" });
     localStorage.setItem(`mini.browser.dev.${KV.projectTabs}`, newer);
     mini.kv.invalidate?.(KV.projectTabs);
