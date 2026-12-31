@@ -167,7 +167,7 @@ describe("Linux's Unicode entry", () => {
 
 describe("recording", () => {
   it("accepts a free chord and says when it is already the key", () => {
-    expect(checkChord("Mod+Shift+J", "closeView", "key", {}, mac)).toEqual({ kind: "ok", chord: "Mod+Shift+J" });
+    expect(checkChord("Mod+Shift+O", "closeView", "key", {}, mac)).toEqual({ kind: "ok", chord: "Mod+Shift+O" });
     expect(checkChord("Mod+W", "closeView", "key", {}, mac)).toEqual({ kind: "same", chord: "Mod+W" });
   });
 
