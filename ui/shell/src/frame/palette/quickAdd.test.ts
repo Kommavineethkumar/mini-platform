@@ -136,3 +136,26 @@ describe("changed before it is made", () => {
     expect(quickFromForm(q, { what: "Call mum", day: "2026-12-24", time: "17:00" }, NOW)).toMatchObject({ at: at(2026, 12, 24, 17), needsTime: false });
   });
 });
+
+describe("a reminder that is not finished", () => {
+  it("keeps the time of one with no words, and asks for the words", () => {
+    const [r] = rows("remind me tomorrow at 5 pm");
+    expect(r?.title).toBe("Remind me: say what · Tomorrow, Fri Dec 25, 5:00 PM");
+    const d = quickOf(r)!;
+    expect([d.ask, quickVerb(d)]).toEqual([true, "fill it in"]);
+    expect(quickForm(d.quick).values).toEqual({ what: "", day: "2026-12-25", time: "17:00" });
+    expect(quickFromForm(d.quick, { what: "Call Ana", day: "2026-12-25", time: "17:00" }, NOW)).toMatchObject({ title: "Call Ana", at: at(2026, 12, 25, 17), needsTime: false });
+    expect(rows("remind me at noon to")[0]?.title).toBe("Remind me: say what · Today, 12:00 PM");
+    expect(rows("remind me every monday at 9")[0]?.title).toMatch(/^Remind me: say what · Every Monday at 9:00 AM$/);
+    for (const s of ["remind me", "remind me to", "reminder settings"]) expect(rows(s), s).toEqual([]);
+  });
+  it("asks for the time of a daily one that said none, and keeps the one chosen", () => {
+    const d = quickOf(rows("remind me every day at 25:00 to stretch")[0])!;
+    expect(d.ask).toBe(true);
+    expect(d.parts[1]?.value).toBe("Every day, choose a time");
+    expect(quickForm(d.quick).values).toEqual({ what: "Stretch", time: "" });
+    const q = quickFromForm(d.quick, { what: "Stretch", time: "08:30" }, NOW);
+    expect(q).toMatchObject({ needsTime: false, repeat: { daily: "08:30" } });
+    expect(quickOf(typeof q === "string" ? undefined : quickRow(q, () => REMIND, NOW) ?? undefined)?.ask).toBe(false);
+  });
+});
