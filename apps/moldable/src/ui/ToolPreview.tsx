@@ -16,6 +16,8 @@ import { ViewHost } from "./ViewHost";
 export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean }) {
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState("");
+  /** Where the view's own `when` stopped, for a view that fits nothing: a slip in it would else look like a view with no value to show. */
+  const [slip, setSlip] = useState<{ name: string; error: string }>();
   const [shown, setShown] = useState<{ spec: ViewSpec } | { error: string }>();
   const together = session.togetherOf(tool.id), trial = useMemo(() => new TryOut(), [together]);
   const def = () => session.views.list().find((d) => d.id === `tool:${tool.id}`);
@@ -23,8 +25,10 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
   useEffect(() => {
     const d = def();
     const values = session.variables();
-    const fits = d ? Object.keys(values).filter((k) => { try { return d.when(values[k]); } catch { return false; } }) : [];
+    let stopped: typeof slip;
+    const fits = d ? Object.keys(values).filter((k) => { try { return d.when(values[k]); } catch (e) { stopped ??= { name: k, error: errorText(e) }; return false; } }) : [];
     setNames(fits);
+    setSlip(stopped);
     setName((now) => (fits.includes(now) ? now : fits[0] ?? ""));
   }, [tool]);
 
@@ -47,6 +51,7 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
       </section>
     );
   }
+  if (!names.length && slip) return <p role="alert" class="sf-error">No variable in Play fits this view. Its <code>when</code> failed for {slip.name}: {slip.error}.</p>;
   if (!names.length) return <p class="sf-muted">No variable in Play fits this view. Run a script that creates one, then come back.</p>;
   return (
     <section class="sf-preview" aria-label="Preview">
