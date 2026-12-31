@@ -866,6 +866,9 @@ mod imp {
         };
         #[cfg(windows)]
         let builder = builder.with_browser_accelerator_keys(false);
+        // Linux: as in the main window, or Voice in a window of its own cannot hear.
+        #[cfg(target_os = "linux")]
+        let builder = builder.with_permission_handler(crate::gtk_window::shell_may);
 
         let nav_origin = origin.clone();
         let ext_origin = origin.clone();

@@ -196,6 +196,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     } else {
         builder
     };
+    // Linux: with nobody to answer, WebKit refuses the microphone, and Voice never hears a word.
+    #[cfg(target_os = "linux")]
+    let builder = if desktop_services && !remote { builder.with_permission_handler(crate::gtk_window::shell_may) } else { builder };
     let mut builder = Some(builder);
     let mut built: Option<(WebView, Layer)> = None;
     for step in steps {

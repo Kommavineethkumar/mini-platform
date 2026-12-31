@@ -390,6 +390,15 @@ fn spelling_candidates(languages: &[String]) -> (Vec<String>, Vec<String>) {
     (own, fallback)
 }
 
+/// What Mini's own pages may ask the engine for on this computer: the microphone, as on a Mac, and nothing else. Which app may
+/// listen is decided before that: the shell gives only first-party frames `allow="microphone"`, and asks the person for the app.
+pub fn shell_may(kind: wry::PermissionKind) -> wry::PermissionResponse {
+    match kind {
+        wry::PermissionKind::Microphone => wry::PermissionResponse::Allow,
+        _ => wry::PermissionResponse::Default,
+    }
+}
+
 /// Turn on spell checking in fields that allow it, for `view`'s web context (every view of a context shares it). Without a
 /// dictionary for the person's language nothing is underlined and nothing else changes.
 pub fn enable_spell_checking(view: &wry::WebView) {
@@ -448,6 +457,15 @@ mod tests {
         assert!(!is_close_key(keys::W, M::CONTROL_MASK | M::SHIFT_MASK));
         assert!(!is_close_key(keys::w, M::CONTROL_MASK | M::MOD1_MASK));
         assert!(!is_close_key(keys::e, M::CONTROL_MASK));
+    }
+
+    #[test]
+    fn minis_own_pages_may_use_the_microphone_and_nothing_else() {
+        use wry::{PermissionKind, PermissionResponse};
+        assert!(matches!(shell_may(PermissionKind::Microphone), PermissionResponse::Allow));
+        for kind in [PermissionKind::Camera, PermissionKind::DisplayCapture, PermissionKind::Geolocation, PermissionKind::Notifications] {
+            assert!(matches!(shell_may(kind), PermissionResponse::Default));
+        }
     }
 
     #[test]
