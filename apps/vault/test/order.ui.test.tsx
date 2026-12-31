@@ -21,6 +21,7 @@ vi.mock("@mini/sdk", () => {
         if (ids.some(id => !mock.items.some(i => i.id === id))) throw Object.assign(new Error("no such vault item"), { code: "not_found" });
         mock.items = mock.items.filter(i => !ids.includes(i.id)); }),
       organise: op("organise", (ids: string[], c: { favourite?: boolean; addTags?: string[]; removeTags?: string[] }) => {
+        if (ids.some(id => !mock.items.some(i => i.id === id))) throw Object.assign(new Error("no such vault item"), { code: "not_found" });
         mock.items = mock.items.map(i => !ids.includes(i.id) ? i : { ...i, favourite: c.favourite ?? i.favourite, tags: [...new Set([...(i.tags ?? []).filter(t => !c.removeTags?.includes(t)), ...(c.addTags ?? [])])] });
         return { items: mock.items.filter(i => ids.includes(i.id)) };
       }),
@@ -154,4 +155,22 @@ it("deletes the rest of a selection when one of them was deleted somewhere else 
   await press("Delete now");
   expect(mock.items.map(i => i.name)).toEqual(["Dog"]);
   expect([names(), host.querySelector(".mini-banner")]).toEqual([["Dog"], null]);
+});
+
+it("changes and undoes the rest of a selection when one of them was deleted somewhere else, and says so of the only one", async () => {
+  await start();
+  await click("Ant", { ctrlKey: true }); await click("Bee", { ctrlKey: true }); await click("Cat", { ctrlKey: true });
+  mock.items = mock.items.filter(i => i.id !== "i1");
+  await press("Favourite");
+  expect(mock.items.map(i => [i.name, !!i.favourite])).toEqual([["Ant", true], ["Cat", true], ["Dog", false]]);
+  expect(names()).toEqual(["Ant", "Cat", "Dog"]);
+  mock.items = mock.items.filter(i => i.id !== "i0");
+  await press("Undo");
+  expect(mock.items.map(i => [i.name, !!i.favourite])).toEqual([["Cat", false], ["Dog", false]]);
+  expect([names(), host.querySelector(".mini-banner")]).toEqual([["Cat", "Dog"], null]);
+  await key("Cat", "Escape");
+  await click("Cat"); mock.items = mock.items.filter(i => i.id !== "i2");
+  await press("Favourite");
+  expect(host.querySelector(".mini-banner")?.textContent).toContain("deleted somewhere else");
+  expect([names(), host.querySelector(".detail")]).toEqual([["Dog"], null]);
 });

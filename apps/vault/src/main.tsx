@@ -915,20 +915,23 @@ export function App() {
     setSaid(`${naming(some)} ${some.length === 1 ? "is" : "are"} about to be deleted. Choose Undo to keep ${some.length === 1 ? "it" : "them"}.`);
   }
 
+  /**
+   * Mini changes several items together: all of them or none. One that was deleted somewhere else meanwhile, in Settings or another view of
+   * Vault, does not keep the others back. `rest`: the ones that were there, perhaps none.
+   */
+  async function onThoseHere<T>(ids: string[], work: (ids: string[]) => Promise<T>): Promise<{ rest: string[]; answer?: T }> {
+    try { return { rest: ids, answer: await waitingOn(work(ids)) }; } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "not_found") throw error;
+      const now = await waitingOn(mini.vault.listStatus());
+      const rest = ids.filter(id => now.items.some(item => item.id === id));
+      if (now.locked || rest.length === ids.length) throw error;
+      return rest.length ? { rest, answer: await waitingOn(work(rest)) } : { rest };
+    }
+  }
   async function deleteNow(some: Item[]) {
     const ids = some.map(item => item.id), name = naming(some), one = some.length === 1;
-    // Several go together: all of them or none.
-    const drop = (some: string[]) => waitingOn(some.length === 1 ? mini.vault.delete(some[0] ?? "") : mini.vault.deleteMany(some));
-    let rest = ids;
     try {
-      try { await drop(ids); } catch (error) {
-        if ((error as { code?: unknown } | null)?.code !== "not_found") throw error;
-        // One of them was deleted somewhere else meanwhile, in Settings or another view of Vault: the others still go.
-        const now = await waitingOn(mini.vault.listStatus());
-        rest = ids.filter(id => now.items.some(item => item.id === id));
-        if (now.locked || rest.length === ids.length) throw error;
-        if (rest.length) await drop(rest);
-      }
+      const { rest } = await onThoseHere<unknown>(ids, some => some.length === 1 ? mini.vault.delete(some[0] ?? "") : mini.vault.deleteMany(some));
       for (const id of ids) { reuse.current?.forget(id); forgetItem(id); gone.add(id); }
       setSaid(!rest.length ? `${name} ${one ? "was" : "were"} deleted already.` : keeps ? `${name} ${one ? "is" : "are"} in Recently deleted.` : `${name} deleted.`);
     } catch (error) {
@@ -968,15 +971,20 @@ export function App() {
     return () => clearInterval(timer);
   }, [undoable]);
   async function organise(steps: OrderStep[], said: string): Promise<boolean> {
+    const wanted = new Set(steps.flatMap(([ids]) => ids)), missing = new Set<string>();
     try {
       for (const [ids, change] of steps) {
-        const now = new Map(appItems((await waitingOn(mini.vault.organise(ids, change))).items).map(item => [item.id, item]));
+        const { rest, answer } = await onThoseHere(ids, some => mini.vault.organise(some, change));
+        for (const id of ids) if (!rest.includes(id)) missing.add(id);
+        const now = new Map(appItems(answer?.items ?? []).map(item => [item.id, item]));
         // A reading that began before this would bring the old state back.
         request.current++;
         setVault(current => current.status === "unlocked" ? { ...current, items: current.items.map(item => now.get(item.id) ?? item) } : current);
         const open = selectedDetail.current && now.get(selectedDetail.current.id);
         if (open) { selectedDetail.current = open; paintDetail(open); }
       }
+      if (missing.size) void refresh();
+      if (missing.size === wanted.size && wanted.size) { setMessage(`Nothing was changed: ${wanted.size === 1 ? "the item was" : "the items were"} deleted somewhere else.`); return false; }
       setMessage(""); setSaid(said);
       return true;
     } catch (error) {
