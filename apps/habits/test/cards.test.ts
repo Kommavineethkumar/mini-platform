@@ -13,6 +13,13 @@ function view(input: Parameters<typeof newHabit>[0], days: string[], today: stri
   return habitView(h, marks, D(today));
 }
 
+it("takes back in the widget only what its button added, at the most a day holds", () => {
+  const today = "2026-12-24", h = newHabit({ name: "Steps", from: "2026-01-01", amount: 100_000 }, "h1", D(today), 1), marks = new Marks();
+  marks.add(2026, withMark(readPage(null), D(today), { n: 95_000, skip: false }));
+  const v = habitView(h, marks, D(today));
+  expect(todayWidget([v], tally([v]), today, [v]).items?.[0]?.action).toMatchObject({ input: { add: 10_000 }, undo: { input: { add: -5_000 } } });
+});
+
 describe("the last 7 days", () => {
   it("cross a month and a year", () => {
     expect(habitDays(view({}, ["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-03"], "2026-12-03"))).toEqual({ text: "4 of the last 7 days", from: "2026-11-27", marks: ["missed", "missed", "done", "done", "done", "missed", "done"] });

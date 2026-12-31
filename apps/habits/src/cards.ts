@@ -1,6 +1,6 @@
 // Habits outside its own window: the "today" widget and "Tick a habit" in the launcher. Data only: Mini draws both. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetDayMark, WidgetDays, WidgetItem } from "@mini/types";
-import { type DayState, type HabitView, num, stepOf, stepWords, type Tally } from "./core";
+import { AMOUNT_MAX, type DayState, type HabitView, num, stepOf, stepWords, type Tally } from "./core";
 
 const APP = "dev.mini.habits";
 const isOver = (h: Pick<HabitView, "today">): boolean => h.today.state === "done" || h.today.state === "skipped";
@@ -73,7 +73,7 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
 function tickButton(h: HabitView, today: string): NonNullable<WidgetItem["action"]> {
   const id = "habits.tick.v1", on = { id: h.id, date: today }, by = stepOf(h.amount);
   return h.amount > 1
-    ? { id, input: { ...on, add: by }, label: `Add ${num(by)}`, done: `${by === 1 ? "One" : num(by)} added`, undo: { id, input: { ...on, add: -by } } }
+    ? { id, input: { ...on, add: by }, label: `Add ${num(by)}`, done: `${by === 1 ? "One" : num(by)} added`, undo: { id, input: { ...on, add: -Math.min(by, AMOUNT_MAX - h.today.amount) } } }
     : { id, input: { ...on, done: true }, label: "Mark done", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
 }
 
