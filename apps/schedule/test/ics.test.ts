@@ -267,6 +267,11 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(alarm.skipped).toEqual([]);
   });
 
+  it("reads all of a folded line in a file that was saved with an empty line after every line", () => {
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:A long title that\r\n  goes on", "DESCRIPTION:Bring the\r\n  keys", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z")).replace(/\r\n/g, "\r\r\n"));
+    expect(out.events[0]?.value).toMatchObject({ title: "A long title that goes on", notes: "Bring the keys" });
+  });
+
   it("takes no more events from one file than its limit, and says how many it left", () => {
     const many = Array.from({ length: ICS_LIMITS.events + 3 }, (_, i) => vevent(`UID:e${i}`, "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", `SUMMARY:Event ${i}`)).flat();
     const out = read(calendar(...many));

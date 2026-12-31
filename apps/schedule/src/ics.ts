@@ -514,7 +514,8 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
  */
 export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem: string } {
   if (text.length > ICS_LIMITS.bytes) return { problem: `This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.` };
-  const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
+  // A file saved with one line end too many has an empty line after every line, also between the parts of a folded one.
+  const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n+[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
   if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
   fileZone = localZone();
