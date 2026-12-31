@@ -1,6 +1,6 @@
 // A calendar file names its time zones. Most write the IANA name ("Europe/Berlin"); Outlook and Exchange write Windows' own
 // names, and some older tools put the IANA name at the end of a path. Here every one of those becomes the IANA name.
-// From the Unicode "windowsZones" table (one place per name), kept to the zones people live in.
+// From the Unicode "windowsZones" table (one place per name).
 const WINDOWS: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
   "hawaiian standard time": "Pacific/Honolulu", "alaskan standard time": "America/Anchorage", "pacific standard time": "America/Los_Angeles",
   "us mountain standard time": "America/Phoenix", "mountain standard time": "America/Denver", "central standard time": "America/Chicago",
@@ -20,6 +20,22 @@ const WINDOWS: Record<string, string> = Object.assign(Object.create(null) as Rec
   "w. australia standard time": "Australia/Perth", "tokyo standard time": "Asia/Tokyo", "korea standard time": "Asia/Seoul",
   "cen. australia standard time": "Australia/Adelaide", "aus central standard time": "Australia/Darwin", "e. australia standard time": "Australia/Brisbane",
   "aus eastern standard time": "Australia/Sydney", "tasmania standard time": "Australia/Hobart", "new zealand standard time": "Pacific/Auckland",
+  // Fewer people live in these. They come after the others, which a clock described in a file is compared with first.
+  "aleutian standard time": "America/Adak", "marquesas standard time": "Pacific/Marquesas", "pacific standard time (mexico)": "America/Tijuana", "mountain standard time (mexico)": "America/Mazatlan", "yukon standard time": "America/Whitehorse",
+  "easter island standard time": "Pacific/Easter", "eastern standard time (mexico)": "America/Cancun", "haiti standard time": "America/Port-au-Prince", "cuba standard time": "America/Havana", "turks and caicos standard time": "America/Grand_Turk",
+  "paraguay standard time": "America/Asuncion", "venezuela standard time": "America/Caracas", "central brazilian standard time": "America/Cuiaba", "tocantins standard time": "America/Araguaina", "sa eastern standard time": "America/Cayenne",
+  "greenland standard time": "America/Godthab", "montevideo standard time": "America/Montevideo", "magallanes standard time": "America/Punta_Arenas", "saint pierre standard time": "America/Miquelon", "bahia standard time": "America/Bahia",
+  "azores standard time": "Atlantic/Azores", "cape verde standard time": "Atlantic/Cape_Verde", "sao tome standard time": "Africa/Sao_Tome", "libya standard time": "Africa/Tripoli", "namibia standard time": "Africa/Windhoek",
+  "sudan standard time": "Africa/Khartoum", "south sudan standard time": "Africa/Juba", "jordan standard time": "Asia/Amman", "syria standard time": "Asia/Damascus", "west bank standard time": "Asia/Hebron",
+  "kaliningrad standard time": "Europe/Kaliningrad", "belarus standard time": "Europe/Minsk", "volgograd standard time": "Europe/Volgograd", "astrakhan standard time": "Europe/Astrakhan", "saratov standard time": "Europe/Saratov",
+  "russia time zone 3": "Europe/Samara", "azerbaijan standard time": "Asia/Baku", "georgian standard time": "Asia/Tbilisi", "caucasus standard time": "Asia/Yerevan", "mauritius standard time": "Indian/Mauritius", "afghanistan standard time": "Asia/Kabul",
+  "ekaterinburg standard time": "Asia/Yekaterinburg", "qyzylorda standard time": "Asia/Qyzylorda", "central asia standard time": "Asia/Bishkek", "omsk standard time": "Asia/Omsk", "n. central asia standard time": "Asia/Novosibirsk",
+  "altai standard time": "Asia/Barnaul", "tomsk standard time": "Asia/Tomsk", "north asia standard time": "Asia/Krasnoyarsk", "w. mongolia standard time": "Asia/Hovd", "north asia east standard time": "Asia/Irkutsk", "ulaanbaatar standard time": "Asia/Ulaanbaatar",
+  "north korea standard time": "Asia/Pyongyang", "aus central w. standard time": "Australia/Eucla", "transbaikal standard time": "Asia/Chita", "yakutsk standard time": "Asia/Yakutsk", "vladivostok standard time": "Asia/Vladivostok",
+  "west pacific standard time": "Pacific/Port_Moresby", "lord howe standard time": "Australia/Lord_Howe", "bougainville standard time": "Pacific/Bougainville", "central pacific standard time": "Pacific/Guadalcanal", "norfolk standard time": "Pacific/Norfolk",
+  "magadan standard time": "Asia/Magadan", "sakhalin standard time": "Asia/Sakhalin", "russia time zone 10": "Asia/Srednekolymsk", "russia time zone 11": "Asia/Kamchatka", "fiji standard time": "Pacific/Fiji", "chatham islands standard time": "Pacific/Chatham",
+  "tonga standard time": "Pacific/Tongatapu", "samoa standard time": "Pacific/Apia", "line islands standard time": "Pacific/Kiritimati", "utc-11": "Pacific/Pago_Pago", "utc-09": "Pacific/Gambier", "utc-08": "Pacific/Pitcairn", "utc-02": "America/Noronha", "utc+12": "Pacific/Tarawa", "utc+13": "Pacific/Fakaofo",
+  "coordinated universal time": "UTC", "tzone://microsoft/utc": "UTC",
 });
 
 /** The zone by its IANA name, or as it was written when it is not one of those above. */
