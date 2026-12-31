@@ -32,7 +32,7 @@ import { followCollection, followCollections } from "./collections/follow";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
 import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
-import { oldText } from "./oldText";
+import { fromBase64, oldText } from "./oldText";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type TwoFoldersActions, twoFoldersActions } from "./twofolders/actions";
 import { type WordsActions, wordsActions } from "./words/readWords";
@@ -126,7 +126,7 @@ const NOT_UTF8 = /not valid UTF-8 text\b/i;
 async function readOldText(ctx: WorkerCtx, path: string): Promise<string | null> {
   if (holdsNoWords(path) || wordsOutOfReach(path)) return null;
   const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
-  return oldText(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)));
+  return oldText(fromBase64(content));
 }
 
 /** Folders of a name search and how long it may take: it runs again as the person types, so it reads names only. */
