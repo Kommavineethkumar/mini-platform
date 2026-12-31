@@ -77,6 +77,14 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 .head-row h2 { flex: 1 1 160px; }
 .head-row .field { width: auto; }
 
+.off-screen { position: fixed; top: 0; left: -99999px; }
+.paper { font-size: 12px; }
+.paper :is(h1, h2) { margin: 0 0 4px; font-size: 18px; }
+.paper h2 { margin-top: 16px; font-size: 14px; }
+.paper table { width: 100%; margin: 10px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.paper :is(th, td) { padding: 3px 4px; border: 1px solid currentColor; text-align: center; }
+.paper :is(th, td):first-child { text-align: start; }
+
 /* The people. */
 .person { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
 .person .no { width: 24px; color: var(--muted); font-size: 12px; text-align: end; }
@@ -144,9 +152,10 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
       <h2>No days in this time</h2><p>Each day you mark becomes a column here, with a line for every person.</p><button class="button primary" type="button" id="to-day">Go to the register</button>
     </div>
     <div class="panel weeks" id="grid-panel">
-      <div class="head-row"><h2 id="grid-title"></h2><select class="field" id="span" aria-label="How far back"><option value="28">Last 4 weeks</option><option value="84">Last 12 weeks</option><option value="0">All days</option></select></div>
+      <div class="head-row"><h2 id="grid-title"></h2><select class="field" id="span" aria-label="Which days"></select></div>
       <div class="table-wrap" id="grid" tabindex="0" role="region" aria-label="Days of each person"></div>
       <p class="sub" style="margin-top:12px">Late counts as here. Excused days are left out of the count.</p>
+      <div class="toolbar" id="grid-out" style="margin-top:12px"><button class="button" type="button" id="print">Print or save PDF</button><button class="button quiet" type="button" id="copy-weeks">Copy for a spreadsheet</button></div>
     </div>
   </section>
 
@@ -192,7 +201,7 @@ const $ = (id) => document.getElementById(id);
 
 let groupId = load("group", null);
 let view = load("view", "day");
-let span = load("span", "28");
+let span = String(load("span", "28"));
 let writing = null;
 const TABLES = { groups: mini.table("groups"), people: mini.table("people"), months: mini.table("months"), days: mini.table("days") };
 
@@ -445,8 +454,7 @@ function textOf() {
 }
 const openBox = (d) => { if (d.showModal && !d.open) d.showModal(); else d.setAttribute("open", ""); };
 const closeBox = (d) => { if (d.close) d.close(); else d.removeAttribute("open"); };
-$("copy").addEventListener("click", async () => {
-  const text = textOf();
+async function copyOut(text, from, said, name) {
   let done = false;
   try { await navigator.clipboard.writeText(text); done = true; } catch {
     // Where a page may not write to the clipboard by itself, copying a selection still works.
@@ -455,26 +463,56 @@ $("copy").addEventListener("click", async () => {
     box.select();
     try { done = document.execCommand("copy") === true; } catch { done = false; }
     box.remove();
-    $("copy").focus();
+    from.focus();
   }
-  if (done) { undoToast("Register copied"); return; }
+  if (done) { undoToast(said); return; }
+  $("text-title").textContent = name;
   $("text-box").value = text;
   openBox($("text-out"));
   $("text-box").select();
-});
+}
+$("copy").addEventListener("click", () => copyOut(textOf(), $("copy"), "Register copied", "Copy the register"));
 $("text-close").addEventListener("click", () => closeBox($("text-out")));
 
 // ---- Past weeks ------------------------------------------------------------------------------
 
+const monthWords = (month) => asDate(`${month}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+/** The marked days of the time that is chosen: some weeks back, one month ("2026-12") or all. */
+const shownDays = (g) => (span.includes("-") ? markedDays(g).filter((k) => k.startsWith(span)) : markedDays(g).filter((k) => k >= (Number(span) ? move(today(), -Number(span)) : "")));
+const spanWords = (keys) => (span.includes("-") ? monthWords(span) : `${asDate(keys[0]).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} to ${asDate(keys.at(-1)).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`);
+/** For paper: how often each was here, then a list for each month, as a wide one fits on no page. */
+function paper(g, keys) {
+  const months = [...new Set(keys.map((k) => k.slice(0, 7)))], cell = (tag, text, more) => el(tag, more, String(text));
+  const each = months.map((m) => { const days = keys.filter((k) => k.startsWith(m)); return [months.length > 1 && el("h2", null, monthWords(m)), el("table", null, el("thead", null, el("tr", null, cell("th", "Name"), days.map((k) => cell("th", Number(k.slice(8)))))), el("tbody", null, g.people.map((p) => el("tr", null, cell("td", p.name), days.map((k) => cell("td", g.days[k].m[p.id] ? WORD[g.days[k].m[p.id]][0] : ""))))))]; });
+  return el("div", { class: "paper" }, el("h1", null, g.name), el("p", null, `${spanWords(keys)}, ${count(keys.length, "day", "days")}`),
+    el("table", { class: "sums" }, el("thead", null, el("tr", null, ["Name", ...KINDS.map(([, word]) => word), "Came"].map((x) => cell("th", x)))), el("tbody", null, g.people.map((p) => { const f = figuresOf(g, p, keys); return el("tr", null, [p.name, ...KINDS.map(([k]) => f[k]), `${f.here} of ${f.of}`].map((x) => cell("td", x))); }))),
+    each.flat(), el("p", null, "H here, L late, A away, E excused. Excused days are left out of the count."));
+}
+$("print").addEventListener("click", async () => {
+  const g = now(), sheet = paper(g, shownDays(g)), away = el("div", { class: "off-screen" }, sheet);
+  document.body.append(away);
+  try { if ((await mini.print(sheet, `${g.name}, ${spanWords(shownDays(g))}`)) === "saved") undoToast("Saved as a file. Open it to print it."); } catch { undoToast("It could not be printed here. Try again once the app is open in Mini."); }
+  away.remove();
+});
+/** Rows with tabs between, which a spreadsheet takes as cells. No name is read as a formula there. */
+$("copy-weeks").addEventListener("click", () => {
+  const g = now(), keys = shownDays(g);
+  copyOut([["Name", ...keys, ...KINDS.map(([, word]) => word)], ...g.people.map((p) => { const f = figuresOf(g, p, keys); return [p.name.replace(/^[=+@-]/, "'$&"), ...keys.map((k) => WORD[g.days[k].m[p.id]] || ""), ...KINDS.map(([k]) => f[k])]; })].map((x) => x.join("\t")).join("\n"),
+    $("copy-weeks"), "Copied. Paste it into a spreadsheet", "Copy for a spreadsheet");
+});
 let shownFor = "";
 function drawWeeks() {
-  const g = now(), from = Number(span) ? move(today(), -Number(span)) : "", keys = markedDays(g).filter((k) => k >= from);
+  const g = now(), months = [...new Set(markedDays(g).map((k) => k.slice(0, 7)))].reverse();
+  $("span").replaceChildren(...[["28", "Last 4 weeks"], ["84", "Last 12 weeks"], ["0", "All days"], ...months.map((m) => [m, monthWords(m)])].map(([value, words]) => el("option", { value }, words)));
+  // A month of another group.
+  if (span.includes("-") && !months.includes(span)) span = "28";
+  const keys = shownDays(g);
   const absent = g.people.map((p) => ({ p, ...awayInRow(g, p) })).filter((r) => r.n >= 3).sort((a, b) => b.n - a.n);
   $("absent").hidden = absent.length === 0;
   $("absent").replaceChildren(el("h2", null, "Worth asking after"), ...absent.map((r) => el("p", null, `${r.p.name} has been away the last ${r.n} times, since ${shortDay(r.since)}.`)));
   $("no-weeks").hidden = keys.length > 0;
   $("grid-panel").hidden = markedDays(g).length === 0;
-  $("grid").hidden = keys.length === 0;
+  $("grid").hidden = $("grid-out").hidden = keys.length === 0;
   $("grid-title").textContent = count(keys.length, "day", "days");
   $("span").value = span;
   if (!keys.length) return;

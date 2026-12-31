@@ -17,6 +17,7 @@ FEATURES:
 - Several groups, with names pasted as a list
 - Leaders of one workspace can keep one register together, also at the same moment, each on their own device
 - The day's register copied as text
+- One month, some weeks or all days on paper or as a PDF, with how often each was here, or copied for a spreadsheet
 - On the keyboard, H, L, A and E mark a person and go to the next, and the arrows move around
 RULES:
 - Here = here or late. How often someone was here is out of the days marked here, late or away; excused days are left out.

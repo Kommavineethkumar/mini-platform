@@ -2,6 +2,7 @@
 // The class register, a group kept by several leaders: what each marks is a line in the month of one person, so nobody writes over somebody else.
 import type { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
+import { SEEDED_KEY } from "../src/core/app/records";
 import { composePage } from "../src/core/ready/made";
 import register from "../src/core/ready/pages/register";
 import { openApp } from "./smokeRun";
@@ -11,7 +12,7 @@ const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.se
 const drawn = () => new Promise((r) => setTimeout(r, 20));
 
 async function open(as: (at: ReturnType<typeof hands>, kept: Kept) => Promise<void>, seed: Record<string, string> = {}, may = "true") {
-  const html = composePage(register).html.replace("const may = (what, table, id) => mini.can(what, table, id);", `const may = (what, table, id) => ${may};\nwindow.kept = TABLES;`);
+  const html = composePage(register).html.replace("const may = (what, table, id) => mini.can(what, table, id);", `const may = (what, table, id) => ${may};\nwindow.kept = TABLES;`).replace("mini.print(", "window.print_(");
   const { win, close } = await openApp(html, seed);
   try { await as(hands(win), (win as unknown as { kept: Kept }).kept); } finally { await close(); }
 }
@@ -30,6 +31,15 @@ function hands(win: Window) {
       await drawn();
     },
     async type(at: string, value: string) { const el = every(at).find(shown); if (!el) throw new Error(`Not there: ${at}`); el.value = value; tell(el, "input"); tell(el, "change"); await drawn(); },
+    /** Presses both ways to hand the shown days on, and says what went out. */
+    async handOn() {
+      let copied = "", printed: { text: string; name: string } | undefined;
+      Object.defineProperty(win.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied = t; } } });
+      (win as unknown as { print_(el: Element, name: string): Promise<string> }).print_ = async (el, name) => { printed = { text: el.textContent ?? "", name }; return "printed"; };
+      for (const id of ["#copy-weeks", "#print"]) every(id)[0]?.click();
+      await drawn();
+      return { copied, printed: printed as { text: string; name: string } | undefined };
+    },
     async send(at: string) { tell(every(at)[0] as Element, "submit"); await drawn(); },
   };
 }
@@ -177,5 +187,31 @@ describe("the class register", () => {
         expect(kept.months.all().map((m) => [m.month, m.marks]).sort()).toEqual([["2026-12", "31 Here"], ["2027-01", "1 Late"]]);
       });
     } finally { vi.useRealTimers(); }
+  });
+});
+
+// The register of a month had to be written out by hand for the school office: only one day could be copied, and the records themselves
+// are a line of marks for each person.
+it("prints and copies one month, with how often each was here", { timeout: 60_000 }, async () => {
+  const rec = (id: string, v: object) => JSON.stringify({ ...v, id, createdAt: 5, updatedAt: 5 });
+  await open(async (at) => {
+    await at.press("Past weeks");
+    expect(at.all("#span option")).toEqual(["Last 4 weeks", "Last 12 weeks", "All days", "March 2024", "February 2024"]);
+    // Nothing in the last four weeks, so nothing to hand on.
+    expect(at.one("#print")).toBeUndefined();
+    await at.type("#span", "2024-02");
+    expect(at.text("#grid-title")).toBe("2 days");
+    const { copied, printed } = await at.handOn();
+    expect(copied).toBe("Name\t2024-02-06\t2024-02-13\tHere\tLate\tAway\tExcused\nAna\tHere\tAway\t1\t0\t1\t0\n'=Bo\tLate\tExcused\t0\t1\t0\t1");
+    expect(printed?.name).toBe("Class 4, February 2024");
+    expect(printed?.text).toContain("Class 4February 2024, 2 days");
+    expect(printed?.text).toContain("Ana10101 of 2");
+    expect(printed?.text).toContain("AnaHA");
+    // All days: a list for each month.
+    await at.type("#span", "0");
+    expect((await at.handOn()).printed?.text).toMatch(/February 2024Name613.*March 2024Name5/);
+  }, {
+    [SEEDED_KEY]: "1", "tb:groups:g": rec("g", { name: "Class 4" }), "tb:people:a": rec("a", { name: "Ana", group: "g", place: 1 }), "tb:people:b": rec("b", { name: "=Bo", group: "g", place: 2 }),
+    "tb:months:1": rec("1", { person: "a", month: "2024-02", marks: "6 Here\n13 Away: Ill" }), "tb:months:2": rec("2", { person: "b", month: "2024-02", marks: "6 Late\n13 Excused" }), "tb:months:3": rec("3", { person: "a", month: "2024-03", marks: "5 Here" }),
   });
 });
