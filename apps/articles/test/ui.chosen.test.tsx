@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async () => (await import("./ui.setup")).sdk);
 import type { Sample } from "../lab/data";
 import { all, button, calls, host, key, must, press, row, settle, start, stop, type } from "./ui.setup";
-afterEach(stop);
+afterEach(() => { vi.useRealTimers(); stop(); });
 
 const LEDGER = (n: number) => `post:harbourledger:ledger-${n}`;
 const text = () => document.body.textContent ?? "";
@@ -75,6 +75,8 @@ it("the menu of a row opens with the mouse and is no Tab stop", async () => {
 });
 
 it("New ends with how many were left out today, and shows them", async () => {
+  // At midday: just after midnight, what came some minutes ago is yesterday's.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(12, 0, 0, 0) });
   await start({ change: words(["left", "council"], ["left", "ferry"]) });
   const n = all(".to-left")[0];
   expect(n?.textContent).toMatch(/^\d left out by your words today$/);

@@ -18,7 +18,7 @@ import type { Sample } from "../lab/data";
 
 const online = (on: boolean) => { Object.defineProperty(navigator, "onLine", { configurable: true, value: on }); };
 beforeEach(() => { forgetFailed(); forgetOpened(); drawn.w = 1400; drawn.h = 900; drawn.sides = []; online(true); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
-afterEach(() => { stop(); online(true); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); stop(); online(true); vi.restoreAllMocks(); });
 
 type Kv = { get: (k: string) => Promise<unknown>; set: (k: string, v: unknown) => Promise<void> };
 const kv = () => host.now.mini.kv as Kv;
@@ -88,6 +88,8 @@ describe("the front page", () => {
   beforeEach(() => { vi.setSystemTime(new Date(2026, 11, 20, 15)); });
   afterEach(() => { vi.useRealTimers(); });
   it("has a lead that says why it leads, three beside it, and the rest by day, every post once", async () => {
+    // At midday: just after midnight, what came some minutes ago is yesterday's.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(12, 0, 0, 0) });
     await open("front", { width: 1200 });
     expect(lead().querySelector(".tale-why")?.textContent).toMatch(/^On top: new today, .+/);
     expect(all('[data-place="beside"]')).toHaveLength(3);
