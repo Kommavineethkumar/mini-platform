@@ -87,12 +87,12 @@ try {
     await frame.getByRole("button", { name: "Blocked", exact: true }).click();
     assert.deepEqual(await rowsWhen(frame, only(".env")), [".env"]);
     await frame.getByRole("button", { name: "Files", exact: true }).click();
-    const files = await rowsWhen(frame, (rows) => rows.length >= 8);
+    const files = await rowsWhen(frame, (rows) => rows.length >= 8 && rows.every(Boolean)); // a row that is still coming in has no words yet
     assert.ok(files.length >= 8 && !files.includes("src") && files.includes("notes.txt"), `${files}`);
     await frame.getByRole("button", { name: "Recent", exact: true }).click();
     assert.deepEqual(await rowsWhen(frame, only("big.txt")), ["big.txt"], "only the file the app opened on start is recent");
     await frame.getByRole("button", { name: "All", exact: true }).click();
-    assert.ok((await rowsWhen(frame, (rows) => rows.length >= 12)).length >= 12);
+    assert.ok((await rowsWhen(frame, (rows) => rows.length >= 12 && rows.every(Boolean))).length >= 12);
   });
 
   await check("typing filters by name; a content word finds files in subfolders; no match says so; clearing restores", async () => {
