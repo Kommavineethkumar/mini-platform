@@ -67,7 +67,7 @@ beforeEach(() => {
   voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1"; h.actions = []; h.answers = {}; h.asked = [];
   root = document.createElement("div"); document.body.append(root);
 });
-afterEach(async () => { await act(() => render(null, root)); root.remove(); });
+afterEach(async () => { vi.useRealTimers(); await act(() => render(null, root)); root.remove(); });
 
 describe("a text from another app", () => {
   it("opens on Read aloud with its title, where it came from and Play in focus, and says nothing by itself", async () => {
@@ -235,6 +235,7 @@ describe("Keep this", () => {
   });
 
   it("offers the day a sentence names, takes the one before along, and leads back to that place here", async () => {
+    vi.setSystemTime(new Date(2026, 11, 20, 10)); // the day it names is still to come
     await upTo(PAGE, 2);
     await key("k");
     expect(row()[0]).toContain("Event");
