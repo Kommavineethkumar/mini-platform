@@ -78,3 +78,37 @@ it("keeps plain line ends plain in a file put back", async () => {
   await press("Put the file back");
   expect(host.disk["notes.txt"]).toBe("one\nmine");
 });
+
+/** Another app saved something else under the name: Mini won't give it as text (mini-caps fs.rs). */
+const refuse = (message: string) => {
+  outside("notes.txt", "x");
+  mocks.read.mockImplementation(async (p: string) => { if (name(p) === "notes.txt") throw Object.assign(new Error(message), { code: "invalid_input" }); return host.disk[name(p)]; });
+};
+const NOT_TEXT = "The disk version of notes.txt can’t be read as text any more: another app may have saved something else under its name. Your draft is still open. To keep it, choose Save a copy.";
+
+it.each([
+  ["no longer text", "file is not valid UTF-8 text; read it with encoding \"base64\"", NOT_TEXT],
+  ["too large", "file is larger than 10 MB", "The disk version of notes.txt is now too large to read here. Your draft is still open. To keep it, choose Save a copy."],
+])("says in plain words that the disk version is %s, for Compare versions and for loading it", async (_what, words, said) => {
+  await open("notes.txt"); await type("mine");
+  refuse(words);
+  await back();
+  expect(root.textContent).toContain("notes.txt changed on disk while you have unsaved edits.");
+  await press("Compare versions");
+  expect(root.textContent).toContain(said);
+  expect(root.textContent).not.toContain(words);
+  await press("Discard draft and load disk version");
+  expect(root.textContent).toContain(said);
+  expect(root.textContent).not.toContain(words);
+  expect(editor().state.doc.toString()).toBe("one\nmine");
+});
+
+it("does not put a file with zero bytes beside the draft or over it", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "PK\0\0\0"); await back();
+  await press("Compare versions");
+  expect(root.textContent).toContain(NOT_TEXT);
+  expect(document.querySelector(".ed-cmp")).toBeNull();
+  await press("Discard draft and load disk version");
+  expect(editor().state.doc.toString()).toBe("one\nmine");
+});

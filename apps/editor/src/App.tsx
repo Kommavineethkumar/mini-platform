@@ -16,6 +16,7 @@ import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
 import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFailure";
 import { savedWords, toSave } from "./saveAll";
+import { diskUnread } from "./diskUnread";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
@@ -1587,6 +1588,8 @@ export function App() {
       const st = await fsx.stat(path), text = await fsx.read(path); // in this order: a write in between is found by the next look
       if (!live(seq)) return;
       const cur = states.current.get(path), core = loadedEditorCore(); if (!cur || !core) return;
+      const unread = unlessEdited ? null : diskUnread(basename(path), { text });
+      if (unread) { setError(unread); return; }
       if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
@@ -1607,7 +1610,7 @@ export function App() {
       if (given && isActive) { givenUp.current = { path, text: was }; mini.ui.toast(`${basename(path)} is as it is on the disk`, EDITS_BACK); }
       setRev((r) => r + 1);
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
-    } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
+    } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError((unlessEdited ? null : diskUnread(basename(path), { error: e })) ?? explain(e)); }
   }, [patchTab, saver, noteMissing]);
 
   /** The edits that kept the disk version out are undone, so nothing stands in its way any more. */
@@ -1653,7 +1656,11 @@ export function App() {
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime && !undone(now)) return;
           await follow(now.path, await fsx.read(now.path), st.mtime, seq);
-        } catch { /* deleted or unreadable: leave the tab as is */ }
+        } catch (e) {
+          // No text any more under the name of a file with edits: they can't be saved over it, so its tab says that it changed. Any other tab stays as it is.
+          const now = seq === contextSeq.current ? desks.tab(t.path) : undefined;
+          if (now && isEdited(now.path) && !now.external && diskUnread(now.name, { error: e })) patchTab(now.path, { external: true });
+        }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights, patchTab, follow, noteFound]);
@@ -1670,10 +1677,11 @@ export function App() {
     const request = ++diskReviewRequest.current;
     const stillHere = () => seq === contextSeq.current && request === diskReviewRequest.current && activeRef.current === path;
     try {
-      const disk = await fsx.read(path);
+      const disk = await fsx.read(path), unread = diskUnread(basename(path), { text: disk });
+      if (unread) { if (stillHere()) setError(unread); return; }
       if (stillHere()) setDiskReview({ path, disk, draft, own: saved.current.get(path)?.toString() ?? draft });
     } catch (e) {
-      if (stillHere() && !(await noteMissing(path))) setError(`Could not compare the disk version: ${explain(e)}`);
+      if (stillHere() && !(await noteMissing(path))) setError(diskUnread(basename(path), { error: e }) ?? `Could not compare the disk version: ${explain(e)}`);
     }
   };
 
