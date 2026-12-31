@@ -34,6 +34,15 @@ async function paid(...amounts: number[]): Promise<{ id: string; payments: strin
 const state = (id: string) => run("invoices.spending.state.v1", { id });
 
 describe("adding a payment", () => {
+  it.each([["KWD", 1.234], ["JPY", 40], ["EUR", 12.55]])("keeps an amount in %s to its last decimal", async (currency, amount) => {
+    start(currency);
+    const { invoice: { id } } = await run("invoices.create.v1", { client: "Acorn", currency, date: "2026-12-01", lines: [{ what: "Design", price: 100 }] });
+    await run("invoices.sent.v1", { id, date: "2026-12-01" });
+    await run("invoices.paid.v1", { id, amount, date: "2026-12-05" });
+    await run("invoices.spending.set.v1", { id });
+    const [entry] = await there.income();
+    expect(entry).toMatchObject({ amount, currency, date: "2026-12-05" });
+  });
   it("writes it once, on the day it was paid, and takes it out and puts it back with Undo", async () => {
     const { id, payments: [first = "", second = ""] } = await paid(40, 60);
     expect(await state(id)).toEqual({ ready: true, payments: [] });
