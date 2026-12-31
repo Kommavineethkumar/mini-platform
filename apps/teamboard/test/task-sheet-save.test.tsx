@@ -1346,3 +1346,52 @@ it.each(["old status", "different task", "different board", "exact status"] as c
     }
   },
 );
+
+const AREA: FieldDef = { id: "area", name: "Area", type: "text" } as FieldDef, SIZE: FieldDef = { id: "size", name: "Size", type: "text" } as FieldDef;
+const RELEASE = { id: "ms1", title: "Release" } as Milestone;
+
+it("shows who a teammate gave the open task to, and its new labels, milestone, risk and details, and sends none of them back", async () => {
+  const fx = await sharedTitleFixture(true, [RELEASE], [AREA, SIZE]);
+  const opened: Task = { ...fx.first, labels: ["Docs"], milestoneId: null, risk: "low", assignee: null, assigneeLabel: "Codex", fields: { area: "North", size: "Small" } };
+  await fx.show(opened);
+  const area = () => must([...root.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === "North" || i.value === "South"));
+  await act(() => editTaskText(fx.title(), "My local title"));
+  await fx.show({ ...opened, labels: ["Docs", "Bug"], milestoneId: "ms1", risk: "medium", assigneeLabel: "Claude", fields: { area: "South", size: "Small" }, updatedAt: 11 });
+  expect(must(root.querySelector<HTMLInputElement>("#ts-labels")).value).toBe("Docs, Bug");
+  expect(must(root.querySelector<HTMLSelectElement>("#ts-ms")).value).toBe("ms1");
+  expect(must(root.querySelector<HTMLSelectElement>("#ts-risk")).value).toBe("medium");
+  expect(area().value).toBe("South");
+  expect(root.textContent).toContain("Claude");
+  expect(root.textContent).not.toContain("Codex");
+  await act(async () => must(button("Save")).click());
+  const patch = must(fx.updateTask.mock.calls[0])[1];
+  expect(Object.keys(patch).sort()).toEqual(["base", "title"]);
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it("keeps the labels and the detail being written in an open task while the rest follows a teammate", async () => {
+  const fx = await sharedTitleFixture(true, [RELEASE], [AREA, SIZE]);
+  const opened: Task = { ...fx.first, labels: ["Docs"], milestoneId: null, fields: { area: "North", size: "Small" } };
+  await fx.show(opened);
+  const by = (value: string) => must([...root.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === value));
+  await act(() => { editTaskText(must(root.querySelector<HTMLInputElement>("#ts-labels")), "Docs, Mine"); editTaskText(by("Small"), "Large"); });
+  await fx.show({ ...opened, labels: ["Docs", "Bug"], milestoneId: "ms1", fields: { area: "South", size: "Tiny" }, updatedAt: 11 });
+  expect(must(root.querySelector<HTMLInputElement>("#ts-labels")).value).toBe("Docs, Mine");
+  expect(must(root.querySelector<HTMLSelectElement>("#ts-ms")).value).toBe("ms1");
+  expect(by("South")).toBeTruthy();
+  expect(by("Large")).toBeTruthy();
+  await act(async () => must(button("Save")).click());
+  // The Portal still hears what these two were when they were changed here, so it can tell that a teammate changed them too.
+  expect(must(fx.updateTask.mock.calls[0])[1]).toMatchObject({ labels: ["Docs", "Mine"], fields: { size: "Large" }, base: { labels: ["Docs"], fields: { size: "Small", area: "South" } } });
+  expect(must(fx.updateTask.mock.calls[0])[1]).not.toHaveProperty("milestoneId");
+});
+
+it("has nothing left to save when a teammate chose the same", async () => {
+  const fx = await sharedTitleFixture(true, [RELEASE]);
+  const opened: Task = { ...fx.first, milestoneId: "ms1" };
+  await fx.show(opened);
+  await act(() => { const s = must(root.querySelector<HTMLSelectElement>("#ts-ms")); s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(must(button("Save")).disabled).toBe(false);
+  await fx.show({ ...opened, milestoneId: null, updatedAt: 11 });
+  expect(must(button("Save")).disabled).toBe(true);
+});

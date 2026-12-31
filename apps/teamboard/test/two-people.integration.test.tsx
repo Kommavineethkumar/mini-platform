@@ -133,3 +133,29 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two managers who change the columns at 
     expect((await columns())[0]).toBe("Backlog");
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an open task shows what a teammate changed in it, and labels that both add at once are both there", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(BOARD), ben.mini(BOARD)]);
+    const { task } = await a.portal.request<{ task: Json }>(asha.account, "POST", `projects/${t.project}/tasks`, { title: "Release page", labels: ["Docs", "Old"] });
+    const pb = await sheetOf(b, ben.id, task.id);
+    const labels = () => pb.root.querySelector<HTMLInputElement>("#ts-labels");
+    await until("the labels", () => labels()?.value === "Docs, Old");
+    const patch = (body: unknown) => a.portal.request<{ task: Task }>(asha.account, "PATCH", `tasks/${task.id}`, body);
+    await patch({ assignee: `user:${asha.id}`, risk: "medium", labels: ["Docs", "Old", "Web"] });
+    await until("Asha's labels in Ben's open task", () => labels()?.value === "Docs, Old, Web");
+    expect(pb.root.querySelector<HTMLSelectElement>("#ts-risk")?.value).toBe("medium");
+    await pb.says("Asha");
+
+    // Ben writes his own label; Asha adds one and takes one off before he saves.
+    await pb.write("Labels", "Docs, Old, Web, Mine");
+    await patch({ labels: ["Docs", "Web", "Asap"] });
+    await pb.press("Save");
+    const now = async () => (await b.portal.request<BoardData>(ben.account, "GET", `projects/${t.project}/board`)).tasks[0] as Task;
+    await until("both labels", async () => (await now()).labels.includes("Mine"));
+    expect((await now()).labels).toEqual(["Docs", "Web", "Asap", "Mine"]);
+    expect(await now()).toMatchObject({ assignee: `user:${asha.id}`, risk: "medium" });
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);
