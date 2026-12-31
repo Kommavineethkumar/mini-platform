@@ -37,6 +37,8 @@ export interface SheetTable {
   at: number[];
   /** Which of the sheet's rows holds the names, or -1 when none does and they are "Column 1", "Column 2". */
   named: number;
+  /** The row that only adds the others up, by its number in the spreadsheet. It is not one of `rows`: as a record it would double every total. */
+  total?: number;
 }
 
 export function columnReader(lang: string) {
@@ -247,6 +249,25 @@ export function columnReader(lang: string) {
     return out;
   };
 
+  /** What stands before a sum: "Total", "Grand total:". */
+  const SUM = /^(?:grand |sub)?(?:totals?|sum|gesamt(?:summe|betrag)?|insgesamt|summe|total général|total general|somme|suma|soma|totale(?: generale)?|somma|totaal|totalt|summa|razem|итого|всего|toplam|jumlah|कुल|योग|合計|合计|总计|總計|합계)\s*:?$/iu;
+  /** Whether the last row is no thing of its own but what the ones above it come to: it says so, and at least one of its numbers is that. */
+  const isSum = (rows: readonly string[][]): boolean => {
+    const last = rows[rows.length - 1] ?? [], above = rows.slice(0, -1);
+    if (above.length < 2 || !last.some((c) => SUM.test(clean(c)))) return false;
+    let right = 0;
+    for (let c = 0; c < last.length; c++) {
+      const cell = last[c]?.trim() ?? "";
+      if (!cell || SUM.test(clean(cell))) continue;
+      const comma = usesComma(rows.map((r) => r[c] ?? "")), n = number(cell, comma);
+      // It says something else as well: "Total" may be what a thing is called.
+      if (n === null) return false;
+      const all = above.map((r) => number(r[c] ?? "", comma)).filter((v) => v !== null), sum = all.reduce((a, b) => a + b, 0);
+      if (all.length > 1 && Math.abs(sum - n) <= 0.0051 + Math.abs(n) * 1e-9) right++;
+    }
+    return right > 0;
+  };
+
   /** Finds the row that names the columns and drops empty columns. `named`: the person's own answer, a row of the sheet or -1 for none. */
   const table = (sheet: Pick<Sheet, "rows"> & { at?: number[] }, named?: number): SheetTable => {
     const { rows } = sheet;
@@ -288,6 +309,10 @@ export function columnReader(lang: string) {
       under.rows.push(cells);
       under.at.push(at[head + 1 + i] ?? 0);
     });
+    if (isSum(under.rows)) {
+      under.rows.pop();
+      under.total = under.at.pop() ?? 0;
+    }
     return under;
   };
 
