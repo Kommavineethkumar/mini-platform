@@ -318,3 +318,55 @@ fn a_program_that_looks_during_a_save_takes_no_earlier_save_away() {
         assert_eq!(s.kv_get(NS, &format!("n{n:02}")).unwrap(), Some(json!("y".repeat(3000))));
     }
 }
+
+/// The other program of the test below: it asks for the database file alone, as SQLite does before it deletes a journal that it
+/// takes to be the last one's. (Newer ones look at the index too, the ones that come with a computer often do not.)
+#[cfg(unix)]
+#[test]
+fn another_program_asks_for_the_database_alone() {
+    use std::os::fd::AsRawFd;
+    let Ok(path) = std::env::var("MINI_ALONE_TEST_DB") else { return };
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
+    // SAFETY: a plain struct that is filled in below, and an open file.
+    let got = unsafe {
+        let mut lock: libc::flock = std::mem::zeroed();
+        (lock.l_type, lock.l_whence) = (libc::F_WRLCK as _, libc::SEEK_SET as _);
+        (lock.l_start, lock.l_len) = (0x4000_0002, 510);
+        libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &lock)
+    };
+    println!("{}", if got == 0 { "ALONE" } else { "IN USE" });
+}
+
+/// The database file is read whole when a copy of a damaged one is kept. A program that then takes it for unused deletes the
+/// journal under Mini, and what is saved after that is gone at the next start.
+#[cfg(unix)]
+#[test]
+fn a_database_is_still_in_use_after_a_copy_of_it_was_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    {
+        let s = Store::open(&path).unwrap();
+        for n in 0..200 {
+            s.kv_set(NS, &format!("n{n:03}"), &json!("x".repeat(3000))).unwrap();
+        }
+        s.checkpoint().unwrap();
+    }
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() / 2 / 4096 * 4096;
+    bytes[at..at + 8192].fill(0xa5);
+    std::fs::write(&path, &bytes).unwrap();
+    let answer = || {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "durability_tests::another_program_asks_for_the_database_alone", "--nocapture"])
+            .env("MINI_ALONE_TEST_DB", &path)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let s = Store::open(&path).unwrap();
+    assert!(answer().contains("IN USE"));
+    assert!(s.keep_if_damaged().unwrap().is_some_and(|(_, new)| new));
+    assert!(answer().contains("IN USE"), "a copy lets go of nothing");
+    drop(s);
+    assert!(answer().contains("ALONE"));
+}

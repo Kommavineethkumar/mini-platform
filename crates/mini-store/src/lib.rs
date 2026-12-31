@@ -741,6 +741,8 @@ pub struct Store {
     path: Option<PathBuf>,
     kept_copy: Option<PathBuf>,
     wal_shm: Option<wal_shm::WalShmProbe>,
+    /// The database file as [`Store::keep_if_damaged`] opened it. After the connections, so that it is closed after them.
+    held: Mutex<Vec<std::fs::File>>,
     protection: Protection,
     /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
     token_revision: AtomicU64,
@@ -818,6 +820,7 @@ impl Store {
             path,
             kept_copy: None,
             wal_shm: None,
+            held: Mutex::new(Vec::new()),
             protection: Protection::off(),
             token_revision: AtomicU64::new(0),
             app_revision: AtomicU64::new(0),
