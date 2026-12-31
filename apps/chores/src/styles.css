@@ -173,6 +173,7 @@ body { margin: 0; overflow: hidden; }
 .ch-field > .mini-seg { align-self: flex-start; }
 .ch-field .hint { margin: 0; }
 .ch-every { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ch-on { display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* With a finger the two steps are wider, and the number keeps its room beside them. */
 .ch-every > :has(.mini-num) { min-width: calc(var(--hit-sm) * 2 + var(--sp-10)); }
 .ch-foot-start { margin-inline-end: auto; }

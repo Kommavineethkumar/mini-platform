@@ -13,7 +13,15 @@ describe("a chore from one line", () => {
     ["water the plants every three days, last done monday", "Water the plants", "3 day", "2026-12-21"],
     ["Clean the oven", "Clean the oven", "every 3 months"],
     ["Sharpen the knives", "Sharpen the knives", "1 month"],
-    ["Take the bins out every Tuesday", "Take the bins out", "1 week"],
+    ["Take the bins out every Tuesday", "Take the bins out", "1 week on Tuesday"],
+    ["Recycling every other friday", "Recycling", "2 week on Friday"],
+    ["Recycling every 2 weeks on Friday", "Recycling", "2 week on Friday"],
+    ["Vacuum weekly on Sat", "Vacuum", "1 week on Saturday"],
+    ["Vacuum on Saturdays, last done yesterday", "Vacuum", "1 week on Saturday", "2026-12-23"],
+    ["Pay the cleaner every month on the 1st", "Pay the cleaner", "1 month on the 1st"],
+    ["Pay the cleaner on the last day of every month", "Pay the cleaner", "1 month on the last day"],
+    ["Read the meter every 3 months on 15", "Read the meter", "3 month on the 15th"],
+    ["Bake every month on Monday", "Bake every month on Monday", "1 month"],
     ["Wind the clock every other day", "Wind the clock", "2 day"],
     ["Dust the shelves weekly - done yesterday", "Dust the shelves", "1 week", "2026-12-23"],
     ["Rotate the tyres twice a year, last done 3 months ago", "Rotate the tyres", "6 month", "2026-09-24"],
@@ -36,6 +44,7 @@ describe("a chore from one line", () => {
   it("says what the list will say, and offers days that fit how often", () => {
     expect(saysOf(read("Water the plants every 3 days, last done Monday") ?? { name: "", rhythm: "" }, TODAY)).toBe("Every 3 days · last done 21 Dec · due today");
     expect(saysOf(read("Water the plants every 3 days") ?? { name: "", rhythm: "" }, TODAY)).toBe("Every 3 days");
+    expect(saysOf(read("Bins out every Monday") ?? { name: "", rhythm: "" }, TODAY)).toBe("Every Monday · due in 4 days");
     expect(saysOf({ name: "x", rhythm: "900 day" }, TODAY)).toBe("");
     expect(lastChoices(read("Water the plants every 3 days") ?? { name: "", rhythm: "" }, TODAY).map((c) => c.label)).toEqual(["Today", "Yesterday", "A week ago"]);
     expect(lastChoices(read("Clean the oven") ?? { name: "", rhythm: "" }, TODAY).map((c) => c.day)).toEqual([TODAY, "2026-12-17", "2026-11-24"]);

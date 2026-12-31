@@ -93,6 +93,25 @@ describe("changing a chore", () => {
   });
 });
 
+describe("a day it keeps", () => {
+  const box = (label: string) => document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+  const pick = async (label: string, v: string) => { const el = box(label); if (!el) throw new Error(`No “${label}”`); await act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+  it("is read from the name, chosen beside how often, and goes with another unit", async () => {
+    await run("chores.add.v1", { name: "Sheets", rhythm: "2 weeks", lastDone: "2026-12-22" });
+    await mount(); await press("Add chore"); await type("What needs doing", "Bins out every Monday");
+    expect(box("Which day of the week")?.value).toBe("Monday");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("It is due next on Mon 28 Dec.");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); }); await settle();
+    expect(await run("chores.last.v1", { name: "Bins out" })).toMatchObject({ chore: { rhythm: "every Monday", due: "2026-12-28" } });
+    await press("More for Sheets"); await press("Edit…");
+    expect(box("Which day of the week")?.value).toBe("");
+    await pick("Days, weeks, months or years", "month"); await pick("Which day of the month", "the 15th"); await press("Save changes");
+    expect(await run("chores.last.v1", { name: "Sheets" })).toMatchObject({ chore: { rhythm: "every 2 months on the 15th" } });
+    await press("More for Sheets"); await press("Edit…"); await pick("Days, weeks, months or years", "year");
+    expect(box("Which day of the month")).toBeNull();
+  });
+});
+
 describe("a chore marked done", () => {
   it("is seen to go to its new group once its message is gone, and stays in its place till then", async () => {
     await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-01" });

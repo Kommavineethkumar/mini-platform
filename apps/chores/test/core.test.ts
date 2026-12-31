@@ -216,11 +216,11 @@ describe("what is given and what is stored", () => {
   it("tidies text, limits it, and takes a field away when it is emptied", () => {
     const c = newChore("x", { name: "  Descale\n the  kettle ", rhythm: "2 months", place: " Kitchen ", notes: "a\r\nb", months: [5, 4, 5], lastDone: "today" }, T);
     expect(c).toMatchObject({ name: "Descale the kettle", place: "Kitchen", notes: "a\nb", months: [4, 5], log: [T] });
-    expect(withFields(c, { place: "", notes: " ", months: [] })).toEqual({ v: 1, id: "x", name: "Descale the kettle", every: 2, unit: "month", log: [T], logNotes: {} });
-    expect(() => withFields(c, { name: "x".repeat(81) })).toThrow("at most 80 characters. This one is 81");
-    expect(() => withFields(c, { name: " " })).toThrow("Give the chore a name");
-    expect(() => withFields(c, { months: [13] })).toThrow("numbers from 1");
-    expect(withFields(c, { months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }).months).toBeUndefined();
+    expect(withFields(c, { place: "", notes: " ", months: [] }, T)).toEqual({ v: 1, id: "x", name: "Descale the kettle", every: 2, unit: "month", log: [T], logNotes: {} });
+    expect(() => withFields(c, { name: "x".repeat(81) }, T)).toThrow("at most 80 characters. This one is 81");
+    expect(() => withFields(c, { name: " " }, T)).toThrow("Give the chore a name");
+    expect(() => withFields(c, { months: [13] }, T)).toThrow("numbers from 1");
+    expect(withFields(c, { months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }, T).months).toBeUndefined();
   });
   it("leaves out what is not a chore and what is odd inside one", () => {
     for (const junk of [null, 5, "x", [], {}, { id: "a", name: "A" }, { id: "a", name: " ", every: 1, unit: "day" }, { id: "a", name: "A", every: 0, unit: "day" }, { id: "a", name: "A", every: 1, unit: "moon" }]) expect(readChore(junk)).toBeNull();

@@ -49,7 +49,7 @@ const BEFORE_KEPT = 8;
 
 export interface Person { id: string; name: string }
 /** `log` is the days from before it was shared. */
-export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string; /** What it takes, each of which someone can do. */ parts?: string[]; /** Due for nobody until someone turns it on again. */ paused?: boolean; pausedBy?: PausedBy; /** Taken out of the turns by somebody else: whoever joined at that moment. With another one they joined again since. */ out?: { id: string; since: number }[] }
+export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; fixed?: Chore["fixed"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string; /** What it takes, each of which someone can do. */ parts?: string[]; /** Due for nobody until someone turns it on again. */ paused?: boolean; pausedBy?: PausedBy; /** Taken out of the turns by somebody else: whoever joined at that moment. With another one they joined again since. */ out?: { id: string; since: number }[] }
 /** Who paused it, and the day they did. */
 export interface PausedBy extends Person { day: string }
 export interface DoneValue { name: string; note?: string; /** Who did the other parts. */ with?: Person[]; /** When it was marked done, for one that was written again since: a correction is not another time it was done. */ at?: number; /** The days it said before it was corrected. What others said of those days they said of this one. */ before?: string[] }
@@ -316,11 +316,11 @@ export const doneWhen = (day: string, today: string): string => (day >= today ? 
 export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export function factsOf(c: Chore): FactsValue {
-  const { v, name, every, unit, place, notes, months, putOff, paused, log } = c;
-  return { v, name, every, unit, log: log.slice(-PAST_KEPT), ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(putOff ? { putOff } : {}), ...(paused ? { paused } : {}) };
+  const { v, name, every, unit, fixed, place, notes, months, putOff, paused, log } = c;
+  return { v, name, every, unit, log: log.slice(-PAST_KEPT), ...(fixed ? { fixed } : {}), ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(putOff ? { putOff } : {}), ...(paused ? { paused } : {}) };
 }
 
-const KNOWN: ReadonlySet<string> = new Set(["v", "name", "every", "unit", "place", "notes", "months", "putOff", "log", "gone", "parts"]);
+const KNOWN: ReadonlySet<string> = new Set(["v", "name", "every", "unit", "fixed", "place", "notes", "months", "putOff", "log", "gone", "parts"]);
 /** What a newer version wrote there: it stays when this one changes the rest. */
 export const unknownOf = (f: FactsValue): object => Object.fromEntries(Object.entries(f).filter(([k]) => !KNOWN.has(k)));
 

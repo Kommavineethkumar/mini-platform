@@ -94,6 +94,10 @@
                   "type": "string",
                   "description": "How often, like “every 3 months”"
                 },
+                "onDay": {
+                  "type": "string",
+                  "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
+                },
                 "place": {
                   "type": "string"
                 },
@@ -744,7 +748,7 @@
           },
           "rhythm": {
             "type": "string",
-            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”",
+            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”: the next time counts from when it was done. With a day it stays on that day: “every Monday”, “every 2 weeks on Friday”, “every month on the 15th”, “every month on the last day”. “from 2027-01-04” after it says when one that was never done is first due",
             "maxLength": 40
           },
           "place": {
@@ -1064,6 +1068,10 @@
                 "type": "string",
                 "description": "How often, like “every 3 months”"
               },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
+              },
               "place": {
                 "type": "string"
               },
@@ -1228,6 +1236,10 @@
                   "type": "string",
                   "description": "How often it should be done, like “every 3 months”"
                 },
+                "onDay": {
+                  "type": "string",
+                  "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
+                },
                 "paused": {
                   "type": "boolean"
                 },
@@ -1341,6 +1353,10 @@
               "rhythm": {
                 "type": "string",
                 "description": "How often, like “every 3 months”"
+              },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
               },
               "place": {
                 "type": "string"
@@ -1469,7 +1485,7 @@
           },
           "rhythm": {
             "type": "string",
-            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”",
+            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”: the next time counts from when it was done. With a day it stays on that day: “every Monday”, “every 2 weeks on Friday”, “every month on the 15th”, “every month on the last day”. “from 2027-01-04” after it says when one that was never done is first due",
             "maxLength": 40
           },
           "place": {
@@ -1528,6 +1544,10 @@
               "rhythm": {
                 "type": "string",
                 "description": "How often, like “every 3 months”"
+              },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
               },
               "place": {
                 "type": "string"
@@ -1650,7 +1670,7 @@
                 },
                 "rhythm": {
                   "type": "string",
-                  "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”",
+                  "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”: the next time counts from when it was done. With a day it stays on that day: “every Monday”, “every 2 weeks on Friday”, “every month on the 15th”, “every month on the last day”. “from 2027-01-04” after it says when one that was never done is first due",
                   "maxLength": 40
                 },
                 "place": {
@@ -1717,6 +1737,10 @@
                 "rhythm": {
                   "type": "string",
                   "description": "How often, like “every 3 months”"
+                },
+                "onDay": {
+                  "type": "string",
+                  "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
                 },
                 "place": {
                   "type": "string"
@@ -1845,7 +1869,7 @@
           },
           "rhythm": {
             "type": "string",
-            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”",
+            "description": "How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”: the next time counts from when it was done. With a day it stays on that day: “every Monday”, “every 2 weeks on Friday”, “every month on the 15th”, “every month on the last day”. “from 2027-01-04” after it says when one that was never done is first due",
             "maxLength": 40
           },
           "place": {
@@ -1907,6 +1931,10 @@
               "rhythm": {
                 "type": "string",
                 "description": "How often, like “every 3 months”"
+              },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
               },
               "place": {
                 "type": "string"
@@ -2073,6 +2101,10 @@
               "rhythm": {
                 "type": "string",
                 "description": "How often, like “every 3 months”"
+              },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
               },
               "place": {
                 "type": "string"
@@ -2243,6 +2275,10 @@
                 "type": "string",
                 "description": "How often, like “every 3 months”"
               },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
+              },
               "place": {
                 "type": "string"
               },
@@ -2391,6 +2427,10 @@
               "rhythm": {
                 "type": "string",
                 "description": "How often, like “every 3 months”"
+              },
+              "onDay": {
+                "type": "string",
+                "description": "The day it keeps, whenever it was done: “Monday”, “the 15th” or “the last day”. Left out: it counts from when it was done"
               },
               "place": {
                 "type": "string"

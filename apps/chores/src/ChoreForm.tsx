@@ -3,8 +3,9 @@ import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, Err
 import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
-import type { ChoreFields, ChoreRow } from "./core";
-import { addDays, dateText, MONTHS, rhythmText, type Unit } from "./days";
+import { type ChoreFields, type ChoreRow, rhythmWords } from "./core";
+import { addDays, dateText, MONTHS, type Unit, weekdayDate } from "./days";
+import { daysOf, firstOn, nextOn, readDayWords } from "./fixed";
 import { onEnter } from "./parts";
 import { saidIn } from "./typed";
 import { explain } from "./useChores";
@@ -20,6 +21,8 @@ export function ChoreForm({ form, row, start: given, sub, parts: had, places, na
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
   const [unit, setUnit] = useState<Unit>(from.unit);
+  /** The day it keeps, in the words of fixed.ts; "" for none. */
+  const [onDay, setOnDay] = useState(from.onDay ?? "");
   const [last, setLast] = useState<Last>("unknown");
   const [date, setDate] = useState(addDays(today, -7));
   const [place, setPlace] = useState(from.place ?? "");
@@ -37,16 +40,17 @@ export function ChoreForm({ form, row, start: given, sub, parts: had, places, na
     setName(v); setNameError(""); setAdded("");
     if (row || plain) return;
     const next = saidIn(v, today), was = said;
-    if (!touched.current && (next?.every || was?.every)) { setEvery(next?.every ?? from.every); setUnit(next?.unit ?? from.unit); }
+    if (!touched.current && (next?.every || was?.every)) { setEvery(next?.every ?? from.every); setUnit(next?.unit ?? from.unit); setOnDay(next?.onDay ?? ""); }
     if (next?.lastDone) { setLast("date"); setDate(next.lastDone); } else if (was?.lastDone && last === "date" && date === was.lastDone) setLast("unknown");
   }
-  const kept = useKeptForm(mini, form, name.trim(), { name, every, unit, last, date, place, notes, months, parts, day }, (v) => {
+  const kept = useKeptForm(mini, form, name.trim(), { name, every, unit, onDay, last, date, place, notes, months, parts, day }, (v) => {
     // "Today" was the day it was typed on, which can be a while ago.
     const then = v.last === "today" && v.day !== day;
     touched.current = true;
-    setName(v.name); setEvery(v.every); setUnit(v.unit); setLast(then ? "date" : v.last); setDate(then ? v.day : v.date); setPlace(v.place); setNotes(v.notes); setMonths(v.months); setParts(v.parts);
+    setName(v.name); setEvery(v.every); setUnit(v.unit); setOnDay(v.onDay ?? ""); setLast(then ? "date" : v.last); setDate(then ? v.day : v.date); setPlace(v.place); setNotes(v.notes); setMonths(v.months); setParts(v.parts);
   }, row ? {} : { name: "", place: "" }, ["date", "day"]);
-  const [start] = useState({ name, rhythm: `${every} ${unit}`, place, notes, months, parts });
+  const rhythm = `${every} ${unit}${onDay ? ` on ${onDay}` : ""}`;
+  const [start] = useState({ name, rhythm, place, notes, months, parts });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [nameError, setNameError] = useState("");
   /** The one just added, while the form is open for the next. */
@@ -59,21 +63,23 @@ export function ChoreForm({ form, row, start: given, sub, parts: had, places, na
     if (every === null) { setError("Say how often, as a number of days, weeks, months or years."); box.current?.querySelector<HTMLElement>(".ch-every input")?.focus(); return; }
     setBusy(true); setError("");
     try {
-      const v = { name: called, rhythm: `${every} ${unit}`, place, notes, months, ...(had === undefined ? {} : { parts }) };
+      const v = { name: called, rhythm, place, notes, months, ...(had === undefined ? {} : { parts }) };
       await onSave({ ...v, ...(row ? {} : { lastDone: last === "date" ? date : last }) }, Object.fromEntries(Object.entries(v).filter(([k, x]) => String(x) !== String(start[k as keyof typeof start]))), again);
       if (!again) return;
       // The next one is often in the same place, so that stays.
       touched.current = false;
-      setPlain(false); setName(""); setEvery(1); setUnit("month"); setLast("unknown"); setDate(addDays(today, -7)); setNotes(""); setMonths([]); setParts(had ?? "");
+      setPlain(false); setName(""); setEvery(1); setUnit("month"); setOnDay(""); setLast("unknown"); setDate(addDays(today, -7)); setNotes(""); setMonths([]); setParts(had ?? "");
       setAdded(called.trim()); setBusy(false);
       box.current?.querySelector("input")?.focus();
     } catch (e) { setError(explain(e)); setBusy(false); }
   }
-  const typed = [name, every, unit, last, date, place, notes, months, parts], [opened] = useState(typed);
+  const typed = [name, every, unit, onDay, last, date, place, notes, months, parts], [opened] = useState(typed);
   const flip = (m: number) => setMonths((all) => (all.includes(m) ? all.filter((x) => x !== m) : [...all, m].sort((a, b) => a - b)));
+  const days = daysOf(unit), keeps = onDay ? readDayWords(onDay, unit) ?? undefined : undefined;
+  const first = keeps && every && last !== "date" ? (last === "today" ? nextOn(keeps, every, today) : firstOn(keeps, today)) : "";
   const same = (n: string) => n.trim().toLowerCase(), taken = !!called.trim() && same(called) !== same(row?.name ?? "") && names.some((n) => same(n) === same(called));
   const hint = taken ? "You have a chore with this name already."
-    : reads ? <>{`It is added as “${reads.name}”${reads.every && reads.unit && reads.every === every && reads.unit === unit ? `, ${rhythmText(reads.every, reads.unit)}` : ""}${reads.lastDone && last === "date" && date === reads.lastDone ? `, last done ${dateText(reads.lastDone, today)}` : ""}. `}<LinkButton size="inline" onClick={() => setPlain(true)}>Keep all of it as the name</LinkButton></> : undefined;
+    : reads ? <>{`It is added as “${reads.name}”${reads.every && reads.unit && reads.every === every && reads.unit === unit && (reads.onDay ?? "") === onDay ? `, ${rhythmWords({ every: reads.every, unit: reads.unit, fixed: keeps })}` : ""}${reads.lastDone && last === "date" && date === reads.lastDone ? `, last done ${dateText(reads.lastDone, today)}` : ""}. `}<LinkButton size="inline" onClick={() => setPlain(true)}>Keep all of it as the name</LinkButton></> : undefined;
   const known = places.filter((p) => p.toLowerCase() !== place.trim().toLowerCase()).slice(0, PLACES_SHOWN);
 
   return (
@@ -88,15 +94,17 @@ export function ChoreForm({ form, row, start: given, sub, parts: had, places, na
           <div class="ch-every">
             <span aria-hidden="true">Every</span>
             <NumberField ariaLabel="Every how many" value={every} onInput={(v) => { touched.current = true; setEvery(v); }} min={1} max={365} steppers width={textPx(84)} invalid={!!error && every === null} describedBy="ch-says" />
-            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={(v) => { touched.current = true; setUnit(v); }} width={textPx(112)}
+            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={(v) => { touched.current = true; setUnit(v); setOnDay(""); }} width={textPx(112)}
               options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
+            {days.length > 0 && <span class="ch-on"><span aria-hidden="true">on</span><Select ariaLabel={unit === "week" ? "Which day of the week" : "Which day of the month"} value={onDay} onChange={(v) => { touched.current = true; setOnDay(v); }} width={textPx(136)}
+              options={[{ value: "", label: "any day" }, ...days.map((d) => ({ value: d, label: d }))]} /></span>}
           </div>
         </fieldset>
         {!row && <div class="ch-field">
           <span class="lbl" aria-hidden="true">Last done</span>
           <Segmented kind="choice" label="Last done" value={last} onChange={setLast} items={[{ value: "unknown", label: "I don't know" }, { value: "today", label: "Today" }, { value: "date", label: "Earlier" }]} />
           {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={textPx(170)} />
-            : <p class="hint">{last === "today" ? "The next date counts from today." : "It starts under Due, as not done yet."}</p>}
+            : <p class="hint">{first ? `It is due next on ${weekdayDate(first)}.` : last === "today" ? "The next date counts from today." : "It starts under Due, as not done yet."}</p>}
         </div>}
         <Disclosure key={String(kept.back)} title="More details" defaultOpen={!!(place || notes || months.length || parts)}>
           <div class="ch-form">

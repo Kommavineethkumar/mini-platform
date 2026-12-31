@@ -15,7 +15,7 @@ export const movedTo = async (own: string): Promise<string | null> => {
 export async function shareOwn(rows: readonly ChoreRow[], shared: Shared, reload: () => Promise<unknown>): Promise<{ ids: string[]; back: Back }> {
   const all = await Promise.all(rows.map(async (row) => {
     const { history } = await chores.call("chores.last.v1", { id: row.id, limit: 60 });
-    return { ...row, rhythm: `${row.every} ${row.unit}`, months: row.months ?? [], past: { days: history.map((e) => e.date), ...(row.putOff && row.due ? { putOff: row.due } : {}) } };
+    return { ...row, rhythm: `${row.every} ${row.unit}${row.onDay ? ` on ${row.onDay}${!row.lastDone && row.due ? ` from ${row.due}` : ""}` : ""}`, months: row.months ?? [], past: { days: history.map((e) => e.date), ...(row.putOff && row.due ? { putOff: row.due } : {}) } };
   }));
   const added = await shared.addMany(all), undos: { action: string; input: unknown }[] = [];
   const back = async (): Promise<void> => {

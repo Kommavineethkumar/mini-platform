@@ -1,9 +1,10 @@
 // What a chore is and when it is due. Pure: the worker, the view, the launcher and the widget all go by these rules.
 //
-// One record per chore under `chore:<id>`. The next date always counts from the day the chore was really done, in one step from that
-// day, so it never drifts. History is a list of days (one entry a day, oldest first) with the notes kept beside it by day. Every date
+// One record per chore under `chore:<id>`. The next date counts from the day the chore was really done, in one step from that day, so it
+// never drifts; one that keeps a day of the week or the month (fixed.ts) stays on it. History is a list of days (one entry a day, oldest first) with the notes kept beside it by day. Every date
 // is kept, up to LOG_MAX (over ten years of a daily chore) and the newest NOTES_MAX notes; past that the oldest go. A full record
 // stays well under the 1 MB a stored value may hold.
+import { dayWords, type Fixed, firstOn, nextOn, readDayWords, readFixed } from "./fixed";
 import { addDays, addMonths, addRhythm, agoText, aheadText, beginsWithDate, dateText, daysBetween, gapText, isDay, monthOf, monthsText, rhythmText, type Unit } from "./days";
 
 export const CHORES_MAX = 300;
@@ -19,6 +20,8 @@ const EVERY_MAX: Record<Unit, number> = { day: 365, week: 104, month: 60, year: 
 export interface PutOff { to: string; from: string | null }
 export interface Chore {
   v: 1; id: string; name: string; every: number; unit: Unit;
+  /** The day it keeps, for one by the week or the month. */
+  fixed?: Fixed;
   place?: string; notes?: string;
   /** 1 to 12, in order. Absent: all year. */
   months?: number[];
@@ -48,12 +51,12 @@ export function readChore(v: unknown): Chore | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || !text(v.name) || !isUnit(v.unit) || !goodEvery(v.every, v.unit)) return null;
   // This runs for every chore on each look, so days are only checked for their shape: the worker alone writes them, checked and in order.
   const log = (Array.isArray(v.log) ? v.log : []).filter((d): d is string => typeof d === "string" && d.length === 10 && d > "19" && d < "22");
-  const months = cleanMonths(v.months), place = text(v.place), notes = text(v.notes);
+  const fixed = readFixed(v.fixed, v.unit), months = cleanMonths(v.months), place = text(v.place), notes = text(v.notes);
   const off = isObj(v.putOff) && isDay(v.putOff.to) ? { to: v.putOff.to, from: isDay(v.putOff.from) ? v.putOff.from : null } : undefined;
   return {
     v: 1, id: v.id, name: v.name as string, every: v.every, unit: v.unit, log,
     logNotes: isObj(v.logNotes) ? Object.fromEntries(Object.entries(v.logNotes).filter((e): e is [string, string] => typeof e[1] === "string")) : {},
-    ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(off ? { putOff: off } : {}), ...(v.paused === true ? { paused: true } : {}),
+    ...(fixed ? { fixed } : {}), ...(place ? { place } : {}), ...(notes ? { notes } : {}), ...(months ? { months } : {}), ...(off ? { putOff: off } : {}), ...(v.paused === true ? { paused: true } : {}),
   };
 }
 
@@ -132,13 +135,15 @@ const putOffNow = (c: Chore): string | undefined => (c.putOff && c.putOff.from =
 /** The day it is next due, or null for one that was never done and may be done now. */
 export function nextDue(c: Chore, today: string): string | null {
   const last = lastOf(c), off = putOffNow(c);
-  const natural = last ? addRhythm(last, c.every, c.unit) : null;
+  const natural = c.fixed ? (last ? nextOn(c.fixed, c.every, last) : c.fixed.from ?? null) : last ? addRhythm(last, c.every, c.unit) : null;
+  /** A season begins on the first of a month: one that keeps a day begins on that day. */
+  const kept = (day: string): string => (c.fixed ? firstOn(c.fixed, day) : day), into = (day: string): string => { const at = inSeason(day, c.months); return at === day ? at : kept(at); };
   const raw = off && (!natural || off > natural) ? off : natural;
   if (!c.months) return raw;
   // A season that has passed is not something to catch up on: it waits for the next one, and is late only from that one's first day.
-  if (!c.months.includes(monthOf(today))) return inSeason(raw && raw > today ? raw : today, c.months);
+  if (!c.months.includes(monthOf(today))) return into(raw && raw > today ? raw : today);
   if (!raw) return null;
-  const from = [seasonStart(today, c.months), inSeason(raw, c.months)].sort();
+  const from = [kept(seasonStart(today, c.months)), into(raw)].sort();
   return from[1] ?? null;
 }
 
@@ -148,13 +153,21 @@ export function soonDays(every: number, unit: Unit): number {
   return days < 2 ? 0 : days < 14 ? 1 : days < 28 ? 2 : days < 60 ? 4 : days < 180 ? 7 : days < 360 ? 14 : 21;
 }
 
+/** "every 3 months", "every Monday", "every 2 weeks on Friday", "every month on the 15th". */
+export const rhythmWords = ({ every, unit, fixed }: Pick<Chore, "every" | "unit" | "fixed">): string =>
+  (!fixed ? rhythmText(every, unit) : unit === "week" && every === 1 ? `every ${dayWords(fixed)}` : `${rhythmText(every, unit)} on ${dayWords(fixed)}`);
+/** The same as `parseRhythm` reads it back, with the first day of one that nobody has done yet. */
+export const rhythmKept = (c: Pick<Chore, "every" | "unit" | "fixed" | "log">): string => `${c.every} ${c.unit}${c.fixed ? ` on ${dayWords(c.fixed)}${c.fixed.from && !c.log.length ? ` from ${c.fixed.from}` : ""}` : ""}`;
+
 export type Status = "due" | "soon" | "later" | "paused";
 
 /** One chore as every place shows it. Fields with nothing in them are left out. */
 export interface ChoreRow {
   id: string; name: string; every: number; unit: Unit;
-  /** "every 3 months" */
+  /** "every 3 months", "every Monday" */
   rhythm: string;
+  /** The day it keeps: "Monday", "the 15th", "the last day". */
+  onDay?: string;
   place?: string; notes?: string; months?: number[];
   /** "April to October" */
   season?: string;
@@ -183,7 +196,7 @@ export function rowOf(c: Chore, today: string): ChoreRow {
     : due > today ? `due ${aheadText(due, today)}` : `due ${agoText(due, today)}`;
   const usually = usualGap(c.log);
   return {
-    id: c.id, name: c.name, every: c.every, unit: c.unit, rhythm: rhythmText(c.every, c.unit),
+    id: c.id, name: c.name, every: c.every, unit: c.unit, rhythm: rhythmWords(c), ...(c.fixed ? { onDay: dayWords(c.fixed) } : {}),
     ...(c.place ? { place: c.place } : {}), ...(c.notes ? { notes: c.notes } : {}), ...(c.months ? { months: c.months, season: monthsText(c.months) } : {}),
     status, when, ...(due ? { due } : {}),
     ...(last ? { lastDone: last, last: `last done ${daysBetween(last, today) < 2 ? agoText(last, today) : dateText(last, today)}` } : {}),
@@ -261,12 +274,24 @@ function lines(v: unknown, max: number, what: string): string {
 }
 
 const WORDS: Record<string, [number, Unit]> = { daily: [1, "day"], weekly: [1, "week"], fortnightly: [2, "week"], monthly: [1, "month"], quarterly: [3, "month"], yearly: [1, "year"], annually: [1, "year"] };
-/** Reads "3 months", "every 2 weeks", "every week" or "yearly". */
-export function parseRhythm(v: unknown): { every: number; unit: Unit } {
+const EVERY_DAY = /^every (?:(other|second) )?([a-z]+)$/;
+/** Reads "3 months", "every 2 weeks", "every week" or "yearly", and with the day it keeps "every Monday", "every 2 weeks on Friday" or
+ *  "every month on the 15th". "from 2027-01-04" says when one that was never done is first due. */
+export function parseRhythm(v: unknown): { every: number; unit: Unit; fixed?: Fixed } {
+  const all = /^(.*?)(?: on (.+?))?(?: from (\d{4}-\d{2}-\d{2}))?$/.exec(typeof v === "string" ? v.trim().toLowerCase().replace(/\s+/g, " ") : ""), [, often = "", on, from] = all ?? [];
+  const weekly = EVERY_DAY.exec(often), named = !on && weekly ? readDayWords(weekly[2] ?? "", "week") : null, start = isDay(from) ? { from } : {};
+  if (named) return { every: weekly?.[1] ? 2 : 1, unit: "week", fixed: { ...named, ...start } };
+  const plain = plainRhythm(often);
+  if (on === undefined) return plain;
+  const fixed = readDayWords(on, plain.unit);
+  if (!fixed) throw problem(plain.unit === "week" ? "Say which day of the week, like “every 2 weeks on Monday”." : plain.unit === "month" ? "Say which day of the month, like “every month on the 15th” or “every month on the last day”." : "Only a chore by the week or by the month can keep a day.");
+  return { ...plain, fixed: { ...fixed, ...start } };
+}
+function plainRhythm(v: unknown): { every: number; unit: Unit } {
   const s = typeof v === "string" ? v.trim().toLowerCase() : "";
   const word = Object.hasOwn(WORDS, s) ? WORDS[s] : undefined;
   if (word) return { every: word[0], unit: word[1] };
-  const m = /^(?:every )?\s*(?:(\d{1,4}) ?|(other ))?(day|week|month|year)s?$/.exec(s);
+  const m = /^(?:every )?\s*(?:(\d{1,4}) ?|(other |second ))?(day|week|month|year)s?$/.exec(s);
   if (!m) throw problem("Say how often, for example “every 3 months” or “every 2 weeks”.");
   const unit = m[3] as Unit, every = m[1] ? Number(m[1]) : m[2] ? 2 : 1;
   if (!goodEvery(every, unit)) throw problem(`How often can be from 1 to ${EVERY_MAX[unit]} ${unit}s.`);
@@ -288,13 +313,17 @@ function parseMonths(v: unknown): number[] | undefined {
 
 export interface ChoreFields { name?: unknown; rhythm?: unknown; place?: unknown; notes?: unknown; months?: unknown }
 /** The fields given in `f`, checked, over `base`. A field left out keeps what it was; an empty one is taken away. */
-export function withFields(base: Chore, f: ChoreFields): Chore {
+export function withFields(base: Chore, f: ChoreFields, today: string): Chore {
   const next: Chore = { ...base };
   if (f.name !== undefined) {
     next.name = line(f.name, NAME_MAX, "The name");
     if (!next.name) throw problem("Give the chore a name, like “Change the water filter”.");
   }
-  if (f.rhythm !== undefined) Object.assign(next, parseRhythm(f.rhythm));
+  if (f.rhythm !== undefined) {
+    const { fixed, ...often } = parseRhythm(f.rhythm), was = base.fixed;
+    Object.assign(next, often);
+    if (fixed) next.fixed = { ...fixed, from: fixed.from ? firstOn(fixed, fixed.from) : was?.from && was.unit === fixed.unit && was.day === fixed.day ? was.from : firstOn(fixed, today) }; else delete next.fixed;
+  }
   const set = <K extends "place" | "notes" | "months">(k: K, v: Chore[K]) => { if (v) next[k] = v; else delete next[k]; };
   if (f.place !== undefined) set("place", line(f.place, PLACE_MAX, "The place"));
   if (f.notes !== undefined) set("notes", lines(f.notes, NOTES_TEXT_MAX, "The notes"));
@@ -305,7 +334,7 @@ export function withFields(base: Chore, f: ChoreFields): Chore {
 /** A new chore. `lastDone` left out, or "unknown", means nobody knows: it is due as "not done yet". */
 export function newChore(id: string, f: ChoreFields & { lastDone?: unknown }, today: string): Chore {
   const blank: Chore = { v: 1, id, name: "", every: 1, unit: "month", log: [], logNotes: {} };
-  const chore = withFields(blank, { ...f, name: f.name ?? "", rhythm: f.rhythm ?? "" });
+  const chore = withFields(blank, { ...f, name: f.name ?? "", rhythm: f.rhythm ?? "" }, today);
   return f.lastDone === undefined || f.lastDone === "unknown" || f.lastDone === "" ? chore : withDay(chore, parsePast(f.lastDone, today));
 }
 

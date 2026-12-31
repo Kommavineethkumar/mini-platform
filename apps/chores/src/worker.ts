@@ -4,10 +4,10 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import {
-  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
+  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rhythmKept, rhythmWords, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
 } from "./core";
-import { capital, dateText, daysBetween, isDay, localDay, rhythmText } from "./days";
+import { capital, dateText, daysBetween, isDay, localDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
@@ -180,7 +180,7 @@ export default defineWorker<Actions>({
     const { id, name, year } = input ?? {};
     if (year !== undefined && !(Number.isInteger(year) && year >= 1900 && year < 2200)) throw problem("Give the year in four digits, like 2026.");
     const all = await readAll(ctx);
-    return yearOf(id === undefined && name === undefined ? all : pick(all, { id, name }), today(), (c) => rhythmText(c.every, c.unit), year);
+    return yearOf(id === undefined && name === undefined ? all : pick(all, { id, name }), today(), rhythmWords, year);
   },
 
   async "chores.done.v1"(input, ctx) {
@@ -223,14 +223,14 @@ export default defineWorker<Actions>({
     if (fields.name !== undefined) {
       const all = await readAll(ctx), chore = all.find((c) => c.id === id);
       if (!chore) throw notThere();
-      const { name } = withFields(chore, { name: fields.name });
+      const { name } = withFields(chore, { name: fields.name }, day);
       if (nameTaken(all, name, id)) throw problem(`You already have a chore called “${name}”.`, "conflict");
     }
     /** What this changes, as it stands in `c`. */
-    const held = (c: Chore) => Object.fromEntries(Object.entries({ name: c.name, rhythm: `${c.every} ${c.unit}`, place: c.place ?? "", notes: c.notes ?? "", months: c.months ?? [], paused: c.paused ?? false }).filter(([k]) => input[k as keyof typeof input] !== undefined));
+    const held = (c: Chore) => Object.fromEntries(Object.entries({ name: c.name, rhythm: rhythmKept(c), place: c.place ?? "", notes: c.notes ?? "", months: c.months ?? [], paused: c.paused ?? false }).filter(([k]) => input[k as keyof typeof input] !== undefined));
     const { before, after } = await change(ctx, id, (c) => {
       if (!isStill(expected, held(c))) throw problem(`“${c.name}” was changed again since, so it was left as it is.`, "conflict");
-      const next = withFields(c, fields);
+      const next = withFields(c, fields, day);
       if (paused === true) next.paused = true; else if (paused === false) delete next.paused;
       return next;
     });

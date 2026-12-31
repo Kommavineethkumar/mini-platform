@@ -6,7 +6,8 @@ import { type CsvTable, columnKey, readTable, toCsv, unguard } from "@mini/bring
 import { looksLikeDay, readDays } from "@mini/bring/days";
 import type { IcsEvent } from "@mini/bring/ics";
 import { readOften } from "@mini/bring/often";
-import { type Chore, CHORES_MAX, LOG_MAX, NAME_MAX, nextDue, NOTES_TEXT_MAX, parseRhythm, PLACE_MAX, readChore } from "./core";
+import { type Chore, CHORES_MAX, LOG_MAX, NAME_MAX, nextDue, NOTES_TEXT_MAX, parseRhythm, PLACE_MAX, readChore, rhythmWords } from "./core";
+import { dayWords, firstOn, type Fixed, readDayWords, readFixed } from "./fixed";
 import { addDays, dateText, isDay, MONTHS, monthsText, rhythmText, type Unit } from "./days";
 
 export const CSV_CHARS_MAX = 1_000_000;
@@ -15,14 +16,14 @@ export const ROWS_MAX = 2000;
 // ------------------------------------------------------------------ out
 
 const KEPT = "Kept by Mini";
-const HEADER = ["Name", "How often", "Last done", "Place", "Months", "Notes", "Put off to", "Paused", "Times done", KEPT];
+const HEADER = ["Name", "How often", "Last done", "Place", "Months", "Notes", "Put off to", "Paused", "Times done", "On day", KEPT];
 const short = (day: string): string => day.replaceAll("-", "");
 
 /** Everything a person reads of a chore, and one last column with every day it was done and the notes on them. */
 export function choresCsv(chores: readonly Chore[]): string {
   return toCsv([HEADER, ...chores.map((c) => [
-    c.name, rhythmText(c.every, c.unit), c.log[c.log.length - 1] ?? "", c.place ?? "", c.months ? monthsText(c.months) : "", c.notes ?? "", c.putOff?.to ?? "", c.paused ? "Yes" : "", c.log.length,
-    JSON.stringify({ log: c.log.map(short).join(" "), ...(Object.keys(c.logNotes).length ? { logNotes: c.logNotes } : {}), months: c.months, putOff: c.putOff }),
+    c.name, rhythmText(c.every, c.unit), c.log[c.log.length - 1] ?? "", c.place ?? "", c.months ? monthsText(c.months) : "", c.notes ?? "", c.putOff?.to ?? "", c.paused ? "Yes" : "", c.log.length, c.fixed ? dayWords(c.fixed) : "",
+    JSON.stringify({ log: c.log.map(short).join(" "), ...(Object.keys(c.logNotes).length ? { logNotes: c.logNotes } : {}), months: c.months, putOff: c.putOff, fixed: c.fixed }),
   ])]);
 }
 
@@ -30,7 +31,7 @@ export function choresCsv(chores: readonly Chore[]): string {
 export function choreEvents(chores: readonly Chore[], today: string): IcsEvent[] {
   return chores.filter((c) => !c.paused).map((c): IcsEvent => {
     const due = nextDue(c, today), last = c.log[c.log.length - 1];
-    const note = [`${rhythmText(c.every, c.unit).replace(/^./, (x) => x.toUpperCase())}. ${last ? `Last done ${dateText(last, today)}.` : "Not done yet."}`, c.notes].filter(Boolean).join("\n\n");
+    const note = [`${rhythmWords(c).replace(/^./, (x) => x.toUpperCase())}. ${last ? `Last done ${dateText(last, today)}.` : "Not done yet."}`, c.notes].filter(Boolean).join("\n\n");
     return { uid: `${c.id}@chores.mini`, title: c.name, start: due && due > today ? due : today, note, ...(c.place ? { place: c.place } : {}) };
   }).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.title.localeCompare(b.title)));
 }
@@ -46,7 +47,7 @@ const NAMES: Record<Field, readonly string[]> = {
   place: ["place", "room", "area", "location", "zone", "category"],
 };
 const MORE = {
-  months: ["months"], notes: ["notes", "note", "details", "comment"], putOff: ["put off to"], due: ["next due", "due date", "due", "next", "next date"], paused: ["paused"], times: ["times done"], who: ["who", "assignee", "assigned to", "assigned", "person", "responsible", "owner"], kept: [KEPT],
+  onDay: ["on day"], months: ["months"], notes: ["notes", "note", "details", "comment"], putOff: ["put off to"], due: ["next due", "due date", "due", "next", "next date"], paused: ["paused"], times: ["times done"], who: ["who", "assignee", "assigned to", "assigned", "person", "responsible", "owner"], kept: [KEPT],
 } as const;
 
 export interface FileChoices { columns?: Partial<Record<Field, number>>; dayFirst?: boolean }
@@ -78,7 +79,8 @@ const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 const cut = (s: string, max: number): string => oneLine(Array.from(s.slice(0, max * 4)).join("")).slice(0, max).trim();
 
 /** "every 3 months", or a number alone as days, which is what a column like "Every N days" holds. */
-function rhythmOf(cell: string): { every: number; unit: Unit } | null {
+function rhythmOf(cell: string): { every: number; unit: Unit; fixed?: Fixed } | null {
+  try { const own = parseRhythm(cell); if (own.fixed) return own; } catch { /* other words for it */ }
   const n = /^\d{1,4}(?:\.0+)?$/.test(cell.trim()) ? { every: Number(cell), unit: "day" as const } : readOften(cell);
   if (n === null || n === "once") return null;
   // 730 days is more than a chore can wait in days, and is two years.
@@ -107,11 +109,11 @@ function readKept(cell: string): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(cell);
     if (typeof v !== "object" || v === null) return null;
-    const { log, logNotes, months, putOff } = v as Record<string, unknown>;
+    const { log, logNotes, months, putOff, fixed } = v as Record<string, unknown>;
     const days = typeof log === "string" ? log.split(" ").map((d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`).filter(isDay) : [];
     const sorted = [...new Set(days)].sort().slice(-LOG_MAX), known = new Set(sorted);
     const notes = typeof logNotes === "object" && logNotes !== null ? Object.fromEntries(Object.entries(logNotes).filter(([d, n]) => known.has(d) && typeof n === "string")) : {};
-    return { log: sorted, logNotes: notes, months, putOff };
+    return { log: sorted, logNotes: notes, months, putOff, ...(fixed ? { fixed } : {}) };
   } catch { return null; }
 }
 
@@ -156,9 +158,10 @@ export function readChoresFile(text: string, choices: FileChoices, today: string
 
     const who = cut(at(cells, extra.who), 60), notes = [at(cells, extra.notes).replace(/\r\n?/g, "\n"), who && `Who: ${who}`].filter(Boolean).join("\n").replace(/[^\P{Cc}\n\t]/gu, "").trim().slice(0, NOTES_TEXT_MAX), place = cut(at(cells, used.place), PLACE_MAX);
     const months = monthsOf(at(cells, extra.months)), due = dues[i] ?? null, paused = /^(?:yes|y|true|1|x)$/i.test(at(cells, extra.paused));
-    const base = { v: 1, id: newId(), name, ...rhythm, place, notes, paused };
+    const day = readDayWords(at(cells, extra.onDay), rhythm.unit) ?? rhythm.fixed, fixed = day && { ...day, from: firstOn(day, day.from ?? today) };
+    const base = { v: 1, id: newId(), name, ...rhythm, fixed, place, notes, paused };
     // A row Chores wrote, with nothing in it changed since: every day it was done, too.
-    const kept = readKept(at(cells, extra.kept)), same = kept && readChore({ ...base, ...kept });
+    const kept = readKept(at(cells, extra.kept)), same = kept && readChore({ ...base, ...kept, ...(readFixed(kept.fixed, rhythm.unit)?.day === fixed?.day ? {} : { fixed }) });
     const chore = same && (same.log[same.log.length - 1] ?? "") === (last ?? "") && (same.months ? monthsText(same.months) : "") === at(cells, extra.months) && (same.putOff?.to ?? "") === (due ?? "") ? same
       : readChore({ ...base, log: last ? [last] : [], logNotes: {}, months, ...(due && due > today && (extra.putOff >= 0 || !last) ? { putOff: { to: due, from: last } } : {}) });
     if (!chore) { leave("often"); continue; }

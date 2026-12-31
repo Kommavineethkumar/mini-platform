@@ -1,7 +1,8 @@
 // A chore from one line of plain typing: "Water the plants every 3 days, last done Monday". What is not said takes the plain
 // default the form has: every month, and nobody knows when it was last done. A chore of the ideas brings its own rhythm, place
 // and months. The words it knows are English; anything else stays in the name. Pure.
-import { NAME_MAX, newChore, rowOf } from "./core";
+import { NAME_MAX, newChore, parseRhythm, rowOf } from "./core";
+import { dayWords, readDayWords } from "./fixed";
 import { addDays, addMonths, capital, daysBetween, isDay, MONTHS, type Unit } from "./days";
 import { IDEAS } from "./ideas";
 
@@ -15,10 +16,13 @@ const DAY_WORD = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day
 const UNIT: Record<string, Unit> = { day: "day", morning: "day", evening: "day", night: "day", week: "week", month: "month", year: "year" };
 
 const LAST = /[\s,;:.–-]+(?:i\s+)?(?:last\s+(?:done|did(?:\s+it)?|time)|done|last)[\s:]+(?:on\s+|was\s+)?([^,;]+)$/i;
-const EVERY = new RegExp(`[\\s,;]+every\\s+(?:${N}\\s+|(other|second)\\s+)?(day|morning|evening|night|week|month|year)s?\\s*$`, "i");
-const EVERY_WEEKDAY = new RegExp(`[\\s,;]+every\\s+${DAY_WORD}\\s*$`, "i");
+/** The day it keeps, after how often: "on Monday", "on the 15th", "on the last day". */
+const ON = `(?:\\s+on\\s+((?:the\\s+)?(?:${DAY_WORD}s?|\\d{1,2}(?:st|nd|rd|th)?|last\\s+day)))?`;
+const EVERY = new RegExp(`[\\s,;]+every\\s+(?:${N}\\s+|(other|second)\\s+)?(day|morning|evening|night|week|month|year)s?${ON}\\s*$`, "i");
+const EVERY_WEEKDAY = new RegExp(`[\\s,;]+(?:every\\s+(?:(other|second)\\s+)?(${DAY_WORD})|on\\s+(${DAY_WORD})s)\\s*$`, "i");
+const OF_MONTH = /[\s,;]+on\s+(the\s+(?:\d{1,2}(?:st|nd|rd|th)|last\s+day))\s+of\s+(?:every|each|the)\s+month\s*$/i;
 const TIMES = /[\s,;]+(once|twice|(\d|two|three|four)\s+times)\s+(?:a|per|each)\s+(day|week|month|year)\s*$/i;
-const WORD = /[\s,;]+(daily|weekly|fortnightly|monthly|quarterly|yearly|annually)\s*$/i;
+const WORD = new RegExp(`[\\s,;]+(daily|weekly|fortnightly|monthly|quarterly|yearly|annually)${ON}\\s*$`, "i");
 const WORDS: Record<string, string> = { daily: "1 day", weekly: "1 week", fortnightly: "2 week", monthly: "1 month", quarterly: "3 month", yearly: "1 year", annually: "1 year" };
 /** "Twice a year" is every 6 months. What has no whole step is the nearest one, and the line says which. */
 const DIVIDED: Record<Unit, [number, Unit]> = { day: [1, "day"], week: [7, "day"], month: [30, "day"], year: [12, "month"] };
@@ -59,15 +63,19 @@ export function readLine(text: string, today: string): ReadChore | null {
   let left = oneLine(text), lastDone: string | undefined, rhythm = "";
   const last = LAST.exec(left);
   if (last?.index) { lastDone = readPast(last[1] ?? "", today); if (lastDone) left = left.slice(0, last.index).trim(); }
-  const every = EVERY.exec(left), weekday = every ? null : EVERY_WEEKDAY.exec(left), times = every || weekday ? null : TIMES.exec(left), word = every || weekday || times ? null : WORD.exec(left);
-  const hit = every ?? weekday ?? times ?? word;
+  /** With the day it keeps. One that does not go with how often, like a month on Monday, is no rhythm and stays in the name. */
+  const kept = (often: string, on: string | undefined): string | null => { const day = on ? readDayWords(on, often.split(" ")[1] as Unit) : null; return !on ? often : day ? `${often} on ${dayWords(day)}` : null; };
+  const fits = (m: RegExpExecArray | null, often: (m: RegExpExecArray) => string, on: (m: RegExpExecArray) => string | undefined): [RegExpExecArray, string] | null => { const r = m && kept(often(m), on(m)); return m && r ? [m, r] : null; };
+  const every = fits(OF_MONTH.exec(left), () => "1 month", (m) => m[1]) ?? fits(EVERY.exec(left), (m) => `${m[2] ? 2 : number(m[1])} ${UNIT[m[3]?.toLowerCase() ?? ""] ?? "day"}`, (m) => m[4])
+    ?? fits(EVERY_WEEKDAY.exec(left), (m) => `${m[1] ? 2 : 1} week`, (m) => m[2] ?? m[3])
+    ?? fits(WORD.exec(left), (m) => WORDS[m[1]?.toLowerCase() ?? ""] ?? "1 month", (m) => m[2]);
+  const times = every ? null : TIMES.exec(left), hit = every?.[0] ?? times;
   if (hit?.index) {
-    if (every) rhythm = `${every[2] ? 2 : number(every[1])} ${UNIT[every[3]?.toLowerCase() ?? ""] ?? "day"}`;
-    else if (weekday) rhythm = "1 week";
+    if (every) rhythm = every[1];
     else if (times) {
       const n = times[1]?.toLowerCase() === "once" ? 1 : times[1]?.toLowerCase() === "twice" ? 2 : number(times[2]), unit = UNIT[times[3]?.toLowerCase() ?? ""] ?? "week", [whole, step] = DIVIDED[unit];
       rhythm = n <= 1 ? `1 ${unit}` : WHOLE[`${n} ${unit}`] ?? `${Math.max(1, Math.round(whole / n))} ${step}`;
-    } else rhythm = WORDS[word?.[1]?.toLowerCase() ?? ""] ?? "";
+    }
     left = left.slice(0, hit.index).trim();
   }
   const name = left.replace(/[\s,;:.–-]+$/u, "").slice(0, NAME_MAX).trim();
@@ -80,26 +88,26 @@ export function readLine(text: string, today: string): ReadChore | null {
 }
 
 /** What a name says beside the name itself, for the form: "Water the plants every 3 days, last done Monday". Null when it is only a name. */
-export function saidIn(text: string, today: string): { name: string; every?: number; unit?: Unit; lastDone?: string } | null {
+export function saidIn(text: string, today: string): { name: string; every?: number; unit?: Unit; onDay?: string; lastDone?: string } | null {
   const read = readLine(text, today);
   if (!read || read.name === capital(oneLine(text).replace(/[\s,;:.–-]+$/u, "").slice(0, NAME_MAX).trim())) return null;
   // The rhythm it falls back to was not said: read without the words about the last time, nothing but the name is left.
   const before = read.lastDone ? oneLine(text).replace(LAST, "") : text, said = capital(oneLine(before).replace(/[\s,;:.–-]+$/u, "")) !== read.name;
-  const [n, unit] = read.rhythm.split(" ");
-  return { name: read.name, ...(said ? { every: Number(n), unit: unit as Unit } : {}), ...(read.lastDone ? { lastDone: read.lastDone } : {}) };
+  const { every, unit, fixed } = parseRhythm(read.rhythm);
+  return { name: read.name, ...(said ? { every, unit, ...(fixed ? { onDay: dayWords(fixed) } : {}) } : {}), ...(read.lastDone ? { lastDone: read.lastDone } : {}) };
 }
 
 /** What the chore will say in the list: "Every 3 days · last done 21 Dec · due today". Empty when it cannot be one. */
 export function saysOf(c: ReadChore, today: string): string {
   try {
     const row = rowOf(newChore("", c, today), today);
-    return [capital(row.rhythm), row.last, row.lastDone ? row.when : ""].filter(Boolean).join(" · ");
+    return [capital(row.rhythm), row.last, row.lastDone || row.due ? row.when : ""].filter(Boolean).join(" · ");
   } catch { return ""; }
 }
 
 /** The answers offered to "When did you last do it?", nearer for what is done often. */
 export function lastChoices(c: ReadChore, today: string): { label: string; day: string }[] {
-  const unit = c.rhythm.split(" ").at(-1) ?? "", often = /^day|^week/.test(unit), rare = /^year/.test(unit);
+  const unit = (() => { try { return parseRhythm(c.rhythm).unit; } catch { return ""; } })(), often = /^day|^week/.test(unit), rare = /^year/.test(unit);
   const some: [string, string][] = often ? [["Yesterday", addDays(today, -1)], ["A week ago", addDays(today, -7)]]
     : rare ? [["A month ago", addMonths(today, -1)], ["Half a year ago", addMonths(today, -6)]] : [["A week ago", addDays(today, -7)], ["A month ago", addMonths(today, -1)]];
   return [{ label: "Today", day: today }, ...some.map(([label, day]) => ({ label, day }))];

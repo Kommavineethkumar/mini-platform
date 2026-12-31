@@ -3,6 +3,10 @@
 
 import { addDays, addMonths, beginsWithDate, dayParts as parts, daysBetween, isDay, localDay, MONTHS, sayDate, sayDaysOf, SHORT_MONTHS as SHORT, spokenDates, weekdayOf } from "@mini/sdk/days";
 export { addDays, addMonths, beginsWithDate, daysBetween, isDay, localDay, MONTHS, spokenDates, weekdayOf as weekday };
+export { parts as dayParts };
+export const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** 1 for Monday to 7 for Sunday. */
+export const weekdayNumber = (day: string): number => WEEKDAY_NAMES.indexOf(weekdayOf(day)) + 1;
 export type Unit = "day" | "week" | "month" | "year";
 export const monthOf = (day: string): number => parts(day)[1];
 

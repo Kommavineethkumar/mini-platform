@@ -208,11 +208,11 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
       return { ids, back: takeBack(ids) };
     },
     edit: async (c, fields) => {
-      const next = withFields(c.chore, fields), typed = fields.parts === undefined ? undefined : readParts(fields.parts);
+      const next = withFields(c.chore, fields, today), typed = fields.parts === undefined ? undefined : readParts(fields.parts);
       taken(next.name, c.chore.id);
       // "Every 2" of one and "months" of the other would be what nobody meant.
       const cur = now(factsId(c.chore.id)) as FactsValue | undefined;
-      if (fields.rhythm !== undefined && cur && (cur.every !== c.facts.every || cur.unit !== c.facts.unit)) throw problem(FIRST, "conflict");
+      if (fields.rhythm !== undefined && cur && (cur.every !== c.facts.every || cur.unit !== c.facts.unit || cur.fixed?.unit !== c.facts.fixed?.unit || cur.fixed?.day !== c.facts.fixed?.day)) throw problem(FIRST, "conflict");
       const back = await change(c.chore.id, (f) => { const had = typed ?? f.parts; return { ...unknownOf(f), ...factsOf(next), log: f.log, ...(had?.length ? { parts: had } : {}), ...(f.putOff ? { putOff: f.putOff } : {}), ...(f.gone ? { gone: f.gone } : {}) }; }, c.facts);
       say(c.chore.id, "changed it", "changed a chore");
       return back;
