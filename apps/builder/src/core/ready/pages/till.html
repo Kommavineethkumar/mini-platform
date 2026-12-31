@@ -621,7 +621,9 @@ document.addEventListener("keydown", (e) => {
   const p = products[Number(e.key) - 1];
   if (p) { e.preventDefault(); add(p); }
 });
+let drawnOn = "";
 function draw() {
+  drawnOn = today();
   const sold = sales.filter((s) => dayOf(s.at) === today());
   $("headline").textContent = sold.length ? `${money(sold.reduce((n, s) => n + s.total, 0))} taken today, ${count(sold.length, "sale")}` : "For a small stall or a school fair";
   $("currency").value = currency;
@@ -630,6 +632,8 @@ function draw() {
   drawTakings();
   drawProducts();
 }
+// A till that stays open overnight begins the new day with nothing taken yet.
+setInterval(() => { if (drawnOn !== today() && !$("edit").open) draw(); }, 60000);
 setCurrency(currency);
 draw();
 openView(view);

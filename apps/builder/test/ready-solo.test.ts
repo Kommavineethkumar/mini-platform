@@ -1,18 +1,24 @@
 // @vitest-environment happy-dom
 // The ready-made apps for one person, used on days that go otherwise than planned (readyHands.ts).
 import { afterEach, expect, it, vi } from "vitest";
+import meeting from "../src/core/ready/pages/meeting";
 import notices from "../src/core/ready/pages/notices";
 import oncall from "../src/core/ready/pages/oncall";
+import palette from "../src/core/ready/pages/palette";
 import price from "../src/core/ready/pages/price";
 import purchases from "../src/core/ready/pages/purchases";
+import quiz from "../src/core/ready/pages/quiz";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
 import runsheet from "../src/core/ready/pages/runsheet";
 import samples from "../src/core/ready/pages/samples";
+import score from "../src/core/ready/pages/score";
 import shifts from "../src/core/ready/pages/shifts";
 import sitelog from "../src/core/ready/pages/sitelog";
+import starters from "../src/core/ready/pages/starters";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
+import wheel from "../src/core/ready/pages/wheel";
 import workout from "../src/core/ready/pages/workout";
 import { drawn, use } from "./readyHands";
 
@@ -166,7 +172,59 @@ it("Room planner: what is said to overlap can be pressed in another layout too, 
   by.every("#notes button")[0]?.click();
   expect(by.text("#chosen-is")).toBe("Box x");
 }, { "app:rooms": [ROOM] }));
+
+/** The page looks every minute whether a new day began. Here it looks at once. */
+const hasty = <T extends { html: string }>(page: T): T => { const html = page.html.replaceAll("}, 60000);", "}, 10);"); expect(html).not.toBe(page.html); return { ...page, html }; };
+it("A page that stays open overnight says the new day's words by itself, but not while somebody writes", async () => {
+  on("2026-12-31T22:00:00");
+  await use(hasty(starters), async (by) => {
+    by.kept.starters!.add({ name: "Ana Costa", start: "2027-01-01" });
+    await drawn();
+    expect(by.text("#one-day")).toBe("Starts tomorrow");
+    await by.press("Change");
+    vi.setSystemTime(new Date("2027-01-01T07:00:00"));
+    await drawn();
+    expect(by.text("#one-day")).toBe("Starts tomorrow");
+    by.every("#editor-cancel")[0]?.click();
+    // A browser gives the keyboard back to the button that opened the form.
+    (by.win.document.activeElement as unknown as HTMLElement).blur();
+    await drawn();
+    await drawn();
+    expect(by.text("#one-day")).toBe("First day today");
+  });
+});
+it("Till: one that stays open overnight begins the day with nothing taken, and keeps the slip that is open", async () => {
+  on("2026-12-31T16:00:00");
+  await use(hasty(till), async (by) => {
+    by.every(".good")[0]?.click();
+    await by.send("#slip");
+    expect(by.text("#headline")).toContain("$4.00 taken today");
+    by.every(".good")[0]?.click();
+    vi.setSystemTime(new Date("2027-01-01T09:00:00"));
+    await drawn();
+    await drawn();
+    expect(by.text("#headline")).not.toContain("taken today");
+    expect(by.text("#total")).toBe("$4.00");
+  }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: null }], "app:sales": [] });
+});
 it("Price calculator: a tax and a markup are said as they were typed", () => use(price, async (by) => {
   expect(by.text("#amount-more")).toBe("for one, with 8.875% tax");
   expect(by.text("#pct-words")).toContain("you add 33.33% to the cost");
 }, { "app:products": [{ id: "p", name: "Mug", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 33.33, tax: 8.875, round: "none", batch: 1, off: 0, stuff: [{ name: "Clay", qty: 1, price: 3 }], others: [] }], "app:current": "p" }));
+it.each<[string, Parameters<typeof use>[0], string, Record<string, unknown>, (by: Parameters<Parameters<typeof use>[1]>[0]) => Promise<void>, Record<string, unknown>?]>([
+  ["Meeting timer", meeting, "agendas", { id: "there", name: "There", people: 0, rate: 0, items: [{ title: "One", min: 5 }] }, async (by) => { by.every("#edit")[0]?.click(); by.type("#f-name", "Here"); await by.send("#form"); }, { "app:agendas": [{ id: "here", name: "Mine", people: 0, rate: 0, items: [{ title: "One", min: 5 }] }], "app:chosen": "here" }],
+  ["Wheel", wheel, "lists", { id: "there", name: "There", once: false, had: [], items: [{ id: "1", text: "One" }, { id: "2", text: "Two" }] }, async (by) => { by.type("#add-text", "Here"); await by.send("#add"); }, { "app:lists": [{ id: "here", name: "Mine", once: false, had: [], items: [] }], "app:chosen": "here" }],
+  ["Colour palettes", palette, "saved", { id: "there", name: "There", colours: ["#111111", "#333333", "#555555", "#777777", "#999999"].map((hex) => ({ hex, l: 0.5, c: 0, h: 0 })) }, async (by) => { by.every("#keep")[0]?.click(); }],
+  ["Score keeper", score, "games", { id: "there", name: "There", players: [{ id: "x", name: "Xi", c: 1 }, { id: "y", name: "Yu", c: 2 }], low: false, target: null, rounds: [{ id: "q", points: { x: 1, y: 2 } }], start: 1, ended: 2, by: "hand" }, async (by) => { by.type("#people input", "Ana"); await by.send("#setup"); }],
+  ["Quiz maker", quiz, "quizzes", { id: "there", name: "There", about: "", used: 1, questions: [] }, async (by) => { by.every("#new")[0]?.click(); by.type("#quiz-name", "Here"); }],
+  ["Price calculator", price, "products", { id: "there", name: "There", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Wax", qty: 1, price: 2 }], others: [] }, async (by) => { by.type("#name", "Here"); }, { "app:products": [{ id: "here", name: "Mug", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Clay", qty: 1, price: 2 }], others: [] }], "app:current": "here" }],
+  ["Look back", retro, "sessions", { id: "there", name: "There", date: "2026-01-01", columns: [{ id: "c1", name: "Good" }], notes: [], actions: [] }, async (by) => { by.type("#agree-text", "Here"); await by.send("#agree"); }, { "app:sessions": [{ id: "here", name: "Here", date: "2026-12-30", columns: [{ id: "c1", name: "Good" }], notes: [], actions: [] }] }],
+])("%s: what another window kept stays when this one keeps something", (_name, page, key, there, act, seed) => use(page, async (by) => {
+  const had = ((by.stored(key) as object[] | null) ?? []);
+  await by.elsewhere(key, [...had, there]);
+  await act(by);
+  await drawn();
+  const now = by.stored(key) as { id: string }[];
+  expect(now).toContainEqual(there);
+  expect(now).not.toEqual([...had, there]);
+}, seed));
