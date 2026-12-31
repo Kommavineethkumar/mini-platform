@@ -157,6 +157,31 @@ it("takes a day from words that another app sends, and adds it only when Add is 
   await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(given("Essay due 5 February")); }); await settle();
   expect(dialog()?.querySelector("input")?.value).toBe("Trip 3 May"); expect(document.body.textContent).toContain("Finish or close what is open");
 });
+const field = (label: string) => [...(dialog()?.querySelectorAll("input") ?? [])].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label));
+const day = (data: unknown) => ({ intent: "create.countdown", from: "dev.mini.trips", data });
+it("takes a name and a day from another app as they are, and adds them only when Add is pressed", async () => {
+  shell.view.params = day({ title: "3 May weekend, Rome 2027", date: "2027-02-03" }); await mount();
+  expect(field("Name")?.value).toBe("3 May weekend, Rome 2027"); expect(field(LINE)).toBeUndefined();
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027");
+  expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toEqual([]);
+  await primary(); expect(dialog()).toBeNull();
+  expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toMatchObject([{ name: "3 May weekend, Rome 2027", date: "2027-02-03", group: "coming" }]);
+  // Something half written stays.
+  await press("Add countdown"); await type(LINE, "Trip 3 May");
+  await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(day({ title: "Oslo", date: "2027-03-01" })); }); await settle();
+  expect(dialog()?.querySelector("input")?.value).toBe("Trip 3 May"); expect(document.body.textContent).toContain("Finish or close what is open");
+});
+it("takes a birthday from another app as one that comes every year", async () => {
+  shell.view.params = day({ title: "Ravi's birthday", date: "1986-02-03", yearly: true }); await mount();
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027 · 41 years old");
+  await primary(); expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toMatchObject([{ name: "Ravi's birthday", yearly: true, group: "coming" }]);
+});
+it("asks for the day when another app gave none that can be counted down to, and opens as usual without anything to use", async () => {
+  shell.view.params = day({ title: "Rome", date: "2027-02-31" }); await mount();
+  expect(field("Name")?.value).toBe("Rome"); await primary(); expect(dialog()?.querySelector('[role="alert"]')?.textContent).toMatch(/day/i);
+  await press("Cancel");
+  for (const odd of [null, "x", {}, { title: 7, date: 7 }]) { await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(day(odd)); }); await settle(); expect(dialog()).toBeNull(); }
+});
 it("hands a day to Schedule, as it is in the form, and says when Schedule is not here", async () => {
   const { countdown } = await add("Exam 12 March 2027 9 am"); await add("Stopped smoking 1 Jan 2024"); await mount();
   await edit("Exam"); shell.reply = { ok: false, status: "none" }; await press("Add to Schedule"); expect(dialog()?.textContent).toContain("Schedule is not here.");

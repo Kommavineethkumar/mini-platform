@@ -24,6 +24,7 @@ import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
 import { readUnsent } from "./PersonPage";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { addToSchedule, useSchedule } from "./schedule";
+import { toCountdowns } from "./toCountdowns";
 import { explain, keep, saveFile, useInside, usePeople } from "./usePeople";
 import { writeVcards } from "./vcard";
 import type { Changed, PersonOut, Undo, Whole } from "./worker";
@@ -180,6 +181,7 @@ export function App() {
   function ask(what: MenuAsk, row: PersonRow) {
     if (what === "today") { talked(row); return; }
     if (what === "plan") { setDialog({ kind: "plan", row }); return; }
+    if (what === "countdown") { void attempt(() => toCountdowns(row, today)); return; }
     hold(row.id); // anything else done about them ends the wait in the old place
     if (what === "another-day") { setDialog({ kind: what, row }); return; }
     void attempt(async () => {

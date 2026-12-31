@@ -12,6 +12,7 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  sent: [] as unknown[], reply: { ok: true, status: "opened" } as unknown,
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
   handled: {} as Record<string, (input: unknown) => unknown>, linkable: undefined as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
@@ -23,6 +24,7 @@ vi.mock("@mini/sdk", () => {
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    intents: { send: async (o: unknown) => { shell.sent.push(o); return shell.reply; } },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
@@ -58,6 +60,7 @@ async function mount() { await act(async () => { render(<App />, root); }); awai
 beforeEach(() => {
   plan = fakeSchedule();
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.sent.length = 0; shell.reply = { ok: true, status: "opened" };
   shell.settings = {}; shell.apps = []; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
@@ -676,5 +679,23 @@ describe("several numbers", () => {
     expect(has("Copy phone, Boat")).toBe(true); expect(document.body.textContent).toContain("Phone, work");
     expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("aria-label"))).toContain("Call Ravi, work");
     await press("Undo"); expect((await run("keepintouch.person.get.v1", { id, contact: true }) as unknown as { person: { contact: unknown } }).person.contact).toEqual({ phone: "+91 1" });
+  });
+});
+
+describe("counting down to a birthday", () => {
+  const ROW = "Count down to the birthday";
+  it("hands whose it is and the day to Countdowns, every year, and only for someone with a birthday", async () => {
+    await add("Ravi", { birthday: "1986-03-14", note: "Moving in March" }); await add("Hannah", { birthday: "12-25" }); await add("Leap", { birthday: "02-29" }); await add("Theo"); await mount();
+    for (const name of ["Ravi", "Hannah", "Leap"]) { await press(`More for ${name}`); await press(ROW); }
+    const sent = (title: string, date: string) => ({ intent: "create.countdown", data: { title, date, yearly: true } });
+    expect(shell.sent).toEqual([sent("Ravi's birthday", "1986-03-14"), sent("Hannah's birthday", "2026-12-25"), sent("Leap's birthday", "2024-02-29")]);
+    expect(document.body.textContent).not.toContain("Countdowns");
+    await press("More for Theo"); expect(has(ROW)).toBe(false);
+  });
+  it("says when Countdowns is not here, and nothing when it is closed without a choice", async () => {
+    await add("Ravi", { birthday: "03-14" }); await mount();
+    shell.reply = { ok: false, status: "cancelled" }; await press("More for Ravi"); await press(ROW); expect(document.body.textContent).not.toContain("Countdowns");
+    shell.reply = { ok: false, status: "none" }; await press("More for Ravi"); await press(ROW);
+    expect(document.body.textContent).toContain("Countdowns is not here. Add it from the Library, then try again.");
   });
 });
