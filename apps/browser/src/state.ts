@@ -388,6 +388,25 @@ let unsaved = 0, unsavedIn: string | undefined;
 /** Past this many changes storage is not coming back by itself; the oldest are not kept for ever. */
 const UNSAVED_MAX = 2000;
 
+/** Since when tab changes wait for storage, and whether the person was told: a short hiccup says nothing, a full disk does. */
+let waitingSince = 0, waitingSaid = false;
+const SAY_UNSAVED_MS = 20_000;
+/** What SQLite and the systems say of a full disk (ui/shell/src/pages/common/fixPlanners.ts). */
+const DISK_FULL = /no space left on device|not enough space on the disk|database or disk is full/i;
+function sayUnsaved(e: unknown): void {
+  const now = Date.now();
+  waitingSince ||= now;
+  if (waitingSaid || now - waitingSince < SAY_UNSAVED_MS) return;
+  waitingSaid = true;
+  const full = DISK_FULL.test(e instanceof Error ? e.message : "");
+  quietToast(full ? "This computer’s disk is full, so your latest tab changes aren’t saved. Free some space, and keep Mini open until then." : "Your latest tab changes aren’t saved yet. Keep Mini open. Browser goes on trying.", undefined, 12_000);
+}
+function saidSaved(): void {
+  if (waitingSaid) quietToast("Your tabs are saved again.");
+  waitingSince = 0;
+  waitingSaid = false;
+}
+
 /** The host looked at the change and said no (too large, another workspace): the same change would be refused again. */
 const refused = (e: unknown) => !!e && typeof e === "object" && "code" in e && e.code === "invalid_input";
 
@@ -404,13 +423,14 @@ function repeatable(actions: TabAction[]): TabAction[] {
 /** Store what earlier saves could not, then `more` groups. A failure that may pass keeps them all for the next save. */
 async function settleTabs(more: number): Promise<TabsState> {
   const workspace = mini.context?.workspace;
-  if (unsaved && unsavedIn !== workspace) { pendingTabs.splice(0, unsaved); unsaved = 0; }
+  if (unsaved && unsavedIn !== workspace) { pendingTabs.splice(0, unsaved); unsaved = 0; waitingSince = 0; waitingSaid = false; }
   const count = unsaved + more;
   const actions = pendingTabs.slice(0, count).flat();
   const base = settledTabs;
   let next: TabsState;
   try {
     next = await saveTabs(actions, base);
+    saidSaved();
   } catch (e) {
     console.warn("tabs not saved", e);
     next = actions.reduce(tabsReducer, base);
@@ -419,8 +439,11 @@ async function settleTabs(more: number): Promise<TabsState> {
       for (let i = 0; i < count; i++) pendingTabs[i] = repeatable(pendingTabs[i] ?? []);
       unsaved = count;
       unsavedIn = workspace;
+      sayUnsaved(e);
       return next;
     }
+    waitingSince = 0;
+    waitingSaid = false;
   }
   unsaved = 0;
   pendingTabs.splice(0, count);
