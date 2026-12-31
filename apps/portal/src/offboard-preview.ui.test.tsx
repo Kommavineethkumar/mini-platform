@@ -23,6 +23,7 @@ vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), m
   }
   if (p === "/orgs/org/devices") return { devices: [{ id: "d1", userId: "ines", name: "Mac", os: "macOS", miniVersion: "1", status: "approved" }] };
   if (p === "/orgs/org/listings") return { listings: [] };
+  if (p === "/orgs/org/tasks") return { tasks: path.includes("assignee=user%3Aines") ? [{ id: "t1", title: "Print" }] : [] };
   if (method === "DELETE" && p === "/orgs/org/members/ines/offboard") {
     if (world.refuse) throw world.refuse;
     world.leaving = false;
@@ -59,6 +60,7 @@ async function openSheet() {
 it("previews what moves before the confirm, and keeps a done note after", async () => {
   await openSheet();
   await vi.waitFor(() => expect(preview()).toContain("1 workspace"));
+  expect(preview()).toContain("1 open taskIt stays on the board in their name. Give it to somebody else there.");
   expect(preview()).toContain("1 device");
   expect(preview()).toContain("1 report");
   expect(preview()).toContain("Move to their manager, Priya Nair.");
@@ -127,7 +129,7 @@ it("reviews and submits the latest recipient and deadline changed before repaint
     startReview.click();
   });
   const review = () => [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.startsWith("Offboard Ines Ferreira?"));
-  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now, and their work moves to Priya Nair."));
+  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now, and their apps move to Priya Nair."));
   expect(world.offboardWrites).toEqual([]);
   const confirm = [...(review()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Offboard now");
   if (!confirm) throw new Error("Missing reviewed offboarding confirmation");
