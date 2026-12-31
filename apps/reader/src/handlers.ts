@@ -45,10 +45,13 @@ export interface Ui {
 
 const intOr = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback);
 
+/** What was asked for is wrong, or is not there: with a code, so that the one who asked can tell it from a PDF that could not be read. */
+const wrong = (message: string, code: "invalid_input" | "not_found" = "invalid_input") => Object.assign(new Error(message), { code });
+
 /** A page number the agent named, refused with the page count when the PDF has no such page, so a citation or a jump is
  *  never quietly moved to a different page. */
 function pageIn(page: number, total: number): number {
-  if (!Number.isInteger(page) || page < 1 || page > total) throw new Error(`This PDF has ${total} page${total === 1 ? "" : "s"}; page ${page} is not one of them. Give a page from 1 to ${total}.`);
+  if (!Number.isInteger(page) || page < 1 || page > total) throw wrong(`This PDF has ${total} page${total === 1 ? "" : "s"}; page ${page} is not one of them. Give a page from 1 to ${total}.`, Number.isInteger(page) ? "not_found" : "invalid_input");
   return page;
 }
 
@@ -70,6 +73,8 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
   }
   /** The document an action is about: the one named by `path` (opened first if need be) or the open one. */
   async function target(path: unknown): Promise<DocState> {
+    // Something else than a path would otherwise be answered about whichever PDF happens to be open.
+    if (path !== undefined && path !== null && typeof path !== "string") throw wrong("`path` is the PDF's place in the workspace folder, like papers/report.pdf. Leave it out for the PDF that is open.");
     if (typeof path === "string" && path.trim()) {
       const wanted = requirePdfPath(path);
       if (session.state.path !== wanted || session.state.status === "error" || session.state.status === "idle") {
@@ -174,13 +179,13 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       const { s, model } = await modelFor(input?.path);
       const from = input?.fromPage === undefined ? 1 : pageIn(input.fromPage, model.pages.length);
       const to = input?.toPage === undefined ? model.pages.length : pageIn(input.toPage, model.pages.length);
-      if (to < from) throw new Error(`\`toPage\` (${to}) comes before \`fromPage\` (${from}). Give a range that runs forward.`);
+      if (to < from) throw wrong(`\`toPage\` (${to}) comes before \`fromPage\` (${from}). Give a range that runs forward.`);
       const slice = textSlice(model, from, to, intOr(input?.maxChars, 20_000));
       return { ...meta(s), ...slice };
     },
 
     async "reader.search.v1"(input: { path?: string; query: string; limit?: number }) {
-      if (typeof input?.query !== "string" || !input.query.trim()) throw new Error("Give a word or phrase to search for.");
+      if (typeof input?.query !== "string" || !input.query.trim()) throw wrong("Give a word or phrase to search for.");
       const { s, model } = await modelFor(input.path);
       return { ...meta(s), query: input.query.trim(), ...searchModel(model, input.query, Math.min(200, Math.max(1, intOr(input.limit, 50)))) };
     },
@@ -197,7 +202,7 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
     async "reader.cite.v1"(input: { path?: string; page: number; quote?: string }) {
       const { s, model } = await modelFor(input?.path);
-      if (typeof input?.page !== "number") throw new Error("`page` is required.");
+      if (typeof input?.page !== "number") throw wrong("`page` is required.");
       const page = pageIn(input.page, model.pages.length);
       return { ...meta(s), ...citation(s.title, model, page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page } } : null };
     },
@@ -213,10 +218,10 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       if (typeof input?.blockId === "string" && input.blockId) {
         const model = await modelIn(s);
         const block = model?.blocks.find((b) => b.id === input.blockId);
-        if (!block) throw new Error("That passage id is not in this PDF. Use an id from reader.search.v1.");
+        if (!block) throw wrong("That passage id is not in this PDF. Use an id from reader.search.v1.", "not_found");
         page = block.page;
       }
-      if (!page) throw new Error("Give a `page` or a `blockId`.");
+      if (!page) throw wrong("Give a `page` or a `blockId`.");
       requireDocument(s.generation);
       ui.leaving?.(page);
       session.goto(page);
