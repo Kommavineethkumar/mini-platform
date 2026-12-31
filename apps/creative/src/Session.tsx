@@ -10,7 +10,7 @@ import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, mayWriteHere, Popover, Spinner,
+  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, mayWriteHere, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
   useMenuGroups,
 } from "@mini/kit";
@@ -20,6 +20,7 @@ import {
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
+import { OpenFailed } from "./OpenFailed";
 import { lobbyLab } from "./lobby";
 import { COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, PICK_ALL_KEYS, sessionShortcuts } from "./shortcuts";
 import { CardMedia } from "./CardMedia";
@@ -2756,7 +2757,7 @@ const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 const originWords = (o: { from: string; text: string }, title: string): string => (o.text === `From ${o.from}: ${title}` ? `From ${o.from}` : o.text);
 
 export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, template, onTemplated, trail, unsent, unsaved, sessions = NO_SESSIONS, unlisted, note, onward, onNext, onOpenSession, land, onLanded, arrivedLook, onArrivedLook, sent: cardsSent, onSent, onDoing, onCards, onDoor, remix, onAway, carried, onCarried }: SessionProps) {
-  const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
+  const { room: openRoom, error, retry } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
   const room = useMemo(() => (openRoom ? calmPresence(openRoom, "people") : null), [openRoom]);
@@ -6066,9 +6067,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
 
       {/* One line at a time above the board, in one place and one order (topLine.ts). The slot stays while the lines in it
-          change, so the board eases down for the first one and back after the last, and does not move between them.
-          The room offers no retry, so an error has no Try again. */}
-      {above === "error" ? <ErrorNote error={error} /> : above !== null && above !== "start" && (
+          change, so the board eases down for the first one and back after the last, and does not move between them. */}
+      {above === "error" && error ? <OpenFailed error={error} retry={retry} /> : above !== null && above !== "start" && (
         <NoticeSlot class={above === "offline" ? "creative-offline-slot" : above === "failed" || above === "notice" ? "creative-error-slot creative-said-slot" : "creative-error-slot"} inPlace={startLine}>
           {above === "draft" && draft ? (
             <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}

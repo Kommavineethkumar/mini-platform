@@ -2,7 +2,8 @@
 import type { ComponentChildren } from "preact";
 import { cut } from "./cut";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { OpenFailed } from "./OpenFailed";
+import { Banner, Button, CollabStatusPill, Empty, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
@@ -422,6 +423,8 @@ export interface HomeProps {
   room: Room<SessionInfo> | null;
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
+  /** Opens the list again after it could not be opened. */
+  onRetry?: () => void;
   now: number;
   /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. `note`: said once in the session. */
   onOpen: (o: Opening, via?: "form", seed?: TemplateSeed, note?: string) => void;
@@ -458,7 +461,7 @@ export interface HomeProps {
   shelf?: ShelfHere;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false, shelf }: HomeProps) {
+export function Home({ room, state: rs, error, onRetry, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false, shelf }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
@@ -1091,7 +1094,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
 
       {/* One message at a time, the most pressing first. */}
-      {error ? <ErrorNote error={error} />
+      {error ? <OpenFailed error={error} retry={onRetry} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
         : told ? <Banner class="creative-notice" tone={told.problem ? "danger" : "info"} toneLabel={told.problem ? undefined : ""} role={told.problem ? "alert" : "status"} onDismiss={() => setTold(null)}>{told.text}</Banner>
         : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
