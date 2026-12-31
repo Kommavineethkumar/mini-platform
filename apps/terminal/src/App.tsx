@@ -870,6 +870,13 @@ export function App() {
       agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
       startedIn(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
+      // The pane it was for was closed while it started: nobody waits for it, and it would come back as a tab of its own.
+      if (opts.into !== undefined && !tabOf(tabsRef.current, opts.into) && !ptyTaken()) {
+        closedIds.current.add(id);
+        s.dispose();
+        void mini.pty.kill(id).catch(() => {}).then(() => refresh());
+        return null;
+      }
       s.bind(id, link(id), recover(id), true);
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
       if (ptyTaken()) s.hold(true);
@@ -1030,10 +1037,10 @@ export function App() {
     setTabs([...tabsRef.current.slice(0, at), back.tab, ...tabsRef.current.slice(at)], back.tab.key);
     await startEnded(ids);
   };
-  /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it. */
+  /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it; one that was closed meanwhile holds up none of the others. */
   const startEnded = async (ids: readonly string[]) => {
     for (const id of ids) {
-      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name }))) return;
+      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name })) && endedRef.current.has(id)) return;
     }
   };
   const endedHere = shownIds.filter((id) => ended.has(id));
