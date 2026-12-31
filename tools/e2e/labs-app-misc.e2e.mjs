@@ -404,9 +404,9 @@ async function appLabs(s) {
     await f.getByRole("button", { name: "Close out" }).first().click();
     await f.getByLabel("What happened").fill("Wrote the labs plan");
     await f.getByRole("button", { name: "Save close-out" }).click();
-    await f.getByText("completed", { exact: false }).first().waitFor();
+    await f.locator(".close-form").waitFor({ state: "detached" }); // kept: the Closed hours figure below counts it
     await f.getByRole("button", { name: "7-day patterns" }).click();
-    const closed = f.locator("dl[aria-label='This week'] .kpi").filter({ has: f.locator("dt", { hasText: /^Closed hours$/ }) }).locator("dd");
+    const closed = f.locator("dl[aria-label='This week'] .kpi").filter({ has: f.locator("dt", { hasText: /^Closed hours$/ }) }).locator("dd.kpi-v");
     await closed.waitFor();
     assert.equal(await f.locator(".cw").count(), 0, "sentences are shown with the lab off");
     const closedHours = await seen(closed);
@@ -453,7 +453,7 @@ async function appLabs(s) {
     await f.getByText("At a glance", { exact: true }).first().click();
     const river = f.locator("section.river-view");
     await river.waitFor();
-    assert.equal(await river.getAttribute("aria-label"), "The day as a river");
+    assert.equal(await river.getAttribute("aria-label"), "The day at a glance");
     // The event may be on a later day than today when it is late: walk to the day that has the stone.
     for (let i = 0; i < 3 && !(await river.locator(".river-stone").count()); i++) await f.getByRole("button", { name: /^Next/ }).first().click().then(() => page.waitForTimeout(500));
     await river.locator(".river-stone", { hasText: "Design review" }).first().waitFor();
