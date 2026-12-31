@@ -42,7 +42,7 @@ import { Today } from "./Today";
 import { WentOff, useWentOff } from "./WentOff";
 import { updatesCommand, type UpdatesWire } from "../pageupdates";
 import { PageUpdates, usePageUpdates } from "./PageUpdates";
-import { Kept, KeptWords } from "./kept";
+import { Kept, forgetWords, wordsOf } from "./kept";
 
 type Tab = "controls" | "buttons" | "needs" | "apps" | "capture" | "hand";
 
@@ -55,7 +55,8 @@ export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: (
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
-  const [kept] = useState(() => new KeptWords());
+  const [kept] = useState(() => wordsOf(ctl.source));
+  const disconnect = () => { forgetWords(ctl.source); (ctl.source as LinkSource).forget?.(); };
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
@@ -178,13 +179,13 @@ export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: (
         {shownTab === "hand" && (
           <Hand send={sendHand} digest={s.remotehand ?? null} online={ctl.conn === "live" && s.hostOnline !== false} haptic={ctl.haptic}
             device={deviceName(globalThis.navigator?.userAgent ?? "", globalThis.navigator?.platform ?? "")}
-            onUnpair={() => (ctl.source as LinkSource).forget?.()} />
+            onUnpair={disconnect} />
         )}
         {shownTab === "apps" && (
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
-              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Disconnect this phone</button>
+              <button type="button" class="tb-btn danger m-forget" onClick={disconnect}><Icon name="logout" size={14} />Disconnect this phone</button>
             )}
           </>
         )}

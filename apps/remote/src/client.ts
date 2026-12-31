@@ -711,8 +711,11 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       stopped = false;
       l.state("connecting");
       env.document?.addEventListener("visibilitychange", onVisibilityChange);
+      // A link with a new code, opened in the tab that shows this page: only what follows the # changes, so the page is not loaded again.
+      const opened = () => { if (pairCodeFrom(env.location)) void begin(); };
+      globalThis.addEventListener?.("hashchange", opened);
       void begin();
-      return () => { stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
+      return () => { globalThis.removeEventListener?.("hashchange", opened); stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
     },
     async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
