@@ -4,10 +4,12 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CollabRoomOptions } from "@mini/sdk";
+import { createCollabRoom, type CollabDriverContext, type CollabRoomOptions } from "@mini/sdk";
 import { FLOOR_ID, giving } from "../src/floor";
+import { BREAKOUT_ID, newBreakout, TABLES } from "../src/breakout";
 import { goTo, newPlan, PLAN_ID, usualSteps } from "../src/hostPlan";
 import { LEAD_ID, leading } from "../src/lead";
+import { newRound, ROUND_ID } from "../src/round";
 import { Session } from "../src/Session";
 import { crowd, crowdScope, type Crowd, type Who } from "./live/crowd";
 
@@ -112,6 +114,35 @@ describe("a session that goes live again", () => {
     }
     expect(b.root.querySelector(".lead-row.follower")).toBeNull();
     expect(buttonNamed(a, "Give the floor")).toBeTruthy();
+    room.close();
+  });
+});
+
+describe("two people who end the same thing at the same moment", () => {
+  it.each([["a writing round", "Finish now", ".round-bar"], ["the group tables", "Bring everyone back", ".bo-bar"]])("%s ends, and neither is told that it did not", async (_what, name, bar) => {
+    Object.assign(fx.settings, { labsRound: true, labsBreakout: true });
+    const a = await openAs(amy);
+    // Bea's line takes a moment, both ways, once `slow` is set: her press leaves before she hears of Amy's.
+    let slow: Promise<void> | null = null;
+    fx.open = (name, options) => createCollabRoom(c.host(bea), name, { ...(options as CollabRoomOptions<unknown>), driver: (ctx: CollabDriverContext) => {
+      const d = c.driverFor(bea)(ctx);
+      return { ...d, send: async (ops) => { await slow; return d.send(ops); }, listen: (cb) => d.listen((m) => { if (slow) void slow.then(() => setTimeout(() => cb(m), 5)); else cb(m); }) };
+    } });
+    const b = await openAs(bea);
+    const room = await c.open(amy, "s.offsite"), at = Date.now() - 5000;
+    const groups = TABLES.slice(0, 2).map((t, i) => ({ id: `g${i}`, name: t.name, hue: t.hue, people: [i === 0 ? amy : bea] }));
+    await act(async () => { await (bar === ".round-bar" ? room.update(ROUND_ID, newRound(3, amy, at)) : room.update(BREAKOUT_ID, newBreakout(groups, 5, amy, at))); });
+    await flush();
+    const press = [a, b].map((s) => { const x = buttonNamed(s, name); expect(x, s.who.name).toBeTruthy(); return x as HTMLElement; });
+    let arrives = () => {};
+    slow = new Promise((r) => { arrives = r; });
+    await act(() => { for (const x of press) x.click(); });
+    await flush();
+    await act(async () => { arrives(); slow = null; await new Promise((r) => setTimeout(r, 30)); });
+    for (const s of [a, b]) {
+      await vi.waitFor(() => expect(buttonNamed(s, name), s.who.name).toBeUndefined());
+      expect(s.root.textContent, s.who.name).not.toMatch(/Not saved|not changed|did not change|was not/);
+    }
     room.close();
   });
 });

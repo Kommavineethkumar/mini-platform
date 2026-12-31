@@ -122,7 +122,7 @@ import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
 import { FLOOR_ID, floorOf, handedBack, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
-import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
+import { breakoutOf, BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
 import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
@@ -1900,6 +1900,13 @@ function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: numb
   useEffect(() => { setNow(Date.now()); }, [timer?.startedAt, timer?.endsAt]);
   return <span hidden class="timer-last" data-last={last ? "" : undefined} />;
 }
+
+interface Stage { starts: number; ends: number }
+/** `write` that ends the stage `want`, taken as done when it is refused because somebody else ended it at the same moment. */
+const endingOnce = (write: Promise<unknown>, want: Stage, now: () => Stage | null): Promise<void> => write.then(() => {}, (e: unknown) => {
+  const is = now(), over = want.ends <= roomNow() + COUNT_MS && is !== null && is.starts === want.starts && is.ends <= want.ends + COUNT_MS;
+  if (!over || !(e instanceof CollabConflictError)) throw e;
+});
 
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
 const START_ALONE = "Starting keeps the time and adds a timer.";
@@ -5335,7 +5342,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const setRound = useCallback((next: Round) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
+    track(endingOnce(r.update(ROUND_ID, next), next, () => roundOf(r.entries()))).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
   const setPlan = useCallback((next: Plan) => {
     const { room: r } = ctxRef.current;
@@ -5364,7 +5371,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const writeBreakout = useCallback<BreakoutWrite>((id, value, failure) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(id, value)).then(() => retried(id, failure), failed(failure, id));
+    const write: Promise<unknown> = r.update(id, value);
+    track<unknown>(value.t === "breakout" ? endingOnce(write, value, () => breakoutOf(r.entries())) : write).then(() => retried(id, failure), failed(failure, id));
   }, [failed, retried, track]);
   // Names off (Labs): one entry of the room, written whole by whoever runs the session. Turning names off first stops
   // sharing which card this person is looking at; everyone else's Creative does the same as soon as it sees the change.
@@ -5436,7 +5444,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const setWarm = useCallback((next: Warmup) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
+    track(endingOnce(r.update(WARMUP_ID, next), next, () => warmupOf(r.entries()))).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
   }, [failed, retried, track]);
   // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
   const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id && !looking.has(p.id)).map((p) => ({ id: p.id, name: p.name })), [peers, me.id, looking]);
