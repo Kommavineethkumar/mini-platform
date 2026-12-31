@@ -1,5 +1,6 @@
 // To-dos in one place (labs): every open checkbox of the notes shown, grouped by when. Pure logic, no imports but the note
-// rules in core.ts: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
+// rules in core.ts and how a search reads words: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
+import { folded, searchTerms } from "../accents";
 import { TASK_LINE, agentsOnlyRead, extractActionItemLines, scanLines, titleOf, toggleTaskLine, withoutPictures, type Note } from "../core";
 
 export interface Todo {
@@ -174,8 +175,8 @@ export function openParamOf(v: unknown): Pick<Todo, "line" | "text"> | null {
 
 /** The to-dos whose words or note title hold every word of `query`. */
 export function filterTodos(items: readonly Todo[], query: string): Todo[] {
-  const ws = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return ws.length ? items.filter((t) => { const s = `${t.shown} ${t.note}`.toLowerCase(); return ws.every((w) => s.includes(w)); }) : [...items];
+  const ws = searchTerms(query);
+  return ws.length ? items.filter((t) => { const s = folded(`${t.shown} ${t.note}`); return ws.every((w) => s.includes(w)); }) : [...items];
 }
 
 /**

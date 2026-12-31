@@ -115,8 +115,8 @@ async function addSome(works: readonly WorkAdd[], from: Tool, id: string, begun:
       const seen = new Set(cur && known ? known.seen : []), had = seen.size, fresh = w.units.filter((u) => !seen.has(u.mark) && !!seen.add(u.mark));
       here += w.units.length - fresh.length;
       if (!fresh.length) continue;
-      if (seen.size > SEEN_MOST) throw new Error(`One book can have at most ${SEEN_MOST.toLocaleString("en")} highlights.`);
-      if (cur && agentsOnlyRead(cur) && !fromPerson(ctx.actor)) throw new Error("Only the person can add to that note.");
+      if (seen.size > SEEN_MOST) throw wrong(`One book can have at most ${SEEN_MOST.toLocaleString("en")} highlights.`);
+      if (cur && agentsOnlyRead(cur) && !fromPerson(ctx.actor)) throw Object.assign(new Error("Only the person can add to that note."), { code: "forbidden" });
       const ids: string[] = [], lead = `${w.lead}\n\n`, pieces = written(fresh, cur ? MAX_TEXT - cur.text.length - 4 : MAX_TEXT - lead.length - 20, MAX_TEXT - lead.length - 20);
       const times = { updatedAt: realTime(w.updatedAt, now) ?? now };
       for (const [n, piece] of pieces.entries()) {
@@ -138,7 +138,7 @@ async function addSome(works: readonly WorkAdd[], from: Tool, id: string, begun:
         }
         const nid = `${newId(now + i)}${i.toString(36)}${n.toString(36)}`, part = cur || n ? w.lead.replace(/^[^\n]*/, (t) => `${t}, more`) : w.lead;
         const updatedAt = times.updatedAt, note: Note = { id: nid, text: `${part}\n\n${piece}`, pinned: false, createdAt: Math.min(realTime(w.createdAt, now) ?? updatedAt, updatedAt), updatedAt };
-        if (record.notes.length >= IMPORT_NOTES) throw new Error(`One import adds at most ${IMPORT_NOTES} notes. Import the rest in another go.`);
+        if (record.notes.length >= IMPORT_NOTES) throw wrong(`One import adds at most ${IMPORT_NOTES} notes. Import the rest in another go.`);
         put(KEY_PREFIX + nid, null, note);
         bytes += callBytes(note.text);
         record.notes.push([nid, updatedAt]);
@@ -154,7 +154,7 @@ async function addSome(works: readonly WorkAdd[], from: Tool, id: string, begun:
     put(LAST_KEY, stored, { ...record, ...(grown.size ? { grown: [...grown.values()] } : {}), works: [...done.values()] } satisfies ImportRecord);
     const { swapped } = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { expectedWorkspace: ctx.context.workspace, checks, entries });
     if (swapped === true) return { added, here, made, grown: more, took };
-    if (attempt === ATTEMPTS) throw new Error("Notes changed while they were being added. Try again.");
+    if (attempt === ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being added. Try again."), { code: "conflict" });
   }
 }
 
@@ -189,7 +189,7 @@ export async function takeBackWorks(record: ImportRecord, ctx: WorkerCtx, store:
     if (was === null) { stayed++; break; }
     const { swapped } = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { expectedWorkspace: ctx.context.workspace, checks: { [key]: { present: true, value: cur } }, entries: { [key]: { ...cur, text: was, updatedAt: g.was } } });
     if (swapped === true) { restored++; free.add(g.id); break; }
-    if (attempt >= ATTEMPTS) throw new Error("Notes changed while they were being taken back. Try again.");
+    if (attempt >= ATTEMPTS) throw Object.assign(new Error("Notes changed while they were being taken back. Try again."), { code: "conflict" });
   }
   const works = record.works ?? [];
   for (let i = 0; i < works.length; i += TAKE) {
