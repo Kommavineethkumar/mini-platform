@@ -406,11 +406,14 @@ function drawPeople() {
 $("find").addEventListener("input", redraw);
 
 // ---- Opening, the widget and the reminders ----
+/** A colleague's is not in the list while "Only mine" is on. */
+const everybody = () => { if (mine) save("mine", mine = false); };
 function openRecord(table, r) {
   const s = table === "sessions" ? r : r.session && TABLES.sessions.get(r.session);
   if (!s) return show("courses");
   if (!isOver(s)) return showDate(s);
   open.after = s.id;
+  if (!isMe(s.trainer) && !said(s)) everybody();
   show("after");
 }
 const widget = (own) => {

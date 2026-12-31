@@ -229,7 +229,9 @@ function drawAll() {
     return make("li", "item", make("div", "other grow", button(l.name, "press", () => openLaunch(l.id), `open ${l.id}`), make("span", "sub", dateWords(l.day))), make("span", `state ${said.tone || "none"}`, said.words));
   }));
 }
-function openRecord(table, r) { openLaunch(table === "areas" ? r.launch : r.id); }
+/** A colleague's is not in the list while "Only mine" is on. */
+const everybody = () => { if (mine) save("mine", mine = false); };
+function openRecord(table, r) { if (table === "areas" && !isMe(r.who)) everybody(); openLaunch(table === "areas" ? r.launch : r.id); }
 
 /** How far the next launch is, and what is still to say. */
 const widget = (own) => {
