@@ -378,8 +378,21 @@ export function takeBookmarks(s: BookmarksState, ids: ReadonlySet<string>): { st
 }
 
 /** Put them back (Undo). First place first, so each lands where it was; one saved again since is left as it is. */
-export const putBookmarksBack = (s: BookmarksState, taken: readonly TakenBookmark[]): BookmarksState =>
-  taken.reduce((state, t) => restoreBookmark(state, t.item, t.index), s);
+export function putBookmarksBack(s: BookmarksState, taken: readonly TakenBookmark[]): BookmarksState {
+  // One pass over the list: thousands can come back at once.
+  const ids = new Set(s.items.map((b) => b.id)), urls = new Set(s.items.map((b) => bookmarkUrlKey(b.url)));
+  const folders = new Set(s.folders.map((f) => f.id));
+  const items: Bookmark[] = [];
+  let next = 0;
+  for (const { item, index } of taken) {
+    const key = bookmarkUrlKey(item.url);
+    if (ids.has(item.id) || urls.has(key)) continue;
+    ids.add(item.id); urls.add(key);
+    while (items.length < index && next < s.items.length) items.push(s.items[next++] as Bookmark);
+    items.push({ ...item, folder: item.folder !== null && folders.has(item.folder) ? item.folder : null });
+  }
+  return items.length ? { ...s, items: [...items, ...s.items.slice(next)] } : s;
+}
 
 /** Where bookmarks filed together came from: each one's id and the folder it was in. */
 export interface FiledBookmark { id: string; from: string | null }
