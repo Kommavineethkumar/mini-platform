@@ -22,6 +22,10 @@ describe("safe previews", () => {
     expect(parseDelimited(long, ",")).toEqual([[long]]);
     expect(Date.now() - began).toBeLessThan(2000);
   });
+  it("shows a JSON file saved with a byte order mark as a tree, and keeps the mark for the editor", () => {
+    expect(previewOf("a.json", "\uFEFF{\"a\":1}")).toMatchObject({ kind: "json", tree: { a: 1 }, content: "{\n  \"a\": 1\n}", source: "\uFEFF{\"a\":1}" });
+  });
+
   it("finds what separates the cells of a CSV file: Excel writes semicolons where a comma is for decimals", () => {
     expect(previewOf("a.csv", "Item;Cost\nRent;900,50\n").rows).toEqual([["Item", "Cost"], ["Rent", "900,50"]]);
     expect(previewOf("a.csv", "Item\tCost\nRent\t900\n").rows).toEqual([["Item", "Cost"], ["Rent", "900"]]);

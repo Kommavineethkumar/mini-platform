@@ -65,7 +65,8 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split(/\r?\n/).filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
     try {
-      const tree = JSON.parse(text);
+      // Programs on Windows put a mark nobody sees before the first letter, which JSON.parse takes for a mistake.
+      const tree = JSON.parse(text.replace(/^\uFEFF/, ""));
       // A long id would be shown with other digits (12345678901234567891 as …68000): such a file is shown as it is written.
       if (!numbersLoseDigits(text)) return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text };
       return { kind: "code", size, content: text, language: "JSON" };
