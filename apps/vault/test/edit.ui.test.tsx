@@ -8,9 +8,9 @@ import { changesOf, draftOf } from "../src/EditItem";
 import type { Item } from "../src/core";
 
 type Row = { id: string; name: string; [k: string]: unknown };
-const mock = vi.hoisted(() => ({ items: [] as Row[], calls: [] as unknown[][], fail: "", locked: false, see: undefined as ((shown: boolean) => void) | undefined }));
+const mock = vi.hoisted(() => ({ items: [] as Row[], calls: [] as unknown[][], fail: "", locked: false, see: undefined as ((shown: boolean) => void) | undefined, stored: undefined as ((e: { key: string }) => void) | undefined }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  ready: () => Promise.resolve(), on: (name: string, fn: (v: never) => void) => { if (name === "visibility") mock.see = fn as never; return () => {}; }, ui: { setTitle: () => {}, openView: (...a: unknown[]) => mock.calls.push(["open", ...a]) }, cap: async () => ({}), kv: { get: async () => null, set: async () => {} },
+  ready: () => Promise.resolve(), on: (name: string, fn: (v: never) => void) => { if (name === "visibility") mock.see = fn as never; if (name === "storage.changed") mock.stored = fn as never; return () => {}; }, ui: { setTitle: () => {}, openView: (...a: unknown[]) => mock.calls.push(["open", ...a]) }, cap: async () => ({}), kv: { get: async () => null, set: async () => {} },
   vault: {
     listStatus: async () => ({ locked: mock.locked, items: mock.locked ? [] : mock.items }), health: async () => ({ locked: false, logins: mock.items.filter(i => i.kind === "login").map(i => ({ id: i.id, score: 4 })), reused: [] }), status: async () => ({ locked: false }), create: async () => ({}), delete: async () => ({}),
     update: async (id: string, change: Record<string, unknown>, opts: unknown) => {
@@ -122,6 +122,44 @@ it("keeps what is typed when it was changed elsewhere or refused", async () => {
   expect([box("name").value, box("username").value]).toEqual(["Post", "eva"]);
   mock.fail = ""; await save();
   expect(updates()[1]).toEqual(["m", { name: "Post" }, { ifUpdatedAt: 1500 }]);
+});
+
+it("shows the open login as it is after the Browser saved it, so an edit begins from that", async () => {
+  await start(); await open("Mail");
+  mock.items = mock.items.map(i => i.id === "m" ? { ...i, username: "ava@mail.example", updatedAt: 1500 } : i);
+  await act(async () => { mock.stored?.({ key: "login-saved" }); }); await flush();
+  expect(host.querySelector(".detail")?.textContent).toContain("ava@mail.example");
+  await press("Edit"); await type("name", "Post"); await save();
+  expect(updates()).toEqual([["m", { name: "Post" }, { ifUpdatedAt: 1500 }]]);
+});
+
+it("says so when the item being edited was deleted somewhere else, and does not wait for it for ever", async () => {
+  await start(); await open("Mail"); await press("Edit"); await type("name", "Post"); mock.fail = "not_found";
+  await save();
+  expect(host.querySelector(".edit-item [role=alert]")?.textContent).toContain("deleted somewhere else");
+  expect(box("name").value).toBe("Post");
+  // Away and back, as on the way to Settings: the item is not there, so what was typed for it goes, and that is said.
+  await act(async () => { mock.see?.(false); }); await flush();
+  mock.items = mock.items.filter(i => i.id !== "m");
+  await act(async () => { mock.see?.(true); }); await flush();
+  expect(host.querySelector(".edit-item")).toBeNull();
+  expect(host.querySelector(".mini-banner")?.textContent).toContain("What you changed on Mail was not saved");
+});
+
+it("closes the details of an item that was deleted while its edit was open, and asks nothing at quitting then", async () => {
+  const told: unknown[] = [], parent = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string; on?: boolean }) => { if (m.type === "unsaved") told.push(m.on); } } });
+  try {
+    await start(); await open("Mail"); await press("Edit"); await type("name", "Post");
+    mock.fail = "not_found"; mock.items = mock.items.filter(i => i.id !== "m");
+    await save(); await press("Cancel"); await press("Discard it");
+    expect([host.querySelector(".detail"), told.at(-1)]).toEqual([null, false]);
+    await open("Gap"); await press("Edit"); await type("name", "Hole"); expect(told.at(-1)).toBe(true);
+    await act(async () => { mock.see?.(false); }); await flush();
+    mock.items = mock.items.filter(i => i.id !== "g");
+    await act(async () => { mock.see?.(true); }); await flush();
+    expect(told.at(-1)).toBe(false);
+  } finally { if (parent) Object.defineProperty(window, "parent", parent); }
 });
 
 it("opens from a gap that Password health lists, and goes back there", async () => {

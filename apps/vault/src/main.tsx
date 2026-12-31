@@ -541,7 +541,18 @@ export function App() {
         } else changeReturns(next.items);
         setVault(next);
         for (const item of next.items) if (goneBefore.has(item.id)) { gone.delete(item.id); stays(item.id); }
-        if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
+        if (selectId && !result.locked) {
+          const item = next.items.find(item => item.id === selectId) ?? null, edit = editNow.current;
+          if (!item && edit?.id === selectId) {
+            if (editDirty()) setChangeNote(`What you changed on ${edit.item.name} was not saved and is gone: the item was deleted somewhere else.`);
+            setEditing(null);
+          }
+          setDetail(item);
+        } else if (selectedDetail.current && !result.locked && !editNow.current && !changeNow.current) {
+          // Saved or deleted somewhere else: what is open follows the list.
+          const item = next.items.find(item => item.id === selectedDetail.current?.id);
+          if (item) { selectedDetail.current = item; paintDetail(item); } else setDetail(null);
+        }
       }
     } catch (error) {
       if (id !== request.current) return;
@@ -779,6 +790,11 @@ export function App() {
         const now = selectedDetail.current?.id === item.id ? selectedDetail.current : null, edit = editNow.current, was = draftOf(item);
         if (now && edit) { const is = draftOf(now), kept = (field: "name" | "site" | "username") => edit.draft[field] === was[field] ? is[field] : edit.draft[field]; setEditing({ id: edit.id, item: now, draft: { ...edit.draft, name: kept("name"), site: kept("site"), username: kept("username") } }); }
         return "This was changed somewhere else meanwhile, for example in Settings. What you typed is still here: check it, then save again.";
+      }
+      if ((error as { code?: unknown } | null)?.code === "not_found") {
+        // The list follows; the form stays with what was typed until the person closes it.
+        void refresh();
+        return "This was deleted somewhere else meanwhile, so there is nothing to save it on. Copy what you still need before you close this.";
       }
       if ((error as { code?: unknown } | null)?.code === "forbidden") void refresh(item.id);
       return refusalMessage(error, "Could not save it. Check that the vault is unlocked and try again.");
@@ -1502,7 +1518,7 @@ export function App() {
             : isEditing && editing ? <EditItem key={detail.id} item={detail} items={vault.items} draft={editing.draft} asked={editAsked} onAsked={setEditAsked} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport} openSettings={openVaultSettings}
               onDraft={change => { const now = editNow.current; if (now) { const next = { ...now, draft: change(now.draft) }; editNow.current = next; paintEditing(next); } }}
               suggest={use => <UseGeneratedButton store={generatedStore} onUse={use} />}
-              onSave={changes => saveEdit(detail, changes)} onClose={() => { setEditing(null); backToTidy(); }} /> : <>
+              onSave={changes => saveEdit(detail, changes)} onClose={() => { setEditing(null); if (!backToTidy() && !vault.items.some(item => item.id === detail.id)) setDetail(null); }} /> : <>
             {copiesHere.length > 0 && <KeptNote login={detail} copies={copiesHere} openSettings={openVaultSettings} showCopy={showDetail} />}
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings › Privacy and security › Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
