@@ -228,6 +228,10 @@ describe("the day at the end of the line", () => {
     expect(takeDay("taxi on the 25th", "2027-01-01")).toBeNull();
     expect(takeDay("taxi on the 31st", "2026-12-02")).toBeNull();
   });
+  it("takes a day in figures that can only be one", () => {
+    for (const t of ["12 lunch 23/12/2026", "12 lunch 23.12.2026", "lunch 12 23-12-2026", "12 lunch 12/23/2026"]) expect(line(t), t).toBe("12|lunch|2026-12-23");
+    for (const t of ["lunch 03/12/2026", "lunch 31.11.2026", "lunch 12.23.2026", "24/7 support", "milk for 23/12/2026"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
   it("never takes a day with points at the start for the amount", () => {
     for (const t of ["24.12. lunch 12", "31.12. taxi 12.50"]) expect(line(t), t).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
     expect(line("12.50. lunch")).toBe("12.5|lunch|2026-12-24");
