@@ -26,7 +26,8 @@ function setup() {
   };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const s = session = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom" }, os: "linux", hooks });
+  const s = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom" }, os: "linux", hooks });
+  session = s;
   s.show();
   s.bind("7", new PtyLink("ws://host/api/v1/ws/pty/7", () => ws));
   ws.open();
