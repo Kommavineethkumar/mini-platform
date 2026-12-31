@@ -83,6 +83,41 @@ it("starts every ended shell at once, each in its folder, and leaves the tab in 
   expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Server");
 });
 
+const server = { id: "p1", name: "Server", shell: "ssh", args: ["--", "pat@example.com"], cwd: "", env: {}, scheme: "" };
+const starts = () => { let n = 0; fixture.spawn.mockImplementation(async (a) => { const id = `again${++n}`; fixture.sessions = [...fixture.sessions, { id, status: "running", cwd: a.cwd as string, ...(a.name ? { customName: a.name as string } : {}) }]; return { id, cwd: a.cwd }; }); };
+
+it("starts a stopped shell with the profile it had: a connection to a server connects again, also after its tab was closed", async () => {
+  fixture.stored["profiles/v1"] = [server];
+  fixture.sessions = [{ id: "s1", status: "exited", cwd: "/w/a", customName: "Server" }];
+  fixture.stored["layout/v1"] = { tabs: [{ key: "a", name: "", layout: { kind: "pane", id: "s1" }, focus: "s1" }], active: "a", schemes: {}, places: { s1: { cwd: "/w/a", name: "Server", profile: "p1" } } };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  starts();
+  await vi.waitFor(() => expect(root.textContent).toContain("Start again here"));
+  await press("Start again here");
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Start again here"));
+  await vi.waitFor(() => expect(tabs()).toHaveLength(1));
+  await press("Close Server");
+  await vi.waitFor(() => expect(root.textContent).toContain("Reopen closed tab"));
+  await press("Reopen closed tab");
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
+  for (const [a] of fixture.spawn.mock.calls) expect(a).toMatchObject({ shell: "ssh", args: ["--", "pat@example.com"], cwd: "/w/a", name: "Server" });
+});
+
+it("says which profile a pane left from last time starts with, and the default shell where that profile is gone", async () => {
+  fixture.stored["profiles/v1"] = [server];
+  fixture.stored["layout/v1"] = { tabs: [pair], active: "b", schemes: {}, places: { b1: { cwd: "/w/api", profile: "p1" }, b2: { cwd: "/w/web", profile: "deleted" } } };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[data-ended-pane="b1"]')?.textContent).toContain("A new session with the profile “Server” opens in /w/api"));
+  expect(root.querySelector('[data-ended-pane="b2"]')?.textContent).toContain("A new session opens in /w/web");
+  starts();
+  await press("Start all 2");
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
+  expect(fixture.spawn.mock.calls.map(([a]) => [a.shell, a.cwd])).toEqual([["ssh", "/w/api"], [undefined, "/w/web"]]);
+});
+
 it("closes every stopped shell from More, and leaves the ones that run", async () => {
   fixture.sessions = [{ id: "run", status: "running", cwd: "/w/run" }];
   fixture.stored["layout/v1"] = { tabs: [{ key: "a", name: "Running", layout: { kind: "pane", id: "run" }, focus: "run" }, pair, { key: "c", name: "Docs", layout: { kind: "pane", id: "c1" }, focus: "c1" }], active: "a", schemes: {} };

@@ -401,3 +401,21 @@ it("offers a new tab in the Editor's folder, only when it is another folder, and
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: `${WORKSPACE}/apps/cart/src` })));
   expect(fixture.links).toBe(0);
 });
+
+it("leaves a tab to follow its shell when its name field was only opened, and names it when something was typed", async () => {
+  fixture.sessions.splice(0, 2, { id: "one", customName: "", status: "running", cwd: "/work/shop" } as (typeof fixture.sessions)[number]);
+  await start();
+  const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Tab name"]');
+  const open = async () => { await act(async () => { root.querySelector('[role="tab"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); }); };
+  const commit = async (how: Event) => { await act(async () => { field()?.focus(); field()?.dispatchEvent(how); }); await vi.waitFor(() => expect(field()).toBeNull()); };
+  await open();
+  expect(field()?.value).toBeTruthy();
+  await commit(new FocusEvent("focusout", { bubbles: true }));
+  await open();
+  await commit(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(fixture.rename).not.toHaveBeenCalled();
+  await open();
+  await act(async () => { const f = field(); if (f) { f.value = "Shop"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await commit(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(fixture.rename).toHaveBeenCalledExactlyOnceWith("one", "Shop");
+});

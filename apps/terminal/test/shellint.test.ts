@@ -63,6 +63,26 @@ describe("file links", () => {
     expect(paths("wrote notes.txt")).toEqual([]);
     expect(paths("wrote notes.txt:4")).toEqual([["notes.txt", 4, undefined]]);
   });
+  it("reads folders with brackets and letters of any language whole, never the rest as a path from the top of the disk", () => {
+    expect(paths("./src/app/[id]/page.tsx:12:3")).toEqual([["./src/app/[id]/page.tsx", 12, 3]]);
+    expect(paths("src/app/(shop)/[[...slug]]/page.tsx(12,3): error TS2322")).toEqual([["src/app/(shop)/[[...slug]]/page.tsx", 12, 3]]);
+    expect(paths("routes/users.$id.tsx:3")).toEqual([["routes/users.$id.tsx", 3, undefined]]);
+    expect(paths("src/café/menü.ts:3")).toEqual([["src/café/menü.ts", 3, undefined]]);
+    expect(paths("[src/a.ts:3] (src/b.ts:4)")).toEqual([["src/a.ts", 3, undefined], ["src/b.ts", 4, undefined]]);
+    expect(paths("https://x.example/[a]/b.html:3")).toEqual([]);
+  });
+  it("reads a line said in words, and files known by a whole name", () => {
+    expect(paths('  File "/w/app/x.py", line 12, in <module>')).toEqual([["/w/app/x.py", 12, undefined]]);
+    expect(paths("PHP Fatal error: no in /a/b.php on line 7")).toEqual([["/a/b.php", 7, undefined]]);
+    expect(paths("Makefile:12: *** missing separator.")).toEqual([["Makefile", 12, undefined]]);
+    expect(paths("profile:3 file:4")).toEqual([]);
+  });
+  it("reads a full path through a folder with a space, when the shell is in it", () => {
+    const cwd = "/Users/pat/My Project/web", text = "at /Users/pat/My Project/api/a.ts:3:1 !";
+    const [l] = findFileLinks(text, { cwd });
+    expect([l.path, l.line, text.slice(l.start, l.end)]).toEqual(["/Users/pat/My Project/api/a.ts", 3, "/Users/pat/My Project/api/a.ts:3:1"]);
+    expect(findFileLinks("C:\\Users\\Pat S\\b.ts:3", { windows: true, cwd: "C:\\Users\\Pat S" })[0]?.path).toBe("C:\\Users\\Pat S\\b.ts");
+  });
   it("gives columns that cover the link text", () => {
     const line = "x src/a.ts:1:2 y";
     const [l] = findFileLinks(line);
