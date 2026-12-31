@@ -1,7 +1,7 @@
 // Shared schedule picker state and form fields for `RoutineSheet` and `HeartbeatSheet`.
 import { Checkbox, Field, NumberField, Segmented, Select, TimeField, useMakesRoom } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
+import { defaultCatchUp, deviceTzOffset, deviceZone, hasClock, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
 import { perDayOf } from "../eventRest";
 import { type CalendarKind, isCalendarKind } from "../calendar";
 import { CalendarFields, MoreChoices, useCalendarFields } from "./CalendarFields";
@@ -35,9 +35,21 @@ export function useActiveSheet(onClose: () => void) {
   return { active, close };
 }
 
+/**
+ * The zone its times are read in: the one it has, else the device's, so that they stay right when the clocks change. One made before
+ * zones, with a time of day, keeps its fixed offset. An interval had none to keep, and a custom schedule had no way to have one: it
+ * takes the device's unless it was made by another clock.
+ */
+function zoneFor(r: { schedule: ScheduleForm; tzOffsetMinutes?: number; updatedAt?: number } | undefined): string | undefined {
+  const here = deviceZone();
+  if (!r || !hasClock(r.schedule)) return here;
+  if (validZone(r.schedule.timeZone)) return r.schedule.timeZone;
+  return here && r.schedule.kind === "cron" && r.tzOffsetMinutes === zoneOffsetAt(here, r.updatedAt ?? Date.now()) ? here : undefined;
+}
+
 export function useScheduleFields(
   given: ScheduleForm,
-  saved: { schedule: ScheduleForm; tzOffsetMinutes?: number; enabled?: boolean; skipUntil?: number } | undefined,
+  saved: { schedule: ScheduleForm; tzOffsetMinutes?: number; enabled?: boolean; skipUntil?: number; updatedAt?: number } | undefined,
   defaults: { every: number; at: string; days?: number[] },
 ) {
   // A routine that only waits for an event has no times yet: turned to a schedule, it starts as a new one does.
@@ -52,13 +64,12 @@ export function useScheduleFields(
   const [cron, setCron] = useState(sug.cron ?? "0 9 * * 1-5");
   const cal = useCalendarFields(sug);
 
-  // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
-  const zone = routine ? (validZone(routine.schedule.timeZone) ? routine.schedule.timeZone : undefined) : deviceZone();
+  const zone = zoneFor(routine);
   const form: ScheduleForm =
     kind === "interval"
       ? { kind: unit, every: Number(every) }
       : kind === "cron"
-        ? { kind: "cron", cron }
+        ? { kind: "cron", cron, ...(zone ? { timeZone: zone } : {}) }
         : isCalendarKind(kind)
           ? { kind, at, ...cal.form(kind), ...(zone ? { timeZone: zone } : {}) }
           : { kind, at, ...(kind === "days" ? { days } : {}), ...(zone ? { timeZone: zone } : {}) };
