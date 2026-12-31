@@ -1,4 +1,5 @@
 // Numbers, days, where an invoice stands, years, the text and the paper.
+import { readAmount, readQuantity, readRate } from "../src/money";
 import { describe, expect, it } from "vitest";
 import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
@@ -149,5 +150,13 @@ describe("getting it out", () => {
     expect(breakRows({ ...h, rows: Array(14).fill(10) })).toEqual([5, 8, 1]);
     expect(breakRows({ ...h, rows: [200, 10] })).toEqual([0, 1, 1]);
     expect(breakRows({ page: 0, top: 0, head: 0, again: 0, rows: [0, 0], end: 0 })).toEqual([2]);
+  });
+});
+
+describe("amounts as they are written in India and typed in Japan", () => {
+  it("reads 500/- and wide digits, and nothing that only looks like them", () => {
+    expect([readAmount("500/-", "INR"), readAmount("₹1,23,456/-", "INR"), readAmount("Rs. 500 /-", "INR"), readAmount("500/=", "KES")]).toEqual([{ value: 50_000 }, { value: 12_345_600 }, { value: 50_000 }, { value: 50_000 }]);
+    expect([readAmount("￥１，２００", "JPY"), readQuantity("１．５"), readRate("１０％")]).toEqual([{ value: 1200 }, { value: 1500 }, { value: 10_000 }]);
+    for (const odd of ["500/", "-500/-", "5²", "500/-/-", "/-"]) expect(readAmount(odd, "INR"), odd).toHaveProperty("help");
   });
 });

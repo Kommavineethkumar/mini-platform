@@ -50,6 +50,9 @@ export const inField = (minor: number, code: string): string => toDecimal(minor,
 
 // ------------------------------------------------------------------ reading
 
+/** Wide digits and signs, as a Japanese or Chinese keyboard types them ("１，２００"), as the usual ones. */
+const narrow = (text: string): string => text.replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\uffe5/g, "¥");
+
 export type NumberProblem = "unclear" | "decimals" | "big";
 export type NumberRead = { value: number } | { problem: NumberProblem };
 
@@ -64,7 +67,7 @@ export type NumberRead = { value: number } | { problem: NumberProblem };
  * Apostrophes and spaces group thousands (1'234.50, 1 234,50). Anything else is not read at all.
  */
 export function readDigits(text: string, own: number): NumberRead {
-  const t = text.trim().replace(/’/g, "'").replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'");
+  const t = narrow(text).trim().replace(/’/g, "'").replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, "$1'");
   if (!/^\d[\d.,']*$|^[.,]\d+$/.test(t) || /[.,']$/.test(t)) return { problem: "unclear" };
   const marks = t.replace(/[\d']/g, ""), last = marks.slice(-1), tail = last ? t.slice(t.lastIndexOf(last) + 1) : "";
   let point = "";
@@ -82,9 +85,9 @@ export function readDigits(text: string, own: number): NumberRead {
   return { value: Number(whole) * 10 ** own + Number(part.slice(0, own).padEnd(own, "0") || "0") };
 }
 
-/** The amount without the currency's own sign or code at either end. Another currency's is not taken off: it is a different amount. */
+/** The amount without the currency's own sign or code at either end, and without the "/-" that says that nothing follows ("500/-"). Another currency's is not taken off: it is a different amount. */
 function bareAmount(text: string, code: string): string {
-  const t = text.trim(), signs = [code, currencyOf(code).symbol, ...(code === "INR" ? ["Rs.", "Rs"] : [])];
+  const t = narrow(text).trim().replace(/(\d)\s?\/[-=]$/, "$1"), signs = [code, currencyOf(code).symbol, ...(code === "INR" ? ["Rs.", "Rs"] : [])];
   for (const s of signs.map((x) => x.toLowerCase())) {
     if (t.toLowerCase().startsWith(s)) return t.slice(s.length).trim();
     if (t.toLowerCase().endsWith(s)) return t.slice(0, -s.length).trim();
@@ -124,7 +127,7 @@ export function readQuantity(text: string): Said {
 
 /** A percentage: "19", "8.875", "7,7 %". Nobody groups thousands in one, so a single separator marks the decimals. */
 export function readRate(text: string): Said {
-  const m = /^(\d{1,3})?(?:[.,](\d{1,3}))?\s*%?$/.exec(text.trim());
+  const m = /^(\d{1,3})?(?:[.,](\d{1,3}))?\s*%?$/.exec(narrow(text).trim());
   const value = m && (m[1] || m[2]) ? Number(m[1] ?? 0) * RATE_PARTS + Number((m[2] ?? "").padEnd(PART_DIGITS, "0")) : null;
   return value === null ? { help: "Type a percentage, like 19 or 7.5." } : value > 100 * RATE_PARTS ? { help: "Type a percentage up to 100." } : { value };
 }
