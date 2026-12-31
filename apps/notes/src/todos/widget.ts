@@ -1,6 +1,6 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
-import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint, wrongInput } from "../core";
+import { APP_ID, closeCode, TASK_LINE, scanLines, titleOf, type UndoHint, wrongInput } from "../core";
 import { addDays, dateOf, findTodo, openParam, setTodo, standsAt, withoutDate, type Todo } from "./model";
 import { TODO_CHANGED, laterWords, todoChanged, type TodoWords } from "./move";
 
@@ -143,13 +143,15 @@ export function todoWords(v: unknown): string {
 /** A note with one more to-do, after the last one it has and what is indented under that, else at its end. */
 export function withTodo(text: string, words: string): string {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/), scan = scanLines(text);
   let last = -1;
-  scanLines(text).forEach((l, i) => { if (!l.code && TASK_LINE.test(l.text)) last = i; });
-  // What is written indented under it is part of it, and stays with it.
-  while (last >= 0 && /^\s+\S/.test(lines[last + 1] ?? "")) last++;
+  scan.forEach((l, i) => { if (!l.code && TASK_LINE.test(l.text)) last = i; });
+  // What is written indented under it is part of it, and stays with it; so is code that begins there, to its end.
+  while (last >= 0 && (/^\s+\S/.test(lines[last + 1] ?? "") || (scan[last]?.code && scan[last + 1]?.code))) last++;
+  // Code that was never ended goes on to the end of the note: a to-do in there would be none.
+  if (last >= 0 && last === lines.length - 1) { const ended = closeCode(text); if (ended !== text) return `${ended}${eol}- [ ] ${words}`; }
   if (last >= 0) { lines.splice(last + 1, 0, `- [ ] ${words}`); return lines.join(eol); }
-  const body = text.replace(/\s+$/, "");
+  const body = closeCode(text.replace(/\s+$/, ""));
   return `${body}${body ? `${eol}${eol}` : ""}- [ ] ${words}`;
 }
 export const newTodoNote = (words: string): string => `To-dos\n\n- [ ] ${words}`;
