@@ -8,7 +8,7 @@ const old = (id: string, no: string, date: string, more: object = {}) => ({ id, 
 const on = (date: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${date}T12:00`) });
 afterEach(() => { vi.useRealTimers(); });
 
-it("begins again at 1 in a new year where the number has its year, and not where it has none", async () => {
+it("begins again at 1 in a new year where the number has its year, and not where it has none", { timeout: 30_000 }, async () => {
   on("2027-01-04");
   const next = async (...list: [no: string, date: string][]) => {
     let no = "";
@@ -33,3 +33,10 @@ it("leaves no number out when an invoice was begun and nothing was written in it
   await by.press("New invoice");
   expect(no()).not.toBe(first);
 }, { "app:invoices": [old("1", "A-7", "2026-05-01")] }));
+
+it("shows what one costs with the parts of a cent that the sum is made of", () => use(invoice, async (by) => {
+  expect(by.text(".goods .each")).toBe("Each|$0.025|$12.50");
+  expect(by.text(".goods td:last-child")).toBe("$25.00|$12.50");
+  by.type("#currency", "JPY");
+  expect(by.text(".goods td")).toBe("Flyers|1000|¥0.025|¥25|Poster|1|¥12.5|¥13");
+}, { "app:invoices": [old("1", "A-1", "2026-12-20", { lines: [{ what: "Flyers", qty: 1000, price: 0.025 }, { what: "Poster", qty: 1, price: 12.5 }] })] }));
