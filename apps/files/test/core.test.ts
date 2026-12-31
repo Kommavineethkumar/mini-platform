@@ -116,6 +116,7 @@ describe("shown text and sizes", () => {
     expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MB");
     expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KB");
     expect(formatBytes(1024)).toBe("1.0 KB");
+    expect([1024 ** 3 - 1, 4_700_000_000, 3 * 1024 ** 4].map(formatBytes)).toEqual(["1.0 GB", "4.4 GB", "3.0 TB"]);
     expect(formatBytes(1023)).toBe("1023 B");
   });
 });

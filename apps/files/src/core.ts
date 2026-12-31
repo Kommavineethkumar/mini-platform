@@ -207,7 +207,12 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
 /** A file over the preview's limit, in words: how large it is, not the limit. */
 export const tooLarge = (size: number) => `At ${formatBytes(size)}, it is too large to show here.`;
-export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  let n = bytes / 1024, unit = 0;
+  while (n >= 1023.95 && unit < 3) { n /= 1024; unit++; }
+  return `${n.toFixed(1)} ${["KB", "MB", "GB", "TB"][unit]}`;
+}
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
 const dataExt = new Set(["json", "jsonc", "csv", "tsv", "yaml", "yml", "toml", "xml", "ini", "env", "lock"]);
