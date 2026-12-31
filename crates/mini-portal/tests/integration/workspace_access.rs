@@ -360,3 +360,38 @@ fn rendered_my_requests_shows_withdrawal_after_disposable_portal_restart() {
     let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
     assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
 }
+
+/// Whoever decides, another who could, and the one who asked look again when somebody asks, is answered or takes it back. Nobody is
+/// told who it was about.
+#[test]
+fn asking_and_deciding_are_told_to_open_apps_without_saying_who() {
+    let p = start();
+    let c = crew(&p);
+    let feed = format!("/orgs/{}/events", c.w.org);
+    let head = || p.ok(p.get(&feed, &c.w.op))["cursor"].as_u64().unwrap();
+    let after = |since: u64, token: &str| p.ok(p.get(&format!("{feed}?since={since}&limit=500"), token))["events"].as_array().unwrap().clone();
+    let told = |since: u64, what: &str| {
+        for reader in [&c.w.op, &c.priya, &c.outsider, &c.lena] {
+            let seen = after(since, reader);
+            assert_eq!(seen.iter().map(|e| e["type"].as_str().unwrap()).collect::<Vec<_>>(), ["org.tree_changed"], "{what}");
+            assert!(seen[0]["actorId"].is_null() && !json!(seen).to_string().contains(&c.w.eng), "{what}: {seen:?}");
+        }
+    };
+    let ask_now = || p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})))["request"]["id"].as_str().unwrap().to_string();
+
+    let since = head();
+    let id = ask_now();
+    told(since, "asked");
+    let since = head();
+    p.ok(p.post(&format!("{}/{id}/withdraw", ask(&c.w.eng)), &c.outsider, json!({})));
+    told(since, "taken back");
+    let id = ask_now();
+    let since = head();
+    p.ok(p.post(&decide(&c.w.eng, &id), &c.priya, json!({"decision": "deny"})));
+    told(since, "denied");
+    let id = ask_now();
+    let since = head();
+    p.ok(p.post(&decide(&c.w.eng, &id), &c.priya, json!({"decision": "approve"})));
+    told(since, "approved");
+    assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.outsider).0, 200, "and reading again shows the workspace");
+}
