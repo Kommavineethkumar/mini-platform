@@ -253,3 +253,15 @@ it("can still be undone after its folder, or one above it, was renamed", async (
   expect(await undo(f, out)).toMatchObject({ path: "Down/Sorted", putBack: 2, leftCount: 0, foldersRemoved: 2 });
   expect(paths(f)).toEqual(["Down/Sorted/a.png", "Down/Sorted/b.md"]);
 });
+
+it("can still be undone after a folder it made was given another name", async () => {
+  const f = fakeCtx({ "D/a.png": "aa", "D/b.png": "bb", "D/c.md": "c" });
+  for (const file of f.files.values()) file.mtime = new Date(2026, 11, 31, 23, 30).getTime();
+  const out = await apply(f, { by: "kindAndMonth" });
+  await worker["files.rename.v1"]({ path: "D/Pictures", name: "Photos" }, f.ctx);
+  await worker["files.rename.v1"]({ path: "D/Photos/2026-12 December", name: "Holidays" }, f.ctx);
+  // One that left the tidied folder is the person's own doing: its files stay there.
+  await worker["files.move.v1"]({ path: "D/Documents", to: "", name: "Papers" }, f.ctx);
+  expect(await undo(f, out)).toMatchObject({ putBack: 2, left: [{ name: "c.md", reason: "It is no longer where the tidy put it" }], foldersRemoved: 2 });
+  expect(paths(f)).toEqual(["D/a.png", "D/b.png", "Papers/2026-12 December/c.md"]);
+});

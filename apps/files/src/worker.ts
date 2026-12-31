@@ -23,7 +23,7 @@ import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { folderFor, nameFor } from "./moveTo";
-import { type Kept as TidyKept, TIDY_PREFIX, tidyActions, type TidyActions } from "./tidyActions";
+import { isKept as isTidyKept, type Kept as TidyKept, movedTidy, TIDY_PREFIX, tidyActions, type TidyActions } from "./tidyActions";
 import { rulesActions, type RulesActions } from "./rules/engine";
 import { movedRun, readRun, RUN_PREFIX } from "./rules/model";
 import { inside, keeper, originStore } from "./story/origins";
@@ -288,8 +288,7 @@ async function retrackLists(ctx: WorkerCtx, moved: (path: string) => string): Pr
       }
     };
     await Promise.all([
-      // What a tidy moved and made is named from its folder on.
-      follow(TIDY_PREFIX, (row: Partial<TidyKept>) => typeof row.path === "string" && moved(row.path) !== row.path && { ...row, path: moved(row.path) }),
+      follow(TIDY_PREFIX, (row: TidyKept | null) => isTidyKept(row) && movedTidy(row, moved)),
       follow(MANY_PREFIX, (row: Partial<ManyKept>) => typeof row.folder === "string" && Array.isArray(row.made) && moved(row.folder) !== row.folder && { ...row, folder: moved(row.folder), made: row.made.map(moved) }),
       follow(RUN_PREFIX, (row: unknown) => { const run = readRun(row); return run && movedRun(run, moved); }),
     ]);
