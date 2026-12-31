@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
-import { readStored, unfinishedKey, type What } from "../core/unfinished";
+import { readStored, unfinishedKey, UNFINISHED_MS, type What } from "../core/unfinished";
 
 /** How long typing rests before the words are written. */
 export const KEEP_AFTER_MS = 600;
@@ -31,9 +31,9 @@ export async function hasUnfinished(what: What, read: (v: unknown) => unknown): 
 /**
  * `value`: what is unfinished now, or null when nothing is. `restore` gets what was kept, once, when nothing is written yet. Words
  * that are here before it is read leave it where it is, and it comes back when they are finished. `leave`: somebody else is signed in
- * now, or nobody, so what is on screen is not theirs. `from`: when the words that came back were written, until they are finished.
+ * now, or nobody, so what is on screen is not theirs; or the same words, unchanged here, were finished in another window (`elsewhere`). `from`: when the words that came back were written, until they are finished.
  */
-export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unknown) => T | null; restore: (v: T) => void; leave: () => void }): { from: number | null; ready: boolean } {
+export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unknown) => T | null; restore: (v: T) => void; leave: (elsewhere?: true) => void }): { from: number | null; ready: boolean } {
   const [home, setHome] = useState(homeNow);
   const [from, setFrom] = useState<number | null>(null);
   /** The home whose words were read. Nothing is written over words that were not. */
@@ -41,6 +41,8 @@ export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unk
   const [looked, setLooked] = useState(!home);
   const now = useRef({ ...o, value, home });
   now.current = { ...o, value, home: now.current.home };
+  /** When the words that are stored were written. */
+  const at = useRef(0);
   const stored = useRef<string | null>(null), pending = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | null>(null);
   /** Places the words on screen were taken along from. */
   const behind = useRef(new Set<string>());
@@ -75,12 +77,12 @@ export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unk
     let live = true;
     void mini.kv.get(unfinishedKey(what, home.person), home.workspace).then((raw) => {
       if (!live) return;
-      const kept = readStored(raw, Date.now()), old = kept && now.current.read(kept.value), at = unfinishedKey(what, home.person) + home.workspace;
-      const taken = behind.current.delete(at);
+      const kept = readStored(raw, Date.now()), old = kept && now.current.read(kept.value), place = unfinishedKey(what, home.person) + home.workspace;
+      const taken = behind.current.delete(place);
       setLooked(true);
       if (old && kept && !taken) {
         if (now.current.value !== null) return;
-        stored.current = JSON.stringify(old);
+        stored.current = JSON.stringify(old); at.current = kept.at;
         now.current.restore(old); setFrom(kept.at);
       } else stored.current = old ? JSON.stringify(old) : null;
       setRead(home);
@@ -98,7 +100,7 @@ export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unk
     if (text === stored.current) return;
     const write = () => {
       const before = stored.current, key = unfinishedKey(what, home.person);
-      stored.current = text;
+      stored.current = text; at.current = Date.now();
       const done = text === null ? mini.kv.delete(key, home.workspace) : mini.kv.set(key, { at: Date.now(), value: JSON.parse(text) }, home.workspace);
       // Not kept this time: the next change tries again.
       void done.catch(() => { if (stored.current === text) stored.current = before; });
@@ -106,6 +108,24 @@ export function useUnfinished<T>(what: What, value: T | null, o: { read: (v: unk
     // What is finished is cleared away at once, so it cannot come back.
     if (text === null) write(); else pending.current = { write, timer: setTimeout(flush, KEEP_AFTER_MS) };
   }, [home, read, text]);
+
+  // The same words can be open in two windows. Finished in one, they go from the other, or they would be kept or sent twice. Words that
+  // were changed here since stay, and so do old ones, which the sweep may have taken.
+  const shown = useRef(text);
+  shown.current = text;
+  useEffect(() => {
+    if (!home || !same(read, home)) return;
+    const key = unfinishedKey(what, home.person), unchanged = () => shown.current !== null && shown.current === stored.current && Date.now() - at.current < UNFINISHED_MS - 24 * 60 * 60_000;
+    let live = true;
+    const off = mini.on("storage.changed", (e) => {
+      if (e.key !== key || (e.workspace !== undefined && e.workspace !== home.workspace) || !unchanged()) return;
+      void mini.kv.get(key, home.workspace).then((raw) => {
+        if (!live || (raw !== null && raw !== undefined) || !unchanged()) return;
+        stored.current = null; now.current.leave(true); setFrom(null);
+      }, () => { /* not known, so they stay */ });
+    });
+    return () => { live = false; off?.(); };
+  }, [home, read]);
 
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === "hidden") flush(); };

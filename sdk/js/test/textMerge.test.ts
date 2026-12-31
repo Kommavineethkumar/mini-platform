@@ -34,6 +34,15 @@ describe("joinTexts", () => {
     expect(mergeLine("send the invites today", "post the invites today", "send the paper invites today", 3)).toBeNull();
   });
 
+  it("keeps a word whole in a script that writes vowels as marks, and an emoji made of several", () => {
+    // Both changed one and the same word: nobody's word is made of halves of the two.
+    expect(mergeLine("यह किताब है", "यह कीताब है", "यह किताबें है")).toBeNull();
+    expect(mergeLine("Team 👩‍💻 today", "Team 👨‍💻 today", "Team 👩‍🔧 today")).toBeNull();
+    // One word between the two changes is one, however many marks it has.
+    expect(joinTexts("राम हिन्दी पढ़ता", "श्याम हिन्दी पढ़ता", "राम हिन्दी लिखता")).toBeNull();
+    expect(joinTexts("राम घर में हिन्दी पढ़ता", "श्याम घर में हिन्दी पढ़ता", "राम घर में हिन्दी लिखता")).toBe("श्याम घर में हिन्दी लिखता");
+  });
+
   it("counts the same change made by both once, and asks when both wrote the same line in two places", () => {
     const both = edit(4, "order food for 12");
     expect(joinTexts(base, both.replace("Notes", "Notes to self"), both)).toBe(both.replace("Notes", "Notes to self"));

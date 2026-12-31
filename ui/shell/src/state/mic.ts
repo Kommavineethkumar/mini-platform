@@ -104,6 +104,8 @@ export interface MicCapture {
   onLevel?(fn: (v: number) => void): void;
   /** That window ended the recording by itself; what was recorded is ready for `finish`. */
   onEnd?(fn: () => void): void;
+  /** The microphone itself is gone (unplugged); what was recorded until then is ready for `finish`. */
+  onLost?(fn: () => void): void;
 }
 /** A frame as the bridge sees it. Identity (===) is what keeps audio away from other frames. */
 export interface MicFrame { appId: string; post(msg: { type: string; [k: string]: unknown }): void }
@@ -247,6 +249,7 @@ export function createMicBridge(deps: MicDeps) {
     if (cap.onLevel) cap.onLevel(heard);
     else r.timer = setInterval(() => heard(cap.level()), levelEveryMs(m.levelHz));
     cap.onEnd?.(() => { void finish(r, "hidden"); });
+    cap.onLost?.(() => { void finish(r, "lost"); });
     r.auto = setTimeout(() => { void finish(r, "max"); }, clampMaxMs(m.maxMs, r.partMs !== undefined));
     active.value = { appId: frame.appId, since: now() };
     frame.post({ type: "mic.started", re: m.id, mime: cap.mime, ...(r.partMs ? { partMs: r.partMs } : {}) });

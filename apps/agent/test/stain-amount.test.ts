@@ -28,6 +28,16 @@ describe("amounts as stained values (Labs: Stain)", () => {
     expect(amountsIn("XEUR22 and 22EURO")).toEqual([]);
   });
 
+  it("reads lakhs and crores as they are written in India, and nothing else grouped by two", () => {
+    const got = amountsIn("Pay ₹1,00,000 now, INR 12,50,000.50 by May, 3,00,00,000 INR in all").map((a) => `${a.num} ${a.cur}`);
+    expect(got).toEqual(["100000 INR", "1250000.5 INR", "30000000 INR"]);
+    expect(amountOf("₹1,00,000")).toMatchObject({ num: "100000", cur: "INR" });
+    expect(amountsIn("₹1,00,00 and ₹100,00,000")).toEqual([]);
+    const t = new StainTable();
+    t.record("landlord.example", { ...PAGE, text: "The deposit is ₹1,00,000, to be paid today." });
+    expect(t.find({ body: "I sent INR 100000 for the flat." })[0]).toMatchObject({ origin: "landlord.example" });
+  });
+
   it("puts numbers in one form", () => {
     expect(canonNumber("1,250.00")).toBe("1250");
     expect(canonNumber("1.250,5")).toBe("1250.5");

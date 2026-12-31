@@ -58,6 +58,8 @@ pub fn kind_of_mime(mime: &str, main: bool) -> &'static str {
         return "document";
     }
     let m = mime.split(';').next().unwrap_or("").trim();
+    // By its bytes: a site may send any letters in this header, and cutting in the middle of one would end Mini.
+    let starts = |with: &str| m.as_bytes().get(..with.len()).is_some_and(|b| b.eq_ignore_ascii_case(with.as_bytes()));
     if m.eq_ignore_ascii_case("text/html") || m.eq_ignore_ascii_case("application/xhtml+xml") {
         return "document";
     }
@@ -76,17 +78,17 @@ pub fn kind_of_mime(mime: &str, main: bool) -> &'static str {
         || m.eq_ignore_ascii_case("application/xml")
         || m.eq_ignore_ascii_case("text/xml")
         || m.eq_ignore_ascii_case("text/plain")
-        || (m.len() >= 5 && m[m.len() - 5..].eq_ignore_ascii_case("+json"))
+        || m.as_bytes().last_chunk::<5>().is_some_and(|b| b.eq_ignore_ascii_case(b"+json"))
     {
         return "fetch";
     }
-    if m.len() >= 6 && m[..6].eq_ignore_ascii_case("image/") {
+    if starts("image/") {
         return "image";
     }
-    if (m.len() >= 5 && m[..5].eq_ignore_ascii_case("font/")) || m.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"font")) {
+    if starts("font/") || m.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"font")) {
         return "font";
     }
-    if m.len() >= 6 && (m[..6].eq_ignore_ascii_case("audio/") || m[..6].eq_ignore_ascii_case("video/")) {
+    if starts("audio/") || starts("video/") {
         return "media";
     }
     "other"
@@ -1106,6 +1108,10 @@ mod tests {
         assert_eq!(kind_of_mime("application/vnd.api+json", false), "fetch");
         assert_eq!(kind_of_mime("video/mp4", false), "media");
         assert_eq!(kind_of_mime("", false), "other");
+        // Letters of more than one byte where the known types end.
+        for odd in ["imageé", "éjson", "aaaaé", "aéjson", "日本"] {
+            assert_eq!(kind_of_mime(odd, false), "other", "{odd}");
+        }
     }
 
     #[test]

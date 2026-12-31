@@ -335,6 +335,8 @@ describe("debrief host adapter", () => {
     expect(await p.projects()).toEqual([{ id: "prj_1", name: "Apollo" }]);
     expect(await p.createItem("prj_1", { key: "k", kind: "task", title: "Write the runbook", notes: "n", assignee: { id: "u1", name: "Priya" }, labels: [] })).toEqual({ id: "tsk_1" });
     expect(calls[1]).toEqual(["teamboard.task.create.v1", { project: "prj_1", title: "Write the runbook", notes: "n", assignee: "user:u1" }]);
+    await p.createItem("prj_1", { key: "k", kind: "task", title: "Call the shop tomorrow", notes: "", assignee: null, labels: [], due: { start: "2026-12-25", said: "Fri, Dec 25" } });
+    expect(calls[2]).toEqual(["teamboard.task.create.v1", { project: "prj_1", title: "Call the shop tomorrow", notes: "", due: "2026-12-25" }]);
   });
 
   it("turns a denied or failed portal call into an error with a code, and never names the action by its id", async () => {
