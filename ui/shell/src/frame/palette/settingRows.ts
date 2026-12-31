@@ -81,7 +81,7 @@ const background = (e: Omit<OnOff, "on" | "turn" | "stored" | "here">, key: Back
 const ALL: readonly SettingEntry[] = [
   // ------------------------------------------------------------ look
   {
-    id: "command:toggleTheme", title: "Dark mode", icon: "sunmoon", names: ["dark", "theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "wipe to dark theme", "wipe to light theme"],
+    id: "command:toggleTheme", title: "Dark mode", icon: "sunmoon", names: ["dark", "theme", "light or dark", "appearance", "dark theme", "night mode", "toggle theme", "toggle light or dark theme", "sweep to dark theme", "sweep to light theme", "wipe to dark theme", "wipe to light theme"],
     at: { section: "appearance", row: "theme" }, stored: { core: "appearance" }, covers: ["system:toggleTheme", "command:theme.wipe"],
     about: "Draws Mini in dark colours, or in light ones while it is off.",
     value: () => themePref.value,

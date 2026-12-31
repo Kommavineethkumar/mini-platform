@@ -85,8 +85,11 @@ describe("a setting in the launcher", () => {
 
   it("stands in for the lab's own way to flip the theme, unless the person gave that one an alias", async () => {
     labWipe.value = true;
-    await open("wipe to dark theme");
-    expect(titles()[0]).toBe("Dark mode");
+    // By the name the lab's command goes by, too.
+    for (const said of ["sweep to dark theme", "wipe to dark theme"]) {
+      await open(said);
+      expect(titles()[0], said).toBe("Dark mode");
+    }
     expect(titles()).not.toContain("Sweep to dark theme");
     act(() => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { "command:theme.wipe": "wp" } }; });
     await type("wp");
