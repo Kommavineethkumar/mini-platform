@@ -80,6 +80,17 @@ it.each([
   expect(press()).toBe(doc);
 });
 
+it("Toggle comment in a settings file writes the sign the file itself uses", async () => {
+  const commented = async (doc: string) => {
+    let state = (await stateOf("ini", doc)).update({ selection: { anchor: doc.length } }).state;
+    toggleComment({ get state() { return state; }, dispatch: (tr) => { state = tr.state; } });
+    return state.doc.line(state.doc.lines).text;
+  };
+  expect(await commented("[PHP]\n; The size\n;more\nmemory_limit = 1")).toBe("; memory_limit = 1");
+  expect(await commented("# one; two\nA=1")).toBe("# A=1");
+  expect(await commented("A=1")).toBe("# A=1");
+});
+
 it("a .js file with markup in it is read as React code, and a comparison stays one", async () => {
   const doc = "const page = <ul>\n  <li>Don't</li>\n</ul>;\nlet n = a <b;\n", state = await stateOf("javascript", doc), tree = ensureSyntaxTree(state, doc.length, 2_000), names: string[] = [];
   tree?.iterate({ enter: (n) => { if (n.type.isError) names.push("error"); if (n.name === "JSXText") names.push(doc.slice(n.from, n.to).trim()); } });

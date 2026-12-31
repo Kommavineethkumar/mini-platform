@@ -2,7 +2,7 @@
 // this list itself comes with the text editor (editorCore.ts), so an Editor with no file open has none of it.
 // Colours, comments, how far in a new line goes and what folds: nothing here knows what a program means (docs/DECISIONS.md D1).
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, type StreamParser, syntaxHighlighting } from "@codemirror/language";
-import { type Extension, Prec } from "@codemirror/state";
+import { EditorState, type Extension, Prec } from "@codemirror/state";
 import { Decoration, MatchDecorator, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { jsxComments } from "./jsxComments";
@@ -57,6 +57,13 @@ const jsonComments = (): Extension => {
   }, { decorations: (p) => p.deco });
 };
 
+/** Settings files have two signs for a comment, and some programs know only one (php.ini only ";"), so a file goes on with the one it uses. */
+const settingsComments = Prec.high(EditorState.languageData.of((state) => {
+  let hashes = 0, semis = 0;
+  for (let n = 1; n <= Math.min(state.doc.lines, 500); n++) { const first = state.doc.line(n).text.trimStart()[0]; if (first === "#") hashes++; else if (first === ";") semis++; }
+  return semis > hashes ? [{ commentTokens: { line: ";" } }] : [];
+}));
+
 type Loader = () => Promise<LanguageSupport>;
 const LOADERS: Record<Exclude<Lang, null>, Loader> = {
   // With JSX too: many React projects keep their markup in .js files, and plain code reads the same.
@@ -103,7 +110,7 @@ const LOADERS: Record<Exclude<Lang, null>, Loader> = {
   powershell: async () => stream((await import("@codemirror/legacy-modes/mode/powershell")).powerShell, { shape: BRACES, data: { indentOnInput: /^\s*\}$/ } }),
   haskell: async () => stream((await import("@codemirror/legacy-modes/mode/haskell")).haskell, { shape: { opens: /(?:\b(?:where|do|of|let)|=|\{)$/ } }),
   toml: async () => stream((await import("@codemirror/legacy-modes/mode/toml")).toml, { also: keys }),
-  ini: async () => stream((await import("@codemirror/legacy-modes/mode/properties")).properties, { names: { def: "propertyName", quote: "string" }, data: hash, also: keys }),
+  ini: async () => stream((await import("@codemirror/legacy-modes/mode/properties")).properties, { names: { def: "propertyName", quote: "string" }, data: hash, also: [keys, settingsComments] }),
   dockerfile: async () => stream((await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile),
   cmake: async () => stream((await import("@codemirror/legacy-modes/mode/cmake")).cmake, { names: FUNCTIONS, shape: BRACES, data: hash }),
   protobuf: async () => stream((await import("@codemirror/legacy-modes/mode/protobuf")).protobuf, { shape: BRACES, data: { commentTokens: { line: "//", block: { open: "/*", close: "*/" } }, indentOnInput: /^\s*\}$/ } }),
