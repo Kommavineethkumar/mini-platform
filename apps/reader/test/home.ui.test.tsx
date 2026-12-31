@@ -222,6 +222,20 @@ describe("a PDF that was renamed", () => {
     await more("Copy citation");
     expect(fx.copied.at(-1)).toBe("Lee, Ann. A paper. 2019.");
   });
+  it("is shown as it was looked at before, at the size it had", async () => {
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs.find((p) => p.path === "papers/paper.pdf")?.print).toBeTruthy());
+    const zoom = async (to: number) => { await act(async () => { must(stub.props).onZoom(to); }); await flush(); };
+    await zoom(1.5);
+    const size = () => [stub.props?.view.fit, stub.props?.view.zoom], was = size();
+    await new Promise((r) => setTimeout(r, 450));
+    await open({ path: "plants.pdf" });
+    await zoom(0.5);
+    expect(size()).not.toEqual(was);
+    rename("papers/paper.pdf", "papers/final.pdf");
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(size()).toEqual(was));
+  });
   it("keeps its bookmarks, listed at once, and gives them back on Undo", async () => {
     fx.records = [];
     await open({ path: "papers/paper.pdf" });

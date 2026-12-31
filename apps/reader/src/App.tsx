@@ -912,7 +912,7 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t) => mini.ui.toast(t), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread(), settle: () => draw.letGo() }, s);
   homeRef.current = home;
-  useEffect(() => { draw.arrived(home.moves); }, [home.moves]);
+  useEffect(() => { draw.arrived(home.moves); if (home.moves) void ownView.again(); }, [home.moves]);
   const cite = useCite(session, s, home.web?.url, home.moves + refsCame);
   // A PDF from the web (home/webPdf.ts): saved in the workspace by the host, then opened like any other.
   const webPdf = useWebPdf({

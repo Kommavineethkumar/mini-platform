@@ -15,6 +15,8 @@ import { moveBookmarks } from "../bookmarks";
 import { another, asideOf } from "./another";
 import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
+import { moveLine, readViews, viewsKey } from "../ownView";
+import { readSpots, spotsKey } from "../spot";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
 import { look } from "./look";
 import { markLabs } from "./markLabs";
@@ -144,6 +146,12 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const place = records.find((r) => r.path === from) ?? await keptRecord(from, ws).catch(() => undefined), here = records.find((r) => r.path === to) ?? (open ? undefined : await keptRecord(to, ws).catch(() => undefined));
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
+    // How it was looked at, and the line it was left at. Best effort, as they are kept.
+    const account = mini.context?.account, went: (() => Promise<unknown>)[] = [];
+    for (const [key, read] of [[viewsKey(account), readViews], [spotsKey(account), readSpots]] as const) {
+      const move = async (a: string, b: string) => moveLine({ kv: kv as PlaceKv, workspace: ws }, key, read, await pathId(a), await pathId(b)).catch(() => false);
+      if (await move(from, to)) went.push(() => move(to, from));
+    }
     // Some of what is kept stayed: the old path is still where its own details are.
     const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
     const labs = carried.left ? null : markLabs();
@@ -169,6 +177,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
       undo: async () => {
         await carried.undo();
         await marks?.undo();
+        for (const back of went) await back();
         await cited?.undo();
         await passed?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
