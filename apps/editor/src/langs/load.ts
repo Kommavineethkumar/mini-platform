@@ -59,7 +59,8 @@ const jsonComments = (): Extension => {
 
 type Loader = () => Promise<LanguageSupport>;
 const LOADERS: Record<Exclude<Lang, null>, Loader> = {
-  javascript: async () => (await import("@codemirror/lang-javascript")).javascript(),
+  // With JSX too: many React projects keep their markup in .js files, and plain code reads the same.
+  javascript: async () => react((await import("@codemirror/lang-javascript")).javascript({ jsx: true })),
   jsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ jsx: true })),
   typescript: async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true }),
   tsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true })),
