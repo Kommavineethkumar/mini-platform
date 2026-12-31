@@ -254,6 +254,13 @@ describe("reports of an app one person uses", () => {
     await h.press("Save"); await h.says("Saved.");
     expect(h.kept()[0]).toMatchObject({ title: "Two years", span: "2024-01-01..2025-01-01" });
     expect(h.figures()[0]?.[1]).toBe("3");
+    // A first day after the last one is a new stretch that begins there, and not the days between the two.
+    pick("From", "2025-02-01");
+    expect([day("From").value, day("To").value]).toEqual(["2025-02-01", "2025-02-01"]);
+    pick("To", "2025-02-28");
+    expect([day("From").value, day("To").value, h.figures()[0]?.[1]]).toEqual(["2025-02-01", "2025-02-28", "0"]);
+    pick("To", "2024-03-31"); pick("From", "2024-03-01");
+    expect([day("From").value, day("To").value, h.figures()[0]?.[1]]).toEqual(["2024-03-01", "2024-03-31", "1"]);
     h.choose("Time", "All time");
     expect(day("From")).toBeNull();
   });

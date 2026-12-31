@@ -190,6 +190,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         typing = false;
         if (!days || box.value === days[side] || !box.validity.valid) return;
         days[side] = box.value;
+        // Past the other one, a new stretch begins: the other day is given next, and the days between the two are not what was asked for.
+        if (days.from && days.to && days.from > days.to) days[side === "from" ? "to" : "from"] = box.value;
         pick(`${days.from}..${days.to}`);
       };
       // Typed, it passes through years like 0002 and 0020: it counts once the person is done. Picked, it counts at once.
