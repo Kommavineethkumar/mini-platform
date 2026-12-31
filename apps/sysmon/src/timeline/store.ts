@@ -46,14 +46,17 @@ export async function look(cap: Cap, o: { now: number; every: number; disk?: { b
     if (was.off) return { record: was, wrote: false };
     // A record that ends later than now was written before the clock was put back: what came since is older than its end.
     const after = was.last > o.now + MINUTE ? 0 : was.last;
-    const h = await cap<HostHistory>("host.metrics", "history", after ? { since: after } : {});
+    // With the last reading that is in the record already: a host that still knows it is the same run of Mini.
+    const h = await cap<HostHistory>("host.metrics", "history", after ? { since: after - 1 } : {});
     const samples: Sample[] = (h.samples ?? []).map((s) => ({ t: s.t, cpu: s.cpu, mem: s.rssBytes, g: s.g ?? {} })).filter((s) => s.t > after);
     const due = !record || o.now - was.savedAt >= o.every || was.savedAt > o.now + MINUTE || samples.length >= ALMOST_FULL;
     if (!samples.length && record) return { record, wrote: false };
     if (!due) return { record: fold(was, samples, o.now), wrote: false };
-    // After a gap, and only then: when did this run of Mini begin?
+    // After a gap, and only then: when did this run of Mini begin? The host's own count of how long it runs stands still while the
+    // computer sleeps, so after a night's sleep it would begin this morning, and Mini would seem to have been closed.
     let startedAt: number | null = null;
-    if (was.slots.length && (samples[0]?.t ?? 0) - was.last > GAP) {
+    const sameRun = (h.samples ?? []).some((s) => s.t === after);
+    if (was.slots.length && !sameRun && (samples[0]?.t ?? 0) - was.last > GAP) {
       const s = await cap<{ t: number; uptimeMs: number }>("host.metrics", "snapshot", {}).catch(() => null);
       if (s) startedAt = s.t - s.uptimeMs;
     }

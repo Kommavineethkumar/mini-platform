@@ -1,7 +1,7 @@
 // The small status for the sidebar panel (or any narrow pane): processor and memory with a trend line each, the disk total, and a
 // way to the full page. The same feed as the Diagnostics page, drawn for 200 px of width.
 import { Banner } from "@mini/kit";
-import { bytes, cpu as pct, clock } from "../core/format";
+import { bytes, cpu as pct, readAt } from "../core/format";
 import { loadStatus } from "../core/status";
 import type { Live } from "../live";
 import { Spark } from "./Spark";
@@ -34,7 +34,7 @@ export function Compact({ live, openDiagnostics, openLibrary }: { live: Live; op
       </div>
       {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
       <TakenNote live={live} compact openLibrary={openLibrary} />
-      <p class="t-meta muted">Mini only · {clock(s.t)}</p>
+      <p class="t-meta muted">Mini only · {readAt(s.t, Date.now())}</p>
     </main>
   );
 }

@@ -15,6 +15,11 @@ describe("Dashboard widgets", () => {
     expect(w.subtitle).toBe("Running smoothly · 640 MB memory · 2.29 GB on disk");
     expect(w).toMatchObject({ value: 12.4, unit: "%", caption: "Running smoothly" });
   });
+  it("System use draws the last minutes only, not the hours before them when nobody looked", () => {
+    const s = snapshot(), old = Array.from({ length: 40 }, (_, i) => ({ t: s.t - (5 * 3600 - i * 60) * 1000, cpu: 90, rssBytes: 1e8, g: {} })), now = [30, 0].map((ago) => ({ t: s.t - ago * 1000, cpu: 3, rssBytes: 1e8, g: {} }));
+    const w = summaryWidget(s, { ...hist(0), samples: [...old, ...now] });
+    expect(w.series![0].points).toEqual([["30 s ago", 3], ["now", 3]]);
+  });
   it("System use carries a glance for the top bar: short, with the CPU figure", () => {
     const w = summaryWidget(snapshot(), hist(10));
     expect(w.glance).toEqual({ text: "CPU 12%", icon: "cpu" });
