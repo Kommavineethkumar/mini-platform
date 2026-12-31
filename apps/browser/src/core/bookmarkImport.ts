@@ -41,6 +41,9 @@ const CONTAINERS = new Set([
   "favorites", "favourites", "favorites bar", "favourites bar", "unsorted bookmarks", "imported", "menu",
 ]);
 const CONTAINER_ATTRS = ["personal_toolbar_folder", "unfiled_bookmarks_folder"];
+export const isBrowserFolder = (name: string): boolean => CONTAINERS.has(name.trim().toLowerCase());
+/** Written by Mini's own export on a folder that the person gave a browser's name ("Favorites"), so it comes back as theirs. Other browsers pass over it. */
+export const OWN_FOLDER = "MINI_FOLDER";
 /** What the preview calls a folder the file gives no name. */
 export const UNTITLED = "Untitled folder";
 
@@ -147,7 +150,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
 
     if (tag === "h3") {
       const name = clean(text, MAX_FOLDER);
-      pending = { name, container: !name || CONTAINERS.has(name.toLowerCase()) || CONTAINER_ATTRS.some((k) => k in at) };
+      pending = { name, container: !name || (!(OWN_FOLDER.toLowerCase() in at) && isBrowserFolder(name)) || CONTAINER_ATTRS.some((k) => k in at) };
       continue;
     }
 
