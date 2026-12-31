@@ -26,9 +26,13 @@ const WHY: readonly [RegExp, string][] = [
   [/out of order/i, "a range runs backwards"],
   [/group name|named/i, "the name of a group is not right"],
 ];
+/** Whether every place would have a line break in it. Not sure of one that has a choice or a look around in it. */
+function needsBreak(source: string): boolean {
+  return !/\||\(\?/.test(source) && /\\n(?![*?{])/.test(source.replace(/\\(?!n).|\[(?:\\.|[^\]\\])*\]/g, "."));
+}
 /** What is wrong with the pattern, or null. Reading one takes no time: only looking with it can. */
 export function patternProblem(source: string): string | null {
-  try { compile(source, true); return null; } catch (e) {
+  try { compile(source, true); return needsBreak(source) ? "A pattern looks at one line at a time here, so \\n finds nothing. Leave it out, or use Find in the file itself." : null; } catch (e) {
     const said = e instanceof Error ? e.message : "", why = WHY.find(([is]) => is.test(said.replace(/^.*\/[a-z]*: /, "")))?.[1];
     return `This is not a whole pattern yet${why ? `: ${why}` : ""}.`;
   }
