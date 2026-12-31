@@ -122,7 +122,10 @@ async function store(k: NonNullable<ReturnType<typeof kvApi>>, [first, ...more]:
   throw new Error("busy");
 }
 
-export const NOT_SAVED = "Couldn't save this change to the study. It is still here, and is saved with your next one.";
+export const NOT_SAVED = "Couldn't save this change to the study. It is still here, and Mini keeps trying.";
+export const SAVED_NOW = "Your change to the study is saved now.";
+/** How long until storage is asked again for what it refused, the first time and at most. */
+const AGAIN_MS = 5000, AGAIN_MOST = 60_000;
 
 /** How long a card keeps its arrival motion. */
 const FRESH_MS = 900;
@@ -196,14 +199,12 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   // A new PDF starts with nothing focused.
   useEffect(() => { setFocus(null); endPlaceLight(true); }, [s.generation]);
 
-  const change = useCallback((fn: (st: Study) => Study) => {
+  /** Writes what waits. `asked`: the PDF of a change just made, which the person is told of when it can't be saved. */
+  const again = useRef<ReturnType<typeof setTimeout>>(), wait = useRef(AGAIN_MS), refused = useRef(false), alive = useRef(true);
+  const keep = useCallback((asked?: string) => {
     const k = kvApi();
-    if (!k || !key || !workspace) return;
-    // Of the PDF this was drawn for: a card that goes with it hands in its last words when another one is open already.
-    const now = keyRef.current === key ? sRef.current : s;
-    // Show it at once; write it on top of what is stored now, one write after another.
-    setLoaded((l) => (l && l.key === key ? { key, study: fn(l.study) } : l));
-    waiting.current.push({ at: key, ws: workspace, pages: now.pages, title: now.title || now.name, fn });
+    if (!k) return;
+    clearTimeout(again.current);
     writes.current = writes.current.then(async () => {
       // What storage refused before goes along with this one.
       for (const at of new Set(waiting.current.map((w) => w.at))) {
@@ -215,11 +216,37 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
           if (keyRef.current === at) setLoaded({ key: at, study: waiting.current.filter((w) => w.at === at).reduce((s, w) => w.fn(s), next) });
         } catch (e) {
           // Never to be written there: it is not shown as kept either.
-          if (isUnread(e)) { settle(); if (keyRef.current === at) setLoaded({ key: at, study: EMPTY_STUDY }); }
-          if (at === key) depsRef.current.tell(isUnread(e) ? UNREAD : NOT_SAVED);
+          if (isUnread(e)) { settle(); if (keyRef.current === at) setLoaded({ key: at, study: EMPTY_STUDY }); } else refused.current = true;
+          if (at === asked) depsRef.current.tell(isUnread(e) ? UNREAD : NOT_SAVED);
         }
       }
+      clearTimeout(again.current);
+      if (waiting.current.length) {
+        // Nobody may change anything here again: it is not left to the next change.
+        if (alive.current) { again.current = setTimeout(() => keep(), wait.current); wait.current = Math.min(AGAIN_MOST, wait.current * 2); }
+      } else {
+        if (refused.current && alive.current) depsRef.current.tell(SAVED_NOW);
+        refused.current = false; wait.current = AGAIN_MS;
+      }
     });
+  }, []);
+  // The window is put away or closed: once more now, as no timer may run after this.
+  useEffect(() => {
+    alive.current = true;
+    const hidden = () => { if (document.hidden && refused.current) keep(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => { alive.current = false; document.removeEventListener("visibilitychange", hidden); clearTimeout(again.current); if (refused.current) keep(); };
+  }, [keep]);
+
+  const change = useCallback((fn: (st: Study) => Study) => {
+    const k = kvApi();
+    if (!k || !key || !workspace) return;
+    // Of the PDF this was drawn for: a card that goes with it hands in its last words when another one is open already.
+    const now = keyRef.current === key ? sRef.current : s;
+    // Show it at once; write it on top of what is stored now, one write after another.
+    setLoaded((l) => (l && l.key === key ? { key, study: fn(l.study) } : l));
+    waiting.current.push({ at: key, ws: workspace, pages: now.pages, title: now.title || now.name, fn });
+    keep(key);
   }, [key, workspace]);
 
   const excerpt = useCallback(async () => {

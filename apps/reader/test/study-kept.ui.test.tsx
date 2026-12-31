@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", () => {
   } };
 });
 import { addExcerpt, EMPTY_STUDY, moveUnder, readStudy, setHue, setNote, studyKey, writeStudy, type Study } from "../src/study/model";
-import { useStudy, type StudyApi, type StudyDeps } from "../src/study/useStudy";
+import { NOT_SAVED, SAVED_NOW, useStudy, type StudyApi, type StudyDeps } from "../src/study/useStudy";
 
 const id = (n: number) => `x${n}`.padEnd(11, "a"), KEY = studyKey("ws", "a.pdf");
 const card = (s: Study, n: number, page = n) => addExcerpt(s, { page, quote: `Passage ${n}`, rects: [], rot: 0, chapter: "" }, id(n), n);
@@ -42,6 +42,30 @@ it("words typed while storage refuses them stay on the card, and are kept with t
   await act(async () => { api.change((s) => setHue(s, id(2), "blue")); }); await settle();
   expect(api.study.excerpts.map((e) => [e.note, e.hue])).toEqual([["Ask Mia about this", "amber"], ["", "blue"], ["", "amber"]]);
   expect(kept()).toEqual(api.study.excerpts);
+});
+it("words storage refused are kept once it takes them again, with nothing else changed", async () => {
+  vi.useFakeTimers();
+  try {
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await act(async () => { render(<View />, host); }); await pass(1);
+    h.full = true;
+    await act(async () => { api.change((s) => setNote(s, id(1), "Ask Mia about this")); }); await pass(6000);
+    expect(told).toEqual([NOT_SAVED]); // said once, however often it is tried
+    h.full = false;
+    await pass(10_000);
+    expect(kept()[0]?.note).toBe("Ask Mia about this");
+    expect(told).toEqual([NOT_SAVED, SAVED_NOW]);
+    await pass(200_000);
+    expect(told).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+it("closing the window tries once more to keep them", async () => {
+  await show();
+  h.full = true;
+  await act(async () => { api.change((s) => setNote(s, id(1), "The last words")); }); await settle();
+  h.full = false;
+  await act(async () => { render(null, host); }); await settle();
+  expect(kept()[0]?.note).toBe("The last words");
 });
 it("keeps an excerpt another pane made at the same moment", async () => {
   await show();
