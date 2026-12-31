@@ -117,6 +117,7 @@ try {
 
   await check("a note in Trash says so", async () => {
     await call("notes.delete.v1", { id: (await notes())[0].id });
+    const before = t.errors.length;
     await back();
     await frame.waitForFunction(() => document.querySelector(".copy-mark")?.textContent?.trim() === "Note in Trash");
     await board(frame).focus();
@@ -127,6 +128,8 @@ try {
     await snap(page, "trash-light-1300");
     await frame.getByRole("button", { name: "Make a new note" }).click();
     await frame.waitForFunction(() => document.querySelector(".copy-mark")?.textContent?.trim() === "In Notes");
+    // Notes refuses to read a note that is in Trash, which is how Canvas knows, and Chrome writes each refusal to the console.
+    for (let i = t.errors.length - 1; i >= before; i--) if (/status of 409/.test(t.errors[i])) t.errors.splice(i, 1);
   });
 
   // The same three places in dark, and narrow.
