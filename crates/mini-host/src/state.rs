@@ -550,6 +550,8 @@ pub struct HostState {
     pub vault: Option<Arc<dyn VaultApi>>,
     pub pty: Option<Arc<dyn PtyApi>>,
     pub ui_pending: Mutex<HashMap<String, PendingUi>>,
+    /// Who hears `action.ui_invoke` now, so such an action is not sent to nobody (ws.rs [`crate::ws::Listeners`]).
+    pub listeners: crate::ws::Listeners,
     pub reviews: Mutex<HashMap<String, PendingReview>>,
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.

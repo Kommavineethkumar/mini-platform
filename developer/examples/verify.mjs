@@ -172,7 +172,7 @@ try {
   r = call("captour.notify.v1", { text: "hi" }); check(r.ok && r.out.shown === true, "notify: toast and badge", r.text);
   r = call("captour.sidebar.v1", { title: "Tour" }); check(r.ok && r.out.ids[0] === "tour-1", "shell.sidebar: set then list", r.text);
   r = call("captour.invoke.v1"); check(r.ok && r.out.count === 2, "actions.invoke: ctx.invoke runs another action and returns its output", r.text);
-  r = call("captour.title.v1", { title: "x" }); check(!r.ok && /timeout/.test(r.text) && /Is its view open/.test(r.text), "handler ui: with no shell window at all the call times out after 30 s and asks if the view is open", r.text);
+  r = call("captour.title.v1", { title: "x" }); check(!r.ok && /timeout/.test(r.text) && /Is its view open/.test(r.text), "handler ui: with no shell window at all the call fails after 3 s and asks if the view is open", r.text);
   // schedule is for the app itself: the view calls it with the app token (this is the request mini.cap sends)
   // ---- Status item (notify/status)
   {

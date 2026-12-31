@@ -13,6 +13,7 @@ use mini_store::TokenKind;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
+use std::collections::HashMap;
 
 /// Which events a caller may see.
 pub fn visible(caller: &Caller, ev: &Event) -> bool {
@@ -59,6 +60,53 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// The open event sockets that hear `action.ui_invoke`: a window's shell (or the person's session from elsewhere) hears it for
+/// every app, a view of an app for its own. With none, nobody can answer such an action (`dispatch::execute`).
+#[derive(Clone)]
+pub struct Listeners(Arc<tokio::sync::watch::Sender<HashMap<Option<String>, usize>>>);
+
+impl Default for Listeners {
+    fn default() -> Self {
+        Self(Arc::new(tokio::sync::watch::Sender::new(HashMap::new())))
+    }
+}
+
+/// One socket of [`Listeners`], counted while this lives.
+struct Listening(Listeners, Option<String>);
+
+impl Listeners {
+    fn add(&self, caller: &Caller) -> Option<Listening> {
+        let of = match &caller.actor {
+            _ if caller.is_user() => None,
+            Actor::App { app_id } => Some(app_id.clone()),
+            _ => return None,
+        };
+        self.0.send_modify(|m| *m.entry(of.clone()).or_default() += 1);
+        Some(Listening(self.clone(), of))
+    }
+
+    /// Whether somebody hears an action of `app_id`, waiting up to `patience` for a window that is just opening or reconnecting.
+    pub(crate) async fn hears(&self, app_id: &str, patience: std::time::Duration) -> bool {
+        let app = Some(app_id.to_string());
+        let mut rx = self.0.subscribe();
+        let heard = async { rx.wait_for(|m| m.contains_key(&None) || m.contains_key(&app)).await.is_ok() };
+        tokio::time::timeout(patience, heard).await.unwrap_or(false)
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0 .0.send_modify(|m| {
+            if let Some(n) = m.get_mut(&self.1) {
+                *n -= 1;
+                if *n == 0 {
+                    m.remove(&self.1);
+                }
+            }
+        });
     }
 }
 
@@ -592,6 +640,8 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             };
             // What this socket asked for (`events_sub`): every type until it says otherwise.
             let mut topics = Topics::All;
+            // Counted (after subscribing) while it hears the actions a view answers.
+            let mut _listening = s.listeners.add(&caller);
             // Counted (after subscribing) while this stream may read `remote.state`; see `remote_events_ctl`.
             let mut remote_reader = reads_remote_state(&caller).then(|| s.remote.state_reader());
             let mut explicit_remote_interest = None;
@@ -676,6 +726,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if let Some(asked) = events_sub(&t) {
                                 let had_frames = wants(&topics, FRAME_EVENT);
                                 topics = asked;
+                                _listening = if wants(&topics, "action.ui_invoke") { s.listeners.add(&caller) } else { None };
                                 let wants_frames = wants(&topics, FRAME_EVENT);
                                 // Drop frame channel subscription completely while this socket does not want frames,
                                 // eliminating 60fps wakeups and Lagged errors on Canvas, Teamboard, Agent, Portal, etc.

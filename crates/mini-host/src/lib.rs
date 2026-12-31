@@ -443,6 +443,7 @@ impl HostBuilder {
             vault: self.vault.take(),
             pty: self.pty.take(),
             ui_pending: Mutex::new(HashMap::new()),
+            listeners: Default::default(),
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
