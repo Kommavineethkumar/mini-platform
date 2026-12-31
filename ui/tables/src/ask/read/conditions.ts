@@ -51,8 +51,13 @@ export function readConditions(draft: Draft): void {
   // "Out of stock": none of it left.
   line.take(`(?:(?:is|are|what|which|all) )*out of ${C}`, (m, at) => { const c = draft.col(m[1], (i) => canAdd(draft.sheet.columns[i]) && !isRowNumber(draft.sheet, i)); return c === null ? null : draft.where(at, { column: c, is: "between", to: 0 }); });
 
+  // "Status is empty or open" is one condition: as two, no row could ever hold both.
+  line.take(`${intro}${C} (?:is )?(not )?(?:empty (?:or|nor) ${V}|${V} (?:or|nor) empty)`, (m, at) => {
+    const hit = line.ref(m[3] ?? m[4], "value")?.hits.find((h) => line.ref(m[1], "col")?.cols.includes(h.col));
+    return hit ? draft.where(at, { column: hit.col, is: m[2] ? "none" : "any", values: [hit.value, ""] }) : null;
+  });
   // Its column beside it settles which value is meant.
-  line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|, or|, and) V\\d+)*)`, (m, at) => {
+  line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|nor|, or|, and) V\\d+)*)`, (m, at) => {
     const col = line.ref(m[1], "col"), hits = [m[3], ...(m[4].match(/V\d+/g) ?? [])].map((v) => ({ v, hit: line.ref(v, "value")?.hits.find((h) => col?.cols.includes(h.col)) }));
     const c = hits[0].hit?.col;
     if (c === undefined || hits.some((h) => h.hit?.col !== c)) return null;
@@ -102,7 +107,8 @@ export function partOfWords(draft: Draft, col: number, text: string, quoted = fa
 const N = "(N\\d+)";
 /** The ways to put a limit in words, and the span each stands for. `step`: how far "over 5" is from 5. */
 export const LIMITS: [pattern: string, span: (a: number, b: number, step: number) => { from?: number; to?: number }][] = [
-  [`(?:between ${N} and|from ${N} to|${N} to) ${N}`, (a, b) => ({ from: a, to: b })],
+  [`(?:between ${N} and|from ${N} to) ${N}`, (a, b) => ({ from: Math.min(a, b), to: Math.max(a, b) })],
+  [`${N} to ${N}`, (a, b) => ({ from: a, to: b })],
   // "4 or 5" is one span when nothing can lie between them.
   [`${N} or ${N}`, (a, b) => Number.isInteger(a) && b === a + 1 ? { from: a, to: b } : {}],
   [`${N} (?:or|and) (?:more|over|up)`, (a) => ({ from: a })],
@@ -114,16 +120,22 @@ export const LIMITS: [pattern: string, span: (a: number, b: number, step: number
   [`(?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
 ];
 
+/** What a number must not be. Only rows can be kept that way, not groups. */
+const NOT: typeof LIMITS = [
+  [`outside ${N} (?:and|to|or) ${N}`, LIMITS[0][1]],
+  [`(?:not|except) (?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
+];
+
 /** Limits on numbers. `shape` puts a column before or after the limit, or neither. */
 export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): void {
   const { line } = draft;
-  for (const [cmp, limits] of LIMITS) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
+  for (const [cmp, limits] of [...NOT, ...LIMITS]) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
     const marks = m.slice(1).filter(Boolean), c = marks.find((x) => x[0] === "C"), ns = marks.filter((x) => x[0] === "N").map((x) => line.ref(x, "number"));
     const [a, b] = ns;
     if (!a || (ns.length > 1 && !b)) return null;
     const last = marks[marks.length - 1];
     if (last[0] === "N" && /^(to|-)$/.test(draft.next(last))) return null;
-    const percent = ns.some((n) => n?.percent), money = ns.some((n) => n?.money), bare = cmp.startsWith("(?:exactly");
+    const percent = ns.some((n) => n?.percent), money = ns.some((n) => n?.money), not = NOT.some(([pattern]) => pattern === cmp), bare = cmp.includes("(?:exactly");
     // "Top 5 categories" and "5 hours" are not "category is 5".
     if (bare && (!c || (!m[0].includes(`${c} `) && !/exactly/.test(m[0])) || /^(top|bottom|first|last|highest|lowest|most|fewest)$/.test(draft.before(marks[1] ?? "")))) return null;
     let col: number | null;
@@ -164,7 +176,7 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
     if (!/\b(where|only|whose|if)\b(?!.*\b(which|who|what)\b)/.test(`${said} ${m[0]}`) && !(c && opens === "for" && !draft.which)) draft.unsaidLimit = true;
     // "How many hours over 7": the hours past the seventh, or the rows with more than seven?
     if (/^(many|much)$/.test(opens) && !/^(where|only|with|that|which)/.test(m[0]) && !isLevel(draft.sheet, col)) draft.doubt = true;
-    return draft.where(at, { column: col, is: "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
+    return draft.where(at, { column: col, is: not ? "outside" : "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
   });
 }
 

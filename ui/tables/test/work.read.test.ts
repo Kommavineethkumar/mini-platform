@@ -41,6 +41,10 @@ const REFUSED: readonly (readonly [string, RegExp])[] = [
 describe("a column in plain words", () => {
   it.each(MEANT)("%s", (words, meant) => { expect(said(words)).toBe(meant); });
   it.each(REFUSED)("refuses: %s", (words, why) => { const r = read(s, words); expect([r.work, why.test(r.note ?? "") || r.note]).toEqual([null, true]); });
+  it("holds what is not to be between two numbers, or is less than or equal to one", () => {
+    expect(said("'Odd' when amount is not between 50 and 200")).toBe("Odd when Amount is not from $50 to $200, otherwise nothing");
+    expect(said("'Low' when stock is less than or equal to 5")).toBe("Low when Stock is at most 5, otherwise nothing");
+  });
   it("tells a percentage of the whole from one of another column in the same row", async () => {
     const t = await sheetFrom("Customer,Price,Tax,Total\nLin,10,2,12\nBo,20,3,23\n"), of = (words: string): string => said(words, t);
     expect(of("tax as a percentage of total")).toBe("? Tax divided by Total");

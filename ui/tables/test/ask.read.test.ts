@@ -201,6 +201,17 @@ describe("plain words", () => {
     expect({ sure, missed, of: question?.measure.of, order: question?.order }).toEqual({ sure: false, missed: [], of, order });
     expect(question?.top).toBe(/^3/.test(words) ? 3 : undefined);
   });
+  it("keeps the rows that were asked for, and never the others, where something is not to be", () => {
+    const amount = budget().columns.findIndex((c) => c.name === "Amount"), out = (from: number, to: number) => ({ column: amount, is: "outside", from, to }), kept = (words: string) => read(budget(), words, NOW).question?.only;
+    for (const w of ["rows where amount is not between 10 and 50", "amount not between 10 and 50", "amount outside 10 to 50", "how many rows where amount isn't between 50 and 10"]) expect(kept(w), w).toEqual([out(10, 50)]);
+    expect(kept("rows where amount is not 12.5")).toEqual([out(12.5, 12.5)]);
+    expect(kept("rows where amount is between 50 and 10")).toEqual([b.span("Amount", 10, 50)]);
+    expect([kept("amount less than or equal to 10"), kept("rows where amount is greater than or equal to 10"), kept("amount more or equal to 10")]).toEqual([[b.to("Amount", 10)], [b.from("Amount", 10)], [b.from("Amount", 10)]]);
+    expect(kept("rows where category is neither food nor travel")).toEqual([b.none("Category", "Food", "Travel")]);
+    // Empty or a word is one condition. As two no row holds both.
+    expect([kept("rows where category is empty or food"), kept("rows where category is food or empty")]).toEqual([[b.any("Category", "Food", "")], [b.any("Category", "Food", "")]]);
+    expect(kept("rows where category is not food or empty")).toEqual([b.none("Category", "Food", "")]);
+  });
   it("does not guess where best names nothing to look for", () => {
     expect(read(orders(), "best", NOW)).toEqual({ question: null, sure: false, missed: ["best"] });
   });
