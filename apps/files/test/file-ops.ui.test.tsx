@@ -92,6 +92,8 @@ it("keeps the end of a long name in sight, so two pictures from the same week ca
   // The name itself is whole; only its start gives way when the column is narrow.
   expect(rows()).toEqual(expect.arrayContaining(["Screenshot 2026-12-02.png", "Screenshot 2026-12-03 at 10.14.png"]));
   expect([...root.querySelectorAll(".file-row .file-name-end")].map((el) => el.textContent).sort()).toEqual([" 10.14.png", "-12-02.png"]);
+  // Read aloud as one name: two parts side by side would be two words.
+  expect([...root.querySelectorAll(".file-row [aria-label]")].map((el) => el.getAttribute("aria-label")).sort()).toEqual(["Screenshot 2026-12-02.png", "Screenshot 2026-12-03 at 10.14.png"]);
 });
 
 it("moves a file to Trash from its More menu and puts it back from Trash", async () => {

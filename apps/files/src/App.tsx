@@ -163,11 +163,13 @@ export function middleEllipsis(text: string, max: number): string {
 }
 
 /** A long name in a row: only its middle gives way when the column is narrow, so "Screenshot 2026-12-02.png" and
- *  "Screenshot 2026-12-03.png" can be told apart. The text itself stays whole, for reading aloud and for copying. */
+ *  "Screenshot 2026-12-03.png" can be told apart. The text itself stays whole for copying, and the name says it
+ *  whole for a screen reader, which would read the two parts as two words ("harbou r cafe"). */
 function wholeEnd(name: string) {
   const letters = [...name];
   if (letters.length <= 20) return name;
-  return <><span class="file-name-start">{letters.slice(0, -10).join("")}</span><span class="file-name-end">{letters.slice(-10).join("")}</span></>;
+  // biome-ignore lint/a11y/useAriaPropsSupportedByRole: it is part of the row's name, where a label counts whatever the element is
+  return <span class="file-name-parts" aria-label={name}><span class="file-name-start">{letters.slice(0, -10).join("")}</span><span class="file-name-end">{letters.slice(-10).join("")}</span></span>;
 }
 
 /** The shell title band names the open file (or folder); the app name and folder path ride along as the subtitle. Both are capped: a very long name must not run under the window's own controls. */

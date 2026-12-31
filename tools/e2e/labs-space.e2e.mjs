@@ -38,6 +38,8 @@ try {
   const more = (f) => f.getByRole("button", { name: "More", exact: true });
   const space = async (f) => { await more(f).click(); await f.getByRole("menuitem", { name: "What takes up space" }).click(); await f.getByText("Biggest files").waitFor(); await f.getByText("Comparing files").waitFor({ state: "detached" }); };
   const sheet = (f) => f.getByRole("dialog", { name: "What takes up space" });
+  /** The names once they are these: a row that leaves fades out first. */
+  const namesAre = async (f, label, want) => { for (const end = Date.now() + 4000; ;) { const now = await names(f, label); if (now.length === want || Date.now() > end) { assert.equal(now.length, want, now.join(", ")); return; } await new Promise((r) => setTimeout(r, 50)); } };
   const names = (f, label) => sheet(f).getByRole("region", { name: label }).locator(".space-name").allInnerTexts();
 
   await check("switch off: the More menu is as before", async () => {
@@ -74,18 +76,18 @@ try {
     await frame.getByRole("menuitem", { name: "Move to Trash" }).click();
     await sheet(frame).getByRole("button", { name: "Undo" }).waitFor();
     assert.ok(!existsSync(join(ws, "Suppliers/Old/Price list 2026 (copy).pdf")));
-    assert.equal((await names(frame, "The same file more than once")).length, 2);
+    await namesAre(frame, "The same file more than once", 2);
     await snap(page, "space-undo-light-wide");
     await sheet(frame).getByRole("button", { name: "Undo" }).click();
     await sheet(frame).getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
     assert.ok(readFileSync(join(ws, "Suppliers/Old/Price list 2026 (copy).pdf")).equals(bytes(740, 29)));
-    assert.equal((await names(frame, "The same file more than once")).length, 4);
+    await namesAre(frame, "The same file more than once", 4);
   });
   await check("opens a file in its folder", async () => {
     await sheet(frame).getByRole("region", { name: "Biggest files" }).getByRole("button", { name: "Interview, harbour cafe.m4a", exact: false }).first().click();
     await sheet(frame).waitFor({ state: "detached" });
     await frame.locator(".preview-title h2", { hasText: "Interview, harbour cafe.m4a" }).waitFor();
-    assert.deepEqual((await frame.locator(".file-list .file-name").allInnerTexts()).sort(), ["Interview, bakery.m4a", "Interview, harbour cafe.m4a"]);
+    assert.deepEqual((await frame.locator(".file-list .file-name").allTextContents()).sort(), ["Interview, bakery.m4a", "Interview, harbour cafe.m4a"]);
     await page.close();
   });
 
