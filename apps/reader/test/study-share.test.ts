@@ -154,7 +154,7 @@ describe("Save as a file", () => {
 describe("Save as a table", () => {
   it("has a row for each passage, says nothing of where the PDF is kept, and keeps a formula as words", () => {
     const text = excerptsTable([cells(), other()]), t = readTable(text);
-    expect(t.columns).toEqual(["Highlight", "Title", "Page", "Chapter", "Note", "Date"]);
+    expect(t.columns).toEqual(["Highlight", "Title", "Page", "Chapter", "Note", "Date", "Colour"]);
     expect(t.rows).toHaveLength([cells(), other()].flatMap((d) => d.chapters.flatMap((c) => c.excerpts)).length);
     expect(t.rows.map((r) => r.cells[0])).toContain("Mitosis has four phases.");
     expect(text).not.toContain("papers/");
