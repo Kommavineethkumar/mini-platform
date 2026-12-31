@@ -1132,7 +1132,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
-      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
+      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o, note) => { if (note) onOpen(o, undefined, undefined, note); else onOpen(o); }} />}
       {room && rs.status !== "loading" && count > 0 && <LibraryDoor onOpen={library.show} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
