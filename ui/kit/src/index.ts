@@ -1,4 +1,5 @@
 import "./shiftTab"; // first: before any other key listener of this window
+import "./imeKey"; // before anything that asks whether a word is still being written
 import "./focusBack";
 import "./pageFocus";
 import "./fieldFocus";

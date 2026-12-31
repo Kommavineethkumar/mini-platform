@@ -936,6 +936,18 @@ export function ErrorNote({ error, id, quiet }: { error: { message?: string; cod
 
 /** What a menu item is called, for typeahead: its aria-label, else its title text (shortcut hints come after it). */
 const menuItemLabel = (item: HTMLElement): string => item.getAttribute("aria-label") || item.querySelector(".t")?.textContent || item.textContent || "";
+/** Keys a field in a menu answers itself: Home and End go to the ends of its words; Up and Down move a line in a box of several,
+ *  pick in a select and step a number, a day or a slider. From a filter of one line they go to the rows. */
+function fieldKeeps(t: EventTarget | null, key: string): boolean {
+  if (!isEditable(t)) return false;
+  if (key === "Home" || key === "End") return true;
+  return !(t instanceof HTMLInputElement) || /^(?:number|range|date|time|datetime-local|month|week|radio)$/.test(t.type);
+}
+/** A menu's own keys stay with the menu the keyboard is in: one opened from a row of another hears them alone. */
+const inAnotherLayer = (el: HTMLElement): boolean => {
+  const layer = document.activeElement?.closest('.mini-menu,[role="dialog"],[role="alertdialog"]');
+  return !!layer && !layer.contains(el) && !el.contains(layer);
+};
 const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** Elements a heading must not hold: a title that is a field or a button is a control, not a heading. */
@@ -1072,6 +1084,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
+        // While a word is being written the arrows choose among its candidates.
+        if (e.isComposing || fieldKeeps(e.target, e.key) || inAnotherLayer(el)) return;
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
         if (!items.length) return;
         typeahead?.reset();
@@ -1080,7 +1094,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         items[n]?.focus();
         e.preventDefault();
       } else if (typeahead && typeaheadChar(e) !== null) {
-        if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
+        if (isEditable(e.target) || inAnotherLayer(el)) return; // a filter field inside the menu keeps its letters
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
