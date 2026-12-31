@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { authHost, displayHost, displayUrl, fieldText, hostOf, normalizeWebUrl, parseCustomSearch, parseInput, searchName, searchUrl, unicodeHost, urlKey } from "./url";
+import { authHost, displayHost, displayUrl, fieldText, hostOf, normalizeWebUrl, parseCustomSearch, parseInput, searchName, searchUrl, securityOf, unicodeHost, urlKey } from "./url";
 import type { CustomSearch } from "./types";
 
 const url = (s: string) => { const p = parseInput(s); return p.kind === "url" ? p.url : p.kind; };
@@ -56,6 +56,23 @@ describe("parseInput", () => {
     expect(parseInput("999.999.999.999").kind).toBe("search");
   });
 
+  it("searches for an email address or a file's name, which no site is behind", () => {
+    for (const s of ["ada@example.com", "package.json", "report.PDF", "node.js"]) expect(parseInput(s).kind, s).toBe("search");
+    // Said as an address, it is one; and endings that sites do have stay sites.
+    expect(url("https://node.js/")).toBe("https://node.js/");
+    expect(url("ada@example.com/inbox")).toBe("https://ada@example.com/inbox");
+    expect(url("readme.md")).toBe("https://readme.md/");
+    expect(url("example.com/package.json")).toBe("https://example.com/package.json");
+  });
+
+  it("opens an address copied with a full stop after it or with marks nobody can see", () => {
+    expect(url("example.com.")).toBe("https://example.com./");
+    expect(url("https://example.com.")).toBe("https://example.com./");
+    expect(url("\u200bexample.com\u200b")).toBe("https://example.com/");
+    expect(url("\u202ahttps://example.com/a\u202c")).toBe("https://example.com/a");
+    for (const s of ["etc.", "example..", "\u200b"]) expect(parseInput(s).kind, s).not.toBe("url");
+  });
+
   it("does not navigate to dangerous or unsupported schemes", () => {
     for (const s of ["javascript:alert(1)", "data:text/html,<b>x</b>", "file:///etc/passwd", "vbscript:x", "mailto:a@b.co", "about:blank"]) {
       expect(parseInput(s).kind, s).toBe("search");
@@ -73,6 +90,15 @@ describe("parseInput", () => {
     expect(p).toMatchObject({ kind: "search", url: "https://www.google.com/search?q=tauri+vs+electron+%26+c%2B%2B" });
     expect(searchUrl("a b", "bing")).toBe("https://www.bing.com/search?q=a+b");
     expect(searchUrl("a b")).toBe("https://duckduckgo.com/?q=a+b");
+  });
+});
+
+describe("securityOf", () => {
+  it("calls only an address of your own network local: an IP address out on the internet over http is not secure", () => {
+    for (const h of ["localhost:3000", "127.0.0.1", "10.0.0.1", "172.16.3.4", "192.168.1.20:8080", "[::1]:3000", "[fe80::1]", "[fd12::1]", "nas.local", "devbox"]) expect(securityOf(`http://${h}/`), h).toBe("local");
+    for (const h of ["8.8.8.8", "172.32.0.1", "203.0.113.5:8080", "[2606:4700::1111]", "[2606:4700::1111]:8080", "example.com"]) expect(securityOf(`http://${h}/`), h).toBe("insecure");
+    expect(url("203.0.113.5:8080")).toBe("http://203.0.113.5:8080/");
+    expect(url("[2606:4700::1111]")).toBe("http://[2606:4700::1111]/");
   });
 });
 
