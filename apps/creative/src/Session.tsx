@@ -126,7 +126,7 @@ import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "
 import { breakoutOf, BREAKOUT_ID, bringBack as bringTablesBack, cardTables, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
-import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON, wroteIt } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
@@ -154,6 +154,7 @@ import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
 import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
 import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
 import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
+import { goneText, putBackGone, useMineGone } from "./mineGone";
 import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
 import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
@@ -399,6 +400,8 @@ interface Notice {
   text: string; tone: "ok" | "error"; what?: string; of?: string;
   /** Makes the same change once more (tryAgain.ts): the line then has a Try again button. */
   again?: () => void;
+  /** Something this person can do about it, on a button of its own. */
+  offer?: { label: string; run: () => void };
 }
 
 /** How long a card that moved to another lane stays marked, so the eye can find where it went. */
@@ -4309,6 +4312,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
     }
   }, [cards, ready, rs.room, room]);
+  // A card of this person's that somebody else deleted (mineGone.ts). One being edited has its own line, with the words that were written.
+  useMineGone(ready ? room : null, rs.entries, me.id, (id, card) => !edits.current.has(id) && !card.last && wroteIt(id, card, me.id, mineAnonRef.current), (gone, who) => {
+    const texts = gone.flatMap(([card]) => (card?.value.t === "card" ? [card.value.text] : [])), r = room;
+    if (!r) return;
+    const offer = { label: texts.length === 1 ? "Put it back" : "Put them back", run: () => {
+      setNotice(null);
+      track(putBackGone(r, gone)).then((did) => { if (did) setSaid(`${cardsText(texts.length)} put back`); }, (e: unknown) => setNotice({ tone: "error", text: `${PUT_BACK_FAILED}: ${explain(e)}` }));
+    } };
+    setNotice((n) => (n?.tone === "error" ? n : { text: goneText(texts, who), tone: "ok", offer, of: gone[0]?.[0]?.id ?? "" }));
+  });
+  // Put back meanwhile, by whoever deleted it: nothing is left to say.
+  useEffect(() => { setNotice((n) => (n?.offer && n.of !== undefined && cards.has(n.of) ? null : n)); }, [cards]);
   // Cards of another project, put here in one step (Labs, carry.ts, bring.ts): offered back in one step too.
   const offerBack = useCallback((r: Room<Item>, { made, at, forget }: Omit<Carried, "id">): (() => boolean) => {
     const words = cardsText(made.length);
@@ -6123,7 +6138,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <Banner key="offline" class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner>
           ) : (above === "failed" || above === "notice") && notice ? (
             <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}
-              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : undefined}>{notice.text}</Banner>
+              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : notice.offer && !rs.readOnly ? <Button size="sm" onClick={notice.offer.run}>{notice.offer.label}</Button> : undefined}>{notice.text}</Banner>
           ) : above === "unlisted" ? (
             <Banner key="unlisted" class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setUnlistedAway(true)}
               action={rs.readOnly ? undefined : <Button size="sm" busy={relisting} disabled={relisting} onClick={relist}>Put it back</Button>}>{OFF_LIST}</Banner>
