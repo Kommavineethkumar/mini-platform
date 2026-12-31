@@ -15,7 +15,7 @@ import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
-import { columns, SecretCovers } from "./coverSecrets";
+import { columns, readLine, SecretCovers } from "./coverSecrets";
 import { maskedText } from "./secretCover";
 import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
@@ -349,6 +349,9 @@ export class Reconnector {
 // eslint-disable-next-line no-control-regex
 const ANSWERS = /^(?:\x1b\[[?>=]?[\d;]*(?:\$y|[cnRtu])|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 
+/** How far up and down the rows of one line are read for a file's place. */
+const LINK_ROWS = 10;
+
 /** Where the pointer is, for a program that asked to be told: a place in this pane and in no other. */
 // eslint-disable-next-line no-control-regex
 const POINTER = /^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/;
@@ -368,7 +371,10 @@ export class LiveSession {
   readonly renderer: RendererHandle;
   id = "";
   conn: PtyLink | null = null;
+  /** The shell stopped. The host's list may say so before its last output is here (App.tsx). */
   ended = false;
+  /** ... and the screen says it (`finish`). */
+  private over = false;
   exitCode: number | null = null;
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
@@ -412,6 +418,8 @@ export class LiveSession {
   /** The column the output ended in: the next prompt is drawn from there. */
   private outEndCol = 0;
   cwd: string;
+  /** Where the shell went to another folder, and the one it left. Oldest first. */
+  private moves: { mark: IMarker; from: string }[] = [];
   readonly scheduleFit: ReturnType<typeof debounce>;
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
   private copilot: CopilotView | null = null;
@@ -523,6 +531,7 @@ export class LiveSession {
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
     this.el.addEventListener("mousedown", this.onDown);
+    this.el.addEventListener("focusin", this.saySize);
     // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
     this.el.addEventListener("dragenter", this.onDragOver, true);
     this.el.addEventListener("dragover", this.onDragOver, true);
@@ -665,7 +674,11 @@ export class LiveSession {
     const named = t.parser.registerOscHandler(7771, (data) => { this.last.told(data); return false; });
     const osc7 = t.parser.registerOscHandler(7, (data) => {
       const cwd = parseOsc7(data);
-      if (cwd) { this.cwd = cwd; h.onCwd?.(cwd, this.id); }
+      if (cwd) {
+        const mark = cwd !== this.cwd && this.cwd ? t.registerMarker(0) : undefined;
+        if (mark) this.moves = [...this.moves.filter((m) => !m.mark.isDisposed), { mark, from: this.cwd }].slice(-200);
+        this.cwd = cwd; h.onCwd?.(cwd, this.id);
+      }
       return false; // the host tracks it too
     });
     const title = t.onTitleChange((x) => h.onTitle?.(x, this.id));
@@ -673,17 +686,30 @@ export class LiveSession {
     const links = t.registerLinkProvider({
       provideLinks: (y, cb) => {
         if (!this.settings.fileLinks) { cb(undefined); return; }
-        const buf = t.buffer.active, line = buf.getLine(y - 1)?.translateToString(true) ?? "";
-        const found = findFileLinks(line, { windows: this.o.os === "win" });
+        const buf = t.buffer.active, row = y - 1;
+        // A long path goes on in the next row, most of all in a split: the rows of one line are read as one.
+        let top = row;
+        while (top > Math.max(0, row - LINK_ROWS) && buf.getLine(top)?.isWrapped) top--;
+        const { text, starts } = readLine(buf, top, Math.min(buf.length, row + LINK_ROWS + 1));
+        const cwd = this.cwdAt(top), at = row - top, from = starts[at] ?? 0, to = starts[at + 1] ?? text.length;
+        const found = findFileLinks(text, { windows: this.o.os === "win", cwd }).filter((f) => f.start < to && f.end > from);
         if (!found.length) { cb(undefined); return; }
-        // A wide letter before it fills two columns.
-        const place = (f: FileLink) => columns(buf, y - 1, f.start, f.end, t.cols) ?? [f.start, f.end];
-        cb(found.map((f) => ({
-          range: { start: { x: place(f)[0] + 1, y }, end: { x: place(f)[1], y } },
-          text: line.slice(f.start, f.end),
-          decorations: { pointerCursor: true, underline: true },
-          activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
-        })));
+        /** The column a letter of the line is in, and its row. A wide letter before it fills two columns. */
+        const place = (i: number): { row: number; cols: readonly [number, number] } => {
+          let k = starts.length - 1;
+          while (k > 0 && (starts[k] ?? 0) > i) k--;
+          const x = i - (starts[k] ?? 0);
+          return { row: top + k, cols: columns(buf, top + k, x, x + 1, t.cols) ?? [x, x + 1] };
+        };
+        cb(found.map((f) => {
+          const a = place(f.start), z = place(f.end - 1);
+          return {
+            range: { start: { x: a.cols[0] + 1, y: a.row + 1 }, end: { x: z.cols[1], y: z.row + 1 } },
+            text: text.slice(f.start, f.end),
+            decorations: { pointerCursor: true, underline: true },
+            activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, cwd, this.id); },
+          };
+        }));
       },
     });
     this.offs.push(() => osc133.dispose(), () => named.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
@@ -713,6 +739,11 @@ export class LiveSession {
     this.term.scrollToLine(Math.max(0, a.line - 1));
     return true;
   }
+
+  /** The folder the shell was in when a row of the buffer was printed: a path in it is meant from there, wherever the shell went since. */
+  cwdAt(row: number): string { return this.moves.find((m) => !m.mark.isDisposed && m.mark.line > row)?.from ?? this.cwd; }
+  /** ... and the same for what is selected. */
+  get cwdOfSelection(): string { const p = this.term.getSelectionPosition(); return p ? this.cwdAt(p.start.y) : this.cwd; }
 
   /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
   get integrated(): boolean { return this.prompts.length > 0; }
@@ -820,8 +851,8 @@ export class LiveSession {
     return this.seamKeys(this.term.modes.bracketedPasteMode ? `\x1b[200~${clean}\x1b[201~` : clean);
   }
 
-  /** All of the scrollback as plain text (for export). */
-  fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
+  /** All of the scrollback as plain text (for export), each line as it was printed: not cut where the pane's edge was. Under a full-screen program it is still there. */
+  fullText(): string { const buf = this.term.buffer.normal; return bufferTail(buf, buf.length, true); }
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
@@ -1223,7 +1254,7 @@ export class LiveSession {
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
     }));
-    conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
+    conn.ready.then(() => { this.safeFit(); if (this.visible) conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
   }
 
   /** Drop the wait for a replay (its timer too); used when its link is lost, replaced or the session is over. */
@@ -1248,13 +1279,19 @@ export class LiveSession {
     this.showNotice(null);
     this.offline = false;
     this.copilotUi?.clear();
-    if (this.ended) return;
-    this.ended = true; this.exitCode = code;
+    if (this.over) return;
+    this.over = this.ended = true; this.exitCode = code;
     this.tap?.over("ended");
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
     if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); this.afterPull?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
-    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
+    // A program that filled the screen went with its shell and left it so: what the shell printed before was out of reach, and a drag
+    // still went to the program instead of selecting. Only asked once the last output is read: it may have left by itself.
+    this.term.write("", () => {
+      if (this.disposed) return;
+      const left = this.term.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
+      this.term.write(`${left}\x1b[?9;1000;1002;1003;1004l\x1b[0m\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
+    });
     this.o.hooks.onExit(code, this.id);
   }
 
@@ -1270,6 +1307,12 @@ export class LiveSession {
     }
     this.notice.textContent = text;
   }
+
+  /**
+   * The shell's lines are as wide as this pane. Two Terminals can show one shell, each at its own size, and the shell has the size that
+   * was said last: so the one the person looks at says it again, and one out of sight says none.
+   */
+  private saySize = (): void => { if (this.visible && !this.offline && !this.ended) this.conn?.resize(this.term.cols, this.term.rows); };
 
   safeFit(): void {
     if (!this.visible || !this.el.clientWidth || !this.el.clientHeight) return;
@@ -1292,7 +1335,7 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); this.afterPull?.schedule(); if (focus) this.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); if (!was) this.saySize(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); this.afterPull?.schedule(); if (focus) this.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
@@ -1404,6 +1447,7 @@ export class LiveSession {
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.el.removeEventListener("focusin", this.saySize);
     this.stopListeningForUp();
     this.askPill?.clear();
     this.el.removeEventListener("dragenter", this.onDragOver, true);
