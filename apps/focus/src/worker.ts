@@ -200,6 +200,8 @@ async function restore(i: Input, c: WorkerCtx) {
  const { completedAt: _gone, ...rest } = s;
  const next: Session = was === "paused" ? { ...rest, status: "paused" } : { ...rest, status: "active", remainingMs: undefined };
  await replaceSession(c, target, s, next, "The focus block changed since, so it was left as it is.");
+ // A break begun after the cancel gives way, as it does to a new block, or "Break is over" would come up in the middle of this one.
+ await endBreak(c,undefined,true).catch(()=>{});
  if (was === "active") await arm(c,next);
  await showBlock(c,was === "paused" ? {state:"paused",remainingMs:remaining(next),fresh:true} : {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin,fresh:true});
  return { session: next, undo: undoRestore(next, c.context.workspace) };
