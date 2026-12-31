@@ -724,8 +724,12 @@ export function expressionOf(when: string): string | undefined {
   }
 }
 
-/** A schedule's time as it is shown: a chat's `every 2h` is kept as "every 120 minutes", which nobody says. */
+/** A schedule's time as it is shown: a chat's `every 2h` is kept as "every 120 minutes" and its weekdays as cron, which nobody says. */
 export function hintSays(hint: string | undefined): string | undefined {
+  if (hint && /^\S+(?: \S+){4}$/.test(hint.trim()) && /^[\d*]/.test(hint.trim())) {
+    const says = scheduleSays(hint);
+    return says === "At set times" ? hint : says;
+  }
   const minutes = Number(/^every (\d+) minutes$/i.exec(hint?.trim() ?? "")?.[1]);
   if (!minutes || minutes % 60) return hint;
   const [n, unit] = minutes % 1440 ? [minutes / 60, "hour"] : [minutes / 1440, "day"];

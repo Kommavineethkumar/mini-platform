@@ -212,5 +212,5 @@ it("does not say that a bot has no schedule when Recipes keeps one for it", asyn
 });
 
 it("says a time kept in minutes the way a person does", () => {
-  expect(["every 120 minutes", "every 60 minutes", "Every 2880 minutes", "Every 90 minutes", "Weekdays at 09:00", undefined].map(hintSays)).toEqual(["Every 2 hours", "Every hour", "Every 2 days", "Every 90 minutes", "Weekdays at 09:00", undefined]);
+  expect(["every 120 minutes", "every 60 minutes", "Every 2880 minutes", "Every 90 minutes", "Weekdays at 09:00", "15 9 * * 1-5", "0 9 1 1 *", "1st day of the month", undefined].map((x) => hintSays(x)?.replace(/\s/g, " "))).toEqual(["Every 2 hours", "Every hour", "Every 2 days", "Every 90 minutes", "Weekdays at 09:00", "Every weekday at 9:15 AM", "0 9 1 1 *", "1st day of the month", undefined]);
 });
