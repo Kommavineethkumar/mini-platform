@@ -570,7 +570,7 @@ it("leaves composed and already-handled shortcuts alone before a deliberate keyb
     end: entry.value.end + 15 * 60000 }, { ifSeq: entry.seq });
 });
 
-it.each(["title", "date", "end time"] as const)("uses the intended times when changing a multi-day event's %s", async field => {
+it.each(["title", "date", "end time", "start time", "length", "all day"] as const)("uses the intended times when changing a multi-day event's %s", async field => {
   const start = new Date(); start.setHours(11, 0, 23, 0);
   const end = new Date(start); end.setDate(end.getDate() + 2); end.setHours(15, 30, 42, 0);
   const original: CollabEntry<ScheduleEvent> = {
@@ -590,13 +590,17 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
   await openEvent(original.value.title);
   if (field === "title") {
     await fill("Corrected gathering title");
+  } else if (field === "length") {
+    await act(() => { root.querySelector<HTMLButtonElement>('.lengths [aria-label="1 hr"]')?.click(); });
+  } else if (field === "all day") {
+    await act(() => { root.querySelector<HTMLInputElement>('.when-lines input[type="checkbox"]')?.click(); });
   } else {
     const input = field === "date"
       ? root.querySelector<HTMLInputElement>('.when-row input[type="date"]')
-      : [...root.querySelectorAll<HTMLInputElement>('.when-row input[type="time"]')].at(-1);
+      : [...root.querySelectorAll<HTMLInputElement>('.when-row input[type="time"]')].at(field === "start time" ? 0 : -1);
     if (!input) throw new Error("Missing event timing field");
     await act(() => {
-      input.value = field === "date" ? "2027-03-13" : "16:00";
+      input.value = field === "date" ? "2027-03-13" : field === "start time" ? "10:00" : "16:00";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
@@ -613,6 +617,18 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
     expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ end: expect.any(Number) }), { ifSeq: 10 });
     const saved = new Date(update.mock.calls[0]?.[1]?.end ?? NaN);
     expect([saved.getHours(), saved.getMinutes()]).toEqual([16, 0]);
+    // It still ends two days on, as it did.
+    expect(saved.toDateString()).toBe(end.toDateString());
+  } else if (field === "start time") {
+    const saved = update.mock.calls[0]?.[1];
+    expect(new Date(saved?.start ?? NaN).getHours()).toBe(10);
+    expect(saved?.end).toBe(+end);
+  } else if (field === "length") {
+    const saved = update.mock.calls[0]?.[1], day = new Date(+start);
+    expect([saved?.start, saved?.end]).toEqual([day.setHours(11, 0, 0, 0), day.setHours(12, 0, 0, 0)]);
+  } else if (field === "all day") {
+    const saved = update.mock.calls[0]?.[1], day = (n: number) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + n).getTime();
+    expect([saved?.start, saved?.end]).toEqual([day(0), day(3)]);
   } else {
     expect(update).toHaveBeenCalledExactlyOnceWith(original.id,
       { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
