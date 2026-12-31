@@ -6,9 +6,9 @@ import { type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, IconButton, Popover, MenuItem } from "@mini/kit";
 import { dateInput, dayOfInput } from "./form";
-import { addDays, rangeLabel, startOfDay, type Occurrence } from "./model";
+import { addDays, startOfDay, type Occurrence } from "./model";
 import { between, daysOn, inOrder, nOf, reach, sameDay } from "./pickPlan";
-import { isWholeDays } from "./wholeDays";
+import { fromTo, isWholeDays } from "./wholeDays";
 
 const cardOf = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>("button[data-occ]") : null);
 const inOverlay = (t: EventTarget | null): boolean => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]');
@@ -150,7 +150,7 @@ export function PickDialog({ act, items, now, hour12, hasPeople, audience, onDo,
         {act !== "delete" && <Field label={n === 1 ? "To the day" : "The first one goes to"} type="date" name="schedule-pick-day" value={date} onInput={setDate} onEnter={() => void run()} error={wrong} />}
         {act !== "delete" && to && !wrong && <p class="pick-to" aria-live="polite">{spanSaid(to)}{n > 1 ? ". They keep their times and the days between them." : ", at the same time."}{to.first < today ? " That is in the past." : ""}</p>}
         <ul class="pick-list" aria-label={act === "delete" ? "To delete" : "Chosen"}>
-          {inOrder(can).slice(0, LISTED).map((o) => <li key={o.id}><span class="t">{o.value.title}</span><span class="when">{dayFmt.format(o.value.start)}, {isWholeDays(o.value) ? "all day" : rangeLabel(o.value.start, o.value.end, hour12)}</span></li>)}
+          {inOrder(can).slice(0, LISTED).map((o) => <li key={o.id}><span class="t">{o.value.title}</span><span class="when">{dayFmt.format(o.value.start)}, {isWholeDays(o.value) ? "all day" : fromTo(o.value, hour12)}</span></li>)}
           {n > LISTED && <li class="muted">{`And ${n - LISTED} more`}</li>}
         </ul>
         {repeats > 0 && <p class="muted">{act === "copy" ? "A copy of a repeating event is that one date." : `Of ${repeats === 1 ? "the repeating event" : "repeating events"}, only the ${can.length === 1 || repeats === 1 ? "date" : "dates"} you chose ${act === "delete" ? (repeats === 1 ? "goes" : "go") : (repeats === 1 ? "moves" : "move")}. The other dates stay.`}</p>}

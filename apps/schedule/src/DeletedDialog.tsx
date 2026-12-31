@@ -3,10 +3,10 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, IconButton, useListMotion } from "@mini/kit";
 import { iconFor, kindSaid } from "./about";
 import { DELETED_DAYS, agoSaid, daysLeft, type Deleted } from "./deleted";
-import { rangeLabel, repeatSaid, type ScheduleEvent } from "./model";
+import { repeatSaid, type ScheduleEvent } from "./model";
 import { everySaid } from "./onDays";
 import { onOfDays } from "./weekdays";
-import { isWholeDays, wholeSaid } from "./wholeDays";
+import { fromTo, isWholeDays, wholeSaid } from "./wholeDays";
 
 export interface DeletedItem { d: Deleted; own: boolean }
 export interface DeletedDialogProps {
@@ -28,7 +28,7 @@ const yearFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "s
 function whenSaid(d: Deleted, now: number, hour12: boolean): string {
   const v = d.rows.map((r) => r.value).sort((a, b) => a.start - b.start)[0] as ScheduleEvent, day = (new Date(v.start).getFullYear() === new Date(now).getFullYear() ? dayFmt : yearFmt).format(v.start);
   const repeats = d.what === "day" ? "one date of a repeating event" : d.rows.length > 1 ? everySaid(onOfDays(d.rows), v.every ?? 1) : repeatSaid(v);
-  return [day, isWholeDays(v) ? wholeSaid(v) : rangeLabel(v.start, v.end, hour12), repeats && (d.what === "later" ? `${repeats}, from this date on` : repeats)].filter(Boolean).join(" · ");
+  return [day, isWholeDays(v) ? wholeSaid(v) : fromTo(v, hour12), repeats && (d.what === "later" ? `${repeats}, from this date on` : repeats)].filter(Boolean).join(" · ");
 }
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 

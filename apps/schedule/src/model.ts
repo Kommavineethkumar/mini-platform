@@ -642,9 +642,10 @@ export function clock(ts: number, hour12 = true): string {
   return p.suffix ? `${p.text} ${p.suffix}` : p.text;
 }
 
-/** "9 – 10 AM", "11:30 AM – 12:30 PM", or "09:00 – 10:30": the half of the day is said once when both ends share it. */
+/** "9 – 10 AM", "11:30 AM – 12:30 PM", or "09:00 – 10:30": the half of the day is said once when both ends share it, and "9 AM – 12 AM"
+ *  when the end is in the same half of another day: "9 – 12 AM" would read as a morning. */
 export function rangeLabel(start: number, end: number, hour12 = true): string {
   const a = clockParts(start, hour12), b = clockParts(end, hour12);
   if (!hour12) return `${a.text} – ${b.text}`;
-  return a.suffix === b.suffix ? `${a.text} – ${b.text} ${b.suffix}` : `${a.text} ${a.suffix} – ${b.text} ${b.suffix}`;
+  return a.suffix === b.suffix && end - start < (DAY_MINUTES / 2) * MINUTE ? `${a.text} – ${b.text} ${b.suffix}` : `${a.text} ${a.suffix} – ${b.text} ${b.suffix}`;
 }
