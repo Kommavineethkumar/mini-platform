@@ -61,6 +61,25 @@ describe("saving", () => {
     expect(host.text("a.csv")).toBe(CSV);
   });
 
+  it("saves and keeps an added row again that Undo brings back after a save without it", async () => {
+    await desk.open("a.csv");
+    desk.typeAll([{ row: 3, col: 0, text: "lime" }, { row: 3, col: 1, text: "4" }]);
+    await desk.removeRows([3]);
+    desk.type(0, 0, "plum");
+    await desk.save();
+    await desk.undo(); await desk.undo();
+    expect([cell(3, 0), left()]).toEqual(["lime", 2]);
+    desk.type(0, 0, "plum");
+    expect(left()).toBe(1);
+    desk.flush();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([cell(3, 0), cell(3, 1), left()]).toEqual(["lime", "4", 2]);
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe(`${CSV.replace("pear", "plum")}lime,4\n`);
+  });
+
   it("adds a row at the end, and writes no row that was left empty", async () => {
     await desk.open("a.csv");
     expect(desk.addRow()).toBe(3);

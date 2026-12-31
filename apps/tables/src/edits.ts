@@ -274,7 +274,9 @@ export class Edits {
       n += this.differing(sheet).length;
       if (this.shapes.get(sheet)?.rows !== this.saved.shapes.get(sheet)?.rows) {
         const now = this.rows(sheet), was = this.standing(sheet, this.saved), own = this.base(sheet)?.rows ?? 0;
-        n += minus(was, now).filter((r) => r < own || !this.blank(sheet, r, this.saved)).length + minus(now, was).filter((r) => r < own).length;
+        // An added row counts by its cells. One that was saved away and is back again has none that differ, and is one thing to save.
+        const come = minus(now, was), told = come.length ? new Set(this.differing(sheet).map((c) => c.row)) : null;
+        n += minus(was, now).filter((r) => r < own || !this.blank(sheet, r, this.saved)).length + come.filter((r) => r < own || (!told?.has(r) && !this.blank(sheet, r, this.state))).length;
       }
       if (this.shapes.get(sheet)?.columns !== this.saved.shapes.get(sheet)?.columns) {
         const says = (c: Named): [number, string] => [c.col, `${c.name}\n${JSON.stringify(c.work)}`], now = new Map(this.columns(sheet).map(says)), was = new Map(this.named(sheet, this.saved).map(says));
@@ -345,7 +347,7 @@ export class Edits {
         const missing = !rowOf.has(r);
         if (missing) rowOf.set(r, row++);
         rows.push(rowOf.get(r) as number);
-        if (r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
+        if (missing || r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
       }
       const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), lost = this.lost(sheet, was, columns), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name, ...(c.work && usesOf(c.work).every((x) => colOf.has(x) && !lost?.(x)) ? { work: workTo(c.work, (x) => colOf.get(x) as number) } : {}) }));
       // What was worked out from a column that is not in the file any more is brought back as it reads, and so is what was typed or added there and never saved.
