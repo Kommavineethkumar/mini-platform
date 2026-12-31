@@ -94,6 +94,8 @@ export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack"
 export function undoneWords(change: Exclude<Change, { kind: "putBack" | "job" }>, now: string): string {
   if (change.kind === "add") return change.paths.length === 1 ? `Moved ${leaf(change.paths[0] ?? "")} to Trash` : `Moved ${change.paths.length} added files to Trash`;
   const folder = parentPath(change.from) || "the workspace folder";
+  // Its folder has another name or place since: it went back there.
+  if (change.kind === "trash" && now !== change.from && leaf(now) === leaf(change.from)) return `Put back ${now}`;
   if (now !== change.from) return `Put back as ${now}, because ${change.from} is in use now`;
   return change.kind === "trash" ? `Put back ${change.from}` : change.kind === "move" ? `Moved ${leaf(now)} back to ${folder}` : `Renamed back to ${leaf(now)}`;
 }
