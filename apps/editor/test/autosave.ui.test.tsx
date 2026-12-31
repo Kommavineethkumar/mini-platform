@@ -171,3 +171,16 @@ it("saves by itself once Mini answers again, and takes its own notice away", asy
   await onDisk("notes.txt", "one\nmine");
   await vi.waitFor(() => expect(root.textContent).not.toContain("Could not save notes.txt"));
 });
+
+it("a file closed before the pause is over is saved and closed with no question, and one that could not be saved is asked about", async () => {
+  await open("notes.txt"); await type("mine");
+  await act(async () => { root.querySelector<HTMLElement>('.tab[data-tab="notes.txt"] .x')?.click(); }); await flush();
+  await vi.waitFor(() => expect(root.querySelector('.tab[data-tab="notes.txt"]')).toBeNull());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  await open("notes.txt"); await type("!");
+  mocks.write.mockRejectedValueOnce(Object.assign(new Error("file: permission denied by the operating system"), { code: "forbidden" }));
+  await act(async () => { root.querySelector<HTMLElement>('.tab[data-tab="notes.txt"] .x')?.click(); }); await flush();
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Save changes to notes.txt?"));
+  expect(root.querySelector('.tab[data-tab="notes.txt"]')).toBeTruthy();
+});

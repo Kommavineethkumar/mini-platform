@@ -1500,13 +1500,18 @@ export function App() {
     const seq = contextSeq.current;
     void Promise.allSettled([...saves.current.values()]).then(() => new Promise((r) => setTimeout(r))).then(() => { if (live(seq)) afterSaves(then); });
   };
+  /** With "Save automatically" on, a file closed before its pause is over is saved then, not asked about: only where Save would need an answer. */
+  const savesItself = (t: Tab): boolean => !t.live && !folderTaken() && isEdited(t.path) && !autosaveHold(autosaveOn(), { ...t, dirty: true }, autoFailed.current.has(t.path));
   const closeTab = (path: string) => {
     if (saves.current.size > 0) { afterSaves(() => closeTab(path)); return; }
     const t = tabsRef.current.find(x => x.path === path);
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
+    if (dirty && !desks.holds(path) && savesItself(t)) {
+      const seq = contextSeq.current;
+      void save(false, path).then((clean) => { if (live(seq) && tabsRef.current.some((x) => x.path === path)) { if (clean) closeTab(path); else setConfirmClose({ path }); } });
+    } else if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
     else doClose(path);
   };
 
@@ -1533,8 +1538,10 @@ export function App() {
   };
 
   /** Close every file but one. A file with edits not saved stays open, and the line says so. */
-  const closeOthers = (keep: string) => {
-    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep)); return; }
+  const closeOthers = (keep: string, saved = false) => {
+    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep, saved)); return; }
+    const own = saved ? [] : tabsRef.current.filter((t) => t.path !== keep && savesItself(t));
+    if (own.length) { const seq = contextSeq.current; void Promise.all(own.map((t) => save(false, t.path))).then(() => { if (live(seq)) closeOthers(keep, true); }); return; }
     const others = tabsRef.current.filter((t) => t.path !== keep), stay = others.filter((t) => t.draft || t.live || t.unavailable || isEdited(t.path));
     if (activeRef.current !== keep) activate(keep);
     for (const t of others) if (!stay.includes(t)) doClose(t.path);
