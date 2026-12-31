@@ -260,6 +260,13 @@ describe("changing one", () => {
     expect(await refusal("invoices.repeat.step.v1", { client: "Tern", do: "pause" })).toContain("Several repeat for “Tern”.");
     expect(await refusal("invoices.repeat.step.v1", { do: "pause" })).toBe("Say which repeating invoice: give its id or the client's name.");
   });
+  it("does not take one that is due another way for the same", async () => {
+    const ask = (more: object) => worker["invoices.repeat.save.v1"]({ client: "Tern Films", lines: LINES, first: "2027-01-20", ...more }, host.ctxFor(AGENT)) as Promise<{ already?: boolean; repeat: { dueDays: number } }>;
+    await ask({ dueDays: 14 });
+    expect((await ask({ dueDays: 30 })).already).toBeUndefined();
+    expect((await ask({ dueEndOfNextMonth: true })).already).toBeUndefined();
+    expect((await ask({ dueDays: 30 })).already).toBe(true); expect((await ask({ dueEndOfNextMonth: true })).already).toBe(true);
+  });
   it("sets the same one up once when an assistant asks twice", async () => {
     const ask = () => worker["invoices.repeat.save.v1"]({ client: "Tern Films", lines: LINES, first: "2026-12-20" }, host.ctxFor(AGENT)) as Promise<unknown>;
     await ask();
