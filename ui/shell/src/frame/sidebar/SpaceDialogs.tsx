@@ -110,7 +110,7 @@ function SpaceDialog({ space }: { space?: Space }) {
         {!space && starts.length > 0 && <ChipGroup label="Start with">{starts.map((x) => <Chip key={x.name} pressed={start === x.name} label={`Start with ${x.name}`} onClick={() => begin(x)}>{x.name}</Chip>)}</ChipGroup>}
         <div class="sp-top">
           <span class="sp-badge big" style={ink(color)} aria-hidden="true"><Icon name={icon} size={24} /></span>
-          <Field label="Name" value={name} placeholder="Work, Home, a hobby" onInput={(v) => { setName(v.slice(0, MAX_SPACE_NAME)); setErr(""); }} autoFocus onEnter={save} />
+          <Field label="Name" value={name} placeholder="Work, Home, a hobby" maxLength={MAX_SPACE_NAME} onInput={(v) => { setName(v.slice(0, MAX_SPACE_NAME)); setErr(""); }} autoFocus onEnter={save} />
         </div>
         <ErrorNote error={err} />
         <ColorPick value={color} onPick={setColor} />
@@ -140,7 +140,7 @@ function FolderDialog({ folder, start }: { folder?: Folder; start?: string[] }) 
       <div class="sp-form" ref={box}>
         <div class="sp-top">
           <FolderFace apps={apps} color={color} size={48} />
-          <Field label="Name" value={name} placeholder={suggestFolder(apps).name} onInput={(v) => { setName(v.slice(0, MAX_SPACE_NAME)); setErr(""); }} autoFocus onEnter={save} />
+          <Field label="Name" value={name} placeholder={suggestFolder(apps).name} maxLength={MAX_SPACE_NAME} onInput={(v) => { setName(v.slice(0, MAX_SPACE_NAME)); setErr(""); }} autoFocus onEnter={save} />
         </div>
         <ErrorNote error={err} />
         <ColorPick value={color} onPick={setColor} />

@@ -15,6 +15,7 @@ import { CLOSE_KEY_SHOWN, closeAtKey, stepTree, typeToRow } from "./listKeys";
 import { api, hostUrl } from "../../api/client";
 import { chatRuns, enginesMixed, entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
+import { tabPlaces } from "../../state/twinTabs";
 import { engineLine, otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
@@ -215,6 +216,8 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel,
   const child = liveRunOf(node);
   const carried = useMemo(() => computed(() => chatRuns.value.get(key)), [key]).value;
   const run = child?.entry ?? (e.redacted ? undefined : carried);
+  // Another tab has the same name: the address tells them apart.
+  const place = useMemo(() => computed(() => tabPlaces.value.get(key)), [key]).value;
   const live = liveLineOf(node, run);
   const kids = child ? node.children.filter((k) => k !== child) : node.children;
   const menuAt = (x: number, y: number): MenuAt => (run ? { e, x, y, run } : { e, x, y });
@@ -233,7 +236,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel,
   const v = live ? { ...view, agentMark: false, spinner: live.phase === "working" && show.activity, spinnerAgent: true } : view;
   const sub = f.detail;
   const marks = otherMarks(v);
-  const extra = [metaLabel, run ? live?.line : "", live && live.phase !== "working" ? PHASE_WORDS[live.phase] : ""].filter(Boolean).join(", ");
+  const extra = [place, metaLabel, run ? live?.line : "", live && live.phase !== "working" ? PHASE_WORDS[live.phase] : ""].filter(Boolean).join(", ");
   const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : away ? WINDOW_LABEL.toLowerCase() : undefined, meta: extra || undefined });
   const btn = useRef<HTMLButtonElement>(null);
   // Preview card (Labs: Preview cards for tabs): a tab at rest shows its title, site and picture; none while the row is hidden
@@ -268,7 +271,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel,
             <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} aria-describedby={hc.describedBy} title={card ? undefined : [live ? live.head : e.title, live ? live.line : sub, engineLine(e), marks.join(", ")].filter(Boolean).join("\n")} {...(card ? hc.props : {})}
+        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} aria-describedby={hc.describedBy} title={card ? undefined : [live ? live.head : e.title, live ? live.line : place ?? sub, engineLine(e), marks.join(", ")].filter(Boolean).join("\n")} {...(card ? hc.props : {})}
           aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
           onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "F2" && canRenameTab(e) && wantsRenameGesture(ev, labPair.value)) { ev.preventDefault(); ev.stopPropagation(); askToRename(e); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
           onAuxClick={(ev) => {

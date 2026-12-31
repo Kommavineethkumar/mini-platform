@@ -83,3 +83,36 @@ it("an empty pane closes from its corner, and the only one has nothing to close"
   expect(root.querySelector(".slot-empty")).not.toBeNull();
   expect(close()).toBeNull();
 });
+
+it("closing the pane in front puts the one beside it in front, not the first", () => {
+  focusedId.value = "c1";
+  closeView("c1");
+  expect(focusedId.value).toBe("b1");
+  layout.value = { mode: 3, items: [item("a"), item("b"), item("c")] } as ShellLayout;
+  focusedId.value = "a1";
+  closeView("a1");
+  expect(focusedId.value).toBe("b1");
+});
+
+it("a pane comes back as wide as it was", () => {
+  layout.value = { mode: 2, items: [item("a", { size: 900 }), item("b", { size: 300 })] } as ShellLayout;
+  closeView("b1");
+  reopenPane();
+  expect(layout.value.items.map((i) => [i.appId, i.size])).toEqual([["a", 900], ["b", 300]]);
+  // The row was dragged to other widths meanwhile: it takes the share it had.
+  closeView(layout.value.items[1]?.id ?? "");
+  layout.value = { ...layout.value, items: layout.value.items.map((i) => ({ ...i, size: 600 })) };
+  reopenPane();
+  expect(layout.value.items.map((i) => i.size)).toEqual([600, 200]);
+});
+
+it("the dock comes back as tall as it was, and equal panes stay equal", () => {
+  layout.value = { mode: 2, items: [item("a"), item("b"), item("c", { slot: "dock", size: 340 })] } as ShellLayout;
+  closeView("c1");
+  reopenPane();
+  expect(layout.value.items.find((i) => i.slot === "dock")?.size).toBe(340);
+  closeView("b1");
+  expect(shown()).toEqual(["a"]);
+  reopenPane();
+  expect(layout.value.items.filter((i) => i.slot === "pane").map((i) => i.size)).toEqual([undefined, undefined]);
+});

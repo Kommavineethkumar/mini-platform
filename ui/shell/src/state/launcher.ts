@@ -102,7 +102,7 @@ export function arrangeApp(app: ShellApp, target: ArrangeTarget): boolean {
   }
   openOnStage(() => {
     if (target === "attach-right") openView({ appId: app.id, placement: "beside" });
-    else if (target === "split") { if (layout.value.mode === 1) setMode(2); openView({ appId: app.id, placement: "beside", newInstance: true }); }
+    else if (target === "split") { if (layout.value.mode === 1) setMode(2, true); openView({ appId: app.id, placement: "beside", newInstance: true }); }
     else if (target === "dock-bottom") openView({ appId: app.id, viewId: viewForSlot(current, "dock"), slot: "dock" });
     else if (main) popOut({ appId: app.id, viewId: main }, { keep: true });
   });
