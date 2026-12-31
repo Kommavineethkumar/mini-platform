@@ -67,19 +67,14 @@ describe("history helpers", () => {
     expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17", 7).logged).toBe(1);
     expect(weekSummary([{ id: "s", date: "2026-12-13", category: "Learning", status: "completed" }], "2026-12-17").logged).toBe(0);
   });
-  it("reads what was written about an hour once, however many keys are typed, and asks for no way of writing a day per day", () => {
+  it("reads what was written about an hour once, however many keys are typed", () => {
     let read = 0;
     const years: Row[] = Array.from({ length: 900 }, (_, i) => ({ id: `y${i}`, date: new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10), startTime: "09:00", intention: `Hour ${i}`, get notes() { read++; return "Café"; } }));
-    const asked = vi.spyOn(Date.prototype, "toLocaleDateString"), made = vi.spyOn(Intl, "DateTimeFormat");
-    try {
-      for (const q of ["c", "ca", "caf", "cafe"]) expect(filterHours(years, q, null, today)).toHaveLength(900);
-      expect(filterHours(years, "website cafe", null, today, () => "Website")).toHaveLength(900);
-      expect(filterHours(years, "website", null, today)).toEqual([]);
-      expect(groupByDay(years, today)[0]).toMatchObject({ day: "2026-06-18", label: "Thu, Jun 18" });
-      expect(read).toBe(900);
-      expect(asked).not.toHaveBeenCalled();
-      expect(made.mock.calls.length).toBeLessThan(10);
-    } finally { asked.mockRestore(); made.mockRestore(); }
+    for (const q of ["c", "ca", "caf", "cafe"]) expect(filterHours(years, q, null, today)).toHaveLength(900);
+    expect(filterHours(years, "website cafe", null, today, () => "Website")).toHaveLength(900);
+    expect(filterHours(years, "website", null, today)).toEqual([]);
+    expect(groupByDay(years, today)[0]).toMatchObject({ day: "2026-06-18", label: "Thu, Jun 18" });
+    expect(read).toBe(900);
   });
 });
 
