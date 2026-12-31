@@ -1,0 +1,1 @@
+minor: Your unsaved text is safer: a draft from before a restart can be saved over the file that changed, a file that was deleted or is read-only says so with a way on, and Save a copy starts with a name
