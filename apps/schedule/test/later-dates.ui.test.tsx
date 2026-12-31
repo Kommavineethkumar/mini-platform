@@ -38,8 +38,8 @@ it("changes the time from the date that was opened on, and one Undo makes it one
   await press("Save");
   expect(dialog()).toBeNull();
   expect(kept("class")).toEqual({ ...was, count: undefined, until: "2024-02-06" });
-  // The person hosts it, so it keeps their clock for everyone.
-  expect(other()).toEqual([{ ...was, start: new Date(2024, 1, 7, 19).getTime(), end: new Date(2024, 1, 7, 20).getTime(), count: 5, zone: expect.any(String) }]);
+  // The person hosts it, so it keeps their clock for everyone, and says so on the host for an older Mini (daysHere.ts).
+  expect(other()).toEqual([{ ...was, start: new Date(2024, 1, 7, 19).getTime(), end: new Date(2024, 1, 7, 20).getTime(), count: 5, zone: expect.any(String), host: { ...was?.host, zone: expect.any(String) } }]);
   expect(toast).toHaveBeenLastCalledWith("Changed Wed, Feb 7 and later", "Undo");
   await undo();
   expect(kept("class")).toEqual(was);
