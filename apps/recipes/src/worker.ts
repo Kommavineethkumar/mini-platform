@@ -1223,11 +1223,27 @@ async function tidyCutOff(ctx: WorkerCtx): Promise<void> {
   } catch (e) { ctx.log("runs cut off not kept", errText(e)); }
 }
 
+/**
+ * A custom schedule made before it could have a time zone was kept by the offset of its day, and ran an hour off once the clocks
+ * changed. One made by this device's clock gets the device's zone; its next run then registers the right dates (`afterScheduledFire`).
+ */
+async function clockedCrons<T extends Routine & { history: RunRecord[] }>(ctx: WorkerCtx, routines: T[]): Promise<T[]> {
+  const bare = (r: Routine) => r.schedule.kind === "cron" && !r.schedule.timeZone;
+  if (!routines.some(bare)) return routines;
+  const { zone } = await deviceClock(ctx);
+  return Promise.all(routines.map(async (r) => {
+    if (!zone || !bare(r) || r.tzOffsetMinutes !== zoneOffsetAt(zone, r.updatedAt ?? r.createdAt)) return r;
+    const next = { ...r, schedule: { ...r.schedule, timeZone: zone } }, { history: _h, ...plain } = next;
+    await saveRoutine(ctx, plain);
+    return next;
+  }));
+}
+
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
 async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine & { history: RunRecord[]; host?: HostEntry; held?: { until?: number } })[]; pause: PauseAll | null }> {
   const [{ rows: listed, pause }, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
   const held = heldOf(pause, Date.now());
-  const routines = await namedFirsts(ctx, listed);
+  const routines = await namedFirsts(ctx, await clockedCrons(ctx, listed));
   const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
   for (const r of routines) {
     const h = host.get(r.id);
