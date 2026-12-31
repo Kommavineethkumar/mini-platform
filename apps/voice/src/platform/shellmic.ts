@@ -114,9 +114,9 @@ export interface PartsRecording { stop(): void }
 export async function startShellParts(o: PartsOptions): Promise<PartsRecording> {
   const id = `mic${++seq}`, level = (raw: number) => o.onRaw(raw);
   onLevel = level;
-  const quiet = () => { waiters.delete(id); if (onLevel === level) onLevel = null; };
+  let late = 0, over = false;
+  const quiet = () => { over = true; waiters.delete(id); if (onLevel === level) onLevel = null; };
   const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, partMs: o.partMs, levelHz: 25 }, 1500, 60_000, ["mic.started"]).catch((e) => { quiet(); throw e; });
-  let late = 0;
   waiters.set(id, (m) => {
     if (m.type === "mic.error") { window.clearTimeout(late); quiet(); o.onEnd("error", micError(m)); return; }
     if (m.type !== "mic.part" && m.type !== "mic.clip") return;
@@ -125,6 +125,8 @@ export async function startShellParts(o: PartsOptions): Promise<PartsRecording> 
   });
   return {
     stop() {
+      // Once: a second wait would outlive the last part, and end whatever is being recorded by then.
+      if (over || late) return;
       post("mic.stop", { id });
       late = window.setTimeout(() => { quiet(); o.onEnd("error", Object.assign(new Error("The last seconds did not come back from Mini."), { name: "AbortError" })); }, 15_000);
     },
