@@ -63,7 +63,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
   const total = (of: "limit" | "carried" | "spent"): number => budgets.reduce((n, b) => n + minor(b[of]), 0);
   const whole = data.whole && read(data.whole), sum: Standing = whole ?? { limit: total("limit"), carried: total("carried"), spent: total("spent"), state: "within", projected: null };
   const left = leftOf(sum), each = total("limit"), daysLeft = days - (day ?? days) + 1;
-  const aDay = whole && now && left > 0 && daysLeft > 1 ? `, about ${money.say(roughly(Math.floor(left / daysLeft), money.cash))} a day` : "";
+  const aDay = whole && now && left >= daysLeft && daysLeft > 1 ? `, about ${money.say(roughly(Math.floor(left / daysLeft), money.cash))} a day` : "";
   const count = (state: string, words: string): string => { const n = budgets.filter((b) => b.state === state).length; return n ? `${n} ${words}` : ""; };
   const look = [count("over", past ? "went over" : "over"), count("used", "used up"), count("nearly", "nearly used"), count("ahead", "ahead of pace")].filter(Boolean).join(", ");
 

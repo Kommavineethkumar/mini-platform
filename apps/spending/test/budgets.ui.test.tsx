@@ -154,3 +154,15 @@ it("says why when the budgets cannot be read, and reads them again", async () =>
   await press("Try again");
   expect(page()).toContain("Decide what a month may cost");
 });
+
+it("keeps a budget as it was when only its carrying over changes, also one with more decimals than the currency has now", async () => {
+  // Kept in dinars before: 12.505 typed in dollars would be 12,505.
+  host.kv.set("book", { v: 1, currency: "USD", scale: 3, categories: [{ id: "food", name: "Food", limit: 12_505 }] });
+  await add("5 lunch");
+  await open();
+  await press("Change the budget for Food");
+  await press(/^Move what is left/);
+  await press("Save");
+  expect(told()).toContain("Food has a budget of $12.505.");
+  expect(await run("spending.budgets.v1", {})).toMatchObject({ budgets: [{ category: "Food", limit: 12.505, carryOver: true }] });
+});
