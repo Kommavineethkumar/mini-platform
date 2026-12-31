@@ -37,6 +37,17 @@ describe("a large or an uneven table from the clipboard", () => {
     expect(read("City\tYear\tPeople\nRome\t2024\t10\n2025\t11\nOslo\t2025\t7\nBern\t5", html)).toEqual({ columns: ["City", "Year", "People"], rows: [["Rome", "2024", "10"], ["", "2025", "11"], ["Oslo", "2025", "7"], ["Bern", "", "5"]] });
   });
 });
+describe("a cell of several lines", () => {
+  const html = "<table><tr><th>Item</th><th>Notes</th></tr><tr><td>Tea</td><td><p>Loose leaf</p><p>Ask Ann</p></td></tr><tr><td>Jam</td><td>red<br>sweet</td></tr></table>";
+  const made = { columns: ["Item", "Notes"], rows: [["Tea", "Loose leaf\nAsk Ann"], ["Jam", "red\nsweet"]] };
+  it("stays one cell when it is copied from a page, whose text tears it into rows", () => {
+    expect(read("Item\tNotes\nTea\t\nLoose leaf\n\nAsk Ann\n\nJam\tred\nsweet", html)).toEqual(made);
+    expect(read("Item Notes", html)).toEqual(made);
+  });
+  it("is read from the text of a spreadsheet, as it was written there", () => {
+    expect(read('Item\tNotes\nTea\t"Loose  leaf\nAsk Ann"\nJam\t"red\nsweet"\n', html)?.rows[0]).toEqual(["Tea", "Loose  leaf\nAsk Ann"]);
+  });
+});
 describe("a table handed over", () => {
   it("is cut to text of a size, and its address to a site", () => {
     const m = readGiven({ name: " A\n b ", columns: ["x\u0000", 3], rows: [["1", null, "extra"], [{ a: 1 }]], source: { url: "javascript:alert(1)", title: "T", at: -5, part: true } }, 1000);
