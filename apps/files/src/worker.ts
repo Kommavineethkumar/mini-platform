@@ -358,6 +358,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
   }
 }
 
+/** One name to a Mac's or Windows' own disk: only capitals, or the way an accent is written, differ. */
+const sameName = (a: string, b: string): boolean => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 /** A copy's name with words added: "Plan.md" and "2026-12-24" give "Plan 2026-12-24.md". */
 function nameWith(name: string, add: unknown, kind: string): string {
@@ -804,8 +806,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (to === from) return { path: to, from };
     const source = await stat(ctx, from);
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
-    // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
-    const caseOnly = to.toLowerCase() === from.toLowerCase();
+    // A rename of only capitals ("a.txt" -> "A.txt"), or of how an accent is written, stats as "existing" on a disk that takes both for one name, so ask the folder listing for the exact name.
+    const caseOnly = sameName(name, leafOf(from));
     const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
     if (taken) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     if (caseOnly) {
