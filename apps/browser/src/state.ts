@@ -3,7 +3,7 @@ import { computed, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { addBookmark, addFolder, editBookmark, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, restoreFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
 import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ownTitle, recordVisit, restoreEntries, updateTitle } from "./core/history";
-import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, SAME_VISIT_MS, sameVisitNear, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabPartKeys, tabWriter } from "./core/tabStore";
 import { openedJustNow, setTabs, setsDue } from "./core/pageSets";
@@ -786,9 +786,12 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
         return forgotten;
       } catch { return false; }
     }
-    const gone = hostHistory.value.filter((h) => !!h.id && pred(h));
-    const deletedIds = new Set<string>();
     let ok = true;
+    let older: HistoryEntry[] = [];
+    try { older = await olderHostVisits(cur.filter(pred), next); } catch { ok = false; }
+    requireHistoryWorkspace(workspace);
+    const gone = [...hostHistory.value.filter((h) => !!h.id && pred(h)), ...older];
+    const deletedIds = new Set<string>();
     for (let i = 0; i < gone.length; i += 8) {
       const chunk = gone.slice(i, i + 8);
       const results = await Promise.all(chunk.map(async (g) => {
@@ -816,6 +819,26 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     const forgotten = await forgetTrailVisits([...cur.filter(pred), ...gone], next, left).then(() => true, () => false);
     return ok && forgotten;
   });
+}
+
+/**
+ * This view holds only the host's newest visits. Pages further back are listed from the Browser's own list, so for the ones that go
+ * from it the host is asked for its rows of them, or it would keep what the person removed. `left` are the visits that stay.
+ */
+async function olderHostVisits(removed: readonly HistoryEntry[], left: readonly HistoryEntry[]): Promise<HistoryEntry[]> {
+  const held = hostHistory.peek();
+  if (held.length < HOST_HISTORY_LIMIT) return [];
+  const shown = sameVisitNear(held);
+  const older = removed.filter((h) => !shown(h));
+  if (!older.length) return [];
+  const times = older.map((h) => h.visitedAt);
+  const from = times.reduce((a, b) => Math.min(a, b)) - SAME_VISIT_MS, to = times.reduce((a, b) => Math.max(a, b)) + SAME_VISIT_MS;
+  const rows = hostHistoryRows(await mini.request<unknown>("GET", `/api/v1/history?since=${from}&before=${to}&limit=1000`, undefined, { cache: "no-store" }));
+  if (!rows) throw new Error("Couldn’t read the older visits.");
+  const ids = new Set(held.map((h) => h.id)), goes = sameVisitNear(older);
+  // One of the Browser's own entries can stand for several visits; those of an entry that stays are kept.
+  const stays = new Set(left.map((h) => `${h.visitedAt}\u0000${h.url}`));
+  return rows.map(fromHost).filter((h) => !ids.has(h.id) && (!h.workspace || h.workspace === mini.context?.workspace) && goes(h) && !stays.has(`${h.visitedAt}\u0000${h.url}`));
 }
 
 export interface RangeClear {

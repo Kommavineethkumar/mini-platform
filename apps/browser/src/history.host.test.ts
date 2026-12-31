@@ -19,7 +19,10 @@ const request = vi.fn(async (method: string, path: string, body?: any) => {
     hostRows.push(row);
     return { recorded: true, entry: row };
   }
-  if (method === "GET" && path.startsWith("/api/v1/history")) return { entries: [...hostRows].reverse() };
+  if (method === "GET" && path.startsWith("/api/v1/history")) {
+    const q = new URL(path, "http://x").searchParams, n = (k: string, d: number) => Number(q.get(k) ?? d);
+    return { entries: hostRows.filter((r) => r.visitedAt >= n("since", 0) && r.visitedAt < n("before", Infinity)).reverse().slice(0, n("limit", 50)) };
+  }
   if (method === "DELETE") { const id = new URL(path, "http://x").searchParams.get("id"); hostRows = hostRows.filter((r) => r.id !== id); return { cleared: 1 }; }
   if (path === "/api/v1/data/clear-browsing" && typeof body?.since === "number") {
     const n = hostRows.filter((r) => r.visitedAt >= body.since).length;
@@ -128,6 +131,26 @@ describe("visits are mirrored to the host", () => {
     await S.loadHostHistory();
     expect(S.hostHistory.value).toHaveLength(400);
     expect(S.history.value).toHaveLength(405);
+  });
+
+  it("removes a page further back than the host's newest visits from the host too, with its visits close by, and no other", async () => {
+    const now = Date.now(), minute = 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(now - 600 * minute);
+    S.noteVisit(tab(), "https://old.example/secret"); S.noteVisit(tab(), "https://old.example/other");
+    vi.spyOn(Date, "now").mockReturnValue(now - 590 * minute);
+    S.noteVisit(tab(), "https://old.example/more"); S.noteVisit(tab(), "https://old.example/secret");
+    vi.spyOn(Date, "now").mockReturnValue(now - 580 * minute);
+    S.noteVisit(tab(), "https://old.example/secret");
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    for (let i = 0; i < 400; i++) S.noteVisit(tab(), `https://new.example/${i}`);
+    await S.flushHistory();
+    vi.restoreAllMocks();
+    expect(S.hostHistory.value.some((h) => h.url.includes("old"))).toBe(false);
+    const row = S.allHistory.value.filter((h) => h.url.endsWith("/secret")).at(-1)!;
+    expect(await S.clearHistory((h) => h.url === row.url && h.visitedAt === row.visitedAt)).toBe(true);
+    // The first visit is an entry of its own in the list, and stays.
+    expect(S.allHistory.value.filter((h) => h.url.includes("old")).map((h) => h.url.split("/").pop())).toEqual(["secret", "other", "more"]);
+    expect(hostRows.filter((h) => h.url.includes("old")).map((h) => h.url.split("/").pop())).toEqual(["secret", "other", "more"]);
   });
 
   it("keeps working from its own list when the host cannot be reached", async () => {
