@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRoomOptions } from "@mini/sdk";
 import { newBreakout } from "../src/breakout";
-import { roomOf, validItem, type Item } from "../src/model";
+import { recapDay, roomOf, validItem, type Item } from "../src/model";
 import { newRound } from "../src/round";
 import { Session } from "../src/Session";
 import { WRAP_UP_TITLE } from "../src/WrapUpDialog";
@@ -152,4 +152,18 @@ describe("a session that was over before you came", () => {
     expect(wrapUp(b)).toBeNull();
   });
 
+  it("copies its summary with the day it was held, not the day it is copied", async () => {
+    const then = Date.now(), copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+    const a = await openAs(amy);
+    await press(a, "Start session");
+    await write(amy, { a1: card(amy, "Hack week", then) });
+    await end(a);
+    vi.spyOn(Date, "now").mockReturnValue(then + 3 * 86_400_000);
+    try {
+      await press(a, "Copy summary");
+      expect(copied[0]).toContain(recapDay(then));
+      expect(copied[0]).not.toContain(recapDay(then + 3 * 86_400_000));
+    } finally { vi.mocked(Date.now).mockRestore(); }
+  });
 });
