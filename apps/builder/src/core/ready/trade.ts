@@ -68,6 +68,7 @@ const orders: ReadySpec = {
   tables: {
     orders: { one: "order", many: "orders", title: "customer", fields: { customer: "text!", status: "choice: New | Getting ready | On its way | Delivered", deliverOn: "date", paid: "choice: Not paid | Paid", address: "text", phone: "text", repeats: "repeat: deliverOn | paid", currency: "text", notes: "long" } },
     lines: { one: "item", many: "items", title: "item", fields: { order: "link!: orders", item: "text!", amount: "number!", price: "number" } },
+    payments: { one: "payment", many: "payments", title: "how", fields: { order: "link!: orders", amount: "number!", paidOn: "date", how: "text" }, labels: { amount: "How much came in", paidOn: "On which day", how: "How it was paid" } },
   },
   main: "orders",
   views: {
@@ -76,25 +77,40 @@ const orders: ReadySpec = {
     due: { kind: "list", label: "To deliver", about: "open orders by the day they go out, late ones first", table: "orders", keep: js("isOpen"), search: js("(r) => [r.customer, r.address, ...itemsOf(r).map((l) => l.item)]"), filters: { Status: js("(r) => r.status") },
       sort: js('byDate("deliverOn")'), group: js("(r) => dueGroup(r.deliverOn)"), empty: ["Nothing to deliver", "Open orders show here by their day."] },
     all: { kind: "list", label: "All orders", about: "every order, with search and filters", table: "orders", search: js("(r) => [r.customer, r.address, r.phone, r.notes, ...itemsOf(r).map((l) => l.item)]"),
-      filters: { Status: js("(r) => r.status"), Payment: js("(r) => r.paid") }, order: { Status: ["New", "Getting ready", "On its way", "Delivered"] }, sort: js('newestFirst("deliverOn")'), empty: ["No orders yet", "Add the first order, then what is in it."] },
+      filters: { Status: js("(r) => r.status"), Payment: js("(r) => payWord(r)") }, order: { Status: ["New", "Getting ready", "On its way", "Delivered"], Payment: ["Not paid", "A part was paid", "Paid"] }, sort: js('newestFirst("deliverOn")'), empty: ["No orders yet", "Add the first order, then what is in it."] },
   },
   show: {
-    orders: { lead: js("(r) => mark(\"\", r.customer)"), sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", r.paid === "Not paid" && "not paid", often(r.repeats))'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
+    orders: { lead: js("(r) => mark(\"\", r.customer)"), sub: js('(r) => line(itemsOf(r).map((l) => `${l.amount} × ${l.item}`).join(", ") || "Nothing in it yet", !isPaid(r) && (gotOf(r) > 0 ? `${money(gotOf(r))} came in${leftOf(r) > 0 ? `, ${money(leftOf(r))} still to pay` : ""}` : "not paid"), often(r.repeats))'), tag: js("(r) => r.status"), due: js("(r) => r.deliverOn"), side: js("(r) => money(costOf(r))"), done: js("(r) => !isOpen(r)") },
     lines: { sub: js("(r) => (r.price === null ? String(r.amount) : `${r.amount} at ${money(r.price)}`)"), side: js("(r) => (r.price === null ? \"\" : money(r.amount * r.price))") },
+    payments: { title: js('(r) => r.how || "Payment"'), sub: js('(r, from) => line(!from && nameOf("orders", r.order), dateWords(r.paidOn))'), side: js("(r) => money(r.amount)") },
   },
   pages: {
-    orders: { sub: js("(r) => r.deliverOn && `To deliver ${dateWords(r.deliverOn)}`"), quick: ["status", "paid"], figures: js('(r) => [["Total", money(costOf(r)), count(itemsOf(r).length, "item", "items")]]'), facts: ["address", "phone", "repeats"], texts: ["notes"],
-      lists: [{ table: "lines", by: "order", sort: js("(a, b) => a.createdAt - b.createdAt"), empty: "Nothing in this order yet. Add the first item.", start: js("sameAgain") }] },
+    orders: { sub: js("(r) => r.deliverOn && `To deliver ${dateWords(r.deliverOn)}`"), quick: ["status", "paid"], picks: js('(r) => ["status", ...(r.paid !== "Paid" && isPaid(r) ? [] : ["paid"])]'), figures: js('(r) => [["Total", money(costOf(r)), count(itemsOf(r).length, "item", "items")], ...(!(gotOf(r) > 0) ? [] : isPaid(r) || !leftOf(r) ? [[isPaid(r) ? "Paid" : "Came in", money(gotOf(r))]] : [["Still to pay", money(leftOf(r)), `${money(gotOf(r))} came in`]])]'), facts: ["address", "phone", "repeats"], texts: ["notes"],
+      lists: [{ table: "lines", by: "order", sort: js("(a, b) => a.createdAt - b.createdAt"), empty: "Nothing in this order yet. Add the first item.", start: js("sameAgain") },
+        { table: "payments", by: "order", sort: js('byDate("paidOn")'), empty: "No payment written down. Add a deposit or a part of the total here." }] },
   },
   hues: { New: HUE.violet, "Getting ready": HUE.amber, "On its way": HUE.blue, Delivered: HUE.green, "Not paid": HUE.red, Paid: HUE.green },
   headline: js(`() => {
   const open = rows("orders").filter(isOpen);
-  const owed = total(rows("orders").filter((r) => r.paid === "Not paid"), costOf);
+  const owed = total(rows("orders"), leftOf);
   return line(count(open.length, "open order", "open orders"), owed > 0 && \`\${money(owed)} not paid yet\`);
 }`),
   helpers: js(`const isOpen = (r) => r.status !== "Delivered";
 const itemsOf = (order) => linked("lines", "order", order.id);
 const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0));
+const cents = (n) => Math.round(n * 100) / 100;
+/** What came in for it in parts, and what is still to come. Said to be paid, it is, whatever came in: some pay less by agreement. */
+const gotOf = (order) => cents(total(linked("payments", "order", order.id), (p) => p.amount));
+const isPaid = (order) => order.paid === "Paid" || (gotOf(order) > 0 && costOf(order) > 0 && gotOf(order) >= cents(costOf(order)));
+const leftOf = (order) => (isPaid(order) ? 0 : cents(Math.max(0, costOf(order) - gotOf(order))));
+const payWord = (order) => (isPaid(order) ? "Paid" : gotOf(order) > 0 ? "A part was paid" : "Not paid");
+/** More than the order comes to is a slip. Without prices nobody can say. */
+function payWrong(v, id) {
+  const order = TABLES.orders.get(v.order), was = id && TABLES.payments.get(id);
+  if (!(v.amount > 0)) return "Give an amount above zero.";
+  const left = order ? cents(costOf(order) - gotOf(order) + (was && was.order === v.order ? was.amount : 0)) : 0;
+  return order && costOf(order) > 0 && v.amount > left && v.amount !== was?.amount ? \`That is more than is still to come, \${money(Math.max(0, left))}.\` : "";
+}
 /** For an order with nothing in it: what this customer had the last time, put in with one press. */
 function sameAgain(order) {
   const who = order.customer.trim().toLowerCase();
@@ -108,15 +124,15 @@ function sameAgain(order) {
   again.dataset.key = "again";
   return make("div", "toolbar", again, make("span", "sub grow", items.map((l) => \`\${l.amount} × \${l.item}\`).join(", ")));
 }`),
-  fresh: { lines: js("() => ({ amount: 1 })") },
-  check: { lines: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")') },
+  fresh: { lines: js("() => ({ amount: 1 })"), payments: js("(given) => { const o = TABLES.orders.get(given.order); return { amount: (o && leftOf(o)) || null, paidOn: today() }; }") },
+  check: { lines: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")'), payments: js("payWrong") },
   widget: js(`(own) => {
   const next = own("orders").filter(isOpen).sort(byDate("deliverOn"));
   return next.length
     ? { label: "To deliver", caption: count(next.length, "open order", "open orders"), items: next.map((r) => glance(r.customer, r.status, r.deliverOn, "orders", r.id)) }
     : { label: "To deliver", value: "0", caption: "All delivered" };
 }`),
-  reminders: js('(own) => own("orders").filter((r) => isOpen(r) && r.deliverOn).map((r) => ({ date: r.deliverOn, set: r.updatedAt, text: `Deliver today: ${line(r.customer, r.address)}` }))'),
+  reminders: js('(own) => own("orders").filter((r) => isOpen(r) && r.deliverOn).map((r) => ({ date: r.deliverOn, set: r.updatedAt, text: `Deliver today: ${line(r.customer, r.address, gotOf(r) > 0 && leftOf(r) > 0 && `${money(leftOf(r))} still to pay`)}` }))'),
   examples: {
     orders: [
       { id: "o1", customer: "Cedar Bakery", status: "Getting ready", deliverOn: on(0), paid: "Paid", address: "12 Station road", phone: "555 0142", notes: "Back door before nine." },
@@ -134,11 +150,12 @@ function sameAgain(order) {
       { order: "o4", item: "Gift box", amount: 1, price: 35 },
       { order: "o5", item: "Sandwich tray", amount: 6, price: 27.5 },
     ],
+    payments: [{ order: "o2", amount: 20, paidOn: on(-1), how: "In cash, as a deposit" }],
   },
   plan: {
     who: "Someone who takes orders and brings or sends them: a kitchen, a farm, a maker or a small shop.",
-    features: ["Add, edit and remove orders and what is in them, with Undo", "Drag an order from New to Delivered", "See what goes out today and next, late ones first", "Open an order to see its total, change its status and mark it paid", "Search customers, addresses and items; filter by status or payment", "Say how often a standing order comes back: once it is delivered, the next one is there with its day", "Put in what a customer had the last time with one press"],
-    rules: ["Total: for each item, the amount times the price, added up", "Not paid yet: the totals of all orders that say Not paid", "The board leaves out orders delivered more than two weeks ago"],
+    features: ["Add, edit and remove orders and what is in them, with Undo", "Drag an order from New to Delivered", "See what goes out today and next, late ones first", "Open an order to see its total, change its status and mark it paid", "Search customers, addresses and items; filter by status or payment", "Take a deposit or a payment in parts: how much came in on which day, and what is still to pay", "Say how often a standing order comes back: once it is delivered, the next one is there with its day", "Put in what a customer had the last time with one press"],
+    rules: ["Total: for each item, the amount times the price, added up", "Not paid yet: what is still to pay of all orders, which is the total less what came in", "The payment that completes the total makes an order paid; one that says Paid is, whatever came in", "The board leaves out orders delivered more than two weeks ago"],
     widget: "open orders, the soonest delivery first", doneWhen: ["Adding 2 of an item at 10 to an order raises its Total by 20"],
   },
 };

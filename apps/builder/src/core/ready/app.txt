@@ -581,7 +581,7 @@ function drawRecord() {
   $("record-why").replaceChildren(...(why ? [`${why.text} `, ...(mini.can("edit", table, id) ? [button("Undo", "quiet link", () => why.undo())] : [])] : []));
 //#end
   // The choices people change most; the rest is under Edit.
-  $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
+  $("record-quick").replaceChildren(...(/*#picks*/about.picks?.(r) || /*#end*/about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
     if (!options.includes(r[field])) options.push(r[field]);
     const select = make("select", "field", ...options.map((x) => new Option(x, x)));

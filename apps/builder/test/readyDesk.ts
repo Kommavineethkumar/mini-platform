@@ -9,7 +9,7 @@ export const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() 
 
 export type By = Awaited<ReturnType<typeof hands>>;
 export async function desk(id: string, as: (by: By) => Promise<void>, seed: Record<string, unknown> = {}) {
-  const html = (await makeReady(id)).html.replace(/^const TABLES = \{[\s\S]*?^\};$/m, (line) => `${line}\nwindow.kept = TABLES;`);
+  const html = (await makeReady(id)).html.replace(/^const TABLES = \{[\s\S]*?^\};$/m, (line) => `${line}\nwindow.kept = TABLES;\nwindow.saved = (key) => load(key, null);`);
   const { win, close } = await openApp(html, Object.fromEntries(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)])));
   try { await as(hands(win)); } finally { await close(); }
 }
@@ -25,7 +25,7 @@ function hands(win: Awaited<ReturnType<typeof openApp>>["win"]) {
     kept: (win as unknown as { kept: Record<string, Kept> }).kept,
     text: (sel: string) => every(sel).filter(shown).map(words).join("|"),
     rows: () => every("main li").filter(shown).map(words),
-    stored: (key: string) => JSON.parse(win.localStorage.getItem(`app:${key}`) ?? "null") as unknown,
+    saved: (key: string) => (win as unknown as { saved(k: string): unknown }).saved(key),
     async press(said: string) { find("button, [role=tab]", (b) => words(b) === said || b.getAttribute("aria-label") === said, said).click(); await drawn(); },
     /** A record's own page. */
     async open(name: string) { find("li .open, .mk-card button, .mk-card", (b) => words(b).includes(name), name).click(); await drawn(); },

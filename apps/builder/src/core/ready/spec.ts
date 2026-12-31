@@ -122,6 +122,8 @@ export interface ReadyPage {
   sub?: Js;
   /** Choices changed on the page itself. */
   quick?: readonly string[];
+  /** Which of those there are for this record, where one can say nothing more: how an order is paid, once its payments say so. */
+  picks?: Js;
   figures?: Js;
   /** Fields shown beside their names, or a name and what it says. */
   facts: readonly (string | readonly [string, Js])[];

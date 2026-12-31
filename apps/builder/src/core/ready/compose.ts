@@ -159,6 +159,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     return [t, {
       sub: p.sub,
       quick: p.quick?.map((f) => field(t, f).name),
+      picks: p.picks,
       figures: p.figures,
       facts: p.facts.map(named),
       texts: p.texts.map(named),
@@ -229,6 +230,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   if (spec.hands) uses.add("hands");
   if (Object.values(spec.pages).some((p) => p.others)) uses.add("others");
   if (Object.values(spec.pages).some((p) => p.acts)) uses.add("acts");
+  if (Object.values(spec.pages).some((p) => p.picks)) uses.add("picks");
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.stays))) uses.add("stays");
   // Helpers an app's own words call.
   for (const [part, call] of [["money", /\bCASH\b/], ["total", /\btotal\(/], ["time", /\b(?:day|clock|dayGroup)\(/], ["photo", /\battached\(/], ["few", /\bfew\(/], ["often", /\boften\(/],
