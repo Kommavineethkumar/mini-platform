@@ -391,6 +391,17 @@ describe("Model step: zero-config", () => {
     expect(button("Do it later")).toBeTruthy();
   });
 
+  it("puts the keyboard on the step, not on a choice in a closed More options", async () => {
+    mockHost({ detected: withEnvKey });
+    localStorage.setItem("mini.onboarding.progress", JSON.stringify({ v: 1, start: "me", step: "model" }));
+    // As a browser has it: nothing in a closed disclosure takes focus.
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, o?: FocusOptions) { if (!this.closest("details:not([open])")) focus.call(this, o); });
+    await act(() => { render(h(OnboardingPage, ctx() as never), root); });
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector(".onb-step"));
+  });
+
   it("Continue connects a key that was pasted, and goes nowhere while it is not taken", async () => {
     mockHost({ discovery: { runtimes: [] } });
     const add = vi.spyOn(api, "addProvider").mockRejectedValueOnce(new Error("Mini could not save it.")).mockResolvedValue({ id: "p1" } as never);

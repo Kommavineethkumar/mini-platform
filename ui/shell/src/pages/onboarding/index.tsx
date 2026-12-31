@@ -221,12 +221,12 @@ export function OnboardingPage(props: PageProps) {
     setAnnounce(heading && !(firstPaint.current && step === "welcome") ? heading : "");
     if (firstPaint.current) { firstPaint.current = false; if (step === "welcome") return; }
     if (!root || root.contains(document.activeElement) || root.querySelector('[aria-invalid="true"]')) return;
-    // A field in a closed "More options" cannot take focus.
-    const fields = root.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)');
+    // Nothing in a closed "More options" can take focus, a field or a choice.
+    const open = (q: string) => [...root.querySelectorAll<HTMLElement>(q)].find((f) => !f.closest("details:not([open])"));
     const first =
-      [...fields].find((f) => !f.closest("details:not([open])")) ??
-      root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ??
-      root.querySelector<HTMLElement>('[role="radio"]:not(:disabled)');
+      open('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)') ??
+      open('[role="radio"][aria-checked="true"]:not(:disabled)') ??
+      open('[role="radio"]:not(:disabled)');
     (first ?? root).focus({ preventScroll: true });
   }, [step]);
   /** Enter anywhere outside a field or control (and with no dialog open) runs the step's primary action. */
@@ -531,7 +531,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     if (direction === "back") c.back(); else c.next();
   };
   return (
-    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you. Untick any you do not want." left={stepText(c)}
+    <Frame title="Pick your starter apps" sub="The starter apps are picked for you. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
         <Button kind="ghost" onClick={() => leave("skip")}>Continue without apps</Button>
@@ -851,7 +851,7 @@ export function ModelStep(c: Ctx) {
             ))}
           </div>
           <div class="onb-mode">
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div>
               <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
