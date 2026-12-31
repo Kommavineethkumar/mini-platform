@@ -64,11 +64,12 @@ export function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["boa
 }
 /** A board as it was read. `name`: what the project, else the workspace, is called. */
 export type NamedBoard = BoardTasks & { name?: string };
-/** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out. */
+/** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out, and the samples a new board starts with (`starter`), which are not work. */
 export async function board(client: Client, c: Context, mine = false): Promise<NamedBoard> {
   if (personal(c)) {
     const r = await client.invoke<BoardAnswer>("teamboard.tasks.list.v1", { limit: 500 });
-    return { tasks: mine ? r.tasks.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
+    const own = r.tasks.filter(t => (t as { starter?: unknown } | null)?.starter !== true);
+    return { tasks: mine ? own.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : own, columns: r.board.columns, doneColumn: doneOf(r.board) };
   }
   const r = await client.request<BoardAnswer>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
   if (!Array.isArray(r?.board?.columns) || !r.board.columns.every(column => typeof column?.id === "string")

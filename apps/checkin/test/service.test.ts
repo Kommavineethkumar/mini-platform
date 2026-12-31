@@ -53,6 +53,15 @@ describe("gather", () => {
     expect(g.state).toEqual({ board: "ok", schedule: "unavailable", agent: "unavailable", focus: "unavailable", notes: "ok" });
     expect(g.items.map(i => i.source).sort()).toEqual(["board", "notes"]);
   });
+  it("leaves out the samples a new board starts with", async () => {
+    const task = (id: string, title: string, over = {}) => ({ id, title, column: "Doing", columnId: "doing", updatedAt: Date.now(), ...over });
+    const invoke = vi.fn(async (action: string) => {
+      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: [task("s", "Write down one thing to finish this week", { starter: true }), task("p", "Buy paint")] };
+      throw new Error("not here");
+    });
+    const g = await gather({ invoke } as unknown as Client, { workspace: "local:x" });
+    expect(g.items.filter(i => i.source === "board").map(i => i.title)).toEqual(["Buy paint"]);
+  });
   it("lists to-dos before the notes they are in, and Notes is here when any of its answers came", async () => {
     const asked: Record<string, unknown> = {}, now = new Date(2026, 11, 24, 10).getTime(), last = new Date(2026, 11, 23, 17).getTime();
     const invoke = vi.fn(async (action: string, input: unknown) => {
