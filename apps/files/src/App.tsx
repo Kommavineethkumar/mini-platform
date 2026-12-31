@@ -7,7 +7,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, keptOrder, orderWords, previewOf, readOrder, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Order, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, holdsNoWords, isImage, keptOrder, orderWords, previewOf, readOrder, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, wordsOutOfReach, type Checkpoint, type FileEntry, type Order, type Preview, type RestoreReview, type SortBy } from "./core";
 import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { KeysDialog, FolderPicker, TrashSheet, PageView } from "./later";
@@ -116,6 +116,8 @@ import { useEditFade } from "./motion";
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
+/** A film, a zip or a Word file that is empty is a download that failed, not a page to write on. */
+const noPage = (path: string) => holdsNoWords(path) || wordsOutOfReach(path);
 /** The file is not there any more. A worker's own code does not reach the view, so its words count too (worker.ts, files.read.v1). */
 const isGone = (e: unknown) => (e as { code?: unknown } | null)?.code === "not_found" || /(no longer exists|is not an accessible folder)\.$/.test(String((e as { message?: unknown } | null)?.message ?? ""));
 /** Whether a file is still in its folder, and whether that folder is there: a copy can only go where the folder still is. */
@@ -2476,8 +2478,11 @@ export function App() {
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} />;
     if (preview.kind === "binary" || preview.kind === "oversize") return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]} />;
-    if (!edit && preview.size === 0 && !preview.content && !preview.rows?.length) return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title="This file is empty" body={rawText(preview) === undefined ? undefined : "What you write in it shows here."}
-      action={rawText(preview) === undefined ? tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0] : { label: "Write in it", icon: "edit", onClick: startEdit }} />;
+    if (!edit && preview.size === 0 && !preview.content && !preview.rows?.length) {
+      const writable = rawText(preview) !== undefined && !noPage(selection);
+      return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title="This file is empty" body={writable ? "What you write in it shows here." : undefined}
+        action={writable ? { label: "Write in it", icon: "edit", onClick: startEdit } : tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]} />;
+    }
     if (preview.kind === "csv") {
       const rows = preview.rows ?? [], figures = numberColumns(rows);
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
@@ -2782,7 +2787,7 @@ export function App() {
       </section>
       {ahead !== undefined && <Ahead host={columnsHost} folder={ahead} />}
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{!foreign && !changed.gone && look.buttons(selection)}{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}{views.wide && !panelUp && !edit && selection && <IconButton icon="x" label="Close the preview" shortcut="Escape" onClick={closePreview} />}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{!foreign && !changed.gone && look.buttons(selection)}{selection && rawText(preview) !== undefined && (edit || preview?.size !== 0 || !noPage(selection)) && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}{views.wide && !panelUp && !edit && selection && <IconButton icon="x" label="Close the preview" shortcut="Escape" onClick={closePreview} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>

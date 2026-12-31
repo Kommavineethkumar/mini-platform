@@ -23,7 +23,7 @@ document.body.append(host);
 beforeEach(async () => {
   vi.useFakeTimers();
   apiMocks.search.mockClear();
-  apiMocks.list.mockImplementation(async (path: string) => ({ path, entries: path ? [row(`${path}/plan.md`, "file")] : [row("Trips", "dir"), row("empty.md", "file"), row("empty.csv", "file")] }));
+  apiMocks.list.mockImplementation(async (path: string) => ({ path, entries: path ? [row(`${path}/plan.md`, "file")] : [row("Trips", "dir"), row("empty.md", "file"), row("empty.csv", "file"), row("film.mp4", "file")] }));
   await act(async () => { render(<App />, host); });
   await settle();
 });
@@ -61,6 +61,10 @@ it("says that an empty file is empty, and starts writing in it", async () => {
   await open("empty.csv");
   expect(host.querySelector(".preview-column")?.textContent).toContain("This file is empty");
   expect(button("Write in it")).toBeUndefined();
+  // An empty film is a download that failed, not a page.
+  await open("film.mp4");
+  expect(host.querySelector(".preview-column")?.textContent).toContain("This file is empty");
+  expect([button("Write in it"), button("Edit")]).toEqual([undefined, undefined]);
   await open("empty.md");
   expect(host.querySelector(".preview-column")?.textContent).toContain("This file is empty");
   await act(async () => { button("Write in it")?.click(); });
