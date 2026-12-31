@@ -126,7 +126,7 @@ import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, givenBefore, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
-import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
+import { cutWords, keepable, type KeptWork, type Unfinished } from "../core/app/unfinished";
 import { useUnfinished } from "./useUnfinished";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, thenShareParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
@@ -1226,6 +1226,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!tgRun) endTogether(tg.current, "stopped");
     // A session's turn belongs to its group, which asks again itself: nothing of it waits here.
     const keeps = tgRun ? undefined : unfinished.begin(base, ask, { ...(answered?.question ? { answered: answered.question } : {}), ...(from ? { from } : {}) });
+    // Until the change is made, or what there is of it can be gone on with, its words are kept as those in the box are: with Mini closed,
+    // or another app opened, they are in the box again.
+    const place = base.app && !tgRun ? base.projectId : undefined, said = splitPointed(ask).said.trim();
+    const holdWords = () => { if (place && said && !keptWords.of(place)) keptWords.put(place, said); };
+    const letGoWords = () => { if (place && said && keptWords.of(place)?.trim() === said) keptWords.put(place, ""); };
+    holdWords();
     let tgEnd: TogetherEnd = "stopped";
     if (tgRun) {
       tgRun.fresh = !base.app;
@@ -1282,7 +1288,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // The finished app is read once against the plan's "done when" list.
         review: true,
         ...(from ? { resume: from } : {}),
-        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) keeps.onKeep(work); } } : {}),
+        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) { keeps.onKeep(work); if (keepable(work)) letGoWords(); } } } : {}),
         onDone: (line) => { if (live()) setRunning((r) => r && { ...r, done: [...(r.done ?? []), line] }); },
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         // Other people use the app, also when it was shared from the Builder of a teammate it is built with: what the change means for
@@ -1386,6 +1392,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
+        letGoWords();
         if (material && base.projectId) origins.built(base.projectId);
         if (base.projectId) backgrounds.current.delete(base.projectId);
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
@@ -1426,6 +1433,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
         setUnsent({ ask, message: failedWords(result.problems[0], Boolean(currentDraft.current?.app)) });
+        holdWords();
         outcome.current = declined.current ? "declined" : "unsent";
         tgEnd = "failed";
       } else {
@@ -1438,7 +1446,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       // The model may not be used: Builder says so at the top, and what there is waits until it may.
       const refused = e instanceof engine.ModelAccessError, message = noAnswerWords(e);
       if (refused) setModelStatus({ access: "denied", message: e.message });
-      if (!keeps?.end("failed", refused ? undefined : message) && !refused) setUnsent({ ask, message });
+      if (!keeps?.end("failed", refused ? undefined : message)) {
+        if (!refused) setUnsent({ ask, message });
+        holdWords();
+      }
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -2076,6 +2087,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
       if (switchSeq.current !== seq) return;
       stored.current = next;
+      // A change that did not go through, or waits in the box: its words are there again.
+      const waits = next.app && next.projectId && !runCtl.current ? keptWords.of(next.projectId) : undefined;
+      if (waits && next.projectId && !typed.current.get(next.projectId)) typed.current.set(next.projectId, waits);
       setNewChat((c) => (c?.project ? c : null));
       update(next);
       setProblem(undefined);
