@@ -26,7 +26,7 @@ const LAST_MONTH_DAYS = 6;
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const FEW = ["", "", "two", "three", "four", "five", "six"];
 
-/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
+/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025, 2026-12-03 or 31/12/2026. Null when none is certain. */
 export function takeDay(text: string, today: string): { rest: string; date: string } | null {
   const found = (at: number, date: string | null): { rest: string; date: string } | null => {
     if (!date) return null;
@@ -60,6 +60,13 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);
+
+  // "31/12/2026" is one day however it is written. "03/12/2026" can be two, so it stays in the words.
+  const figures = /(?:^|\s)(\d{1,2})([./-])(\d{1,2})\2(20\d\d)$/.exec(text);
+  if (figures) {
+    const [a, b, year] = [Number(figures[1]), Number(figures[3]), Number(figures[4])];
+    return a > 12 ? found(figures.index, makeDay(year, b, a)) : b > 12 && figures[2] !== "." ? found(figures.index, makeDay(year, a, b)) : null;
+  }
 
   // "3 dec 25" could be the 3rd or the 25th.
   const unclear = /(?:^|\s)\d{1,2}(?:st|nd|rd|th)?\s+(\p{L}+)\.?\s+\d{1,2}$/u.exec(text);

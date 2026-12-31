@@ -168,7 +168,7 @@ type DateParts = { date: string | null } | { a: number; b: number; year: number 
 
 /** A day as files write it. `03/12/2026` comes back as its parts: which one is the month is a question for the whole file. */
 function dateParts(cell: string): DateParts | null {
-  const t = cell.replace(/[T ]\d{1,2}:\d\d.*$/, "").trim();
+  const t = cell.replace(/[T ]\d{1,2}:\d\d.*$/, "").trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? +(?=\S+ )/i, "");
   // Two digits: 99 has been, and 70 is the first year an entry can be in.
   const full = (y: string): number => (y.length === 2 ? (Number(y) >= 70 ? 1900 : 2000) + Number(y) : Number(y));
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t);

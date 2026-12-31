@@ -104,6 +104,9 @@ describe("a bank's file", () => {
     // A cell that really holds more than one line, or doubled marks, is one cell as before.
     expect(read('Date,Description,Amount\n2026-01-01,"Rent\nfor ""May"" , June" ,900\n2026-01-02,"5"" pipe","1,250.00"', USD).rows.map((r) => r[1])).toEqual([90_000, 125_000]);
   });
+  it("reads days with their weekday in front", () => {
+    expect(read("Date,Description,Amount\nThu 31 Dec 2026,Rent,900\n\"Friday, 1 January 2027\",Tea,2.50\n\"Sat, Jan 2, 2027\",Bus,3\n", USD).rows.map((r) => r[0])).toEqual(["2026-12-31", "2027-01-01", "2027-01-02"]);
+  });
   it("reads tabs, bars, Windows line ends and a mark at the front", () => {
     for (const d of ["\t", "|", ";"]) expect(read(`\ufeffDate${d}Description${d}Amount\r\n13/01/2026${d}A, B${d}5.50\r\n`, USD).rows).toEqual([["2026-01-13", 550, "A, B"]]);
   });
