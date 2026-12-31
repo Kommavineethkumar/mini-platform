@@ -1,1 +1,1 @@
-minor: Shared sessions: read who deleted a card you wrote and put it back, keep what a teammate wrote on a card you delete, start and finish rounds once when two people press together, and nothing hidden shows in Changes
+minor: Shared sessions: read who deleted a card you wrote and put it back, keep what a teammate wrote on a card you delete, and nothing hidden shows in Changes
