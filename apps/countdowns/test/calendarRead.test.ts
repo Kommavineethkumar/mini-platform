@@ -70,6 +70,37 @@ describe("how it comes round", () => {
   });
 });
 
+describe("the next time of what a countdown cannot repeat", () => {
+  const at = (now: Date, ...events: string[][]) => readCalendar(file(...events.map((e) => ["SUMMARY:X", ...e])), now.getTime()).found.map((f) => f.fields.date);
+  it("goes by an end and by days left out that are told in UTC", () => {
+    clock("Australia/Sydney");
+    // The last one is on Monday at 8, which is Sunday in UTC.
+    expect(at(new Date(2026, 11, 31, 10), ["DTSTART;TZID=Australia/Sydney:20261207T080000", "RRULE:FREQ=WEEKLY;UNTIL=20270103T210000Z"])).toEqual(["2027-01-04"]);
+    clock("America/New_York");
+    expect(at(new Date(2027, 0, 5, 9), ["DTSTART;TZID=America/New_York:20261207T200000", "RRULE:FREQ=DAILY;UNTIL=20270105T045959Z"])).toEqual([]);
+    expect(at(new Date(2027, 0, 4, 9), ["DTSTART;TZID=America/New_York:20261207T200000", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE", "EXDATE:20270105T010000Z"])).toEqual(["2027-01-06"]);
+  });
+  it("is today or later here, though it is another day where it is", () => {
+    clock("America/Los_Angeles");
+    expect(at(new Date(2027, 0, 1, 9), ["DTSTART;TZID=Asia/Tokyo:20270101T080000", "RRULE:FREQ=WEEKLY;INTERVAL=2"])).toEqual(["2027-01-14"]);
+    clock("Asia/Kolkata");
+    expect(at(new Date(2027, 0, 5, 7), ["DTSTART;TZID=America/New_York:20270104T220000", "RRULE:FREQ=WEEKLY;INTERVAL=2"])).toEqual(["2027-01-05"]);
+  });
+  it("counts every second week from the day the file's weeks begin on", () => {
+    const rule = (more: string) => at(new Date(2026, 11, 31, 9), ["DTSTART;VALUE=DATE:20261202", `RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,WE${more}`]);
+    expect([rule(";WKST=SU"), rule(";WKST=MO"), rule("")]).toEqual([["2027-01-10"], ["2027-01-03"], ["2027-01-03"]]);
+  });
+  it("is the one that was moved, and not one that was called off", () => {
+    const series = ["UID:a", "DTSTART;VALUE=DATE:20261222", "RRULE:FREQ=WEEKLY;INTERVAL=2"], now = new Date(2027, 0, 1, 7);
+    expect(at(now, series, ["UID:a", "RECURRENCE-ID;VALUE=DATE:20270105", "DTSTART;VALUE=DATE:20270107"])).toEqual(["2027-01-07"]);
+    expect(at(now, series, ["UID:a", "RECURRENCE-ID;VALUE=DATE:20270105", "DTSTART;VALUE=DATE:20270105", "STATUS:CANCELLED"])).toEqual(["2027-01-19"]);
+  });
+  it("leaves out the months without a 31st, as the calendar does", () => {
+    expect(at(new Date(2027, 1, 1, 9), ["DTSTART;VALUE=DATE:20261231", "RRULE:FREQ=MONTHLY"])).toEqual(["2027-03-31"]);
+    expect(at(new Date(2027, 1, 1, 9), ["DTSTART;VALUE=DATE:20261231", "RRULE:FREQ=MONTHLY;BYMONTHDAY=31"])).toEqual(["2027-03-31"]);
+  });
+});
+
 it("brings this app's own file back as it was: birthdays with their year, the 31st, steps and times", () => {
   const all: Fields[] = [{ name: "Mum's birthday", date: "1960-02-03", yearly: true }, { name: "Leap", date: "2020-02-29", yearly: true }, { name: "Rent", date: "2026-10-31", every: "month" }, { name: "Bins", date: "2026-12-29", every: "week" }, { name: "Exam", date: "2027-03-14", time: "09:30", note: "Room 4; bring\na pen" },
     { name: "Trip (Lisbon)", date: "2027-05-03", steps: [{ text: "Book, soon", date: "2027-03-01" }, { text: "Pack", date: "2027-05-01" }] }];

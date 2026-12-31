@@ -10,7 +10,7 @@ export interface CalendarRead { found: Found[]; /** Left out: without a name or 
 
 interface Line { params: Map<string, string>; value: string }
 /** An event, or a part of a time zone: its lines by their names, the first of each, and the days taken out of a series. */
-interface Block { lines: Map<string, Line>; except: string[] }
+interface Block { lines: Map<string, Line>; except: Moment[] }
 const DAY = 86_400_000, WEEK = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 function lineOf(raw: string): [string, Line] | null {
@@ -36,19 +36,20 @@ function momentIn(value: string): Moment | null {
 
 // ---------------------------------------------------------------- how it comes round
 
-interface Rule { freq: string; interval: number; count?: number; until?: string; byDay: { n: number; day: number }[]; byMonth: number[]; byMonthDay: number[]; last: boolean; /** It has a part that is not known here. */ odd: boolean }
-function ruleIn(value: string): Rule {
+interface Rule { freq: string; interval: number; count?: number; until?: string; byDay: { n: number; day: number }[]; byMonth: number[]; byMonthDay: number[]; last: boolean; /** The day its weeks begin on: every second week is another one from Sunday than from Monday. */ from: number; /** It has a part that is not known here. */ odd: boolean }
+/** `dayAt`: the day that an end told in UTC falls on where the series is. */
+function ruleIn(value: string, dayAt = (m: Moment): string => m.day): Rule {
   const p = new Map(value.toUpperCase().split(";").map((x) => x.split("=") as [string, string | undefined])), numbers = (k: string) => (p.get(k) ?? "").split(",").filter(Boolean).map(Number);
   const byDay = (p.get("BYDAY") ?? "").split(",").filter(Boolean).map((x) => ({ n: Number(x.slice(0, -2)) || 0, day: WEEK.indexOf(x.slice(-2)) }));
-  const byMonthDay = numbers("BYMONTHDAY"), setPos = p.get("BYSETPOS");
-  return { freq: p.get("FREQ") ?? "", interval: Math.max(1, Number(p.get("INTERVAL")) || 1), byDay, byMonth: numbers("BYMONTH"), byMonthDay, last: setPos === "-1", ...(p.has("COUNT") ? { count: Number(p.get("COUNT")) || 1 } : {}), ...(p.has("UNTIL") ? { until: momentIn(p.get("UNTIL") ?? "")?.day ?? "0000" } : {}),
+  const byMonthDay = numbers("BYMONTHDAY"), setPos = p.get("BYSETPOS"), from = WEEK.indexOf(p.get("WKST") ?? ""), until = momentIn(p.get("UNTIL") ?? "");
+  return { freq: p.get("FREQ") ?? "", interval: Math.max(1, Number(p.get("INTERVAL")) || 1), byDay, byMonth: numbers("BYMONTH"), byMonthDay, last: setPos === "-1", from: from < 0 ? 1 : from, ...(p.has("COUNT") ? { count: Number(p.get("COUNT")) || 1 } : {}), ...(p.has("UNTIL") ? { until: until ? dayAt(until) : "0000" } : {}),
     odd: !/^(?:DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(p.get("FREQ") ?? "") || byDay.some((d) => d.day < 0) || (setPos !== undefined && !(setPos === "-1" && byMonthDay.length > 0 && !byDay.length)) || ["BYWEEKNO", "BYYEARDAY", "BYHOUR", "BYMINUTE", "BYSECOND"].some((k) => p.has(k)) };
 }
 const monthLength = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
 /** Whether a series that began on `start` is on `day` too. */
 function isOn(r: Rule, start: string, day: string): boolean {
-  const [y1, m1, d1] = parts(start), [y, m, d] = parts(day), months = (y - y1) * 12 + m - m1, length = monthLength(y, m), week = weekdayOf(day);
-  const steps = r.freq === "DAILY" ? daysBetween(start, day) : r.freq === "WEEKLY" ? daysBetween(addDays(start, -((weekdayOf(start) + 6) % 7)), addDays(day, -((week + 6) % 7))) / 7 : r.freq === "MONTHLY" ? months : y - y1;
+  const [y1, m1, d1] = parts(start), [y, m, d] = parts(day), months = (y - y1) * 12 + m - m1, length = monthLength(y, m), week = weekdayOf(day), weekOf = (x: string) => addDays(x, -((weekdayOf(x) - r.from + 7) % 7));
+  const steps = r.freq === "DAILY" ? daysBetween(start, day) : r.freq === "WEEKLY" ? daysBetween(weekOf(start), weekOf(day)) / 7 : r.freq === "MONTHLY" ? months : y - y1;
   if (steps < 0 || steps % r.interval) return false;
   if (r.byMonth.length ? !r.byMonth.includes(m) : r.freq === "YEARLY" && !r.byDay.some((x) => x.n) && m !== m1) return false;
   if (r.byMonthDay.length) {
@@ -82,7 +83,8 @@ function roundOf(r: Rule, start: string): Pick<Fields, "yearly" | "every"> | nul
   if (r.byDay.length) return null;
   // The 31st, or the last day of a month without one, is written as the last of several days.
   const same = only(r.byMonthDay, d) || (r.last && Math.max(...r.byMonthDay) === d);
-  if (r.freq === "MONTHLY") return same && !r.byMonth.length ? { every: "month" } : null;
+  // Every month "on the 31st" leaves the shorter months out, and a countdown would come on their last day.
+  if (r.freq === "MONTHLY") return same && (d < 29 || r.last) && !r.byMonth.length ? { every: "month" } : null;
   return r.freq === "YEARLY" && only(r.byMonth, m) && (same || (m === 2 && d === 29 && only(r.byMonthDay, -1))) ? { yearly: true } : null;
 }
 
@@ -113,12 +115,20 @@ function offsetFrom(zone: readonly Block[], day: string): number | null {
   return offset;
 }
 
+const zoneNamed = (tzid: string): string | undefined => canonicalZone(tzid) ?? canonicalZone(/([A-Za-z_]+\/[A-Za-z_-]+(?:\/[A-Za-z_-]+)?)$/.exec(tzid)?.[1] ?? "?") ?? undefined;
+/** The day in a zone at a moment told in UTC, as the end of a series and the days left out of it often are. */
+function dayThere(m: Moment, tzid: string | undefined, zones: ReadonlyMap<string, readonly Block[]>): string {
+  if (!m.utc || !m.time || !tzid) return m.day;
+  const [y, mo, d] = parts(m.day), at = Date.UTC(y, mo - 1, d, Number(m.time.slice(0, 2)), Number(m.time.slice(3))), zone = zoneNamed(tzid);
+  return new Date(zone ? wallIn(zone, at) : at + (offsetFrom(zones.get(tzid) ?? [], m.day) ?? 0)).toISOString().slice(0, 10);
+}
+
 /** The day and time on this computer's clock. A time in no zone, or in one that nobody here knows, is taken as it stands. */
 function here(day: string, time: string, utc: boolean, tzid: string | undefined, zones: ReadonlyMap<string, readonly Block[]>): { day: string; time: string } {
   const [y, m, d] = parts(day), wall = Date.UTC(y, m - 1, d, Number(time.slice(0, 2)), Number(time.slice(3)));
   let at: number | null = utc ? wall : null;
   if (at === null && tzid) {
-    const zone = canonicalZone(tzid) ?? canonicalZone(/([A-Za-z_]+\/[A-Za-z_-]+(?:\/[A-Za-z_-]+)?)$/.exec(tzid)?.[1] ?? "?"), offset = zone ? null : offsetFrom(zones.get(tzid) ?? [], day);
+    const zone = zoneNamed(tzid), offset = zone ? null : offsetFrom(zones.get(tzid) ?? [], day);
     at = zone ? instantIn(zone, wall) : offset === null ? null : wall - offset;
   }
   if (at === null) return { day, time };
@@ -140,7 +150,7 @@ function blocksIn(text: string): { events: Block[]; zones: Map<string, Block[]> 
       if (now?.kind === "VEVENT") events.push(now.block);
       else if (now?.kind === "VTIMEZONE") zones.set(now.block.lines.get("TZID")?.value.trim() ?? "", now.parts);
       else if (now && open.at(-1)?.kind === "VTIMEZONE") open.at(-1)?.parts.push(now.block);
-    } else if (now && name === "EXDATE") now.block.except.push(...line.value.split(",").flatMap((v) => momentIn(v)?.day ?? []));
+    } else if (now && name === "EXDATE") now.block.except.push(...line.value.split(",").flatMap((v) => momentIn(v) ?? []));
     else if (now && !now.block.lines.has(name)) now.block.lines.set(name, line);
   }
   return { events, zones };
@@ -154,13 +164,15 @@ export function readCalendar(text: string, now: number): CalendarRead {
   const { events, zones } = blocksIn(text.replace(/^\uFEFF/, "")), today = localDay(now), found: Found[] = [], own = new Map<string, Found>(), steps: Block[] = [];
   if (!events.length) throw problem("There are no events in this file.");
   const series = new Set(events.filter((e) => !e.lines.has("RECURRENCE-ID")).map((e) => words(e, "UID"))), ids = new Set(series);
+  const moved = new Map<string, Block[]>();
+  for (const e of events) if (e.lines.has("RECURRENCE-ID")) moved.set(words(e, "UID"), [...(moved.get(words(e, "UID")) ?? []), e]);
   let left = 0;
   for (const e of events) {
     const uid = words(e, "UID");
     // One time of a series that was moved: the series stands for it.
     if (e.lines.has("RECURRENCE-ID") && series.has(uid)) continue;
     if (uid.endsWith(OWN) && ids.has(uid.replace(/\.[\w-]+(?=@)/, "")) && /\.[\w-]+@/.test(uid)) { steps.push(e); continue; }
-    const one = foundIn(e, zones, today);
+    const one = foundIn(e, zones, today, moved.get(uid));
     if (!one) { left++; continue; }
     found.push(one);
     if (uid.endsWith(OWN)) own.set(uid, one);
@@ -174,7 +186,8 @@ export function readCalendar(text: string, now: number): CalendarRead {
   return { found: found.sort((a, b) => (a.fields.date < b.fields.date ? -1 : a.fields.date > b.fields.date ? 1 : 0)), left };
 }
 
-function foundIn(e: Block, zones: ReadonlyMap<string, readonly Block[]>, today: string): Found | null {
+/** `moved`: single times of the series that were moved or called off. */
+function foundIn(e: Block, zones: ReadonlyMap<string, readonly Block[]>, today: string, moved: readonly Block[] = []): Found | null {
   const line = e.lines.get("DTSTART"), start = momentIn(line?.value ?? ""), name = words(e, "SUMMARY").replace(/\s+/g, " ");
   if (!line || !start || !name || /^CANCELLED$/i.test(words(e, "STATUS"))) return null;
   const end = momentIn(e.lines.get("DTEND")?.value ?? ""), rrule = e.lines.get("RRULE")?.value, place = words(e, "LOCATION").replace(/\s+/g, " "), about = plain(words(e, "DESCRIPTION"));
@@ -185,7 +198,7 @@ function foundIn(e: Block, zones: ReadonlyMap<string, readonly Block[]>, today: 
     isDay(date) ? { fields: { name, date, ...(time ? { time } : {}), ...more, ...(place || about ? { note: [place, about].filter(Boolean).join("\n") } : {}) }, ...(next ? { next } : {}) } : null;
   if (!rrule) { const at = onClock(start.day); return made(at.day, at.time, {}); }
   // A year before the days known here says only that there is none.
-  const rule = ruleIn(rrule), said = momentIn(e.lines.get("X-MINI-DATE")?.value ?? "")?.day, first = known(start.day) ? start.day : `${start.day.endsWith("-02-29") ? "2000" : String(Number(today.slice(0, 4)) - 1)}${start.day.slice(4)}`;
+  const there = (m: Moment) => (start.time ? dayThere(m, line.params.get("TZID"), zones) : m.day), rule = ruleIn(rrule, there), said = momentIn(e.lines.get("X-MINI-DATE")?.value ?? "")?.day, first = known(start.day) ? start.day : `${start.day.endsWith("-02-29") ? "2000" : String(Number(today.slice(0, 4)) - 1)}${start.day.slice(4)}`;
   // This app's own files say the day it was counted from: a birthday keeps its year, and the 31st stays the 31st.
   const day = said && isDay(said) && (rule.freq === "YEARLY" || rule.freq === "MONTHLY") ? said : first, round = roundOf(rule, day);
   if (round) {
@@ -193,8 +206,9 @@ function foundIn(e: Block, zones: ReadonlyMap<string, readonly Block[]>, today: 
     const comes = round.yearly ? nextYearly(day, today) : nextEvery(day, round.every as "week" | "month", today), at = onClock(comes);
     return made(addDays(day, daysBetween(comes, at.day)), at.time, round);
   }
-  const comes = rule.odd ? null : nextOf(rule, first, today, new Set(e.except));
-  if (!comes) return null;
-  const at = onClock(comes);
-  return made(at.day, at.time, {}, true);
+  const except = new Set([...e.except, ...moved.flatMap((m) => momentIn(m.lines.get("RECURRENCE-ID")?.value ?? "") ?? [])].map(there));
+  // Today here may be yesterday there, or tomorrow.
+  const next = (from: string): { day: string; time?: string } | null => { const comes = rule.odd ? null : nextOf(rule, first, from, except), at = comes ? onClock(comes) : null; return !comes || !at || at.day >= today ? at : next(addDays(comes, 1)); };
+  const at = next(whole ? today : addDays(today, -1)), one = at && made(at.day, at.time, {}, true);
+  return [...(one ? [one] : []), ...moved.flatMap((m) => { const f = foundIn(m, zones, today); return f && f.fields.date >= today ? [{ ...f, next: true as const }] : []; })].sort((a, b) => (a.fields.date < b.fields.date ? -1 : a.fields.date > b.fields.date ? 1 : 0))[0] ?? null;
 }
