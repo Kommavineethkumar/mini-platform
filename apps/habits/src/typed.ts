@@ -14,6 +14,8 @@ const SETS: readonly [RegExp, DayId[]][] = [
   [/[\s,]+(?:on\s+|every\s+)?(?:weekdays?|work\s?days?)\s*$/i, DAY_IDS.slice(0, 5)],
   [/[\s,]+(?:(?:on|at|every)\s+)?(?:the\s+)?weekends?\s*$/i, DAY_IDS.slice(5)],
 ];
+/** "Vitamins twice a day", "Stretch 3x a day": how many a day asks for. */
+const PER_DAY = /[\s,]+(?:(once|twice)|(\d{1,3}|one|two|three|four|five|six|seven)(?:\s+times|\s?x))(?:\s*\/\s*|\s+(?:a|per|each|every)\s+)day\s*$/i;
 const EVERY_DAY = /[\s,]+(?:every\s?day|daily|each\s+day)\s*$/i;
 /** The same said first: "every Sunday call Mum". */
 const FIRST = new RegExp(`^((?:every|each)\\s+(?:${DAY}(?:\\s*(?:,|/|&|and)\\s*(?:and\\s+)?${DAY})*|weekdays?|weekends?|day|week))\\s*,?\\s+(\\S.*)$`, "i");
@@ -52,11 +54,17 @@ export function readLine(text: string): (Details & { name: string }) | null {
     Object.assign(said, { amount: amountOf(m[1]), unit: oneLine(m[2], UNIT_MAX) });
     return true;
   };
+  const perDay = (): boolean => {
+    const times = ([, word, n]: RegExpExecArray): number => { const t = (word ?? n ?? "").toLowerCase(); return NUMBERS[t] ?? Number(t); }, m = take(PER_DAY, (x) => times(x) >= 1);
+    if (m && times(m) > 1) said.amount = times(m);
+    return !!m;
+  };
   // The amount and how often stand in either order at the end of the line.
-  if (often()) amount();
-  else if (!amount() || !often()) {
+  const counted = perDay();
+  if (often()) { if (!counted && !perDay()) amount(); }
+  else if (counted || !amount() || !often()) {
     const first = FIRST.exec(left), was = left;
-    if (first) { left = `${first[2]} ${first[1]}`; if (!often()) left = was; else if (said.amount === undefined) amount(); }
+    if (first) { left = `${first[2]} ${first[1]}`; if (!often()) left = was; else if (!counted && said.amount === undefined && !perDay()) amount(); }
   }
   const name = oneLine(left.replace(/[\s,;:.–-]+$/u, ""), NAME_MAX);
   return name ? { name, ...said } : null;
