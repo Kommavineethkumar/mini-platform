@@ -117,6 +117,19 @@ it("a section's own menu moves it, hides it with an Undo, and opens the panel at
   expect(document.activeElement).toBe(byLabel("Move Pick up where you left off"));
 });
 
+it("the Undo of a hidden part brings it back in the workspace it was hidden in, after going to another", async () => {
+  await press(byLabel("Arrange Pick up where you left off"));
+  await press(named("Hide from Home", "[role=menuitem]"));
+  act(() => { contexts.value = tree("local:two"); });
+  await settle();
+  act(() => { toasts.value.at(-1)?.onAction?.(); });
+  await settle();
+  expect(stored["home.arrange"]).toEqual({});
+  act(() => { contexts.value = tree("local:me"); });
+  await settle();
+  expect(sections()).toEqual(["now", "recent", "apps"]);
+});
+
 it("puts a cover on the head, and everything back as it was in one step that can be undone", async () => {
   act(() => { runCommand("home.arrange"); });
   await settle();

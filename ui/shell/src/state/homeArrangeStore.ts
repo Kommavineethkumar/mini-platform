@@ -110,12 +110,21 @@ export function undoArrange(): boolean {
 /** Back to the page as Mini sets it up: order, parts, cover and apps. One step for Undo. */
 export const putHomeBack = (): boolean => arrange(asSetUp, "Home is as it was");
 
-/** Hide a part from the page itself, where no panel is open to bring it back: with an Undo. */
+/** Hide a part from the page itself, where no panel is open to bring it back: with an Undo, for the workspace it was hidden in. */
 export function hidePart(id: string): void {
-  const name = homePart(id)?.name ?? "It";
-  if (!arrange((r) => showPart(r, id, false), `${name} is hidden`)) return;
+  const name = homePart(id)?.name ?? "It", at = activeContext.peek();
+  if (!at || !arrange((r) => showPart(r, id, false), `${name} is hidden`)) return;
   const mine = steps.peek()[steps.peek().length - 1];
-  toast(`${name} is hidden from Home.`, { icon: "eyeoff", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => { if (steps.peek()[steps.peek().length - 1] === mine) undoArrange(); else arrange((r) => showPart(r, id, true), `${name} is back on Home`); } });
+  const back = () => {
+    if (last() === mine && undoArrange()) return;
+    // Something else was changed since, or another workspace is in front now: only this part comes back, where it was hidden.
+    const was = recordOf(file.peek(), at.workspace), next = showPart(was, id, true);
+    if (next === was) return;
+    write(at, next);
+    steps.value = steps.peek().filter((s) => s !== mine);
+    announce(`${name} is back on Home`);
+  };
+  toast(`${name} is hidden from Home.`, { icon: "eyeoff", ttl: UNDO_MS, action: "Undo", undo: true, onAction: back });
 }
 
 /** Something was put on a part the person had hidden ("Keep on Home"): the part shows again, or it would seem lost. */
