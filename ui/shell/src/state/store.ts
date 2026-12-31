@@ -1652,7 +1652,7 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
   if (!items.length) return { accepted: [], ...(open.length ? { reason: UNDERWAY } : {}) };
   const stays = staysForUnsaved(items, o.quiet);
   if (stays) return { accepted: [], reason: stays };
-  const views = items.map((i) => toTransfer(i, titles.value[i.id]));
+  const views = items.map((i) => toTransfer(hooks.shownAs(i), titles.value[i.id]));
   if (views.some((v) => !transferFits(v))) {
     const reason = "This view has too much open in it to move to another window.";
     if (!o.quiet) toast(reason, { icon: "warn" });
@@ -1756,7 +1756,7 @@ const windowBlocked = (again: () => void) => toast("Your browser blocked the new
  * is still there). False when it could not start; failures are said in plain words.
  */
 export function tearOff(ids: readonly string[]): boolean {
-  const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
+  const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS).map((i) => hooks.shownAs(i));
   const first = items[0];
   if (!first) return false;
   if (isRuntimeWindow && items.length >= layout.value.items.length) { toast("This view is already in its own window."); return false; }
@@ -2395,8 +2395,10 @@ export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: re
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
   openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null;
   /** Another workspace's or project's view in a pane beside, asked by an app (`beside`), or words that say why not. */
-  openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
-  openFromOther: () => null, openBeside: async () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>;
+  /** The view as it is to start again in another window: with what it shows now, not what it was opened with (state/viewRows.ts). */
+  shownAs: (item: ViewItem) => ViewItem; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
+  openFromOther: () => null, openBeside: async () => null, shownAs: (item) => item, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 /** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
 export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
 function viewsClosed(items: ViewItem[], appId?: string): void {

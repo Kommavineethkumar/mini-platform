@@ -17,6 +17,7 @@ import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
+import { shownAs } from "../state/viewRows";
 import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow, popMode, toast } from "../state/store";
 import { wireRemoteSync } from "../state/remoteSync";
 import { watchAccess } from "../state/accessChanged";
@@ -46,6 +47,7 @@ export function installWindow() {
   installAddOns();
   hooks.afterApps = (ids) => { void pushAllSettings(ids); };
   hooks.pushSettings = pushSettingsNow;
+  hooks.shownAs = shownAs;
 }
 
 /** Rendered once the host has answered (App.tsx shows the boot states). */

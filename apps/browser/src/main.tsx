@@ -5,7 +5,7 @@ import "./ui/styles.css";
 import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
-import { mini, onViewParams, ready, viewInstance } from "./mini";
+import { mini, onViewParams, ready, viewInstance, viewSlot } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
@@ -35,7 +35,7 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
-import { startPaneFront } from "./paneFront";
+import { frontBefore, startPaneFront } from "./paneFront";
 import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
 import { startOpenPdf } from "./openPdf";
@@ -156,7 +156,7 @@ async function start() {
     }
     await Promise.all([
       // Private tabs last as long as any Browser view does: a hidden one still has its pages.
-      hasOtherMain(root, startup.signal).then(async (other) => boot({ wipePrivate: !(other || await otherViewHoldsPage()) })),
+      hasOtherMain(root, startup.signal).then(async (other) => boot({ wipePrivate: !(other || await otherViewHoldsPage()), front: init.view.resume && viewSlot() !== "window" ? await frontBefore() : null })),
       loadProfiles(),
       // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),

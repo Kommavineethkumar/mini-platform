@@ -1,9 +1,11 @@
 // The tab each pane shows. The tab list is shared and names one tab as the one in front, whichever pane that was; and the
 // shell gives a pane that starts again what it was opened with, which may be a link of last week. So each pane keeps the id
 // of the tab in it, and comes back on that. Ids only, never a private tab's; windows keep more (windowMemory.ts).
-import { effect } from "@preact/signals";
+import { computed, effect } from "@preact/signals";
+import { ownerOf } from "./core/ownership";
 import { KV, type Tab } from "./core/types";
 import { mini, viewInstance, viewSlot } from "./mini";
+import { owners } from "./pages";
 import { tabs } from "./state";
 
 /** Pane → its tab, the pane that changed last at the end. */
@@ -41,13 +43,18 @@ function keep(tabId: string): void {
 export function startPaneFront(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined, live = true;
   let stop = () => {};
+  // Not one that another view shows, which this pane can only point at: after a restart it would point at it again.
+  const here = computed(() => {
+    const id = tabs.value.activeId, holder = id ? ownerOf(owners.value, id, Date.now()) : null;
+    return holder && holder !== viewInstance() ? null : id;
+  });
   void frontBefore().then(() => {
     if (!live) return;
     stop = effect(() => {
-      const id = tabs.value.activeId;
+      const id = here.value;
       clearTimeout(timer);
       if (!id || !inPane()) return;
-      timer = setTimeout(() => { if (tabs.peek().activeId === id && keeps(tabs.peek().tabs.find((t) => t.id === id))) keep(id); }, WRITE_DELAY_MS);
+      timer = setTimeout(() => { if (here.peek() === id && keeps(tabs.peek().tabs.find((t) => t.id === id))) keep(id); }, WRITE_DELAY_MS);
     });
   });
   return () => { live = false; clearTimeout(timer); stop(); };

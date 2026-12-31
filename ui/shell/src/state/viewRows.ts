@@ -4,8 +4,10 @@
 // marks active). state/sidebar.ts marks the rows from here, so the lists, the pane map and the row menus all agree, and a press on
 // a row (frame/sidebar/commands.ts) finds the pane that shows it, or the pane of the app that was used last.
 import { computed, effect, signal } from "@preact/signals";
-import { CORE, columnSlots, type ShellLayout } from "./layout";
+import { CORE, columnSlots, type ShellLayout, type ViewItem } from "./layout";
+import { BROWSER_APP_ID } from "./startPage";
 import { focused, layout } from "./store";
+import { tabAdoptParams } from "./tabDrop";
 import { toolbarStates } from "./toolbar";
 
 /** What each view said it shows (`sidebar.shows`), by the view's item id; null: none of its app's rows. Memory only. */
@@ -33,6 +35,12 @@ export const viewRows = computed<ReadonlyMap<string, string | null>>(() => {
   last = next;
   return next;
 });
+
+// A Browser that moves to another window takes the tab it shows. What it was opened with is another tab by now, maybe a closed one.
+export function shownAs(item: ViewItem): ViewItem {
+  const tabId = item.appId === BROWSER_APP_ID && item.viewId === "main" ? viewRows.peek().get(item.id) : undefined;
+  return tabId ? { ...item, params: tabAdoptParams({ tabId, sourceInstance: item.id }) } : item;
+}
 
 /** What the views of one app on screen show. */
 export interface AppViews {

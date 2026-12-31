@@ -63,3 +63,13 @@ it("keeps each pane's front tab, never a private one, and nothing for a window",
   f.slot = "window"; f.me = "win1"; await S.dispatch({ type: "activate", id: "work0001", now: Date.now() } as TabAction); await wait(900);
   expect(JSON.stringify(f.store.get(KV.paneFront))).not.toContain("win1");
 });
+it("does not keep a tab that another view shows, and keeps it once it is shown here", async () => {
+  const { owners } = await import("./pages");
+  const held = (instance: string) => { owners.value = { news0001: { instance, wvId: "wv9", at: Date.now() } } as never; };
+  held("pop_win_1");
+  stop = startPaneFront(); await frontBefore(); await wait(900);
+  expect(f.store.get(KV.paneFront)).toBeUndefined();
+  held("pane1"); await wait(900);
+  expect(f.store.get(KV.paneFront)).toEqual([["pane1", "news0001"]]);
+  owners.value = {};
+});

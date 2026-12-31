@@ -967,7 +967,7 @@ export const bm = { add: addBookmark, remove: removeBookmark, restore: restoreBo
 let settingsWired = false;
 
 /** Safe to run again after a failed attempt: the settings listener is added once and tabs are only read, never rewritten. */
-export async function boot(opts: { wipePrivate: boolean }) {
+export async function boot(opts: { wipePrivate: boolean; /** The tab a pane that starts again had in it (paneFront.ts). */ front?: string | null }) {
   const init = await miniReady();
   applySettings(init.settings);
   if (standalone) {
@@ -992,7 +992,10 @@ export async function boot(opts: { wipePrivate: boolean }) {
     void enqueue(dropLostRecords);
   }
   const { shared, all } = await readSavedTabs(!opts.wipePrivate);
-  const wanted = viewParams().tabId as string | undefined;
+  // Its own tab from the first moment: the shared list names the tab in front last, whichever view that was in. A view that took
+  // that one until it had read what it was opened with left the other to say that its page is open elsewhere.
+  const params = viewParams();
+  const wanted = opts.front ?? params.tabId ?? (typeof params.url === "string" && params.fresh !== true ? all.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent)?.id : undefined);
   // The focus hint only picks which tab is active; without it the saved active tab is used.
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id && !t.snoozedUntil)) as string | undefined ?? null;
