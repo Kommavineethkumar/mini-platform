@@ -1,6 +1,6 @@
 // The events of a calendar file, to choose from before any of them is added.
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, SearchField, useFieldId } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CalendarRead } from "./calendarRead";
 import { dayFrom, fold, MANY, newCountdown, sameKey, type Fields, type Row } from "./core";
 import { localDay, plural } from "./days";
@@ -28,15 +28,18 @@ export function CalendarForm({ file, rows, onSave, onClose }: { file: Brought; /
   const [chosen, setChosen] = useState<ReadonlySet<number>>(() => new Set(free.length <= TICKED ? free.map((x) => x.at) : [])), [first] = useState(chosen);
   const [past, setPast] = useState(!coming.length), [query, setQuery] = useState(""), [most, setMost] = useState(SHOWN);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), errorId = useFieldId("cd-error");
+  // The list can be long, and what is wrong stands below it: it is brought into sight each time Add is pressed.
+  const wrong = useRef<HTMLDivElement>(null), [fails, setFails] = useState(0), fail = (said: string) => { setError(said); setFails((k) => k + 1); };
+  useEffect(() => { if (fails) wrong.current?.scrollIntoView?.({ block: "nearest" }); }, [fails]);
   const list = past ? all : coming, want = fold(query).split(/\s+/).filter(Boolean), fits = want.length ? list.filter((x) => want.every((w) => x.words.includes(w))) : list, open = fits.filter((x) => !x.had);
   const n = all.filter((x) => chosen.has(x.at)).length, every = open.length > 0 && open.every((x) => chosen.has(x.at));
   const pick = (ats: readonly number[], on: boolean) => { setError(""); setChosen((was) => { const now = new Set(was); for (const at of ats) if (on) now.add(at); else now.delete(at); return now; }); };
   async function save() {
     if (busy) return;
-    if (!n) { setError(all.every((x) => x.had) ? "All of these are in your list already." : "Choose at least one."); return; }
-    if (n > MANY) { setError(`Up to ${MANY} go in at once, and ${n} are chosen. Choose fewer, then bring the file in again for the rest.`); return; }
+    if (!n) { fail(all.every((x) => x.had) ? "All of these are in your list already." : "Choose at least one."); return; }
+    if (n > MANY) { fail(`Up to ${MANY} go in at once, and ${n} are chosen. Choose fewer, then bring the file in again for the rest.`); return; }
     setBusy(true); setError("");
-    try { await onSave(all.filter((x) => chosen.has(x.at)).map((x) => x.fields)); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await onSave(all.filter((x) => chosen.has(x.at)).map((x) => x.fields)); } catch (e) { fail(explain(e)); setBusy(false); }
   }
   return (
     <Dialog title="Add from a calendar file" sub={`${file.name} · ${plural(all.length, "event")}`} width={480} typed={chosen !== first} onClose={onClose} footer={<>
@@ -52,7 +55,7 @@ export function CalendarForm({ file, rows, onSave, onClose }: { file: Brought; /
         {fits.length > most && <div><Button size="sm" onClick={() => setMost(most + SHOWN)}>{`Show ${Math.min(SHOWN, fits.length - most)} more of ${fits.length - most}`}</Button></div>}
         {over > 0 && coming.length > 0 && <Checkbox checked={past} onChange={(on) => { setPast(on); if (!on) pick(all.filter((x) => x.over).map((x) => x.at), false); }} label={`Show ${over} that ${over === 1 ? "has" : "have"} passed too`} sub="One that you add counts up from its day" />}
         {file.left > 0 && <p class="muted">{`${plural(file.left, "event")} left out: over, cancelled, or without a name or day.`}</p>}
-        <ErrorNote id={errorId} error={error} />
+        {error && <div ref={wrong}><ErrorNote id={errorId} error={error} /></div>}
       </div>
     </Dialog>
   );

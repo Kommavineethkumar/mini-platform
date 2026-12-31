@@ -263,6 +263,13 @@ describe("a calendar file", () => {
   const choose = async (words: string, name = "Family.ics") => { const el = document.querySelector<HTMLInputElement>('input[type="file"]'); Object.defineProperty(el, "files", { configurable: true, value: [new File([words], name)] }); await act(async () => { el?.dispatchEvent(new Event("change", { bubbles: true })); }); for (let i = 0; i < 50 && !dialog() && !document.body.textContent?.includes("not a calendar file"); i++) await settle(10); };
   const boxes = () => [...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])], box = (name: string) => boxes().find((b) => b.closest("label")?.textContent?.startsWith(name)) as HTMLInputElement;
   const tick = async (name: string) => { await act(async () => { box(name).click(); }); await settle(); };
+  it("shows why too many do not go in, each time Add is pressed", async () => {
+    const seen: string[] = [], proto = Element.prototype as unknown as { scrollIntoView?: unknown }, was = proto.scrollIntoView;
+    await mount(); await choose(events(...Array.from({ length: 101 }, (_, n): [string, string] => [`E${n}`, "20270101"]))); await press("Choose all 101");
+    proto.scrollIntoView = function (this: Element) { seen.push(this.textContent ?? ""); };
+    try { await primary(); await primary(); } finally { proto.scrollIntoView = was; }
+    expect(seen).toEqual([expect.stringContaining("Up to 100 go in at once"), expect.stringContaining("Up to 100 go in at once")]);
+  });
   it("brings in the events that are chosen, keeps yearly ones yearly, and goes back with one Undo", async () => {
     await mount(); expect(nameOf(button("Add from a calendar file…"))).toBeTruthy();
     await choose(events(["Mum", "19600203", "FREQ=YEARLY"], ["Exam", "20270314"], ["Class", "20260105", "FREQ=WEEKLY;BYDAY=MO,WE"], ["Moved in", "20150606"], ["", "20270101"]));
