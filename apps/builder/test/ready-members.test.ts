@@ -170,3 +170,17 @@ it("takes a fee in parts: the rest stays to pay, a tick is the rest, and taking 
   // Both parts together are the fee.
   expect(p.text()).toMatch(/Paid1of 1Came in\$40Still to come\$0/);
 }));
+
+// Parts of 20, 20 and 10 for a fee of 40: a tick taken off said "Not paid" and took 10 away, and the tick stayed.
+it("a tick taken off means not paid, also where the parts came to more than the fee", () => club(async (p) => {
+  await p.press("Terms"); await p.press("New term"); p.type("name", "Winter"); p.type("starts", "2020-01-06"); p.type("fee", "40"); await p.save();
+  await p.press("Members"); await p.press("New member"); p.type("name", "Ida Moss"); p.type("joined", "2020-01-10"); await p.save();
+  await p.press("Ida Moss");
+  for (const amount of ["20", "20", "10"]) { await p.press("Add payment"); p.type("amount", amount); p.check("part"); await p.save(); }
+  await p.press("Fees");
+  expect(p.text()).toContain("Everybody has paid for Winter");
+  await p.tick("Ida Moss");
+  expect(p.list().join("|")).toMatch(/\$20 came in.*\$20/);
+  await p.press("Undo");
+  expect(p.text()).toContain("Everybody has paid for Winter");
+}));

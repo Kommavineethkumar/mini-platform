@@ -369,11 +369,13 @@ const paidFor = (t) => who((r) => isPaid(r, t));
 const toPay = (t) => who((r) => owes(r, t));
 const payers = (t) => who((r) => isPaid(r, t) || owes(r, t));
 const cameIn = (t) => total(linked("payments", "term", t.id), (p) => p.amount);
-/** A tick under Fees is a payment of the fee as it is now, or of what is left of it. Taken off, the payment that settled it goes. */
+/** A tick under Fees is a payment of the fee as it is now, or of what is left of it. Taken off, what settled it goes. */
 function pay(r) {
-  const all = TABLES.payments, own = paidBy(r), whole = own.filter((p) => !p.part);
-  const had = whole.length ? whole : own.sort((a, b) => (a.paidOn || "").localeCompare(b.paidOn || "") || a.createdAt - b.createdAt).slice(-1);
+  const all = TABLES.payments;
   if (isPaid(r)) {
+    // Of parts the last ones go, as many as it takes: they can come to more than the fee.
+    const own = paidBy(r).sort((a, b) => (a.paidOn || "").localeCompare(b.paidOn || "") || a.createdAt - b.createdAt), parts = own.filter((p) => p.part), had = own.filter((p) => !p.part);
+    while (parts.length && cents(total(parts, (p) => p.amount)) >= feeOf(r)) had.push(parts.pop());
     for (const p of had) all.remove(p.id);
     return undoToast(\`Not paid: \${short(r.name)}\`, () => { for (const p of had) all.restore(p); });
   }
