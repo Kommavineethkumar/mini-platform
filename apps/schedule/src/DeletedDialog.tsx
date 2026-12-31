@@ -27,7 +27,7 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "sh
 const yearFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 function whenSaid(d: Deleted, now: number, hour12: boolean): string {
   const v = d.rows.map((r) => r.value).sort((a, b) => a.start - b.start)[0] as ScheduleEvent, day = (new Date(v.start).getFullYear() === new Date(now).getFullYear() ? dayFmt : yearFmt).format(v.start);
-  const repeats = d.what === "day" ? "one date of a repeating event" : d.rows.length > 1 ? everySaid(onOfDays(d.rows), v.every ?? 1) : repeatSaid(v);
+  const repeats = d.what === "day" ? "one date of a repeating event" : d.rows.length > 1 && v.repeat === "weekly" ? everySaid(onOfDays(d.rows), v.every ?? 1) : repeatSaid(d.rows.find((r) => repeatSaid(r.value) !== null)?.value ?? v);
   return [day, isWholeDays(v) ? wholeSaid(v) : rangeLabel(v.start, v.end, hour12), repeats && (d.what === "later" ? `${repeats}, from this date on` : repeats)].filter(Boolean).join(" · ");
 }
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));

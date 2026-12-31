@@ -43,9 +43,11 @@ export function whatGoes(rows: readonly Row[], what: Deleted["what"], day: strin
   if (at === null) return null;
   const left = rows.flatMap(({ id, value }): Row[] => {
     const range = { start: addDays(at, -1), end: what === "day" ? addDays(at, 2) : addDays(at, 366 * 5) };
-    const first = expandEvents([{ id, value, private: false, readOnly: false }], range).filter((x) => (what === "day" ? x.day === day : x.day >= day)).sort((a, b) => a.value.start - b.value.start)[0];
-    if (!first) return [];
-    return [{ id, value: what === "day" ? oneOf(value, first.value) : fromDate(value, first.value) ?? oneOf(value, first.value) }];
+    const gone = expandEvents([{ id, value, private: false, readOnly: false }], range).filter((x) => (what === "day" ? x.day === day : x.day >= day)).sort((a, b) => a.value.start - b.value.start);
+    if (what === "day") return gone.slice(0, 1).map((x) => ({ id, value: oneOf(value, x.value) }));
+    // A monthly event on the 31st cannot start again in a month without one: its dates until there are kept one by one.
+    const next = gone.findIndex((x) => fromDate(value, x.value) !== null), on = gone[next], rest = on ? fromDate(value, on.value) : null;
+    return [...(rest ? gone.slice(0, next) : gone).map((x) => ({ id, value: oneOf(value, x.value) })), ...(rest ? [{ id, value: rest }] : [])];
   });
   return left.length ? { ...o, what, day, rows: left } : null;
 }
