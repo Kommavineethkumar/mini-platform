@@ -1340,7 +1340,9 @@ function useOnToChat(): (el: HTMLElement | null) => void {
  */
 export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const runningHere = !!s.sessions[conv.id]?.running;
-  const v = recoveryView({ status: s.botStatus, convId: conv.id, runningHere, pendingSend: !!s.failedSend });
+  const last = conv.lastRunId ? s.runs[conv.lastRunId] : undefined;
+  const open = last && (last.status === "running" || last.status === "waiting") ? { id: last.id, ...(last.resume ? { beat: last.resume.heartbeatAt } : {}) } : undefined;
+  const v = recoveryView({ status: s.botStatus, convId: conv.id, runningHere, pendingSend: !!s.failedSend, ...(open ? { run: open } : {}) });
   const [checked, setChecked] = useState(false);
   const [deleteChecked, setDeleteChecked] = useState(false);
   const [notSentChecked, setNotSentChecked] = useState(false);

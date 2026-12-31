@@ -44,7 +44,7 @@ import { createGoal } from "../core/goal";
 import { goesOnByItself } from "../core/after-restart";
 import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
 import { worksElsewhere } from "../core/worksIn";
-import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
+import { discardInterruptedRun, findInterruptedRuns, settleSent } from "../core/resume";
 import { MAIN_BRANCH_ID, branchForRegenerate, branchFromItem, forkConversation, historyFromThread, putBackBranch, removeBranch, renameBranch, switchBranch } from "../core/branch";
 import { directionName } from "./run/branches";
 import { BRANCH_REASONS } from "./map/words";
@@ -11018,9 +11018,18 @@ export class Controller {
       if (this.disposed || !run || !goesOnByItself(run, conv, Date.now())) continue;
       let session = this.sessionMap.get(conversationId);
       if (!session) this.sessionMap.set(conversationId, (session = this.makeSession(conversationId)));
+      const shown = conv?.bot ? this.botGoesOn(run) : undefined;
       // Not here after all (another view was first, or a question stayed open): it stands in its chat with Resume.
-      void session.resumeInterrupted(id, true).catch(() => this.refreshList()).catch(() => undefined);
+      void session.resumeInterrupted(id, true).catch(() => this.refreshList()).then(() => shown).then(() => (conv?.bot ? this.refreshBotStatus(conversationId) : undefined)).catch(() => undefined);
     }
+  }
+
+  /** A bot's cut-off run goes on: its message is in the chat, so the copy kept as unsent goes, and what the chat says of the bot is read again. */
+  private async botGoesOn(run: Run): Promise<void> {
+    await settleSent(this.store, run).catch(() => undefined);
+    if (this.state.conv?.id !== run.conversationId) return;
+    await this.showJournal(run.conversationId).catch(() => undefined);
+    await this.refreshBotStatus(run.conversationId);
   }
 
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
@@ -11029,7 +11038,10 @@ export class Controller {
       if (run?.status !== "interrupted") throw new Error("This run is not interrupted.");
       let session = this.sessionMap.get(run.conversationId);
       if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
+      const conv = await this.store.getConversation(run.conversationId);
+      const shown = conv?.bot ? this.botGoesOn(run) : undefined;
       await session.resumeInterrupted(runId);
+      if (conv?.bot) { await shown; void this.refreshBotStatus(run.conversationId); }
     } catch (error) {
       const run = await this.store.getRun(runId).catch(() => undefined);
       const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;

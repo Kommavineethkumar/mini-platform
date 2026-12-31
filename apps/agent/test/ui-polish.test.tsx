@@ -345,6 +345,11 @@ describe("Bot Studio: settings and recovery", () => {
     const young = { ...old, locked: { id: "r", at: now - 10 } };
     expect(recoveryView({ status: young, convId: "a", runningHere: false, pendingSend: false, now }).lock).toBe(false);
     expect(recoveryView({ status: young, convId: "a", runningHere: false, pendingSend: true, now }).lock).toBe(true);
+    // Its own run, at work a moment ago (in another view, or in a Mini that was just closed): it settles by itself.
+    const held = { ...old, locked: { id: "run_1", at: now - 600_000 } } as typeof old;
+    expect(recoveryView({ status: held, convId: "a", runningHere: false, pendingSend: true, now, run: { id: "run_1", beat: now - 20_000 } })).toMatchObject({ lock: false, send: false });
+    expect(recoveryView({ status: held, convId: "a", runningHere: false, pendingSend: true, now, run: { id: "run_1", beat: now - 61_000 } })).toMatchObject({ lock: true, send: true });
+    expect(recoveryView({ status: held, convId: "a", runningHere: false, pendingSend: true, now, run: { id: "run_2", beat: now } })).toMatchObject({ lock: true, send: true });
     expect(recoveryView({ status: { convId: "a", deletion: { deleted: true }, checkedAt: now }, convId: "a", runningHere: false, pendingSend: false, now }).deletion).toBe("pending");
     expect(recoveryView({ status: { convId: "a", deletion: { deleted: true, started: true }, checkedAt: now }, convId: "a", runningHere: false, pendingSend: false, now }).deletion).toBe("started");
   });

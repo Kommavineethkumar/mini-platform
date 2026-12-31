@@ -250,7 +250,9 @@ describe("going on by itself", () => {
     expect(goesOnByItself(cut(), conv, 2_000)).toBe(true);
     expect(goesOnByItself(cut(), conv, 1_001 + GO_ON_WITHIN_MS)).toBe(false);
     expect(goesOnByItself(cut(), { ...conv, lastRunId: "newer" }, 2_000)).toBe(false);
-    expect(goesOnByItself(cut(), { ...conv, bot: true }, 2_000)).toBe(false);
+    // The person's own message to a bot is such a job too; a firing is not.
+    expect(goesOnByItself(cut(), { ...conv, bot: true }, 2_000)).toBe(true);
+    expect(goesOnByItself(cut({}, { admission: {} }), { ...conv, bot: true }, 2_000)).toBe(false);
     for (const over of [{ status: "stopped" }, { origin: "worker" }, { parentRunId: "p" }, { triggerSource: "trigger:1" }, { paused: true }, { takenOver: true }, { dryRun: true }] as Partial<Run>[]) expect(goesOnByItself(cut(over), conv, 2_000)).toBe(false);
   });
 

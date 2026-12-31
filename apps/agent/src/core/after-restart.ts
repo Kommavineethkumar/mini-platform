@@ -21,8 +21,9 @@ const finishedSteps = (run: Pick<Run, "steps">) => run.steps.filter((s) => s.kin
 export function goesOnByItself(run: Run, conv: Conversation | undefined, now: number): boolean {
   const point = run.resume;
   if (run.status !== "interrupted" || !point || !conv || conv.lastRunId !== run.id) return false;
-  // Bots, other apps' work, helpers and test runs have owners and recoveries of their own.
-  if (run.origin !== "ui" || conv.bot || run.parentRunId || run.triggerSource || run.work || run.mail || run.ephemeral || run.dryRun || point.options?.work) return false;
+  // A bot's firings, other apps' work, helpers and test runs have owners and recoveries of their own. The person's own message to a
+  // bot is a job like any other; `resumeRun` refuses one whose claim is not simply its own.
+  if (run.origin !== "ui" || point.admission || run.parentRunId || run.triggerSource || run.work || run.mail || run.ephemeral || run.dryRun || point.options?.work) return false;
   if (run.paused || run.takenOver || run.pause) return false;
   // An outside agent may have worked on without Mini: the person looks before it is asked again.
   if (point.providerAttempt && (point.providerAttempt.state === "reported" || !point.providerAttempt.provider || point.providerAttempt.provider.startsWith("acp_"))) return false;

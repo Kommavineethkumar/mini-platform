@@ -296,6 +296,8 @@ export interface TurnInput {
   runId?: string;
   /** An already claimed execution checkpoint, supplied by resumeRun. */
   resume?: Run;
+  /** A bot's claim as this very run left it when it was cut off (`resumeRun` checked it): taken over in one write, so nothing else gets in between. */
+  ownClaim?: BotClaim;
   journalId?: string;
   attachments?: ContextAttachment[];
   /** The context the person reviewed before launching (Prompt 35). The run sends only those items, at those revisions,
@@ -767,6 +769,12 @@ async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: A
   return result;
 }
 
+/** The requests on a cut-off run's claim that one of its steps goes on waiting for. One that ran out meanwhile never ran, and its step asks anew. */
+const stillAsked = (claim: BotClaim, run: Run | undefined): string[] => {
+  const asked = new Set((run?.steps ?? []).flatMap((s) => (s.status === "waiting" && s.request && (s.requestExpiresAt === undefined || s.requestExpiresAt > Date.now()) ? [s.request] : [])));
+  return (claim.unresolvedRequests ?? []).filter((r) => asked.has(r));
+};
+
 async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
@@ -819,14 +827,16 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ...(input.options.resumeFollowupGuard ? { reconcile: { at: Date.now(), reason: "follow_up_failed" as const, runId: ownerId, error: "The resumed worker's post-run follow-ups have not finished.", followUp: { kind: "handoff" as const, source: `handoff:${input.conversationId}` } } } : {}),
     ...(input.options.triggerFiring ? { trigger: { ...input.options.triggerFiring } } : {}),
     ...(input.options.admission ? { admission: input.options.admission.record } : {}),
+    // Requests it was cut off waiting on: the run waits on them again, so they stay named.
+    ...(input.ownClaim?.unresolvedRequests ? { unresolvedRequests: stillAsked(input.ownClaim, input.resume) } : {}),
   };
   // A metadata edit's claim (a page's bookkeeping write) clears within moments: wait for it, bounded, instead of refusing as
   // for a run. A run's claim is refused at once.
   // The claim is always taken by the one atomic compare-exchange; when another short edit slips in between the wait and the
   // take, the wait resumes, all within the one bound.
   const until = Date.now() + METADATA_CLAIM_WAIT_MS;
-  let gotClaim = await cas(key, undefined, owner);
-  while (!gotClaim && Date.now() < until && await waitForMetadataClaim(p.store, lockedConversation, until)) gotClaim = await cas(key, undefined, owner);
+  let gotClaim = await cas(key, input.ownClaim, owner);
+  while (!gotClaim && !input.ownClaim && Date.now() < until && await waitForMetadataClaim(p.store, lockedConversation, until)) gotClaim = await cas(key, undefined, owner);
   if (!gotClaim) throw Object.assign(new Error("This bot has an active or interrupted run. Check it before recovery."), { code: "conflict", detail: { reason: "chat_busy", conversation: input.conversationId } });
   // A failed dispatch or failed persistence has an unknown outcome: keep the claim for explicit recovery.
   let uncertain = false;
@@ -846,7 +856,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   // The action of each approval request still pending on the host: a wait that fails may follow an approval the host
   // acted on, and a request the run stopped waiting on can still be approved (and run) after the run has ended.
-  const requestAction = new Map<string, string>();
+  const requestAction = new Map<string, string>(input.ownClaim ? (input.resume?.steps ?? []).flatMap((s) => (s.request && s.action && owner.unresolvedRequests?.includes(s.request) ? [[s.request, s.action] as const] : [])) : []);
   // The claim as this holder last wrote it. Side-effect requests pending on the host are kept on it
   // (`BotClaim.unresolvedRequests`) before the run waits on them, so a holder that dies while waiting still names them.
   // Writes to it are queued: parallel tool calls never race one another's compare-and-swap.
@@ -959,7 +969,8 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (actionId && args[1]?.aborted !== true) {
           // Denied or expired: answered, and its action never ran. Any other failure leaves the request tracked, so the
           // run's end must have the host confirm it withdrawn before it comes off the claim: it may still be approvable.
-          if (WAIT_PRE_EXEC_REJECTIONS.has(errorCode(e) ?? "")) requestAction.delete(args[0]);
+          // Answered, it comes off the claim too: a run cut off later would find a request there that none of its steps names.
+          if (WAIT_PRE_EXEC_REJECTIONS.has(errorCode(e) ?? "")) { requestAction.delete(args[0]); forgetRequest(args[0]); }
           else if ((await actionOf(actionId))?.sideEffect !== "none") markAmbiguous(actionId, e);
           else requestAction.delete(args[0]);
         }
@@ -1042,7 +1053,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       throw new Error("The saved message was cleared or is already another run's; it was not sent.");
     }
   } catch (e) {
-    if (await cas(key, current, undefined).catch(() => false)) throw e;
+    if (await cas(key, current, input.ownClaim).catch(() => false)) throw e;
     if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id });
     await new AgentStore(p.store).sealRunClaim(input.conversationId!, owner.id, "turn_failed").catch(() => false);
     throw e;

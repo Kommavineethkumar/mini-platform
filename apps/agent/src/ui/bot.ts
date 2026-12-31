@@ -907,6 +907,9 @@ export function reconcileLine(r: ClaimReconcile): string {
 /** A lock younger than this may be a settings change or a run starting elsewhere: it is not shown unless something is stuck. */
 export const LOCK_QUIET_MS = 15_000;
 
+/** How long after its owner's last sign a run's hold is left to settle by itself: the wait before a run counts as cut off, twice. */
+export const SETTLES_MS = 60_000;
+
 export const lockAt = (locked: unknown): number | undefined => num((locked as { at?: unknown } | null | undefined)?.at);
 
 /**
@@ -914,11 +917,14 @@ export const lockAt = (locked: unknown): number | undefined => num((locked as { 
  * the one running the bot and it has been held for a while (or a saved message is waiting on it). An interrupted
  * send (`pendingSend`) and an interrupted deletion always show.
  */
-export function recoveryView(o: { status?: BotStatus; convId?: string; runningHere: boolean; pendingSend: boolean; now?: number }): { lock: boolean; send: boolean; deletion: "none" | "pending" | "started" } {
+export function recoveryView(o: { status?: BotStatus; convId?: string; runningHere: boolean; pendingSend: boolean; now?: number; /** The chat's last run, not ended, and when its owner last wrote. */ run?: { id: string; beat?: number } }): { lock: boolean; send: boolean; deletion: "none" | "pending" | "started" } {
   const st = o.status && o.status.convId === o.convId ? o.status : undefined;
   const now = o.now ?? Date.now();
   const at = lockAt(st?.locked);
-  const lock = !!st?.locked && !o.runningHere && (o.pendingSend || at === undefined || now - at > LOCK_QUIET_MS);
+  // Its own run holds it, and was at work a moment ago: in another view, or in a Mini that has just been closed, where the run is
+  // found cut off and goes on by itself within the minute. Nothing for the person to untangle yet.
+  const settling = !!o.run?.beat && now - o.run.beat < SETTLES_MS && (st?.locked as { id?: unknown } | null | undefined)?.id === o.run.id;
+  const lock = !!st?.locked && !o.runningHere && !settling && (o.pendingSend || at === undefined || now - at > LOCK_QUIET_MS);
   const deletion = st?.deletion?.deleted ? (st.deletion.started ? "started" : "pending") : "none";
-  return { lock, send: o.pendingSend, deletion };
+  return { lock, send: o.pendingSend && !settling, deletion };
 }

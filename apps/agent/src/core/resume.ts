@@ -9,7 +9,7 @@ import { verifiedResumeSkills } from "./skillUse";
 import { BOARD_TOOLS, CHECK_PLAN, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL } from "./virtual-names";
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
-import { chatScope, provideResume } from "./session";
+import { chatScope, provideResume, type Queued } from "./session";
 import { countGoOn } from "./after-restart";
 
 export const OWNER_ID = globalThis.crypto.randomUUID();
@@ -486,6 +486,31 @@ async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePo
   return { ...run, steps, segments, resume };
 }
 
+/**
+ * Whether the claim on a bot is this cut-off run's own, and the run may take it over and go on. Only for the person's own message to
+ * the bot, as for any chat: its record was fenced when it was found cut off (`findInterruptedRuns`), and each step it was in the
+ * middle of is settled from the host's receipts or by asking (core/after-restart.ts). A firing, an unfinished follow-up, a sealed
+ * claim and a request that none of its steps names keep the explicit recovery (`AgentStore.recoverBotLock`).
+ */
+export function ownClaim(p: Pick<AgentPlatform, "callOutcome">, claim: BotClaim, run: Run): boolean {
+  if (claim.id !== run.id || run.origin !== "ui" || run.triggerSource || run.parentRunId || run.mail || run.resume?.admission) return false;
+  if (claim.sealed || claim.reconcile || claim.recovering || claim.trigger || claim.admission || claim.initialRun || claim.kind) return false;
+  const asked = new Set(run.steps.flatMap((s) => (s.status === "waiting" && s.request ? [s.request] : [])));
+  const cut = (run.resume?.pendingTools ?? []).filter((t) => !t.result);
+  // `unnamed:<action>:<id>`: a call that was on its way. The host's receipt says what became of it.
+  return (claim.unresolvedRequests ?? []).every((r) => asked.has(r) || (!!p.callOutcome && cut.some((t) => r.startsWith(`unnamed:${t.action}:`))));
+}
+
+/** The person's message that this cut-off run answers is in the chat with it, so its copy among the unsent ones goes. */
+export async function settleSent(store: AgentStore, run: Pick<Run, "id" | "conversationId">): Promise<void> {
+  const conv = await store.getConversation(run.conversationId);
+  const at = conv?.items.findIndex((i) => i.kind === "run" && i.runId === run.id) ?? -1;
+  if (!conv?.bot || at < 1 || conv.items[at - 1]?.kind !== "user") return;
+  const mine = (q: Queued) => q?.admitted === run.id && !q.transfer;
+  const kept = await store.kv.get<unknown>(K.outbox(conv.id));
+  if (Array.isArray(kept) && (kept as Queued[]).some(mine)) await store.updateOutbox<Queued>(conv.id, (items) => items.filter((q) => !mine(q)));
+}
+
 /** Claim the interrupted generation and continue the original run with its original limits. */
 export async function resumeRun(p: AgentPlatform, runId: string, input: { options?: Partial<RunOptions>; signal?: AbortSignal; byItself?: boolean; onRun?: (run: Run, conv: Conversation) => void } = {}) {
   const store = new AgentStore(p.store);
@@ -498,7 +523,8 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   if (run.work || run.resume.options?.work) throw new Error("Return to the task to check its claim and start it again after reviewing any changes.");
   const conv = await store.getConversation(run.conversationId);
   if (!conv || conv.lastRunId !== runId) throw new Error("This chat has changed since the interruption; the run cannot replace its newer history.");
-  if (conv.bot && await p.store.get(K.lock(conv.id))) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");
+  const claim = conv.bot ? await p.store.get<BotClaim>(K.lock(conv.id)) : undefined;
+  if (claim && !ownClaim(p, claim, run)) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");
   const stoppedBeforeClaim = (): TurnResult => ({ run, conversation: conv, text: "" });
   const actions = await p.listTools();
   if (input.signal?.aborted) return stoppedBeforeClaim();
@@ -523,7 +549,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
       if (admission.idempotency) await admitTriggerIdempotency(p.store, run.conversationId, admission.idempotency.key, admission.idempotency.fireId, id, Date.now());
       if (admission.deadLetterRetry) await admitDeadLetterRetry(p.store, admission.deadLetterRetry.deadLetterId, admission.deadLetterRetry.attemptId, id);
     } };
-    const result = await runTurn(p, { text: run.prompt, conversationId: run.conversationId, mustExist: true, runId, options, resume: next, signal: input.signal, onRun: input.onRun });
+    const result = await runTurn(p, { text: run.prompt, conversationId: run.conversationId, mustExist: true, runId, options, resume: next, ...(claim ? { ownClaim: claim } : {}), signal: input.signal, onRun: input.onRun });
     return await settleResumedBot(p, store, run, result);
   } catch (error) {
     const current = await store.getRun(runId);
