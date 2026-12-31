@@ -358,6 +358,22 @@ describe("app runtime: a press before the app has started", () => {
     win = new Window({ url: "http://localhost:7561/" });
     expect((await slowly(900, ({ add }) => { add.click(); add.remove(); })).heard).toEqual([]);
   });
+
+  it("is not made on a button that says something else by then, or that is out of sight", async () => {
+    for (const started of [(b: HTMLElement) => { b.textContent = "Stop"; }, (b: HTMLElement) => { b.setAttribute("aria-label", "Stop the clock"); }, (b: HTMLElement) => { (b.parentElement as HTMLElement).hidden = true; }, () => undefined]) {
+      win = new Window({ url: "http://localhost:7561/" });
+      vi.useFakeTimers();
+      const doc = win.document as unknown as Document, heard: string[] = [];
+      doc.body.innerHTML = '<section><button id="go">Start</button></section>';
+      const go = doc.getElementById("go") as HTMLButtonElement;
+      boot().kv({ cap: async () => { await new Promise((r) => setTimeout(r, 900)); return { entries: [] }; } });
+      const running = mb().start(() => { started(go); go.addEventListener("click", () => heard.push(go.textContent ?? "")); });
+      go.click();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await running;
+      expect(heard).toEqual(started.length ? [] : ["Start"]);
+    }
+  });
 });
 
 describe("app runtime: a save Mini refuses", () => {

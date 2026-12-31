@@ -552,7 +552,8 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
     // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
     const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     // The page is drawn already, so a person presses. The last press is made again once the script is there to hear it, unless it is an old one.
-    let held: { on: HTMLElement; at: number } | null = null;
+    let held = null as { on: HTMLElement; at: number } | null;
+    const says = (on: Element) => `${on.textContent} ${on.getAttribute("aria-label")}`;
     const hold = (e: Event) => {
       const t = e.target as Element | null, on = e.type === "submit" ? ((e as SubmitEvent).submitter ?? t) : t?.closest?.("button, input[type=submit], input[type=button], [role=button]");
       if (e.type === "submit") e.preventDefault();
@@ -560,10 +561,12 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       if (on && !on.matches("[onclick], [popovertarget], [commandfor], :disabled")) held = { on: on as HTMLElement, at: Date.now() };
     };
     for (const type of ["click", "submit"]) doc.addEventListener(type, hold, true);
-    const again = () => {
+    // Not on one that says something else since the script began ("Start" is "Stop" now), or that is out of sight.
+    const again = (was: string) => {
       const h = held;
       held = null;
       if (!h?.on.isConnected || Date.now() - h.at > config.save.heldMs) return;
+      if (says(h.on) !== was || h.on.closest("[hidden]") || h.on.checkVisibility?.() === false) return;
       if (h.on.matches("form")) (h.on as HTMLFormElement).requestSubmit(); else h.on.click();
     };
     await ready;
@@ -782,8 +785,9 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
     }
     try {
       for (const type of ["click", "submit"]) doc.removeEventListener(type, hold, true);
+      const was = held && says(held.on);
       const running = fn(shim, session, given);
-      if (held) setTimeout(again);
+      if (was !== null) setTimeout(() => again(was));
       await running;
     } catch (err) {
       unsaid(err);
