@@ -506,6 +506,16 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener("click", () => openView(tab.dataset.view));
   tab.addEventListener("keydown", (e) => { const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (by) { e.preventDefault(); openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length], true); } });
 }
+/** Left open overnight, "Today" is another day, and a cost of the morning is not of yesterday. */
+let known = today();
+function wake() {
+  if (document.hidden || known === today()) return;
+  if ($("date").value === known && !$("what").value.trim() && !$("amount").value.trim()) $("date").value = today();
+  known = today();
+  drawCosts();
+}
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 groupId = now().id;
 draw();
 clearForm();

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // Shared costs: what was typed stays the same through another currency, another person and a night.
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import split from "../src/core/ready/pages/split";
-import { use } from "./readyHands";
+import { drawn, use } from "./readyHands";
 
 const people = ["Ana", "Ben", "Caro"].map((name, tone) => ({ id: name[0]?.toLowerCase(), name, tone }));
 const trip = (costs: object[]) => ({ "app:groups": [{ id: "g", name: "Trip", cur: "USD", people, costs }], "app:group": "g" });
+afterEach(() => { vi.useRealTimers(); });
 
 it("another currency picked by mistake costs no cents: they are back with the right one", () => use(split, async (by) => {
   await by.press("People");
@@ -42,3 +43,17 @@ it("a cost that is typed stays while somebody is added", () => use(split, async 
   expect(by.text("#costs .cost")).toContain("Ana paid, for everyone");
   expect(by.text("#scale .sum")).toBe("gets $67.50|owes $22.50|owes $22.50|owes $22.50");
 }, trip([])));
+
+it("left open overnight, a cost of the morning is of the new day", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 22, 0) });
+  await use(split, async (by) => {
+    vi.setSystemTime(new Date(2027, 0, 1, 9, 0));
+    by.tell(by.win.document as unknown as HTMLElement, "visibilitychange");
+    await drawn();
+    expect(by.text("#costs .day")).toBe("Yesterday");
+    by.type("#what", "Breakfast");
+    by.type("#amount", "12");
+    await by.send("#form");
+    expect(by.text("#costs .day")).toBe("Today|Yesterday");
+  }, trip([{ id: "1", what: "Lunch", amount: 1050, by: "a", for: ["a", "b"], date: "2026-12-31" }]));
+});
