@@ -26,11 +26,13 @@ export function ratesOf(l: { taxes?: RateOut[] }, taxes: readonly RateOut[]): Ow
   if (!l.taxes) return { rates: [] };
   return l.taxes.length === taxes.length && l.taxes.every((t, i) => t.name === taxes[i]?.name) ? { rates: l.taxes.map((t) => String(t.rate)) } : { rates: [], own: l.taxes };
 }
-/** The taxes of a line in place of the usual ones, or nothing where it has those. */
-export function ownTaxes(l: OwnRates, taxes: readonly Rate[]): RateOut[] | undefined {
+/** The taxes of a line in place of the usual ones, or nothing where it has those. `extra`: names that only some lines have. A line where
+ *  nothing is typed for one of those does not have it, and says nothing of it. */
+export function ownTaxes(l: OwnRates, taxes: readonly Rate[], extra: readonly string[]): RateOut[] | undefined {
   if (!taxes.length) return undefined;
   if (l.own) return l.own;
-  return taxes.some((_t, i) => l.rates[i]?.trim()) ? taxes.map((t, i) => ({ name: t.name, rate: partsIn(readRate(l.rates[i]?.trim() || t.rate)) / 1000 })) : undefined;
+  if (!taxes.some((_t, i) => l.rates[i]?.trim())) return undefined;
+  return taxes.map((t, i) => ({ name: t.name, rate: partsIn(readRate(l.rates[i]?.trim() || t.rate)) / 1000 })).filter((t, i) => t.rate || l.rates[i]?.trim() || !extra.includes(t.name));
 }
 export const inParts = (taxes: readonly RateOut[]): Tax[] => taxes.map((t) => ({ name: t.name, rate: Math.round(t.rate * 1000) }));
 /** The first box of a line that cannot be read. */

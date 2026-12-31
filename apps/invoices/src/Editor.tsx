@@ -81,7 +81,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   useMakesRoom(extras, taxes, taxes === "two" && hadTaxes.current === "one" ? ":scope > .rate ~ .rate" : hadTaxes.current === "none" ? ":scope > :is(.rate, .mini-check)" : ":not(*)");
   useLayoutEffect(() => { hadTaxes.current = taxes; });
 
-  const rates = taxes === "none" ? [] : taxes === "one" ? [first] : [first, second], itsOwn = (l: LineText) => { const own = mixed ? ownTaxes(l, rates) : undefined; return own ? { taxes: own } : {}; };
+  const rates = taxes === "none" ? [] : taxes === "one" ? [first] : [first, second], itsOwn = (l: LineText) => { const own = mixed ? ownTaxes(l, rates, extraTaxes) : undefined; return own ? { taxes: own } : {}; };
   const readIn = (list: readonly LineText[]): Priced["lines"] => list.map((l) => { const { taxes: own } = itsOwn(l); return { what: l.what, quantity: partsIn(readQuantity(l.quantity.trim() || "1")), price: partsIn(readAmount(l.price, code)), ...(own ? { taxes: inParts(own) } : {}) }; });
   /** What the invoice says, in the parts that are kept together: another currency or tax goes with every amount it is for. */
   const parts: Record<string, unknown> = { client, clientAddress: address, clientTaxNumber: taxNumber, lines: lines.filter((l) => !isEmpty(l)).map((l) => ({ what: l.what, quantity: l.quantity, price: l.price, ...itsOwn(l) })), discount: discount.trim() && [off, discount], taxes: rates, inclusive, date, due, note, code };
