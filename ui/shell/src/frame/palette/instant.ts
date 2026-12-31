@@ -15,9 +15,9 @@ export const MORE_ROWS = 3;
 const CARD_MAX = 8;
 
 const NAMES: Record<string, string> = {
-  mm: "Millimetres", cm: "Centimetres", m: "Metres", km: "Kilometres", in: "Inches", ft: "Feet", yd: "Yards", mi: "Miles",
-  mg: "Milligrams", g: "Grams", kg: "Kilograms", oz: "Ounces", lb: "Pounds", ms: "Milliseconds", s: "Seconds", min: "Minutes", h: "Hours", d: "Days", wk: "Weeks",
-  "°C": "Celsius", "°F": "Fahrenheit", K: "Kelvin", ml: "Millilitres", L: "Litres", tsp: "Teaspoons", tbsp: "Tablespoons", "fl oz": "US fluid ounces", cup: "US cups", pint: "US pints", gal: "US gallons",
+  mm: "Millimetres", cm: "Centimetres", m: "Metres", km: "Kilometres", in: "Inches", ft: "Feet", yd: "Yards", mi: "Miles", nmi: "Nautical miles",
+  mg: "Milligrams", g: "Grams", kg: "Kilograms", oz: "Ounces", lb: "Pounds", st: "Stones", t: "Tonnes", ms: "Milliseconds", s: "Seconds", min: "Minutes", h: "Hours", d: "Days", wk: "Weeks",
+  "°C": "Celsius", "°F": "Fahrenheit", K: "Kelvin", ml: "Millilitres", L: "Litres", tsp: "Teaspoons", tbsp: "Tablespoons", "fl oz": "US fluid ounces", cup: "US cups", pint: "US pints", qt: "US quarts", gal: "US gallons",
   "km/h": "Kilometres an hour", mph: "Miles an hour", "m/s": "Metres a second", knots: "Knots", "m²": "Square metres", "ft²": "Square feet", ha: "Hectares", acre: "Acres", "km²": "Square kilometres", "mi²": "Square miles",
   kJ: "Kilojoules", kcal: "Kilocalories", kWh: "Kilowatt hours", B: "Bytes",
 };
@@ -28,10 +28,12 @@ const withUnit = (n: string, u: string) => (u.startsWith("°") ? `${n}${u}` : `$
 
 /** After the units people think in, however near they are in size. */
 const SELDOM: ReadonlySet<string> = new Set(["yd", "mm", "mg", "ms", "K", "knots", "pint", "tsp", "kWh", "km²", "mi²", "B"]);
+/** Known when they are asked for, and offered last. */
+const RARE: ReadonlySet<string> = new Set(["nmi", "st", "t", "qt"]);
 function units({ n, from, to }: NonNullable<CalcResult["unit"]>): MoreAnswer[] {
   const size = (u: string) => { const v = Math.abs(convert(n, from, u) ?? 0); return v && v >= 0.01 && v < 1e7; };
   // Like the unit that was asked for first, those near one in size before the rest.
-  const far = (u: string) => Math.abs(Math.log10(Math.abs(convert(n, from, u) ?? 1) || 1)) + (isMetric(u) === isMetric(to) ? 0 : 0.5) + (SELDOM.has(u) ? 2 : 0);
+  const far = (u: string) => Math.abs(Math.log10(Math.abs(convert(n, from, u) ?? 1) || 1)) + (isMetric(u) === isMetric(to) ? 0 : 0.5) + (SELDOM.has(u) ? 2 : RARE.has(u) ? 9 : 0);
   return unitsLike(from).filter((u) => u !== to && size(u)).sort((a, b) => far(a) - far(b)).map((u) => {
     const v = short(convert(n, from, u) ?? 0);
     return { id: `u:${u}`, label: unitName(u), display: withUnit(formatNumber(v), u), copy: withUnit(formatNumber(v, false), u) };
