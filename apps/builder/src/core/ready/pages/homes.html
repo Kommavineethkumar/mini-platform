@@ -370,7 +370,8 @@ function drawRoom(c, name, r, base, done) {
 }
 const newCheck = (h) => withOwn("homes", (then) => edit("homes", { given: { lead: me(), every: 12, rooms: USUAL }, title: "First, which home is it?", why: "Add the home and who lives there.", then }),
   (id) => { const at = h || get("homes", id || openHome()); edit("checks", { given: { home: at?.id || "", kind: !at?.tenant && at ? "Move-in" : at?.until && daysTo(at.until) <= 60 ? "Move-out" : "Regular", day: at?.until && daysTo(at.until) >= 0 && daysTo(at.until) <= 60 ? at.until : today(), who: me() }, then: (c) => openOne("checks", c.id) }); });
-function finish(c, values) { changeAll("checks", [[c.id, values]], `Finished: ${short(c.name || c.kind)}`, c); }
+/** One that is done before its day was done today. */
+function finish(c, values) { changeAll("checks", [[c.id, { ...values, day: c.day > today() ? today() : c.day }]], `Finished: ${short(c.name || c.kind)}`, c); }
 /** The inspection as text: for whoever moves in or out, and to keep. */
 function report(c) {
   const base = against(c);

@@ -159,4 +159,19 @@ describe("Homes", () => {
       expect(text("#request")).not.toContain("Jon Berg");
     });
   });
+  it("an inspection that is finished before its day was on the day it was finished, and Undo has its day again", { timeout: 30_000 }, async () => {
+    await use(homes, async ({ kept, press, fill, text }) => {
+      const home = kept.homes.add({ home: "Mill Lane 4", tenant: "Rosa Lind", every: 12, rooms: "Hall" });
+      const check = kept.checks.add({ name: "Regular: Mill Lane 4", home: home.id, kind: "Regular", day: inDays(9), who: "Tom Reed" });
+      kept.rooms.add({ check: check.id, room: "Hall", state: "Good" });
+      await drawn();
+      await press("Inspections");
+      await press("Finish it");
+      await fill({});
+      expect(kept.checks.get(check.id)).toMatchObject({ doneOn: inDays(0), day: inDays(0) });
+      expect(text("#say-error")).toBe("");
+      await press("Undo");
+      expect(kept.checks.get(check.id)).toMatchObject({ doneOn: "", day: inDays(9) });
+    });
+  });
 });
