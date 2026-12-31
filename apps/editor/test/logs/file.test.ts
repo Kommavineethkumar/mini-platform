@@ -188,3 +188,18 @@ describe("a file that goes on", () => {
     expect(file.store.size).toBe(1);
   });
 });
+
+describe("a search that cannot read a part of the file", () => {
+  it("says that it is not finished, and finds the rest when it is asked again", async () => {
+    const line = (i: number) => `2026-12-24 15:00:00 INFO ${i === 3 ? "needle" : "straw"} ${"x".repeat(200)} ${i}\n`;
+    const { disk, file } = await open(Array.from({ length: 60_000 }, (_, i) => line(i)).join(""));
+    for (let i = 0; i < 400 && file.phase !== "ready"; i++) await new Promise((r) => setTimeout(r, 5));
+    const read = disk.read.bind(disk);
+    disk.read = async () => { throw new Error("the disk is away"); };
+    await look(file, "needle");
+    expect([file.hits, file.searching, file.unfinished]).toEqual([0, false, true]);
+    disk.read = read;
+    await look(file, "needle");
+    expect([file.hits, file.searching, file.unfinished]).toEqual([1, false, false]);
+  });
+});

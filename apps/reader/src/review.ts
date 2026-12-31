@@ -39,7 +39,7 @@ export function reviewTarget(raw: unknown): ReviewRef | null {
   const id = typeof r.reviewId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(r.reviewId) ? r.reviewId : "";
   const revision = Number(r.revision), page = Number(r.page);
   if (!id || !Number.isInteger(revision) || revision < 1 || !Number.isInteger(page) || page < 1) return null;
-  const quote = typeof r.quote === "string" && r.quote.trim() ? r.quote.slice(0, MAX_QUOTE) : undefined;
+  const quote = typeof r.quote === "string" && r.quote.trim() ? quoted(r.quote) : undefined;
   // A note cue uses the whole ID. Invalid optional metadata still opens the PDF, without selecting a note.
   const commentId = typeof r.commentId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(r.commentId) ? r.commentId : undefined;
   return { reviewId: id, revision, page, ...(quote ? { quote } : {}), ...(commentId ? { commentId } : {}) };
@@ -105,6 +105,9 @@ export function uploadBody(plan: SharePlan, bytes: Uint8Array, texts: string[]) 
 
 // ---------------------------------------------------------------------------------------------------------- anchors
 
+/** As much of the words as one quote holds: no half of a letter at its end, which could not be sent, and no space, which would not be found again. */
+const quoted = (s: string): string => s.slice(0, MAX_QUOTE).replace(/[\ud800-\udbff]$/, "").trimEnd();
+
 /**
  * A passage anchor from what the person selected on `page`: the quote is cut from the page's own collapsed text (so the
  * Portal finds it exactly), with a little text either side to identify it in a later revision. If the selection is absent
@@ -112,7 +115,7 @@ export function uploadBody(plan: SharePlan, bytes: Uint8Array, texts: string[]) 
  */
 export function anchorFor(pageText: string, selection: string): { quote: string; prefix: string; suffix: string } | null {
   const text = collapse(pageText);
-  const sel = collapse(selection).slice(0, MAX_QUOTE);
+  const sel = quoted(collapse(selection));
   if (!text || !sel) return null;
   let at = text.indexOf(sel), quote = sel;
   if (at < 0) {
@@ -120,10 +123,17 @@ export function anchorFor(pageText: string, selection: string): { quote: string;
     const found = onceIn(text, sel);
     if (!found) return null;
     [at] = found;
-    quote = text.slice(at, found[1]).slice(0, MAX_QUOTE);
+    quote = quoted(text.slice(at, found[1]));
   }
   if (text.indexOf(quote, at + 1) >= 0) return null;
-  return { quote, prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + quote.length, at + quote.length + CONTEXT) };
+  const after = at + quote.length;
+  return { quote, prefix: text.slice(Math.max(0, at - CONTEXT), at).replace(/^[\udc00-\udfff]/, ""), suffix: text.slice(after, after + CONTEXT).replace(/[\ud800-\udbff]$/, "") };
+}
+
+/** Whether the page still holds this passage, once and between the same words. */
+export function anchorHolds(pageText: string, a: { quote: string; prefix: string; suffix: string }): boolean {
+  const text = collapse(pageText), at = text.indexOf(a.quote);
+  return at >= 0 && text.indexOf(a.quote, at + 1) < 0 && text.slice(0, at).endsWith(a.prefix) && text.startsWith(a.suffix, at + a.quote.length);
 }
 
 /**

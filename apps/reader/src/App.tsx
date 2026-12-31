@@ -853,6 +853,14 @@ export function App() {
   // The line on its page a PDF was left at (spot.ts), not while something of its own is over the pages.
   const spot = useSpot({ session, view, shown: view === "page" ? ready : reflowOn, off: presenting || fill.on || cover.on || draw.on, placed: () => !!places.pinned, pages: pagesHandle, stage: scroller, block: blockTarget });
 
+  // The file has more or fewer pages than when it was left: a page kept for the one before is offered, not gone to, as it may be another PDF.
+  useEffect(() => {
+    const left = s.status === "ready" ? session.leftAt : null;
+    if (!left) return;
+    const generation = s.generation, to = Math.min(left.page, s.pages);
+    if (to > 1) return offerAction(`This PDF has changed. You were on page ${left.page} of ${left.pages}.`, `Go to page ${to}`, () => { if (session.state.generation === generation) session.goto(to); });
+  }, [s.generation, s.status]);
+
   // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
   // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
@@ -904,7 +912,7 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t) => mini.ui.toast(t), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread(), settle: () => draw.letGo() }, s);
   homeRef.current = home;
-  useEffect(() => { draw.arrived(home.moves); }, [home.moves]);
+  useEffect(() => { draw.arrived(home.moves); if (home.moves) void ownView.again(); }, [home.moves]);
   const cite = useCite(session, s, home.web?.url, home.moves + refsCame);
   // A PDF from the web (home/webPdf.ts): saved in the workspace by the host, then opened like any other.
   const webPdf = useWebPdf({

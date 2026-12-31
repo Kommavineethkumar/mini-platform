@@ -4,9 +4,11 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { localDay } from "@mini/sdk/days";
+import { loadHome, movedTo, type Home } from "../home/home";
 import { kvNow, workspaceNow } from "../library/store";
+import type { PlacesKv } from "../place";
 import type { DocState } from "../session";
-import { finished, readEnough, totals, withDone, withReading, type Log } from "./model";
+import { finished, readEnough, totals, withDone, withReading, type Log, type Resolve } from "./model";
 import { changeMonth, loadLog, loadLogSettings } from "./store";
 import { Tracker } from "./track";
 
@@ -42,20 +44,24 @@ export function useReadingLog(w: Watched): void {
     const { title, name, pages } = now.current.s, t = title || name;
     /** Pages read since it was opened, as ranges. */
     const so: number[] = [];
+    /** The names PDFs had before: what was read of this one under another is read of it. */
+    let home: Home | null = null;
+    const names = () => loadHome(kv as unknown as PlacesKv, workspace).then((h) => { home = h; }, () => { /* only what was read under this name */ });
+    const resolve: Resolve = (p) => (home && p !== path ? movedTo(home, p) : undefined) ?? p;
     const flush = () => {
       if (!watching.current) return;
       const got = tracker.take(Date.now());
       if (!got) return;
       const at = Date.now(), day = localDay(at);
-      const mine = before && totals(before).find((d) => d.path === path)?.r;
+      const mine = before && totals(before, resolve).find((d) => d.path === path)?.r;
       // The last page was read, and enough of the rest by now: it is finished, once.
-      const end = !ended && !!before && got.r.includes(pages) && readEnough([...(mine ?? []), ...so, ...got.r], pages) && !finished(before).some((d) => d.p === path);
+      const end = !ended && !!before && got.r.includes(pages) && readEnough([...(mine ?? []), ...so, ...got.r], pages) && !finished(before, resolve).some((d) => d.p === path);
       so.push(...got.r);
       if (end) ended = true;
       void changeMonth(kv, workspace, day.slice(0, 7), (m) => { const next = withReading(m, day, { p: path, t, n: pages, ms: got.ms, r: got.r }); return end ? withDone(next, { p: path, t, n: pages, at }) : next; })
         .catch(() => { /* a stretch of reading that was not written down is no reason to interrupt it */ });
     };
-    void Promise.all([loadLog(kv, workspace), loadLogSettings(kv, workspace)]).then(([log, set]) => {
+    void Promise.all([loadLog(kv, workspace), loadLogSettings(kv, workspace), names()]).then(([log, set]) => {
       if (!live || set.off) return;
       before = log;
       watching.current = true;
@@ -71,7 +77,9 @@ export function useReadingLog(w: Watched): void {
     window.addEventListener("pagehide", leave);
     // The pane went behind another, though the window is still in sight.
     const off = [mini.on("visibility", (visible: unknown) => { if (!watching.current) return; if (visible === false) leave(); else if (!document.hidden && !now.current.away) tracker.resume(Date.now()); })];
-    const every = setInterval(flush, FLUSH_MS);
+    // Asked once more a little later: that the file is one known by another name is found out while it is open (home/useHome.ts).
+    let asked = false;
+    const every = setInterval(() => { flush(); if (!asked) { asked = true; void names(); } }, FLUSH_MS);
     return () => {
       live = false;
       clearInterval(every);

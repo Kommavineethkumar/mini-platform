@@ -55,7 +55,16 @@ export function useOwnView({ session, last, show }: { session: ReaderSession; la
     mine.chosen = true;
     keep();
   }, []);
+  /** What was kept for this PDF at the path it had before came along: it is shown so, unless the person chose a view here. */
+  const again = useCallback(async () => {
+    const mine = here.current;
+    if (!mine?.shelf || mine.own) return;
+    const own = await readOwn(mine.shelf).catch(() => null);
+    if (here.current !== mine || mine.own || !own) return;
+    mine.own = own;
+    deps.current.show(own);
+  }, []);
   /** The view of the PDF that is open, for preferences that come in after it. */
   const now = useCallback((): OwnView | null => here.current?.own ?? null, []);
-  return { changed, now, flush };
+  return { changed, now, flush, again };
 }

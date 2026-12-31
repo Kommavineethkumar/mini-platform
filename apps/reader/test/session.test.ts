@@ -390,6 +390,26 @@ describe("ReaderSession", () => {
     expect(destroys).toBe(1);
   });
 
+  it("a big PDF that stops being readable part of the way says so plainly, keeps the page, and opens again there", async () => {
+    h.stat = 28 * 1024 * 1024;
+    h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
+    const report: ((e: unknown) => void)[] = [];
+    h.openPdf.mockImplementation(async (_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => { report.push(onErr); return openFixture("viewer-fixture.pdf"); });
+    const s = new ReaderSession();
+    await s.openPath("books/grokking.pdf");
+    s.observe(3);
+    // Another program saved a shorter file in its place: a slice comes back too short (ranged.ts).
+    must(report[0])(new Error("short read at 8388608: 0 of 2097152 bytes"));
+    expect(s.state).toMatchObject({ status: "error", error: "Part of grokking.pdf could not be read. Another program may have changed it. Open it again to go on at page 3." });
+    expect([s.canRetryWorkspaceRead(s.state.generation), s.fileMissing()]).toEqual([true, false]);
+    await vi.waitFor(() => expect(h.saved.at(-1)).toMatchObject({ path: "books/grokking.pdf", page: 3 }));
+    await s.retryWorkspaceRead(s.state.generation);
+    expect(s.state).toMatchObject({ status: "ready", page: 3 });
+    // Deleted meanwhile: it can be looked for.
+    must(report[1])(Object.assign(new Error("no such file"), { code: "not_found" }));
+    expect([s.state.status, s.fileMissing()]).toEqual(["error", true]);
+  });
+
   it("asks for a password, accepts a retry, and reports a wrong one as a retry", async () => {
     h.files.set(`${WORKSPACE}/locked.pdf`, fixture("structured-fixture.pdf"));
     h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));

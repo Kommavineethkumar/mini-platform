@@ -43,3 +43,16 @@ export async function keepOwn({ kv, workspace, account, id }: ViewShelf, own: Ow
     if (swapped !== false) return;
   }
 }
+
+/** The same file is at another path now (home/): its line in `key`'s list goes along, unless there is one for the new path. Answers whether it went. */
+export async function moveLine({ kv, workspace }: Pick<ViewShelf, "kv" | "workspace">, key: string, read: (raw: unknown) => { id: string }[], from: string, to: string): Promise<boolean> {
+  for (let i = 0; i < TRIES; i++) {
+    const cur = await kv.get(key, workspace), all = read(cur);
+    if (!all.some((k) => k.id === from) || all.some((k) => k.id === to)) return false;
+    const next = all.map((k) => (k.id === from ? { ...k, id: to } : k));
+    const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, next, workspace) : undefined;
+    if (swapped === undefined) await kv.set(key, next, workspace);
+    if (swapped !== false) return true;
+  }
+  return false;
+}

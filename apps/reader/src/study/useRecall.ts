@@ -118,6 +118,8 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
   const change = useCallback((id: string, g: Grade, at: number) => {
     const k = kvApi(), where = keyRef.current, ws = workspaceNow();
     if (!k || !where || !ws) return;
+    // The end of a review looks at this before anything is drawn again.
+    recallRef.current = { ...recallRef.current, [id]: rate(recallRef.current[id], g, at) };
     setLoaded((l) => (l && l.key === where ? { key: where, recall: { ...l.recall, [id]: rate(l.recall[id], g, at) } } : l));
     writes.current = writes.current.then(async () => {
       let next: Recall = EMPTY_RECALL;
@@ -141,6 +143,14 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     depsRef.current.say(`${reviewed === 1 ? "1 excerpt" : `${reviewed} excerpts`} reviewed.${after}`);
     if (reviewed) depsRef.current.tell(`Review done: ${reviewed === 1 ? "1 excerpt" : `${reviewed} excerpts`}.${after}`);
   }, []);
+
+  // An excerpt removed while it waits its turn, or while it is covered on its page, leaves the review.
+  useEffect(() => {
+    if (!round || !study.loaded || round.queue.every((id) => byId.has(id))) return;
+    const queue = round.queue.filter((id) => byId.has(id));
+    if (!queue.length) { if (round.done) finish(round.done); else setRound(null); return; }
+    setRound({ ...round, queue, total: round.total - (round.queue.length - queue.length), shown: round.shown && queue[0] === round.queue[0] });
+  }, [round, byId, study.loaded, finish]);
 
   const start = useCallback(() => {
     if (!keyRef.current) return;
