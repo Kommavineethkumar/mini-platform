@@ -1,12 +1,13 @@
 // What is copied from a note as it is read (the preview, an earlier version, a card). A link to a note and a tag are buttons there,
 // and a browser copies no words of a button: "See Costs and #plan" was pasted as "See  and ". The marks of a list came along as words
 // on lines of their own, and a box as nothing. So what is chosen is written out here as "Copy with formatting" writes a note.
+import { saidOrWritten } from "../rich/said";
 import { clipboardText, listHtml, type Item } from "./copyFormatted";
 
 /** Set on a list's item for each level it stands in (markdown.tsx). */
 const LEVEL_EM = 1.4;
 /** What another program, or a note it is pasted in (insert/fromHtml.ts), reads, beside a class of its own. Anything else is how the page is drawn. */
-const KEPT = new Set(["href", "alt", "colspan", "rowspan", "start", "open", "data-box", "data-fold", "data-title", "data-more", "data-tex", "data-tex-block", "data-mermaid", "data-wiki"]);
+const KEPT = new Set(["href", "alt", "colspan", "rowspan", "start", "open", "data-box", "data-fold", "data-title", "data-more", "data-tex", "data-tex-block", "data-mermaid", "data-lang", "data-wiki"]);
 const BLOCK = "p,h1,h2,h3,h4,h5,h6,ul,ol,li,table,blockquote,pre,section,div,hr,details,figure";
 
 /** Buttons that are words or a picture of the note. Any other is a tool beside them. */
@@ -35,6 +36,16 @@ export function chosenHtml(part: DocumentFragment, doc: Document = document): st
     if (box.matches(".folds")) box.setAttribute("data-fold", box.matches(".closed") ? "-" : "+");
     if (head) { const p = doc.createElement("p"), strong = doc.createElement("strong"); strong.textContent = title || (head.textContent ?? "").trim(); p.append(strong); head.replaceWith(p); }
   }
+  // A formula and a diagram as they were written, in letters any program shows.
+  for (const el of root.querySelectorAll("[data-tex]")) {
+    const tex = el.getAttribute("data-tex") ?? "", said = wordsIn(doc, saidOrWritten(tex));
+    if (!el.matches(".rich-math-block")) { el.replaceChildren(...said.childNodes); continue; }
+    const p = doc.createElement("p");
+    said.setAttribute("data-tex-block", tex);
+    p.append(said);
+    el.replaceWith(p);
+  }
+  for (const el of root.querySelectorAll("[data-mermaid]")) { const pre = doc.createElement("pre"); pre.textContent = el.getAttribute("data-mermaid"); el.replaceChildren(pre); }
   for (const el of root.querySelectorAll("svg, .sr-only, .rich-tool, [aria-hidden=true]:not(.md-marker)")) el.remove();
   for (const img of root.querySelectorAll("img")) if (!/^(?:data:image\/|https?:)/.test(img.getAttribute("src") ?? "")) { const em = doc.createElement("em"); em.textContent = `[Picture: ${img.getAttribute("alt")?.trim() || "no name"}]`; img.replaceWith(em); }
   // Items chosen in one list come without it.

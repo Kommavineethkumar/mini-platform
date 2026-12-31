@@ -44,6 +44,13 @@ describe("copying from a drawn note", () => {
     expect(clipboardText(chosenHtml(part(p, 0, p, 1)) ?? "").trim()).toBe("Look [Picture: The garden]");
     p.remove();
   });
+  it("gives formulas, diagrams and code as they were written", () => {
+    const text = "# Sums\n\nSee [[Costs]] and $a^2$ here\n\n$$\nx^2 + 1\n$$\n\n```js\nconst a = 1;\n```\n\n```mermaid\ngraph TD\n  A --> B\n```";
+    draw(text);
+    const html = chosenHtml(all()) ?? "";
+    expect(markdownFromHtml(html)).toBe(text);
+    expect(clipboardText(html)).toBe("Sums\n\nSee Costs and a² here\n\nx² + 1\n\nconst a = 1;\n\ngraph TD\n  A --> B");
+  });
   it("leaves plain words to the browser", () => {
     draw("Only **words** here");
     expect(chosenHtml(all())).toBeNull();
