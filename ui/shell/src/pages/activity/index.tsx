@@ -36,7 +36,7 @@ import "./when.css";
 import { DayCard } from "./DayCard";
 import { ExportMenu } from "./ExportMenu";
 import { WeekCard } from "./WeekCard";
-import { clockParam, dayKey, dayOf, dayShort, readDay, readRange } from "./day";
+import { clockParam, dayKey, dayOf, dayShort, hourName, readDay, readRange } from "./day";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
 import { RowMenu, type RowAct } from "./RowMenu";
@@ -48,9 +48,9 @@ import { CatchUpCard } from "./CatchUpCard";
 import { useNews } from "./seen";
 import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
-import { EVERYTHING, QUICK, WITHOUT_MAX, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
+import { EVERYTHING, QUICK, WITHOUT_MAX, loadSaved, readResult, unquoted, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, externalAgents, finds, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, exactly, externalAgents, finds, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -312,7 +312,7 @@ export function ActivityPage(props: PageProps) {
   };
   const ranges = [...RANGES, ...(day ? [{ value: range, label: dayShort(day) }] : []), ...(tells && !day ? [{ value: "one" as RangeKey, label: "One day…" }] : [])];
   // The filters in words, for the head of a report.
-  const filterWords = [day ? dayShort(day) : undefined, hours ? `${hours[0]}:00 to ${hours[1]}:00` : undefined, actor !== "all" ? whoItems.find((o) => o.value === actor)?.label : undefined, app ? names[app] ?? appWords(app) : undefined, QUICK.find((x) => x.id === result)?.label, after !== undefined ? "new since you last looked" : undefined, q.trim() ? `“${q.trim()}”` : undefined, out ? `without ${without.map(nameOf).join(", ")}` : undefined].filter(Boolean).join(", ");
+  const filterWords = [day ? dayShort(day) : undefined, hours ? `${hourName(hours[0])} to ${hourName(hours[1])}` : undefined, actor !== "all" ? whoItems.find((o) => o.value === actor)?.label : undefined, app ? names[app] ?? appWords(app) : undefined, QUICK.find((x) => x.id === result)?.label, after !== undefined ? "new since you last looked" : undefined, q.trim() ? `“${unquoted(q)}”` : undefined, out ? `without ${without.map(nameOf).join(", ")}` : undefined].filter(Boolean).join(", ");
 
   // The menu of a line. Only what narrows from here is offered: not the app that is picked already, and nothing twice.
   const actsOf = (e: ActivityEvent): RowAct[][] => {
@@ -327,7 +327,7 @@ export function ActivityPage(props: PageProps) {
       [
         ...(own && app !== own ? [{ icon: "filter", label: `Only ${nameOf(own)}`, run: () => pick({ ...picked, app: own, without: without.filter((x) => x !== own) }) }] : []),
         ...(whoWords && actor !== who && e.actor.kind !== "app" ? [{ icon: actorIcon(e.actor), label: `Only ${whoWords === "You" ? "what you did" : whoWords}`, run: () => pick({ ...picked, actor: who }) }] : []),
-        ...(finds(e, words) && q.trim() !== words ? [{ icon: "search", label: "More like this", run: () => pick({ ...picked, app: own ?? "", q: words, without: without.filter((x) => x !== own) }) }] : []),
+        ...(finds(e, words) && q.trim() !== exactly(words) ? [{ icon: "search", label: "More like this", run: () => pick({ ...picked, app: own ?? "", q: exactly(words), without: without.filter((x) => x !== own) }) }] : []),
         ...(own && app !== own && without.length < WITHOUT_MAX ? [{ icon: "eyeoff", label: `Leave out ${nameOf(own)}`, run: () => pick({ ...picked, without: [...without, own] }) }] : []),
       ],
       [{ icon: "shield", label: "Make a rule…", run: () => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(e) }) }],
@@ -487,7 +487,7 @@ export function ActivityPage(props: PageProps) {
           <EventLately e={selected} onAll={(() => {
             // Where a search for the line, or for how the log says it, would not find this event, there is no such button.
             const words = [lineOf(selected), eventWhatShown(selected)].find((w) => finds(selected, w));
-            return words ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
+            return words ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: exactly(words), range: "90d" }); } : undefined;
           })()} />
           {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}
           <details class="act-tech tech-disc">

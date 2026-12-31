@@ -185,6 +185,42 @@ describe("through the actions", () => {
     expect((await moveReminder(ctx, { id: "mum", to: "morning" })).next.at).toBe(Date.UTC(2026, 11, 25, 7, 15));
   });
 
+  it("with only its words changed, what was done to its next time still holds", async () => {
+    await setReminder(h.ctx, { id: "plants", text: "Water plants", daily: "19:00", tzOffsetMinutes: 0 });
+    await setReminder(h.ctx, { id: "pills", text: "Pills", daily: "12:00", tzOffsetMinutes: 0 });
+    await setReminder(h.ctx, { id: "bins", text: "Bins", every: "14d", starts: "2026-12-28T09:00Z" });
+    await setReminder(h.ctx, { id: "rent", text: "Rent", at: "2026-12-31T09:00Z", repeats: "month", day: 31, timeZone: "UTC" });
+    await doneReminder(h.ctx, { id: "plants" });
+    await moveReminder(h.ctx, { id: "pills", to: "evening" });
+    await moveReminder(h.ctx, { id: "bins", to: "week" });
+    vi.setSystemTime(Date.UTC(2026, 11, 31, 8, 30));
+    await moveReminder(h.ctx, { id: "rent", to: "morning" });
+    vi.setSystemTime(T0);
+    const at = async () => Object.fromEntries((await list()).map(([id, , t]) => [id, t])), was = await at();
+    await setReminder(h.ctx, { id: "plants", text: "Water the plants", daily: "19:00", tzOffsetMinutes: 0 });
+    await setReminder(h.ctx, { id: "pills", text: "Take the pills", daily: "12:00", tzOffsetMinutes: 0 });
+    await setReminder(h.ctx, { id: "bins", text: "Bins out", every: "14d" });
+    // The Reminders page sends the moment the row stands at, and the day of the month it sees there.
+    await setReminder(h.ctx, { id: "rent", text: "Pay rent", at: "2027-01-01T09:00:00.000Z", repeats: "month", day: 1, timeZone: "UTC" });
+    expect(await at()).toEqual(was);
+    // The time after that is its own again: the last day of the month, not the 1st.
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 9));
+    await fireReminder(h.own, { id: "rent" });
+    expect((await at()).rent).toBe(Date.UTC(2027, 0, 31, 9));
+    // Another time is a new start.
+    await setReminder(h.ctx, { id: "plants", text: "Water the plants", daily: "18:00", tzOffsetMinutes: 0 });
+    expect((await at()).plants).toBe(Date.UTC(2027, 0, 1, 18));
+  });
+
+  it("every year on 29 February can be set in any year", async () => {
+    const made = await setReminder(h.ctx, { id: "leap", text: "Leap party", at: "2028-02-29T09:00Z", repeats: "year", day: 29, timeZone: "UTC" });
+    expect(made.nextAt).toBe(Date.UTC(2028, 1, 29, 9));
+    await expect(setReminder(h.ctx, { text: "x", at: "2028-02-29T09:00Z" })).rejects.toThrow("within a year");
+    vi.setSystemTime(Date.UTC(2028, 1, 29, 9));
+    await fireReminder(h.own, { id: "leap" });
+    expect((await list())[0][2]).toBe(Date.UTC(2029, 1, 28, 9));
+  });
+
   it("a habit never waits; a weekly one does, and put off it comes once more without losing its next", async () => {
     await setReminder(h.ctx, { id: "drink", text: "Drink water", every: "2h" });
     await setReminder(h.ctx, { id: "plants", text: "Water plants", daily: "19:00", days: [4], tzOffsetMinutes: 0 });

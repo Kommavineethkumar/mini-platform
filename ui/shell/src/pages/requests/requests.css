@@ -14,3 +14,5 @@
 @media (forced-colors: active) { .rq-one-line[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 /* A request's risk and its time left, one after the other under a long title. */
 .rq-pills { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2); max-width: 100%; }
+/* What exactly is asked, one line: ten requests to run a program are told apart in the list. */
+.req-row-exact { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
