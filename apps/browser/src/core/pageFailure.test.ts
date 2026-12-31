@@ -87,6 +87,20 @@ describe("a page that did not open (STA-02)", () => {
     expect(plain.details).toBeUndefined();
   });
 
+  it("a server on this computer that is not running is told as that, by its port, also with no network", () => {
+    for (const online of [true, false]) {
+      const f = pageFailure({ failed: "Could not connect to the server.", url: "http://localhost:3000/app", online });
+      expect(f).toMatchObject({ kind: "refused", title: "localhost:3000 didn’t answer", todo: "Start the app or server this address belongs to, then try again." });
+      expect(f.happened).toContain("No program on this computer");
+    }
+    expect(pageFailure({ failed: "Could not connect to the server.", url: "https://docs.example/", online: false }).kind).toBe("offline");
+  });
+
+  it("names a site in its own letters, unless they could pass for another site", () => {
+    expect(hostOf("https://www.xn--bcher-kva.de/a")).toBe("bücher.de");
+    expect(hostOf("https://xn--pple-43d.com/")).toBe("xn--pple-43d.com");
+  });
+
   it("hostOf only names web addresses", () => {
     expect(hostOf("https://www.docs.example/a")).toBe("docs.example");
     expect(hostOf("file:///tmp/a.html")).toBeUndefined();
