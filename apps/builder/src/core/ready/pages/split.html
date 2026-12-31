@@ -29,6 +29,11 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 .face { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--me); color: #fff; font-size: 12px; font-weight: 700; }
 .face.large { width: 40px; height: 40px; font-size: 16px; }
 
+.own-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin-top: 8px; }
+.own-parts label { display: grid; grid-template-columns: 28px minmax(0, 1fr) 92px; gap: 8px; align-items: center; }
+.own-parts label > span:nth-child(2) { overflow-wrap: anywhere; }
+.own-parts .field { min-height: 38px; text-align: end; font-variant-numeric: tabular-nums; }
+
 /* The costs, day by day. */
 .day { padding: 14px 0 4px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
 .day:first-child { padding-top: 0; }
@@ -60,7 +65,7 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 .give .way strong { font-size: 19px; font-variant-numeric: tabular-nums; }
 .give .way svg { width: 100%; height: 12px; color: var(--muted); }
 .give .end { display: grid; justify-items: center; gap: 4px; max-width: 120px; text-align: center; overflow-wrap: anywhere; }
-.give .button { grid-column: 1 / -1; justify-self: center; }
+.give .toolbar { grid-column: 1 / -1; justify-self: center; }
 .even { display: grid; justify-items: center; gap: 6px; padding: 34px 20px; text-align: center; }
 .even svg { width: 46px; height: 46px; color: var(--plus); }
 .person { display: grid; grid-template-columns: 28px minmax(0, 1fr) 34px; gap: 10px; align-items: center; padding: 5px 0; }
@@ -97,7 +102,8 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
           <h2 id="form-title">Add a cost</h2>
           <div class="how-much"><input class="field" id="what" maxlength="80" placeholder="Dinner, tickets, petrol" aria-label="What it was for"><input class="field" id="amount" inputmode="decimal" placeholder="0" aria-label="How much it was"></div>
           <fieldset><legend>Paid by</legend><div class="faces" id="by"></div></fieldset>
-          <fieldset><legend id="for-words">Shared by</legend><div class="faces" id="for"></div></fieldset>
+          <fieldset><legend id="for-words">Shared by</legend><div class="faces" id="for"></div>
+            <button class="button quiet" type="button" id="uneven" aria-expanded="false" aria-controls="own-parts" style="margin-top:6px">Not the same for each</button><div class="own-parts" id="own-parts" hidden></div></fieldset>
           <p class="form-error" id="error" role="alert" hidden></p>
           <div class="toolbar"><input class="field" type="date" id="date" aria-label="Which day" style="width:auto"><span class="grow sub" id="each" aria-live="polite"></span><button class="button quiet" type="button" id="leave" hidden>Cancel</button><button type="submit" class="button primary" id="save-cost">Add</button></div>
         </form>
@@ -124,6 +130,9 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
   </section>
   <p class="unseen" id="said" aria-live="polite"></p>
 </main>
+<dialog class="dialog" id="some" aria-labelledby="some-title"><form id="some-form" novalidate style="display:grid;gap:14px"><h2 id="some-title"></h2><p class="sub" id="some-left"></p>
+  <label class="label">How much<input class="field" id="some-sum" inputmode="decimal" autocomplete="off"></label><label class="label">On which day<input class="field" type="date" id="some-date"></label>
+  <p class="form-error" id="some-error" role="alert" hidden></p><div class="toolbar"><button class="button primary" type="submit">Add it</button><button class="button quiet" type="button" id="some-close">Close</button></div></form></dialog>
 <dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this text</h2><textarea class="field" id="text-box" rows="8" readonly aria-label="Who gives what to whom"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
 
 <script>
@@ -156,10 +165,11 @@ const personOf = (g, id) => g.people.find((p) => p.id === id) || { id, name: "So
 const money = (n, g = now()) => new Intl.NumberFormat(undefined, { style: "currency", currency: g.cur, ...(n % unitOf(g.cur) ? {} : { maximumFractionDigits: 0 }) }).format(n / unitOf(g.cur));
 
 // ---- The sums ---------------------------------------------------------------------------------
-/** What each one's part of a cost is. Coins that cannot be shared go to the first ones, another first for each cost. */
+/** What each one's part of a cost is: one's own (`own`), and what is left shared by the others. Coins that cannot be shared go to the first ones, another first for each cost. */
 function shares(g, c) {
-  const n = c.for.length, base = Math.floor(c.amount / n), rest = c.amount - base * n, from = g.costs.indexOf(c) % n;
-  return Object.fromEntries(c.for.map((id, i) => [id, base + ((i - from + n) % n < rest ? 1 : 0)]));
+  const own = c.own || {}, others = c.for.filter((id) => own[id] === undefined), even = others.length ? others : c.for.slice(0, 1), n = even.length;
+  const amount = c.amount - c.for.reduce((sum, id) => sum + (own[id] || 0), 0), base = Math.floor(amount / n), rest = amount - base * n, from = g.costs.indexOf(c) % n, part = new Map(even.map((id, i) => [id, base + ((i - from + n) % n < rest ? 1 : 0)]));
+  return Object.fromEntries(c.for.map((id) => [id, (own[id] || 0) + (part.get(id) || 0)]));
 }
 /** How far each one is ahead (more than 0) or behind. All of them add up to 0. */
 function standing(g) {
@@ -233,27 +243,49 @@ function before() {
     draw();
     if (!typed || groupId !== is.groupId) { clearForm(); return; }
     drawPicks(by, now().people.map((p) => p.id).filter((id) => !out.includes(id)));
-    eachWords();
   };
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function touched() { delete now().demo; keep(); draw(); }
 
 // ---- Adding a cost -----------------------------------------------------------------------------
+/** Whether each has a part of their own, and what is typed there. */
+let uneven = false, parts = {};
+/** Those parts in coins. What was left empty is not in it; null when one is no amount. */
+function ownParts() {
+  const own = {};
+  if (uneven) for (const id of picked("for")) { const text = (parts[id] || "").trim(), n = text && read(text); if (text) { if (n === null) return null; own[id] = n; } }
+  return own;
+}
+function drawOwn() {
+  const g = now();
+  $("uneven").setAttribute("aria-expanded", String(uneven));
+  $("uneven").textContent = uneven ? "The same for each" : "Not the same for each";
+  $("own-parts").hidden = !uneven;
+  $("own-parts").replaceChildren(...(uneven ? picked("for") : []).map((id) => { const p = personOf(g, id); return el("label", null, face(p), el("span", null, p.name), el("input", { class: "field", inputmode: "decimal", value: parts[id] || "", "data-part": id, "aria-label": `Part of ${p.name}`, oninput: (e) => { parts[id] = e.target.value; eachWords(); } })); }));
+}
+$("uneven").addEventListener("click", () => { uneven = !uneven; parts = {}; drawOwn(); eachWords(); (uneven ? $("own-parts").querySelector("input") : null)?.focus(); });
 function drawPicks(by, who) {
-  const g = now(), pick = (p, type, name, on) => el("label", { class: "pick" }, el("input", { type, name, value: p.id, checked: on, onchange: eachWords }), face(p), el("span", null, p.name));
+  const g = now(), pick = (p, type, name, on) => el("label", { class: "pick" }, el("input", { type, name, value: p.id, checked: on, onchange: () => { if (uneven && type === "checkbox") drawOwn(); eachWords(); } }), face(p), el("span", null, p.name));
   $("by").replaceChildren(...g.people.map((p) => pick(p, "radio", "by", p.id === by)));
   $("for").replaceChildren(...g.people.map((p) => pick(p, "checkbox", "for", who.includes(p.id))));
+  $("uneven").hidden = g.people.length < 2;
+  drawOwn();
+  eachWords();
 }
 const picked = (name) => [...document.querySelectorAll(`[name="${name}"]`)].filter((x) => x.checked).map((x) => x.value);
 function eachWords() {
   const n = read($("amount").value), who = picked("for").length, all = now().people.length;
   $("for-words").textContent = who === all ? "Shared by everyone" : `Shared by ${count(who, "person", "people")}`;
-  $("each").textContent = n && who ? `${money(Math.round(n / who))} each` : "";
+  const own = ownParts() || {}, left = (n || 0) - Object.values(own).reduce((a, b) => a + b, 0), others = who - Object.keys(own).length, even = n && others > 0 && left >= 0 ? money(Math.round(left / others)) : "";
+  $("each").textContent = !even ? "" : others < who ? `${even} for ${others === 1 ? "the other one" : "each of the others"}` : `${even} each`;
+  for (const f of $("own-parts").querySelectorAll("input")) f.placeholder = even || "0";
 }
 function clearForm() {
   const g = now(), last = g.costs[g.costs.length - 1];
   changing = null;
+  uneven = false;
+  parts = {};
   $("what").value = $("amount").value = "";
   $("date").value = today();
   $("form-title").textContent = "Add a cost";
@@ -262,7 +294,6 @@ function clearForm() {
   $("error").hidden = true;
   for (const f of [$("what"), $("amount")]) f.removeAttribute("aria-invalid");
   drawPicks(g.people.some((p) => last && p.id === last.by) ? last.by : g.people[0] && g.people[0].id, g.people.map((p) => p.id));
-  eachWords();
 }
 function change(c) {
   changing = c.id;
@@ -272,21 +303,31 @@ function change(c) {
   $("form-title").textContent = "Change this cost";
   $("save-cost").textContent = "Save";
   $("leave").hidden = false;
+  uneven = !!c.own;
+  parts = Object.fromEntries(Object.entries(c.own || {}).map(([id, n]) => [id, String(n / unitOf(now().cur))]));
   drawPicks(c.by, c.for);
-  eachWords();
   $("what").focus();
 }
 $("amount").addEventListener("input", eachWords);
 $("leave").addEventListener("click", () => { clearForm(); $("what").focus(); });
+/** Why the parts cannot be: [the field, words]. */
+function partsWrong(amount, who) {
+  const own = ownParts(), field = (id) => $("own-parts").querySelector(`[data-part="${id}"]`);
+  if (!own) { const id = who.find((x) => (parts[x] || "").trim() && read(parts[x]) === null); return [field(id), `Type the part of ${personOf(now(), id).name} like 12 or 12.50, or leave it empty.`]; }
+  const sum = Object.values(own).reduce((a, b) => a + b, 0), all = Object.keys(own).length === who.length;
+  if (sum > amount || (all && sum !== amount)) return [field(who.find((x) => own[x] !== undefined)), `The parts come to ${money(sum)}, and it was ${money(amount)}.${all && sum < amount ? " Leave one empty, and it takes the rest." : ""}`];
+  return null;
+}
 $("form").addEventListener("submit", (e) => {
   e.preventDefault();
   const g = now(), what = $("what").value.trim(), amount = read($("amount").value), by = picked("by")[0], who = picked("for");
-  const wrong = g.people.length < 2 ? [null, "Add at least two people first, under People."] : !what ? [$("what"), "Say what it was for."] : !amount ? [$("amount"), "Type how much it was, like 24 or 24.50."] : !by ? [null, "Pick who paid."] : !who.length ? [null, "Pick who shares it."] : null;
-  for (const f of [$("what"), $("amount")]) f.toggleAttribute("aria-invalid", !!wrong && wrong[0] === f);
+  const wrong = g.people.length < 2 ? [null, "Add at least two people first, under People."] : !what ? [$("what"), "Say what it was for."] : !amount ? [$("amount"), "Type how much it was, like 24 or 24.50."] : !by ? [null, "Pick who paid."] : !who.length ? [null, "Pick who shares it."] : partsWrong(amount, who);
+  for (const f of [$("what"), $("amount"), ...$("own-parts").querySelectorAll("input")]) f.toggleAttribute("aria-invalid", !!wrong && wrong[0] === f);
   $("error").hidden = !wrong;
   $("error").textContent = wrong ? wrong[1] : "";
   if (wrong) { if (wrong[0]) wrong[0].focus(); return; }
-  const undo = before(), was = g.costs.find((c) => c.id === changing), next = { what, amount, by, for: who, date: $("date").value || today() };
+  const undo = before(), was = g.costs.find((c) => c.id === changing), own = ownParts(), next = { what, amount, by, for: who, date: $("date").value || today(), ...(Object.keys(own).length && { own }) };
+  if (was) delete was.own;
   if (was) Object.assign(was, next); else g.costs.push({ id: uid(), ...next });
   touched();
   clearForm();
@@ -296,6 +337,7 @@ $("form").addEventListener("submit", (e) => {
 
 // ---- Drawing ------------------------------------------------------------------------------------
 function forWords(g, c) {
+  if (c.own) return `for ${c.for.map((id) => `${personOf(g, id).name} ${money(shares(g, c)[id], g)}`).join(", ")}`;
   if (c.for.length === g.people.length) return "for everyone";
   return `for ${c.for.map((id) => personOf(g, id).name).join(", ")}`;
 }
@@ -318,6 +360,37 @@ function drawScale() {
       el("div", { class: "track", "aria-hidden": "true" }, el("i", { style: `width:${wide.toFixed(1)}%;left:${(v < 0 ? 50 - wide : 50).toFixed(1)}%` })));
   }) : [el("p", { class: "sub" }, "The people show here.")]));
 }
+/** Money given back: all of a payment that Get even names, or another amount. */
+function gave(p, n, date) {
+  const g = now(), undo = before();
+  g.costs.push({ id: uid(), what: "Paid back", back: true, amount: n, by: p.from, for: [p.to], date });
+  touched();
+  undoToast(`${personOf(g, p.from).name} gave ${personOf(g, p.to).name} ${money(n)}`, undo);
+  ($("gives").querySelector("button") || document.querySelector('[data-view="even"]')).focus();
+}
+let asked = null;
+function askSome(p) {
+  const g = now();
+  asked = p;
+  $("some-title").textContent = `${personOf(g, p.from).name} gave ${personOf(g, p.to).name}`;
+  $("some-left").textContent = `${money(p.n)} makes it even.`;
+  $("some-sum").value = "";
+  $("some-date").value = today();
+  $("some-error").hidden = true;
+  if ($("some").showModal) $("some").showModal(); else $("some").setAttribute("open", "");
+  $("some-sum").focus();
+}
+$("some-close").addEventListener("click", () => $("some").close());
+$("some-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const n = read($("some-sum").value);
+  $("some-error").hidden = !!n;
+  $("some-error").textContent = n ? "" : "Type how much it was, like 24 or 24.50.";
+  $("some-sum").setAttribute("aria-invalid", String(!n));
+  if (!n) return $("some-sum").focus();
+  $("some").close();
+  gave(asked, n, $("some-date").value || today());
+});
 function drawEven() {
   const g = now(), list = payments(g), started = g.costs.length > 0;
   $("even-words").textContent = list.length ? `${count(list.length, "payment makes", "payments make")} all of you even. Press Paid when the money has been given.` : "";
@@ -326,13 +399,8 @@ function drawEven() {
     const from = personOf(g, p.from), to = personOf(g, p.to), way = el("div", { class: "way" }, el("strong", null, money(p.n)));
     way.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 100 12" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 6h98M93 1l6 5-6 5"></path></svg>');
     return el("div", { class: "panel give" }, el("div", { class: "end" }, face(from, true), from.name), way, el("div", { class: "end" }, face(to, true), to.name),
-      el("button", { class: "button", type: "button", "aria-label": `${from.name} has paid ${to.name} ${money(p.n)}`, onclick: () => {
-        const undo = before();
-        g.costs.push({ id: uid(), what: "Paid back", back: true, amount: p.n, by: p.from, for: [p.to], date: today() });
-        touched();
-        undoToast(`${from.name} gave ${to.name} ${money(p.n)}`, undo);
-        ($("gives").querySelector("button") || document.querySelector('[data-view="even"]')).focus();
-      } }, "Paid"));
+      el("div", { class: "toolbar" }, el("button", { class: "button", type: "button", "aria-label": `${from.name} has paid ${to.name} ${money(p.n)}`, onclick: () => gave(p, p.n, today()) }, "Paid"),
+        el("button", { class: "button quiet", type: "button", "aria-label": `${from.name} has paid ${to.name} another amount`, onclick: () => askSome(p) }, "Another amount")));
   }) : [(() => { const box = el("div", { class: "panel even" }); box.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m8 12.5 2.7 2.7L16 9.5"></path></svg>'; box.append(el("h2", null, started ? "All is even" : "Nothing to pay back yet"), el("p", { class: "sub" }, started ? "Nobody owes anybody anything." : "Add costs, and this says who gives what to whom.")); return box; })()]));
 }
 function drawPeople() {
@@ -372,7 +440,7 @@ $("add-person").addEventListener("submit", (e) => {
 });
 $("title").addEventListener("change", (e) => { const name = e.target.value.trim(); if (!name) { e.target.value = now().name; return; } now().name = name; touched(); });
 $("currency").append(...CURRENCIES.map((c) => { let word = c; try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ } return el("option", { value: c }, word); }));
-$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; for (const c of g.costs) c.amount = Math.max(1, Math.round(c.amount / was * is)); touched(); });
+$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; const to = (n) => Math.max(1, Math.round(n / was * is)); for (const c of g.costs) { c.amount = to(c.amount); for (const id in c.own) c.own[id] = to(c.own[id]); } touched(); clearForm(); });
 function start(name) {
   const g = blank(name);
   groups.push(g);

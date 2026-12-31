@@ -2,6 +2,7 @@
 // Money that comes in parts: a deposit on an invoice, and a fee of a club in instalments.
 import { expect, it } from "vitest";
 import invoice from "../src/core/ready/pages/invoice";
+import split from "../src/core/ready/pages/split";
 import { use } from "./readyHands";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -61,3 +62,46 @@ it("Invoice: what came in counts for the year it came in", () => use(invoice, as
   const year = new Date().getFullYear();
   expect(by.text("#figures")).toContain(`Paid in ${year}$370.00`);
 }, { "app:invoices": [old("3", 500, { got: [{ id: "a", date: `${new Date().getFullYear() - 1}-12-20`, amount: 200 }, { id: "b", date: day(0), amount: 300 }], paid: day(0) }), old("4", 70, { paid: day(0) })], "app:current": "3" }));
+
+const trip = (costs: object[]) => ({ "app:groups": [{ id: "g", name: "Lake", cur: "USD", people: ["Ana", "Ben", "Caro"].map((name, i) => ({ id: `p${i}`, name, tone: i })), costs }], "app:group": "g" });
+const dinner = { id: "c", what: "Dinner", amount: 10000, by: "p0", for: ["p0", "p1", "p2"], date: day(-1) };
+
+it("Shared costs: some have a part of their own, and the others share the rest", () => use(split, async (by) => {
+  by.type("#what", "Tickets");
+  by.type("#amount", "100");
+  expect(by.text("#each")).toBe("$33.33 each");
+  await by.press("Not the same for each");
+  by.type('[data-part="p1"]', "50.50");
+  expect(by.text("#each")).toBe("$24.75 for each of the others");
+  by.type('[data-part="p2"]', "60");
+  await by.send("#form");
+  expect(by.text("#error")).toBe("The parts come to $110.50, and it was $100.");
+  by.type('[data-part="p2"]', "9.50");
+  by.type('[data-part="p0"]', "30");
+  await by.send("#form");
+  expect(by.text("#error")).toBe("The parts come to $90, and it was $100. Leave one empty, and it takes the rest.");
+  by.type('[data-part="p0"]', "");
+  await by.send("#form");
+  expect(by.text("#costs")).toContain("Ana paid, for Ana $40, Ben $50.50, Caro $9.50");
+  expect(by.text("#scale")).toMatch(/Anagets \$60.*owes \$9\.50.*Benowes \$50\.50/);
+  // The next one is the same for each again, and changing this one shows its parts.
+  expect(by.every("[data-part]")).toHaveLength(0);
+  await by.press("Change Tickets");
+  expect(by.every("[data-part]").map((f) => f.value)).toEqual(["", "50.5", "9.5"]);
+  await by.press("The same for each");
+  await by.send("#form");
+  expect(by.text("#costs")).toContain("Ana paid, for everyone");
+}, trip([])));
+
+it("Shared costs: a part of what somebody owes can be given back", () => use(split, async (by) => {
+  await by.press("Get even");
+  await by.press("Ben has paid Ana another amount");
+  await by.send("#some-form");
+  expect(by.text("#some-error")).toBe("Type how much it was, like 24 or 24.50.");
+  by.type("#some-sum", "20");
+  by.type("#some-date", day(-1));
+  await by.send("#some-form");
+  expect(by.text("#gives")).toContain("Ben$13.33A");
+  await by.press("Undo");
+  expect(by.text("#gives")).toContain("Ben$33.33A");
+}, trip([dinner])));

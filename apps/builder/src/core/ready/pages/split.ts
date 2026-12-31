@@ -11,12 +11,13 @@ VIEWS:
 STYLE: ${STYLES.split}
 FEATURES:
 - A cost can be shared by everyone or by some, and can be changed or removed later
+- Not the same for each: type the parts that are known, and the others share the rest
 - Bars from the middle: to the right gets money back, to the left still owes
-- Few payments instead of everyone paying everyone, and a payment that is made counts at once
+- Few payments instead of everyone paying everyone, and a payment that is made counts at once, also one of another amount
 - Several trips or homes, each with its own people and currency
 - The result as text to send to the others
 RULES:
-- A cost is shared equally by the ones picked. Coins that cannot be shared go to a different person each time, so the parts always add up.
+- A cost is shared equally by the ones picked, but for parts that were typed. The parts never come to more or less than the cost. Coins that cannot be shared go to a different person each time, so the parts always add up.
 - Ahead = what someone paid - their parts. All of them together are 0.
 - Someone who is part of a cost cannot be removed until that cost is changed or removed.
 STATES:

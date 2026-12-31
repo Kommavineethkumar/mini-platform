@@ -70,7 +70,7 @@ export const TOOLS: readonly ReadyApp[] = [
   { id: "split", name: "Shared costs", group: "Home", find: "split bill expenses friends trip holiday flatmates roommates who owes whom settle up money group", icon: "users",
     text: "Keep who paid what on a trip or in a shared home. A cost is shared by everyone or by some, bars show who is ahead and who still owes, and it says the few payments that make everyone even.",
     has: ["Who paid, and who shares it, in a few presses", "Bars that show who is ahead and who still owes", "The few payments that make everyone even"],
-    next: ["Let me share a cost in parts that are not equal", "Let me add a photo of the receipt", "Add a chart of what we spent the money on"] },
+    next: ["Let me say that somebody counts for two", "Let me add a photo of the receipt", "Add a chart of what we spent the money on"] },
   { id: "habits", name: "Habits", group: "Home", find: "habit tracker streak daily routine every day goals water exercise read year squares chain", icon: "check",
     text: "Track small habits, each every day or some times a week. One press marks it as done, a ring shows how much of the day is done, I can fill in the last seven days, and each habit has a year of small squares and its days in a row.",
     has: ["One press for each habit, and a ring that fills", "The year in small squares, and days in a row", "Every day, or some times a week"],
