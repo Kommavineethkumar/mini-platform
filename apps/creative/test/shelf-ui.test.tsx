@@ -151,3 +151,12 @@ it("shows the sessions as pictures of their boards, remembers it, and keeps card
   await act(() => render(null, root)); await show(three);
   expect(root.querySelectorAll(".session-picture")).toHaveLength(3);
 });
+
+it("tells what a search among the sessions for a group finds, while the keyboard stays in the field", async () => {
+  await show(Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, value: info(`Session ${i}`, NOW - (i + 2) * DAY) })));
+  await menu("Session 3", "Add to a group"); await press(item("New group"));
+  const told = () => [...document.querySelectorAll('.offer-cards .sr-only[role="status"]')].map((e) => e.textContent).filter(Boolean), field = document.querySelector<HTMLInputElement>('[aria-label="Search the sessions"]');
+  expect(told()).toEqual([]);
+  await type(field, "session 7"); expect(told()).toEqual(["1 session found"]);
+  await type(field, "boats"); expect(told()).toEqual(["No session has those words."]);
+});

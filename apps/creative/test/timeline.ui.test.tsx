@@ -191,3 +191,13 @@ it("says who just moved a card, and does not while names are off", async () => {
   await flush();
   expect([bar(mine, "Till")?.classList.contains("moved"), bar(quiet, "Till")?.classList.contains("moved")]).toEqual([true, false]);
 });
+
+it("tells what a search among many cards finds, while the keyboard stays in the field", async () => {
+  const root = await open(sharedRoom(Array.from({ length: 14 }, (_, i) => card(`Sign ${i}`))));
+  await press(named(root, "Choose cards"));
+  const field = document.querySelector<HTMLInputElement>('.tl-choose input[type="search"]'), told = () => [...document.querySelectorAll('.tl-choose .sr-only[role="status"]')].map((e) => e.textContent).filter(Boolean);
+  if (!field) throw new Error("no field");
+  expect(told()).toEqual([]);
+  await type(field, "sign 7"); expect(told()).toEqual(["1 card found"]);
+  await type(field, "boats"); expect(told()).toEqual(["No card has those words."]);
+});

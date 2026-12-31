@@ -113,3 +113,14 @@ it("tells Terminal how much came in, and no other app", async () => {
   expect(await mocks.link.onCall?.("between", ask, from)).toEqual({ files: 4, commits: 2, changed: ["src"], names: ["LOG_LEVEL", "MAIL_KEY"] });
   await expect(mocks.link.onCall?.("between", { ...ask, from: "HEAD" }, from)).rejects.toThrow();
 });
+
+it("tells what a search among many files finds, while the keyboard stays in the field", async () => {
+  for (let i = 0; i < 24; i++) mocks.host.put(`lib/f${i}.ts`, "x\n");
+  mocks.host.commit("Many files"); now = mocks.host.run("rev-parse", "HEAD").trim();
+  await show();
+  await soon(() => expect(root.querySelector(".ci-find")).toBeTruthy());
+  const field = root.querySelector(".ci-find") as HTMLInputElement, told = () => [...root.querySelectorAll('.ci-list .sr-only[role="status"]')].map((e) => e.textContent).filter(Boolean);
+  const type = (v: string) => act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("f23"); expect(told()).toEqual(["1 file found"]);
+  await type("zzz"); expect(told()).toEqual(["No file matches “zzz”."]);
+});

@@ -156,3 +156,14 @@ it("opens an hour of the week to move it or take it off, and marks an item compl
   await press("Mark complete: Write");
   expect(list("backlog")[0]?.status).toBe("completed");
 });
+
+it("tells what a search of the backlog beside the week finds, while the keyboard stays in the field", async () => {
+  for (let i = 0; i < 10; i++) item(`i${i}`, `Chapter ${i}`, 60);
+  await open();
+  const field = root.querySelector<HTMLInputElement>(".pw-search input"), told = () => [...root.querySelectorAll(".pw-side .sr-only[role=status]")].map((e) => e.textContent).filter(Boolean);
+  if (!field) throw new Error("no field");
+  const type = async (v: string) => { await act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  expect(told()).toEqual([]);
+  await type("chapter 7"); expect(told()).toEqual(["1 item found"]);
+  await type("boats"); expect(told()).toEqual(["Nothing matches “boats”."]);
+});

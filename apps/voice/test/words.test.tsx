@@ -132,6 +132,18 @@ describe("the page", () => {
     await type("Write this instead", "Priya"); await press("Add");
     expect(sdk.kv.get(FIXES_KEY)).toEqual([{ from: "Pria", to: "Priya" }]);
   });
+  it("tells what a search finds, among the words and among the snippets, while the keyboard stays in the field", async () => {
+    const terms = Array.from({ length: 8 }, (_, i) => `Kubernetes ${i}`), snippets = Array.from({ length: 8 }, (_, i) => ({ say: `my link ${i}`, text: "x" }));
+    sdk.kv.set(WORDS_KEY, { terms, snippets, styles: {}, hint: false });
+    await open();
+    const told = () => [...root.querySelectorAll('.sr-only[role="status"]')].map((e) => e.textContent).filter((t) => /found|None|No snippet/.test(t ?? ""));
+    expect(told()).toEqual([]);
+    await type("Search your words", "kubernetes 7"); expect(told()).toEqual(["1 word found"]);
+    await type("Search your words", "boats"); expect(told()).toEqual(["None of your words has “boats”."]);
+    await press("Snippets");
+    await type("Search your snippets", "link 7"); expect(told()).toEqual(["1 snippet found"]);
+    await type("Search your snippets", "boats"); expect(told()).toEqual(["No snippet has “boats”."]);
+  });
   it("says a change that could not be kept, and a list that could not be read", async () => {
     await open(); sdk.broken = true;
     await type("Write this instead", "Kubernetes"); await press("Add");

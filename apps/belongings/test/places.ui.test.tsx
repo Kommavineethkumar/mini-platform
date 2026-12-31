@@ -158,6 +158,14 @@ describe("by place", () => {
     await type("Where to", "shed 2"); await press("Move", top() ?? document);
     expect(kept(ids.Kettle ?? "")).toBe("Shed 2"); expect(kept(ids.Oven ?? "")).toBe("Kitchen"); expect(text()).toContain("Moved to Shed 2: Kettle");
   });
+  it("tells what a search among many things to move finds", async () => {
+    await home(); for (let i = 0; i < 10; i++) await run("belongings.add.v1", { name: `Cup ${i}`, place: "Kitchen" });
+    await mount(); await press("By place"); await press("Kitchen"); await press("Move things");
+    const told = () => [...(top()?.querySelectorAll('.bl-field .sr-only[role="status"]') ?? [])].map((e) => e.textContent).filter(Boolean);
+    expect(told()).toEqual([]);
+    await type("Search in Kitchen", "cup 7"); expect(told()).toEqual(["1 thing found"]);
+    await type("Search in Kitchen", "boat"); expect(told()).toEqual(["Nothing fits."]);
+  });
   it("says where the last thing without a place is, and shows the places again when that one is empty", async () => {
     const ids = await home(); await mount(); await press("By place"); await press("No place yet"); await press("Say where they are");
     await press("Kitchen", top() ?? document); await press("Move", top() ?? document);

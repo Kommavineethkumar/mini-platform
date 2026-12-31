@@ -479,6 +479,7 @@ function Choose({ here, kind, first, onClose }: { here: TimelineHere; kind: Kind
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={going.length === 0} onClick={() => { here.add(going); onClose(); }}>{going.length === 0 ? "Put on the timeline" : `Put ${cardCount(going.length)} on the timeline`}</Button></>}>
       <div class="tl-choose">
         {total > 12 && <SearchField label="Search the cards" value={q} onInput={setQ} />}
+        <span class="sr-only" role="status">{!want ? "" : lanes.length ? `${cardCount(lanes.reduce((n, l) => n + l.cards.length, 0))} found` : "No card has those words."}</span>
         {lanes.map((l) => {
           const ids = l.cards.map((c) => c.id), all = ids.every((id) => on.has(id));
           return (

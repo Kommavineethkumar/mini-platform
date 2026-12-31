@@ -126,6 +126,7 @@ export function WordFixSettings({ fixes, team: t, taught, find = "", service = "
           </li>
         ))}</ul>
       )}
+      <span class="sr-only" role="status">{!q || !own.length ? "" : found.length ? `${found.length} ${found.length === 1 ? "word" : "words"} found` : `None of your words has “${find.trim()}”.`}</span>
       {q && own.length > 0 && !found.length && <p class="sub wx-none">None of your words has “{find.trim()}”.</p>}
       {taught && !own.length && <p class="sub wx-none">None yet. Add the people, products and places you talk about: “Priya Sharma”, “Kubernetes”.</p>}
       {!q && found.length > MANY && <Button size="sm" kind="ghost" icon={all ? "up" : "down"} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${found.length - MANY} more`}</Button>}

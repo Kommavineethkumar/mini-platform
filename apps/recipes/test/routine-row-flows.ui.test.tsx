@@ -229,8 +229,10 @@ describe("AGT-67: the event trigger picker", () => {
   it("searches, and keeps an event that is not listed as free text", async () => {
     const p = await picker("", [...KNOWN_EVENTS, "acme.one", "acme.two", "acme.three"]); // enough of them for a search
     await click(byText("Choose an event", p.root));
+    const told = p.root.querySelector('.rc-evt .sr-only[role="status"]');
     await typeIn(must(p.root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')), "invoice");
     expect(p.root.textContent).toContain("No listed event matches “invoice”.");
+    expect(told?.textContent).toBe("No listed event matches “invoice”."); // told while the keyboard is in the field
     expect(byText("Use “invoice”", p.root)).toBeUndefined(); // not an event name
     await typeIn(must(p.root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')), "files.pdf.added");
     await click(byText("Use “files.pdf.added”", p.root));

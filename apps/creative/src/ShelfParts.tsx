@@ -152,6 +152,7 @@ export function GroupSheet({ group, groups, list, groupOf, first, place, onSave,
           <legend class="offer-label">Sessions</legend>
           <p id={countId} class="muted offer-count" aria-live="polite">{inIt === 0 ? "None yet. You can add them later too." : `${countText(inIt)} in this group`}</p>
           {every.length > SEARCH_FROM && <Field ariaLabel="Search the sessions" placeholder="Search the sessions" icon="search" value={query} onInput={setQuery} />}
+          <span class="sr-only" role="status">{!query.trim() ? "" : rows.length ? `${countText(rows.length)} found` : "No session has those words."}</span>
           <ul class="offer-list group-list">
             {rows.slice(0, PICK_MOST).map((r) => {
               const other = groupOf.get(r.session);

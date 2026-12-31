@@ -39,6 +39,7 @@ export function Snippets({ words, find, say }: { words: Words; find: string; say
         <Empty icon="text" level={3} title="Say a little, write a lot" sub="Pick a phrase and the text it stands for. When you say the phrase, Voice writes the text."
           action={<div class="wx-starts">{STARTS.map((s) => <Button key={s.say} size="sm" class="wx-add" onClick={() => setEdit({ from: s })}>{`“${s.say}”`}</Button>)}<Button size="sm" kind="primary" icon="plus" onClick={() => setEdit({ from: { say: "", text: "" } })}>New snippet</Button></div>} />
       )}
+      <span class="sr-only" role="status">{!q || !list.length ? "" : shown.length ? `${shown.length} ${shown.length === 1 ? "snippet" : "snippets"} found` : `No snippet has “${find.trim()}”.`}</span>
       {shown.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul ref={rows} role="list" class="wx-list" aria-label="Your snippets">{shown.filter((s) => s.say !== edit?.was).map((s) => (

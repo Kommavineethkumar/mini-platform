@@ -125,3 +125,12 @@ it("saves only what was changed in the form, and leaves what was written elsewhe
   await press("More for The book"); await press("Edit"); await press("Save");
   expect(document.querySelector("[role=dialog]")).toBeNull(); expect(host.querySelector("p.error")).toBeNull();
 });
+
+it("tells what a search among many projects finds, while the keyboard stays in the field", async () => {
+  for (let i = 0; i < 10; i++) make(`Book ${i}`);
+  await open(); await press("More for Edit"); await press("Put in a project");
+  const told = () => [...document.querySelectorAll('[role=dialog] .sr-only[role=status]')].map(e => e.textContent).filter(Boolean);
+  expect(told()).toEqual([]);
+  await type("Find a project", "book 7"); expect(told()).toEqual(["1 project found"]);
+  await type("Find a project", "boat"); expect(told()).toEqual(["No project has that in its name."]);
+});

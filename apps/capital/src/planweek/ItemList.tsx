@@ -28,6 +28,7 @@ export function ItemList({ groups, onPlan, found, waiting, today, most, onMore, 
   };
   return <>
     {(waiting >= SEARCH_FROM || query) && <label class="pw-search"><span class="sr-only">Search the backlog</span><Icon name="search" size={14}/><input type="search" placeholder="Search" value={query} onInput={e => setQuery(e.currentTarget.value)}/></label>}
+    <span class="sr-only" role="status">{!query.trim() || !waiting ? "" : found ? `${found} ${found === 1 ? "item" : "items"} found` : `Nothing matches “${query.trim()}”.`}</span>
     {waiting > 2 && <div class="pw-sort"><label>Group by<select value={by} onChange={e => setBy(e.currentTarget.value as Grouping)}>{groupings.map(g => <option key={g}>{g}</option>)}</select></label>
       <label>Sort by<select value={order} onChange={e => setOrder(e.currentTarget.value as Order)}>{orders.map(o => <option key={o}>{o}</option>)}</select></label></div>}
     {waiting === 0 && <p class="quiet">Everything on the backlog has its hours.</p>}

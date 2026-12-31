@@ -288,3 +288,14 @@ it("flipped while open: the marks go, or count from when the file was opened aga
   expect(root.querySelector(".cm-changes")).toBeNull();
   expect(editor().state.doc.toString()).toContain("line one\n");
 });
+
+it("tells what a search in a long list finds, while the keyboard stays in the field", async () => {
+  for (let i = 0; i < 24; i++) mocks.host.put(`src/f${i}.ts`, "x\n");
+  await mount(); await open("b.txt"); await chord();
+  await soon(() => expect(panel()?.querySelector("input")).toBeTruthy());
+  const field = panel()?.querySelector("input") as HTMLInputElement, told = () => [...(panel()?.querySelectorAll('.sr-only[role="status"]') ?? [])].map((e) => e.textContent).filter(Boolean);
+  const type = (v: string) => act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(told()).toEqual([]);
+  await type("f23"); expect(told()).toEqual(["1 file found"]);
+  await type("zzz"); expect(told()).toEqual(["No changed file matches “zzz”."]);
+});
