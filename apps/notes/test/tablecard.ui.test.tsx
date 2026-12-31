@@ -88,6 +88,13 @@ describe("looking", () => {
     await press("Sort by Who");
     expect(firsts()).toEqual(["Maps", "Soup", "Bread", "Lanterns"]);
   });
+  it("the field is ready for the keys that follow the press at once, before anything is painted", async () => {
+    await start(true);
+    all("button").find((b) => nameOf(b) === "Ask about this table")?.click();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(document.activeElement).toBe(field());
+    await settle();
+  });
   it("what the card adds is not found as words of the note", async () => {
     await start(true); await press("Ask about this table");
     const page = host.querySelector<HTMLElement>(".preview");

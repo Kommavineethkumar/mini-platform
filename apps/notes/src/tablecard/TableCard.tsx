@@ -3,7 +3,7 @@
 // "Keep this answer in the note" writes into it, once, as plain words (`answerWords`). The figures come from `@mini/tables`; no model
 // is asked and nothing leaves the page.
 import { type ComponentChildren, isValidElement } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import type { Question, RowSort, Sheet } from "@mini/tables";
 import { answer, order, read, starters } from "@mini/tables/ask";
@@ -81,7 +81,8 @@ export function TableCard({ table: t, onKeep }: TableCardProps) {
     const timer = setInterval(() => { if (!undoLine.current?.contains(document.activeElement)) setUndo(null); }, UNDO_MS);
     return () => clearInterval(timer);
   }, [undo]);
-  useEffect(() => { if (open) { field.current?.focus({ preventScroll: true }); panel.current?.scrollIntoView?.({ block: "nearest" }); } }, [open]);
+  // In the same step as the press: someone types their question at once, and the first keys must not fall beside the field.
+  useLayoutEffect(() => { if (open) { field.current?.focus({ preventScroll: true }); panel.current?.scrollIntoView?.({ block: "nearest" }); } }, [open]);
   const first = !!a;
   useEffect(() => { if (first) result.current?.scrollIntoView?.({ block: "nearest" }); }, [first]);
   useEffect(() => { if (a) setSaid(headline(sheet, a).said); }, [a]);
