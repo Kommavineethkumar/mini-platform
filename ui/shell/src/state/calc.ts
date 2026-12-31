@@ -297,7 +297,7 @@ function parseConversion(q: string): CalcResult | null {
     kind: "unit", value: out,
     display: `${formatNumber(out)}${sp(toLabel)}`,
     copy: `${formatNumber(out, false)}${sp(toLabel)}`,
-    detail: `${formatNumber(n)}${sp(from.label)} in ${toLabel}`,
+    detail: `${formatNumber(n)}${sp(from.label)} ${toLabel === "in" ? "to" : "in"} ${toLabel}`,
     unit: { n, from: from.label, to: toLabel },
   };
 }

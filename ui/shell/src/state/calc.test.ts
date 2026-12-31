@@ -375,6 +375,7 @@ describe("calculate: sizes and lengths said in two units", () => {
     expect(said("11 stone 4 to lb")).toBe("158 lb");
     expect(said("2 lb 8 oz in oz")).toBe("40 oz");
     expect(said("3h 20m in minutes")).toBe("200 min");
+    expect(calculate("178 cm")?.detail).toBe("178 cm to in");
     for (const q of ["5 ft 14 in", "5 ft 10 in kg", "2h 45m", "5.5 ft 3 in"]) expect(calculate(q), q).toBeNull();
   });
   it("knows a few more units, and never takes 1st for a weight", () => {
