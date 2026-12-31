@@ -1,7 +1,7 @@
 // One ingredient line, as people write it: an amount, a unit, the thing, and a note. Whatever is not understood is kept exactly
 // as written: `text` is always the person's own line, and the rest is only there when it was read with confidence. Pure.
 import { type Amount, amountText, isContainer, isMeasure, NUMBER, readNumber, readUnit, sameFamily, scaleAmount, addUp, timesOf, type UnitId } from "./amount";
-import { countWord, inSentence } from "./food";
+import { countWord, guessGroup, inSentence } from "./food";
 
 export interface Ingredient {
   /** The line as the person wrote it. */
@@ -130,8 +130,8 @@ function countAt(line: string): Count | null {
     };
     // "1 lb 2 oz beef"
     plus(new RegExp(`^(${NUMBER})\\s*`).exec(found.rest), true);
-    // The same amount again in other units: "200 g/7 oz", "1kg/2lb 4oz".
-    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*[a-zA-Z]+\\.?(?:\\s*${NUMBER}\\s*(?:oz|ounces?|g|grams?|ml)\\b\\.?)?\\s*`), "");
+    // The same amount again in other units: "200 g/7 oz", "1kg/2lb 4oz", "100 ml/3½ fl oz".
+    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*(?:fl\\.?\\s*oz\\b|fluid ounces?|[a-zA-Z]+)\\.?(?:\\s*${NUMBER}\\s*(?:oz|ounces?|g|grams?|ml)\\b\\.?)?\\s*`), "");
     // "2 inch piece of ginger"
     if (found.unit === "inch" || found.unit === "cm") found.rest = found.rest.replace(/^pieces?\s+(?:of\s+)?/i, "");
     // "1 cup plus 2 tbsp flour"
@@ -154,6 +154,12 @@ function brackets(line: string): { line: string; notes: string[]; measure?: stri
 
 const isHeading = (text: string): boolean => (/:$/.test(text) && !/\d/.test(text)) || /^for the [\p{L} ]{2,40}$/iu.test(text);
 
+/** "eggs 6", as a list for the shop has it: only behind a food that is known, for "Type 55" is no amount. */
+function foodAndNumber(line: string): RegExpExecArray | null {
+  const m = /^(\p{L}[\p{L}\p{M} '’-]*)\s+([1-9]\d?)$/u.exec(line);
+  return m?.[1] && guessGroup(m[1]) !== "other" ? m : null;
+}
+
 export function readIngredient(raw: string): Ingredient {
   const text = tidyLine(raw).slice(0, LINE_MAX), asWritten: Ingredient = { text, item: text };
   if (isHeading(text)) return { text: text.replace(/\s*:$/, ""), head: true, item: "" };
@@ -168,7 +174,7 @@ export function readIngredient(raw: string): Ingredient {
   if (!count) {
     // The amount at the end: "Onion – 2, chopped", "Paneer: 200 g", "flour 200 g", "eggs x 2".
     const after = new RegExp(`^(.+?)(?:\\s*[:–—]\\s*|\\s+-+\\s*|\\s*-+\\s+|\\s+[x×]\\s*)(?=(?:about )?(?:${NUMBER}|an? ))(.+)$`, "i").exec(line)
-      ?? new RegExp(`^([^\\d]+?)\\s+(${NUMBER}\\s*[a-zA-Z]+\\.?)$`).exec(line);
+      ?? new RegExp(`^([^\\d]+?)\\s+(${NUMBER}\\s*[a-zA-Z]+\\.?)$`).exec(line) ?? foodAndNumber(line);
     const end = after?.[2] ? /^([^,]*)(?:,\s*(.*))?$/.exec(after[2]) : null, tail = end?.[1] ? countAt(`${end[1]} x`) : null;
     if (after?.[1] && end && tail && !MORE_AMOUNT.test(tail.rest)) {
       const left = tail.rest.replace(/x$/, "").trim();
