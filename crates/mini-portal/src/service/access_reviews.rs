@@ -40,6 +40,15 @@ fn full_review(tx: &mut Tx<'_>, r: &AccessReviewRow) -> MiniResult<Value> {
     Ok(json!({"review":review_json(r),"items":items}))
 }
 
+/// Who else than the org's admins reads this review, for its event: the admins of the workspace it is about.
+fn told(tx: &mut Tx<'_>, r: &AccessReviewRow) -> MiniResult<Value> {
+    if r.scope_kind != "workspace" {
+        return Ok(json!([]));
+    }
+    let admins = tx.scope_members(MemberScope::Workspace, &r.scope_id)?.into_iter().filter(|m| m.role == "admin");
+    Ok(admins.map(|m| m.user_id).collect())
+}
+
 pub fn list(
     tx: &mut Tx<'_>,
     user: &User,
@@ -157,6 +166,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniR
             })?;
         }
     }
+    let told = told(tx, &r)?;
     audit(
         tx,
         Some(&org.id),
@@ -164,7 +174,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniR
         "access_review.create",
         "access_review",
         &r.id,
-        json!({"scopeKind":kind,"scopeId":scope_id,"title":title}),
+        json!({"scopeKind":kind,"scopeId":scope_id,"title":title,"told":told}),
     )?;
     full_review(tx, &r)
 }
@@ -295,6 +305,7 @@ pub fn decide(
     if decision == "remove" && apply {
         remove_member(tx, user, &r, user_id)?;
     }
+    let told = told(tx, &r)?;
     audit(
         tx,
         Some(&r.org_id),
@@ -302,7 +313,7 @@ pub fn decide(
         "access_review.decide",
         "access_review_item",
         user_id,
-        json!({"reviewId":id,"decision":decision,"note":note,"applied":apply&&decision=="remove"}),
+        json!({"reviewId":id,"decision":decision,"note":note,"applied":apply&&decision=="remove","told":told}),
     )?;
     full_review(tx, &r)
 }
@@ -325,6 +336,7 @@ pub fn close(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     }
     let closed_at = now_ms();
     tx.close_access_review(id, closed_at)?;
+    let told = told(tx, &r)?;
     audit(
         tx,
         Some(&r.org_id),
@@ -332,7 +344,7 @@ pub fn close(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
         "access_review.close",
         "access_review",
         id,
-        json!({}),
+        json!({"told":told}),
     )?;
     let mut closed = r;
     closed.status = "closed".into();

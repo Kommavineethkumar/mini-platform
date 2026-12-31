@@ -440,10 +440,12 @@ fn workspace_access_review_snapshots_members_and_applies_removal() {
     assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.rahul).0, 404);
     let told = |t: &str, kind: &str| {
         let feed = p.ok(p.get(&format!("/orgs/{}/events?since=0&limit=200", c.w.org), t));
-        feed["events"].as_array().unwrap().iter().rev().take(2).any(|e| e["type"] == kind)
+        feed["events"].as_array().unwrap().iter().rev().take(3).any(|e| e["type"] == kind)
     };
     assert!(told(&c.priya, "workspace.members"), "whoever has the member list open reads it again");
     assert!(told(&c.rahul, "org.tree_changed"), "and the person's own Mini drops the workspace");
+    // The admin of the workspace has the review open too. Nobody it is about hears that there is one.
+    assert!(told(&c.priya, "access_review.changed") && !told(&c.rahul, "access_review.changed"));
     assert_eq!(
         p.ok(p.post(&format!("/access-reviews/{id}/close"), &c.priya, json!({})))["review"]["status"],
         "closed"
@@ -557,8 +559,6 @@ fn oidc_sso_config_is_not_an_identity_exchange() {
 }
 
 #[test]
-fn an_approver_decides_where_they_have_a_seat() {
-#[test]
 fn single_sign_on_is_turned_on_with_its_endpoints_left_empty() {
     let p = start();
     let c = crew(&p);
@@ -603,6 +603,8 @@ fn of_two_admins_who_save_single_sign_on_or_group_mappings_the_second_hears_of_t
     p.ok(p.put(&groups, &ada, json!({"mappings": []})));
 }
 
+#[test]
+fn an_approver_decides_where_they_have_a_seat() {
     let p = start();
     let c = crew(&p);
     let (sara, sara_id) = p.join(&c.w.op, &c.w.org, "sara@acme.test", "approver", &[&c.w.support]);

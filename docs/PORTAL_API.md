@@ -560,7 +560,12 @@ The portal filters **each event** for the asking member, at read time, with the 
 | `package.keeping` | whoever the app is shared with, when it changed hands, was retired or brought back; that somebody was asked, only them, whoever asked and the owner. `data` has only `packageId` |
 | `package.*`, `listing.*`, `template.*`, `appconfig.*` | every member for what is visible in their catalog; approvers for pending ones (`listing.requested`). A listing for chosen people: those people, the requester and the decider only |
 | `skill.*`, `policy.*` | every member (the same as `GET /orgs/{o}/skills` and `…/policy`) |
-| `device.*`, `agent_request.*`, `auth.*` | never in this feed (admin audit only) |
+| `access_review.changed` | org owners/admins, and the admins of the workspace it is about. It has no id, title or name, only says that access reviews are to be read again |
+| `handoff.changed` | the two people an offered run is between, when it is offered, answered, taken back or runs out |
+| `conversation.members` | everyone in the conversation, and whoever was just taken out of it |
+| `device.pending`, `device.decided` | org owners/admins |
+| `agent_request.created`, `agent_request.decided` | whoever may decide the request, and who asked |
+| `auth.*` | never in this feed (admin audit only) |
 
 A member removed from the org gets `403` on the next request. A host that loses access to a workspace sees a `workspace.members` or `member.role` event and re-reads `GET /me`.
 
@@ -1110,13 +1115,13 @@ The answer of the `GET` also has `canChange`: whether the caller may correct or 
 
 The event `conversation.renamed` has `{conversation}` for everyone in it: it says that the name changed, and the name is read with the `GET`.
 
+The event `conversation.members` has `{conversation}` for everyone in a conversation when somebody is added to it or taken out, and for the people a new channel starts with. It does not say who. Whoever was taken out gets it too, without its workspace, its project or who did it: they are not in it any more, so the `GET` answers `403 not_a_member`.
+
 ## Pin a message
 
 `POST /orgs/{org}/conversations/{id}/messages/{message}/pin {on}` pins a message to the top of its conversation for everyone in it, or unpins it, and returns `{conversation, pins}` as they are then. Anyone who may write there does either. `on` says which way, so the same request twice changes nothing. It tells nobody, moves no read mark and does not bring the conversation up. Ten at most are pinned; an eleventh is refused, and so is a notice from the portal, a message that was taken back, and any in a conversation with someone on another portal or in another org.
 
 `GET /orgs/{org}/conversations/{id}/pins` → `{conversation, canPin, pins: [{message, seq, from, at, text, subject?, cut?, by, pinnedAt}]}`, the one pinned last first, never one from before the caller joined. `text` is the start of the message as it reads now, 300 characters at most, and `cut` is there when it says more. `by` is the id of whoever pinned it.
-The event `conversation.members` has `{conversation}` for everyone in a conversation when somebody is added to it or taken out, and for the people a new channel starts with. It does not say who. Whoever was taken out gets it too, without its workspace, its project or who did it: they are not in it any more, so the `GET` answers `403 not_a_member`.
-
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 

@@ -324,7 +324,7 @@ fn view(tx: &mut Tx<'_>, viewer: &User, h: &HandoffRow, now: i64) -> MiniResult<
 pub fn expire_due(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let expired = tx.expire_handoffs(now)?;
     for h in &expired {
-        audit(tx, Some(&h.org_id), None, "handoff.expire", "handoff", &h.id, json!({"runId": h.run_id}))?;
+        audit(tx, Some(&h.org_id), None, "handoff.expire", "handoff", &h.id, json!({"runId": h.run_id, "fromUserId": h.from_user_id, "toUserId": h.to_user_id}))?;
     }
     Ok(expired.len())
 }
@@ -399,7 +399,7 @@ pub fn offer(tx: &mut Tx<'_>, user: &User, org_key: &str, input: OfferIn) -> Out
         Err(e) if e.code == ErrorCode::Conflict => return live(tx, duplicate()),
         Err(e) => return Err(e),
     }
-    audit(tx, Some(&org.id), Some(user), "handoff.offer", "handoff", &h.id, json!({"runId": h.run_id, "projectId": h.project_id, "toUserId": h.to_user_id}))?;
+    audit(tx, Some(&org.id), Some(user), "handoff.offer", "handoff", &h.id, json!({"runId": h.run_id, "projectId": h.project_id, "fromUserId": h.from_user_id, "toUserId": h.to_user_id}))?;
     Ok(Ok(json!({"handoff": view(tx, user, &h, now)?})))
 }
 
@@ -758,7 +758,7 @@ fn transition(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, act: Act, c
     if !won {
         return refuse(tx, &org.id, user, target, act.name(), stale(&current));
     }
-    let detail = json!({"runId": h.run_id, "answered": c.choice.is_some(), "continueStep": c.step, "reason": c.reason});
+    let detail = json!({"runId": h.run_id, "fromUserId": h.from_user_id, "toUserId": h.to_user_id, "answered": c.choice.is_some(), "continueStep": c.step, "reason": c.reason});
     audit(tx, Some(&org.id), Some(user), &format!("handoff.{}", act.name()), "handoff", &h.id, detail)?;
     Ok(Ok(json!({"handoff": view(tx, user, &current, now)?})))
 }

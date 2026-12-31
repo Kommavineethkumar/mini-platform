@@ -2564,6 +2564,8 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
             "partner_share" => fx.snapshots = true,
             // the Approvals badge and the island count pending agent requests and re-read on `members`
             "agent_request" => fx.members = true,
+            // so are the devices that wait, the access reviews (what they are about is who is here) and the runs offered
+            "device" | "access_review" | "handoff" => fx.members = true,
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
             "skill" | "policy" | "federation" => fx.org_data = true,
             "gateway" => fx.gateway = true,
@@ -4286,7 +4288,14 @@ mod tests {
             effects_of(&[ev("federation.policy", None, None)]).scopes(),
             vec!["policy"]
         );
-        for action in ["agent_request.created", "agent_request.decided"] {
+        for action in [
+            "agent_request.created",
+            "agent_request.decided",
+            "device.pending",
+            "device.decided",
+            "access_review.changed",
+            "handoff.changed",
+        ] {
             assert_eq!(
                 effects_of(&[ev(action, None, None)]).scopes(),
                 vec!["members"],
@@ -4299,7 +4308,7 @@ mod tests {
             assert!(fx.gateway && fx.none(), "{action}");
         }
         // unknown actions arrive as portal.event only
-        assert!(effects_of(&[ev("device.approve", None, None), ev("plain", None, None)]).none());
+        assert!(effects_of(&[ev("conversation.members", None, None), ev("plain", None, None)]).none());
         assert_eq!(
             Effects::all().scopes(),
             vec!["tasks", "snapshots", "members", "catalog", "tree", "policy"]

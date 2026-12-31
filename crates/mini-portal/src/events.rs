@@ -2782,6 +2782,9 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "bot.update" => "bot.updated",
         "bot.delete" => "bot.deleted",
         "device.approve" | "device.revoke" => "device.decided",
+        "access_review.create" | "access_review.decide" | "access_review.close" => "access_review.changed",
+        // An offer made, answered, taken back or run out. What its new owner does with it afterwards is on their own pages.
+        "handoff.offer" | "handoff.accept" | "handoff.decline" | "handoff.withdraw" | "handoff.expire" => "handoff.changed",
         "agent_request.create" => "agent_request.created",
         "agent_request.decide" => "agent_request.decided",
         "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => {
@@ -2923,6 +2926,30 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             None,
             json!({"deviceId": a.target_id, "userId": detail["userId"], "decision": if a.action == "device.approve" { "approved" } else { "revoked" }}),
         ),
+        // Whoever may work on a review hears that there is something to read again: the admins, and those of its workspace. Not
+        // which review, nor what was decided about whom.
+        "access_review.changed" => {
+            let mut to: Vec<&str> = detail["told"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            to.sort_unstable();
+            to.dedup();
+            let own = to.into_iter().map(|u| Audience::Owner { scope: Box::new(Audience::Org), owner: u.into() });
+            return std::iter::once(Audience::OrgAdmin)
+                .chain(own)
+                .map(|audience| Draft {
+                    org_id: org.to_owned(), kind, audience, at: a.at, actor_id: None,
+                    target_kind: "org".into(), target_id: org.to_owned(), workspace_id: None, project_id: None,
+                    data: json!({}),
+                })
+                .collect();
+        }
+        // Between two people: the others do not hear that there is an offer.
+        "handoff.changed" => {
+            return ["fromUserId", "toUserId"]
+                .into_iter()
+                .filter_map(|k| str_of(detail, k))
+                .map(|u| one(org, kind, Audience::Owner { scope: Box::new(Audience::Org), owner: u.into() }, None, None, json!({})))
+                .collect();
+        }
         "agent_request.created" | "agent_request.decided" => {
             let (Some(routed), Some(requester)) =
                 (str_of(detail, "routedTo"), str_of(detail, "requesterId"))
@@ -4093,6 +4120,14 @@ mod tests {
         assert_eq!((unplaced.audience, unplaced.data), (Audience::Org, json!({})));
         assert_eq!(pinned.data["pinned"], false);
         assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
+        // an access review: the admins and those of its workspace, without a word on whom it is about
+        let review = translate(&row(Some("o"), "access_review.decide", json!({"decision": "remove", "note": "left", "told": ["w"]})));
+        let owner = |u: &str| Audience::Owner { scope: Box::new(Audience::Org), owner: u.into() };
+        assert_eq!(review.iter().map(|d| d.audience.clone()).collect::<Vec<_>>(), [Audience::OrgAdmin, owner("w")]);
+        assert!(review.iter().all(|d| d.kind == "access_review.changed" && d.data == json!({}) && d.actor_id.is_none() && d.target_id == "o"));
+        // an offer to take a run over: the two people it is between
+        let offer = translate(&row(Some("o"), "handoff.offer", json!({"fromUserId": "a", "toUserId": "b"})));
+        assert_eq!(offer.iter().map(|d| (d.kind, d.audience.clone())).collect::<Vec<_>>(), [("handoff.changed", owner("a")), ("handoff.changed", owner("b"))]);
         let pending = translate(&row(
             None,
             "device.register",
