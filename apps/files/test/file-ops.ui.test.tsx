@@ -479,6 +479,35 @@ it("Ctrl+Z takes back a rename and then the move before it, one press each", asy
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("README.md");
 });
 
+it("Undo takes a duplicate and a copy to Trash, and never the change made before them", async () => {
+  await mount({ "README.md": "# Hello", "old.md": "old", "archive/k.md": "k" });
+  await enter("old.md");
+  await opened("old.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Duplicated as README 2.md.", "Undo");
+  await pressUndo();
+  expect(toasts().at(-1)).toBe("Moved README 2.md to Trash");
+  expect(rows()).toEqual(["archive", "README.md"]);
+  await press(moreRow(root, "Copy to…"));
+  await settle();
+  await press(buttonIn(modal("Copy README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Copy README.md"), "Copy here"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Copied to archive/README.md.", "Undo");
+  await pressUndo();
+  expect(disk.fake.files.has("archive/README.md")).toBe(false);
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  // The file trashed before them is what the next Undo is about.
+  await pressUndo();
+  expect(toasts().at(-1)).toBe("Put back old.md");
+});
+
 it("leaves Ctrl+Z to the text while a person is typing", async () => {
   await mount({ "README.md": "# Hello", "b.md": "b" });
   await opened("b.md");

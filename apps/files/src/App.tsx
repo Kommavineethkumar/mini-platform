@@ -1430,7 +1430,7 @@ export function App() {
       const out = await api.copy(target);
       if (!current()) return;
       if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this duplicate. Check the folder before trying again.");
-      mini.ui.toast(`Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+      undoLast.did({ kind: "add", paths: [out.path] }, `Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
       refreshShownFolder();
     });
   };
@@ -1480,7 +1480,7 @@ export function App() {
         if (!current()) return;
         if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this copy. Check the destination before trying again.");
         setPicker(null);
-        mini.ui.toast(`Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+        undoLast.did({ kind: "add", paths: [out.path] }, `Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
         refreshShownFolder();
         return;
       }

@@ -7,7 +7,7 @@ import { parentPath } from "./policy";
 export type Change =
   | { kind: "trash"; id: string; from: string; /** It was the open file, so undoing opens it again. */ wasOpen: boolean }
   | { kind: "move" | "rename"; from: string; to: string }
-  /** Files added from this computer: undoing moves them to Trash. */
+  /** Files added from this computer, or a copy made here: undoing moves them to Trash. */
   | { kind: "add"; paths: readonly string[] }
   /** Files put back from a kept folder (keepfolder/): one step, taken back by its id. `paths` are the ones it touched. */
   | { kind: "putBack"; id: string; paths: readonly string[] };
