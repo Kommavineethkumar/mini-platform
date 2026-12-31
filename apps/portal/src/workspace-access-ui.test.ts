@@ -11,6 +11,8 @@ import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./w
 
 const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false }));
 
+// The badge counts these requests too, with a read of its own (waiting-approvals.ui.test.tsx). Here only the section reads.
+vi.mock("./waitingApprovals", () => ({ readWaiting: async () => ({ agent: [], listings: [], devices: [], joint: [], project: [], workspace: [], failed: [] }), waitingTotal: () => 0 }));
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   return {
@@ -74,6 +76,30 @@ it("keeps Approve and Deny visible without hover: the row is marked and the styl
   expect(root.querySelector(".mini-lr.decide-row")).not.toBeNull();
   const css = readFileSync(join(process.cwd(), "src/portal.css"), "utf8");
   expect(css).toMatch(/\.portal-list \.decide-row \.mini-lr-actions\s*\{\s*opacity:\s*1;/);
+});
+
+it("on Home says nothing until somebody asks, and tells the page how many do", async () => {
+  const counts: number[] = [];
+  const Quiet = () => {
+    const { boot } = useBoot("acct", "acme", { section: "home", params: {} }, () => {});
+    return boot.state !== "ready" ? null : h(SessionProvider, { session: boot.session }, h(WorkspaceAccessRequests, { org: "acme", quiet: true, onCount: (n) => counts.push(n) }));
+  };
+  let finish = () => {};
+  state.holdRetry = new Promise<void>((r) => { finish = r; });
+  act(() => render(h(Quiet, {}), root));
+  await vi.waitFor(() => expect(state.reads).toBe(1));
+  expect(root.textContent).toBe("");
+  await act(async () => { finish(); });
+  await findText("Ines Ferreira wants to join Platform");
+  expect(counts.at(-1)).toBe(1);
+  act(() => render(null, root));
+  expect(counts.at(-1)).toBe(0);
+  // Not even that it could not look: this is not a page about approvals.
+  state.listStatus = 503; state.reads = 0; state.holdRetry = undefined;
+  act(() => render(h(Quiet, {}), root));
+  await vi.waitFor(() => expect(state.reads).toBeGreaterThan(0));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(root.textContent).toBe("");
 });
 
 it("renders nothing when no request is waiting", async () => {
