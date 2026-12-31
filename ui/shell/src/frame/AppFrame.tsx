@@ -73,7 +73,7 @@ import { LINK_NOT_YOURS, linkContext } from "../state/openLink";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onNewHost, onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
-import { frameHidden } from "./focusKeeper";
+import { frameHidden, refocusLoaded } from "./focusKeeper";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -408,6 +408,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     // False while the iframe still waits for its address (`viaGrant` without a cached grant): the empty document's `load` is not the app's.
     let opened = !viaGrant || initialGrantedSrc !== undefined;
     const onLoad = () => {
+      refocusLoaded(iframe);
       clearTimeout(loadTimer);
       // The document's load counts even when its handshake beat it here.
       if (opened) timer.loaded();

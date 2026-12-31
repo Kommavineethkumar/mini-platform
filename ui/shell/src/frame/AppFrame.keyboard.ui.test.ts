@@ -60,3 +60,24 @@ it("stays on the control the person went to while the app was opening", async ()
   await settle();
   expect(document.activeElement).toBe(side);
 });
+
+// The browser gives the keyboard to the page of a frame, and a page that comes later does not get it by itself.
+it("is given again to an app whose page came after its frame had it, and to no other", async () => {
+  vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  act(() => { render(null, root); });
+  await show("notes");
+  await settle();
+  const calls: string[] = [];
+  for (const f of root.querySelectorAll("iframe")) for (const what of ["focus", "blur"] as const) {
+    f.tabIndex = 0;
+    const real = f[what].bind(f);
+    f[what] = (o?: FocusOptions) => { calls.push(`${f.dataset.item} ${what}`); real(o); };
+  }
+  frame("notes").focus(); calls.length = 0;
+  await act(async () => { frame("notes").dispatchEvent(new Event("load")); });
+  expect(calls).toEqual(["notes blur", "notes focus"]);
+  expect(document.activeElement).toBe(frame("notes"));
+  must(document.getElementById("side")).focus(); calls.length = 0;
+  await act(async () => { frame("notes").dispatchEvent(new Event("load")); frame("recipes").dispatchEvent(new Event("load")); });
+  expect(calls).toEqual([]);
+});

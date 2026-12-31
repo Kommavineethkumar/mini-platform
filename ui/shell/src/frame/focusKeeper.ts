@@ -127,6 +127,16 @@ export function frameHidden(frame: HTMLElement): void {
 }
 
 /**
+ * An app that opens is given the keyboard at once, before its page is there. The page then comes from another process, and Chrome goes on
+ * sending the keys to the app that had them, out of sight by now, or to nobody. So it is given again to the page that has loaded.
+ */
+export function refocusLoaded(frame: HTMLElement): void {
+  if (document.activeElement !== frame) return;
+  frame.blur(); // focusing what already has focus does nothing
+  frame.focus({ preventScroll: true });
+}
+
+/**
  * For about a quarter of a second after a view comes into sight, Chrome does not know yet that the pointer is over the app: a press
  * lands on the page around it, on the frame itself. Such a press must not take the keyboard out of the app, where the person had just
  * been put: everything they typed next would go nowhere.
