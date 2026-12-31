@@ -13,7 +13,7 @@ import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { givenVersion, keptAfter, lossesIn, liveLine, livePage, liveVersion, markedOut, peopleUse, putBack } from "../core/published";
 import { keepAsk } from "../core/app/keeps";
-import { History, newProject, type KvLike, type ProjectInfo, type Store } from "../core/persist";
+import { History, newProject, type KvLike, type ProjectInfo, type Removed, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -508,7 +508,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // What Start just deleted or cleared, kept in memory for a few seconds so its toast's Undo can put it back.
-  const [deleted, setDeleted] = useState<{ drafts: Draft[]; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ drafts: Draft[]; had: Record<string, Removed>; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
   // The copy Start's Duplicate just made, for its toast's Open.
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
@@ -2764,19 +2764,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (open?.projectId === id) { stop(); cancelPendingSave(); kept = open; }
     else try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
     try {
-      await host.store.remove(id);
+      const had = await host.store.remove(id);
       deletedOrigin.current = origins.drop(id);
       const rows = await keptRows.drop(id);
       const trial = host.rows ? await trialStore(host.rows.kv).remove(id) : [];
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
-      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
+      setDeleted(kept && { drafts: [kept], had: { [id]: had }, ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
   };
   /** Start › Clear: every kept row with no app behind it goes at once. One that is being made, here or in another view, stays. */
   const clearNeverMade = async () => {
     setAppsNotice(undefined);
-    const gone: Draft[] = [];
+    const gone: Draft[] = [], had: Record<string, Removed> = {};
     try {
       const busy = buildingIn(await host.side?.api.list().catch(() => []) ?? [], Date.now());
       const rows = (await host.store.projects()).filter((p) => neverMade(p) && !busy.has(p.id)).sort((a, b) => a.updatedAt - b.updatedAt);
@@ -2785,12 +2785,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const open = currentDraft.current, here = open?.projectId === id;
         if (!kept || !neverBuilt(kept) || (here && (runCtl.current || !neverBuilt(open)))) continue;
         if (here) cancelPendingSave();
-        await host.store.remove(id);
+        had[id] = await host.store.remove(id);
         gone.push(kept);
         if (here) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setArrival(null); }
       }
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "These could not be cleared."); }
-    if (gone.length) setDeleted({ drafts: gone, text: gone.length === 1 ? `Cleared ${appName({ name: "", ask: askTitle(gone[0]?.wanted ?? "") })}` : `Cleared ${gone.length} that were never made` });
+    if (gone.length) setDeleted({ drafts: gone, had, text: gone.length === 1 ? `Cleared ${appName({ name: "", ask: askTitle(gone[0]?.wanted ?? "") })}` : `Cleared ${gone.length} that were never made` });
     refreshApps();
   };
   const undoDelete = async () => {
@@ -2798,7 +2798,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     deletedOrigin.current = null;
     setDeleted(null);
     if (!back) return;
-    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
+    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.putBack({ ...d, projectId: d.projectId as string }, back.had[d.projectId as string] ?? {}); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
