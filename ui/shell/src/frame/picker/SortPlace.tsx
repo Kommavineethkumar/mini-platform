@@ -6,6 +6,7 @@ import { protection, showsLock } from "../../state/lock";
 import type { QuickAdd } from "../../state/quickAdd";
 import { isRisky } from "../palette/barRows";
 import { quickForm, quickFromForm } from "../palette/quickAdd";
+import { nextHour } from "@mini/kit/src/quickAdd";
 import { PLACES, offers, type SortKind, type SortPart } from "../palette/sortRead";
 import { movesFor, type SortRow } from "../palette/sortRun";
 import { EXCERPT } from "../palette/sortWords";
@@ -47,7 +48,7 @@ export function SortPlace({ place, top, host, push, pop }: { place: Extract<Plac
         done: (v) => { const amount = String(v.amount).trim(); if (!/^\D{0,4}\d[\d.,\s]*\D{0,4}$/.test(amount)) return "Write the amount in figures, like 12.50."; move({ ...p, title: String(v.what), money: `${amount} ${String(v.what)}` }); } });
       return;
     }
-    const start = p.day !== undefined ? p.day + 9 * HOUR : Math.ceil(Date.now() / HOUR) * HOUR, title = EXCERPT(p.title, 100);
+    const start = p.day !== undefined ? p.day + 9 * HOUR : nextHour(Date.now()), title = EXCERPT(p.title, 100);
     const q: QuickAdd = to === "event" ? { kind: "event", title, start, end: start + HOUR, needsTime: true, said: true, place: "", link: "", notes: [] } : { kind: "reminder", title, at: start, needsTime: true, repeat: null, notes: [] };
     const { fields, values } = quickForm(q);
     push({ ...base, fields, values, done: (v) => {
