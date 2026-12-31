@@ -445,6 +445,7 @@ const COPIES_LOOKED_AT = 30;
 /** The longest a build waits to hear what website data the person has. */
 const WEB_LIST_MS = 4000;
 /** Someone else's app, or one's own from somewhere else. */
+const NOT_LOADED = "Builder could not load the part that makes this. Nothing was changed. Try again; if it stays like this, close Builder and open it again.";
 const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team" | "seed"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[];
   /** Make an app from this (core/seed.ts): what came, and the app Mini says it came from. Only with `from` "seed". */
@@ -1198,7 +1199,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
+    const ready = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]).catch(() => null);
+    if (!live()) return;
+    if (!ready) {
+      // A part of Builder did not load: Mini was updated or lost touch while Builder was open. Without this the line would go on for ever.
+      if (tg.current?.ctl === ctl) endTogether(tg.current, "failed");
+      outcome.current = "unsent";
+      runCtl.current = null;
+      setRunning(undefined);
+      setUnsent({ ask, message: NOT_LOADED });
+      return;
+    }
+    const [engine, web, calls, sharedSets] = ready;
     const catalog = readCatalog(loadedActions, base.id), changes = changeCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
