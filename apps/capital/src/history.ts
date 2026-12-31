@@ -14,6 +14,15 @@ function parseDay(day: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
+/** Made once for each way of writing a day: `toLocaleDateString` with options makes one for every day it writes. */
+const writers = new Map<string, Intl.DateTimeFormat>();
+function written(d: Date, how: Intl.DateTimeFormatOptions): string {
+  const key = JSON.stringify(how);
+  let w = writers.get(key);
+  if (!w) { w = new Intl.DateTimeFormat(undefined, how); writers.set(key, w); }
+  return w.format(d);
+}
+
 /** "Today", "Yesterday", "Tomorrow", or a short date as this device writes one, "Mon, Dec 14" (with the year when it is not this year). */
 export function dayLabel(day: string, today: string): string {
   const d = parseDay(day);
@@ -23,7 +32,7 @@ export function dayLabel(day: string, today: string): string {
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
   if (diff === -1) return "Tomorrow";
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === t.getFullYear() ? {} : { year: "numeric" }) });
+  return written(d, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === t.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -36,13 +45,21 @@ interface DayNames { names: string[]; day: string; date: string }
 function dayNames(date: string, today: string): DayNames | null {
   const d = parseDay(date);
   if (!d) return null;
-  const said = (["long", "short"] as const).flatMap((style) => [d.toLocaleDateString(undefined, { weekday: style }), d.toLocaleDateString(undefined, { month: style })]);
+  const said = (["long", "short"] as const).flatMap((style) => [written(d, { weekday: style }), written(d, { month: style })]);
   const near = dayLabel(date, today);
   if (/^(Today|Yesterday|Tomorrow)$/.test(near)) said.push(near);
   return { names: said.map(fold), day: String(d.getDate()), date };
 }
 /** Three letters are enough to name a day or a month ("dec", "tue"); fewer would find one in almost any word. */
 const named = (word: string, at: DayNames) => word.length >= 3 && at.names.some((n) => n.startsWith(word));
+
+/** What was written about an hour, ready to look through. Kept with the hour: a search looks through all of them again at each key. */
+const saidOf = new WeakMap<Row, string>();
+function saidIn(h: Row): string {
+  let said = saidOf.get(h);
+  if (said === undefined) { said = fold([h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, stepsWords(h.steps), h.followUp, h.category, categoryName(h.category)].map(text).join(" ")); saidOf.set(h, said); }
+  return said;
+}
 
 /**
  * Hours that hold every word of `query`, in `category` when one is set. A word is looked for in everything that was written
@@ -57,7 +74,7 @@ export function filterHours(hours: Row[], query: string, category: string | null
     const at = dayOf(text(h.date)), onDay = at !== null && words.some((w) => named(w, at));
     // "dec 14" is that day, not an hour in December with "14" somewhere in its notes.
     if (onDay && words.some((w) => NUMBER.test(w)) && words.every((w) => NUMBER.test(w) || named(w, at) || w === at.date.slice(0, 4))) return words.every((w) => !NUMBER.test(w) || String(Number.parseInt(w, 10)) === at.day);
-    const hay = fold([h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, stepsWords(h.steps), h.followUp, h.category, categoryName(h.category), also(h)].map(text).join(" "));
+    const hay = `${saidIn(h)} ${fold(text(also(h)))}`;
     return words.every((w) => hay.includes(w) || (at !== null && (named(w, at) || (/^\d{4}(-\d{1,2}){0,2}$/.test(w) && at.date.startsWith(w)) || (onDay && NUMBER.test(w) && String(Number.parseInt(w, 10)) === at.day))));
   });
 }
@@ -84,7 +101,8 @@ export function categoryCounts(hours: Row[]): { category: string; count: number 
 
 /** Hours grouped by day, newest day first and latest start first within a day. */
 export function groupByDay(hours: Row[], today: string): { day: string; label: string; hours: Row[] }[] {
-  const sorted = [...hours].sort((a, b) => `${text(b.date)} ${text(b.startTime)}`.localeCompare(`${text(a.date)} ${text(a.startTime)}`));
+  // Days and times are written so that their letters are in order too: no language is asked for each two of them.
+  const sorted = hours.map((h) => ({ h, at: `${text(h.date)} ${text(h.startTime)}` })).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).map((x) => x.h);
   const groups: { day: string; label: string; hours: Row[] }[] = [];
   for (const h of sorted) {
     const day = text(h.date);
