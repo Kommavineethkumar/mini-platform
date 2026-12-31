@@ -24,9 +24,14 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { validShape, type BoxShape } from "../src/model";
+import { validShape, type BoxShape, type Shape, type ShapeId } from "../src/model";
 import { pageOf } from "../src/pages/page";
-import { pagesLab } from "../src/pages/useBoardPages";
+import type { PagesNow } from "../src/pages/pageDraw";
+import { pagesLab, useBoardPages, type PagesHost } from "../src/pages/useBoardPages";
+import { readPalette } from "../src/palette";
+import type { Scene } from "../src/render";
+import { Layout } from "../src/spatial";
+import { ViewportCache } from "../src/viewportCache";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 6 }) : () => {}), set: () => true })) as never;
@@ -113,5 +118,35 @@ describe("web pages on a board", () => {
     await key("Enter");
     await eventually(() => expect(ops("create").length).toBeGreaterThan(0));
     expect(ops("create")[0]).toMatchObject({ url: URL1 });
+  });
+
+  it("moving the board uses its kept picture, and a page's picture that comes in is painted at once", async () => {
+    const doc = new Map([["a:1" as ShapeId, PAGE as Shape]]), layout = new Layout(doc), vp = { x: -50, y: -50, zoom: 1 }, now: { current: (() => PagesNow) | null } = { current: null };
+    const kv = { get: async (k: string) => mocks.rows.get(k), set: async (k: string, v: unknown) => void mocks.rows.set(k, v), delete: async () => {} };
+    const stage = Object.assign(document.createElement("div"), { className: "stage" }), none = () => {};
+    let painted = none, mine = (_: string[]) => {};
+    const at: PagesHost = {
+      kv: kv as never, board: "b", shared: false, readOnly: false, hidden: false, layout: () => layout, doc, vpRef: { current: vp }, shownRef: { current: vp }, stageRef: { current: stage }, canvasRef: { current: document.createElement("canvas") }, now,
+      idle: () => true, invalidate: none, easeTo: none, setViewport: none, zoomAt: none, setSelection: none, commit: () => true, nextId: () => "a:2" as ShapeId, arrive: none, openBrowser: none, say: none,
+    };
+    function Probe() { const p = useBoardPages(at); painted = p.painted; mine = (u) => p.mine(u); return null; }
+    await act(async () => { render(<Probe />, host); });
+    await tick(100);
+    const g = { ...Object.fromEntries("resetTransform setTransform transform translate scale rotate clearRect save restore fillRect strokeRect beginPath closePath moveTo lineTo rect roundRect ellipse arc clip stroke fill setLineDash fillText drawImage".split(" ").map((k) => [k, none])), measureText: (t: string) => ({ width: t.length * 7 }), canvas: { width: 800, height: 600 } } as unknown as CanvasRenderingContext2D;
+    vi.stubGlobal("OffscreenCanvas", class { constructor(public width: number, public height: number) {} getContext() { return { ...g, canvas: this }; } });
+    const cache = new ViewportCache(), pal = readPalette(document.documentElement);
+    const paint = (x: number) => { at.vpRef.current = at.shownRef.current = { x, y: -50, zoom: 1 }; const pages = must(now.current, "pages")(); cache.render(g, { layout, moved: new Map(), selection: [], peers: [], guides: [], editing: null, draft: null, marquee: null, handles: false, grid: false, crisp: true, pages } as Scene, at.vpRef.current, { w: 800, h: 600, dpr: 1 }, pal); painted(); };
+    paint(-50); paint(-48);
+    const before = { ...cache.stats };
+    for (const x of [-46, -44, -42, -40]) paint(x);
+    expect(cache.stats.hits - before.hits).toBe(4);
+    expect(cache.stats.fullPaints).toBe(before.fullPaints);
+    // Its picture is there now: the kept one does not show it.
+    await act(async () => { mine([URL1]); });
+    await eventually(() => expect(must(now.current, "pages")().picture(URL1, "tiny")).not.toBeNull());
+    const full = cache.stats.fullPaints;
+    paint(-38);
+    expect(cache.stats.fullPaints).toBe(full + 1);
+    cache.dispose();
   });
 });

@@ -116,12 +116,14 @@ export function useBoardPages(host: PagesHost): BoardPages {
 
   const stage = () => { const s = live.current.stageRef.current; return { w: s?.clientWidth ?? 0, h: s?.clientHeight ?? 0 }; };
   const boxes = function* () { const layout = live.current.layout(); for (const id of cardsRef.current.keys()) { const box = layout.hidden.has(id) ? undefined : layout.bounds(id); if (box) yield { id, box }; } };
+  /** What the last paint had of the pages, for as long as it is so: the board's kept picture is then used again while it is moved. */
+  const look = useRef<PagesNow | null>(null);
   const self = useMemo((): { shots: Shots; live: Live; photos: Photos } | null => {
     if (!on || !host.kv) return null;
-    const shots = createShots({ kv: host.kv, tell: () => live.current.invalidate() });
+    const shots = createShots({ kv: host.kv, tell: () => { look.current = null; live.current.invalidate(); } });
     const pages = createLive({
       ops: pageOps, shots, still: reducedMotion,
-      tell: () => { again((n) => n + 1); live.current.invalidate(); },
+      tell: () => { look.current = null; again((n) => n + 1); live.current.invalidate(); },
       there: (id) => {
         if (!st.current.focus || st.current.in !== id) return;
         st.current.focus = false;
@@ -142,7 +144,7 @@ export function useBoardPages(host: PagesHost): BoardPages {
       refused: (_, what) => tellNote(REFUSED[what]),
     });
     const photos = createPhotos({
-      ops: pageOps, shots, told: () => { if (st.current.near) again((n) => n + 1); live.current.invalidate(); },
+      ops: pageOps, shots, told: () => { look.current = null; if (st.current.near) again((n) => n + 1); live.current.invalidate(); },
       may: () => st.current.seen && live.current.board !== null && !live.current.hidden && live.current.idle() && !st.current.off,
       want: () => {
         const v = live.current.vpRef.current, s = stage(), mx = v.x + s.w / 2 / v.zoom, my = v.y + s.h / 2 / v.zoom, all: { page: BoardPage; far: number }[] = [];
@@ -150,6 +152,7 @@ export function useBoardPages(host: PagesHost): BoardPages {
         return all.sort((a, b) => a.far - b.far).map((a) => a.page);
       },
     });
+    look.current = null;
     return { shots, live: pages, photos };
   }, [on, host.kv]);
   useEffect(() => () => { if (self) { clearTimeout(st.current.rest); self.photos.close(); self.live.close(); self.shots.close(); } }, [self]);
@@ -212,11 +215,14 @@ export function useBoardPages(host: PagesHost): BoardPages {
     rest();
   };
   const now = (): PagesNow => {
-    const s = self, near = st.current.near;
-    return {
+    const s = self, near = st.current.near, at = near ? live.current.doc.get(near.id) ?? null : null, opening = !!near && s?.live.state(near.id) === "opening", reduced = reducedMotion(), was = look.current;
+    if (was && !was.moving && was.at === at && was.opening === opening && was.reduced === reduced) { was.now = Date.now(); return was; }
+    const next: PagesNow = {
       picture: (u, z) => s?.shots.get(u, z) ?? null, known: (u) => s?.shots.known(u) ?? null, turned: (u) => s?.shots.turned(u) ?? null, under: (u) => s?.photos.under(u) ?? false,
-      at: near ? live.current.doc.get(near.id) ?? null : null, opening: !!near && s?.live.state(near.id) === "opening", reduced: reducedMotion(), now: Date.now(), moving: false,
+      at, opening, reduced, now: Date.now(), moving: false,
     };
+    look.current = next;
+    return next;
   };
   host.now.current = self ? now : null;
 
