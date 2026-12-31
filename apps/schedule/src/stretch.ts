@@ -1,6 +1,6 @@
 // Several whole days in one line of words: "Lisbon, Jan 5 to 9", "Off site Mon to Wed". Pure, English like the rest of typeEvent.ts, whose
 // reader takes one day; what it leaves of the line is the name here too.
-import { LIMITS, dayFromKey, dayKey, daysBetween, startOfDay } from "./model";
+import { LIMITS, addDays, dayFromKey, dayKey, daysBetween, startOfDay, startOfWeek } from "./model";
 import { daySaid, readLine, type Reading, type Typed } from "./typeEvent";
 
 const WEEKDAY = "mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?";
@@ -44,6 +44,12 @@ export function readStretch(line: string, r: Reading): Stretch | null {
   };
   const dates = datesIn(line, r);
   if (dates) return found(dates.m, dates.first, dates.last);
+  // "Hike this weekend" is its two days, "next weekend" those of the week after this one.
+  const end = /(?<![\w-])(?:on\s+|over\s+)?(this|next)\s+weekend(?![\w'’])/i.exec(line);
+  if (end) {
+    const saturday = addDays(startOfWeek(r.now, 1), /^n/i.test(end[1] ?? "") ? 12 : 5);
+    return found(end, saturday, addDays(saturday, 1));
+  }
   const m = WEEKDAYS.exec(line);
   if (!m) return null;
   const first = dayOf(m[1] ?? "", r.now, r), last = first === null ? null : dayOf(m[2] ?? "", first, r);
