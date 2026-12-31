@@ -29,8 +29,23 @@ fn filename(name: &str) -> String {
     if name.is_empty() {
         "download".into()
     } else {
-        name.chars().take(180).collect()
+        shortened(name)
     }
+}
+
+/// At most 180 characters, and few enough bytes that a file system (255 at most) takes it with a number behind it. What is cut is the
+/// name and not its ending: without that nothing opens the file.
+fn shortened(name: &str) -> String {
+    let ending = name.rfind('.').map(|at| &name[at..]).filter(|e| e.len() <= 20).unwrap_or("");
+    let mut out = String::new();
+    for c in name[..name.len() - ending.len()].chars().take(180 - ending.chars().count()) {
+        if out.len() + c.len_utf8() + ending.len() > 240 {
+            break;
+        }
+        out.push(c);
+    }
+    out.push_str(ending);
+    out.trim_end_matches(['.', ' ']).to_string()
 }
 
 fn copy_to_new(source: &std::path::Path, dest: &std::path::Path) -> std::io::Result<()> {
@@ -313,6 +328,21 @@ mod tests {
         assert_eq!(path, dir.path().join("a (1).txt"));
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_long_name_is_cut_before_its_ending_and_fits_the_disk() {
+        assert_eq!(filename(&format!("{}.pdf", "a".repeat(300))), format!("{}.pdf", "a".repeat(176)));
+        assert_eq!(filename(&"a".repeat(300)), "a".repeat(180));
+        // Three bytes a letter: 100 of them are more than a Linux disk takes.
+        let long = format!("{}.pdf", "न".repeat(100));
+        let dir = tempfile::tempdir().unwrap();
+        for guid in ["one", "two"] {
+            std::fs::write(dir.path().join(guid), "new").unwrap();
+            let path = finish(dir.path(), guid, &long).unwrap();
+            assert!(path.extension().is_some_and(|e| e == "pdf"), "{path:?}");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "new");
+        }
     }
 
     #[test]
