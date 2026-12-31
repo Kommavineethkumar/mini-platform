@@ -44,6 +44,24 @@ describe("working a report out", () => {
     expect(about.tabbed(r).split("\n").slice(1).sort()).toEqual(['"""Big"" one"\t1', "'=Two\t1"]);
   });
 
+  it("has a place for every record where the year of one was typed as 26", () => {
+    const from = rows([visit("typo", { day: "0026-12-31", hours: 1 }), visit("b", { day: "2026-12-02", hours: 2 }), visit("c", { day: "2026-12-14", hours: 3 })]);
+    for (const per of [undefined, "day", "week", "month", "year"] as const) {
+      const r = about.result(part({ by: "day", look: "bars", of: "hours", ...(per ? { per } : {}) }), "all", from, NOW);
+      expect([r.total, r.rows.reduce((n, x) => n + (x.value ?? 0), 0), r.chart.at(-1)?.value]).toEqual([6, 6, 5]);
+    }
+    expect(about.result(part({ by: "day", look: "bars", per: "day" }), "0026-12-30..0027-01-02", from, NOW).rows.map((x) => x.value)).toEqual([0, 1, 0, 0]);
+  });
+
+  it("says 0 and not -0 where what came in and what went out cancel out", () => {
+    const from = rows([visit("a", { hours: 0.3 }), visit("b", { hours: -0.1 }), visit("c", { hours: -0.2 })]);
+    for (const average of [undefined, true] as const) {
+      const r = about.result(part({ by: "status", look: "bars", of: "hours", ...(average ? { average } : {}) }), "all", from, NOW);
+      expect([r.total, about.tabbed(r).split("\n")[1]]).toEqual([0, "Planned\t0"]);
+    }
+    expect(about.tabbed(about.result(part({ by: "status", look: "bars", of: "hours" }), "all", rows([visit("a", { hours: -0.001 })]), NOW)).split("\n")[1]).toBe("Planned\t0");
+  });
+
   it("keeps the latest records in days however old the first one is, and takes a moment by this computer's clock", () => {
     const old = [visit("born", { day: "1987-05-01" }), visit("new", { day: "2026-12-14" })];
     const r = about.result(part({ by: "day", look: "line", per: "day" }), "all", rows(old), NOW);
