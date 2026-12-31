@@ -3541,6 +3541,13 @@
       "default": true
     }
   ],
+  "intents": [
+    {
+      "intent": "create.belonging",
+      "title": "Add to Belongings",
+      "view": "main"
+    }
+  ],
   "roles": [
     "desktop",
     "server"
