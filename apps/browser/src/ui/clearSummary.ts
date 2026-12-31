@@ -4,7 +4,7 @@ import { DATA_KINDS, type DataKind } from "../core/clearData";
 import type { HistoryRange } from "../core/history";
 
 const WORDS: Record<DataKind, string> = { cookies: "cookies and sign-ins", cache: "cached files", storage: "site data" };
-const WHEN: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", all: "from all time" };
+const WHEN: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", week: "from the last 7 days", all: "from all time" };
 const list = (words: string[]) => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
 /**
