@@ -566,6 +566,9 @@ export function explain(e: unknown): string {
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
   // Mini itself did not answer (it is starting again): said as such, on a personal board too, which has no portal.
   if (code === "network_error" && msg.startsWith("Could not reach the Mini host")) return "Mini did not answer. Wait a moment and try again.";
+  // The Portal names these by an id. The board was changed under what the person was doing.
+  if (code === "invalid_input" && msg.startsWith("This board has no column '")) return "That column is no longer on this board. Pick another one.";
+  if (code === "invalid_input" && msg.startsWith("This board has no field '")) return "A detail you changed is no longer on this board, so nothing was saved. Open the task again.";
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":
