@@ -342,11 +342,13 @@ fn rule_line_risk(state: &HostState, rule: &Rule, kind: ActionKind) -> Risk {
     }
 }
 
-/// Was this lasting yes given to a command that does less than the one this call runs? Only for a rule made from a request:
-/// a line made in Settings says that it covers any command, and is asked about as high risk there.
+/// Was this lasting yes given to a command that does less than the one this call runs? Only for a rule made from a request,
+/// also once that request is no longer kept: a line made in Settings says that it covers any command, and is asked about as
+/// high risk there.
 pub(crate) fn rule_is_beneath(state: &HostState, rule: &Rule, def: &mini_contract::ActionDef, input: &Value) -> bool {
-    let from = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref());
-    from.and_then(|id| state.store.request_get(id).ok().flatten()).is_some_and(|r| trust_model::command_beyond(&r, def, input))
+    let kind = rule.kind.unwrap_or_else(|| trust_model::kind_of_action(&rule.action_pattern, None));
+    let from_request = rule.created_from.as_ref().is_some_and(|o| o.request_id.is_some());
+    kind == ActionKind::Run && from_request && trust_model::command_call_risk(def, input) > rule_line_risk(state, rule, kind)
 }
 
 /// The risk a request was decided at: the host's effective risk, and never below its card's.
@@ -2225,6 +2227,24 @@ mod tests {
         st.store.rule_insert(&rule("r_set", RuleDecision::Allow, "local", None, Some(RuleOrigin { request_id: None, via: Some("settings".into()) }))).unwrap();
         let all = lines(st, false).unwrap();
         assert_eq!(all.iter().find(|l| l.id == "rule:r_set").unwrap().legacy, None);
+    }
+
+    #[test]
+    fn a_kept_yes_for_a_command_stays_as_narrow_when_its_request_is_gone() {
+        let (_d, h) = host();
+        let run: mini_contract::ActionDef =
+            serde_json::from_value(json!({ "id": "work.run.v1", "title": "Run", "description": "", "input": {}, "output": {}, "sideEffect": "local", "handler": "worker" })).unwrap();
+        let from = |request_id: Option<&str>| Rule {
+            action_pattern: run.id.clone(),
+            kind: Some(ActionKind::Run),
+            ..rule("r_run", RuleDecision::Allow, "local", None, Some(RuleOrigin { request_id: request_id.map(String::from), via: None }))
+        };
+        let beneath = |r: &Rule, command: &str| rule_is_beneath(&h.state, r, &run, &json!({ "command": command }));
+        let asked = from(Some("req_no_longer_kept"));
+        assert!(!beneath(&asked, "git status"));
+        assert!(beneath(&asked, "cargo test") && beneath(&asked, "rm -rf /w"));
+        // A line made in Settings names no command and says that it covers any.
+        assert!(!beneath(&from(None), "rm -rf /w"));
     }
 
     #[test]
