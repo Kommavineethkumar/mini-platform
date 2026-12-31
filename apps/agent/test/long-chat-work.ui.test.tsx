@@ -51,7 +51,7 @@ it("a token of a run with many steps draws its words, not its steps", async () =
   titles = 0;
   for (let i = 0; i < 5; i++) await token(` word${i}`);
   expect(titles).toBe(0);
-  expect((c.state.runs.live?.segments.at(-1) as { text: string }).text).toBe("So far word0 word1 word2 word3 word4");
+  expect((c.state.runs.live?.segments.at(-1) as { text: string } | undefined)?.text).toBe("So far word0 word1 word2 word3 word4");
   // A step that changes, and one that is new, are drawn with the event that brings them, also between two tokens.
   const now = c.state.runs.live as Run;
   const next = [...now.steps.slice(0, 39), step("s39", { status: "error", title: "Look at the last", error: "It is gone" }), step("s40", { status: "running", title: "Look at one more", endedAt: undefined })];
