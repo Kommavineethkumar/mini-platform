@@ -156,6 +156,8 @@ function whatChanged(before: object, after: object): object {
   const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), back = alike ? only(before) : before;
   return Object.keys(back).length ? { ...back, expected: leftAs(alike ? only(after) : after) } : before;
 }
+/** The same shares, in whatever order. */
+const alike = (a: Cost["of"], b: Cost["of"]): boolean => a.length === b.length && a.every(([id, n]) => b.some(([x, m]) => x === id && m === n));
 /** An undo leaves alone what was changed again since. */
 function asLeft(what: string, expected: unknown, now: object): void {
   if (!isStill(expected, now)) throw refuse(`${what} was changed again since, so it was left as it is.`, "conflict");
@@ -284,6 +286,9 @@ export default defineWorker<Actions>({
       const before = fieldsOf(was, d.group.currency);
       asLeft(was.what, expected, before);
       const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}), ...(was.category ? { category: was.category } : {}) }));
+      // Who takes a cent left over goes by the order of the shares, and a file may have brought another one than the group's.
+      if (alike(cost.paid, was.paid)) cost.paid = was.paid;
+      if (alike(cost.of, was.of)) cost.of = was.of;
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...whatChanged(before, fieldsOf(cost, d.group.currency)) }, title: `Put ${was.what} back as it was` });
