@@ -1,32 +1,33 @@
 // What a QR code can be for, and the exact text each kind puts in it, escaped the way phones read it. Pure.
 import type { HomeTone } from "@mini/kit";
 import { type Design, designOf, styledQr } from "./design";
+import { type EventFields, eventText, sayDay, zoneHere } from "./event";
 import { problem } from "./problem";
 
 export { type Problem, problem } from "./problem";
 
-export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "upi"] as const;
+export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "event", "upi"] as const;
 export type Kind = (typeof KINDS)[number];
-export const KIND_WORDS: Record<Kind, string> = { text: "Link or text", wifi: "Wi-Fi", contact: "Contact card", phone: "Phone number", email: "Email", sms: "Text message", upi: "UPI payment" };
-export const KIND_ICONS: Record<Kind, string> = { text: "link", wifi: "globe", contact: "user", phone: "phone", email: "mail", sms: "chat", upi: "bag" };
+export const KIND_WORDS: Record<Kind, string> = { text: "Link or text", wifi: "Wi-Fi", contact: "Contact card", phone: "Phone number", email: "Email", sms: "Text message", event: "Event", upi: "UPI payment" };
+export const KIND_ICONS: Record<Kind, string> = { text: "link", wifi: "globe", contact: "user", phone: "phone", email: "mail", sms: "chat", event: "cal", upi: "bag" };
 /** The colour each kind has in the list. */
-export const KIND_TONES: Record<Kind, HomeTone> = { text: "blue", wifi: "teal", contact: "violet", phone: "green", email: "orange", sms: "pink", upi: "amber" };
+export const KIND_TONES: Record<Kind, HomeTone> = { text: "blue", wifi: "teal", contact: "violet", phone: "green", email: "orange", sms: "pink", event: "red", upi: "amber" };
 
 export const SECURITIES = ["wpa", "wep", "none"] as const;
 export type Security = (typeof SECURITIES)[number];
 
 /** What a person fills in. Each kind uses a few of them; all are optional here, and `contentOf` says what is missing. */
-export interface Fields {
+export interface Fields extends EventFields {
   text?: string;
   network?: string; password?: string; security?: Security;
   person?: string; company?: string; phone?: string; email?: string; website?: string;
   subject?: string; message?: string;
   upi?: string; payee?: string; amount?: string; note?: string;
 }
-type TextField = Exclude<keyof Fields, "security">;
+export type TextField = Exclude<keyof Fields, "security" | "allDay">;
 const USED: Record<Kind, readonly TextField[]> = {
   text: ["text"], wifi: ["network", "password"], contact: ["person", "phone", "email", "company", "website"], phone: ["phone"],
-  email: ["email", "subject", "message"], sms: ["phone", "message"], upi: ["upi", "payee", "amount", "note"],
+  email: ["email", "subject", "message"], sms: ["phone", "message"], event: ["title", "day", "lastDay", "starts", "ends", "zone", "place"], upi: ["upi", "payee", "amount", "note"],
 };
 
 /** The most a code holds, in bytes: what the kit's encoder can draw, which phones still read from a screen. */
@@ -50,6 +51,11 @@ export function fieldsFor(kind: Kind, given: Fields): Fields {
   if (kind === "wifi") {
     out.security = SECURITIES.find((s) => s === given.security) ?? "wpa";
     if (out.security === "none") delete out.password;
+  }
+  // Whole days have no times, and an event with times has its end for its last day. The zone is kept, so that the code stays the same wherever it is opened.
+  if (kind === "event") {
+    if (given.allDay === true) { out.allDay = true; delete out.starts; delete out.ends; delete out.zone; }
+    else { delete out.lastDay; out.zone ??= zoneHere(); }
   }
   return out;
 }
@@ -133,6 +139,7 @@ function build(kind: Kind, f: Fields): string {
     case "phone": return `tel:${dial(f.phone).replace(/#/g, "%23")}`;
     case "email": return `mailto:${mailbox(address(f.email))}${query({ subject: f.subject, body: f.message?.replace(/\r?\n/g, "\r\n") })}`;
     case "sms": return `SMSTO:${dial(f.phone)}:${f.message ?? ""}`;
+    case "event": return eventText(f, cardText, (text) => bytes(text) <= MAX_BYTES);
     case "upi": return upi(f);
     default:
       if (!f.text) throw problem("Enter a link or some text.");
@@ -148,7 +155,7 @@ export function givenText(params: unknown): string {
 }
 
 /** Whether the fields still have nothing in them, so nothing is wrong yet either. */
-export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) => !f[k]?.trim());
+export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) => k === "zone" || !f[k]?.trim());
 
 /** "example.com/menu" with https:// in front, or null when it is no bare web address. Phones open a link only when it starts so. */
 export function asLink(text: string): string | null {
@@ -170,12 +177,12 @@ const isLink = (f: Fields): boolean => /^https?:\/\//i.test(f.text ?? "");
 /** What a phone does with the code, for whoever holds the screen up. */
 export function scanLine(kind: Kind, f: Fields): string {
   if (kind === "upi") return "Scan it with a payment app to pay.";
-  const does = { wifi: "to join the Wi-Fi", contact: "to save the contact", phone: "to call the number", email: "to write the email", sms: "to write the message", text: isLink(f) ? "to open the link" : "to read the text" }[kind];
+  const does = { wifi: "to join the Wi-Fi", contact: "to save the contact", phone: "to call the number", email: "to write the email", sms: "to write the message", event: "to put the event in the calendar", text: isLink(f) ? "to open the link" : "to read the text" }[kind];
   return `Point a phone's camera at it ${does}.`;
 }
 /** The part of a code that someone without a camera at hand asks for. */
 export function partToCopy(kind: Kind, f: Fields): { label: string; text: string } | null {
-  const [label, text] = { wifi: ["Copy the password", f.password], contact: ["Copy the phone number", f.phone], phone: ["Copy the number", f.phone], email: ["Copy the address", f.email], sms: ["Copy the message", f.message], upi: ["Copy the UPI ID", f.upi], text: [isLink(f) ? "Copy the link" : "Copy the text", f.text] }[kind];
+  const [label, text] = { wifi: ["Copy the password", f.password], contact: ["Copy the phone number", f.phone], phone: ["Copy the number", f.phone], email: ["Copy the address", f.email], sms: ["Copy the message", f.message], event: ["Copy the place", f.place], upi: ["Copy the UPI ID", f.upi], text: [isLink(f) ? "Copy the link" : "Copy the text", f.text] }[kind];
   return label && text ? { label, text } : null;
 }
 
@@ -188,6 +195,7 @@ export function detailOf(kind: Kind, f: Fields): string {
     case "phone": return `Phone · ${cut(f.phone)}`;
     case "email": return `Email · ${cut(f.email)}`;
     case "sms": return `Text message · ${cut(f.phone)}`;
+    case "event": return `Event · ${f.day ? sayDay(f.day) : ""}${f.place ? ` · ${cut(f.place)}` : ""}`;
     case "upi": return `UPI payment · ${cut(f.upi)}${f.amount ? ` · ₹${rupees(f.amount).replace(/\.00$/, "")}` : ""}`;
     default: return /^https?:\/\//i.test(f.text ?? "") ? `Link · ${cut(f.text?.replace(/^https?:\/\//i, ""))}` : `Text · ${cut(f.text)}`;
   }
@@ -195,7 +203,7 @@ export function detailOf(kind: Kind, f: Fields): string {
 /** A name to begin with, when the code is saved. */
 export function nameFor(kind: Kind, f: Fields): string {
   const text = line(f.text), host = /^https?:\/\/([^/?#\s]+)/i.exec(text)?.[1];
-  const best = { wifi: `Wi-Fi ${line(f.network)}`, contact: f.person, phone: f.phone, email: f.email, sms: `Text ${line(f.phone)}`, upi: `Pay ${line(f.payee)}`, text: host ?? text }[kind];
+  const best = { wifi: `Wi-Fi ${line(f.network)}`, contact: f.person, phone: f.phone, email: f.email, sms: `Text ${line(f.phone)}`, event: f.title, upi: `Pay ${line(f.payee)}`, text: host ?? text }[kind];
   return [...line(best)].slice(0, 40).join("").trim();
 }
 

@@ -1,6 +1,7 @@
 // What the text in a code means, in plain words, before anything is opened: what it is, the parts a person should see, what to be
 // careful about, and the same code as something this app can make. Pure. Nothing here opens, calls, pays or joins.
-import { asLink, type Fields, type Kind, rupees, type Security } from "./core";
+import { asLink, contentOf, type Fields, type Kind, rupees, type Security } from "./core";
+import { daysOf, momentOf, zoneHere } from "./event";
 
 export interface Fact { label: string; value: string; /** Shown only when the person asks: a password. */ secret?: true }
 export interface Meaning { kind: Kind; /** For the picture beside it when it is none of the kinds this app makes. */ other?: "event" | "place" | "key" | "money"; title: string; facts: Fact[]; warnings: string[]; fields: Fields; /** A web address, when it is one. */ link?: string }
@@ -101,12 +102,23 @@ function when(v: string | undefined, zone: string | undefined, ends: string | un
   const late = ends && v && v > ends ? 1 : 0, day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - late));
   return `${String(day.getUTCFullYear()).padStart(4, "0")}-${String(day.getUTCMonth() + 1).padStart(2, "0")}-${String(day.getUTCDate()).padStart(2, "0")}`;
 }
+/** An event as the form has it, when the form can say all that is in it: one that repeats, reminds or has a note stays the text it is. */
+function again(body: string, words: Fields, starts: { value?: string; zone?: string }, ends: { value?: string; zone?: string }): Fields | null {
+  const rest = body.split(/\r?\n/).filter((l) => l.trim() && !/^(?:BEGIN:VEVENT|SUMMARY|DTSTART|DTEND|LOCATION|UID|DTSTAMP|CREATED|LAST-MODIFIED|SEQUENCE)\b/i.test(l)), days = rest.length ? null : daysOf(starts, ends);
+  if (!days) return null;
+  const fields = { ...words, ...days };
+  try { contentOf("event", fields); return fields; } catch { return null; }
+}
 function event(text: string): Meaning {
   // Only the event itself: a calendar around it holds days of its own, such as those the clocks change on, and so does a reminder in it.
   const own = text.replace(/\r?\n[ \t]/g, ""), body = (/^BEGIN:VEVENT[\s\S]*?(?=^END:VEVENT|(?![\s\S]))/im.exec(own)?.[0] ?? own).replace(/^BEGIN:VALARM[\s\S]*?^END:VALARM/gim, "");
   const row = (k: string) => new RegExp(`^${k}([^:\\r\\n]*):(.*)$`, "im").exec(body), get = (k: string) => { const said = row(k)?.[2]; return said && unmarked(said); }, zone = (k: string) => /;TZID="?([^;:"]+)/i.exec(row(k)?.[1] ?? "")?.[1];
-  const what = get("SUMMARY") ?? "", starts = get("DTSTART");
-  return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(starts, zone("DTSTART"))], ["Ends", when(get("DTEND"), zone("DTEND"), starts)], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
+  const what = get("SUMMARY") ?? "", starts = get("DTSTART"), ends = get("DTEND"), place = get("LOCATION");
+  // Told in UTC, as most codes are, it is nobody's own time: what the clock here says then stands beside it.
+  const here = zoneHere(), from = starts?.endsWith("Z") ? momentOf(starts, undefined, here) : null, to = ends?.endsWith("Z") ? momentOf(ends, undefined, here) : null;
+  const clock = from?.time && `${from.day} ${from.time}` !== when(starts, undefined)?.replace(" UTC", "") ? `${from.day} ${from.time}${to?.time ? ` to ${to.day === from.day ? "" : `${to.day} `}${to.time}` : ""}` : undefined;
+  const form = again(body, { title: what, ...(place ? { place } : {}) }, { value: starts, zone: zone("DTSTART") }, { value: ends, zone: zone("DTEND") });
+  return { ...(form ? { kind: "event" as const, fields: form } : { kind: "text" as const, other: "event" as const, fields: { text } }), title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(starts, zone("DTSTART"))], ["Ends", when(ends, zone("DTEND"), starts)], ["On your clock", clock], ["Place", place], ["Note", get("DESCRIPTION")]), warnings: [] };
 }
 
 /** What a code says, for whoever wants to know before a phone does it. */

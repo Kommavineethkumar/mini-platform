@@ -1,9 +1,10 @@
 // What a person fills in, beside the code it makes. The code is drawn here as they type; nothing is kept until they save it.
-import { Button, Field, Icon, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, Select, TextArea } from "@mini/kit";
 import { useMemo, useRef } from "preact/hooks";
 import { explain } from "./api";
-import { asKind, asLink, contentOf, type Fields, isBlank, KIND_WORDS, type Kind, KINDS, nameFor, fieldsFor, type Security } from "./core";
+import { asKind, asLink, contentOf, type Fields, isBlank, KIND_WORDS, type Kind, KINDS, nameFor, fieldsFor, type Security, type TextField } from "./core";
 import { type Design, mended, readingOf, styledQr } from "./design";
+import { zoneHere } from "./event";
 import { Look } from "./Look";
 import { useMaker } from "./motion";
 import { Picture, PictureButtons, type Shown } from "./Picture";
@@ -21,9 +22,9 @@ const SECURITY: { value: Security; label: string }[] = [{ value: "wpa", label: "
 export function Maker({ draft, of, onChange, onLinked, onKind, onSave, onLarge, onSay, onFail }: { draft: Draft; /** The saved code that is being changed, else empty. */ of: string; onChange: (d: Draft) => void; /** "Make it a link" is about to go: the keyboard goes on in the field. */ onLinked: () => void; /** The text became another kind of code: the keyboard goes to its fields. */ onKind: () => void; onSave: () => void; onLarge: () => void; onSay: (w: string) => void; onFail: (w: string) => void }) {
   const { kind, fields, design } = draft, { code, problem } = useMemo(() => make(draft), [draft]), reading = readingOf(design);
   const box = useRef<HTMLElement>(null);
-  useMaker(box, { of, kind, password: kind === "wifi" && fields.security !== "none", code: !!code });
+  useMaker(box, { of, kind, password: kind === "wifi" && fields.security !== "none", allDay: kind === "event" && !!fields.allDay, code: !!code });
   const set = (part: Fields) => onChange({ ...draft, fields: { ...fields, ...part } });
-  const field = (key: Exclude<keyof Fields, "security">, label: string, more: { placeholder?: string; type?: string; hint?: string } = {}) =>
+  const field = (key: TextField, label: string, more: { placeholder?: string; type?: string; hint?: string } = {}) =>
     <Field key={key} label={label} value={fields[key] ?? ""} onInput={(v) => set({ [key]: v })} onEnter={() => { if (code) onSave(); }} {...more} />;
   const link = kind === "text" ? asLink(fields.text ?? "") : null, other = kind === "text" && !link ? asKind(fields.text ?? "") : null;
   return (
@@ -42,6 +43,15 @@ export function Maker({ draft, of, onChange, onLinked, onKind, onSave, onLarge, 
         {kind === "phone" && field("phone", "Phone number", { type: "tel", placeholder: "+44 20 7946 0958" })}
         {kind === "email" && <>{field("email", "Email address", { type: "email" })}{field("subject", "Subject (optional)")}<TextArea label="Message (optional)" rows={3} value={fields.message ?? ""} onInput={(message) => set({ message })} /></>}
         {kind === "sms" && <>{field("phone", "Phone number", { type: "tel", placeholder: "+44 20 7946 0958" })}<TextArea label="Message (optional)" rows={3} value={fields.message ?? ""} onInput={(message) => set({ message })} /></>}
+        {kind === "event" && <>
+          {field("title", "What it is called")}{field("day", "Day", { type: "date" })}
+          <Checkbox label="All day" checked={!!fields.allDay} onChange={(allDay) => set({ allDay })} />
+          {fields.allDay ? field("lastDay", "Last day (optional)", { type: "date" }) : <>
+            <div class="qr-times">{field("starts", "Starts", { type: "time" })}{field("ends", "Ends (optional)", { type: "time" })}</div>
+            <p class="qr-note">{fields.starts && fields.ends && fields.ends < fields.starts ? "It ends on the next day. " : ""}The times are in {(fields.zone || zoneHere()).replace(/_/g, " ")}. A phone elsewhere shows its own.</p>
+          </>}
+          {field("place", "Place (optional)")}
+        </>}
         {kind === "upi" && <>{field("upi", "UPI ID", { placeholder: "name@bank" })}{field("payee", "Who gets the money")}{field("amount", "Amount in rupees (optional)", { hint: "Left empty, the payer types it." })}{field("note", "Note (optional)")}</>}
         <Look key={of} design={design} code={code} onChange={(look) => onChange({ ...draft, design: look })} onFail={onFail} />
       </div>

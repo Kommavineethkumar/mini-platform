@@ -172,6 +172,23 @@ describe("saved codes", () => {
     expect(field("Password").value).toBe("battery staple");
     await press("Cancel"); expect(field("Link or text").value).toBe("half");
   });
+  it("makes an event with times, then of whole days, and reads its fields back", async () => {
+    await mount(); await type("What it is for", "event");
+    expect(text()).toContain("Your code shows here as you type."); expect(text()).toContain("The times are in ");
+    await type("What it is called", "Fair"); expect(root.querySelector(".qr-empty")?.textContent).toBe("Choose the day of the event.");
+    await type("Day", "2027-05-01"); expect(root.querySelector(".qr-empty")?.textContent).toBe("Enter when it starts, or choose “All day”.");
+    await type("Starts", "21:00"); expect(code()).toBeTruthy(); expect(text()).not.toContain("It ends on the next day.");
+    await type("Ends (optional)", "02:00"); expect(text()).toContain("It ends on the next day.");
+    await press("Save"); await press("Save", top() ?? document); await settle(20);
+    expect(rows()).toEqual([expect.stringContaining("FairEvent · 1 May 2027")]);
+    await press("Fair"); await press("Change", top() ?? document); await settle(30);
+    expect(field("Starts").value).toBe("21:00"); expect(field("Ends (optional)").value).toBe("02:00");
+    const whole = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][0]; await act(async () => { whole?.click(); });
+    expect(field("Last day (optional)")).toBeTruthy(); expect(text()).not.toContain("The times are in ");
+    await type("Last day (optional)", "2027-05-02"); await press("Save"); await enter(field("Name")); await settle(20);
+    const { codes } = await host.run<{ codes: { id: string }[] }>(worker, "qrcodes.list.v1", {});
+    expect((await host.run<{ fields: unknown }>(worker, "qrcodes.make.v1", { id: codes[0]?.id })).fields).toEqual({ title: "Fair", day: "2027-05-01", lastDay: "2027-05-02", allDay: true });
+  });
   it("leaves the change when that code is deleted", async () => {
     await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
     await mount(); await press("Menu"); await press("Change", top() ?? document); await press("Delete Menu");

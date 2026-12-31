@@ -15,6 +15,8 @@ body { margin: 0; overflow: hidden; }
 @container (max-width: 560px) { .qr-maker { grid-template-columns: minmax(0, 1fr); } }
 .qr-form, .qr-out { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .qr-out { align-items: center; }
+/* Start and end beside each other, or under each other where there is no room for both. */
+.qr-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
 /* The words of an offer and its button start at one line when they stand under each other. */
 .qr-form > .qr-note:has(> .btn) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-25); }
 .qr-form > .qr-note > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }

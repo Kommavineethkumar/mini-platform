@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
 /** What the form holds: the saved code in it ("" is a new one), what the code is for, whether it asks for a password, and whether a code shows. */
-interface Holds { of: string; kind: string; password: boolean; code: boolean }
+interface Holds { of: string; kind: string; password: boolean; /** An event that takes all day asks for no times. */ allDay: boolean; code: boolean }
 
 /** The fields a choice asks for drop in under it, a saved code settles into the form as one, and what is under the form follows its height. */
 export function useMaker(box: RefObject<HTMLElement | null>, now: Holds): void {

@@ -48,6 +48,8 @@ function given(input: (Fields & { kind?: unknown }) | undefined): { kind: Kind; 
   const kind = input?.kind === undefined ? "text" : kindOf(input.kind);
   if (!kind) throw problem(`Choose one of these kinds: ${KINDS.join(", ")}.`);
   if (input?.security !== undefined && !SECURITIES.includes(input.security)) throw problem("Choose wpa, wep or none as the Wi-Fi security.");
+  if (input?.allDay !== undefined && typeof input.allDay !== "boolean") throw problem("Say allDay as true or false.");
+  if (kind === "event" && input?.allDay && (input.starts || input.ends)) throw problem("An event that takes all day has no start or end time. Leave out starts and ends, or allDay.");
   return { kind, fields: input ?? {} };
 }
 
@@ -98,7 +100,9 @@ export default defineWorker<Actions>({
     const id = String(input?.id ?? ""), value = id ? await storedAt(ctx, CODE + id) : null, old = readCode(value);
     if (!old) throw problem("That code is not saved any more.", "not_found");
     const { design: _look, ...rest } = input, { kind, fields } = given({ ...rest, kind: input.kind ?? old.kind });
-    const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields } : fields, old.made, input.design ?? old.design);
+    // A time for what took all day makes it an event with times.
+    const timed = fields.starts && fields.allDay === undefined ? { allDay: false } : {};
+    const code = newCode(id, input.name ?? old.name, kind, kind === old.kind ? { ...old.fields, ...fields, ...timed } : fields, old.made, input.design ?? old.design);
     await sweep(ctx);
     const { change, entry, past } = await keep(ctx, old);
     await swap(ctx, CODE + id, value, { [CODE + id]: code, ...entry }, past);

@@ -62,9 +62,9 @@ export function App() {
     setDraft(editing.aside); setEditing(null);
   }
   async function save(name: string): Promise<void> {
-    // A change sends the empty fields too: an amount someone cleared is to go.
+    // A change sends the empty fields too: an amount someone cleared is to go. Times typed before “All day” was chosen are none of it.
     const { code, undo } = editing
-      ? await codes.call("qrcodes.change.v1", { ...draft.fields, id: editing.id, kind: draft.kind, name, design: draft.design ?? {} })
+      ? await codes.call("qrcodes.change.v1", { ...draft.fields, ...(draft.fields.allDay ? { starts: "", ends: "" } : {}), id: editing.id, kind: draft.kind, name, design: draft.design ?? {} })
       : await codes.call("qrcodes.save.v1", { ...fieldsFor(draft.kind, draft.fields), kind: draft.kind, name, ...(draft.design ? { design: draft.design } : {}) });
     setSaving(false);
     if (editing) stopEditing(); else setDraft({ kind: draft.kind, fields: {}, design: draft.design }); // the next one of a set looks the same

@@ -54,7 +54,7 @@
     {
       "id": "qrcodes.make.v1",
       "title": "Draw a QR code",
-      "description": "Makes a QR code and returns the text in it and its picture as SVG. Use this when the person wants a QR code for a link, some text, Wi-Fi, a contact, a phone number, an email, a text message or a UPI payment. With the id or name of a saved code alone, it draws that one; a saved Wi-Fi code then answers with its password. Nothing is saved.",
+      "description": "Makes a QR code and returns the text in it and its picture as SVG. Use this when the person wants a QR code for a link, some text, Wi-Fi, a contact, a phone number, an email, a text message, an event for the calendar or a UPI payment. With the id or name of a saved code alone, it draws that one; a saved Wi-Fi code then answers with its password. Nothing is saved.",
       "input": {
         "type": "object",
         "properties": {
@@ -68,6 +68,7 @@
               "phone",
               "email",
               "sms",
+              "event",
               "upi"
             ]
           },
@@ -119,6 +120,38 @@
           "message": {
             "type": "string",
             "description": "For email and sms: the message to begin with"
+          },
+          "title": {
+            "type": "string",
+            "description": "For event: what it is called"
+          },
+          "day": {
+            "type": "string",
+            "description": "For event: the day it is on, as YYYY-MM-DD"
+          },
+          "starts": {
+            "type": "string",
+            "description": "For event: when it starts, as HH:MM on a 24-hour clock"
+          },
+          "ends": {
+            "type": "string",
+            "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
+          },
+          "allDay": {
+            "type": "boolean",
+            "description": "For event: true when it takes whole days; it has no times then"
+          },
+          "lastDay": {
+            "type": "string",
+            "description": "For event of whole days: the last day, as YYYY-MM-DD, when there is more than one"
+          },
+          "zone": {
+            "type": "string",
+            "description": "For event: the time zone the times are in, like Europe/London; this computer's own when left out. Phones show the time on their own clock"
+          },
+          "place": {
+            "type": "string",
+            "description": "For event: where it is"
           },
           "upi": {
             "type": "string",
@@ -232,6 +265,7 @@
               "phone",
               "email",
               "sms",
+              "event",
               "upi"
             ]
           },
@@ -334,6 +368,7 @@
               "phone",
               "email",
               "sms",
+              "event",
               "upi"
             ]
           },
@@ -385,6 +420,38 @@
           "message": {
             "type": "string",
             "description": "For email and sms: the message to begin with"
+          },
+          "title": {
+            "type": "string",
+            "description": "For event: what it is called"
+          },
+          "day": {
+            "type": "string",
+            "description": "For event: the day it is on, as YYYY-MM-DD"
+          },
+          "starts": {
+            "type": "string",
+            "description": "For event: when it starts, as HH:MM on a 24-hour clock"
+          },
+          "ends": {
+            "type": "string",
+            "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
+          },
+          "allDay": {
+            "type": "boolean",
+            "description": "For event: true when it takes whole days; it has no times then"
+          },
+          "lastDay": {
+            "type": "string",
+            "description": "For event of whole days: the last day, as YYYY-MM-DD, when there is more than one"
+          },
+          "zone": {
+            "type": "string",
+            "description": "For event: the time zone the times are in, like Europe/London; this computer's own when left out. Phones show the time on their own clock"
+          },
+          "place": {
+            "type": "string",
+            "description": "For event: where it is"
           },
           "upi": {
             "type": "string",
@@ -489,6 +556,7 @@
                   "phone",
                   "email",
                   "sms",
+                  "event",
                   "upi"
                 ]
               },
@@ -566,6 +634,7 @@
               "phone",
               "email",
               "sms",
+              "event",
               "upi"
             ]
           },
@@ -617,6 +686,38 @@
           "message": {
             "type": "string",
             "description": "For email and sms: the message to begin with"
+          },
+          "title": {
+            "type": "string",
+            "description": "For event: what it is called"
+          },
+          "day": {
+            "type": "string",
+            "description": "For event: the day it is on, as YYYY-MM-DD"
+          },
+          "starts": {
+            "type": "string",
+            "description": "For event: when it starts, as HH:MM on a 24-hour clock"
+          },
+          "ends": {
+            "type": "string",
+            "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
+          },
+          "allDay": {
+            "type": "boolean",
+            "description": "For event: true when it takes whole days; it has no times then"
+          },
+          "lastDay": {
+            "type": "string",
+            "description": "For event of whole days: the last day, as YYYY-MM-DD, when there is more than one"
+          },
+          "zone": {
+            "type": "string",
+            "description": "For event: the time zone the times are in, like Europe/London; this computer's own when left out. Phones show the time on their own clock"
+          },
+          "place": {
+            "type": "string",
+            "description": "For event: where it is"
           },
           "upi": {
             "type": "string",
@@ -720,6 +821,7 @@
                   "phone",
                   "email",
                   "sms",
+                  "event",
                   "upi"
                 ]
               },
@@ -808,6 +910,7 @@
                     "phone",
                     "email",
                     "sms",
+                    "event",
                     "upi"
                   ]
                 },
@@ -931,6 +1034,7 @@
                   "phone",
                   "email",
                   "sms",
+                  "event",
                   "upi"
                 ]
               },
