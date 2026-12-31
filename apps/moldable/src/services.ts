@@ -69,6 +69,8 @@ export interface Services {
    * a function that stops it. Absent where storage sends no word.
    */
   onStored?(fn: (key?: string) => void): () => void;
+  /** Which views here are newer than what is stored, because a save did not go through (tools.ts). */
+  views?: { onUnsaved(f: (titles: string[]) => void): () => void; again(): void };
 }
 
 export interface FolderAccess {

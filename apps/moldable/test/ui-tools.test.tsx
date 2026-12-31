@@ -56,6 +56,17 @@ describe("Tools", () => {
     expect(t.services.session.listTools()[0]).toMatchObject({ enabled: true, error: undefined });
   });
 
+  it("says which view the device could not keep, with Try again", async () => {
+    let say: (titles: string[]) => void = () => {}, tries = 0;
+    const t = await open(async ({ services }) => { services.views = { onUnsaved: (f) => { say = f; f([]); return () => {}; }, again: () => { tries++; } }; });
+    expect(t.ui.q(".mini-banner")).toBeNull();
+    say(["Prices"]);
+    await settle();
+    expect(t.ui.q(".mini-banner")!.textContent).toContain("Your changes to “Prices” could not be saved on this device");
+    await click(t.ui.byText("button", "Try again"));
+    expect(tries).toBe(1);
+  });
+
   it("switches a view on and off", async () => {
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
     await click(t.ui.q('button[role="switch"]')!);

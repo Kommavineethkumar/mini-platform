@@ -73,7 +73,7 @@ export async function makeServices(): Promise<Services> {
     (await mini.actions.list().catch(() => [])).map((a: { id: string; title?: string; appName?: string }) => ({ id: a.id, title: a.title ?? a.id, app: a.appName }));
   const session = new Session(hostGlobals(ws, listActions));
   await session.loadTools(tools);
-  keepTools(session, store, onStored);
+  const views = keepTools(session, store, onStored);
   const team: Services["team"] = {
     where: () => {
       try {
@@ -95,5 +95,5 @@ export async function makeServices(): Promise<Services> {
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
   const exportToBuilder = async (data: MoldableExport) =>
     (await mini.intents.send({ intent: MOLDABLE_EXPORT_INTENT, data })).ok === true;
-  return { session, store, workspace: ws, copy: copyText, loadSample: () => loadSamplePages(store), listActions, keepInNotes, exportToBuilder, folder, openPages: openRows(store, ws), team, onStored };
+  return { session, store, workspace: ws, copy: copyText, loadSample: () => loadSamplePages(store), listActions, keepInNotes, exportToBuilder, folder, openPages: openRows(store, ws), team, onStored, views };
 }
