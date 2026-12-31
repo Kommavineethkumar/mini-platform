@@ -996,6 +996,10 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     if exists {
         return Err(MiniError::new(ErrorCode::Conflict, "a file or folder already exists where the worktree would go"));
     }
+    // Files of a branch are laid out there. As a `.git` they would be a repository's settings, whose programs git runs.
+    if opt_str(args, "path").is_some() && (crate::fs::git_meta_path(&target) || crate::fs::credential_path(&target)) {
+        return Err(MiniError::forbidden("A worktree cannot go into git's own files or a place that holds sign-in keys. Choose another folder.").with_detail(json!({ "reason": "closed_place" })));
+    }
     if opt_str(args, "path").is_none() {
         exclude_worktree_dir(repo);
         if let Some(parent) = target.parent() { std::fs::create_dir_all(parent).map_err(|e| io_err(e, "worktree folder"))?; }
@@ -1934,6 +1938,31 @@ mod tests {
         assert!(!mark.exists(), "nothing named by its config ran");
         // The real one beside it is opened as ever.
         assert!(git(&env, "status", json!({"repo": "repo"})).await.is_ok());
+    }
+
+    /// The same by another way in: a branch that holds such files, put where git looks for a repository.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worktree_never_becomes_the_settings_of_a_repository() {
+        let (env, dir, _t) = repo();
+        let mark = dir.join("ran");
+        for (name, text) in [
+            ("HEAD", "ref: refs/heads/main\n".to_string()), ("objects/k", s("x")), ("refs/k", s("x")), ("sub/.gitattributes", s("* filter=x\n")),
+            ("config", format!("[core]\n\trepositoryformatversion = 0\n[filter \"x\"]\n\tclean = touch '{}'; cat\n", mark.display())),
+        ] {
+            std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        git(&env, "stage", json!({"all": true})).await.unwrap();
+        git(&env, "commit", json!({"message": "files"})).await.unwrap();
+        for path in ["sub/.git", "sub/.GIT", ".git/made", "sub/.ssh/made"] {
+            let made = git(&env, "worktreeAdd", json!({"branch": format!("b-{}", path.len()), "path": path})).await;
+            let _ = git(&env, "stage", json!({"repo": "sub", "all": true})).await;
+            assert!(!mark.exists(), "{path}: a program named by the branch ran");
+            assert_eq!(reason(&made.unwrap_err()), "closed_place", "{path}");
+            assert!(!dir.join(path).exists(), "{path}");
+        }
+        assert!(git(&env, "worktreeAdd", json!({"branch": "fine", "path": "sub/tree"})).await.is_ok());
     }
 
     /// The changes that are not committed yet, as `git/history_tests.rs` has it for the past.
