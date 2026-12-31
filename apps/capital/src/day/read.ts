@@ -44,7 +44,7 @@ export function readEvents(out: unknown): DayEvent[] {
 export interface BoardTask { title: string; /** YYYY-MM-DD, or "". */ due: string; /** When it last changed, ms. */ changed: number; done: boolean }
 export interface BoardRead { tasks: BoardTask[]; /** What the board calls its last column. */ doneName: string }
 
-/** The tasks of `teamboard.tasks.list.v1` without those a bot or an agent holds; null when the answer is not a board. */
+/** The tasks of `teamboard.tasks.list.v1` without those a bot or an agent holds and the samples a new board starts with (`starter`); null when the answer is not a board. */
 export function readBoard(out: unknown): BoardRead | null {
   const r = rec(out), board = rec(r?.board);
   if (!r || !board || !Array.isArray(r.tasks) || !Array.isArray(board.columns)) return null;
@@ -53,7 +53,7 @@ export function readBoard(out: unknown): BoardRead | null {
   if (typeof done?.id !== "string") return null;
   const tasks = r.tasks.flatMap((x): BoardTask[] => {
     const t = rec(x), title = line(t?.title, 200);
-    if (!t || !title || (typeof t.assignee === "string" && /^(bot|agent):/.test(t.assignee))) return [];
+    if (!t || !title || t.starter === true || (typeof t.assignee === "string" && /^(bot|agent):/.test(t.assignee))) return [];
     return [{
       title, due: typeof t.due === "string" ? (/^\d{4}-\d{2}-\d{2}/.exec(t.due)?.[0] ?? "") : "",
       changed: typeof t.updatedAt === "number" && Number.isFinite(t.updatedAt) ? t.updatedAt : 0, done: t.columnId === done.id,
