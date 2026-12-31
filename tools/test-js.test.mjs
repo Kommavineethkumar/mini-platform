@@ -77,6 +77,15 @@ test("a shared run that falls silent is stopped, and every file runs alone", pos
   } finally { f.done(); }
 });
 
+test("a package whose files fill the memory of a shared worker runs each alone from the start", posix, async () => {
+  const f = fixture(5);
+  try {
+    const r = await runPackageTests(f.bin, { ...f.pkg, relDir: "apps/builder" }, { maxWorkers: 2 });
+    assert.equal(r.ok, true);
+    assert.deepEqual(f.runs(), ["alone 0"]); // no names: vitest runs the whole package
+  } finally { f.done(); }
+});
+
 test("a large package gets more time, a small one keeps five minutes", () => {
   const f = fixture(3);
   try { assert.equal(countTestFiles(f.pkg.dir), 3); } finally { f.done(); }

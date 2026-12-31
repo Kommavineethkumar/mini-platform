@@ -83,6 +83,13 @@ export function countTestFiles(dir) {
 /** Five minutes, or a second a file for a large package: the shell alone has over 1,400 files, more than five minutes on a slow machine. */
 export const packageTimeoutMs = (files) => Math.max(300_000, files * 1000);
 
+/**
+ * Packages whose files never share a scope. Builder's tests start whole made apps, which stay in the memory of a worker that goes on
+ * to the next file: it grew past 6 GB, was killed, and the files ran again alone after minutes. Alone from the start they take a
+ * fraction of that. They get four seconds a file, for each starts its own process.
+ */
+export const OWN_SCOPE = new Set(["apps/builder"]);
+
 function runVitest(vitestBin, pkgDir, extraArgs, { timeoutMs = 300_000, quietMs = 0, extraEnv = null } = {}) {
   if (aborted) {
     return Promise.resolve({ ok: false, code: 130, timedOut: false, ms: 0, output: "Aborted by signal" });
@@ -292,14 +299,15 @@ export async function runPackageTests(
     ? { MINI_TEST_PREBUNDLE_DIR: prebundleDir }
     : {};
 
-  if (forceIsolate) {
+  const ownScope = OWN_SCOPE.has(pkg.relDir);
+  if (forceIsolate || ownScope) {
     const fileArgs = testRecords ? testRecords.map((r) => r.relToPkg) : [];
     const total = testRecords ? testRecords.length : countTestFiles(pkg.dir);
     const res = await runVitest(
       vitestBin,
       pkg.dir,
       ["--pool=forks", `--maxWorkers=${Math.max(1, Math.min(maxWorkers, total || 1))}`, ...covArgs, ...fileArgs],
-      { timeoutMs: packageTimeoutMs(total) }, // the exact way: no pre-bundles
+      { timeoutMs: packageTimeoutMs(total * (ownScope ? 4 : 1)) }, // the exact way: no pre-bundles
     );
     if (res.ok && onPassedAbs && testRecords) {
       for (const r of testRecords) onPassedAbs(r.abs);
