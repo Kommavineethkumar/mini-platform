@@ -560,7 +560,7 @@ export function placeExternal(d: ExternalPaneDrag, key: string): string | null {
         // With an empty slot left, an open would fill that slot: close the replaced column, keep the split, place in `index`.
         const mode = l.mode;
         id = openView({ ...base, slot: "pane", placement: "replace", newInstance });
-        if (id && id !== victim.id) { closeView(victim.id); if (layout.value.mode !== mode) setMode(mode); moveItem(id, { slot: "pane", index }); }
+        if (id && id !== victim.id) { closeView(victim.id); if (layout.value.mode !== mode) setMode(mode, true); moveItem(id, { slot: "pane", index }); }
       }
     } else if (kind === "slot") {
       id = openView({ ...base, slot: "pane", placement: room ? "replace" : "beside", column: index, newInstance });

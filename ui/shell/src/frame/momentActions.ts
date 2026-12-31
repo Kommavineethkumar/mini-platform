@@ -33,7 +33,7 @@ export function putBeside(one: string, other: string): void {
     if (!onScreen(one)) showApp(one);
     openViewUndoable({ appId: other, placement: "beside" }, nameOf(other));
     // It was already in a pane kept out of sight: make room for it.
-    if (!onScreen(other)) setMode(2);
+    if (!onScreen(other)) setMode(2, true);
   });
 }
 

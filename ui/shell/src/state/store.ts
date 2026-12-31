@@ -1401,10 +1401,31 @@ function sizeAgain({ item, cols = [] }: ClosedPane, others: readonly ViewItem[])
   const was = weights([...cols]), sum = was.reduce((a, b) => a + b, 0), own = was[cols.findIndex((c) => c.id === item.id)];
   return own && sum > own ? (own / (sum - own)) * weights([...others]).reduce((a, b) => a + b, 0) : undefined;
 }
-export function setMode(mode: Mode) {
-  const r = lSetMode(layout.value, mode, focusedId.peek());
-  noteClosed(layout.peek(), r.closed);
-  commit(r.layout, r.closed);
+/** The panes as they stood before there were fewer of them, and which ones were left: more panes again brings the others back, as they were. */
+let folded: { ws: string; before: ShellLayout; left: string } | null = null;
+const paneIds = (l: ShellLayout) => columns(l).map((i) => i.id).join("\n");
+/** `now` with the panes that went out of sight at `before` back in their columns. One that was closed since, or shows elsewhere here, stays away. */
+function unfold(before: ShellLayout, now: ShellLayout): ShellLayout {
+  const waits = (i: ViewItem) => available(i) && !now.items.some((x) => x.appId === i.appId && x.viewId === i.viewId && !findItem(before, x.id))
+    && (i.appId === CORE || hooks.reuseFrame(i.appId, i.viewId, i.id) === i.id);
+  const panes = columns(before).flatMap((i) => {
+    const here = findItem(now, i.id);
+    return here ? [{ ...here, size: i.size, ...(i.col === undefined ? {} : { col: i.col }) }] : waits(i) ? [i] : [];
+  });
+  return { ...now, mode: before.mode, items: [...panes, ...now.items.filter((i) => i.slot !== "pane")] };
+}
+/**
+ * Show this many columns. More of them again after fewer brings back the panes that went, while nothing else was opened or closed there
+ * meanwhile. `empty`: the caller fills the new column itself.
+ */
+export function setMode(mode: Mode, empty = false) {
+  const now = layout.peek(), ws = activeWorkspaceId.peek();
+  const was = folded?.ws === ws && folded.left === paneIds(now) ? folded : null;
+  const r = lSetMode(was && !empty && mode > now.mode ? unfold(was.before, now) : now, mode, focusedId.peek());
+  const closed = r.closed.filter((i) => findItem(now, i.id)), before = was && !empty ? was.before : now;
+  folded = columns(r.layout).length < columns(before).length ? { ws, before, left: paneIds(r.layout) } : null;
+  noteClosed(now, closed);
+  commit(r.layout, closed);
 }
 /** The empty column `index` goes, and the panes beside it take its room. */
 export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
