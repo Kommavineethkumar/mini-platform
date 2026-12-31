@@ -849,6 +849,18 @@ describe("what the ready-made apps call", () => {
     once("t", read);
     expect(read).toHaveBeenCalledTimes(4);
   });
+  it("reads a table once for one answer outside a drawing too, and again for the next, also after one that failed", () => {
+    const { once } = c().readsOnce(), read = vi.fn(() => ["a", "b", "c"]);
+    // As a button asks for what stands first: a list in an order that goes by the parts of each thing in it.
+    const first = () => once("in order", () => once("t", read).filter((x) => once("parts", read).includes(x)))[0];
+    expect(first()).toBe("a");
+    expect(read).toHaveBeenCalledTimes(2);
+    first();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(() => once("no", () => { once("t", read); throw new Error("no"); })).toThrow("no");
+    once("t", read);
+    expect(read).toHaveBeenCalledTimes(6);
+  });
   it("puts records under what is said of them, in the order they come", () => {
     expect([...c().partsBy(["bee", "ant", "bat"], (w) => w.charAt(0))]).toEqual([["b", ["bee", "bat"]], ["a", ["ant"]]]);
   });

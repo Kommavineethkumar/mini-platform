@@ -918,12 +918,16 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const ways = written.ways = written.ways || {}, key = typeof value + JSON.stringify(how);
   return (ways[key] = ways[key] || (typeof value === "number" ? new Intl.NumberFormat(undefined, how) : new Intl.DateTimeFormat(undefined, how))).format(value);
 }`,
-  /** What is read while a page is drawn, read once: `whileRead(draw)`, and in it `once(key, read)`. Outside a drawing it is read each time. */
+  /** What is read while a page is drawn, read once: `whileRead(draw)`, and in it `once(key, read)`. Outside a drawing it is read each time, and what
+   * that one read goes through is read once too: a list put in order by the parts of each thing in it would else read every part for every thing. */
   readsOnce: r`function readsOnce() {
   let seen = null;
   return {
     once: (key, read) => {
-      if (!seen) return read();
+      if (!seen) {
+        seen = new Map();
+        try { return read(); } finally { seen = null; }
+      }
       if (!seen.has(key)) seen.set(key, read());
       return seen.get(key);
     },
