@@ -396,6 +396,13 @@ describe("people", () => {
     await takeBack(gone.undo);
     expect(await states()).toHaveLength(3);
   });
+  it("who had left are still said to have left when their removal is taken back", async () => {
+    const group = await goa(["Ana", "Ben"]);
+    await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    const before = kept(), gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
+    await takeBack(gone.undo);
+    expect(kept()).toEqual(before);
+  });
   it("are back with a deleted cost that they were in, since it would not add up without them", async () => {
     const group = await goa(["Ana", "Ben"]), { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 10, items: [{ what: "Tea", amount: 10, for: ["Me", "Ben"] }] });
     const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id });

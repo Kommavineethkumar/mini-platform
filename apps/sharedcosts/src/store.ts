@@ -133,7 +133,8 @@ async function keepMine(ctx: WorkerCtx, id: string, before: Whole, after: Whole)
 export const forget = (ctx: WorkerCtx, id: string, costs: ReadonlySet<string>): Promise<void> => changeMine(ctx, id, (m) => ({ ...m, spent: new Map([...m.spent].filter(([k]) => !costs.has(k))) }));
 
 interface Trashed { at: number; entry: Entry; /** The currency its amounts are in, when the group has another one since. */ currency?: string; /** Those in it who were removed from the group since. */ people?: Person[] }
-const inside = (e: Entry): string[] => (isPayment(e) ? [e.from, e.to] : [...[...e.paid, ...e.of].map(([p]) => p), ...(e.items?.flatMap((i) => i.for) ?? [])]);
+/** Everyone whom an entry names. */
+export const inside = (e: Entry): string[] => (isPayment(e) ? [e.from, e.to] : [...[...e.paid, ...e.of].map(([p]) => p), ...(e.items?.flatMap((i) => i.for) ?? [])]);
 
 /** A group with all its entries, as read, and what a change makes of it. */
 export class Draft {

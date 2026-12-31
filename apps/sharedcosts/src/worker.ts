@@ -522,12 +522,12 @@ export default defineWorker<Actions>({
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
       // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
       if (was) asLeft(was.name, input.expected, { name: was.name, hasLeft: !!was.hasLeft });
-      if (!was && input.hasLeft) throw refuse("Say in person who has left.");
+      if (!was && input.hasLeft && !input.again) throw refuse("Say in person who has left.");
       const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
       const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team))) ?? (d.group.team ? null : ownNameProblem(name, mine));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
-      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? personAs(p, name, input.hasLeft) : p)) : [...d.group.people, { id: who, name }] };
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? personAs(p, name, input.hasLeft) : p)) : [...d.group.people, personAs({ id: who, name }, name, input.hasLeft)] };
       if (was && input.hasLeft !== undefined && input.hasLeft !== !!was.hasLeft) {
         const undo: Undo = { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, hasLeft: !!was.hasLeft, expected: { name, hasLeft: input.hasLeft } }, title: input.hasLeft ? `Put ${name} back` : `${name} has left again` };
         return groupSaved(d, input.hasLeft ? [`${name} has left ${d.group.name}. New costs are not split with ${name}, and what is owed stays.`, stillMonthly(d, was.id, name)].filter(Boolean).join(" ") : `${name} is back in ${d.group.name} and joins new costs again.`, undo);
@@ -545,7 +545,7 @@ export default defineWorker<Actions>({
       if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
       if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
-      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id }, title: `Add ${p.name} again` });
+      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id, ...(p.hasLeft ? { hasLeft: true } : {}) }, title: `Add ${p.name} again` });
     });
   },
 

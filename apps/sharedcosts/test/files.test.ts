@@ -306,6 +306,13 @@ describe("beside a team and Spending", () => {
     expect(await undo(r.undo)).toEqual({ removed: 5, deletedGroup: r.group?.id, message: "Took back the group Goa trip with 4 costs and 1 payment. Your share stays in Spending, because you changed it there. Your share is taken out of Spending too." });
     expect(await spending.rows()).toHaveLength(1);
   });
+  it("keeps a person whom a bill added since still names, also for something so cheap that no cent of it is theirs", async () => {
+    const { group } = await run("sharedcosts.group.add.v1", { name: "Goa", people: ["Ana"], currency: "EUR" });
+    const r = await bring(SPLITWISE, { me: 0, target: group.id }), sweet = await run("sharedcosts.cost.add.v1", { group: group.id, what: "Sweets", amount: 0.02, items: [{ what: "One", amount: 0.02, for: ["Me", "Ana", "Ben"] }] });
+    expect(sweet.entry.shares).toHaveLength(2);
+    await undo(r.undo);
+    expect((await full(group.id)).entries).toEqual([expect.objectContaining({ what: "Sweets", items: sweet.entry.items })]);
+  });
   it("keeps a person that a deleted cost still needs", async () => {
     const r = await bring(SPLITWISE, { me: 0 }), group = r.group?.id ?? "";
     await run("sharedcosts.cost.add.v1", { group, what: "Ours", amount: 10 });
