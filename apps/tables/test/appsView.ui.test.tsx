@@ -158,6 +158,36 @@ describe("the list", () => {
   });
 });
 
+describe("the keyboard in the list", () => {
+  const MANY = Array.from({ length: 70 }, (_, i) => ({ id: `n${i}`, fields: { name: `Job ${i}`, status: "New", takenBy: "", due: "" } }));
+  const status = (title: string) => all(".ap-row").find((r) => r.querySelector(".ap-title")?.textContent === title)?.querySelector<HTMLElement>(".ap-status") as HTMLElement;
+  const at = () => document.activeElement?.closest(".ap-row")?.querySelector(".ap-title")?.textContent;
+  const finish = async (title: string) => { const s = status(title); s.focus(); await act(async () => { s.click(); }); await wait(); await press("Fixed"); await wait(40); };
+  beforeEach(() => { vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); share(REPAIRS, MANY); host.made = [REPAIRS]; ours([REPAIRS]); });
+  it("goes on at the first row that Show more or Show finished brought", async () => {
+    await mount(); await open();
+    button("Show 10 more")?.focus(); await press("Show 10 more");
+    expect([all(".ap-row").length, at()]).toEqual([70, all(".ap-title")[60]?.textContent]);
+    await finish("Job 3");
+    button("Show 1 finished")?.focus(); await press("Show 1 finished");
+    expect(at()).toBe("Job 3");
+  });
+  it("goes on at the row in the place of the one that is finished, not at the top", async () => {
+    await mount(); await open();
+    const next = all(".ap-title")[31]?.textContent, done = all(".ap-title")[30]?.textContent ?? ""; await finish(done);
+    expect([status(done), at()]).toEqual([undefined, next]);
+  });
+  it("stays in another part of Mini when a teammate's change draws the list again", async () => {
+    share(REPAIRS, MANY.slice(0, 5)); await mount(); await open();
+    const s = status("Job 2"); s.focus(); await act(async () => { s.click(); }); await wait(); await press("In progress"); await wait(40);
+    expect(at()).toBe("Job 2");
+    // The keyboard goes to the sidebar: nothing in this frame has it.
+    vi.spyOn(document, "hasFocus").mockReturnValue(false); (document.activeElement as HTMLElement).blur();
+    share(REPAIRS, MANY.slice(0, 4)); await act(async () => { host.madeTell(); }); await wait(40);
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("what somebody may, and what is missing", () => {
   it("has words and no buttons for one who may only look", async () => {
     for (const k of [REPAIRS, LOANS]) { const r = host.madeRecords.get(`${k.app}/${k.table}`); if (r) host.madeRecords.set(`${k.app}/${k.table}`, { ...r, mayWrite: false }); }

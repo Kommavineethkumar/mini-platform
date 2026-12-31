@@ -9,6 +9,7 @@ import { AppsViewSetup } from "./AppsViewSetup";
 import type { AppsSource, Fields } from "./appsSource";
 import { type By, groupsOf, isBy, itemKey, type ListedView, LOOK, type Look, type MadeKind, namesFor, plainName, rolesOf, type Row, shownRows, statusChoices, today, upper } from "./appsModel";
 import { huesAmong } from "./hues";
+import { useGoOn } from "./goOn";
 import type { Store } from "./keep";
 import { told, useOnShow } from "./told";
 import { type Part, useAppsRecords } from "./useAppsRecords";
@@ -45,8 +46,9 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
   const [look, setLook] = useLook(view.id, keep), day = useToday(), me = views.me.name;
   const [finding, setFinding] = useState(false), [menu, setMenu] = useState<{ what: "by" | "more"; x: number; y: number }>(), [setup, setSetup] = useState(false), [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null), [more, setMore] = useState<Record<string, number>>({});
-  const box = useRef<HTMLElement>(null), find = useRef<HTMLInputElement>(null), back = useRef<{ key: string; role: string } | null>(null);
+  const box = useRef<HTMLElement>(null), find = useRef<HTMLInputElement>(null), back = useRef<{ key: string; role: string; /** Which row of the list it was. */ at: number } | null>(null);
   useRowStops(box);
+  const goOn = useGoOn(box, ".ap-open"), lines = () => [...(box.current?.querySelectorAll<HTMLElement>("li[data-flip-key]") ?? [])];
 
   const shown = useMemo(() => shownRows(rows, look, me), [rows, look, me]), groups = useMemo(() => groupsOf(shown, look.by, day), [shown, look.by, day]);
   // From what the apps offer, not from what is there now: a status keeps its colour when a record moves on.
@@ -64,13 +66,16 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  // A record that was changed goes to another group, or out of the list. The keyboard goes with it, or to what stands in its place.
+  // A record that was changed goes to another group, or out of the list. The keyboard goes with it, or to the row that stands in its
+  // place. Not from another part of Mini, or from another row: a teammate's change draws the list again whenever it comes.
   useEffect(() => {
     const at = back.current, el = document.activeElement;
-    if (!at || (el && el !== document.body && !box.current?.contains(el))) return;
-    const there = [...(box.current?.querySelectorAll<HTMLElement>("li[data-flip-key]") ?? [])].find((li) => li.dataset.flipKey === at.key);
-    if (el && el !== document.body) return;
-    (there?.querySelector<HTMLElement>(`[data-col="${at.role}"]`) ?? box.current?.querySelector<HTMLElement>("[data-col]"))?.focus({ preventScroll: !there });
+    if (!at) return;
+    if (!document.hasFocus()) { back.current = null; return; }
+    if (el && el !== document.body) { if ((el.closest<HTMLElement>("li[data-flip-key]")?.dataset.flipKey ?? at.key) !== at.key) back.current = null; return; }
+    const all = lines(), there = all.find((li) => li.dataset.flipKey === at.key), row = there ?? all[Math.min(at.at, all.length - 1)];
+    if (!there) back.current = null;
+    (row?.querySelector<HTMLElement>(`[data-col="${at.role}"]`) ?? row?.querySelector<HTMLElement>("[data-col]"))?.focus({ preventScroll: !there });
   }, [drawn]);
 
   const open = (r: Row) => {
@@ -80,7 +85,7 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
   };
   const set = async (r: Row, fields: Fields, words: string, undoing = false) => {
     const role = asked?.role ?? "open", was = Object.fromEntries(Object.keys(fields).map((f) => [f, r.fields[f] ?? ""]));
-    back.current = { key: r.key, role };
+    back.current = { key: r.key, role, at: Math.max(0, lines().findIndex((li) => li.dataset.flipKey === r.key)) };
     const answer = await change(r, fields);
     if (!answer.ok) { say.error(answer.says); return; }
     if (!undoing) say.undo(words, () => { void set({ ...r, fields: { ...r.fields, ...fields } }, was, "", true); });
@@ -127,9 +132,9 @@ export function AppsView({ views, view, source, kinds, keep, onHome, onTakeOff, 
           : <div class="ap-list">{drawn.map((g) => <section key={g.key || "none"} aria-label={`${g.name}, ${g.rows.length}`}>
             <h2 class="ap-head" data-late={g.late ? "" : undefined}>{g.name}<span class="num">{g.rows.length}</span></h2>
             <ul class="ap-rows" onKeyDown={moveRows}>{g.some.map((r) => <AppsRow key={r.key} row={r} day={day} hue={hue} mayChange={mayChange(r)} asked={asked?.row.key === r.key ? asked.role : undefined} onOpen={() => open(r)} onAsk={setAsked} />)}</ul>
-            {g.some.length < g.rows.length && <button type="button" class="start-more" onClick={() => setMore((m) => ({ ...m, [`${look.by}:${g.key}`]: g.some.length + 200 }))}>Show {Math.min(200, g.rows.length - g.some.length)} more</button>}
+            {g.some.length < g.rows.length && <button type="button" class="start-more" onClick={() => { goOn(); setMore((m) => ({ ...m, [`${look.by}:${g.key}`]: g.some.length + 200 })); }}>Show {Math.min(200, g.rows.length - g.some.length)} more</button>}
           </section>)}
-          {!look.done && !look.words && finished > 0 && !look.mine && <button type="button" class="start-more" onClick={() => setLook({ done: true })}>Show {finished} finished</button>}</div>}
+          {!look.done && !look.words && finished > 0 && !look.mine && <button type="button" class="start-more" onClick={() => { goOn(); setLook({ done: true }); }}>Show {finished} finished</button>}</div>}
     </main>
     {rows.length > 0 && <span class="sr-only" role="status">{count(shown.length, "record")}</span>}
     {asked && <Change asked={asked} day={day} names={names} me={me} onSet={(fields, words) => void set(asked.row, fields, words)} onClose={() => setAsked(null)} />}

@@ -4,6 +4,7 @@ import { ago, Button, Empty, Icon, LinkButton, platformKind, Skeleton, Spinner, 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
 import { FindFile } from "./FindFile";
+import { useGoOn } from "./goOn";
 import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
@@ -61,6 +62,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   useRowStops(box);
+  const goOn = useGoOn(box, ".files-open");
 
   const wanted = words.trim().toLowerCase();
   const fits = (path: string) => !wanted || path.toLowerCase().includes(wanted);
@@ -156,7 +158,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
           : slow && <div class="files-wait" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} height={14} width={`${62 - i * 9}%`} />)}</div>}
       </section>}
       {wanted && !views.length && !shared.length && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
-      {hidden > 0 && <button type="button" class="start-more" onClick={() => setAll(true)}>Show {hidden} more</button>}
+      {hidden > 0 && <button type="button" class="start-more" onClick={() => { goOn(); setAll(true); }}>Show {hidden} more</button>}
       {look.part && (all || wanted) && <p class="start-note">Only part of the workspace was looked through. A file that is not listed can be opened from Files.</p>}
     </div>
   );

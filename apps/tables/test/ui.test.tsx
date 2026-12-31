@@ -95,6 +95,14 @@ describe("the start screen", () => {
     expect(all("section").map((s) => s.getAttribute("aria-label"))).toEqual(["Opened lately", "In this workspace"]);
   });
 
+  it("goes on at the first file that Show more brought", async () => {
+    for (let i = 0; i < 60; i++) host.put(`list-${i}.csv`, "A\n1\n");
+    await mount();
+    const before = all(".files-open").length, more = document.querySelector<HTMLElement>(".start-more");
+    await act(async () => { more?.focus(); more?.click(); }); await wait();
+    expect([all(".files-open").length > before, all(".files-open").indexOf(document.activeElement as HTMLElement)]).toEqual([true, before]);
+  });
+
   it("says what to do when there is nothing to open", async () => {
     host.files.clear();
     await mount();
