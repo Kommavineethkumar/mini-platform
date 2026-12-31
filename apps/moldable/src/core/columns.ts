@@ -50,10 +50,22 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
   return [kinds.size === 1 && kinds.has("object") ? "Lists or records" : "A mix", ...blank];
 }
 
-export function columnRows(records: readonly Record<string, unknown>[], words: Words): ColumnRow[] {
+/**
+ * The names the records have between them, in the order they are met: a field of the last one only is a column too. An object holds
+ * names that are whole numbers before all others, so the years of "Region, 2024, 2025" are put back behind the words.
+ */
+export function fieldsOf(records: readonly Record<string, unknown>[]): string[] {
   const names = new Set<string>();
-  for (const r of records) for (const k of Object.keys(r)) { if (names.size >= COLUMNS_MAX) break; names.add(k); }
-  return [...names].map((name) => {
+  for (const r of records) {
+    if (names.size >= COLUMNS_MAX) break;
+    for (const k of Object.keys(r)) names.add(k);
+  }
+  const all = [...names], digits = (k: string) => /^(?:0|[1-9]\d*)$/.test(k);
+  return [...all.filter((k) => !digits(k)), ...all.filter(digits)].slice(0, COLUMNS_MAX);
+}
+
+export function columnRows(records: readonly Record<string, unknown>[], words: Words): ColumnRow[] {
+  return fieldsOf(records).map((name) => {
     const value = records.map((r) => r[name]), held = value.filter((x) => !empty(x));
     const [holds = "", ...rest] = describe(name, held, words);
     return { value: held, cells: [name, holds, held.length === value.length ? "All" : `${held.length.toLocaleString("en-US")} of ${value.length.toLocaleString("en-US")}`, ...rest] };
