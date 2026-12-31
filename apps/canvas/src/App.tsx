@@ -1884,6 +1884,8 @@ export function App() {
   };
   // My dots belong to one vote: a new vote, or none, takes them down. The switch going off ends mine too.
   useEffect(() => { if (myPicksRef.current && myPicksRef.current.v !== running?.key) setBallot(null); }, [running?.key]);
+  // Two people who started one at the same moment have the first of the two; the other is taken down, or it would begin when that one ends.
+  useEffect(() => { if (running && !running.mine && myVoteRef.current) setVote(null); }, [running?.key]);
   useEffect(() => { if (!voteOn) { if (myVoteRef.current) setVote(null); if (myPicksRef.current) setBallot(null); } }, [voteOn]);
   // Once the votes are shown, a screen reader hears the leaders; once, for each vote.
   const voteSaid = useRef("");
