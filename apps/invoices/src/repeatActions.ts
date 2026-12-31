@@ -3,8 +3,8 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type InvoiceOut, invoiceOut } from "./answers";
 import { type Content, dayFrom, needsBeforeSending, withContent } from "./content";
-import { addDays, dayOf, daysBetween, longDay, shortDay } from "./days";
-import { DUE_DAYS_MAX, type Invoice, type Row, type State, stateOf } from "./invoice";
+import { addDays, dayOf, longDay, shortDay } from "./days";
+import { DUE_DAYS_MAX, type Invoice, monthEndIn, type Row, type State, stateOf, termsOf } from "./invoice";
 import { toDecimal } from "./money";
 import { numberKey } from "./numbers";
 import {
@@ -28,7 +28,7 @@ export interface RepeatOut extends Pick<InvoiceOut, "client" | "clientAddress" |
   /** Dates that went by while Invoices was closed, too many to make without asking. */
   missed: number;
   endOn: string | null; endAfter: number | null; /** "until 5 Mar", "12 invoices in all", or nothing. */ ends: string;
-  dueDays: number; period: Period;
+  dueDays: number; /** In place of the days. */ dueEndOfNextMonth?: true; period: Period;
   /** What the lines say on the next invoice. */
   says: string[];
   /** How many it made. `made` holds those that are still here, the newest first. */
@@ -38,7 +38,7 @@ export interface RepeatOut extends Pick<InvoiceOut, "client" | "clientAddress" |
 export interface RepeatWhich { id?: string; client?: string }
 export interface RepeatInput extends Omit<Content, "date" | "due" | "number"> {
   id?: string; invoice?: string; followMonth?: boolean;
-  every?: number; unit?: Unit; first?: string; lastDay?: boolean; endOn?: string | null; endAfter?: number | null; dueDays?: number; period?: Period;
+  every?: number; unit?: Unit; first?: string; lastDay?: boolean; endOn?: string | null; endAfter?: number | null; dueDays?: number; dueEndOfNextMonth?: boolean; period?: Period;
 }
 export interface DraftOut { id: string; number: string; client: string; date: string; repeat: string }
 export interface AskOut { id: string; client: string; count: number; from: string; to: string }
@@ -87,7 +87,7 @@ function repeatOut(r: Repeat, d: Pick<Draft, "rows" | "book">, today: string): R
   const { client, clientAddress, clientTaxNumber, currency, lines, discount, discountPercent, taxes, pricesIncludeTax, usualTaxes, note, total } = out;
   return {
     id: r.id, client, state: stateOfRepeat(r), when: rhythmText(r), next, total, currency, every: r.every, unit: r.unit, first: r.first, day: r.day, coming: coming(r, COMING), missed: due > CATCH_UP ? due : 0,
-    endOn: r.endOn ?? null, endAfter: r.endAfter ?? null, ends: endText(r, today), dueDays: r.dueDays, period: r.period,
+    endOn: r.endOn ?? null, endAfter: r.endAfter ?? null, ends: endText(r, today), dueDays: r.dueDays, ...monthEndIn({ ...r }), period: r.period,
     clientAddress, clientTaxNumber, lines, discount, discountPercent, taxes, pricesIncludeTax, ...(usualTaxes ? { usualTaxes } : {}), note, says: r.template.lines.map((l) => filled(l.what, r, next ?? r.first)),
     count: r.made.length,
     made: [...r.made].reverse().flatMap((m) => { const x = rows.get(m.id); return x ? [{ on: m.on, id: x.id, number: x.number, state: stateOf(x, today), total: toDecimal(x.total, x.currency) }] : []; }).slice(0, MADE_SHOWN),
@@ -130,6 +130,8 @@ function withRhythm(was: Repeat, input: RepeatInput, today: string, isNew: boole
   const out = settled(r);
   if (input.endAfter && out.made.length >= input.endAfter) throw refuse(`It made ${draftsWord(out.made.length)} already. Give a higher number, or end it.`);
   if (input.dueDays !== undefined) out.dueDays = wholeIn(input.dueDays, "dueDays", 0, DUE_DAYS_MAX);
+  if (input.dueEndOfNextMonth !== undefined && typeof input.dueEndOfNextMonth !== "boolean") throw refuse("dueEndOfNextMonth must be true or false.");
+  if (input.dueEndOfNextMonth) out.dueEndOfNextMonth = true; else if (input.dueEndOfNextMonth === false || input.dueDays !== undefined) delete out.dueEndOfNextMonth;
   if (input.period !== undefined) { if (input.period !== "begins" && input.period !== "before") throw refuse("period must be begins or before."); out.period = input.period; }
   return out;
 }
@@ -175,13 +177,13 @@ export function repeatActions({ blank, count, keepClient, around, pick, newId, u
     },
 
     async "invoices.repeat.save.v1"(input: RepeatInput, ctx: WorkerCtx): Promise<RepeatDid> {
-      const now = dayOf(new Date()), given = input ?? {}, { id, invoice: source, followMonth, every, unit, first, lastDay, endOn, endAfter, dueDays, period, ...content } = given;
+      const now = dayOf(new Date()), given = input ?? {}, { id, invoice: source, followMonth, every, unit, first, lastDay, endOn, endAfter, dueDays, dueEndOfNextMonth, period, ...content } = given;
       return change<RepeatDid>(ctx, now, async (d) => {
         const repeats = await Repeats.of(d), was = id === undefined ? null : pickRepeat(repeats.all, { id: String(id) });
         const inv = source === undefined ? null : await d.get(d.rows().some((r) => r.id === source) ? source : pick(d.rows(), { number: String(source) }));
         if (source !== undefined && !inv) throw refuse("That invoice is not here any more.", "not_found");
         let r: Repeat = was ?? {
-          v: 1, id: newId("r"), every: 1, unit: "month", first: first === undefined && inv ? inv.date : now, day: dayIn(now), at: 0, dueDays: inv ? daysBetween(inv.date, inv.due) : d.book.dueDays, period: "begins", made: [], rev: 0,
+          v: 1, id: newId("r"), every: 1, unit: "month", first: first === undefined && inv ? inv.date : now, day: dayIn(now), at: 0, ...(inv ? termsOf(inv.date, inv.due, d.book) : { dueDays: d.book.dueDays, ...monthEndIn({ ...d.book }) }), period: "begins", made: [], rev: 0,
           template: inv ? templateOf(inv) : { client: { name: "", address: "", taxNumber: "" }, currency: d.book.currency, lines: [], taxes: d.book.taxes, inclusive: d.book.inclusive, note: "" },
         };
         if (was && inv) r = { ...r, template: inv.repeat?.id === was.id ? templateFrom(inv, was, inv.repeat.on) : templateOf(inv) };

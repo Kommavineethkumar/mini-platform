@@ -15,7 +15,7 @@ import { filled, hasWords, type Period, periodOf, type Word, wordFor, WORDS } fr
 import type { RepeatDid, RepeatInput, RepeatOut } from "./repeatActions";
 import { inParts, LineRates, MIXED_HINT, MIXED_LABEL, ownTaxes, type OwnRates, type Rate, ratesOf, rateText, taxesIn, wrongRate } from "./LineRates";
 import type { EarlierLine } from "./earlier";
-import { endsIn, rhythmOf, RhythmFields, type RhythmText, wrongIn } from "./RhythmFields";
+import { dueIn, endsIn, rhythmOf, RhythmFields, type RhythmText, wrongIn } from "./RhythmFields";
 import { api, messageOf, w } from "./shared";
 import { sumsOf } from "./sums";
 import { useEarlier, WhatField } from "./WhatField";
@@ -37,7 +37,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   const [code, setCode] = useState(startCode), [rates, setRates] = useState<Rate[]>(() => ratesIn(start.taxes)), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax), [mixed, setMixed] = useState(!!of?.usualTaxes), [extraTaxes, setExtraTaxes] = useState(start.extra);
   const earlier = useEarlier(code), itsOwn = (l: LineText) => { const own = mixed ? ownTaxes(l, rates) : undefined; return own ? { taxes: own } : {}; };
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
-  const [t, setT] = useState<RhythmText>(() => ({ every: of?.every ?? 1, unit: of?.unit ?? "month", first: of ? of.next ?? today : today, lastDay: false, ends: of?.endOn ? "on" : of?.endAfter ? "after" : "never", endOn: of?.endOn ?? "", endAfter: of?.endAfter ?? 12, dueDays: of?.dueDays ?? setup.dueDays }));
+  const [t, setT] = useState<RhythmText>(() => ({ every: of?.every ?? 1, unit: of?.unit ?? "month", first: of ? of.next ?? today : today, lastDay: false, ends: of?.endOn ? "on" : of?.endAfter ? "after" : "never", endOn: of?.endOn ?? "", endAfter: of?.endAfter ?? 12, dueDays: of?.dueDays ?? setup.dueDays, monthEnd: !!(of ?? setup).dueEndOfNextMonth }));
   const [startT] = useState(t), [chosen, setChosen] = useState(false), [period, setPeriod] = useState<Period>(of?.period ?? "begins");
   const [wrong, setWrong] = useState<Wrong | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
   const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null);
@@ -147,11 +147,11 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   }
   /** Of one that is changed only what was changed here: a new day would count its dates anew. */
   function dates(): RepeatInput {
-    const often = { every: t.every ?? 1, unit: t.unit }, last = t.lastDay ? { lastDay: true } : {}, dueDays = t.dueDays ?? 0;
-    if (!of) return { ...often, ...last, dueDays, period, first: t.first, ...(t.ends === "never" ? {} : endsIn(t)) };
+    const often = { every: t.every ?? 1, unit: t.unit }, last = t.lastDay ? { lastDay: true } : {}, due = dueIn(t);
+    if (!of) return { ...often, ...last, ...due, period, first: t.first, ...(t.ends === "never" ? {} : endsIn(t)) };
     const ends = t.ends !== startT.ends || (t.ends === "on" && t.endOn !== startT.endOn) || (t.ends === "after" && t.endAfter !== startT.endAfter);
     return {
-      ...(t.every === startT.every && t.unit === startT.unit ? {} : often), ...last, ...(t.dueDays === startT.dueDays ? {} : { dueDays }), ...(period === opened.period ? {} : { period }),
+      ...(t.every === startT.every && t.unit === startT.unit ? {} : often), ...last, ...(JSON.stringify(due) === JSON.stringify(dueIn(startT)) ? {} : due), ...(period === opened.period ? {} : { period }),
       ...(chosen ? { first: t.first } : {}), ...(ends ? endsIn(t) : {}),
     };
   }

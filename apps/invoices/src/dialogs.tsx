@@ -1,5 +1,5 @@
 // The small windows: a payment, a sent invoice that is about to change, the person's details, the clients that are kept, and a year.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
@@ -8,7 +8,7 @@ import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";
 import { moveRows } from "./InvoiceList";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
-import { invoicesWord } from "./words";
+import { invoicesWord, MONTH_END } from "./words";
 import type { SetupInput, SetupOut, YearOut } from "./worker";
 import type { YearBy } from "./year";
 
@@ -65,7 +65,7 @@ export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut
   // As they were when the window opened: only what is changed here is saved, so what changes elsewhere meanwhile stays.
   const [setup] = useState(given), was = setup.details;
   const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber, nextCreditNumber: setup.creditNotes?.nextNumber ?? "" });
-  const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
+  const [days, setDays] = useState<number | null>(setup.dueDays), [monthEnd, setMonthEnd] = useState(!!setup.dueEndOfNextMonth), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;
   useEffect(() => { if (was.logo) void api.call("invoices.logo.v1", { logo: was.logo }).then((r) => setKept(r.image), () => { /* the dialog works without it */ }); }, [was.logo]);
   const put = (key: keyof typeof now) => (v: string): void => { clear(); setNow((n) => ({ ...n, [key]: v })); };
@@ -76,11 +76,11 @@ export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut
   };
   const save = (): void => run(async () => {
     const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber, nextCreditNumber: setup.creditNotes?.nextNumber ?? "" };
-    const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
+    const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(monthEnd !== !!setup.dueEndOfNextMonth ? { dueEndOfNextMonth: monthEnd } : {}), ...(!monthEnd && days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
   return (
-    <Dialog title="Your details" sub="They stand on every new invoice. Sent ones with a name on them stay as they were." width={460} onClose={onClose} typed={[now, days, logo]}
+    <Dialog title="Your details" sub="They stand on every new invoice. Sent ones with a name on them stay as they were." width={460} onClose={onClose} typed={[now, days, monthEnd, logo]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save details</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <ErrorNote error={error} />
@@ -97,12 +97,13 @@ export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut
           {picture && <Button size="sm" kind="ghost" onClick={() => setLogo(null)}>Remove logo</Button>}
           {bad && <p class="bad" role="alert">{bad}</p>}
         </div>
-        <Disclosure title="For new invoices" sub={`${now.nextNumber}, due in ${days ?? 0} day${days === 1 ? "" : "s"}, ${currencyOf(now.currency).name}`}>
+        <Disclosure title="For new invoices" sub={`${now.nextNumber}, ${monthEnd ? "due at the end of next month" : `due in ${days ?? 0} day${days === 1 ? "" : "s"}`}, ${currencyOf(now.currency).name}`}>
           <div class="fields">
             <div class="pair">
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />
-              <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />
+              {!monthEnd && <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />}
             </div>
+            <Checkbox checked={monthEnd} onChange={(v) => { clear(); setMonthEnd(v); }} label={MONTH_END} />
             {setup.quotes.count > 0 && <Field label="Next number of a quote" value={now.nextQuoteNumber} onInput={put("nextQuoteNumber")} />}
             {setup.creditNotes && <Field label="Next number of a credit note" value={now.nextCreditNumber} onInput={put("nextCreditNumber")} />}
             <Select label="Currency" value={now.currency} onChange={put("currency")} options={currencyOptions} />

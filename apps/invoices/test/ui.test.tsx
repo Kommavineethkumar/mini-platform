@@ -819,12 +819,26 @@ describe("the next invoice for the same client", () => {
   });
   it("chooses the days to pay in with a press", async () => {
     await open(); await press("New invoice");
-    expect(all('[aria-label="Days to pay in"] button').map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["The same day", "false"], ["7 days", "false"], ["14 days", "true"], ["30 days", "false"]]);
+    expect(all('[aria-label="Days to pay in"] button').map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["The same day", "false"], ["7 days", "false"], ["14 days", "true"], ["30 days", "false"], ["End of next month", "false"]]);
     await press("30 days");
     await type("Client", "Ana"); await type("Line 1, description", "Work"); await type("Line 1, price of one in euros", "10");
     await press("Save invoice");
     expect((await run<{ invoices: { due: string }[] }>("invoices.list.v1", {})).invoices[0]?.due).toBe("2027-01-19");
   });
+});
+
+it("is due at the end of the next month at a press, follows the date, and is the usual one from Your details", async () => {
+  const pressed = (): string[] => all('[aria-label="Days to pay in"] [aria-pressed=true]').map((b) => b.textContent ?? "");
+  await run("invoices.create.v1", { client: "Ada", date: "2026-12-01", due: "2027-01-31", lines: [{ what: "Work", price: 10 }] });
+  await open(); await press("New invoice"); await press("End of next month");
+  expect(pressed()).toEqual(["End of next month"]);
+  await type("Client", "Ana"); await type("Line 1, description", "Work"); await type("Line 1, price of one in euros", "10");
+  await press("Save invoice");
+  const made = await run<{ due: string }>("invoices.get.v1", { number: "2026-002" }); expect(made.due).toBe("2027-01-31");
+  await press("All invoices"); await press("More"); await press("Your details");
+  await press(/^For new invoices/); await press("Due at the end of next month"); await press("Save details");
+  await press("New invoice"); expect(pressed()).toEqual(["End of next month"]); expect(page()).toContain("End of next month");
+  await press("7 days"); expect(pressed()).toEqual(["7 days"]);
 });
 
 it("says what a search found comes to, and Down goes on to the first of them", async () => {

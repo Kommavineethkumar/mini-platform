@@ -13,7 +13,7 @@ import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { earlierLines, type EarlierOut, fitting } from "./earlier";
 import { findScreen, waitingWidget } from "./glances";
-import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
+import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, monthEndIn, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { STATE_NAME } from "./words";
 import { plainMoney, toDecimal } from "./money";
 import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "./numbers";
@@ -38,7 +38,7 @@ export interface Which { id?: string; number?: string }
 
 export interface ClientOut { id: string; name: string; address: string; taxNumber: string; currency: string; taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean; /** Names they had before, on earlier invoices. */ before?: string[] }
 export interface SetupOut {
-  details: Details; dueDays: number; nextNumber: string;
+  details: Details; dueDays: number; /** New invoices are due at the end of the next month instead. */ dueEndOfNextMonth?: true; nextNumber: string;
   currency: { code: string; name: string; symbol: string; decimals: number; decided: boolean };
   /** What a new invoice starts with: the taxes of the last one. */
   taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean;
@@ -48,7 +48,7 @@ export interface SetupOut {
   /** Only there with a credit note. */
   creditNotes?: CreditSetup;
 }
-export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; nextQuoteNumber?: string; nextCreditNumber?: string; logo?: string | null }
+export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; dueEndOfNextMonth?: boolean; currency?: string; nextNumber?: string; nextQuoteNumber?: string; nextCreditNumber?: string; logo?: string | null }
 export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
 export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
 export type Filter = "open" | "overdue" | "draft" | "paid" | "credited" | "cancelled";
@@ -148,7 +148,7 @@ function blank(d: Draft, now: string): Invoice {
     date: now, due: now, note: "", payments: [], rev: 0,
   };
 }
-const around = (d: Draft, id: string) => ({ clients: d.clients, dueDays: d.book.dueDays, used: d.used(id) });
+const around = (d: Draft, id: string) => ({ clients: d.clients, dueDays: d.book.dueDays, ...monthEndIn({ ...d.book }), used: d.used(id) });
 
 /** Takes the mark "replaced" off the one this took the place of. */
 async function unreplace(d: Draft, by: Invoice): Promise<void> {
@@ -174,7 +174,7 @@ const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => ta
 function setupOut(d: Pick<Draft, "book" | "clients">, nextNumber: string, invoices: number, quotes: QuoteSetup, credits: Pick<SetupOut, "creditNotes"> = {}): SetupOut {
   const { book } = d, { code, name, symbol, digits } = currencyOf(book.currency);
   return {
-    details: book.details, dueDays: book.dueDays, nextNumber, currency: { code, name, symbol, decimals: digits, decided: book.decided },
+    details: book.details, dueDays: book.dueDays, ...monthEndIn({ ...book }), nextNumber, currency: { code, name, symbol, decimals: digits, decided: book.decided },
     taxes: ratesOut(book.taxes), pricesIncludeTax: book.inclusive, clients: d.clients.map(clientOut), invoices, quotes, ...credits,
   };
 }
@@ -370,7 +370,7 @@ export default defineWorker<Actions>({
       // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
       const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
       if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));
-      if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
+      if (back.setup) { const { next, ...setup } = back.setup; delete d.book.dueEndOfNextMonth; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
       d.settleNext();
       return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
@@ -402,18 +402,21 @@ export default defineWorker<Actions>({
       await keepLogo(ctx, kept, given.logo);
     }
     return change(ctx, now, async (d) => {
-      const { details: was, dueDays, currency, next } = d.book;
+      const { details: was, dueDays, currency, next } = d.book, monthEnd = monthEndIn({ ...d.book });
       const details: Details = {
         title: text(given.title, "The title", 60, was.title) || NO_DETAILS.title, name: text(given.name, "Your name", NAME_MAX, was.name), address: text(given.address, "Your address", TEXT_MAX, was.address, true),
         taxLabel: text(given.taxLabel, "The name of the tax number", 40, was.taxLabel) || NO_DETAILS.taxLabel, taxNumber: text(given.taxNumber, "Your tax number", 60, was.taxNumber), howToPay: text(given.howToPay, "How to pay", TEXT_MAX, was.howToPay, true), logo: kept === undefined ? was.logo : kept,
       };
       if (given.dueDays !== undefined && (typeof given.dueDays !== "number" || !Number.isInteger(given.dueDays) || given.dueDays < 0 || given.dueDays > DUE_DAYS_MAX)) throw refuse(`dueDays must be a whole number from 0 to ${DUE_DAYS_MAX}.`);
+      if (given.dueEndOfNextMonth !== undefined && typeof given.dueEndOfNextMonth !== "boolean") throw refuse("dueEndOfNextMonth must be true or false.");
       const code = given.currency === undefined ? currency : String(given.currency).trim().toUpperCase();
       if (!isCurrency(code)) throw refuse("currency must be a three-letter code in use today, like EUR, INR or USD.");
       const number = given.nextNumber === undefined ? next : textOf(given.nextNumber, "The number", NUMBER_MAX);
       if (!canCount(number)) throw refuse("Type a number the app can count on from, like 2026-001 or INV-012.");
       if (given.nextNumber !== undefined && d.used().has(numberKey(number))) throw refuse(`${number} is used already. Type a number that no invoice had before.`, "conflict");
       Object.assign(d.book, { details, dueDays: given.dueDays ?? dueDays, currency: code, next: number });
+      // Days that are given count again, unless the end of the month is given with them.
+      if (given.dueEndOfNextMonth) d.book.dueEndOfNextMonth = true; else if (given.dueEndOfNextMonth === false || given.dueDays !== undefined) delete d.book.dueEndOfNextMonth;
       const all = given.nextQuoteNumber === undefined ? null : await Quotes.open(ctx, d);
       if (all) {
         const nextQuote = textOf(given.nextQuoteNumber, "The number", NUMBER_MAX);
@@ -430,7 +433,7 @@ export default defineWorker<Actions>({
         notes.book.next = nextCredit;
         notes.write();
       }
-      const quotes = await setupOfQuotes(ctx, now, code), credits = await setupOfCredits(ctx, d.rows(), now, code), token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}), ...(notes ? { credits: notes.back() } : {}) });
+      const quotes = await setupOfQuotes(ctx, now, code), credits = await setupOfCredits(ctx, d.rows(), now, code), token = d.remember({ setup: { details: was, dueDays, ...monthEnd, currency, next }, ...(all ? { quotes: all.back() } : {}), ...(notes ? { credits: notes.back() } : {}) });
       return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes, notes && credits.creditNotes ? { creditNotes: { ...credits.creditNotes, nextNumber: notes.upcoming() } } : credits), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
   },

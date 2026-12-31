@@ -4,9 +4,12 @@ import { Checkbox, DateField, NumberField, Select } from "@mini/kit";
 import { isDay, shortDay } from "./days";
 import { coming, dateAt, dayIn, dueNow, EVERY_MAX, from, isLastDay, type Repeat, rhythmText, type Rhythm, type Unit, UNITS } from "./repeat";
 import type { RepeatInput } from "./repeatActions";
+import { MONTH_END } from "./words";
 
 export type Ends = "never" | "on" | "after";
-export interface RhythmText { every: number | null; unit: Unit; first: string; lastDay: boolean; ends: Ends; endOn: string; endAfter: number | null; dueDays: number | null }
+export interface RhythmText { every: number | null; unit: Unit; first: string; lastDay: boolean; ends: Ends; endOn: string; endAfter: number | null; dueDays: number | null; /** In place of the days. */ monthEnd: boolean }
+/** What is sent of the days to pay in. */
+export const dueIn = (t: Pick<RhythmText, "dueDays" | "monthEnd">): Pick<RepeatInput, "dueDays" | "dueEndOfNextMonth"> => (t.monthEnd ? { dueEndOfNextMonth: true } : { dueDays: t.dueDays ?? 0 });
 
 export const rhythmOf = (t: RhythmText, day = dayIn(t.first)): Rhythm => ({ every: t.every ?? 1, unit: t.unit, first: t.first, day: t.lastDay && t.unit !== "week" ? 31 : day });
 const NONE = { client: { name: "", address: "", taxNumber: "" }, currency: "EUR", lines: [], taxes: [], inclusive: false, note: "" };
@@ -25,7 +28,7 @@ export function wrongIn(t: RhythmText): { at: string; text: string } | null {
   if (t.ends === "on" && !isDay(t.endOn)) return { at: "endOn", text: "Choose the last day." };
   if (t.ends === "on" && t.endOn < t.first) return { at: "endOn", text: "Choose a day after the first date." };
   if (t.ends === "after" && !t.endAfter) return { at: "endAfter", text: "Type how many invoices." };
-  if (t.dueDays === null || t.dueDays < 0) return { at: "dueDays", text: "Type a number of days, or 0 for the same day." };
+  if (!t.monthEnd && (t.dueDays === null || t.dueDays < 0)) return { at: "dueDays", text: "Type a number of days, or 0 for the same day." };
   return null;
 }
 export const endsIn = (t: RhythmText): Pick<RepeatInput, "endOn" | "endAfter"> => (t.ends === "on" ? { endOn: t.endOn } : t.ends === "after" ? { endAfter: t.endAfter } : { endOn: null, endAfter: null });
@@ -48,7 +51,8 @@ export function RhythmFields({ value: t, onChange, today, day, firstLabel, wrong
         {t.ends === "on" && <DateField label="Last day" value={t.endOn} min={isDay(t.first) ? t.first : undefined} onInput={(endOn) => onChange({ endOn })} error={err("endOn")} />}
         {t.ends === "after" && <NumberField label="How many" unit="invoices" value={t.endAfter} min={Math.max(1, made + 1)} max={999} onInput={(endAfter) => onChange({ endAfter })} error={err("endAfter")} hint={made ? `${made} made so far` : undefined} />}
       </div>
-      <NumberField label="Due after" unit="days" value={t.dueDays} min={0} max={365} onInput={(dueDays) => onChange({ dueDays })} error={err("dueDays")} />
+      {!t.monthEnd && <NumberField label="Due after" unit="days" value={t.dueDays} min={0} max={365} onInput={(dueDays) => onChange({ dueDays })} error={err("dueDays")} />}
+      <Checkbox checked={t.monthEnd} onChange={(monthEnd) => onChange({ monthEnd })} label={MONTH_END} />
       <p class="plain muted" role="status">{r && <><b>{rhythmText(r)}</b>{`: ${list}${dates.length > 3 ? " and so on" : ""}.${soon}`}</>}</p>
     </div>
   );

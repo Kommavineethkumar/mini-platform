@@ -15,6 +15,8 @@ export interface Writer {
   number: (n: number) => string;
 }
 const full = (minor: number, code: string): string => plainMoney(minor, code, digitsOf(code));
+/** On the box that puts the end of the next month in place of a number of days. */
+export const MONTH_END = "Due at the end of next month";
 export const plainWriter: Writer = { say: (m, c) => plainMoney(m, c), full, bare: full, number: String };
 
 export const invoicesWord = (n: number): string => `${n} invoice${n === 1 ? "" : "s"}`;

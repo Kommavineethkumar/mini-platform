@@ -3,6 +3,7 @@ import { Banner, Button, IconButton, ListRow, MenuItem, MenuSep, Popover, useKee
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf } from "./answers";
 import { dayOf, longDay, shortDay } from "./days";
+import { termsText } from "./invoice";
 import { filled } from "./repeat";
 import type { MakeOut, RepeatDid, RepeatOut, Step } from "./repeatActions";
 import { amountText, nextText } from "./RepeatingView";
@@ -24,7 +25,7 @@ export function RepeatPage({ r, attempt, onBack, onEdit, onInvoice }: { r: Repea
   // One that came to its own end needs a later one; one the person ended goes on as it was.
   const over = r.state === "ended" && ((r.endAfter !== null && r.count >= r.endAfter) || (r.endOn !== null && r.endOn < today));
   const says = r.lines.map((l, i) => ({ what: r.says[i] || l.what, more: l.quantity === 1 ? "" : `${w.number(l.quantity)} × ${full(l.price)}`, amount: full(l.amount) }));
-  const extra = [r.discount ? `${full(r.discount)} off` : "", ...r.taxes.map((t) => `${r.pricesIncludeTax ? "with" : "plus"} ${t.name} ${t.rate}%`), `due ${r.dueDays ? `${r.dueDays} day${r.dueDays === 1 ? "" : "s"} later` : "the same day"}`].filter(Boolean).join(", ");
+  const extra = [r.discount ? `${full(r.discount)} off` : "", ...r.taxes.map((t) => `${r.pricesIncludeTax ? "with" : "plus"} ${t.name} ${t.rate}%`), `due ${termsText(r)}`].filter(Boolean).join(", ");
   const made = all ? r.made : r.made.slice(0, SHOWN), gone = r.count - r.made.length;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape goes back, as the button at the top does

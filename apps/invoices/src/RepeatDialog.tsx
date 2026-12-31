@@ -2,14 +2,15 @@
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { InvoiceOut } from "./answers";
-import { dayOf, daysBetween } from "./days";
+import { dayOf } from "./days";
+import { termsOf } from "./invoice";
 import { dayIn, filled, following, periodIn, periodOf } from "./repeat";
 import type { RepeatDid } from "./repeatActions";
-import { endsIn, rhythmOf, RhythmFields, type RhythmText, startAfter, wrongIn } from "./RhythmFields";
+import { dueIn, endsIn, rhythmOf, RhythmFields, type RhythmText, startAfter, wrongIn } from "./RhythmFields";
 import { api, messageOf } from "./shared";
 
 export function RepeatDialog({ of, onSaved, onClose }: { of: InvoiceOut; onSaved: (r: RepeatDid) => void; onClose: () => void }) {
-  const today = dayOf(new Date()), [t, setT] = useState<RhythmText>(() => ({ every: 1, unit: "month", first: startAfter(of.date, 1, "month", today), lastDay: false, ends: "never", endOn: "", endAfter: 12, dueDays: daysBetween(of.date, of.due) }));
+  const today = dayOf(new Date()), [t, setT] = useState<RhythmText>(() => ({ every: 1, unit: "month", first: startAfter(of.date, 1, "month", today), lastDay: false, ends: "never", endOn: "", endAfter: 12, dueDays: termsOf(of.date, of.due).dueDays, monthEnd: !!termsOf(of.date, of.due).dueEndOfNextMonth }));
   const [chosen, setChosen] = useState(false), [follow, setFollow] = useState(true), [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   function put(change: Partial<RhythmText>): void {
     setWrong(null); setError("");
@@ -26,7 +27,7 @@ export function RepeatDialog({ of, onSaved, onClose }: { of: InvoiceOut; onSaved
     if (bad || busy) { setWrong(bad); return; }
     setBusy(true); setError("");
     try {
-      onSaved(await api.call("invoices.repeat.save.v1", { invoice: of.id, every: t.every ?? 1, unit: t.unit, ...(chosen || t.lastDay ? { first: t.first } : {}), ...(t.lastDay ? { lastDay: true } : {}), ...(t.ends === "never" ? {} : endsIn(t)), dueDays: t.dueDays ?? 0, ...(moved && !follow ? { followMonth: false } : {}) }));
+      onSaved(await api.call("invoices.repeat.save.v1", { invoice: of.id, every: t.every ?? 1, unit: t.unit, ...(chosen || t.lastDay ? { first: t.first } : {}), ...(t.lastDay ? { lastDay: true } : {}), ...(t.ends === "never" ? {} : endsIn(t)), ...dueIn(t), ...(moved && !follow ? { followMonth: false } : {}) }));
     } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (

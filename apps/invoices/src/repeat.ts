@@ -2,7 +2,7 @@
 // 31st stays the 31st in every month that has one. Pure: making the drafts is in repeatStore.ts.
 import { isCurrency } from "@mini/types/currencies";
 import { addDays, daysBetween, isDay, longDay, shortDay, yearOf } from "./days";
-import { DUE_DAYS_MAX, type Invoice, isObj, listOf, type Party, readInvoice, WHAT_MAX, TEXT_MAX } from "./invoice";
+import { DUE_DAYS_MAX, dueAfter, type Invoice, isObj, listOf, monthEndIn, type Party, readInvoice, WHAT_MAX, TEXT_MAX } from "./invoice";
 import type { Discount, Line, Tax } from "./sums";
 
 export const EVERY_MAX = 12;
@@ -28,6 +28,8 @@ export interface Repeat extends Rhythm {
   endOn?: string;
   endAfter?: number;
   dueDays: number;
+  /** In place of the days. */
+  dueEndOfNextMonth?: true;
   period: Period;
   paused?: true;
   /** The day the person ended it. */
@@ -150,7 +152,7 @@ export function periodIn(texts: readonly string[], r: Pick<Repeat, "every" | "un
 /** What stands on the invoice of `on`. */
 export function contentOn(r: Repeat, on: string): Template & { date: string; due: string } {
   const t = r.template;
-  return { ...t, lines: t.lines.map((l) => ({ ...l, what: filled(l.what, r, on).slice(0, WHAT_MAX) })), note: filled(t.note, r, on).slice(0, TEXT_MAX), date: on, due: addDays(on, r.dueDays) };
+  return { ...t, lines: t.lines.map((l) => ({ ...l, what: filled(l.what, r, on).slice(0, WHAT_MAX) })), note: filled(t.note, r, on).slice(0, TEXT_MAX), date: on, due: dueAfter(on, r) };
 }
 /** The template an edited invoice of `on` gives: what still reads as the old words did stays the words that follow the date. */
 export function templateFrom(inv: Pick<Invoice, keyof Template>, r: Repeat, on: string): Template {
@@ -181,7 +183,7 @@ export function readRepeat(v: unknown): Repeat | null {
   const { client, currency, lines, discount, taxes, inclusive, note } = inv;
   return {
     v: 1, id: v.id, every: v.every, unit: v.unit as Unit, first: v.first, day: v.day, at: v.at, template: { client, currency, lines, ...(discount ? { discount } : {}), taxes, inclusive, note },
-    ...(isDay(v.endOn) ? { endOn: v.endOn } : {}), ...(count(v.endAfter, 1, AFTER_MAX) ? { endAfter: v.endAfter } : {}), dueDays: count(v.dueDays, 0, DUE_DAYS_MAX) ? v.dueDays : 14, period: v.period === "before" ? "before" : "begins",
+    ...(isDay(v.endOn) ? { endOn: v.endOn } : {}), ...(count(v.endAfter, 1, AFTER_MAX) ? { endAfter: v.endAfter } : {}), dueDays: count(v.dueDays, 0, DUE_DAYS_MAX) ? v.dueDays : 14, ...monthEndIn(v), period: v.period === "before" ? "before" : "begins",
     ...(v.paused === true ? { paused: true as const } : {}), ...(isDay(v.ended) ? { ended: v.ended } : {}), made, rev: typeof v.rev === "number" ? v.rev : 0,
   };
 }

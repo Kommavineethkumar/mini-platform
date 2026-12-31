@@ -32,6 +32,12 @@ export function addDays(day: string, by: number): string {
   return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
 }
 
+/** The last day of the month after that of `day`: what "end of next month" is, however long the months are. */
+export function endOfNextMonth(day: string): string {
+  const at = new Date(Date.UTC(yearOf(day), Number(day.slice(5, 7)) + 1, 0));
+  return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
+}
+
 /** "17 December 2026" or "December 17, 2026", as dates are written where the person is. */
 export const longDay = (day: string): string => sayDate(Number(day.slice(8)), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4));
 

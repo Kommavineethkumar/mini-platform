@@ -3,7 +3,7 @@
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { keptAt } from "./client";
 import { isDay } from "./days";
-import { type Client, dueAfter, type Invoice, LINES_MAX, NAME_MAX, paidOf, TAXES_MAX, TEXT_MAX, WHAT_MAX } from "./invoice";
+import { type Client, dueAfter, type Invoice, LINES_MAX, NAME_MAX, paidOf, TAXES_MAX, type Terms, TEXT_MAX, WHAT_MAX } from "./invoice";
 import { digitsOf, MAX_WHOLE, plainMoney, readAmount, readQuantity, readRate, wholeParts } from "./money";
 import { NUMBER_MAX, numberKey } from "./numbers";
 import { refuse } from "./store";
@@ -83,7 +83,7 @@ function inCurrency(inv: Invoice, code: string): Pick<Invoice, "lines" | "discou
   return { lines: inv.lines.map((l) => ({ ...l, price: move(l.price) })), ...(d ? { discount: "percent" in d ? d : { amount: move(d.amount) } } : {}) };
 }
 
-export interface Around { clients: readonly Client[]; dueDays: number; /** Keys of numbers that others have, and of those that are never given again. */ used: ReadonlySet<string>; /** What is being written; an invoice without it. */ word?: "invoice" | "quote" }
+export interface Around extends Terms { clients: readonly Client[]; /** Keys of numbers that others have, and of those that are never given again. */ used: ReadonlySet<string>; /** What is being written; an invoice without it. */ word?: "invoice" | "quote" }
 
 /** The invoice with what was given put on it. What is not given stays as it is. */
 export function withContent(was: Invoice, input: Content, around: Around): Invoice {
@@ -114,7 +114,7 @@ export function withContent(was: Invoice, input: Content, around: Around): Invoi
   }
   if (input.taxes !== undefined) inv.taxes = taxesFrom(input.taxes, word);
   if (input.pricesIncludeTax !== undefined) inv.inclusive = input.pricesIncludeTax === true;
-  if (input.date !== undefined) { inv.date = dayFrom(input.date, "date"); if (input.due === undefined && (was.rev === 0 || inv.due < inv.date)) inv.due = dueAfter(inv.date, around.dueDays); }
+  if (input.date !== undefined) { inv.date = dayFrom(input.date, "date"); if (input.due === undefined && (was.rev === 0 || inv.due < inv.date)) inv.due = dueAfter(inv.date, around); }
   if (input.due !== undefined) inv.due = dayFrom(input.due, word === "quote" ? "until" : "due");
   if (inv.due < inv.date) throw refuse(word === "quote" ? "The day it holds until is before the day of the quote. Choose a later one." : "It is due before the day of the invoice. Choose a later due date.");
   if (input.note !== undefined) inv.note = textOf(input.note, "The note", TEXT_MAX, true);

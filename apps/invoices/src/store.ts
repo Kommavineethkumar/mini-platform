@@ -6,7 +6,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dayOf, yearOf } from "./days";
-import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, NO_DETAILS, readClients, readCredited, readDetails, readInvoice, readPayments, readRows, readTaxes, type Row, rowOf } from "./invoice";
+import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, monthEndIn, NO_DETAILS, readClients, readCredited, readDetails, readInvoice, readPayments, readRows, readTaxes, type Row, rowOf } from "./invoice";
 import { canCount, freeFrom, numberKey, upcoming } from "./numbers";
 import type { Tax } from "./sums";
 
@@ -23,6 +23,8 @@ export interface Book {
   v: 1; rev: number;
   details: Details;
   dueDays: number;
+  /** In place of the days. */
+  dueEndOfNextMonth?: true;
   currency: string;
   /** The currency was chosen or kept, not guessed. */
   decided: boolean;
@@ -35,7 +37,7 @@ export interface Book {
 }
 
 /** A change that can be taken back: each invoice as it was (null: not there), and the rev it has now. */
-export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; /** Clients kept for the first time with it. */ newClients: string[]; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** A kept client whose details changed: as it was (null: not kept), and as it is since. */ kept?: { was: Client | null; now: Client }; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown; /** Credit notes, as creditStore.ts does. */ credits?: unknown }
+export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; /** Clients kept for the first time with it. */ newClients: string[]; setup?: Pick<Book, "details" | "dueDays" | "dueEndOfNextMonth" | "currency" | "next">; client?: Client; /** A kept client whose details changed: as it was (null: not kept), and as it is since. */ kept?: { was: Client | null; now: Client }; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown; /** Credit notes, as creditStore.ts does. */ credits?: unknown }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
@@ -47,7 +49,7 @@ function readBook(v: unknown, today: string): Book {
   const days = b.dueDays, known = isCurrency(b.currency);
   return {
     v: 1, rev: typeof b.rev === "number" ? b.rev : 0, details: isObj(b.details) ? readDetails(b.details) : NO_DETAILS,
-    dueDays: typeof days === "number" && Number.isInteger(days) && days >= 0 && days <= DUE_DAYS_MAX ? days : DUE_DAYS,
+    dueDays: typeof days === "number" && Number.isInteger(days) && days >= 0 && days <= DUE_DAYS_MAX ? days : DUE_DAYS, ...monthEndIn(b),
     currency: isCurrency(b.currency) ? b.currency : firstGuess(), decided: known, next,
     gone: Array.isArray(b.gone) ? b.gone.filter((g): g is string => typeof g === "string") : [], taxes: readTaxes(b.taxes), inclusive: b.inclusive === true,
   };
@@ -229,7 +231,7 @@ export class Draft {
     return {
       invoices: listOf(v.invoices).map((i) => ({ id: String(i.id), was: readInvoice(i.was), rev: typeof i.rev === "number" ? i.rev : null })),
       next: { was: String(v.next.was), now: String(v.next.now) }, newClients: Array.isArray(v.newClients) ? v.newClients.filter((n): n is string => typeof n === "string") : [],
-      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(now ? { kept: { was, now } } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }), ...(v.credits === undefined ? {} : { credits: v.credits }),
+      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, ...monthEndIn({ ...keptBook }), currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(now ? { kept: { was, now } } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }), ...(v.credits === undefined ? {} : { credits: v.credits }),
       ...(Array.isArray(v.repeats) ? { repeats: listOf(v.repeats).map((r) => ({ id: String(r.id), was: r.was ?? null, rev: typeof r.rev === "number" ? r.rev : null })) } : {}),
     };
   }

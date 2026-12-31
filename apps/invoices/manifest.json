@@ -3842,6 +3842,10 @@
          "type": "integer",
          "description": "Days to pay in"
         },
+        "dueEndOfNextMonth": {
+         "type": "boolean",
+         "description": "True where it is the end of the next month in place of the days"
+         },
         "period": {
          "type": "string",
          "description": "What {month} and the like are about: the time that begins on the date, or the one before",
@@ -4139,6 +4143,10 @@
       "minimum": 0,
       "maximum": 365
      },
+     "dueEndOfNextMonth": {
+      "type": "boolean",
+      "description": "True: due on the last day of the month after the invoice's, in place of dueDays"
+      },
      "client": {
       "type": "string",
       "description": "Who it is for. A client from an earlier invoice brings their address, tax number, currency and taxes along",
@@ -4366,6 +4374,10 @@
         "type": "integer",
         "description": "Days to pay in"
        },
+       "dueEndOfNextMonth": {
+        "type": "boolean",
+        "description": "True where it is the end of the next month in place of the days"
+        },
        "period": {
         "type": "string",
         "description": "What {month} and the like are about: the time that begins on the date, or the one before",
@@ -4898,6 +4910,10 @@
         "type": "integer",
         "description": "Days to pay in"
        },
+       "dueEndOfNextMonth": {
+        "type": "boolean",
+        "description": "True where it is the end of the next month in place of the days"
+        },
        "period": {
         "type": "string",
         "description": "What {month} and the like are about: the time that begins on the date, or the one before",
@@ -11683,6 +11699,10 @@
       "type": "integer",
       "description": "Days until a new invoice is due"
      },
+     "dueEndOfNextMonth": {
+      "type": "boolean",
+      "description": "True where it is the end of the next month in place of the days"
+      },
      "nextNumber": {
       "type": "string",
       "description": "What the next invoice gets"
@@ -11906,6 +11926,10 @@
       "minimum": 0,
       "maximum": 365
      },
+     "dueEndOfNextMonth": {
+      "type": "boolean",
+      "description": "True: due on the last day of the month after the invoice's, in place of dueDays"
+      },
      "currency": {
       "type": "string",
       "minLength": 3,
@@ -11984,6 +12008,10 @@
         "type": "integer",
         "description": "Days until a new invoice is due"
        },
+       "dueEndOfNextMonth": {
+        "type": "boolean",
+        "description": "True where it is the end of the next month in place of the days"
+        },
        "nextNumber": {
         "type": "string",
         "description": "What the next invoice gets"

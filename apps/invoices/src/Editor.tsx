@@ -8,9 +8,9 @@ import { type InvoiceOut, minorOf, type RowOut } from "./answers";
 import { keptAt } from "./client";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
+import { addDays, dayOf, daysBetween, endOfNextMonth, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
-import { LINES_MAX, NAME_MAX, type Party } from "./invoice";
+import { dueAfter, LINES_MAX, NAME_MAX, type Party, type Terms, termsOf } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, sameIn, toDecimal } from "./money";
 import type { EarlierLine } from "./earlier";
 import { isSeveral, type PastedLine, readPasted } from "./pasted";
@@ -53,7 +53,7 @@ export interface OtherForm {
 }
 
 export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; /** Whom a new one is for, when it was begun from their page. */ whom?: Party; /** Without it, `other` says what comes after. */ onSaved?: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
-  const word = other?.word ?? "invoice", nextNumber = other?.number ?? setup.nextNumber, usualDays = other?.days ?? setup.dueDays;
+  const word = other?.word ?? "invoice", nextNumber = other?.number ?? setup.nextNumber, usualDays = other?.days ?? setup.dueDays, usual: Terms = { dueDays: usualDays, ...(!other && setup.dueEndOfNextMonth ? { dueEndOfNextMonth: true } : {}) };
   const today = dayOf(new Date()), theirs = whom && setup.clients.find((c) => c.name === whom.name), [start] = useState(() => (of ? taxesIn(of) : { taxes: theirs?.taxes ?? setup.taxes, extra: [] })), startTaxes = start.taxes, startCode = of?.currency ?? (theirs?.currency || setup.currency.code);
   const [client, setClient] = useState(of?.client ?? whom?.name ?? ""), [address, setAddress] = useState(of?.clientAddress ?? whom?.address ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? whom?.taxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "", rates: [] });
@@ -68,7 +68,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   /** Some lines have a rate of their own. `extra`: taxes that stand here only because a line has them. */
   const [mixed, setMixed] = useState(!!of?.usualTaxes), [extraTaxes, setExtraTaxes] = useState(start.extra);
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
-  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [given, setGiven] = useState(of?.number ?? null), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
+  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? dueAfter(today, usual)), [monthEnd, setMonthEnd] = useState(!other && !!(of ? termsOf(of.date, of.due, usual) : usual).dueEndOfNextMonth), [given, setGiven] = useState(of?.number ?? null), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
   /** One that was not typed is the next free one, also when another invoice is written meanwhile. */
   const number = given ?? nextNumber, earlier = useEarlier(code);
   const [me] = useState(setup.details), [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
@@ -347,11 +347,11 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
         <section>
           <h3>Dates and number</h3>
           <div class="three">
-            <DateField label="Date" value={date} onInput={(v) => { put(setDate)(v); if (isDay(v) && isDay(date) && isDay(due)) setDue(addDays(v, Math.max(0, quick))); }} error={err("date")} />
-            <DateField label={other?.until ?? "Due"} value={due} min={date} onInput={put(setDue)} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (other ? other.untilWords(quick) : quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
+            <DateField label="Date" value={date} onInput={(v) => { put(setDate)(v); if (isDay(v) && isDay(date) && isDay(due)) setDue(monthEnd ? endOfNextMonth(v) : addDays(v, Math.max(0, quick))); }} error={err("date")} />
+            <DateField label={other?.until ?? "Due"} value={due} min={date} onInput={(v) => { put(setDue)(v); setMonthEnd(!other && isDay(date) && isDay(v) && !!termsOf(date, v, usual).dueEndOfNextMonth); }} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (other ? other.untilWords(quick) : monthEnd ? "End of next month" : quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
             <Field label="Number" value={number} onInput={put(setGiven)} error={err("number")} />
           </div>
-          {isDay(date) && <ChipGroup label={other ? "Days it holds" : "Days to pay in"}>{[...new Set([...(other?.offers ?? DAYS), usualDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && quick === n} onClick={() => put(setDue)(addDays(date, n))}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}</ChipGroup>}
+          {isDay(date) && <ChipGroup label={other ? "Days it holds" : "Days to pay in"}>{[...new Set([...(other?.offers ?? DAYS), usualDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && !monthEnd && quick === n} onClick={() => { put(setDue)(addDays(date, n)); setMonthEnd(false); }}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}{!other && <Chip pressed={monthEnd} onClick={() => { put(setDue)(endOfNextMonth(date)); setMonthEnd(true); }}>End of next month</Chip>}</ChipGroup>}
         </section>
 
         <Disclosure title="Tax, discount and currency" sub={about} open={more} onToggle={setMore}>

@@ -1,6 +1,6 @@
 // An invoice as it is kept, how a stored one is read back, and where it stands. Pure.
 import { isCurrency } from "@mini/types/currencies";
-import { addDays, isDay } from "./days";
+import { addDays, daysBetween, endOfNextMonth, isDay } from "./days";
 import { type Discount, type Line, type Sums, sumsOf, type Tax, type TaxSum } from "./sums";
 
 export const LINES_MAX = 200;
@@ -192,4 +192,17 @@ export const readClients = (v: unknown): Client[] => listOf(isObj(v) ? v.list : 
   return text(c.id) && party.name ? [{ ...party, id: text(c.id), currency: isCurrency(c.currency) ? c.currency : "", taxes: readTaxes(c.taxes), inclusive: c.inclusive === true, ...(before.length ? { before } : {}) }] : [];
 });
 
-export const dueAfter = (date: string, days: number): string => addDays(date, days);
+/** Until when an invoice is to be paid, counted from its day: so many days, or, where it is there, the end of the next month. */
+export interface Terms { dueDays: number; dueEndOfNextMonth?: true }
+export const dueAfter = (date: string, t: Terms): string => (t.dueEndOfNextMonth ? endOfNextMonth(date) : addDays(date, t.dueDays));
+/** Numbers of days that people bill with: a date that is as many days away is taken for that, also where it ends a month. */
+const USUAL_DAYS = new Set([0, 7, 10, 14, 15, 20, 21, 28, 30, 45, 60, 90]);
+/** The terms behind the two dates of an invoice. `usual`: the person's own, which come first where they fit. */
+export function termsOf(date: string, due: string, usual?: Terms): Terms {
+  const dueDays = Math.max(0, daysBetween(date, due));
+  return { dueDays, ...(due === endOfNextMonth(date) && (usual?.dueEndOfNextMonth || !(USUAL_DAYS.has(dueDays) || usual?.dueDays === dueDays)) ? { dueEndOfNextMonth: true } : {}) };
+}
+/** "14 days", "the same day", "end of next month" */
+export const termsText = (t: Terms): string => (t.dueEndOfNextMonth ? "at the end of next month" : t.dueDays ? `${t.dueDays} day${t.dueDays === 1 ? "" : "s"} later` : "the same day");
+/** The part of a record that says so. */
+export const monthEndIn = (v: Obj): Pick<Terms, "dueEndOfNextMonth"> => (v.dueEndOfNextMonth === true ? { dueEndOfNextMonth: true } : {});
