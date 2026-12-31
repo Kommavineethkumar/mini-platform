@@ -277,6 +277,15 @@ async fn call_as(
         }
     }
 
+    // Whoever started the call, the app's own code makes it: a rule that keeps apps from this holds, whatever they were allowed before.
+    if !gated && !per_use_vault && !per_use_desktop {
+        let rule_id = rule_id_cache.get_or_insert_with(|| format!("cap:{cap}.{op}")).as_str();
+        if let Some(e) = dispatch::capability_denied(state, &app.id, rule_id, side, dispatch::where_target(&args).as_deref(), &ctx)? {
+            state.log(&actor, Some(&app.id), "capability.denied", Some(rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
     let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
     let mut call = CapCall {

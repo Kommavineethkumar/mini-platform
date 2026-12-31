@@ -397,6 +397,7 @@ pub(crate) fn host_of(v: &str) -> Option<String> {
         _ => host,
     };
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = crate::dispatch::real_host(v, &host).unwrap_or(host);
     (!host.is_empty() && !host.contains(char::is_whitespace)).then_some(host)
 }
 
