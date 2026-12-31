@@ -5,6 +5,7 @@ import notices from "../src/core/ready/pages/notices";
 import price from "../src/core/ready/pages/price";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
+import samples from "../src/core/ready/pages/samples";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
 import workout from "../src/core/ready/pages/workout";
@@ -75,3 +76,15 @@ it("Notices: one that is over can be corrected", async () => {
     expect(by.kept.notices!.get(old.id)).toMatchObject({ title: "Party", until: "2026-12-20" });
   });
 });
+// "1,200 germs per ml" was read as 1.2, and stood as normal beside "up to 100".
+it("Lab samples: a value of a thousand and more is held against what is normal, however it is written", () => use(samples, async (by) => {
+  const s = by.kept.samples!.add({ code: "W-1", what: "Tap water", came: "2026-12-31" }), says: string[] = [];
+  const t = by.kept.tests!.add({ name: "Germs", sample: s.id, high: 100 });
+  for (const value of ["1,200", "1 200", "> 2,400", "1,200.5", "99.5", "7,2", "<0.5", "none seen"]) {
+    const r = by.kept.results!.add({ line: value, test: t.id, value, by: "Ana" });
+    await by.open("samples", s.id);
+    says.push(/Above 100/.test(by.text("#tests")) ? "above" : "fine");
+    by.kept.results!.remove(r.id);
+  }
+  expect(says).toEqual(["above", "above", "above", "above", "fine", "fine", "fine", "fine"]);
+}));
