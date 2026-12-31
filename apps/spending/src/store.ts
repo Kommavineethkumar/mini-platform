@@ -57,8 +57,8 @@ export async function listMonths(ctx: WorkerCtx): Promise<string[]> {
   return (await listKeys(ctx, MONTH)).map((k) => k.slice(MONTH.length)).filter(isMonth).sort().reverse();
 }
 
-/** How many months are read at a time: the few when they hold a lot, as a script has only so much room, and the many when they hold little. */
-const FEW = 3, MANY = 24, A_LOT = 4000;
+/** How many months are read at a time: the few when they hold a lot, as a script has only so much room, and the many when they hold little. Many full ones after light ones still have to fit. */
+const FEW = 3, MANY = 8, A_LOT = 4000;
 
 /** Reads the months in their order, some at a time, until `see` answers true: "done". Answers with the book. */
 async function inTurn(ctx: WorkerCtx, months: readonly string[], see: (month: string, entries: Entry[]) => unknown): Promise<Book> {

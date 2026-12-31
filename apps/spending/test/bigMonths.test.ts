@@ -94,7 +94,10 @@ it("reads many very full months a few at a time, as a script has only so much ro
   fill(1600);
   expect(Math.max(...await reads())).toBe(3);
   fill(10);
-  expect(Math.max(...await reads())).toBe(12);
+  expect(Math.max(...await reads())).toBe(8);
+  // How full the next ones are is known only once they are read: after many light months no more than a script has room for, however full.
+  fill(1);
+  expect(Math.max(...await reads())).toBe(8);
 });
 
 it("imports thirty years at once, a few payments a month", async () => {
