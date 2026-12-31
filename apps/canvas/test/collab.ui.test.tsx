@@ -1285,6 +1285,22 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get(id)?.value).toMatchObject({ text: "Shared label" });
   });
 
+  it("gives back the words being typed on a shape when their writer is taken off the team, and says so", async () => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    await asha.update(id, rect({ text: "Shared label" }));
+    await mount(teamScope("member"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const draft = "My unfinished words";
+    await act(() => { const el = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit")); el.value = draft; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => net.status("access-removed"));
+    await waitFor(() => expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')?.value).toBe(draft));
+    expect(host.textContent).toContain("You can no longer open this board, so your text was not added.");
+    expect(host.textContent).toContain("You are no longer on this board. To see it again, ask somebody on the team to add you.");
+    expect(host.textContent).not.toContain("Shared label");
+    expect(host.textContent).not.toContain("Someone removed this shape");
+  });
+
   it("keeps what was typed on a card to be copied when its writer may only view, and saves it if they may write again", async () => {
     const asha = await teammate();
     const id = "asha1:1";
