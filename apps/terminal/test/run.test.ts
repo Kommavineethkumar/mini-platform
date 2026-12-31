@@ -97,6 +97,19 @@ describe("terminal.run.v1", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(await p).toMatchObject({ ok: true, finished: true, exitCode: 3, note: "The command ended the shell, so this session is closed." });
   });
+  it("does not say that the command ended the shell when the session is gone because its tab was closed", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 1 }, { ...on, commandRunning: true, commandsEnded: 1 }]), cap = f.ctx.cap as unknown as (...a: unknown[]) => Promise<unknown>;
+    let looks = 0;
+    f.ctx.cap = (async (...a: unknown[]) => {
+      if (a[1] === "list" && ++looks > 2) return [];
+      if (a[1] === "snapshot" && looks > 2) throw new Error("no such terminal session");
+      return cap(...a);
+    }) as typeof f.ctx.cap;
+    const p = run({ sessionId: "pty_1", command: "npm run build" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await p).toMatchObject({ exitCode: null, output: "", note: "This session was closed while the command ran, so nobody can tell how it ended." });
+  });
   it("sees a command that started and ended between two looks, and does not take the earlier exit code for it", async () => {
     vi.useFakeTimers();
     const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 1 }, { ...on, commandRunning: false, lastExitCode: 1, commandsEnded: 2 }]);

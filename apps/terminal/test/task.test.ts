@@ -94,6 +94,15 @@ describe("terminal.task.run.v1", () => {
     expect(await p).toMatch(/ended before/);
     expect(h.of("write")).toEqual([]);
   });
+  it("answers that no shell came up, as something to put right and not as a broken app", async () => {
+    vi.useFakeTimers();
+    const h = host([]), p = run({ command: "ls" }, h.ctx).catch((e: unknown) => e);
+    h.sessions = [];
+    await vi.advanceTimersByTimeAsync(50);
+    h.sessions = [];
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await p).toMatchObject({ code: "conflict", message: expect.stringMatching(/ended before/) });
+  });
   it("refuses what is not one plain line", async () => {
     for (const bad of [null, {}, { command: " " }, { command: "a\nb" }, { command: "a\x03" }, { command: "rm impor\t" }, { command: "a", cwd: "" }, { command: "a", other: 1 }, { command: "a", sessionId: 3 }]) expect(parseTask(bad).ok).toBe(false);
   });
@@ -194,6 +203,18 @@ describe("terminal.task.follow.v1", () => {
     // Closed after it had finished: it finished.
     h.sessions = [{ ...free, status: "exited", exitCode: 129, commandsEnded: 4, lastExitCode: 0 }];
     expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toMatchObject({ state: "finished", exitCode: 0 });
+  });
+  it("says that the session is closed, with what it had printed, when its tab goes while the last of it is read", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free, status: "exited", exitCode: 129 }]), cap = h.ctx.cap as unknown as (...a: unknown[]) => Promise<unknown>;
+    h.text = "$ npm test\nboom\n"; h.bytes = 160;
+    let gone = false;
+    h.ctx.cap = (async (...a: unknown[]) => { if (gone && a[1] === "snapshot") throw new Error("no such terminal session"); return cap(...a); }) as typeof h.ctx.cap;
+    const p = follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx).catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(100);
+    gone = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await p).toEqual({ state: "closed", exitCode: 129, output: "$ npm test\nboom", truncated: false, covered: false });
   });
   it("does not pass off a later command's exit code", async () => {
     expect(await follow({ sessionId: "pty_1", mark: "1:100" }, host([{ ...free, lastExitCode: 0 }]).ctx)).toMatchObject({ state: "finished", exitCode: null });

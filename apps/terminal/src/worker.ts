@@ -116,8 +116,10 @@ async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string
     // The shell is over before it could say that the command is, as after `npm test || exit 1`: its last words and code are the command's.
     const view = toView(s);
     if (view.ended) {
+      // Closing its tab ends the shell and then takes the session away: what can be read now is kept for when it is gone by the next look.
+      const none = { output: "", truncated: false, covered: false }, now = await since(s, TASK_OUTPUT_BYTES).catch(() => none);
       await pause(DRAIN_MS);
-      return { state: "closed", exitCode: view.exitCode, ...(await since(s, TASK_OUTPUT_BYTES)) };
+      return { state: "closed", exitCode: view.exitCode, ...(await since(s, TASK_OUTPUT_BYTES).catch(() => now)) };
     }
     const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
     // Its latest words, so a question it waits on or a step it is stuck at can be seen.
@@ -196,10 +198,11 @@ export default defineWorker<TerminalActions>({
     // started and ended between two looks still counts), or a running command stopped. Output alone proves nothing: the
     // echo of the typed line already changes it. Without shell integration the shell never says, so there is nothing to wait for.
     const start = Date.now();
-    let sawRunning = false, finished = false, over = false, last = before;
+    let sawRunning = false, finished = false, over = false, gone = false, last = before;
     while (integrated && Date.now() - start < waitSeconds * 1000) {
       await new Promise((r) => setTimeout(r, 250));
       const now = await look();
+      gone = !now;
       over = !now || toView(now).ended;
       if (now) last = now;
       if (ended(last) > ended(before)) { finished = true; break; }
@@ -216,7 +219,10 @@ export default defineWorker<TerminalActions>({
     const { text, covered } = handed(ctx, fresh.text), tail = runTail(text);
     // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
     const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : over ? toView(last).exitCode : null;
-    const note = over
+    // A shell that ends stays in the list. One that is not there any more had its tab closed by the person.
+    const note = gone
+      ? "This session was closed while the command ran, so nobody can tell how it ended."
+      : over
       ? "The command ended the shell, so this session is closed."
       : !integrated
       ? "This session has no shell integration, so Mini cannot tell when the command ends. It was typed and may still be running; read the output again with terminal.output.v1."
@@ -248,7 +254,7 @@ export default defineWorker<TerminalActions>({
       for (const until = Date.now() + READY_MS; wanted && s.shellIntegration !== true && Date.now() < until; ) {
         await pause(100);
         const now = (await listed(ctx)).find((x) => String(x.id) === id);
-        if (!now || toView(now).ended) throw new Error("The shell ended before the command could start.");
+        if (!now || toView(now).ended) throw refusal("conflict", "The shell ended before the command could start.");
         s = now;
       }
     }
