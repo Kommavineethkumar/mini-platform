@@ -129,10 +129,10 @@ await check("Join my organisation, Choose each step, then Continue leads to the 
   const stepper = page.getByRole("list", { name: "Setup progress" });
   await stepper.waitFor();
   const current = await stepper.locator('li[aria-current="step"] .step-label').allTextContents();
-  if (current.join("|") !== "Join portal") throw new Error(`the stepper's current step is ${JSON.stringify(current)}, not "Join portal"`);
+  if (current.join("|") !== "Join") throw new Error(`the stepper's current step is ${JSON.stringify(current)}, not "Join"`);
   const names = await stepper.locator(".step-label").allTextContents();
   // "How should Mini browse?" is asked only where there is more than one way: a Mini without a window has just the one.
-  if (names.join("|") !== "Workspace|Join portal|Your organisation|Apps|Model") throw new Error(`the stepper's steps are ${JSON.stringify(names)}`);
+  if (names.join("|") !== "Workspace|Join|Your organisation|Apps|Model") throw new Error(`the stepper's steps are ${JSON.stringify(names)}`);
 });
 
 const fill = async (token, email) => {
