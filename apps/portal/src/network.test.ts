@@ -143,7 +143,7 @@ describe("layoutNetwork", () => {
 
   it("puts a large organisation where nobody has said who they report to in rows, and not on one line", () => {
     const d = sample();
-    const many = Array.from({ length: 1000 }, (_, i) => ({ ...d.people[0]!, userId: `usr_new${String(i).padStart(4, "0")}`, name: `New ${i}`, managerUserId: undefined }));
+    const many = Array.from({ length: 1000 }, (_, i) => ({ ...d.people[0]!, userId: `usr_new${String(i).padStart(4, "0")}`, name: `New ${i}`, managerUserId: null }));
     const pos = layoutNetwork({ ...d, people: [...d.people, ...many] }), at = [...pos.values()];
     const wide = Math.max(...at.map((p) => p.x)) - Math.min(...at.map((p) => p.x)), tall = Math.max(...at.map((p) => p.y)) - Math.min(...at.map((p) => p.y));
     expect([wide < 8000, tall < 8000]).toEqual([true, true]);
