@@ -224,7 +224,7 @@ function drawDay() {
   top.setAttribute("aria-hidden", "true");
   $("day-name").textContent = nearWords(day);
   $("to-now").hidden = day === today();
-  $("plan").replaceChildren(top, ...rooms().map((r) => {
+  $("plan").replaceChildren(top, ...upTo("day", rooms(), (r) => {
     const own = list.filter((u) => u.room === r.id).sort(byStart), [tone, words] = stateWords(r), track = make("div", "track", own.map((u) => block(u, at)), !own.length && make("span", "sub void", "Nothing booked"));
     track.toggleAttribute("data-out", isOut(r, +new Date(`${day}T12:00`)));
     if (day === today() && at.left(now) > 0 && at.left(now) < 100) { const el = make("i", "now"); el.style.left = `${at.left(now)}%`; track.append(el); }
@@ -239,7 +239,7 @@ function drawDay() {
 function drawFree() {
   const at = wanted(), a = +new Date(at), z = a + span() * 60000, some = rooms().filter((r) => isFree(r, a, z));
   if (document.activeElement !== $("from")) $("from").value = at.slice(11);
-  $("free").replaceChildren(...some.map((r) => {
+  $("free").replaceChildren(...upTo("free", some, (r) => {
     const next = usesOf(r.id).filter((u) => from(u) >= z && dayIs(u) === day).sort(byStart)[0], now = stateOf(r).is, soon = day === today() && [DIRTY, MISSING].includes(now) && now.toLowerCase();
     return named(adder(line(r.name, r.seats && `fits ${r.seats}`, soon || (next && `until ${brief(from(next))}`)), "", "uses", () => book(r.id, at), `free ${r.id}`), `Book ${r.name}, ${nearly(day)} at ${brief(at)}`);
   }));
@@ -257,7 +257,7 @@ function drawWeek() {
   const dates = week(), list = rows("uses").filter((u) => dates.includes(dayIs(u))).sort(byStart);
   $("week-name").textContent = dates.includes(today()) ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
   $("sheet-head").replaceChildren(make("th", "", "Room"), ...dates.map((d) => make("th", "", named(button(written(asDate(d), { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
-  $("sheet").replaceChildren(...rooms().map((r) => make("tr", "", make("td", "", named(button(r.name, "press", () => open("rooms", r.id), `week ${r.id}`), `Open ${r.name}`)), ...dates.map((d) => { const some = list.filter((u) => u.room === r.id && dayIs(u) === d); return make("td", "", some.length ? some.map((u) => block(u)) : make("span", "sub", isOut(r, +new Date(`${d}T12:00`)) ? OUT : "\u2013")); }))));
+  $("sheet").replaceChildren(...upTo("week", rooms(), (r) => make("tr", "", make("td", "", named(button(r.name, "press", () => open("rooms", r.id), `week ${r.id}`), `Open ${r.name}`)), ...dates.map((d) => { const some = list.filter((u) => u.room === r.id && dayIs(u) === d); return make("td", "", some.length ? some.map((u) => block(u)) : make("span", "sub", isOut(r, +new Date(`${d}T12:00`)) ? OUT : "\u2013")); }))));
   $("again").disabled = !list.length;
 }
 
@@ -266,7 +266,7 @@ function drawCare() {
   const now = Date.now(), next = (r) => usesOf(r.id).filter((u) => from(u) > now).sort(byStart)[0], bad = wrongs();
   const list = rooms().filter((r) => ![READY, "In use"].includes(stateOf(r).is)).map((r) => [r, next(r)]).sort(([, a], [, b]) => (a ? from(a) : Infinity) - (b ? from(b) : Infinity) || 0);
   document.querySelector('[data-view="care"]').textContent = list.length + bad.length ? `To get ready (${list.length + bad.length})` : "To get ready";
-  $("care").replaceChildren(...list.map(([r, u]) => { const [tone, words] = stateWords(r); return make("li", "item row", make("div", "grow", make("strong", "", r.name), make("p", tone, words), make("p", "sub words", why(r)), u && make("p", "sub", `Next: ${inWords(u)}`)), ...sayings(r, "care")); }));
+  $("care").replaceChildren(...upTo("care", list, ([r, u]) => { const [tone, words] = stateWords(r); return make("li", "item row", make("div", "grow", make("strong", "", r.name), make("p", tone, words), make("p", "sub words", why(r)), u && make("p", "sub", `Next: ${inWords(u)}`)), ...sayings(r, "care")); }));
   $("care-none").hidden = list.length > 0;
   $("wrong-box").hidden = !bad.length;
   $("wrong").replaceChildren(...upTo("wrong", bad, (u) => make("li", "item row", make("div", "grow", make("strong", "", inWords(u)), make("p", "bad", whyWrong(u)), u.who && make("p", "sub", u.who)), elsewhere(u, "wrong"), changer("Change", "quiet", "uses", u.id, () => edit("uses", { id: u.id }), `change wrong ${u.id}`))));

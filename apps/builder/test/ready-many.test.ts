@@ -6,9 +6,14 @@ import type { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { makeReady } from "../src/core/ready";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
+import courses from "../src/core/ready/pages/courses";
+import garage from "../src/core/ready/pages/garage";
+import homes from "../src/core/ready/pages/homes";
 import hotel from "../src/core/ready/pages/hotel";
+import launch from "../src/core/ready/pages/launch";
 import roadmap from "../src/core/ready/pages/roadmap";
 import rooms from "../src/core/ready/pages/rooms";
+import runsheet from "../src/core/ready/pages/runsheet";
 import support from "../src/core/ready/pages/support";
 import { RECORD_PREFIX, SEEDED_KEY } from "../src/core/app/records";
 import { openApp } from "./smokeRun";
@@ -136,4 +141,16 @@ it("Rooms, Garage, Homes and the apps with a list: what puts names in the order 
       expect(seen[1]).toBe(seen[0]);
     }
   } finally { String.prototype.localeCompare = plain; made.mockRestore(); }
+});
+
+it("Rooms: a hundred at a time, on the day and in the week, with the rest one press away", { timeout: 60_000 }, async () => {
+  await open(rooms, { rooms: Array.from({ length: 130 }, (_, i) => ({ name: `Room ${i + 1}`, turn: false })) }, ({ all }) => {
+    expect(all("#plan > .lane-of:not(.top)").length).toBe(100);
+    expect(all("#sheet > tr").length).toBe(101);
+    expect(all("#plan > div button").at(-1)?.textContent).toBe("Show 30 more of 30");
+    // In the order of their numbers, not of their letters.
+    expect(all("#plan .lane-of strong").slice(0, 11).map((el) => el.textContent)).toEqual(Array.from({ length: 11 }, (_, i) => `Room ${i + 1}`));
+    all("#plan > div button").at(-1)?.click();
+    expect(all("#plan > .lane-of:not(.top)").length).toBe(130);
+  });
 });
