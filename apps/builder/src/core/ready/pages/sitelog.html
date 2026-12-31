@@ -95,7 +95,8 @@ const CHECK = {
 
 //together
 
-const tell = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+/** To the quarter of an hour and closer: 21.75 is not 21.8 when it is paid. */
+const tell = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const sum = (all) => all.reduce((n, x) => n + x, 0);
 const open = () => once("open", () => rows("sites").filter((s) => !s.done).sort((a, b) => a.createdAt - b.createdAt));
 const siteName = (id) => get("sites", id)?.site || "A site that is gone";
