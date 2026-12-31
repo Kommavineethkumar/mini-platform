@@ -161,6 +161,11 @@ const propsOf = (a: Pick<ActionInfo, "input">): Record<string, unknown> => {
   return isObj(s) && isObj(s.properties) ? s.properties : {};
 };
 
+/** A field for a web address, by its name: many apps say no more of its form than that. */
+const WEB_FIELD = /^(?:url|href)$/i;
+/** Words that can be a web address: "https://example.com/a", "example.com", "localhost:3000". */
+const WEB_WORDS = /^(?:https?:\/\/\S+|(?:localhost|[^\s/:]+\.[^\s/:.]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#]\S*)?)$/i;
+
 /** The seed for words that hold a number and words at once, or null (`rest` is what follows the verb and its skipped words). */
 function bothSeed(a: Pick<ActionInfo, "title" | "input">, rest: string, verb: string): WordsSeed | null {
   if (hasCardNumberIn(rest)) return null;
@@ -240,7 +245,8 @@ export function wordsSeed(a: Pick<ActionInfo, "title" | "input">, query: string)
   if (!key) return null;
   const p = propsOf(a)[key] as Prop;
   const text = fieldText(p, q.slice(at));
-  if (!text) return null;
+  // "open chores" over the Browser is the app Chores: a page called that is refused by the action, whatever is pressed.
+  if (!text || (WEB_FIELD.test(key) && !WEB_WORDS.test(text))) return null;
   return { key, label: labelOf(p, key), text };
 }
 

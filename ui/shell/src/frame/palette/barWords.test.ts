@@ -59,6 +59,11 @@ describe("what the words put in the form", () => {
     expect(wordsSeed(CREATE, "create a note")).toBeNull();
     expect(wordsSeed(SEARCH, "ring search")).toBeNull();
   });
+  it("puts only a web address in a field for one, so that opening an app by its name still opens the app", () => {
+    const open = act("browser.open.v1", "Open in Browser", "local", { type: "object", properties: { url: text({ title: "Web address" }) }, required: ["url"] });
+    for (const app of ["open chores", "open shared costs", "open notes v1.2 list", "open 3"]) expect(wordsSeed(open, app), app).toBeNull();
+    for (const page of ["https://example.com/a", "example.com", "example.co.uk/x?y=1", "localhost:3000", "127.0.0.1:8080/a", "bücher.de"]) expect(wordsSeed(open, `open ${page}`)?.text, page).toBe(page);
+  });
   it("never takes a card number, or more than the field holds", () => {
     expect(wordsSeed(SEARCH, "search 4111 1111 1111 1111")).toBeNull();
     // Round two hundred and fifteen: however its digits are separated.
