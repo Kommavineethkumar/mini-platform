@@ -371,7 +371,10 @@ export class LiveSession {
   readonly renderer: RendererHandle;
   id = "";
   conn: PtyLink | null = null;
+  /** The shell stopped. The host's list may say so before its last output is here (App.tsx). */
   ended = false;
+  /** ... and the screen says it (`finish`). */
+  private over = false;
   exitCode: number | null = null;
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
@@ -1264,13 +1267,19 @@ export class LiveSession {
     this.showNotice(null);
     this.offline = false;
     this.copilotUi?.clear();
-    if (this.ended) return;
-    this.ended = true; this.exitCode = code;
+    if (this.over) return;
+    this.over = this.ended = true; this.exitCode = code;
     this.tap?.over("ended");
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
     if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); this.afterPull?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
-    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
+    // A program that filled the screen went with its shell and left it so: what the shell printed before was out of reach, and a drag
+    // still went to the program instead of selecting. Only asked once the last output is read: it may have left by itself.
+    this.term.write("", () => {
+      if (this.disposed) return;
+      const left = this.term.buffer.active.type === "alternate" ? "\x1b[?1049l" : "";
+      this.term.write(`${left}\x1b[?9;1000;1002;1003;1004l\x1b[0m\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
+    });
     this.o.hooks.onExit(code, this.id);
   }
 
