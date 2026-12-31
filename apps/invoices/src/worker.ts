@@ -16,6 +16,7 @@ import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, monthEndIn, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { STATE_NAME } from "./words";
 import { plainMoney, toDecimal } from "./money";
+import { again, follow, KEPT, type MoneyInState, noted, putIn, stateFor, takeOut } from "./moneyIn";
 import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcomingFor } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
 import { undoRepeats } from "./repeatStore";
@@ -27,7 +28,9 @@ import { sumsOf, type Tax } from "./sums";
 import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
 
 /** This app's own action that takes a change back, for the launcher's and the widget's Undo. */
-export interface Undo { action: "invoices.undo.v1"; input: { change: string }; title: string }
+export interface Undo { action: "invoices.undo.v1"; input: { change: string; /** Payments that were taken out of Spending with it. */ moneyIn?: string[] }; title: string }
+/** The same for a payment that was added to Spending, or taken out of it. */
+export interface SpendingUndo { action: "invoices.spending.set.v1"; input: { id: string; payment: string; there: boolean }; title: string }
 /** `detail`: one more sentence, like what happens to a number. */
 export interface Did { message: string; detail?: string; undo: Undo }
 export interface Changed extends Did { invoice: InvoiceOut }
@@ -61,10 +64,12 @@ export type Actions = QuoteActions & CreditActions & {
   "invoices.sent.v1": { input: Which & { sent?: boolean; date?: string }; output: Changed };
   "invoices.paid.v1": { input: Which & { amount?: number | string; date?: string }; output: Changed };
   "invoices.payment.remove.v1": { input: Which & { payment: string }; output: Changed };
+  "invoices.spending.state.v1": { input: Which; output: MoneyInState };
+  "invoices.spending.set.v1": { input: Which & { payment?: string; there?: boolean }; output: { id: string; payment: string; message: string; detail?: string; undo?: SpendingUndo } };
   "invoices.copy.v1": { input: Which & { corrected?: boolean }; output: Changed };
   "invoices.cancel.v1": { input: Which; output: Changed };
   "invoices.delete.v1": { input: Which; output: Did };
-  "invoices.undo.v1": { input: { change?: string; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
+  "invoices.undo.v1": { input: { change?: string; moneyIn?: string[]; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
   "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
   "invoices.setup.v1": { input: { /** The day of an invoice, for the number it would get. */ date?: string }; output: SetupOut };
   "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
@@ -303,7 +308,7 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.payment.remove.v1"(input, ctx) {
-    return onOne(ctx, whichOf(input ?? {}), (d, was) => {
+    const did = await onOne(ctx, whichOf(input ?? {}), (d, was) => {
       const gone = was.payments.find((p) => p.id === input.payment);
       if (!gone) throw refuse("That payment is not here any more.", "not_found");
       if (was.over) throw refuse(`${was.number} no longer counts, so it stays as it is.`, "conflict");
@@ -312,6 +317,30 @@ export default defineWorker<Actions>({
       const inv = d.put(next);
       return { inv, message: `Removed ${plainMoney(gone.amount, was.currency)} from ${was.number}.`, back: `Put the payment on ${was.number} back` };
     });
+    const { says, out } = await follow(ctx, [input.payment]);
+    return { ...did, ...(says ? { detail: says } : {}), ...(out.length ? { undo: { ...did.undo, input: { ...did.undo.input, moneyIn: out } } } : {}) };
+  },
+
+  async "invoices.spending.state.v1"(input, ctx) {
+    const { rows } = await read(ctx, today()), inv = await invoice(ctx, pick(rows, input));
+    if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+    return stateFor(ctx, inv);
+  },
+
+  async "invoices.spending.set.v1"(input, ctx) {
+    const now = today(), { rows } = await read(ctx, now), inv = await invoice(ctx, pick(rows, input));
+    if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+    const p = input.payment === undefined ? [...inv.payments].sort((a, b) => a.date.localeCompare(b.date)).pop() : inv.payments.find((x) => x.id === input.payment);
+    if (!p) throw refuse(input.payment === undefined ? `Nothing is paid on ${inv.number} yet.` : "That payment is not here any more.", "not_found");
+    const there = input.there !== false, about = { id: inv.id, payment: p.id }, money = plainMoney(p.amount, inv.currency), undo = (title: string): { undo: SpendingUndo } => ({ undo: { action: "invoices.spending.set.v1", input: { ...about, there: !there }, title: title.slice(0, TITLE_MAX) } });
+    if (!there) {
+      const r = await takeOut(ctx, p.id);
+      if (r === "gone") throw refuse("That payment is not in Spending.", "not_found");
+      return r === "kept" ? { ...about, message: KEPT } : { ...about, message: `Took ${money} on ${inv.number} out of Spending.`, ...undo(`Add ${money} to money in again`) };
+    }
+    if (inv.over) throw refuse(`${inv.number} no longer counts, so nothing of it is added to Spending.`, "conflict");
+    if (!await putIn(ctx, inv, p)) return { ...about, message: `${money} on ${inv.number} is in Spending already.` };
+    return { ...about, message: `Added ${money} to money in.`, detail: `It is in Spending, on ${shortDay(p.date, now)}.`, ...undo(`Take ${money} out of Spending`) };
   },
 
   async "invoices.copy.v1"(input, ctx) {
@@ -345,7 +374,8 @@ export default defineWorker<Actions>({
       if (!inv) throw refuse("That invoice is not here any more.", "not_found");
       uncredited(inv);
       await unreplace(d, inv);
-      const { detail } = remove(d, inv), back = `Bring back ${inv.number}`;
+      // The money came in all the same: only removing a payment by itself takes it out of Spending.
+      const stays = (await noted(ctx, inv.payments.map((p) => p.id))).length ? " What was paid on it stays in Spending." : "", detail = remove(d, inv).detail + stays, back = `Bring back ${inv.number}`;
       return { message: `Deleted ${inv.number}${forWhom(inv)}.`, detail, undo: undoing(d.remember(), back) };
     });
   },
@@ -353,7 +383,9 @@ export default defineWorker<Actions>({
   async "invoices.undo.v1"(input, ctx) {
     const token = input?.change ?? input?.token, now = today();
     if (typeof token !== "string" || !token) throw refuse("change is needed: the answer of the change has it.");
-    return change(ctx, now, async (d) => {
+    let before: string[] = [], since: Invoice[] = [];
+    const did = await change(ctx, now, async (d) => {
+      before = [];
       const back = await d.undoable(token);
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
@@ -362,6 +394,7 @@ export default defineWorker<Actions>({
       const free = d.book.next === back.next.now, quotes = readBack(back.quotes), credits = creditsBack(back.credits), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
+        before.push(...(inv?.payments ?? []).map((p) => p.id));
         if ((inv?.rev ?? null) !== rev) throw refuse(`${inv?.number ?? was?.number ?? "The invoice"} was changed since, so this can no longer be taken back.`, "conflict");
         if (inv) undone.push(inv);
         if (!was) {
@@ -398,8 +431,13 @@ export default defineWorker<Actions>({
       if (back.setup) { const { next, ...setup } = back.setup; delete d.book.dueEndOfNextMonth; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = keptAgain(d.clients, back.client);
       d.settleNext();
+      since = (await Promise.all(back.invoices.map((i) => d.get(i.id)))).filter((i) => i !== null);
       return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
     });
+    // A payment that is off its invoice with this goes from Spending too, and one that went from there with what is undone comes back.
+    const still = new Set(since.flatMap((i) => i.payments.map((p) => p.id))), said = [(await follow(ctx, before.filter((id) => !still.has(id)))).says];
+    for (const id of (Array.isArray(input.moneyIn) ? input.moneyIn : []).filter((x) => !before.includes(x))) { const inv = since.find((i) => !i.over && i.payments.some((p) => p.id === id)), p = inv?.payments.find((x) => x.id === id); if (inv && p) said.push(await again(ctx, inv, p)); }
+    return { message: [did.message, ...said].filter(Boolean).join(" ") };
   },
 
   async "invoices.handed.v1"(input, ctx) {
