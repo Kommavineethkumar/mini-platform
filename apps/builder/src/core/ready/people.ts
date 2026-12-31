@@ -311,7 +311,7 @@ const members: ReadySpec = {
   tables: {
     members: { one: "member", many: "members", title: "name", fields: { name: "text!", group: "text", state: "choice: Member | Trying it out | Left", phone: "text", email: "email", family: "text", joined: "date", ownFee: "number", notes: "long" }, labels: { family: "Parent or carer", ownFee: "Fee, if not the usual one" } },
     terms: { one: "term", many: "terms", title: "name", fields: { name: "text!", starts: "date!", fee: "number", currency: "text" }, labels: { starts: "First day" } },
-    payments: { one: "payment", many: "payments", title: "how", fields: { member: "link!: members", term: "link!: terms", amount: "number!", paidOn: "date", how: "text", part: "yesno" }, labels: { how: "How it was paid", part: "Only a part, the rest comes later" } },
+    payments: { one: "payment", many: "payments", title: "how", fields: { member: "link!: members", term: "link!: terms", amount: "number!", paidOn: "date", how: "text", part: "yesno", ticked: "yesno" }, labels: { how: "How it was paid", part: "Only a part, the rest comes later" } },
   },
   main: "members",
   views: {
@@ -325,7 +325,7 @@ const members: ReadySpec = {
     members: { lead: js("(r) => face(r.name)"), sub: js('(r) => (view === "fees" ? line(r.group, r.family, term() && !isPaid(r) && gotOf(r) > 0 && `${money(gotOf(r))} came in`) : line(r.group, r.phone || r.email))'), tag: js('(r) => (r.state === "Member" ? "" : r.state)'), side: js('(r) => (view === "fees" && term() && !isPaid(r) ? money(leftOf(r)) : "")'),
       done: js("(r) => isPaid(r)"), tick: js("pay"), ticks: true, tickWord: "Paid", tickOn: "fees" },
     terms: { lead: js("(r) => ring(paidFor(r).length / payers(r).length || 0)"), sub: js('(r) => line(`from ${dateWords(r.starts)}`, r.fee !== null && money(r.fee))'), side: js("(r) => `${paidFor(r).length} of ${payers(r).length} paid`") },
-    payments: { title: js('(r, from) => (from === "terms" ? nameOf("members", r.member) : nameOf("terms", r.term))'), sub: js('(r, from) => line(!from && nameOf("members", r.member), dateWords(r.paidOn), r.how, r.part && "a part")'), side: js("(r) => money(r.amount)") },
+    payments: { title: js('(r, from) => (from === "terms" ? nameOf("members", r.member) : nameOf("terms", r.term))'), sub: js('(r, from) => line(!from && nameOf("members", r.member), dateWords(r.paidOn), r.how, r.part && "a part", twice(r) && "ticked twice, counts once")'), side: js("(r) => money(r.amount)") },
   },
   pages: {
     members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('inOrder().filter((t) => isPaid(r, t)).map((t) => t.name).join(", ")')], ["Has to pay for", js('inOrder().filter((t) => t.starts <= soon() && owes(r, t)).map((t) => t.name).join(", ")')]], texts: ["notes"],
@@ -370,7 +370,9 @@ const who = (is) => rows("members").filter(is);
 const paidFor = (t) => who((r) => isPaid(r, t));
 const toPay = (t) => who((r) => owes(r, t));
 const payers = (t) => who((r) => isPaid(r, t) || owes(r, t));
-const cameIn = (t) => total(linked("payments", "term", t.id), (p) => p.amount);
+/** Two leaders who tick the same member at once both keep a payment. The first one counts. */
+const twice = (p) => p.ticked && linked("payments", "member", p.member).some((x) => x.ticked && x.term === p.term && (x.createdAt - p.createdAt || (x.id < p.id ? -1 : 1)) < 0 && x.id !== p.id);
+const cameIn = (t) => total(linked("payments", "term", t.id), (p) => (twice(p) ? 0 : p.amount));
 /** A tick under Fees is a payment of the fee as it is now, or of what is left of it. Taken off, what settled it goes. */
 function pay(r) {
   const all = TABLES.payments;
@@ -381,7 +383,7 @@ function pay(r) {
     for (const p of had) all.remove(p.id);
     return undoToast(\`Not paid: \${short(r.name)}\`, () => { for (const p of had) all.restore(p); });
   }
-  let p = { member: r.id, term: term().id, amount: leftOf(r), paidOn: today() };
+  let p = { member: r.id, term: term().id, amount: leftOf(r), paidOn: today(), ticked: true };
   // Of an example it is one too.
   if (r.demo) all.examples([p = { ...p, id: \`try\${Date.now()}\` }]); else p = all.add(p);
   undoToast(\`Paid: \${short(r.name)}\`, () => all.remove(p.id));
@@ -402,6 +404,7 @@ function termBar() {
 }`),
   fresh: { members: js("() => ({ joined: today() })"), terms: js("() => ({ starts: today(), fee: term()?.fee ?? null })"),
     payments: js('(given) => { const t = TABLES.terms.get(given.term) || term(), m = TABLES.members.get(given.member); return { term: t?.id, amount: m && t ? leftOf(m, t) || feeOf(m, t) : t?.fee ?? null, paidOn: today() }; }') },
+  own: { payments: ["ticked"] },
   check: { payments: js('(v) => (v.amount < 0 ? "Give an amount of zero or more." : "")'), members: js('(v) => (v.ownFee < 0 ? "Give a fee of zero or more." : "")'), terms: js('(v) => (v.fee < 0 ? "Give a fee of zero or more." : "")') },
   widget: js(`(own) => {
   const t = term();
