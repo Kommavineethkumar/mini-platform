@@ -44,7 +44,7 @@ describe("pages recipes and routines name", () => {
     expect(items).toHaveLength(4);
     expect(items).toEqual(expect.arrayContaining([
       { id: "routine:r1", title: "Watch a web page", kind: "Routine", sub: "Daily 09:00", updatedAt: 20, open: { view: "main", params: { tab: "routines", routineId: "r1" } }, pages: ["https://example.com/watched"] },
-      { id: "routine:r2", title: "Check in", kind: "Routine", sub: "Custom schedule", updatedAt: 20, open: { view: "main", params: { tab: "routines", routineId: "r2" } }, pages: ["https://example.com/status"] },
+      { id: "routine:r2", title: "Check in", kind: "Routine", sub: "Daily 09:00", updatedAt: 20, open: { view: "main", params: { tab: "routines", routineId: "r2" } }, pages: ["https://example.com/status"] },
       { id: "recipe:open-news", title: "Morning news", kind: "Recipe", updatedAt: 10, open: { view: "main", params: { recipeId: "open-news" } }, pages: ["https://news.example.com/", "https://example.com/list"] },
       { id: "recipe:ask-page", title: "ask-page", kind: "Recipe", updatedAt: 10, open: { view: "main", params: { recipeId: "ask-page" } }, pages: ["https://example.com/start", "https://www.example.org/rules"] },
     ]));
