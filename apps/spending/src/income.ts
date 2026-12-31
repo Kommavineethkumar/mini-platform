@@ -237,21 +237,18 @@ export function planIncome(files: readonly FileRead[], kept: readonly Entry[], b
 export function fitsIncome(entries: readonly { date: string }[], kept: ReadonlyMap<string, readonly Entry[]>): void {
   for (const [m, list] of kept) if (list.length + entries.filter((e) => monthOf(e.date) === m).length > IN_MONTH_MAX) throw refuse(`${fullWords(m)} Import the file without the money that came in. Nothing was added.`, "conflict");
 }
-export async function importIncome(ctx: WorkerCtx, files: readonly FileRead[], months: readonly string[], id: string, at: number): Promise<number> {
-  let added = 0;
+/** `done` hears of what each write added, so that it is known when a later one fails. */
+export async function importIncome(ctx: WorkerCtx, files: readonly FileRead[], months: readonly string[], id: string, at: number, done: (n: number) => void): Promise<void> {
   for (let i = 0; i < months.length; i += STEP_MONTHS) {
     const some = months.slice(i, i + STEP_MONTHS);
-    added += await changeIncome(ctx, some, (w) => {
+    done(await changeIncome(ctx, some, (w) => {
       const plan = planIncome(files.map((f) => ({ ...f, came: f.came.filter((r) => some.includes(monthOf(r.date))) })), [...w.months.values()].flat(), w.book);
       plan.entries.forEach((e, n) => { w.put({ ...e, what: oneLine(e.what, WHAT_MAX), id: newId("n"), at: at + n / 1000, from: id }); });
       return plan.entries.length;
-    });
+    }));
   }
-  return added;
 }
-export async function takeBackIncome(ctx: WorkerCtx, id: string): Promise<number> {
+export async function takeBackIncome(ctx: WorkerCtx, id: string, done: (n: number) => void): Promise<void> {
   const months = await incomeMonths(ctx);
-  let gone = 0;
-  for (let i = 0; i < months.length; i += STEP_MONTHS) gone += await changeIncome(ctx, months.slice(i, i + STEP_MONTHS), (w) => w.takeWhere((e) => e.from === id));
-  return gone;
+  for (let i = 0; i < months.length; i += STEP_MONTHS) done(await changeIncome(ctx, months.slice(i, i + STEP_MONTHS), (w) => w.takeWhere((e) => e.from === id)));
 }

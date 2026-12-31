@@ -621,16 +621,21 @@ export default defineWorker<Actions>({
       break;
     }
     let cameHere = 0;
+    const noteCame = (n: number): Promise<void> => change(ctx, [], (d) => {
+      const was = d.imports.find((f) => f.id === id) ?? { id, name, at, count: 0, months: [] };
+      if (n || was.count) d.imported({ ...was, came: n }); else d.imports = d.imports.filter((f) => f.id !== id);
+    });
     // What came in goes in after the entries, noted first with the import, so that taking the import back takes it too.
-    if (came && comes && !stopped) try {
-      await change(ctx, [], (d) => { const was = d.imports.find((f) => f.id === id); d.imported({ ...(was ?? { id, name, at, count: 0, months: [] }), came: comes }); });
-      cameHere = await importIncome(ctx, files.map((f) => f.read), came.months, id, at);
-    } catch (e) {
-      if (!added) throw e;
-      stopped = whyOf(e);
+    if (came && comes && !stopped) {
+      let failed: unknown;
+      try { await noteCame(comes); await importIncome(ctx, files.map((f) => f.read), came.months, id, at, (n) => { cameHere += n; }); } catch (e) { failed = e; stopped = whyOf(e); }
+      // Fewer than was noted: those that are missing were not changed or deleted by the person.
+      if (cameHere !== comes) await noteCame(cameHere).catch(() => { /* What was added is there, and can be taken back. */ });
+      if (failed && !added && !cameHere) throw failed;
     }
     const what = [added || !cameHere ? entriesWord(added) : "", cameHere ? cameIn(cameHere) : ""].filter(Boolean).join(" and ");
-    const message = [stopped ? `Added ${added} of ${entriesWord(whole.entries.length)} from ${name}, then it stopped. ${stopped} Import it again for the rest.` : added || cameHere ? `Added ${what} from ${name}.` : "Nothing was added.", knownWords(alreadyHere + (came?.taken ? came.plan.known : 0))].filter(Boolean).join(" ");
+    const part = [whole.entries.length ? `${added} of ${entriesWord(whole.entries.length)}` : "", comes ? `${cameHere} of ${cameIn(comes)}` : ""].filter(Boolean).join(" and ");
+    const message = [stopped ? `Added ${part} from ${name}, then it stopped. ${stopped} Import it again for the rest.` : added || cameHere ? `Added ${what} from ${name}.` : "Nothing was added.", knownWords(alreadyHere + (came?.taken ? came.plan.known : 0))].filter(Boolean).join(" ");
     return { id, added, alreadyHere, leftOut: leftOf(files, came?.taken).length, months: cameHere ? [...new Set([...touched, ...monthsOf(came?.plan.entries ?? [])])].sort() : touched, message, ...(cameHere ? { moneyIn: cameHere } : {}), ...(added || cameHere ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${what} from ${name}`.slice(0, 80) } } : {}) };
   },
 
@@ -642,7 +647,12 @@ export default defineWorker<Actions>({
     const { out, stopped } = await changeAll(ctx, (e) => e.from === id, (d, gone) => { d.takeAll(gone); d.imports = d.imports.map((f) => (f.id === id ? { ...f, count: Math.max(0, f.count - gone.length) } : f)); return gone.length; }), removed = out.reduce((n, x) => n + x, 0);
     if (stopped) throw refuse(`Took back ${removed} of ${entriesWord(file.count)} from ${file.name}, then it stopped. ${stopped} Take it back again for the rest.`, "conflict");
     // While some of it cannot be taken back the import stays known, and is taken back again for the rest.
-    const cameBack = file.came ? await takeBackIncome(ctx, id) : 0;
+    let cameBack = 0;
+    if (file.came) try { await takeBackIncome(ctx, id, (n) => { cameBack += n; }); } catch (e) {
+      const came = Math.max(0, file.came - cameBack);
+      if (cameBack) await change(ctx, [], (d) => { d.imports = d.imports.map((f) => (f.id === id ? { ...f, came } : f)); }).catch(() => { /* Only the count is off then. */ });
+      throw refuse(`Took back ${[removed ? entriesWord(removed) : "", `${cameBack} of ${cameIn(file.came)}`].filter(Boolean).join(" and ")} from ${file.name}, then it stopped. ${whyOf(e)} Take it back again for the rest.`, "conflict");
+    }
     let categories = 0;
     // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a budget.
     if (!file.made?.length) await change(ctx, [], (d) => { d.imports = d.imports.filter((f) => f.id !== id); });

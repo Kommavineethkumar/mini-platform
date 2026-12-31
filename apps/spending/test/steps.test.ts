@@ -240,3 +240,42 @@ it.each([1, 2, 3, 4, 5, 6])("any order of changes, deletes and undos agrees with
   }
 });
 it("has limits like the real ones", () => { expect(PART / VALUE).toBeCloseTo(640_000 / 1_048_576, 2); expect(BATCH).toBeLessThanOrEqual(4 * VALUE); });
+
+it("says how much of what came in was added when it stops half way, and takes back just that", async () => {
+  const rows = Array.from({ length: 12 }, (_x, m) => `2025-${String(m + 1).padStart(2, "0")}-05,Pay ${m},,${m + 100}`), head = "Date,Description,Debit,Credit";
+  const pays = { text: [head, ...rows].join("\n"), name: "bank.csv", moneyIn: true }, both = { ...pays, text: [head, "2025-01-01,Shop,5,", ...rows].join("\n") }, last = async () => (await run("spending.setup.v1", {})).lastImport?.count;
+  // Noted, six months written, and then no more.
+  stopAt = writes + 3;
+  const half = await run("spending.import.v1", pays);
+  expect(half).toMatchObject({ added: 0, moneyIn: 6, message: "Added 6 of 12 payments that came in from bank.csv, then it stopped. The disk is full. Import it again for the rest." });
+  stopAt = Number.POSITIVE_INFINITY;
+  const rest = await run("spending.import.v1", pays);
+  expect(rest).toMatchObject({ moneyIn: 6 });
+  expect((await run("spending.import.undo.v1", { id: rest.id })).message).toBe("Took back 6 payments that came in from bank.csv.");
+  await run("spending.import.undo.v1", { id: half.id });
+  // The entries went in, and nothing of what came in.
+  stopAt = writes + 3;
+  const one = await run("spending.import.v1", both);
+  expect(one).toMatchObject({ added: 1, message: "Added 1 of 1 entry and 0 of 12 payments that came in from bank.csv, then it stopped. The disk is full. Import it again for the rest." });
+  stopAt = Number.POSITIVE_INFINITY;
+  await run("spending.import.undo.v1", { id: one.id });
+  // Nothing at all: no import is left to take back.
+  stopAt = writes + 1;
+  await expect(run("spending.import.v1", pays)).rejects.toThrow("The disk is full.");
+  stopAt = Number.POSITIVE_INFINITY;
+  expect(await last()).toBeUndefined();
+  // Taking back stops half way too, and goes on where it stopped.
+  const all = await run("spending.import.v1", both);
+  stopAt = writes + 3;
+  await expect(run("spending.import.undo.v1", { id: all.id })).rejects.toThrow("Took back 1 entry and 6 of 12 payments that came in from bank.csv, then it stopped. The disk is full. Take it back again for the rest.");
+  stopAt = Number.POSITIVE_INFINITY;
+  expect((await run("spending.import.undo.v1", { id: all.id })).removed).toBe(6);
+});
+
+it("counts only what it added when another window brought in some of the same meanwhile", async () => {
+  const text = "Date,Description,Debit,Credit\n2025-01-05,Pay,,100\n2025-02-05,Pay,,200\n";
+  meanwhile = async () => { await store.run(worker, "spending.import.v1", { text: text.replace("2025-02-05,Pay,,200\n", ""), name: "other.csv", moneyIn: true }); };
+  const r = await run("spending.import.v1", { text, name: "bank.csv", moneyIn: true });
+  expect(r).toMatchObject({ moneyIn: 1 });
+  expect((await run("spending.import.undo.v1", { id: r.id })).message).toBe("Took back 1 payment that came in from bank.csv.");
+});
