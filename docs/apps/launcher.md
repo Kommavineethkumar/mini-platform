@@ -126,7 +126,7 @@ To ask about something of yours, type `@` and its first letters, like `summarise
 
 You can give a row a short word of your own. Select it, open **Actions** and choose **Give it your own word…**. From then on, typing that word puts it first.
 
-A word has no spaces and at most 20 letters. To change or remove your words, go to **Settings › General**, then **Your command bar**. The same page turns off the things the command bar shows before you type.
+A word has no spaces and at most 20 letters. To change or remove your words, go to **Settings › General**, open **More options** and find **Your command bar**. The same place turns off the things the command bar shows before you type.
 
 ## The keys
 

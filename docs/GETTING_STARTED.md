@@ -23,11 +23,13 @@ What you keep in Mini is stored in a **workspace**. Yours is called **Personal**
 If you don't have Mini yet, [install it](../README.md#install) first.
 
 1. **Start.** On **Welcome to Mini**, keep **For me** and press **Quick start**. Mini adds a set of apps.
-2. **Pick one thing to do.** Under **What do you want to do first?**, choose something like **Write something down**. Or press **Just look around**.
+2. **Pick one thing to do.** Under **What do you want to do first?**, choose something like **Write something down**. If it needs one more app, Mini adds that too. Or press **Just look around**.
 3. **Look at the left side.** This is the sidebar. Your apps are the icons near the top. The last one, a small grid, is **All apps**.
 4. **Find anything.** Press **Search, open or ask** at the top of the sidebar, or press ⌘K on a Mac and Ctrl+K on Windows or Linux. This opens the **command bar**. Type what you want, such as `notes` or `18% of 240`.
 5. **Add an app.** Open **All apps**, press **Library** at the bottom, then press **Install** beside an app you like. Mini shows what the app can use. Press **Install** again to add it.
 6. **Make it yours.** Press the gear, **Settings**, at the bottom of the sidebar. **Appearance** has light, dark and text size.
+
+To bring notes, tasks, calendars or contacts from other apps, open **Settings › General**. Beside **Bring your things from other apps**, press **Choose files**.
 
 To see a short tour, open **Settings › General** and press **Replay tour**. It changes nothing.
 
@@ -103,7 +105,7 @@ You can ignore these if that isn't you: **Terminal** ★, **Editor** ★, **Buil
 
 1. Open **Agent**.
 2. If you see **Connect a model to start**, the agent needs an AI service first. Press **Look now** to use one that is already on your computer, **Add a key** if you have a key from an AI service, or **Get Ollama** for a free one. Your other apps work without this.
-3. Press a suggestion, such as **Sum up my notes**, or write what you want. Then press the **Send** button.
+3. Press a suggestion, such as **Sum up my notes**. Most start at once, and a few wait for you to finish the sentence. Or write what you want and press the **Send** button.
 4. To stop it, press **Stop**.
 
 Say the result you want, not how to get there. For example:
@@ -112,7 +114,7 @@ Say the result you want, not how to get there. For example:
 - "Which of my tasks should I do first?"
 - "Sum up this web page in five lines."
 
-If you don't like what a reply changed, look for **Undo** with that reply. Mini asks once, then you press **Yes, undo**. Things that were sent or deleted outside Mini may not come back.
+If you don't like what a reply changed, look for **Undo** with that reply. Mini asks once more before it puts things back. Things that were sent or deleted outside Mini may not come back.
 
 If you use an online AI service, what you write, and what the agent reads to answer you, goes to that service. Leave out anything you would not want to send.
 
@@ -122,12 +124,12 @@ Looking something up usually needs no permission. Before the agent changes, send
 
 - **Allow once:** yes, this one time.
 - **Don't allow:** no. That step doesn't happen.
-- **Allow for this task:** yes, until this task is finished. It isn't offered for everything.
+- **Allow for this task:** yes, until this task is finished. It isn't offered for everything, and it may be under **More ways to allow**.
 - **More ways to allow:** longer permissions, when there are any. **Allow for a while…** lets you choose how many days.
 
 Not sure? Press **Don't allow**. You can ask the agent again later.
 
-**Requests** lists what is waiting. Most requests run out after about 10 minutes, and then that step doesn't happen.
+To see what is waiting, press the bell, **Inbox**, at the top of the window, or type `what needs me` in the command bar. Most requests run out after about 10 minutes, and then that step doesn't happen.
 
 To take back a permission, open **Settings › Agent › Access**. Under **What you've allowed**, press **Remove**. Mini asks you again next time.
 
@@ -142,11 +144,11 @@ A backup is one locked file with what your apps keep. Make one now, and again fr
 
 **Have Mini do it for you:** beside **Back up automatically**, press **Set up**. Choose **Every day** or **Every week** and a folder. Under **What opens the backups**, choose **A passphrase** and type it, then press **Turn on**.
 
-**What is in it:** your notes, tasks, chats, what your other apps keep, your browsing history, and your Vault if you leave it ticked.
+**What is in it:** your notes and the pictures in them, tasks, chats, what your other apps keep, your settings, your browsing history, and your Vault if you leave it ticked.
 
-**What is not in it:** files on your computer, pictures and PDFs in your notes, your settings, the apps you installed and the permissions you gave. Copy important files yourself.
+**What is not in it:** other files on your computer, PDFs in your notes, the apps themselves, the permissions you gave and settings that belong to this computer. Copy important files yourself.
 
-**Bring it back:** press **Restore from a backup**, choose the file, type your passphrase and press **See what is inside**. Choose what you want, then press **Restore**.
+**Bring it back:** press **Restore from a backup**, choose the file, type your passphrase and press **See what is inside**. Choose what you want, then press **Restore**. On a new computer, press **I have a Mini backup** on **Welcome to Mini** instead.
 
 ## If you get lost
 

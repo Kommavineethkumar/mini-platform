@@ -65,10 +65,10 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 
 **Widgets: see and do things without opening an app.** A widget is a small live card from an app.
 
-* **Add one.** Press **+** beside Widgets in the sidebar. The Widget gallery opens with ready-made sets, such as Plan my day, and every single widget.
+* **Add one.** Point at the lower part of the sidebar and press **Add widget**. Once you have one, press **+** beside Widgets. The Widget gallery opens with ready-made sets, such as Plan my day, and every single widget.
 * **Use it.** Press a card to open it. Tick something off, press its button or type a line in its box. Most of these have Undo.
 * **Change it.** Its **⋯** menu moves it, shows one card at a time, changes how it looks or removes it.
-* **Other places.** Widgets also go to the top bar, the Dashboard and the menu bar (Settings › Appearance › Menu bar).
+* **Other places.** Widgets also go to the top bar, the Dashboard and the menu bar (Settings › Appearance › Menu bar, or System tray on Linux).
 * **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
 * **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
 
@@ -91,7 +91,7 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 
 ![Settings, with a search box and grouped pages](docs/assets/readme/settings.png)
 
-**Undo for agent changes.** Every agent turn that changes files shows a receipt (files, lines added and removed) with Undo. Undo asks once and leaves any file you edited since untouched.
+**Undo for agent changes.** Every agent turn that changes files shows a receipt (files, lines added and removed) with Undo. Undo asks once and leaves any file you edited since untouched. When the turn also changed things in your apps, Undo lists what goes back and you choose.
 
 ### Apps
 
@@ -106,8 +106,13 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 | Recipes, Voice, Builder | Reusable tasks, talking to the agent with a shortcut, making your own app from a blueprint. |
 | Portal, Board, Schedule, Check-ins, Canvas, Creative | Team tools: organisations, a shared task board, the team week, project check-ins, a sketch board and brainstorm sessions. |
 | Dashboard, Island, Remote, System Monitor | Your start page, a live activity strip at the top of the window, a remote control, and how much memory, CPU and disk Mini uses. |
-| Capital, Focus, Moldable, Dusk | Private hours planning, a focus timer, custom views for the inspector and an extra colour theme. |
-| Chromium browser (developer preview) | An optional Chromium browser. Mini downloads Chrome for Testing from Google the first time you use it. |
+| Capital, Focus, Habits, Countdowns | Private hours planning, a focus timer, things to do regularly, and the days until or since something. |
+| Chores, Cookbook, Trips, Belongings, Car and bike | Jobs that come round again, dinners and a shopping list, travel plans, what you own, and care for your car or bike. |
+| People, Keep in touch, Workouts, Watch and read, Flashcards | Contacts, birthdays, exercise, films and books for later, and cards to learn from. |
+| Spending, Bills, Shared costs, Invoices | Where the money goes, what is due next, who owes whom, and invoices to send. |
+| Articles, Text tools, QR codes | Follow sites and save pages to read, tidy and compare text, and make QR codes. |
+| Moldable, Tests, Platform tools, Dusk | Small scripts with views of what comes out, checks for web APIs, what lets the agent use Mini itself, and a plum colour theme. |
+| Chromium · developer preview | An optional Chromium browser. Mini downloads Chrome for Testing from Google the first time you use it. |
 
 ### Recent changes
 
@@ -210,7 +215,7 @@ Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`
 crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desktop · mini-portal · mini-mcp
             · mini-runtime (QuickJS) · mini-caps · mini-store · mini-contract
             · mini-assets (embedded shell and bundled apps) · mini-seal (data at rest) · mini-trust (release verification)
-ui/         kit (tokens, components) · shell (the core UI) · genui
+ui/         kit (tokens, components) · shell (the core UI) · genui · smaller parts that apps share
 sdk/        js (@mini/sdk) · types (@mini/types)
 apps/       Mini's own apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
 packages/   built .minipkg files and their catalog.json go in packages/.local (not in git) and are embedded into the binary
