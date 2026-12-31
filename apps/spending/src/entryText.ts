@@ -104,7 +104,7 @@ const OTHER_NAMES: Record<string, readonly string[]> = {
 };
 
 /** What may stand beside an amount in this currency. Codes count in capitals only: "try", "all" and "pen" are words too. */
-function ownMarks(cash: Cash): { exact: string[]; loose: string[] } {
+export function ownMarks(cash: Cash): { exact: string[]; loose: string[] } {
   const { symbol } = currencyOf(cash.code);
   return { exact: [cash.code, ...(symbol.length === 1 ? [symbol] : []), ...(symbol.endsWith("$") ? ["$"] : [])], loose: [...(symbol.length > 1 ? [symbol] : []), ...(OTHER_NAMES[cash.code] ?? [])].map((m) => m.toLowerCase()) };
 }

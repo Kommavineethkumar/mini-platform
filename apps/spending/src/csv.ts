@@ -6,7 +6,7 @@ import { otherMoney } from "@mini/bring/columns";
 import { NOTE_MAX, type Book, categoryName, type Entry, newestFirst, signed } from "./book";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
-import { oneLine, WHAT_MAX } from "./entryText";
+import { oneLine, ownMarks, WHAT_MAX } from "./entryText";
 import { type Cash, decimalsToShow, readDigits } from "./money";
 import { isOfx, readOfx } from "./ofx";
 import { isQif, readQif } from "./qif";
@@ -187,7 +187,7 @@ function dateParts(cell: string): DateParts | null {
 }
 
 /** Words and letters for which way the money went: "S" and "H" are Soll and Haben, "Af" and "Bij" are Dutch, the last are Chinese. */
-const OUT = /^(?:debit|dr|d|soll|s|af|支出)\.?$/i, INTO = /^(?:credit|cr|c|haben|h|bij|收入)\.?$/i;
+const OUT = /^(?:debit|dr|d|expenses?|withdrawals?|outflow|outgoing|(?:money |paid )?out|soll|s|af|支出)\.?$/i, INTO = /^(?:credit|cr|c|income|deposits?|inflow|incoming|(?:money |paid )?in|haben|h|bij|收入)\.?$/i;
 /** Which way the money went, when the cell is only that word. */
 const wayOf = (cell: string): Way | undefined => (OUT.test(cell) ? "debit" : INTO.test(cell) ? "credit" : undefined);
 
@@ -197,10 +197,22 @@ function wayColumn(rows: readonly (readonly string[])[], taken: readonly number[
   return first.findIndex((_c, i) => { const ways = new Set(taken.includes(i) ? [] : rows.map((r) => wayOf(r[i] ?? ""))); return ways.size === 2 && !ways.has(undefined); });
 }
 
+/** An amount without what this currency is called in letters: "120,00 kr", "Rp50.000", "-RM 12.00". */
+function withoutName(cell: string, cash: Cash): string {
+  const t = cell.trim(), low = t.toLowerCase(), { exact, loose } = ownMarks(cash);
+  const from = /^[-+(\s]*/.exec(t)?.[0].length ?? 0, to = t.length - (/[-)\s]*$/.exec(t)?.[0].length ?? 0);
+  for (const m of [...exact, ...loose].map((x) => x.toLowerCase()).sort((a, b) => b.length - a.length)) {
+    if (low.startsWith(m, from) && /^[\s(+-]*[\d.,]/.test(t.slice(from + m.length))) return t.slice(0, from) + t.slice(from + m.length);
+    // "500/-" ends in a mark, not in a minus.
+    for (const at of [t.length, to]) if (low.slice(0, at).endsWith(m) && /\d\s*$/.test(t.slice(0, at - m.length))) return t.slice(0, at - m.length) + t.slice(at);
+  }
+  return t;
+}
+
 /** An amount as files write it: -12.50, (12.50), 12.50-, +5, ₹1,200.00, 40.00 DR. Its sign, when there is one, is kept. 0 is 0. */
 function readSigned(cell: string, cash: Cash): { minor: number; minus: boolean; way?: Way } | null {
   const way = wayOf(/(?:^|[\d\s])(cr|dr)\.?$/i.exec(cell)?.[1] ?? "");
-  const t = cell.replace(/(cr|dr)\.?$/i, "").replace(/−/g, "-").replace(/(?<![\d.,])(rs\.?|[A-Z]{3})(?![A-Za-z])|(?<=\d)\s*[A-Z]{3}$|[\p{Sc}\s]/giu, "");
+  const t = withoutName(cell.replace(/(cr|dr)\.?$/i, "").replace(/−/g, "-"), cash).replace(/(?<![\d.,])(rs\.?|[A-Z]{3})(?![A-Za-z])|(?<=\d)\s*[A-Z]{3}$|[\p{Sc}\s]/giu, "");
   const inside = /^(?:-(.*)|\+(.*)|\((.*)\)|(.*)-)$/.exec(t);
   const digits = (inside ? inside.slice(1).find((g) => g !== undefined) : t) ?? "";
   const minus = !!inside && inside[2] === undefined;
@@ -301,12 +313,14 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (unnamed >= 0) col.kind = unnamed;
   if (col.what === undefined) { const at = wordsColumn(data.map((l) => l.cells), Object.values(col)); if (at !== undefined) col.what = at; }
   const words = data.map((l) => cell(l, "kind")).filter(Boolean);
-  const kindColumn = words.length > 0 && words.every((w) => wayOf(w));
+  // Beside "Income" and "Expense" there can be a third word, like "Transfer" or "Fee". Without a minus anywhere, the two still say it.
+  const ways = new Set(words.map(wayOf)), kindColumn = words.length > 0 && (!ways.has(undefined) || (unsigned && ways.has("debit") && ways.has("credit")));
+  const moves = kindColumn && words.some((w) => /^expenses?$/i.test(w));
   const split = col.debit !== undefined;
   // "Amount (USD)" says it for every row.
   const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
   const rows = data.map((l) => ({
-    ...(otherHead ? { skip: "currency" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    ...(otherHead ? { skip: "currency" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));

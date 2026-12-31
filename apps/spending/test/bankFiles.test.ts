@@ -82,6 +82,19 @@ describe("a bank's file", () => {
     expect(read("Date,Description,Amount (USD)\n2026-01-13,A,5.00\n", INR)).toEqual({ rows: [], left: ["currency"] });
     expect(read("Date,Remarks,Withdrawal Amount (INR ),Deposit Amount (INR )\n2026-01-13,A,5.00,\n", INR).rows).toEqual([["2026-01-13", 500, ""]]);
   });
+  it("reads an amount written with the letters its currency goes by", () => {
+    const one = (code: string, scale: number, cell: string) => read(`Date;Description;Amount\n2026-12-01;Shop;${cell}\n`, { code, scale }).rows[0]?.[1];
+    for (const cell of ["-120,00 kr", "kr 120,00", "120 kr.", "-kr 120,00"]) expect(one("SEK", 2, cell), cell).toBe(12_000);
+    for (const [code, scale, cell, minor] of [["PLN", 2, "-1 234,50 zł", 123_450], ["IDR", 2, "Rp50.000", 5_000_000], ["MYR", 2, "(RM12.00)", 1200], ["ZAR", 2, "R1 200,00", 120_000], ["JPY", 0, "1,250円", 1250], ["INR", 2, "500/-", 50_000], ["INR", 2, "Rs. 1,23,456.78 Dr", 12_345_678]] as const) expect(one(code, scale, cell), cell).toBe(minor);
+    // Letters that are not this currency's still say nothing that can be trusted.
+    for (const cell of ["120 zł", "ab 120", "12 kr 40"]) expect(one("SEK", 2, cell), cell).toBeUndefined();
+  });
+  it("never takes pay for money spent where the type is a deposit, an income or a transfer and no amount has a minus", () => {
+    const file = (out: string, into: string, more = "") => `Date,Description,Type,Amount\n2026-12-01,Pay,${into},5000.00\n2026-12-02,Shop,${out},12.00\n${more}`;
+    for (const [out, into] of [["Expense", "Income"], ["Withdrawal", "Deposit"], ["Money out", "Money in"], ["OUT", "IN"]] as const) expect(read(file(out, into), USD), out).toEqual({ rows: [["2026-12-02", 1200, "Shop"]], left: ["in"] });
+    expect(read(file("Expense", "Income", "2026-12-03,To savings,Transfer,300.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"]], left: ["in", "move"] });
+    expect(read(file("Debit", "Credit", "2026-12-03,Card,Fee,3.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"], ["2026-12-03", 300, "Card"]], left: ["in"] });
+  });
   it("finds the separator when the words are full of commas", () => {
     const text = "Datum;Verwendungszweck;Betrag\n01.02.2026;Laden, Berlin, Mitte, DE, EC, Karte;-12,50\n02.02.2026;A, B, C, D;-1.234,56\n";
     expect(read(text, EUR).rows).toEqual([["2026-02-01", 1250, "Laden, Berlin, Mitte, DE, EC, Karte"], ["2026-02-02", 123_456, "A, B, C, D"]]);
