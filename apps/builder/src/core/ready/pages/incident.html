@@ -287,13 +287,13 @@ $("post").addEventListener("submit", (e) => {
 /** Only what somebody outside needs: no names and no cause. */
 function forCustomers(i) {
   const said = {
-    "Looking into it": "We are looking into it.", "Found the cause": "We know the cause and are working on the fix.", "Fix is in place": "A fix is in place, and we are watching if it holds.", Over: `It was over at ${clock(endOf(i))}. Everything works again.`,
+    "Looking into it": "We are looking into it.", "Found the cause": "We know the cause and are working on the fix.", "Fix is in place": "A fix is in place, and we are watching if it holds.", Over: `It was over ${dayIn(endOf(i)) === dayIn(i.start) ? "" : `${nearly(dayIn(endOf(i)))} `}at ${clock(endOf(i))}. Everything works again.`,
   }[i.state], next = nextOf(i);
   return [i.title, "", line(i.affects), `It began ${nearly(dayIn(i.start))} at ${clock(i.start)}. ${said}`, next && next > Date.now() ? `You hear from us again by ${clock(next)}.` : "", isOver(i) ? "We are sorry for the trouble." : ""].filter((x, n) => x || n === 1).join("\n");
 }
 function asText(i) {
   return [i.title, line(i.level, i.affects, i.lead && `${i.lead} leads`), isOver(i) ? `Over. It took ${lasts(took(i))}, from ${dateWords(dayIn(i.start))}, ${clock(i.start)}.` : `${i.state}. Going on for ${lasts(took(i))}.`, ...[["Also on it", partsOf("helps", "incident", i.id).map((h) => h.who).join(", ")], ["Why it happened", i.cause], ["What went well", i.well], ["What to do better", i.better]].map(([name, x]) => x && `${name}: ${x}`), "",
-    ...[...updatesOf(i)].reverse().map((u) => `${clock(u.at)} ${line(u.state, u.text !== WORDS[u.state] && u.text, u.who)}`),
+    ...[...updatesOf(i)].reverse().map((u, n, all) => `${dayIn(u.at) === dayIn((all[n - 1] || { at: i.start }).at) ? "" : `${dateWords(dayIn(u.at))}, `}${clock(u.at)} ${line(u.state, u.text !== WORDS[u.state] && u.text, u.who)}`),
     ...(todosOf(i).length ? ["", "To do after", ...todosOf(i).map((t) => `- ${t.done ? "Done: " : ""}${line(t.text, t.who, dateWords(t.due))}`)] : [])].filter((x, n) => x || n > 6).join("\n");
 }
 
