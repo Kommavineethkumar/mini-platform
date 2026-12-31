@@ -3,7 +3,7 @@
 // person, and what happens when this device or the portal does not answer.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Comment, Task } from "../src/core";
 
 const h = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), polls: new Set<() => void>(), kv: new Map<string, unknown>(), kvDown: false, kvFull: false, on: new Map<string, Set<(e: unknown) => void>>(), visible: true, swaps: 0 }));
@@ -50,6 +50,8 @@ const write = (id: string, by: string, body = "Hello", o: Partial<Comment> = {})
   rows.push({ id: `${id}-${rows.length + 1}`, taskId: id, author: { id: `u-${by}`, name: by }, via: null, body, createdAt: rows.length + 1, ...o });
 };
 const roots: HTMLElement[] = [];
+// The board loads an open task's part when it is first used. On a busy computer that alone took longer than these tests wait.
+beforeAll(async () => { await import("../src/TaskSheet"); }, 60_000);
 beforeEach(() => {
   tasks = [task("a"), task("b", { order: 1 })]; said = {}; reads = []; failReads = false; h.kvDown = h.kvFull = false; h.visible = true; h.swaps = 0;
   const counted = () => tasks.map((t) => ({ ...t, commentCount: said[t.id]?.length ?? 0 }));
@@ -196,7 +198,7 @@ it("counts from the visit before, forgets deleted tasks, and marks My tasks too"
   const mine = await open("mine");
   await vi.waitFor(() => expect(mine.querySelector(".mine .new-cm")?.textContent).toBe("2 new comments"));
   const root = await open();
-  expect(mark(root, "a")).toBe("2 new comments");
+  await vi.waitFor(() => expect(mark(root, "a")).toBe("2 new comments"));
   expect((h.kv.get(KEY) as { read: object }).read).toEqual({ a: 1 });
   await openTask(root, "a");
   await vi.waitFor(() => expect(mine.querySelector(".mine .new-cm")).toBeNull());
