@@ -64,9 +64,9 @@ export function GetReady({ title, ready, all, last: before, load, onOpenEvent, o
   const lastDay = last.start === null ? "" : new Date(last.start).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   if (talk.lines.length + last.lines.length + things.items.length === 0) return null;
   return (
-    <div class="get-ready">
+    <div class={`get-ready${who ? "" : " bare"}`}>
       <div class="gr-top">
-        <p class="gr-who">{who}</p>
+        {who && <p class="gr-who">{who}</p>}
         <IconButton icon="x" size={12} label={`Hide what to get ready for ${title}`} title="Hide for this meeting" onClick={onHide} />
       </div>
       <div class="gr-parts">

@@ -92,3 +92,11 @@ it("has what the event was made from ready as well", async () => {
   await settle();
   expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n9" } });
 });
+
+it("with nobody else on it, says nobody and gives the close button no row of its own", async () => {
+  lab.shared.rows = [row("a", { title: "Planning", host: me, start: first, end: first + 3_600_000, repeat: "weekly" })];
+  await start();
+  expect(root.querySelector(".gr-who")).toBeNull();
+  expect(card()?.classList.contains("bare")).toBe(true);
+  expect(buttons().some((b) => b.getAttribute("aria-label") === "Hide what to get ready for Planning")).toBe(true);
+});
