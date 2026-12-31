@@ -6,7 +6,7 @@ import { address } from "./recipes";
 import { fold } from "./text";
 
 /** Signs that would make a heading, a list, a link or thick letters stay the signs they are. */
-const literal = (s: string): string => s.replace(/[\\`*_~[\]<>]|&(?=#?\w+;)/g, "\\$&").replace(/^(\s*)([#+=-])/, "$1\\$2").replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
+export const literal = (s: string): string => s.replace(/[\\`*_~[\]<>]|&(?=#?\w+;)/g, "\\$&").replace(/^(\s*)([#+=-])/, "$1\\$2").replace(/^(\s*\d+)([.)])(?=\s|$)/, "$1\\$2");
 const lines = (s: string, before = ""): string => s.split("\n").map((l) => `${before}${literal(l.trim())}`.trimEnd()).join(before ? "\n" : "  \n");
 const sayDay = (day: string): string => sayDate(Number(day.slice(8)), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4));
 const plural = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
