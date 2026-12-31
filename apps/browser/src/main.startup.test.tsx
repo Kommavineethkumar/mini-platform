@@ -47,6 +47,7 @@ vi.mock("./askDialog", () => ({ startAskDialog: vi.fn() }));
 vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
 vi.mock("./windowMemory", () => ({ startWindowMemory: vi.fn() }));
+vi.mock("./paneFront", () => ({ startPaneFront: vi.fn() })); // paneFront.test.ts has its own reads
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
 vi.mock("./openPdf", () => ({ startOpenPdf: vi.fn() }));
 vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
