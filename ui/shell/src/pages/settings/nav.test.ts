@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { sectionOf } from "./index";
 import { SECTIONS, SETTINGS_NAV, firstSection, isSection, navItemById, navItemOf, navTabOf, sectionEntries, sectionLabel, sectionNames, sectionPath, visibleTabs, type Section } from "./nav";
 import { ROW_IDS, SECTION_KEYWORDS, searchSettings } from "./search";
@@ -104,5 +104,21 @@ describe("search reads the nav's names", () => {
     expect(searchSettings(sections, "tidy tabs")[0]).toMatchObject({ value: "tabs", row: "tab-tidy-auto" });
     expect(searchSettings(sections, "tab memory limit")[0]).toMatchObject({ value: "tabs", row: "tab-memory" });
     expect(searchSettings(sections, "horizontal tabs")[0]).toMatchObject({ value: "tabs", row: "tab-layout" });
+  });
+});
+
+describe("a button in an app that opens Settings", () => {
+  // `sectionOf` sends a section it does not know to General, so a link to an old name opens the wrong page and nothing says so.
+  // "team-rules" and "polls" are windows of their own that the frame opens before Settings does (frame/AppFrame.tsx).
+  it("names a section and a row that are there", () => {
+    const apps = resolve(__dirname, "../../../../../apps"), own = new Set(["team-rules", "polls"]);
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) && !/\.test\./.test(e.name) ? [join(dir, e.name)] : []);
+    const links = readdirSync(apps).flatMap((a) => { try { return files(join(apps, a, "src")); } catch { return []; /* a pack has no source */ } })
+      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/view: "settings", params: \{ section: "([\w-]+)"(?:, row: "([\w-]+)")?/g)].map((m) => ({ at: f.slice(apps.length + 1), section: m[1] ?? "", row: m[2] })));
+    expect(links.length).toBeGreaterThan(20);
+    expect(links.filter((l) => !isSection(l.section) && !own.has(l.section))).toEqual([]);
+    const rows = files(__dirname).map((f) => readFileSync(f, "utf8")).join("\n");
+    expect(links.filter((l) => l.row && !l.row.startsWith("lab") && !rows.includes(`"${l.row}"`))).toEqual([]);
   });
 });
