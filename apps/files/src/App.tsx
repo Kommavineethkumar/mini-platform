@@ -107,6 +107,8 @@ import { useTidy } from "./tidy/useTidy";
 import { useBelongs } from "./belongs/useBelongs";
 import { useTree } from "./tree/useTree";
 import { useTwoFolders } from "./twofolders/useTwoFolders";
+import type { FilesUndo } from "./undo";
+import { asMade } from "./undoLast";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useZip } from "./zip/useZip";
 import { useLayouts } from "./layouts/useLayouts";
@@ -1423,6 +1425,11 @@ export function App() {
     if (file !== null && !holdsDraft(file) && within(file, back)) void openFile(file, true);
     refreshShownFolder(); searchAgain();
   };
+  /** One new item, made here: said with an Undo, which leaves it alone once it was written in. */
+  const madeHere = (out: { path: string; undo?: FilesUndo }, words: string) => {
+    const as = asMade(out.undo);
+    if (as) undoLast.did({ kind: "add", paths: [out.path], as }, words); else mini.ui.toast(words);
+  };
   const duplicateItem = (target: string) => {
     if (!itemsAvailable()) return;
     const draft = holdsDraft(target);
@@ -1430,7 +1437,7 @@ export function App() {
       const out = await api.copy(target);
       if (!current()) return;
       if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this duplicate. Check the folder before trying again.");
-      mini.ui.toast(`Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+      madeHere(out, `Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
       refreshShownFolder();
     });
   };
@@ -1480,7 +1487,7 @@ export function App() {
         if (!current()) return;
         if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this copy. Check the destination before trying again.");
         setPicker(null);
-        mini.ui.toast(`Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+        madeHere(out, `Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
         refreshShownFolder();
         return;
       }
@@ -1716,7 +1723,7 @@ export function App() {
         setNameDialog(null);
         if (workspace === mini.context?.workspace) {
           // The exact creation is confirmed before the optional folder and preview reads.
-          try { mini.ui.toast(`Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
+          try { madeHere(created, `Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
         }
         if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) return;
         const refresh = loadFolder(folder, true);
@@ -1739,7 +1746,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!sameWorkspace()) return;
-        mini.ui.toast(`Created the folder ${name}`);
+        madeHere(made, `Created the folder ${name}`);
         if (pathRef.current !== folder) return;
         // The open file, and an edit in it, stay as they are. The list shows the new folder, whatever it was filtered to.
         setQuery(""); setFilter("all");
@@ -1786,9 +1793,10 @@ export function App() {
             setNameError("Files could not confirm this copy. Your draft is still open. Check the destination before trying again.");
           } else if (mounted.current && activeNameDialog.current === nameDialog) setNameDialog(null);
         };
+        let saved: Awaited<ReturnType<typeof api.create>>;
         try {
-          const created = await api.create(destination, text);
-          if (created?.path !== destination || created.bytes !== bytes) { unconfirmed(); return; }
+          saved = await api.create(destination, text);
+          if (saved?.path !== destination || saved.bytes !== bytes) { unconfirmed(); return; }
         } catch (error) {
           const code = (error as { code?: unknown } | null)?.code;
           if (code !== "timeout" && code !== "network_error" && code !== "not_ready") throw error;
@@ -1797,7 +1805,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!mounted.current || workspace !== mini.context?.workspace) return;
-        mini.ui.toast(`Saved a copy as ${name}`);
+        madeHere(saved, `Saved a copy as ${name}`);
         // With the file itself gone the edits live in the copy now, so the copy opens in its place. Newer typing stays where it is.
         if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === typed) { void loadFolder(folder, true); void openFile(destination, true); return; }
         if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);

@@ -34,6 +34,7 @@ vi.mock("../src/api", () => {
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
       trashItem: (path: string) => { calls.trashItem++; return worker["files.trash.v1"]({ path }, ctx()); },
+      trashIf: (path: string, as: object) => worker["files.trash.v1"]({ path, ...as }, ctx()),
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       lookInTrash: (id: string) => worker["files.trash.look.v1"]({ id }, ctx()),
@@ -469,6 +470,41 @@ const pressUndo = async () => {
   await settle();
 };
 const undoKey = async (target: EventTarget = document.body) => { await key(target, { key: "z", ctrlKey: true }); await settle(); };
+
+it("Undo takes back a duplicate and a new folder, newest first, and leaves one that was written in", async () => {
+  await mount({ "README.md": "# Hello", "old.md": "o" });
+  const z = async () => { await key(root.querySelector('[role="listbox"]'), { key: "z", ctrlKey: true }); await settle(); };
+  await enter("old.md");
+  await opened("old.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Duplicated as README 2.md.", "Undo");
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  await z();
+  expect(rows()).toEqual(["README 2.md", "README.md"]);
+  await pressUndo();
+  expect(rows()).toEqual(["README.md"]);
+  await z();
+  expect(rows()).toEqual(["old.md", "README.md"]);
+
+  await enter("old.md");
+  await opened("old.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  const copy = disk.fake.files.get("old 2.md");
+  if (!copy) throw new Error("no copy");
+  copy.content = "much more"; copy.mtime = 999;
+  await pressUndo();
+  expect(disk.fake.files.get("old 2.md")?.content).toBe("much more");
+  expect(root.textContent).toContain("“old 2.md” changed since, so it was left as it is.");
+});
 
 it("Undo on the Trash line puts the file back and opens it again", async () => {
   await mount({ "README.md": "# Hello", "notes/a.md": "a" });
