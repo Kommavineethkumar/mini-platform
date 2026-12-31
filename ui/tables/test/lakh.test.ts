@@ -1,6 +1,6 @@
-// Amounts written the Indian way: in lakhs and crores, in a CSV and in a workbook.
+// Amounts written the Indian way: in lakhs and crores, in a CSV and in a workbook, and as they are said in a question.
 import { describe, expect, it } from "vitest";
-import { answer } from "../src/ask";
+import { answer, read, say } from "../src/ask";
 import { openTable } from "../src/file/index";
 import type { FileSheet } from "../src/types";
 import { on } from "./askOn";
@@ -23,5 +23,15 @@ describe("a column in lakhs", () => {
     const s = await (await openTable(zip(book(rowsXml([["Name", "Amount"]]) + rows, { formats: [lakh] })), "a.xlsx")).sheet(0);
     expect(s.text(0, 1)).toBe("1,45,00,000");
     expect(answer(s, on(s).sum("Amount")()).all.shown).toBe("1,46,90,000");
+  });
+});
+
+describe("a question about lakhs", () => {
+  it("knows how large the number is", async () => {
+    const s = await csv(amounts), rows = (words: string) => { const q = read(s, words).question; return q ? answer(s, q).rows.length : null; };
+    expect(["amount over 1 lakh", "amount over 1.4 lakhs", "amount above 1.45 lakh", "amount over 1 crore", "amount under 0.1 crore", "amount over 70 thousand"].map(rows)).toEqual([2, 2, 1, 0, 3, 3]);
+    const q = read(s, "amount over 1.15 lakh").question;
+    expect(q && say(s, q).map((p) => p.text).join("")).toContain("₹1,15,001 or more");
+    expect(read(s, "amount over 1 lakh").missed).toEqual([]);
   });
 });
