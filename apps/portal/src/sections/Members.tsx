@@ -16,6 +16,7 @@ import { InvitedList } from "./Invited";
 import type { Invite, InviteCreated, Member } from "../types";
 import { inviteBatchJournal, settledBatch, type InviteBatch } from "../inviteBatchJournal";
 import { Arrive, Panel, TableRows } from "../moves";
+import { hasTyped, leaveTyped, takeTyped } from "../typedKept";
 
 /** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
@@ -52,7 +53,8 @@ export function Members() {
   const [role, setRole] = useState("");
   const [roleHelp, setRoleHelp] = useState(false);
   const dq = useDebounced(q);
-  const [inviting, setInviting] = useState(s.nav.params.invite === "1");
+  // Somebody whose sign-in ended while they were inviting goes on where they were.
+  const [inviting, setInviting] = useState(s.nav.params.invite === "1" || hasTyped(inviteForm(s.account, org, s.me.user.id)));
   const [offboard, setOffboard] = useState<Member | null>(null);
   const [resetting, setResetting] = useState<Member | null>(null);
   /** The person whose row was pressed. A guest sees names only, so there is no page to open for them. */
@@ -429,6 +431,11 @@ export const inviteGives = (o: { people: number; org: string; role: OrgRole; wor
   return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${/^[AEIOU]/.test(ROLE_LABEL[o.role]) ? "an" : "a"} ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
+type InviteAccess = { wsIds: string[]; projectIds: string[] };
+/** The invite form as it was typed, for when the sign-in ends in the middle of it. */
+type InviteTyped = { emails: string[]; draft: string; role: OrgRole; access: InviteAccess; days: string; message: string };
+const inviteForm = (account: string, org: string, user: string) => JSON.stringify(["invite", account, org, bare(user)]);
+
 type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string; /** The one it is for, already in the list. */ mail?: string };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
@@ -443,27 +450,28 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
   const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
   const retryWorkspaceError = useRef(wsRes.error);
   retryWorkspaceError.current = wsRes.error;
-  const [emails, paintEmails] = useState<string[]>(() => parseEmails(mail ?? "").emails);
-  const [draft, paintDraft] = useState("");
+  const formKey = inviteForm(s.account, org, s.me.user.id);
+  const [before] = useState(() => (checkOnly ? undefined : takeTyped<InviteTyped>(formKey)));
+  const [emails, paintEmails] = useState<string[]>(() => before?.emails ?? parseEmails(mail ?? "").emails);
+  const [draft, paintDraft] = useState(before?.draft ?? "");
   const currentEmails = useRef<string[]>(emails);
-  const currentDraft = useRef("");
+  const currentDraft = useRef(draft);
   const setEmails = (next: string[]) => { currentEmails.current = next; paintEmails(next); };
   const setDraft = (next: string) => { currentDraft.current = next; paintDraft(next); };
   const [bad, setBad] = useState<string[]>([]);
-  const [role, paintRole] = useState<OrgRole>("member");
-  const currentRole = useRef<OrgRole>("member");
-  type InviteAccess = { wsIds: string[]; projectIds: string[] };
-  const [access, paintAccess] = useState<InviteAccess>(() => ({ wsIds: workspace && s.org.workspaces.some((w) => bare(w.id) === workspace) ? [workspace] : [], projectIds: [] }));
+  const [role, paintRole] = useState<OrgRole>(before?.role ?? "member");
+  const currentRole = useRef<OrgRole>(role);
+  const [access, paintAccess] = useState<InviteAccess>(() => before?.access ?? ({ wsIds: workspace && s.org.workspaces.some((w) => bare(w.id) === workspace) ? [workspace] : [], projectIds: [] }));
   const currentAccess = useRef(access);
   const { wsIds, projectIds } = access;
-  const [days, paintDays] = useState("7");
+  const [days, paintDays] = useState(before?.days ?? "7");
   const currentDays = useRef(days);
   const projectOptions = (ids: string[]) => checkOnly ? [] : s.org.workspaces
     .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name, workspaceId: bare(w.id) })));
   const offered = projectOptions(wsIds);
   const chosen = projectIds.filter(id => offered.some(p => p.id === id));
-  const [message, paintMessage] = useState("");
-  const currentMessage = useRef("");
+  const [message, paintMessage] = useState(before?.message ?? "");
+  const currentMessage = useRef(message);
   const composingMessage = useRef(false);
   const composingRecipient = useRef(false);
   const setMessage = (text: string) => { currentMessage.current = text; paintMessage(text); };
@@ -473,7 +481,17 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
   const liveScope = useRef(scope);
   liveScope.current = scope;
   const disposed = useRef(false);
-  useEffect(() => { disposed.current = false; return () => { disposed.current = true; }; }, []);
+  // Nothing was made yet, so it is still only typed. One that was closed is over.
+  const unmade = useRef(true);
+  useEffect(() => {
+    disposed.current = false;
+    return () => {
+      if (!checkOnly && !disposed.current && !moved.current && unmade.current && (currentEmails.current.length || currentDraft.current.trim() || currentMessage.current.trim())) {
+        leaveTyped(s.account, formKey, { emails: currentEmails.current, draft: currentDraft.current, role: currentRole.current, access: currentAccess.current, days: currentDays.current, message: currentMessage.current } satisfies InviteTyped);
+      }
+      disposed.current = true;
+    };
+  }, []);
   const running = useRef(false);
   const [operation, setOperation] = useState<"create" | "resume" | "other" | null>(null);
   const busy = operation !== null;
@@ -498,6 +516,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
     setAttempts(null); setNotAttempted([]); setSaved(null); setChecks({}); setEmails([]); setDraft(""); setMessage("");
   }), []);
   const journal = () => inviteBatchJournal(mini.kv, { account: s.account, org, issuer, hostWorkspace });
+  unmade.current = !attempts;
   const batch = useRef<InviteBatch>();
   /** Invitations made here before that nobody knows the outcome of. They hold up new ones, so only then is there something to check. */
   const [unsure, setUnsure] = useState(false);
