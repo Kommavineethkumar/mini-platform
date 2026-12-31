@@ -22,7 +22,8 @@ function plan(body) {
     return toolMsgs.length === 0 ? { tool: ["mcp__fixture__bump", { label: "e2e" }] } : { text: "Counter step finished." };
   }
   // menubar.e2e.mjs: an answer long enough to be seen while it is written.
-  if (/\bslowly\b/i.test(user)) return { text: `First words. ${Array.from({ length: 120 }, (_, i) => `word${i + 1}`).join(" ")} last words.` };
+  // Asked again it takes longer: something is pressed meanwhile, also on a busy computer.
+  if (/\bslowly\b/i.test(user)) return { text: `First words. ${Array.from({ length: /\bslowly again\b/i.test(user) ? 600 : 120 }, (_, i) => `word${i + 1}`).join(" ")} last words.` };
   // With many actions installed the Agent offers an app's own only once the model has asked for them, as a real model does.
   if (/\bnote\b/i.test(user) && !tools.has("notes__create__v1") && tools.has("activate_tools") && !lookup.size) return { tool: ["activate_tools", { namespaces: ["notes"] }] };
   const wantsNote = /\bnote\b/i.test(user) && tools.has("notes__create__v1");
