@@ -240,7 +240,8 @@ function easeInFrame(
       move(this.querySelector("[autofocus]") ?? Array.from(this.querySelectorAll(CAN)).find((el) => focusable(el) && (el as HTMLElement).tabIndex >= 0) ?? null);
     };
     dialog.close = function (this: HTMLDialogElement, value?: string) { close.call(this, value); back(this); };
-    listen.call(doc, "close", (e) => { if (e.target instanceof win.Element) back(e.target); }, true);
+    // Told a moment after it closed: one that was opened again since is not the one that closed.
+    listen.call(doc, "close", (e) => { if (e.target instanceof win.Element && !(e.target as HTMLDialogElement).open) back(e.target); }, true);
   }
   // The page's `:focus` rules hold for the attribute as well, and what the browser itself draws comes first.
   const drawn = new WeakMap<Element, string>();

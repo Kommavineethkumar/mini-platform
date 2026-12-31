@@ -193,6 +193,22 @@ describe("the look in the frame", () => {
     expect(await lost(page(""))).toEqual(["Take it"]);
   });
 
+  it("knows a window that was closed and opened again at once, whose first close is only told afterwards", async () => {
+    // A browser tells of a close a moment later; the test window does it at once, so the page tells it once more.
+    const page = `<!doctype html><html><head></head><body><h1>Milk</h1><button id="go">Change milk</button>
+      <dialog id="d" class="dialog" aria-label="Milk"><button id="keep" onclick="d.close()">Keep</button></dialog>
+      <script>
+      const box = { width: 100, height: 30, top: 0, left: 0, right: 100, bottom: 30, x: 0, y: 0 };
+      window.Element.prototype.getBoundingClientRect = () => box;
+      const d = document.getElementById("d");
+      document.getElementById("go").addEventListener("click", () => {
+        d.showModal(); d.close(); d.showModal();
+        d.dispatchEvent(new window.Event("close"));
+      });
+      </script></body></html>`;
+    expect((await runApp(page, {}, undefined, { kind: "ease" })).ease?.findings.filter((f) => f.kind === "dialog")).toEqual([]);
+  });
+
   it("reads the words of a view that opens with a fade as they end up, where the browser draws no frames", async () => {
     // A copy nobody sees: the fade stands at its faint start until it is taken to its end.
     const page = `<!doctype html><html><head><style>*{background-image:none}body{background-color:rgb(255,255,255);color:rgb(20,20,20)}#more{opacity:.2}</style></head><body>
