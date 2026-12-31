@@ -27,6 +27,14 @@ const car = (x = {}) => run("vehicles.vehicle.v1", { name: "Swift", currency: "I
 const fill = (x = {}) => run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000, ...x });
 
 describe("writing a cost into Spending", () => {
+  it.each([["KWD", 1.234, "1.234"], ["JPY", 3000, "3000"], ["EUR", 12.5, "12.5"]])("keeps an amount in %s to its last decimal, also after a change", async (code, cost, there) => {
+    restore(); start(code);
+    await car({ currency: code }); const { id } = await fill({ cost });
+    await put(id);
+    expect(await spending.rows()).toEqual([`2026-12-24 Fuel ${there} Transport`]);
+    await fill({ id, cost: cost * 2 });
+    expect(await spending.rows()).toEqual([`2026-12-24 Fuel ${cost * 2} Transport`]);
+  });
   it("writes a fill-up and work once, and takes them out again", async () => {
     const { id: swift } = await car(), f = await fill({ day: "yesterday" }), w = await run("vehicles.work.v1", { what: "New tyres", cost: 18400.5 });
     expect(await spending.rows()).toEqual([]);
