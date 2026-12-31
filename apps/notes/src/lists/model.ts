@@ -1,7 +1,7 @@
 // Lists you keep (labs): a search and its filters under a name. Pure: which notes a kept list finds, what it is called by
 // itself, and what is stored. Nothing of the notes is kept in a list, so a note that matches later simply shows up.
 import { folded, searchTerms } from "../accents";
-import { extractTags, hasTag, kindOf, words, type Note, type NoteKind } from "../core";
+import { extractTags, hasTag, kindOf, nameKey, words, type Note, type NoteKind } from "../core";
 import { KIND_ICON, KIND_PLURAL, kindParam } from "../kinds";
 import { hasOpenTasks, quickParam, type QuickFilter } from "../quickFilters";
 
@@ -49,7 +49,7 @@ export function listsOf(v: unknown): KeptList[] {
   const out: KeptList[] = [];
   for (const r of rows.slice(0, MOST_LISTS)) {
     if (!r || typeof r !== "object" || typeof r.id !== "string" || typeof r.name !== "string" || out.some((l) => l.id === r.id)) continue;
-    const tags = Array.isArray(r.tags) ? [...new Set((r.tags as unknown[]).filter((t): t is string => typeof t === "string" && !!t).map((t) => t.toLowerCase()))].slice(0, TAGS_MAX) : [];
+    const tags = Array.isArray(r.tags) ? [...new Set((r.tags as unknown[]).filter((t): t is string => typeof t === "string" && !!t).map(nameKey))].slice(0, TAGS_MAX) : [];
     const look: Look = { query: typeof r.query === "string" ? r.query.slice(0, QUERY_MAX) : "", tags, kind: kindParam(r.kind), quick: quickParam(r.quick) };
     if (isAnything(look)) out.push({ id: r.id, name: cleanName(r.name) || nameOf(look), at: Number.isFinite(r.at) ? r.at : 0, ...look });
   }

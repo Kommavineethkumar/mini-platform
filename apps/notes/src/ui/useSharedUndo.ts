@@ -21,6 +21,8 @@ export function useSharedUndo(
   const box = useRef<{ ta: HTMLTextAreaElement | null; note: string; text: string; lost: boolean }>({ ta: null, note: "", text: "", lost: false });
   /** The box is taking its own history a step back or forward. */
   const own = useRef<"undo" | "redo" | null>(null);
+  /** A word was begun with an input method, and nothing of it is in the log yet. */
+  const begun = useRef(false);
   useLayoutEffect(() => {
     const ta = taRef.current, note = noteKey(selRef.current), text = boxText(draft), b = box.current;
     // A box made anew (back from the preview, say) has no history, and mine may have some.
@@ -60,9 +62,11 @@ export function useSharedUndo(
       e.preventDefault();
       run.current(e.inputType === "historyRedo");
     };
+    const onWord = () => { begun.current = true; };
     root.addEventListener("keydown", onKey);
+    root.addEventListener("compositionstart", onWord);
     root.addEventListener("beforeinput", onBefore);
-    return () => { root.removeEventListener("keydown", onKey); root.removeEventListener("beforeinput", onBefore); };
+    return () => { root.removeEventListener("keydown", onKey); root.removeEventListener("beforeinput", onBefore); root.removeEventListener("compositionstart", onWord); };
   }, []);
   return {
     /** My edit of the open note, as it happens. */
@@ -73,7 +77,8 @@ export function useSharedUndo(
       if (ta && ta === b.ta) { b.text = boxText(after); if (ta.value !== b.text) b.lost = true; }
       if (undoing.current) return;
       l.at(noteKey(selRef.current), before);
-      if (by) l.stepped(before, after, by === "redo", Date.now()); else l.typed(before, after, Date.now());
+      if (by) l.stepped(before, after, by === "redo", Date.now()); else l.typed(before, after, Date.now(), composing() ? (begun.current ? "begins" : "goes on") : undefined);
+      begun.current = false;
     },
     /** Someone else's edit goes into the text box now. */
     joined() { box.current.lost = true; },

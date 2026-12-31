@@ -37,12 +37,13 @@ export class EditLog {
   /** Other notes are read from now on: nothing of these is needed again. */
   forget(): void { this.notes.clear(); this.kept = { done: [], taken: [] }; this.note = ""; }
 
-  typed(before: string, after: string, now: number): void {
+  /** `word`: a word is being put together (Japanese, Chinese, Korean): all of it is one step, however long it takes and whatever it is on the way. */
+  typed(before: string, after: string, now: number, word?: "begins" | "goes on"): void {
     if (before === after) return;
     const { done } = this.kept, last = done.at(-1), letters = Math.abs(after.length - before.length) <= 2;
     this.kept.taken = [];
-    if (last && last.letters && letters && last.after === before && now - last.at < STEP_MS) { last.after = after; last.at = now; return; }
-    done.push({ before, after, at: now, letters });
+    if (last && last.after === before && (word === "goes on" || (!word && last.letters && letters && now - last.at < STEP_MS))) { last.after = after; last.at = now; return; }
+    done.push({ before, after, at: now, letters: letters && !word });
     let room = STEPS_CHARS, from = done.length - 1;
     while (from > 0 && done.length - from < STEPS && (room -= done[from]?.after.length ?? 0) > 0) from--;
     done.splice(0, from);

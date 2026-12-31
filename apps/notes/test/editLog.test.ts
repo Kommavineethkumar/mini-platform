@@ -52,6 +52,13 @@ describe("undo in a note others write in", () => {
     l.typed("one\ntwoab", "**one**\ntwoab", 100); l.typed("**one**\ntwoab", "**one**\ntwoabc", 150);
     expect(["**one**\ntwoabc", "**one**\ntwoab", "one\ntwoab"].map((t) => { const u = l.undo(t); return u.ok && u.text; })).toEqual(["**one**\ntwoab", "one\ntwoab", "one\ntwo"]);
   });
+  it("a word put together with an input method is one step, whatever it was on the way", () => {
+    const l = log();
+    l.typed("one\ntwo", "one\ntwo\u306b", 0, "begins"); l.typed("one\ntwo\u306b", "one\ntwo\u306b\u307b\u3093\u3054", 2_000, "goes on"); l.typed("one\ntwo\u306b\u307b\u3093\u3054", "one\ntwo\u65e5\u672c\u8a9e", 5_000, "goes on");
+    l.typed("one\ntwo\u65e5\u672c\u8a9e", "one\ntwo\u65e5\u672c\u8a9e\u306f", 5_100, "begins");
+    expect(l.undo("one\ntwo\u65e5\u672c\u8a9e\u306f")).toEqual({ ok: true, text: "one\ntwo\u65e5\u672c\u8a9e" });
+    expect(l.undo("one\ntwo\u65e5\u672c\u8a9e")).toEqual({ ok: true, text: "one\ntwo" });
+  });
   it("follows the text box where that took a step back or forward by itself", () => {
     const l = log();
     l.typed("one\ntwo", "one\ntwo pasted", 0);
