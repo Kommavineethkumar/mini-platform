@@ -63,6 +63,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
+  document.getSelection()?.removeAllRanges();
   sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
   calls.emptyTrash = 0; calls.trashItem = 0;
 });
@@ -933,4 +934,73 @@ it.each(["ideas.md", "groceries"])("opens the new file %s ready to write in", as
   await press(buttonIn(root, "Cancel"));
   expect(root.querySelector(".preview-column")?.textContent).toContain("This file is empty");
   expect(buttonIn(root, "Write in it")).not.toBeNull();
+});
+
+/** Ctrl+V, as the browser tells of it: with what the clipboard holds. */
+const paste = async (text: string, files: File[] = [], html = "") => {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { files, getData: (type: string) => type === "text/plain" ? text : type === "text/html" ? html : "" } });
+  await act(() => { (document.activeElement ?? document.body).dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const onList = async (letter: string) => { await key(root.querySelector('[role="listbox"]'), { key: letter, ctrlKey: true }); await settle(); };
+const intoFolder = async (name: string) => { await enter(name); await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(name)); await settle(); };
+
+it("copies a file with Ctrl+C and pastes it with Ctrl+V, here and in another folder, and Undo takes the last one away", async () => {
+  await mount({ "README.md": "# Hello", "archive/k.md": "k" });
+  const wrote = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await enter("README.md");
+  await opened("README.md");
+  await onList("c");
+  expect(wrote).toHaveBeenCalledWith("README.md");
+  await paste("README.md");
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("# Hello");
+  await intoFolder("archive");
+  await paste("README.md");
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("# Hello");
+  expect(root.textContent).toContain("Copied 1 item to “archive”.");
+  await onList("z");
+  expect(disk.fake.files.has("archive/README.md")).toBe(false);
+  expect(disk.fake.files.has("README 2.md")).toBe(true);
+  // Something else was copied since: that is what a paste is about now.
+  expect((await paste("some words")).defaultPrevented).toBe(false);
+  expect(disk.fake.files.has("archive/README.md")).toBe(false);
+  wrote.mockRestore();
+});
+
+it("cuts a file, which stays until it is pasted in another folder, and then moves once", async () => {
+  await mount({ "README.md": "mine", "archive/README.md": "theirs" });
+  const wrote = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await enter("README.md");
+  await opened("README.md");
+  // Words selected on the page are what Ctrl+C is about.
+  const name = root.querySelector(".preview-title h2");
+  if (name) document.getSelection()?.selectAllChildren(name);
+  await onList("c");
+  expect(wrote).not.toHaveBeenCalled();
+  document.getSelection()?.removeAllRanges();
+  await onList("x");
+  expect(disk.fake.files.has("README.md")).toBe(true);
+  await paste("README.md");
+  expect(toasts()).toContain("It is already in this folder. Go to another one to paste there.");
+  await intoFolder("archive");
+  await paste("README.md");
+  expect(disk.fake.files.has("README.md")).toBe(false);
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("theirs");
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  expect((await paste("README.md")).defaultPrevented).toBe(false);
+  wrote.mockRestore();
+});
+
+it("adds files that were copied outside Mini, and leaves a paste into a field alone", async () => {
+  await mount({ "README.md": "# Hello" });
+  const photo = new File(["pixels"], "README.md");
+  root.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+  expect((await paste("a\tb", [photo], "<table></table>")).defaultPrevented).toBe(false);
+  expect((await paste("", [photo])).defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(disk.fake.files.has("README 2.md")).toBe(true));
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  root.querySelector<HTMLInputElement>(".search-row input")?.focus();
+  expect((await paste("", [photo])).defaultPrevented).toBe(false);
 });
