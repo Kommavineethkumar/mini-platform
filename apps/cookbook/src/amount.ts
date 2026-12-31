@@ -51,6 +51,7 @@ const UNITS = {
   stick: plain("stick", "sticks"),
   slice: plain("slice", "slices"),
   rasher: plain("rasher", "rashers"),
+  leaf: plain("leaf", "leaves"),
   piece: plain("piece", "pieces", "pc pcs"),
   head: plain("head", "heads"),
   knob: plain("knob", "knobs"),
