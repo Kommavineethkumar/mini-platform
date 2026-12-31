@@ -25,14 +25,16 @@ export interface UndoHost {
   /** Files put back from a kept folder are as they were before: these changed on disk, and these are gone again. */
   changed: (back: readonly string[], gone: readonly string[]) => void;
   /** A change was made here, or (`undone`: where the item came from and is now) taken back. */
-  heard?: (change: Change, undone?: { from: string; to: string }) => void;
+  heard?: (change: Exclude<Change, { kind: "job" }>, undone?: { from: string; to: string }) => void;
+  /** Takes back a job over several items; the line under the list says how that went. */
+  job: (id: number) => void;
   /** All of it is back. */
   done: (change: Change, path: string) => void;
 }
 
 const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
 
-export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void } {
+export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside them; left out where the view has its own line and Undo. */ did: (change: Change, words?: string) => void; /** The button on that line was pressed (`command toast.action`). */ pressed: () => void; /** This job is taken back, or can't be: what was done before it is next. */ jobGone: (id: number) => void } {
   const now = useRef(host);
   now.current = host;
   const held = useRef<HeldChange[]>([]);
@@ -44,8 +46,9 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
     const last = lastChange(held.current, workspace, Date.now());
     if (!last) return false;
     if (!available()) { mini.ui.toast("Files is still busy with another change. Try Undo again in a moment."); return true; }
+    const { change } = last;
+    if (change.kind === "job") { now.current.job(change.id); return true; }
     void run(async (current) => {
-      const { change } = last;
       if (change.kind === "add") {
         const edited = change.paths.find(now.current.holdsDraft);
         if (edited) throw new Error(`Save or discard your edits to ${edited} first, then undo.`);
@@ -104,9 +107,10 @@ export function useUndoLast(host: UndoHost): { /** `words` with an Undo beside t
 
   return {
     pressed: () => { if (!latest.current()) mini.ui.toast("There is nothing left to undo here."); },
+    jobGone: (id) => { held.current = held.current.filter((h) => h.change.kind !== "job" || h.change.id !== id); },
     did: (change, words) => {
       held.current = holdChange(held.current, change, now.current.workspace, Date.now());
-      now.current.heard?.(change);
+      if (change.kind !== "job") now.current.heard?.(change);
       if (words) mini.ui.toast(words, UNDO);
     },
   };
