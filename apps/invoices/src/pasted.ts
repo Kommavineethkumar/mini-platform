@@ -2,16 +2,19 @@
 // (`share.text`): a list in a note, rows of a table, an event. Each line of words becomes a line of the invoice. A number is only read as a
 // price where the words leave no doubt ("Logo design: 400", "3 x 80", a sign, a column of its own), since a wrong amount on an invoice is
 // worse than an empty box: "Phase 2" and "Hosting 120" stay words. Somebody else may have written them, so they are cut to size. Pure.
+import { isCurrency } from "@mini/types/currencies";
 import { LINES_MAX, WHAT_MAX } from "./invoice";
-import { readAmount, readQuantity } from "./money";
+import { QUANTITY_PARTS, readAmount, readQuantity, share } from "./money";
 
 export interface PastedLine { what: string; quantity: string; price: string }
 
 const TEXT_MAX = 50_000;
 const SIGN = "(?:[€$£¥₹₩₺₽₪]|(?:US|A|C|NZ|S|HK)\\$|Rs\\.?|CHF|[A-Z]{3}(?=\\s?\\d))", NUM = "\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?", END = "(?:\\s?(?:€|£|¥|₹|zł|kr|Kč|[A-Z]{3}))";
 const AMOUNT = `(?:${SIGN}\\s?)?${NUM}${END}?`;
+/** Three digits after a space may be the end of a larger number: "Work 1 234,56" is no price of 234,56. */
+const GROUP = "(?<=(?<!\\d)\\d{1,3}\\s)\\d{3}";
 /** An amount that is plainly money by itself: with a sign or a code, or with cents. */
-const MONEY = `(?:${SIGN}\\s?${NUM}|${NUM}${END}|\\d[\\d.,'’]*[.,]\\d{2})`;
+const MONEY = `(?:${SIGN}\\s?(?:\\d{1,3}(?: \\d{3})+(?:[.,]\\d{1,3})?|${NUM})|(?!${GROUP}(?:,|${END}|[.]\\d+${END}))(?:${NUM}${END}|\\d[\\d.,'’]*[.,]\\d{2}))`;
 const COUNT = "\\d{1,6}(?:[.,]\\d{1,3})?", UNIT = "h|hrs?|hours?|days?|weeks?|months?|pcs?|pieces?|items?|lessons?|sessions?|nights?|pages?|words?|km|miles?";
 const GAP = "\\s*(?:[:;|,=–—-]\\s*)?";
 /** After the price of one: a bracket, and what it comes to. */
@@ -27,8 +30,12 @@ const FIRST = new RegExp(`^(${COUNT})\\s*[xX×]\\s+(\\D.*?)(?:${BEFORE_PRICE}(${
 /** "Logo design, 3, 400": with a space after each comma, or it may be one number. */
 const COMMAS = new RegExp(`^(.*\\D)[,;]\\s+(${COUNT})[,;]\\s+(${AMOUNT})$`);
 const PRICED = new RegExp(`^(.+?)(?:${BEFORE_PRICE}(${AMOUNT})|\\s+(${MONEY}))$`);
+/** Less than nothing, as a discount or money back stands in a list: "-50", "-€50", "€ -50", "(50.00)", "-10%". No price of a line can be that. */
+const MINUS = `[-−–]\\s?${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]\\s?${NUM}`, LESS = new RegExp(`(?:^|[\\s:;,|=(@])(?:[-−–]${AMOUNT}|(?:${SIGN}|[A-Z]{3})\\s?[-−–]${NUM})(?![\\p{L}\\d])`, "u"), LESS_CELL = new RegExp(`^(?:(?:${MINUS})\\s?%?|\\(\\s?${AMOUNT}\\s?\\)|${AMOUNT}[-−])$`);
 const YEAR = /^(?:19|20)\d\d$/;
-const SUM = /^(?:sub\s?-?total|total|grand total|balance(?: due)?|amount due)\b[^\p{L}]*$/iu;
+const SUM = /^(?:sub\s?-?total|(?:grand |net |gross )?total(?: (?:due|amount|price|cost|sum|payable|to pay))?|balance(?: due)?|amount due)\b(?:[\s(]+(?:incl(?:uding|usive of)?|inc|excl(?:uding|usive of)?|ex|with|without|before|after)\b\.? (?:VAT|GST|tax(?:es)?)\b)?[^\p{L}]*$/iu;
+/** "Total EUR", "Total (USD)" */
+const isSum = (what: string): boolean => SUM.test(what.replace(/\b[A-Z]{3}\b/g, (c) => (isCurrency(c) ? "" : c)));
 
 /** Without the marks that a note puts before a line or round a part of it. */
 const bare = (line: string): string => line.replace(/^\s*(?:(?:#{1,6}|>|[-*+•–]|\d{1,3}[.)])\s+)+(?:\[[ xX]\]\s+)?/, "").replace(/(\*\*|__|`)(\S(?:.*?\S)?)\1/g, "$2").trim();
@@ -45,18 +52,25 @@ export function readPasted(text: string, code: string): PastedLine[] {
     return "value" in readAmount(t, code) ? own : own !== t && "value" in readAmount(own, code) ? t : null;
   };
   const count = (raw: string | undefined): string | null => (raw && "value" in readQuantity(raw) ? raw : null);
+  /** What an amount comes to, where it is one in this currency. */
+  const worth = (raw: string | undefined): number | null => { const own = amount(raw), read = own === null ? null : readAmount(own, code); return read && "value" in read ? read.value : null; };
   const line = (what: string, price: string | null, quantity: string | null = null): PastedLine | null => (hasWords(what) ? { what: words(what), quantity: quantity ?? "1", price: price ?? "" } : null);
 
   /** A row of a table: the words, then how many and the price of one, or only the price. What they come to is worked out here. */
   function row(cells: string[]): PastedLine | null {
-    const at = cells.findIndex((c) => hasWords(c) && amount(c) === null), numbers = cells.slice(at + 1).filter((c) => amount(c) !== null || count(c) !== null), [a, b] = numbers;
+    const at = cells.findIndex((c) => hasWords(c) && amount(c) === null), numbers = cells.slice(at + 1).filter((c) => amount(c) !== null || count(c) !== null), [a, b, ...rest] = numbers;
     const what = cells[at];
     if (what === undefined) return null;
-    return b === undefined || a === b ? line(what, amount(a)) : line(what, amount(b), count(a));
+    if (cells.slice(at + 1).some((c) => LESS_CELL.test(c))) return line(what, null);
+    // The same twice is a price and what it comes to, unless a sum behind them says that it is how many and the price of one.
+    const each = worth(b), many = count(a), read = many === null ? null : readQuantity(many), sum = each === null || !read || !("value" in read) ? null : share(read.value, each, QUANTITY_PARTS);
+    const alike = a === b || (each !== null && worth(a) === each);
+    return b === undefined || (alike && (sum === null || !rest.some((c) => worth(c) === sum))) ? line(what, amount(a)) : line(what, amount(b), many);
   }
   function one(raw: string): PastedLine | null {
     if (raw.includes("\t")) return row(raw.split("\t").map((c) => c.trim()).filter(Boolean));
     const s = bare(raw).replace(/\/-$/, "");
+    if (LESS.test(s)) return line(s, null);
     const each = EACH.exec(s), times = TIMES.exec(s) ?? (each && [each[0], each[1], each[2] ?? each[5], each[3], each[4] ?? each[6]]), first = FIRST.exec(s), commas = COMMAS.exec(s), priced = PRICED.exec(s);
     if (times && amount(times[4]) !== null && hasWords(times[1] ?? "")) return line(times[3] ? `${words(times[1] ?? "")} (${times[3]})` : times[1] ?? "", amount(times[4]), count(times[2]));
     if (first && hasWords(first[2] ?? "")) return line(first[2] ?? "", amount(first[3] ?? first[4]), count(first[1]));
@@ -65,10 +79,10 @@ export function readPasted(text: string, code: string): PastedLine[] {
     if (priced && !YEAR.test(priced[2] ?? "") && amount(priced[2] ?? priced[3]) !== null) return line(priced[1] ?? "", amount(priced[2] ?? priced[3]));
     return line(s, null);
   }
-  const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ table: raw.includes("\t"), line: one(raw) }));
+  const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ table: raw.includes("\t") && !raw.split("\t").some((c) => LESS_CELL.test(c.trim())), line: one(raw) }));
   const some = found.some((f) => f.line?.price);
   // A sum under the lines, and the names over the columns, are no work of their own.
-  return found.flatMap(({ table, line: l }) => (!l || SUM.test(l.what) || (some && table && !l.price && l.quantity === "1") ? [] : [l])).slice(0, LINES_MAX);
+  return found.flatMap(({ table, line: l }) => (!l || isSum(l.what) || (some && table && !l.price && l.quantity === "1") ? [] : [l])).slice(0, LINES_MAX);
 }
 
 /** Whether what is pasted into one box is meant for several: more than one line, or a row of a table. */
