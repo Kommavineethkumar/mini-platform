@@ -64,6 +64,16 @@ describe("a choice", () => {
     expect(await mornings(24, 25)).toEqual(["1 bill to pay, 1 to keep or cancel soon and 1 payment coming up", "1 bill to pay"]);
     expect(mini.told[0]).not.toHaveProperty("view.params");
   });
+  it("waits while an earlier payment of the bill is still to pay, and comes once that is marked paid", async () => {
+    const { bill: { id } } = await add("Rent", "1 month", "2026-12-20", { payMyself: true, tellAhead: 30 });
+    expect(await mornings(24, 25)).toEqual(["1 bill to pay", "1 bill to pay"]);
+    await run("bills.paid.v1", { id });
+    expect(await mornings(26, 27)).toEqual(["1 payment coming up", null]);
+  });
+  it("is told beside a last day to cancel that is about the payment after it", async () => {
+    await add("Gym", "1 month", "2026-12-26", { cancelDaysBefore: 30, tellAhead: 1 });
+    expect((await mornings(25, 25))[0]).toBe("1 bill to keep or cancel soon and 1 payment coming up");
+  });
   it("is changed, taken away for the usual, and put back by Undo", async () => {
     const { bill: { id } } = await add("Insurance", "1 year", "2027-02-01"), stored = () => host.kv.get(`bill:${id}`);
     expect(stored()).not.toHaveProperty("tell");

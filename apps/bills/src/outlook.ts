@@ -249,9 +249,9 @@ export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions" |
   const prices = o.priceChanges.filter((c) => !o.decisions.some((d) => d.id === c.id && near(d.by)) && near(c.by ?? c.payment)).length;
   // A bill of my own that I share is said once.
   const shared = team.filter((t) => t.by >= o.today && near(t.by) && !last.some((d) => d.id === t.id)).length;
-  // What this morning says of the same bill already is not said twice.
-  const ahead = coming.filter(({ id }) => !o.bills.some((b) => b.id === id && b.group === "to-pay") && !o.decisions.some((d) => d.id === id && (near(d.by) || (d.freeTrial && near(d.payment))))
-    && !o.priceChanges.some((c) => c.id === id && near(c.by ?? c.payment))).length;
+  // What this morning says of the same payment already is not said twice. A last day to cancel can be about the one after it.
+  const ahead = coming.filter(({ id, date }) => !o.decisions.some((d) => d.id === id && d.payment === date && (near(d.by) || (d.freeTrial && near(d.payment))))
+    && !o.priceChanges.some((c) => c.id === id && c.payment === date && near(c.by ?? c.payment))).length;
   const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last.length > 0 && `${pay ? last.length : billsWord(last.length)} to keep or cancel soon`,
     prices && `${times(prices, "new price")} to look at`, ahead && `${paymentsWord(ahead)} coming up`,
     shared && `${times(shared, "team subscription")} to keep or cancel soon`, questions && `${times(questions, "question")} from your team`].filter(Boolean);
