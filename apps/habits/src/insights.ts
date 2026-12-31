@@ -1,6 +1,6 @@
 // How the habits go over a month, three months or a year: the share done of what was due, by day, week or month, by weekday and by
 // habit, beside the same stretch of time before. Pure: the caller passes the marks and today.
-import { bestRun, type DayState, dayStepOf, doneOn, type Habit, type Marks, nextLength, planned, planOn, type Run, runNow, runText, stateOn, trackedOn } from "./core";
+import { bestRun, type DayState, dayStepOf, doneOn, type Habit, type Marks, nextLength, planned, planOn, type Run, runNow, runText, stateOn, trackedOn, weekStarts } from "./core";
 import { DAY_IDS, type DayId, dateText, dayOf, longDate, monthOf, weekdayName, weekdayOf, weekOf, yearOf } from "./days";
 
 export const RANGES = ["month", "quarter", "year"] as const;
@@ -82,12 +82,17 @@ const withPercent = (s: Share): Part2 => { const p = percent(s); return p === un
 const changeOf = (now: Share, before: Share): number | undefined => { const a = percent(now), b = percent(before); return a === undefined || b === undefined || before.of < ENOUGH ? undefined : a - b; };
 const points = (n: number): string => `${Math.abs(n)} ${Math.abs(n) === 1 ? "point" : "points"}`;
 
-/** The longest runs of days there were, the longest first. A habit counted by the week has them in weeks. */
+/** The longest runs of days there were, the longest first. A habit counted by the week has them in weeks, which begin where they make the best run. */
 export function pastRuns(h: Habit, marks: Marks, today: number, most = 3): PastRun[] {
-  const weeks = planOn(h, today).every === "week", start = Math.min(h.from, marks.first ?? today, today), unit = runNow(h, marks, today).unit;
+  const start = Math.min(h.from, marks.first ?? today, today);
+  if (planOn(h, today).every !== "week") return runsFrom(h, marks, start, false, today, most);
+  return weekStarts(start, marks.week).map((from) => runsFrom(h, marks, from, true, today, most)).reduce((a, b) => ((b[0]?.count ?? 0) > (a[0]?.count ?? 0) ? b : a));
+}
+function runsFrom(h: Habit, marks: Marks, start: number, weeks: boolean, today: number, most: number): PastRun[] {
+  const { unit } = runNow(h, marks, today);
   const all: { count: number; from: number; to: number }[] = [];
   let run: { count: number; from: number; to: number } | null = null;
-  for (let d = weeks ? weekOf(start, marks.week) : start; d <= today; d += weeks ? 7 : 1) {
+  for (let d = start; d <= today; d += weeks ? 7 : 1) {
     const step = dayStepOf(h, marks, d, today);
     if (step === "ends") run = null;
     else if (step === "adds") { const to = weeks ? Math.min(d + 6, today) : d; if (run) { run.count++; run.to = to; } else { run = { count: 1, from: d, to }; all.push(run); } }
