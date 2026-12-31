@@ -92,6 +92,15 @@ describe("loops", () => {
     expect(hitTest(layout, there[0]?.x ?? 0, mid)).toBe("l:1");
   });
 
+  it("keeps the words of the way back off the line that goes there", () => {
+    const doc = flow({ text: "needs changes" }), layout = new Layout(doc);
+    layout.beside = backsOver(doc, loopBacks(doc, boxes(doc)), (s) => layout.path(s), (s) => layout.bounds(s));
+    const there = layout.path(id("l:1"))?.points[0]?.x ?? 0, back = layout.path(id("l:3"));
+    // Half of thirteen letters is far wider than the room between the two lines.
+    expect(Math.abs((back?.mid.x ?? 0) - there)).toBeGreaterThan(50);
+    expect(Math.sign((back?.mid.x ?? 0) - there)).toBe(Math.sign((back?.points[0]?.x ?? 0) - there));
+  });
+
   it("leaves a way back that has a side of its own where it is", () => {
     const doc = flow({ from: { shape: id("a:2"), side: "right" }, to: { shape: id("a:1"), side: "right" } }), layout = new Layout(doc);
     expect(backsOver(doc, loopBacks(doc, boxes(doc)), (s) => layout.path(s), (s) => layout.bounds(s)).size).toBe(0);

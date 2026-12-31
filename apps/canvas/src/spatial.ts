@@ -741,7 +741,7 @@ export class Layout implements World {
   /** `line` as it is drawn: to the side when it is one of `beside`. */
   besides<L extends ConnectorPath | null | undefined>(id: ShapeId, line: L): L | ConnectorPath {
     const by = line && this.beside?.get(id), c = by ? this.doc.get(id) : undefined;
-    return line && by && c && isConnector(c) ? besidePath(line, c.route, by) : line;
+    return line && by && c && isConnector(c) ? besidePath(line, c, by) : line;
   }
   /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
   textRect(id: ShapeId): Rect | undefined {

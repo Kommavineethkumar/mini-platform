@@ -228,16 +228,18 @@ const beside = new WeakMap<ConnectorPath, ConnectorPath>();
 
 /**
  * `line` run `by` to the side of itself, each end moved along the edge it sits on, so it stands next to a line that runs the
- * same way back. Lines that go round, or are held at a point, are left as they are.
+ * same way back. Its words stand on the far side of it, or they would cover that line. Lines that go round, or are held at a
+ * point, are left as they are.
  */
-export function besidePath(line: ConnectorPath, route: Route, by: number): ConnectorPath {
+export function besidePath(line: ConnectorPath, c: Connector, by: number): ConnectorPath {
   const had = beside.get(line);
   if (had) return had;
   const { from, to } = line, a = from.dir, b = to.dir;
   if (!a || !b || line.d !== undefined) return line;
   const f: Anchor = { ...from, p: { x: from.p.x - a.y * by, y: from.p.y + a.x * by } }, t: Anchor = { ...to, p: { x: to.p.x + b.y * by, y: to.p.y - b.x * by } };
-  const curve = line.curve ? curveBetween(f, t) : undefined, points = curve ? curvePoints(curve) : routeBetween(f, t, route);
-  const out: ConnectorPath = { ...line, from: f, to: t, points, ...(curve ? { curve } : {}), mid: pointAlong(points) };
+  const curve = line.curve ? curveBetween(f, t) : undefined, points = curve ? curvePoints(curve) : routeBetween(f, t, c.route);
+  const on = pointAlong(points, c.labelAt), px = textPx(c), half = c.text ? { x: Math.abs(a.y) * (c.text.length * px * 0.27 + 4), y: Math.abs(a.x) * px * LINE * 0.6 } : { x: 0, y: 0 };
+  const out: ConnectorPath = { ...line, from: f, to: t, points, ...(curve ? { curve } : {}), mid: { x: on.x - Math.sign(a.y) * half.x, y: on.y + Math.sign(a.x) * half.y } };
   beside.set(line, out);
   return out;
 }
