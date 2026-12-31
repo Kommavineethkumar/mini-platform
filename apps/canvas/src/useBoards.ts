@@ -10,7 +10,7 @@ import { type Boards, COPY_TITLE, NONE, UNDO_MS, WHOSE, boardChanges, boardRows,
 import { followMoved } from "./move/away";
 import type { BoardEntry, BoardKind, PlacesKv } from "./place";
 import type { NewBoardAsk } from "./NewBoardDialog";
-import { TEAM_BOARD_MISSING, goneWords, isTeamBoard } from "./teamBoards";
+import { TEAM_BOARD_MISSING, goneWords, isTeamBoard, type TeamBoard } from "./teamBoards";
 import type { TeamBoards } from "./useTeamBoards";
 import { placeBoard } from "./usePins";
 
@@ -81,6 +81,10 @@ export interface BoardsApi {
   createForTeam?: () => void;
   /** Ask to share this board of the person's own with the team; absent where it cannot be. */
   share?: () => void;
+  /** Shows the team's boards that were removed; absent where there are none, or the person may only look. */
+  showRemoved?: () => void;
+  /** They are on screen, for RemovedBoards. */
+  removedBoards: { boards: readonly TeamBoard[]; me: string | undefined; back(board: TeamBoard): void; close(): void } | null;
   /** What is being asked, for NewBoardDialog. */
   asking: { ask: NewBoardAsk; busy: boolean; make(title: string, team: boolean): void; close(): void } | null;
   /** The team board on screen was taken off the list: what to say, and the way back for those who may. */
@@ -114,6 +118,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
   const undo = useRef<{ back(): Promise<unknown> } | null>(null);
   const [asking, setAsking] = useState<NewBoardAsk | null>(null);
   const [busy, setBusy] = useState(false);
+  const [listing, setListing] = useState(false);
 
   const real = (): Required<Sidebar> | undefined => { const s = h.current.sidebarApi(); return s?.list && s.upsert && s.remove ? (s as Required<Sidebar>) : undefined; };
   const publish = () => inTurn(async () => {
@@ -262,6 +267,13 @@ export function useBoards(host: BoardsHost): BoardsApi {
     setTimeout(() => { if (undo.current === mine) undo.current = null; after(); }, UNDO_MS + 50);
   };
   const putBack = async (id: string) => { if (!(await h.current.team.putBack(id))) h.current.setToast("That board could not be put back from here."); };
+  /** One of the removed boards is the team's again, and opens. */
+  const bringBack = async (board: TeamBoard) => {
+    setListing(false);
+    if (!(await h.current.team.putBack(board.id))) { h.current.setToast("That board could not be put back from here."); return; }
+    h.current.openBoard(board.id);
+    h.current.toastDone(`“${board.title}” is on the team’s list again.`);
+  };
   const removeTeamBoard = async (id: string) => {
     const board = h.current.team.find(id);
     if (!board || !(await h.current.team.remove(id))) return;
@@ -338,6 +350,8 @@ export function useBoards(host: BoardsHost): BoardsApi {
     canRename: !isTeamBoard(copyBoard) || (!!theirs && !theirs.gone && team.canWrite),
     ...(real() && team.team && team.canWrite ? { createForTeam: () => askNew(true) } : {}),
     ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where, notes: h.current.notes() }) } : {}),
+    ...(real() && team.team && team.canWrite && team.removed.length ? { showRemoved: () => setListing(true) } : {}),
+    removedBoards: listing && team.team && team.canWrite ? { boards: team.removed, me: team.me, back: (b) => quietly(bringBack(b)), close: () => setListing(false) } : null,
     asking: asking && { ask: asking, busy, make: (name, forTeam) => void made(asking, name, forTeam), close: () => setAsking(null) },
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
     create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),
