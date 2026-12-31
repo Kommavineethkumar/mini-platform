@@ -121,11 +121,19 @@ export function plainOrder(a: string, b: string): number {
 }
 /** A line that is a number and nothing else: -10, 1.25, 1,250. */
 const NUMBER = /^[-−+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+/** The same where a comma stands before the decimals: 1,25 and 1.250,50. */
+const COMMA_NUMBER = /^[-−+]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/;
 const worth = (l: string): number => Number(l.trim().replace(/−/, "-").replace(/,/g, ""));
+const swapped = (l: string): string => l.replace(/[.,]/g, (c) => (c === "," ? "." : ""));
+/** What each line is worth, when all of them are numbers written in one way. */
+function worths(all: readonly string[]): ((l: string) => number) | null {
+  if (all.every((l) => NUMBER.test(l.trim()))) return worth;
+  return all.every((l) => COMMA_NUMBER.test(l.trim())) ? (l) => worth(swapped(l)) : null;
+}
 function sort(t: string, lang?: string): string {
-  const by = order(lang), all = filled(t);
+  const by = order(lang), all = filled(t), value = worths(all);
   // Letter by letter, -5 would come before -10 and 1.5 before 1.25.
-  if (all.every((l) => NUMBER.test(l.trim()))) return all.sort((a, b) => worth(a) - worth(b)).join("\n");
+  if (value) return all.sort((a, b) => value(a) - value(b)).join("\n");
   return all.map((l) => ({ l, k: l.trim() })).sort((a, b) => by(a.k, b.k)).map((x) => x.l).join("\n");
 }
 /** Spare empty lines around the text stay out, or the last of them would stand first. */
@@ -144,7 +152,8 @@ function unique(t: string, lang?: string): string {
 function number(t: string): string { let n = 0; return mapLines(t, (l) => (l.trim() ? `${++n}. ${l.trim()}` : l)); }
 /** Items that hold a comma themselves are kept apart by semicolons, which `split` reads back. */
 const comma = (t: string): string => { const all = filled(t).map((l) => l.trim().replace(/[,;]$/, "")); return all.join(all.some((l) => l.includes(",")) ? "; " : ", "); };
-const split = (t: string): string => t.split(t.includes(";") ? /[;\n]/ : /[,،、\n]/).map((x) => x.trim()).filter(Boolean).join("\n");
+/** In a list with a space after its commas, the comma of 1,000 has none and is a part of the number. */
+const split = (t: string): string => t.split(t.includes(";") ? /[;\n]/ : /, /.test(t) ? /(?<!\d),|,(?!\d{3}(?!\d))|[،、\n]/ : /[,،、\n]/).map((x) => x.trim()).filter(Boolean).join("\n");
 
 /** A web address opens another page, or none, once its capitals change, so no step touches them. Looked for only where a word begins: a long text without spaces stays quick. */
 const LINK = /(?<!\S)\S*?(?:https?:\/\/|www\.)\S+/giu;

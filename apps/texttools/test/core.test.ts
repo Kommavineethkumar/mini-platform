@@ -45,6 +45,7 @@ describe("lines", () => {
   });
   it("sorts lines that are only numbers by their value, also below zero", () => {
     expect(run("sort", "-5\n3\n1,250\n-10\n1.5\n1.25\n−7")).toBe("-10\n−7\n-5\n1.25\n1.5\n3\n1,250");
+    expect(run("sort", "1,5\n1.250,50\n-3\n1,25")).toBe("-3\n1,25\n1,5\n1.250,50");
     expect(run("sort", "1.10 b\n1.9 a")).toBe("1.9 a\n1.10 b"); // a chapter, not a sum
   });
   it("removes repeated lines, keeps the first and the empty lines", () => {
@@ -72,6 +73,10 @@ describe("lines", () => {
     const names = "Rao, Meera\nLee, Sam";
     expect(run("comma", names)).toBe("Rao, Meera; Lee, Sam");
     expect(run("split", run("comma", names))).toBe(names);
+  });
+  it("keeps a number with a comma whole in a list, and takes a tight list of numbers apart", () => {
+    expect(run("split", "1,000 apples, 2 pears, 12,5 kg")).toBe("1,000 apples\n2 pears\n12\n5 kg");
+    expect(run("split", "100,200,300")).toBe("100\n200\n300"); expect(run("split", "a,b, 1,250,000")).toBe("a\nb\n1,250,000");
   });
   it("keeps only lines with the words, whatever their capitals, or only as a whole word", () => {
     expect(run("keep", "Art\nstart\nnone", { find: "art" })).toBe("Art\nstart");
