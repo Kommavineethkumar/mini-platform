@@ -83,6 +83,13 @@ describe("phrases", () => {
     expect(span("from november to january", { ...GB, now: day(2026, 2, 10) })).toEqual([day(2025, 11, 1), day(2026, 2, 1)]);
     expect(span("between march and may")).toEqual([day(2026, 3, 1), day(2026, 6, 1)]);
     expect(span("between march and may", { ...GB, now: day(2026, 4, 10) })).toEqual([day(2025, 3, 1), day(2025, 6, 1)]);
+    // A year said once, at the end, is for both.
+    expect(span("from march to may 2025")).toEqual([day(2025, 3, 1), day(2025, 6, 1)]);
+    expect(span("photos between 3 march and 5 may 2023")).toEqual([day(2023, 3, 3), day(2023, 5, 6)]);
+    expect(span("from november to january 2025")).toEqual([day(2024, 11, 1), day(2025, 2, 1)]);
+    expect(span("from november to january")).toEqual([day(2025, 11, 1), day(2026, 2, 1)]);
+    expect(span("from march 2025 to may")).toEqual([day(2025, 3, 1), day(2026, 6, 1)]);
+    expect(span("from 5/3/26 to 1/2/26")).toEqual([day(2026, 2, 1), day(2026, 3, 6)]);
   });
 
   it("counts back", () => {
