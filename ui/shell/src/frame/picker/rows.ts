@@ -41,7 +41,8 @@ export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
   return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
 }
 
-const words = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+/** An app from outside can leave a name out: that is no reason for the whole list to fall over. */
+const words = (s: string | undefined) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 /**
  * The bare actions a command in `rows` already is: the same action by the same name, with nothing filled in for the person.
  * One of the two says it all, so only the command is listed. So does an app's own list ("Search notes") for the actions of that app
