@@ -78,6 +78,7 @@ export function App() {
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [stamp, setStamp] = useState(0), [limit, setLimit] = useState(PAGE);
   const [text, setText] = useState(""), [newest, setNewest] = useState<string | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [settings, setSettings] = useState(false), [copies, setCopies] = useState({ any: false, open: false }), [first, setFirst] = useState(0), [wish, setWish] = useState<StartFrom | "now" | null>(null);
+  const [linked, setLinked] = useState<{ key: string } | { plan: string } | null>(null), typed = useRef(false);
   const [importing, setImporting] = useState<{ files?: BroughtFile[] } | null>(null);
   const page = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), line = useRef<HTMLInputElement>(null), asked = useRef(0), wanted = useRef(limit);
   wanted.current = limit;
@@ -113,6 +114,8 @@ export function App() {
       mini.onViewParams((p, handoff) => {
         if (asksFirstStep(p)) setFirst((n) => n + 1);
         if (typeof p.workout === "string") setTrail([{ at: "workout", id: p.workout }]);
+        // The way back from an event in Schedule. A pane that is drawn again stays where the person went since.
+        if (typeof p.plan === "string" && !handoff?.resume) setLinked({ plan: p.plan });
         if (p.plans === true) { setTab("plans"); setTrail([]); }
         if (typeof p.exercise === "string") setTrail([{ at: "exercise", id: p.exercise }]);
         // A pane that is drawn again hears what it was opened with once more: that begins no second workout.
@@ -174,16 +177,17 @@ export function App() {
   };
   const home = (): void => { openers.current = []; setTrail([]); setTab("workouts"); top(); focusSoon(() => column.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
 
-  // One that is linked to something in another app, once the lists are here.
-  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
-  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  // One that is linked to something in another app, or the plan an event is for, once the lists are here.
+  useEffect(() => mini.shared?.onOpen((key) => setLinked({ key })), []);
   useEffect(() => {
     if (linked === null || !data) return;
-    const id = mineId(linked), plan = data.plans.find((p) => p.id === id), missing = new Error("That workout is not there any more.");
-    const to = (there: Screen): void => { openers.current = []; setTrail([there]); setTab(plan ? "plans" : "workouts"); setToasts([]); top(); };
+    const named = "plan" in linked, id = named ? linked.plan : mineId(linked.key), plan = data.plans.find((p) => p.id === id), missing = new Error(`That ${named ? "plan" : "workout"} is not there any more.`);
+    // A workout under way stays under it: the way back leads there.
+    const to = (there: Screen): void => { openers.current = []; setTrail(work ? [{ at: "now" }, there] : [there]); setTab(plan ? "plans" : "workouts"); setToasts([]); top(); };
     setLinked(null);
     if (typed.current || windowOpen()) fail(new Error("Finish or close what is open in Workouts first."));
     else if (plan) to({ at: "plan", plan });
+    else if (named) { if (!work) setTab("plans"); fail(missing); }
     else if (!id) fail(missing);
     else call("workouts.get.v1", { id }).then(() => to({ at: "workout", id }), (e) => fail(isGone(e) ? missing : e));
   }, [linked, data]);
