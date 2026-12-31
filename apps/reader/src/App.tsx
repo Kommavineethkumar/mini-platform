@@ -46,6 +46,7 @@ import { asksForSample, SAMPLE_NAME, SAMPLE_PATH } from "./sample/start";
 import { useOwnView } from "./useOwnView";
 import { useHoldPlace } from "./useHoldPlace";
 import { useSpot } from "./useSpot";
+import { useCarryView } from "./carryView";
 import { useFolderPdfs } from "./sample/useFolderPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -847,6 +848,7 @@ export function App() {
   const go = useCallback((n: number) => session.goto(n), []);
   // The way back after a jump (jumpBack.ts). Turning pages is not one; every other move by a press says so first.
   const jump = useJumpBack({ session, view: () => ui.current.view(), pages: pagesHandle, stage: scroller, block: blockTarget, say: (t) => say(t) });
+  useCarryView({ session, view, seq, shown: view === "page" ? ready : reflowOn, pages: pagesHandle, stage: scroller, block: blockTarget });
   // The line on its page a PDF was left at (spot.ts), not while something of its own is over the pages.
   const spot = useSpot({ session, view, shown: view === "page" ? ready : reflowOn, off: presenting || fill.on || cover.on || draw.on, placed: () => !!places.pinned, pages: pagesHandle, stage: scroller, block: blockTarget });
 
