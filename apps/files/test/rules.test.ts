@@ -199,3 +199,14 @@ it("the rules go along when their folder, or the one they fill, gets another nam
   f.put("Inbox/a.txt"); await f.settle();
   expect(f.paths()).toEqual(["Done/a.txt", "Done/o", "Inbox/k"]);
 });
+
+it("what the rules did can still be undone after a folder of it was renamed", async () => {
+  const f = start({ "In/old.txt": "o", "Pics/p.png": "p" }, [rule(move("Pics"), { kinds: ["pictures"] })]);
+  await f.run(); f.put("In/new.png", "n");
+  const id = (await f.settle()).runs[0] ?? "";
+  await worker["files.rename.v1"]({ path: "Pics", name: "Photos" }, f.ctx);
+  await worker["files.rename.v1"]({ path: "In", name: "Inbox" }, f.ctx);
+  expect(f.record(id)).toMatchObject({ folder: "Inbox", entries: [{ from: "Inbox/new.png", to: "Photos/new.png" }] });
+  expect(await f.undo(id)).toMatchObject({ back: 1, left: [], text: "All of it is undone.", folder: "Inbox" });
+  expect(f.paths()).toEqual(["Inbox/new.png", "Inbox/old.txt", "Photos/p.png"]);
+});

@@ -79,6 +79,11 @@ export function readRun(raw: unknown): Run | undefined {
   const r = raw as Run | null;
   return r && isText(r.id) && isText(r.folder) && typeof r.at === "number" && Array.isArray(r.entries) ? r : undefined;
 }
+/** A folder moved: the same run with every place in it as it is now, or nothing when it was not about that folder. */
+export function movedRun(run: Run, moved: (path: string) => string): Run | undefined {
+  const next: Run = { ...run, folder: moved(run.folder), entries: run.entries.map((e) => ({ ...e, from: moved(e.from), ...(e.to ? { to: moved(e.to) } : {}), ...(e.made ? { made: e.made.map(moved) } : {}) })) };
+  return JSON.stringify(next) === JSON.stringify(run) ? undefined : next;
+}
 export const inTrash = (path: string): boolean => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
 
 // ---- does it fit

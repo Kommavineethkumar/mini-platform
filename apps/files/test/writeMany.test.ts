@@ -127,3 +127,11 @@ it("an undo that could move nothing says so, and can be tried again", async () =
   shut = false;
   expect(await undo(f, out)).toMatchObject({ putAway: 2 });
 });
+
+it("an undo finds the files after their folder was renamed", async () => {
+  const f = fakeCtx({ "x.md": "x" }), out = await write(f, "Backups/Notes", [file("a.md"), file("b.md")]);
+  await worker["files.rename.v1"]({ path: "Backups/Notes", name: "Old notes" }, f.ctx);
+  await worker["files.rename.v1"]({ path: "Backups", name: "Kept" }, f.ctx);
+  expect(await undo(f, out)).toMatchObject({ folder: "Kept/Old notes", putAway: 2, leftCount: 0, foldersRemoved: 2, text: "Moved 2 files from “Old notes” to Trash." });
+  expect(here(f)).toEqual(["x.md"]);
+});

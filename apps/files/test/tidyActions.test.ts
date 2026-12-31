@@ -244,3 +244,12 @@ it("looks a folder up once, however many files go into it", () => {
   // A folder of 50,000 files took minutes when each file went through all the names.
   expect(looked / entries.length).toBeLessThan(100);
 });
+
+it("can still be undone after its folder, or one above it, was renamed", async () => {
+  const f = fakeCtx({ "Up/D/a.png": "aa", "Up/D/b.md": "b" }), out = await apply(f, { path: "Up/D" });
+  await worker["files.rename.v1"]({ path: "Up/D", name: "Sorted" }, f.ctx);
+  await worker["files.rename.v1"]({ path: "Up", name: "Down" }, f.ctx);
+  expect(paths(f)).toEqual(["Down/Sorted/Documents/b.md", "Down/Sorted/Pictures/a.png"]);
+  expect(await undo(f, out)).toMatchObject({ path: "Down/Sorted", putBack: 2, leftCount: 0, foldersRemoved: 2 });
+  expect(paths(f)).toEqual(["Down/Sorted/a.png", "Down/Sorted/b.md"]);
+});
