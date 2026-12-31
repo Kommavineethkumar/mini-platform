@@ -121,6 +121,25 @@ it.each([false, true])("keeps Peek local through refresh until promotion (privat
   expect(b.tabs.value.tabs.find(t => t.id === "peek")).toMatchObject({ title: "Preview", private: privateTab });
 });
 
+it("a title that changed in another window is one changed tab here, not two hundred", async () => {
+  const a = await frame("a"), b = await frame("b");
+  await a.dispatch({ type: "createGroup", id: "g", name: "Work", color: "#3b82f6" }, ...Array.from({ length: 200 }, (_, i) => ({ type: "open" as const, id: `t${i}`, url: `https://site${i}.example/`, title: `Page ${i}`, now: i })));
+  await b.refreshTabs();
+  const before = a.tabs.value;
+  await b.dispatch({ type: "update", id: "t7", patch: { title: "New title" } });
+  await a.refreshTabs();
+  // The tab strip, the sidebar and the address bar do their work again for each tab that is a new object.
+  const changed = a.tabs.value.tabs.filter((t, i) => t !== before.tabs[i]);
+  expect(changed.map((t) => t.title)).toEqual(["New title"]);
+  expect(a.tabs.value.groups).toBe(before.groups);
+  // A change of the group alone leaves every tab as it was.
+  await b.dispatch({ type: "renameGroup", id: "g", name: "Home" });
+  const list = a.tabs.value.tabs;
+  await a.refreshTabs();
+  expect(a.tabs.value.groups[0]?.name).toBe("Home");
+  expect(a.tabs.value.tabs).toBe(list);
+});
+
 it("keeps both opens when two views write from the same snapshot", async () => {
   const source = await frame("source");
   const destination = await frame("destination");
