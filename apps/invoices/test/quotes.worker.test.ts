@@ -222,6 +222,16 @@ describe("the invoice a quote becomes", () => {
     expect((await run("invoices.quote.delete.v1", { id: q.id })).detail).toBe("Invoice 2026-002 stays. Its number stays used. The next quote is Q-0002.");
     expect(await invoices()).toHaveLength(3);
   });
+  it("is said to be cancelled once it is", async () => {
+    const q = await sent(), { invoice } = await run("invoices.quote.invoice.v1", { id: q.id });
+    await run("invoices.sent.v1", { id: invoice.id });
+    expect(await run("invoices.quote.get.v1", { id: q.id })).not.toHaveProperty("invoiceCancelled");
+    const off = await run("invoices.cancel.v1", { id: invoice.id });
+    expect(await run("invoices.quote.list.v1", {})).toMatchObject({ toInvoice: 0, quotes: [{ invoice: { number: "2026-001" }, invoiceCancelled: true }] });
+    expect(await run("invoices.quote.invoice.v1", { id: q.id })).toMatchObject({ already: true, message: "Q-0001 became invoice 2026-001 already, which was cancelled. Copy that one for a new invoice." });
+    await undo(off);
+    expect(await run("invoices.quote.get.v1", { id: q.id })).not.toHaveProperty("invoiceCancelled");
+  });
   it("is refused from a draft and a declined one, with what to do", async () => {
     const q = await create();
     expect(await refusal("invoices.quote.invoice.v1", { id: q.id })).toBe("Q-0001 is still a draft. Mark it as sent or accepted first.");

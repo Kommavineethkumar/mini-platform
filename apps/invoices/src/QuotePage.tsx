@@ -86,7 +86,7 @@ export function QuotePage({ id, version, onGone, ...on }: QuoteActs & { id: stri
       </div>
       {error && <ErrorNote error={error} />}
       {lacks && <p class="lacks" data-flip-key="lacks"><span>{lacks.text}</span> <LinkButton size="inline" onClick={() => (lacks.where === "edit" ? on.onEdit(q) : on.onDetails())}>{lacks.label}</LinkButton></p>}
-      {q.invoice && <p class="muted note-line" data-flip-key="invoice">Became invoice <LinkButton size="inline" onClick={() => q.invoice && on.onOpenInvoice(q.invoice.id)}>{q.invoice.number}</LinkButton></p>}
+      {q.invoice && <p class="muted note-line" data-flip-key="invoice">Became invoice <LinkButton size="inline" onClick={() => q.invoice && on.onOpenInvoice(q.invoice.id)}>{q.invoice.number}</LinkButton>{q.invoiceCancelled ? ", which was cancelled. Open it to use it for a new invoice." : ""}</p>}
       {q.invoiceDeleted && <p class="muted note-line" data-flip-key="invoice">{`Invoice ${q.invoiceDeleted}, which was made from it, was deleted.${toBill ? " You can make another." : ""}`}</p>}
       {q.reason && <p class="muted note-line said" data-flip-key="reason">{`They said: ${q.reason}`}</p>}
       {q.corrects && draft && <p class="muted note-line" data-flip-key="corrects">{`It takes the place of ${q.corrects.number} once you mark it as sent.`}</p>}
