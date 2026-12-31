@@ -50,6 +50,31 @@ pub(super) fn append(path: &Path, data: &[u8]) -> Result<()> {
     append_with(path, data, PUT)
 }
 
+/// Give the file or folder at `from` the name `to`, only if nothing has it: looking first and renaming then would replace what
+/// took the name in between. A disk that cannot do it in one step gets the plain rename.
+pub(super) fn rename_new(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (old, new) = (name(from)?, name(to)?);
+        // SAFETY: both names end in a NUL and outlive the call.
+        #[cfg(target_os = "linux")]
+        let done = unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, old.as_ptr(), libc::AT_FDCWD, new.as_ptr(), libc::RENAME_NOREPLACE) };
+        // SAFETY: as above.
+        #[cfg(target_os = "macos")]
+        let done = unsafe { libc::renamex_np(old.as_ptr(), new.as_ptr(), libc::RENAME_EXCL) };
+        if done == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)) {
+            return Err(error);
+        }
+    }
+    std::fs::rename(from, to)
+}
+
 fn create_with(path: &Path, data: &[u8], put: Put) -> Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     put(&mut file, data).inspect_err(|_| {

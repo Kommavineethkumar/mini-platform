@@ -809,6 +809,34 @@ async fn rename_over_a_file_that_somebody_saved_meanwhile_is_refused() {
     assert_eq!(e.detail.as_ref().unwrap()["reason"], "changed");
 }
 
+/// Two windows of the same app, or an app and the person's own rule, at the same moment.
+#[tokio::test]
+async fn two_renames_to_one_name_at_once_never_cost_a_file() {
+    let f = fx();
+    let conflict = |r: MiniResult<Value>| r.err().map(|e| (e.code, e.detail.unwrap()["reason"].clone()));
+    for n in 0..400 {
+        for name in ["one", "two"] {
+            std::fs::write(f.ws.join(name), name).unwrap();
+        }
+        // To a name that nothing has: one gets it, and the other's file stays where it was.
+        let new = format!("new {n}");
+        let (a, b) = tokio::join!(f.call("rename", json!({"from": "one", "to": new})), f.call("rename", json!({"from": "two", "to": new})));
+        let (left, refused) = if a.is_err() { ("one", a) } else { ("two", b) };
+        assert_eq!(conflict(refused), Some((ErrorCode::Conflict, json!("destination_exists"))), "round {n}");
+        assert_eq!(std::fs::read_to_string(f.ws.join(left)).unwrap(), left);
+
+        // Two safe saves that both read the same file: the second is told that it changed.
+        for name in ["one", "two"] {
+            std::fs::write(f.ws.join(name), format!("saved by {name}")).unwrap();
+        }
+        std::fs::write(f.ws.join("sheet.csv"), "before").unwrap();
+        let st = f.call("stat", json!({"path": "sheet.csv"})).await.unwrap();
+        let put = |from: &str| json!({"from": from, "to": "sheet.csv", "overwrite": true, "was": {"size": st["size"], "mtime": st["mtime"]}});
+        let (a, b) = tokio::join!(f.call("rename", put("one")), f.call("rename", put("two")));
+        assert_eq!(conflict(if a.is_err() { a } else { b }), Some((ErrorCode::Conflict, json!("changed"))), "round {n}");
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn rename_over_a_file_keeps_who_may_read_it() {
