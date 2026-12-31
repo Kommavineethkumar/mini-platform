@@ -74,6 +74,11 @@ describe("lines", () => {
     expect(run("comma", names)).toBe("Rao, Meera; Lee, Sam");
     expect(run("split", run("comma", names))).toBe(names);
   });
+  it("adds words in front of each line and behind it, and leaves empty lines empty", () => {
+    expect(run("add", "milk\n\n bread", { find: "- [ ] " })).toBe("- [ ] milk\n\n- [ ]  bread"); expect(run("add", "a\nb", { find: "'", with: "'," })).toBe("'a',\n'b',");
+    expect([stepTitle({ do: "add", find: "> " }), stepTitle({ do: "add", with: ";" }), stepTitle({ do: "add", find: "(", with: ")" })]).toEqual(["Add “> ” in front", "Add “;” behind", "Add “(” in front and “)” behind"]);
+    expect(stepProblem({ do: "add" })).toContain("Say what to add"); expect(stepProblem({ do: "add", with: "x" })).toBeNull();
+  });
   it("keeps a number with a comma whole in a list, and takes a tight list of numbers apart", () => {
     expect(run("split", "1,000 apples, 2 pears, 12,5 kg")).toBe("1,000 apples\n2 pears\n12\n5 kg");
     expect(run("split", "100,200,300")).toBe("100\n200\n300"); expect(run("split", "a,b, 1,250,000")).toBe("a\nb\n1,250,000");

@@ -63,7 +63,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -78,6 +78,7 @@
                     "comma",
                     "split",
                     "keep",
+                    "add",
                     "sentence",
                     "title",
                     "upper",
@@ -87,12 +88,12 @@
                 },
                 "find": {
                   "type": "string",
-                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                   "maxLength": 500
                 },
                 "with": {
                   "type": "string",
-                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                   "maxLength": 500
                 },
                 "wholeWords": {
@@ -335,7 +336,7 @@
                     "properties": {
                       "do": {
                         "type": "string",
-                        "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                        "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                         "enum": [
                           "spaces",
                           "blank",
@@ -350,6 +351,7 @@
                           "comma",
                           "split",
                           "keep",
+                          "add",
                           "sentence",
                           "title",
                           "upper",
@@ -359,12 +361,12 @@
                       },
                       "find": {
                         "type": "string",
-                        "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                        "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                         "maxLength": 500
                       },
                       "with": {
                         "type": "string",
-                        "description": "For replace: what comes in their place. Empty takes them away.",
+                        "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                         "maxLength": 500
                       },
                       "wholeWords": {
@@ -425,7 +427,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -440,6 +442,7 @@
                     "comma",
                     "split",
                     "keep",
+                    "add",
                     "sentence",
                     "title",
                     "upper",
@@ -449,12 +452,12 @@
                 },
                 "find": {
                   "type": "string",
-                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                   "maxLength": 500
                 },
                 "with": {
                   "type": "string",
-                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                   "maxLength": 500
                 },
                 "wholeWords": {
@@ -494,7 +497,7 @@
                   "properties": {
                     "do": {
                       "type": "string",
-                      "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                      "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                       "enum": [
                         "spaces",
                         "blank",
@@ -509,6 +512,7 @@
                         "comma",
                         "split",
                         "keep",
+                        "add",
                         "sentence",
                         "title",
                         "upper",
@@ -518,12 +522,12 @@
                     },
                     "find": {
                       "type": "string",
-                      "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                      "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                       "maxLength": 500
                     },
                     "with": {
                       "type": "string",
-                      "description": "For replace: what comes in their place. Empty takes them away.",
+                      "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                       "maxLength": 500
                     },
                     "wholeWords": {
@@ -665,7 +669,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -680,6 +684,7 @@
                     "comma",
                     "split",
                     "keep",
+                    "add",
                     "sentence",
                     "title",
                     "upper",
@@ -689,12 +694,12 @@
                 },
                 "find": {
                   "type": "string",
-                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                   "maxLength": 500
                 },
                 "with": {
                   "type": "string",
-                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                   "maxLength": 500
                 },
                 "wholeWords": {
@@ -741,7 +746,7 @@
               "properties": {
                 "do": {
                   "type": "string",
-                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. add: puts find in front of each line and with behind it. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
                   "enum": [
                     "spaces",
                     "blank",
@@ -756,6 +761,7 @@
                     "comma",
                     "split",
                     "keep",
+                    "add",
                     "sentence",
                     "title",
                     "upper",
@@ -765,12 +771,12 @@
                 },
                 "find": {
                   "type": "string",
-                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count. For add: what comes in front of each line.",
                   "maxLength": 500
                 },
                 "with": {
                   "type": "string",
-                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "description": "For replace: what comes in their place. Empty takes them away. For add: what comes behind each line.",
                   "maxLength": 500
                 },
                 "wholeWords": {
