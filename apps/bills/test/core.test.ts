@@ -185,6 +185,15 @@ describe("a price that changes", () => {
     expect(amounts(edit(b, { howOften: "3 months" }), TODAY, "2027-06-30")).toEqual([200, 119, 119]);
     expect(amounts(edit(b, { next: "2026-12-29" }), TODAY, "2027-02-28")).toEqual([200, 119, 119]);
   });
+  it("adds up to a year at the price, not at what the next payment alone comes to", () => {
+    for (const payMyself of [true, false]) {
+      const b = payBill(make({ payMyself }), { amount: 200, date: "2026-12-27", ...(payMyself ? { paid: false } : {}) }, INR, TODAY).bill;
+      expect(row(b)).toMatchObject({ amount: 200, perYear: 1428 });
+      expect(overview([b], INR, true, TODAY)).toMatchObject({ perYear: 1428, perMonth: 119, toCome: { amount: 200 } });
+    }
+    const once = payBill(make({ howOften: "once", payMyself: true }), { amount: 200, paid: false, date: "2026-12-27" }, INR, TODAY).bill;
+    expect(row(once).perYear).toBe(200);
+  });
   it("cannot begin before the bill does", () => {
     expect(() => edit(b, { amount: 1, priceFrom: "2025-12-31" })).toThrow("counted from 5 January 2026");
   });
@@ -307,6 +316,23 @@ describe("cancelling in time", () => {
     b = payBill(b, {}, INR, TODAY).bill;
     expect(amounts(cancelBill(b, TODAY), "2026-11-01", "2028-01-01")).toEqual([150, 150]);
   });
+  it("is taken up again at the price, the day and the rhythm that were to come when it was cancelled", () => {
+    // Said from the next payment on, as the form does, so none of it holds yet on the day it is cancelled.
+    const run = make({}, "2026-12-20"), dearer = edit(run, { amount: 149, priceFrom: "2026-12-27" }), yearly = edit(run, { howOften: "1 year", amount: 999 }), twice = priced(dearer, "2027-02-27", 199);
+    for (const b of [dearer, yearly, twice]) {
+      const off = readBill(JSON.parse(JSON.stringify(cancelBill(b, TODAY))), INR) as Bill;
+      expect(row(off)).toMatchObject({ cancelled: true, cancelledOn: TODAY, when: "cancelled 24 Dec", group: "over" });
+      expect(dates(off, "2026-01-01", "2030-01-01")).toEqual([]);
+      expect(resumeBill(off, "2026-12-25").terms).toEqual(b.terms);
+    }
+    const back = resumeBill(cancelBill(twice, TODAY), "2027-01-28");
+    expect([dates(back, "2026-12-01", "2027-04-01"), amounts(back, "2026-12-01", "2027-04-01")]).toEqual([["2027-02-27", "2027-03-27"], [199, 199]]);
+    const late = resumeBill(cancelBill(twice, TODAY), "2027-01-20");
+    expect([dates(late, "2026-12-01", "2027-03-01"), amounts(late, "2026-12-01", "2027-03-01")]).toEqual([["2027-01-27", "2027-02-27"], [149, 199]]);
+    // Cancelled a second time, and taken up after the last change.
+    const again = resumeBill(cancelBill(late, "2027-01-21"), "2027-05-01");
+    expect(amounts(again, "2026-12-01", "2027-06-01")).toEqual([199]);
+  });
   it("can cancel what was added today and still knows it when read back", () => {
     const off = readBill(JSON.parse(JSON.stringify(cancelBill(make({ next: TODAY }), TODAY))), INR);
     expect(off && row(off)).toMatchObject({ cancelled: true, amount: 119, howOften: "every month" });
@@ -314,6 +340,19 @@ describe("cancelling in time", () => {
   });
 });
 
+it("keeps the day a payment was really paid, over a new year too", () => {
+  const b = make({ next: "2026-12-05", payMyself: true }, "2026-12-01"), jan = "2027-01-03";
+  const paid = payBill(b, { date: "2026-12-05", paidOn: "2026-12-31" }, INR, jan).bill;
+  expect(paid.log["2026-12-05"]).toEqual({ paid: "2026-12-31" });
+  expect([billPage(paid, INR, jan).thisYear.count, billPage(payBill(b, {}, INR, jan).bill, INR, jan).thisYear.count]).toEqual([0, 1]);
+  // Said afterwards, and kept when only the amount is put right.
+  const later = payBill(payBill(b, {}, INR, jan).bill, { date: "2026-12-05", paidOn: "2026-12-30" }, INR, jan).bill;
+  expect(payBill(later, { date: "2026-12-05", amount: 90 }, INR, jan).bill.log["2026-12-05"]).toEqual({ paid: "2026-12-30", amount: 9000 });
+  expect(() => payBill(b, { paidOn: "2027-01-04" }, INR, jan)).toThrow("can not be a day to come");
+  expect(() => payBill(b, { paidOn: "2027-02-30" }, INR, jan)).toThrow("must be a real day");
+  expect(() => payBill(b, { date: "2026-12-05", paid: false, paidOn: jan }, INR, jan)).toThrow("not paid has no day");
+  expect(() => payBill(make({}, TODAY), { amount: 5, paidOn: TODAY }, INR, TODAY)).toThrow("paid by itself");
+});
 it("counts what was paid by hand in the year it was paid in, once", () => {
   let b = make({ next: "2026-12-05", payMyself: true }, "2026-12-01");
   // December's is paid late, in January; January's was paid early, in December.

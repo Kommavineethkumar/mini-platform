@@ -9,7 +9,7 @@ import { readDays } from "@mini/bring/days";
 import type { IcsEvent } from "@mini/bring/ics";
 import { readOften } from "@mini/bring/often";
 import {
-  type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, TELL_DAYS_MAX, type Term,
+  type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, type Payment, readBill, TELL_DAYS_MAX, type Term, termNow,
 } from "./core";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
@@ -64,11 +64,18 @@ export function billEvents(bills: readonly Bill[], cash: Cash, today: string, sa
       if (t.off || (stop !== undefined && stop < from)) return [];
       const alone: Bill = { ...b, terms: [t] };
       if (stop !== undefined) alone.ends = stop;
-      const first = firstWhere(alone, from, (p) => !b.log[p.date]?.paid);
+      const open = (day: string) => firstWhere(alone, day, (p) => !b.log[p.date]?.paid), first = open(from);
       if (!first) return [];
-      const amount = say(toDecimal(first.amount, cash), !!b.varies);
-      const note = [`${amount} ${t.once ? "once" : rhythmText(t.every, t.unit)}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
-      return [{ uid: `${b.id}-${t.from}@bills.mini`, title: `${b.name}, ${amount}`, start: first.date, note, ...(t.once ? {} : { repeat: ruleOf(t, stop) }) }];
+      const event = (p: Payment, minor: number, uid: string, repeats: boolean, more = repeats): IcsEvent => {
+        const amount = say(toDecimal(minor, cash), !!b.varies), often = more ? rhythmText(t.every, t.unit) : "once";
+        const note = [`${more && !repeats ? `${amount} this time, then ${say(toDecimal(t.amount, cash), false)}` : amount} ${often}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
+        return { uid: `${uid}@bills.mini`, title: `${b.name}, ${amount}`, start: p.date, note, ...(repeats ? { repeat: ruleOf(t, stop) } : {}) };
+      };
+      const uid = `${b.id}-${t.from}`;
+      if (t.once || b.varies || first.amount === t.amount) return [event(first, first.amount, uid, !t.once)];
+      // This one comes to something else, just once: it stands alone, and those after it repeat at the price.
+      const then = open(addDays(first.date, 1));
+      return [event(first, first.amount, `${uid}-first`, false, !!then), ...(then ? [event(then, t.amount, uid, true)] : [])];
     });
   }).sort((a, b) => compareDays(a.start, b.start) || a.title.localeCompare(b.title));
 }
@@ -278,6 +285,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     // A row Bills wrote, with nothing in it changed since: the bill as it was, earlier prices and marked payments too.
     const kept = readKept(at(cells, extra.kept));
     const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, from: undefined, ...words, id: newId(), name, cancelDays, tell, ends: ends ?? undefined, rev: 1 }, cash), cash);
+    let meant: number | undefined;
     if (same) {
       const was = billOut(same, cash, kept.on);
       if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.howOften === "once") === !!rhythm.once && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies
@@ -285,6 +293,9 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
         out.bills.push({ line, bill: { ...same, rev: 1 }, cut: false });
         continue;
       }
+      // Something in the row was changed, but not its day: one on the 30th that is next paid on 28 February is still on the 30th.
+      const t = termNow(same, was.next ?? kept.on), on = t.day ?? dayOfMonth(t.start);
+      if (was.next && was.next === due?.next && (t.unit === "month" || t.unit === "year") && on < 31) meant = on;
     }
     const next = due?.next;
     // One that was paid in the past is no bill any more.
@@ -292,7 +303,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     try {
       let bill = newBill(newId(), {
         ...words, name, amount: toDecimal(amount, cash), howOften: rhythm.once ? "once" : `${rhythm.every} ${rhythm.unit}`, ...(next ? { next } : {}), ...(flags.varies ? { changesEachTime: true } : {}), ...(flags.manual || (rhythm.once && extra.manual < 0) ? { payMyself: true } : {}),
-        ...(flags.last && next === lastDayOf(monthOf(next ?? "")) ? { lastDayOfMonth: true } : {}), ...(flags.trial && next && next > today ? { freeTrial: true } : {}), ...(cancelDays === undefined ? {} : { cancelDaysBefore: cancelDays }), ...(tell === undefined ? {} : { tellAhead: tell }), ...(ends ? { ends } : {}),
+        ...(flags.last && next === lastDayOf(monthOf(next ?? "")) ? { lastDayOfMonth: true } : {}), ...(meant ? { dayOfMonth: meant } : {}), ...(flags.trial && next && next > today ? { freeTrial: true } : {}), ...(cancelDays === undefined ? {} : { cancelDaysBefore: cancelDays }), ...(tell === undefined ? {} : { tellAhead: tell }), ...(ends ? { ends } : {}),
       }, cash, today);
       const day = due?.day;
       if (day) bill = { ...bill, terms: bill.terms.map((t) => ({ ...t, day })) };

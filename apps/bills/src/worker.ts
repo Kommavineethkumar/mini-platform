@@ -169,8 +169,8 @@ function sentence(b: BillOut, cash: Cash): string {
   return `${sayIn(cash)(b.amount, b.changesEachTime)} ${b.howOften}${stands ? `, ${stands}` : ""}.`;
 }
 /** What became of a changed bill's entries in Spending, as a field of the answer and the end of its message, and the undo that brings back those that went. */
-const followed = async (ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ more: { spending?: string }; bringing: (undo: Undo) => Undo }> => {
-  const { says, out } = await follow(ctx, b, cash);
+const followed = async (ctx: WorkerCtx, b: Bill, cash: Cash, before?: Bill | null): Promise<{ more: { spending?: string }; bringing: (undo: Undo) => Undo }> => {
+  const { says, out } = await follow(ctx, b, cash, before);
   return { more: says ? { spending: says } : {}, bringing: (undo) => (out.length && undo.action === "bills.restore.v1" ? { ...undo, input: { ...undo.input, spent: out } } : undo) };
 };
 const said = (message: string, { spending }: { spending?: string }): string => (spending ? `${message} ${spending}` : message);
@@ -200,8 +200,8 @@ async function markPaid(ctx: WorkerCtx, input: Actions["bills.paid.v1"]["input"]
   const title = given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`;
   const back = undo(title);
   if (one) back.input.paid = given.date;
-  const { more, bringing } = await followed(ctx, after, cash);
-  return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : bringing(back) };
+  const { more, bringing } = await followed(ctx, after, cash, before);
+  return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}${given.paidOn && given.paidOn !== day ? `, paid on ${dateText(given.paidOn, day)}` : ""}.`, more), undo: so ? null : bringing(back) };
 }
 
 export default defineWorker<Actions & OffersData>({
@@ -295,7 +295,7 @@ export default defineWorker<Actions & OffersData>({
 
   async "bills.cancel.v1"(input, ctx) {
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => cancelBill(b, day)), bill = billOut(after, cash, today());
-    return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less a year.`, undo: undo(`Take “${after.name}” up again`) };
+    return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less ${bill.howOften === "once" ? "to pay" : "a year"}.`, undo: undo(`Take “${after.name}” up again`) };
   },
 
   async "bills.price.choose.v1"(input, ctx) {
@@ -367,7 +367,7 @@ export default defineWorker<Actions & OffersData>({
     const wasAdded = !next && !again, there = wasAdded ? await written(ctx, id) : [];
     const entries = { [WAS + id]: turned(was, step, now && asStored(seen[key], now), today()), ...(next ? { [key]: asStored(kept, next) } : {}) };
     if (!(await swap(ctx, seen, [key, WAS + id], entries, [...(next ? [] : [key]), ...(wasAdded ? [SPENT + id] : [])]))) throw elsewhere();
-    const name = next?.name ?? now?.name ?? "The bill", gone = wasAdded ? await takeAway(ctx, id, there) : undefined, after = next ? await followed(ctx, next, cash) : undefined;
+    const name = next?.name ?? now?.name ?? "The bill", gone = wasAdded ? await takeAway(ctx, id, there) : undefined, after = next ? await followed(ctx, next, cash, now) : undefined;
     const back = next && Array.isArray(input.spent) ? await putBack(ctx, next, cash, input.spent, today()) : undefined, says = [after?.more.spending, back, gone].filter(Boolean).join(" "), more = says ? { spending: says } : {};
     const undo = undoOf(id, step.after, !again)(again ? `Put “${name}” back as it was` : step.gone ? `Delete “${name}” again` : next ? `Change “${name}” again` : `Add “${name}” again`);
     return { id, name, ...more, message: said(next ? (again ? `${name} is changed again.` : `${name} is as it was before.`) : `${name} is removed again.`, more), undo: after?.bringing(undo) ?? undo };

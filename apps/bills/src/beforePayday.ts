@@ -38,8 +38,11 @@ function beforeOf(bills: readonly Bill[], pay: Payday, cash: Cash, today: string
   const payday = nextPayday(pay, today), since = lastPayday(pay, today), end = addDays(payday, -1);
   const rows = bills.flatMap((b) => [...toPay(b, today).filter((p) => p.amount > 0).map((p) => ({ b, p, waits: true })), ...toCome(b, today, today, end)]).sort(inOrder);
   const sum = (of: readonly Due[]) => sumOf(of.map((r) => r.p), cash), late = rows.filter((r) => r.p.date < today);
-  // The amount set aside had to do for the whole period, so what was paid since it began counts too.
-  const gone = bills.flatMap((b) => paymentsIn(b, since, end).filter((p) => p.date <= today && !rows.some((r) => r.b === b && r.p.date === p.date) && (byHand(b, p.date) ? !!b.log[p.date]?.paid : p.date < today)));
+  // The amount set aside has to do for the whole period, so what was paid since it began counts too, on the day it was paid: marking one as paid, early or late, leaves as much as before.
+  const gone = bills.flatMap((b) => [
+    ...paymentsIn(b, since, addDays(today, -1)).filter((p) => !byHand(b, p.date)),
+    ...Object.entries(b.log).flatMap(([date, { paid }]) => (paid && paid >= since && paid <= today && byHand(b, date) ? paymentsIn(b, date, date) : [])),
+  ]);
   return {
     since, payday, ...sum(rows), bills: count(rows),
     payments: rows.map(({ b, p, waits }) => ({ id: b.id, name: b.name, date: p.date, day: p.date, amount: toDecimal(p.amount, cash), estimated: p.estimated, state: waits ? "waiting" : "coming", payMyself: byHand(b, p.date) })),

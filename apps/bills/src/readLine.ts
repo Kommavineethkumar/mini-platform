@@ -12,15 +12,23 @@ export type LineReading =
   | { ok: false; help: string };
 
 interface Rhythm { every: number; unit: Unit; once?: true }
-const N = "(\\d{1,3}|two|three|four|six)", UNIT = "(day|week|month|year)s?";
-const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, six: 6 };
+const N = "(\\d{1,3}|two|three|four|five|six|eight|nine|ten|twelve)", UNIT = "(day|week|month|year)s?";
+const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8, nine: 9, ten: 10, twelve: 12 };
+const NTHS: Record<string, number> = { other: 2, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, "4th": 4, sixth: 6, "6th": 6 };
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** Several times in a month or a week is no rhythm that one bill can have, and "bimonthly" may be that or every two months: read as "monthly" the sum would be wrong. */
+const SEVERAL = /\b(?:(?:semi|bi)[- ]?monthly|semi[- ]?weekly|(?:twice|thrice|(?:\d{1,2}|two|three|four) times) (?:a|per|each|every) (?:day|week|month|quarter)|(?:thrice|(?:three|four|[3-9]|1\d) times) (?:a|per|each|every) year)\b/;
+/** Two of its days: "on the 1st and 15th". */
+const TWO_DAYS = /\b(?:on|every) (?:the )?(?:\d{1,2}(?:st|nd|rd|th) (?:and|&) (?:the )?\d{1,2}(?:st|nd|rd|th)|(?:sun|mon|tues|wednes|thurs|fri|satur)days? (?:and|&) (?:sun|mon|tues|wednes|thurs|fri|satur)days?)\b/;
 /** Looked through in this order: "every 3 months" before "month". */
 const RHYTHMS: readonly [RegExp, (m: RegExpExecArray) => Rhythm][] = [
   [new RegExp(`\\bevery\\s+${N}\\s+${UNIT}\\b`), (m) => ({ every: NUMBERS[m[1] ?? ""] ?? Number(m[1]), unit: m[2] as Unit })],
-  [/\bevery (?:other|second) (day|week|month|year)\b/, (m) => ({ every: 2, unit: m[1] as Unit })],
+  [/\bevery (other|second|2nd|third|3rd|fourth|4th|sixth|6th) (day|week|month|year)\b/, (m) => ({ every: NTHS[m[1] ?? ""] ?? 2, unit: m[2] as Unit })],
+  // "every other Friday": the day is read after it.
+  [new RegExp(`\\bevery (?:other|second|2nd)(?= (?:${WEEKDAYS.join("|")})s?\\b)`), () => ({ every: 2, unit: "week" })],
   [/\b(?:fortnightly|bi-?weekly|every fortnight|a fortnight)\b/, () => ({ every: 2, unit: "week" })],
   [/\b(?:quarterly|every quarter|(?:a|per) quarter)\b/, () => ({ every: 3, unit: "month" })],
-  [/\b(?:half[- ]yearly|twice a year)\b/, () => ({ every: 6, unit: "month" })],
+  [/\b(?:half[- ]yearly|(?:semi|bi)[- ]?annual(?:ly)?|(?:twice|two times|2 times) (?:a|per|each|every) year)\b/, () => ({ every: 6, unit: "month" })],
   [/\b(?:just once|only once|once|one[- ]time|one[- ]off)\b(?! an? )/, () => ({ every: 1, unit: "year", once: true })],
   [/(?:\b(?:monthly|(?:of )?(?:every|each) month|(?:a|per|once a) month)\b|\/\s?(?:month|mo)\b|\bp\.?m\.?(?=\s|$))/, () => ({ every: 1, unit: "month" })],
   [/(?:\b(?:yearly|annual(?:ly)?|per annum|(?:every|each) year|(?:a|per|once a) year)\b|\/\s?(?:year|yr)\b|\bp\.?a\.?(?=\s|$))/, () => ({ every: 1, unit: "year" })],
@@ -28,7 +36,6 @@ const RHYTHMS: readonly [RegExp, (m: RegExpExecArray) => Rhythm][] = [
   [/\bdaily\b/, () => ({ every: 1, unit: "day" })],
 ];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 /** "fri" is a day only after "on" or "every". */
 const SHORT_DAY = "(sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)";
 const MONTH = `(${MONTHS.map((m) => `${m.slice(0, 3)}(?:${m.slice(3)})?`).join("|").replace("sep(?:tember)?", "sep(?:t(?:ember)?)?")})\\.?`;
@@ -149,11 +156,13 @@ function takeAmount(text: string, cash: Cash): { minor: number; rest: string } |
 export function readBillLine(line: string, cash: Cash, today: string): LineReading {
   let text = line.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
   const take = (at: number, length: number) => { text = cut(text, at, length); low = text.toLowerCase(); };
+  const typed = low;
   let rhythm: Rhythm | null = null, day: Day | null = null;
   for (const [re, read] of RHYTHMS) {
     const m = re.exec(low);
     if (m) { rhythm = read(m); take(m.index, m[0].length); break; }
   }
+  if ([SEVERAL, TWO_DAYS].some((re) => re.test(typed))) return { ok: false, help: `Write a line for each payment, like “${lineExample(cash)}”, or say how often in other words, like “every 2 months”.` };
   // "until 31 Dec 2027": taken first, or it would be read as the day of the next payment.
   const end = UNTIL.exec(low), ends = end && untilDay(end, today);
   if (end && ends && /\d/.test(cut(low, end.index, end[0].length))) take(end.index, end[0].length);

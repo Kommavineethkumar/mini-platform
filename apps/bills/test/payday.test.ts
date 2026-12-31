@@ -88,6 +88,20 @@ describe("what is due before then", () => {
     expect(out([bill("Gym", 500, "2027-01-05")])).not.toHaveProperty("heaviest");
     expect(out([bill("Gym", 500, "2027-01-05")]).summary).toContain("The next six pay periods cost about the same.");
   });
+  it("leaves as much of what is set aside once a payment is marked as paid, before its day or after it", () => {
+    const aside = { ...first, aside: 100000 }, left = (b: Bill, day: string) => paydayOut([b], aside, cash, day, say).before?.left;
+    // Paid on 2 January: on its day, the 5th, nothing changes either.
+    const rent = bill("Rent", 900, "2027-01-05", { payMyself: true }), early = payBill(rent, {}, cash, "2027-01-02").bill;
+    expect([left(rent, "2027-01-02"), left(early, "2027-01-02"), left(early, "2027-01-06")]).toEqual([100, 100, 100]);
+    // Late from before the payday, and paid from the new pay, beside the one of this month.
+    const late = bill("Loan", 400, "2026-12-28", { payMyself: true });
+    expect([left(late, "2027-01-02"), left(payBill(late, {}, cash, "2027-01-02").bill, "2027-01-02")]).toEqual([200, 200]);
+    // Paid from the pay before: it is no part of this one.
+    expect(left(payBill(rent, {}, cash, "2026-12-30").bill, "2027-01-02")).toBe(1000);
+    // One that pays itself counts from its day on.
+    const music = bill("Music", 50, "2027-01-02");
+    expect(["2027-01-01", "2027-01-02", "2027-01-03"].map((d) => left(music, d))).toEqual([950, 950, 950]);
+  });
   it("says what is left or short of what is set aside, with what was paid since the last payday", () => {
     const aside = { ...first, aside: 50000 }, gym = bill("Gym", 300, "2026-12-26", { payMyself: true });
     expect(out([gym], aside).before?.left).toBe(200);

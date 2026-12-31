@@ -161,6 +161,8 @@ describe("paying, keeping, cancelling, deleting", () => {
     expect(r.message).toBe("Marked Music as cancelled here. The company was not told. That is ₹119 less a year.");
     expect(await names()).toEqual([]);
     expect((await run("bills.resume.v1", { name: "Music" })).message).toBe("Music is in use again: ₹119 every year, next in 12 days, 5 Jan.");
+    await run("bills.add.v1", { name: "School trip", amount: 500, howOften: "once", next: "2027-02-01", payMyself: true });
+    expect((await run("bills.cancel.v1", { name: "School trip" })).message).toContain("That is ₹500 less to pay.");
   });
   it("deletes with a way back, and forgets it after 30 days", async () => {
     const { bill } = await add("Music", 119);
