@@ -111,8 +111,8 @@ function handOver(s) {
   only("note");
   $("editor-remove").hidden = true;
 }
-function addShifts(who) {
-  const start = who ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+function addShifts(who, atOnce) {
+  const start = atOnce ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
   edit("shifts", { given: { who, start, end: timeOf(new Date(ms(start) + 8 * 3600000)), days: 1 }, title: "New shifts", why: "The same hours on each of the days, on your own clock.", then: (s) => { for (let n = 1; n < s.days; n += 1) add("shifts", { who: s.who, start: on(s.start, n), end: on(s.end, n) }); } });
 }
 const changeShift = (s) => {
@@ -129,7 +129,7 @@ function drawNow() {
   const acts = [
     turn && changer(`Take over from ${first(before(turn).who)}`, "primary", "shifts", turn.id, () => takeOver(turn), "over"),
     own && changer(own.note ? "Change what you hand over" : "Write what you hand over", "", "shifts", own.id, () => handOver(own), "note"),
-    !on.length && adder("I am on call now", "", "shifts", () => addShifts(me()), "on")].filter(Boolean);
+    !on.length && adder("I am on call now", "", "shifts", () => addShifts(me(), true), "on")].filter(Boolean);
   mini.viewing?.(on[0] ? "shifts" : undefined, on[0]?.id);
   $("duty").replaceChildren(...[
     make("div", "who", on.map((s) => face(s.who)), make("div", "grow", make("p", on.length ? "state good" : "state bad", on.length ? "On call now" : "Nobody is on call now"), make("h2", "", on.length ? both(on.map((s) => s.who)) : next ? `${next.who} is next` : "Who can be told?"),
