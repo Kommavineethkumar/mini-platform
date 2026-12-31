@@ -486,7 +486,25 @@ describe("a habit that ticks itself", () => {
     await press("Edit"); await choose("Tick it for me", "none"); await press("Save changes");
     expect(text()).not.toContain("Ticks itself");
   });
-  it("is not offered when neither app is there", async () => {
+  it("follows Workouts by the day alone, so it asks for no name", async () => {
+    offer("flashcards.answered.v1", "workouts.days.v1"); let trained = 0;
+    host.ctx.invoke = async <T,>() => ({ days: [{ date: back(0), workouts: trained }] }) as T;
+    await open();
+    await press("Choose days, an amount or a start date"); await type("Name", "Exercise"); await press("More details");
+    expect([...document.querySelectorAll("select option")].map((o) => o.textContent)).toEqual(["No, I tick it myself", "When I answer cards in Flashcards", "When I finish a workout in Workouts"]);
+    // A name typed for the decks is not carried over to an app that tells none.
+    await choose("Tick it for me", "flashcards"); await type("Only decks with this in their name", "spanish"); await choose("Tick it for me", "workouts");
+    expect(document.body.textContent).not.toContain("in their name");
+    await press("Add habit"); await settle();
+    expect(heading()).toBe("0 of 1 done");
+    trained = 1;
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle();
+    expect(heading()).toBe("1 of 1 done");
+    expect(document.body.textContent).toContain("Exercise ticked, from Workouts.");
+    await press("Exercise");
+    expect(text()).toContain("Ticks itself when you finish a workout in Workouts.");
+  });
+  it("is not offered when none of the apps is there", async () => {
     offer("notes.list.v1");
     await open();
     await press("Choose days, an amount or a start date"); await press("More details");

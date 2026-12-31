@@ -10,9 +10,11 @@ import { useTickers } from "./useFollow";
 import { explain } from "./useHabits";
 
 const EVERY: { value: Every; label: string }[] = [{ value: "day", label: "Every day" }, { value: "days", label: "On chosen days" }, { value: "week", label: "A number of times a week" }];
-const TICKS: Record<Ticker, { label: string; field: string; placeholder: string; counts: string }> = {
-  flashcards: { label: "When I answer cards in Flashcards", field: "Only decks with this in their name", placeholder: "Any deck", counts: "the cards you answer" },
-  focus: { label: "When I finish a focus block", field: "Only blocks with this in their name", placeholder: "Any block", counts: "the minutes you focused" },
+/** `only`: how to keep to some of them by name, where the app tells names. */
+const TICKS: Record<Ticker, { label: string; only?: { field: string; placeholder: string }; counts: string }> = {
+  flashcards: { label: "When I answer cards in Flashcards", only: { field: "Only decks with this in their name", placeholder: "Any deck" }, counts: "the cards you answer" },
+  focus: { label: "When I finish a focus block", only: { field: "Only blocks with this in their name", placeholder: "Any block" }, counts: "the minutes you focused" },
+  workouts: { label: "When I finish a workout in Workouts", counts: "the workouts you finish" },
 };
 /** A line may say more than the name, so it may be longer. */
 const LINE_MAX = 200;
@@ -34,7 +36,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
   const often = (to: { every?: Every; days?: DayId[]; times?: string }) => { setEvery(to.every ?? every); setDays(to.days ?? days); setTimes(to.times ?? times); setMine((m) => ({ ...m, often: true })); };
   const count = (to: { amount?: number | null; unit?: string }) => { setAmount(to.amount === undefined ? amount : to.amount); setUnit(to.unit ?? unit); setMine((m) => ({ ...m, amount: true })); };
   const there = useTickers(), had = habit?.ticksWith?.app, tickers = (Object.keys(TICKS) as Ticker[]).filter((t) => t === had || there.includes(t));
-  const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? "");
+  const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? ""), byName = ticker === "none" ? undefined : TICKS[ticker].only;
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [together, setTogether] = useState(false), joins = team && together ? team.whose(name.trim()) : undefined, whose = joins?.who;
   const form = useRef<HTMLFormElement>(null), fields = useRef<HTMLFieldSetElement>(null);
@@ -48,7 +50,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
     if (every === "days" && !days.length) { setError("Choose at least one day of the week."); return; }
     if (together && !whose && from < today) { setError("Choose today to start on, or a later day."); return; }
     setBusy(true);
-    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, name: only } } : had ? { ticksWith: { app: ticker } } : {}) }, !!team && together);
+    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, ...(byName ? { name: only } : {}) } } : had ? { ticksWith: { app: ticker } } : {}) }, !!team && together);
     if (wrong) { setBusy(false); setError(wrong); }
   }
   const flip = (d: DayId) => often({ days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d] });
@@ -81,7 +83,7 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
             </div>
             <p class="hint">{`With an amount above 1, each press adds ${stepOf(amount ?? 1) === 1 ? "one" : num(stepOf(amount ?? 1))}.`} “Enter an amount” in its menu takes any number at once.</p>
             {tickers.length > 0 && <Select label="Tick it for me" value={ticker} options={[{ value: "none", label: "No, I tick it myself" }, ...tickers.map((t) => ({ value: t, label: TICKS[t].label }))]} onChange={setTicker} hint={ticker === "none" ? undefined : `Habits looks when you open it, and before the evening reminder.${(amount ?? 1) > 1 ? ` The amount counts ${TICKS[ticker].counts}.` : ""}`} />}
-            {ticker !== "none" && <Field label={TICKS[ticker].field} value={only} placeholder={TICKS[ticker].placeholder} onInput={(v) => setOnly([...v].slice(0, NAME_MAX).join(""))} />}
+            {byName && <Field label={byName.field} value={only} placeholder={byName.placeholder} onInput={(v) => setOnly([...v].slice(0, NAME_MAX).join(""))} />}
             {!together && <DateField label="From" value={from} onInput={setFrom} required />}
           </div>
         </Disclosure>
