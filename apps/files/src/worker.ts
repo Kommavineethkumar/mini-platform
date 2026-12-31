@@ -31,6 +31,7 @@ import { followCollection, followCollections } from "./collections/follow";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
 import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
+import { oldText } from "./oldText";
 import { type PageFileActions, pageFileActions } from "./pageFiles";
 import { type TwoFoldersActions, twoFoldersActions } from "./twofolders/actions";
 import { type WordsActions, wordsActions } from "./words/readWords";
@@ -77,6 +78,8 @@ type SearchHit = { path: string; kind: string; size: number; mtime?: number; sni
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
 const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
+/** A search by name goes on past the files it reads: a folder of tens of thousands of photos has the one that is looked for. */
+const MAX_SEARCH_NAMES = 100_000, SEARCH_MS = 4000;
 const MAX_KV_VALUE_BYTES = 1024 * 1024;
 const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint: Files keeps earlier versions of files up to about 1 MB.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
@@ -116,6 +119,14 @@ const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null; readonly?: boolean }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
+
+const NOT_UTF8 = /not valid UTF-8 text\b/i;
+/** What a file says that the host will not read as text, when it is text in an older form (oldText.ts). */
+async function readOldText(ctx: WorkerCtx, path: string): Promise<string | null> {
+  if (holdsNoWords(path) || wordsOutOfReach(path)) return null;
+  const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
+  return oldText(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)));
+}
 
 /** Folders of a name search and how long it may take: it runs again as the person types, so it reads names only. */
 const MAX_NAME_FOLDERS = 1500, NAME_SEARCH_MS = 4000;
@@ -605,12 +616,15 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
-    const todo = [{ path: start, depth: 0 }];
+    // The nearest folders first, and what tools fill with thousands of files (node_modules) after everything else.
+    const todo = [{ path: start, depth: 0 }], late: typeof todo = [];
+    const ends = Date.now() + SEARCH_MS;
     const results: SearchHit[] = [];
     const when = (entry: EntryWire) => typeof entry.mtime === "number" ? { mtime: entry.mtime } : {};
-    let bytesScanned = 0, filesScanned = 0, nameOnly = 0, stopped = false;
-    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
-      const dir = todo.pop();
+    let bytesScanned = 0, filesScanned = 0, filesRead = 0, nameOnly = 0, stopped = false;
+    const goesOn = () => results.length < 200 && (filesScanned < MAX_SEARCH_FILES || (filesScanned < MAX_SEARCH_NAMES && Date.now() < ends));
+    while (goesOn()) {
+      const dir = todo.shift() ?? late.shift();
       if (!dir) break;
       let entries: EntryWire[];
       try {
@@ -622,13 +636,13 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       } catch { stopped = true; continue; }
       const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
-        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { stopped = true; break; }
+        if (filesScanned >= MAX_SEARCH_NAMES || results.length >= 200) { stopped = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
         if (entry.name.includes("\\")) { stopped = true; continue; }
         if (entry.kind === "dir") {
           if (input.folders === true && !timed && foldSearchName(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
-          if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
+          if (dir.depth < depthLimit) (SKIPPED_FOLDERS.has(entry.name) ? late : todo).push({ path: rel, depth: dir.depth + 1 });
           else stopped = true;
           continue;
         }
@@ -645,14 +659,15 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
           // A picture, a sound, a zip: its name was all there is to look at.
         } else if (entry.size > MAX_FILE_SCAN || wordsOutOfReach(entry.name)) {
           nameOnly++;
-        } else if (bytesScanned + entry.size <= budget) {
+        } else if (filesRead < MAX_SEARCH_FILES && bytesScanned + entry.size <= budget) {
+          filesRead++;
           toRead.push({ rel, entry });
         } else {
           stopped = true;
         }
       }
       let idx = 0;
-      while (idx < toRead.length && results.length < 200 && bytesScanned < budget) {
+      while (idx < toRead.length && results.length < 200) {
         const batch: { rel: string; entry: EntryWire }[] = [];
         let plannedBytes = bytesScanned;
         while (idx < toRead.length && batch.length < SEARCH_CONCURRENCY) {
@@ -665,7 +680,12 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         if (!batch.length) break;
         const reads = await Promise.all(batch.map(async (item) => {
           try { return { item, content: (await readWire(ctx, item.rel)).content }; }
-          catch (error) { if (/not valid UTF-8 text\b/i.test(String((error as { message?: unknown } | null)?.message))) nameOnly++; else stopped = true; return null; }
+          catch (error) {
+            const old = NOT_UTF8.test(String((error as { message?: unknown } | null)?.message)) ? await readOldText(ctx, item.rel).catch(() => null) : undefined;
+            if (old) return { item, content: old };
+            if (old === undefined) stopped = true; else nameOnly++;
+            return null;
+          }
         }));
         for (const read of reads) {
           if (!read) continue;
@@ -683,7 +703,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         }
       }
     }
-    if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) stopped = true;
+    if (todo.length || late.length) stopped = true;
     if (timed) results.sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
     return { results, bytesScanned, truncated: stopped || nameOnly > 0, nameOnly, stopped };
   },
@@ -710,6 +730,11 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       // A decode refusal is file information. A failed I/O operation must still be shown as a failed read with Retry.
       if ((failure?.code && failure.code !== "invalid_input") ||
           typeof failure?.message !== "string" || !/file is not valid UTF-8 text\b/i.test(failure.message)) throw error;
+      const old = await readOldText(ctx, path).catch(() => null);
+      if (old !== null) {
+        await recordRecent();
+        return { path, size, preview: { ...previewOf(path, old, size, maxBytes), older: true, hint: "This text is not UTF-8 (it is from an older program, or from Windows). It can be read here and not written: write what you change to a new file." } };
+      }
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },

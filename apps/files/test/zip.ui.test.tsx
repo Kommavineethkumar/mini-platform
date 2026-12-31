@@ -237,3 +237,14 @@ it("says how the unpacking went, and how many files a filter leaves, in lines th
   await press(buttonIn(card(), "Unpack"));
   await until(() => expect(said?.textContent).toContain("Unpacked 14 files"));
 });
+
+it("shows a list from Excel on Windows that is no UTF-8, with its own letters", async () => {
+  await mount({}, { "Trip.zip": [{ name: "Trip/Kunden.csv", data: Buffer.from("Name,Stadt\r\nM\u00fcller,K\u00f6ln\r\n", "latin1") }, { name: "Trip/tool.bin", data: new Uint8Array([0x4d, 0x5a, 0, 0xff]) }] });
+  await open("Trip.zip");
+  await press(row("Kunden.csv"));
+  await until(() => expect(root.querySelector(".zip-file")?.textContent).toContain("M\u00fcller"));
+  await act(() => { root.querySelector(".zip-file")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await settle();
+  await press(row("tool.bin"));
+  await until(() => expect(root.querySelector(".zip-file")?.textContent).toContain("can\u2019t show this kind of file"));
+});

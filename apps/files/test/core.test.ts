@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentHash, fileTone, formatBytes, isPdf, parseDelimited, previewOf, unifiedDiff } from "../src/core";
+import { contentHash, fileTone, formatBytes, isPdf, parseDelimited, previewOf, sortFound, unifiedDiff } from "../src/core";
 
 describe("safe previews", () => {
   it("extracts CSV and TSV rows while honoring quoted delimiters", () => {
@@ -116,6 +116,14 @@ describe("shown text and sizes", () => {
     expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MB");
     expect(formatBytes(1023.9 * 1024)).toBe("1023.9 KB");
     expect(formatBytes(1024)).toBe("1.0 KB");
+    expect([1024 ** 3 - 1, 4_700_000_000, 3 * 1024 ** 4].map(formatBytes)).toEqual(["1.0 GB", "4.4 GB", "3.0 TB"]);
     expect(formatBytes(1023)).toBe("1023 B");
   });
+});
+
+it("puts the names nearest to what was searched first, and the words in a file last", () => {
+  const row = (path: string, snippet?: string) => ({ path, kind: "file", size: 1, mtime: 1, ...(snippet ? { snippet } : {}) });
+  const rows = [row("notes.txt", "the plan"), row("a/airplane.jpg"), row("b/Trip plan.md"), row("a/explanation of plans.md"), row("c/d/Plan.md"), row("c/Planning.md")];
+  expect(sortFound(rows, "name", false, " plan ").map((r) => r.path)).toEqual(["c/d/Plan.md", "c/Planning.md", "b/Trip plan.md", "a/explanation of plans.md", "a/airplane.jpg", "notes.txt"]);
+  expect(sortFound([row("a/x.jpg"), row("Re\u0301sume\u0301.pdf")], "name", false, "r\u00e9s").map((r) => r.path)[0]).toBe("Re\u0301sume\u0301.pdf");
 });

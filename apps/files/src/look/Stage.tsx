@@ -12,7 +12,7 @@ import { kindOf } from "../kinds/kind";
 import { openBytes } from "../kinds/read";
 import { lazyPanel } from "../lazyPanel";
 import { NumberedCode } from "../NumberedCode";
-import { jsonNode } from "../previews/jsonTree";
+import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { itemCount } from "../previewWords";
 import { openZip, type OpenZip } from "../zip/disk";
@@ -70,7 +70,7 @@ function Written({ item, open }: { item: LookItem; open: (path: string) => void 
     })().catch((e) => { if (live) setRead({ kind: "failed", why: explain(e) }); });
     return () => { live = false; };
   }, []);
-  const tree = useMemo(() => read.kind === "ready" && read.preview.kind === "json" && read.preview.tree !== undefined ? jsonNode(read.preview.tree, "root", 0, { nodes: 0, truncated: false }) : null, [read]);
+  const tree = useMemo(() => read.kind === "ready" && read.preview.kind === "json" && read.preview.tree !== undefined ? jsonTree(read.preview.tree) : null, [read]);
   if (read.kind === "reading") return <EmptyPanel fill kind="loading" title={`Reading ${nameOf(item.path)}`} />;
   if (read.kind === "failed") return <Cannot item={item} why={read.why} />;
   const { preview, start } = read, kind = kindOf(item.path);

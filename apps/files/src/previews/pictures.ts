@@ -3,8 +3,10 @@
 const MIME: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp", svg: "image/svg+xml",
 };
-/** The host reads at most this much of one file. */
+/** The host reads at most this much of one file at a time, and small pictures (a grid, a cover) are made of files up to it. */
 export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+/** One picture opened by itself is read in pieces: a camera's photo is often over 10 MB. */
+export const MAX_OPEN_BYTES = 80 * 1024 * 1024;
 
 const extension = (path: string): string => /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? "";
 export const pictureMime = (path: string): string | undefined => MIME[extension(path)];

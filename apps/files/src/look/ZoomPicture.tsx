@@ -3,7 +3,7 @@ import type { JSX } from "preact";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { EmptyPanel, IconButton, Spinner } from "@mini/kit";
-import { MAX_PICTURE_BYTES } from "../previews/pictures";
+import { MAX_OPEN_BYTES } from "../previews/pictures";
 import { nameOf, type LookItem } from "./item";
 import { usePic } from "./usePic";
 import { closer, fitScale, moved, placed, scaleOf, WHOLE, zoomed, type Box, type View } from "./zoom";
@@ -57,7 +57,7 @@ export function ZoomPicture({ item, hand }: { item: LookItem; hand: Ref<Zoomer> 
   const spot = own && fit ? placed(view, own, box) : undefined;
   const failed = pic.kind === "failed" || bad;
   return <div ref={root} class={`look-pic${close ? " close" : ""}`}>
-    {failed ? <EmptyPanel fill icon="image" title={item.size > MAX_PICTURE_BYTES ? "Too large to show" : "This picture can't be shown"} body={pic.kind === "failed" ? pic.message : "The file may be damaged, or in a format Mini can't draw."} announce
+    {failed ? <EmptyPanel fill icon="image" title={item.size > MAX_OPEN_BYTES ? "Too large to show" : "This picture can't be shown"} body={pic.kind === "failed" ? pic.message : "The file may be damaged, or in a format Mini can't draw."} announce
       action={pic.kind === "failed" && pic.retry ? { label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) } : undefined} />
       : pic.kind === "waiting" ? <span class="look-wait"><Spinner size={18} label={`Reading ${name}`} /></span>
       // biome-ignore lint/a11y/useKeyWithClickEvents: the keys + and - and the buttons under it do the same (QuickLook)

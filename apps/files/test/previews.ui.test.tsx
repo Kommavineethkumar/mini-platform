@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../src/api", () => ({ explain: String, api: {
   list: async (path: string) => ({ path, entries: h.entries }),
-  read: async (path: string) => ({ path, preview: previewOf(path, path.endsWith(".md") ? TEXT : "", path === "big.jpg" ? 11 * 1024 * 1024 : 100), revision: "r" }),
+  read: async (path: string) => ({ path, preview: previewOf(path, path.endsWith(".md") ? TEXT : "", path === "big.jpg" ? BIG.size : 100), revision: "r" }),
   recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
 } }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -26,10 +26,11 @@ vi.mock("@mini/sdk", () => ({ mini: {
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 const flip = (on: boolean) => act(async () => { h.settings = { labsPreviews: on }; for (const fn of h.listeners.get("settings") ?? []) fn(h.settings); });
+const BIG = { size: 11 * 1024 * 1024 };
 let root: HTMLDivElement;
 const made: string[] = [], revoked: string[] = [];
 beforeEach(() => {
-  h.settings = {}; h.workspace = "one"; h.entries = [file("plan.md"), file("a.png"), file("b.svg"), file("big.jpg", 11 * 1024 * 1024)];
+  BIG.size = 11 * 1024 * 1024; h.settings = {}; h.workspace = "one"; h.entries = [file("plan.md"), file("a.png"), file("b.svg"), file("big.jpg", 11 * 1024 * 1024)];
   h.read.mockReset(); h.read.mockResolvedValue(btoa("bytes")); h.send.mockClear(); made.length = revoked.length = 0;
   URL.createObjectURL = () => { const u = `blob:${made.length}`; made.push(u); return u; };
   URL.revokeObjectURL = (u) => { revoked.push(u); };
@@ -108,12 +109,30 @@ it("reads a picture once, drops a late answer, and does not read one that is too
   await act(async () => { late(btoa("old")); });
   expect(made).toHaveLength(1);
 
+  BIG.size = 81 * 1024 * 1024;
   await press(row("big.jpg"));
-  await vi.waitFor(() => expect(root.textContent).toContain("It is 11.0 MB, and Files can show pictures up to 10 MB."));
+  await vi.waitFor(() => expect(root.textContent).toContain("It is 81.0 MB, and Files can show pictures up to 80 MB."));
   expect(h.read).toHaveBeenCalledTimes(2);
   h.read.mockImplementationOnce(async () => { h.workspace = "two"; return btoa("other"); });
   await press(row("a.png"));
   await vi.waitFor(() => expect(root.textContent).toContain("The workspace changed. Pick the picture again."));
+});
+
+it("reads a camera's photo over 10 MB in pieces, and says so when it changed on the way", async () => {
+  await mount();
+  const sizes: number[] = [], blob = vi.spyOn(globalThis, "Blob").mockImplementation(((parts: Uint8Array[]) => { sizes.push(parts[0].length); return {}; }) as never);
+  const piece = (size: number) => async (_: string, o: { offset: number; length: number }) => ({ data: btoa("x".repeat(Math.min(o.length, size - o.offset))), size, eof: o.offset + o.length >= size });
+  h.read.mockImplementation(piece(BIG.size));
+  await press(row("big.jpg"));
+  await vi.waitFor(() => expect(root.querySelector(".pv-stage img")?.getAttribute("alt")).toBe("big.jpg"));
+  expect(sizes).toEqual([BIG.size]);
+  expect(h.read.mock.calls.map(([, o]) => o.offset)).toEqual([0, 8 * 1024 * 1024]);
+  await press(row("a.png"));
+  h.read.mockReset(); h.read.mockImplementationOnce(piece(BIG.size)).mockImplementation(piece(BIG.size - 5));
+  await press(row("big.jpg"));
+  await vi.waitFor(() => expect(root.textContent).toContain("It changed while Files was reading it."));
+  expect(button("Try again")).toBeDefined();
+  blob.mockRestore();
 });
 
 it("offers the grid only in a folder with pictures, and says which cannot be shown", async () => {
