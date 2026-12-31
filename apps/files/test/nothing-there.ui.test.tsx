@@ -71,3 +71,12 @@ it("says that an empty file is empty, and starts writing in it", async () => {
   const text = host.querySelector("textarea");
   expect([text?.getAttribute("aria-label"), document.activeElement === text]).toEqual(["Edit empty.md", true]);
 });
+
+it("shows a text from Windows that is not UTF-8, and offers no edit that could not be saved", async () => {
+  apiMocks.read.mockResolvedValueOnce({ preview: { kind: "text", content: "M\u00fcller, K\u00f6ln", older: true, size: 12 } } as never);
+  await open("empty.md");
+  const pane = host.querySelector(".preview-column");
+  expect(pane?.textContent).toContain("M\u00fcller, K\u00f6ln");
+  expect(pane?.textContent).toContain("Older kind of text, only to read here");
+  expect(button("Edit")).toBeUndefined();
+});
