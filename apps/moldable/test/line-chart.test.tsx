@@ -86,6 +86,15 @@ describe("the drawing", () => {
     act(() => { svg.dispatchEvent(new PointerEvent("pointerleave")); });
     expect(root.querySelector(".mo-tip")).toBeNull();
   });
+  it("draws a list of hundreds of thousands of numbers, alone or by date", async () => {
+    const many = Array.from({ length: 200_000 }, (_, i) => i % 700);
+    draw(line(many) as Line);
+    expect(root.querySelector("svg")!.getAttribute("aria-label")).toMatch(/^Line chart, 200000 points/);
+    const byDate = many.map((n, i) => ({ at: new Date(i * 60_000).toISOString(), n })), views = new Views().viewsFor(byDate);
+    expect(views.map((d) => d.title)).toContain("Line");
+    const spread = new Views().viewsFor(many).find((d) => d.title === "Spread")!;
+    expect(await spread.build(many)).toMatchObject({ kind: "bars" });
+  });
   it("is the same as a table and as text", () => {
     const s = overTime(sales)!;
     expect(toTable(s)).toMatchObject({ columns: ["Point", "total", "visits"], rows: [{ cells: ["2026-03-01", "20", "60"] }, { cells: ["2026-03-02", "30", "90"] }, { cells: ["2026-03-03", "25", ""] }] });
