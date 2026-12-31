@@ -62,7 +62,7 @@ export function Maker({ draft, of, onChange, onLinked, onKind, onSave, onLarge, 
         <p class="sr-only" role="status">{code ? "The code is ready." : problem}</p>
         {code && design && <div class={`reading ${reading.state}`} role="status"><Icon name={reading.state === "good" ? "check" : "warn"} size={14} /><p>{reading.says}</p>{reading.state !== "good" && <Button size="sm" onClick={() => onChange({ ...draft, design: mended(design) })}>Make it easy to read</Button>}</div>}
         {code && <div class="qr-acts">
-          <Button kind="primary" haspopup="dialog" onClick={onSave}>Save</Button>
+          <Button kind="primary" haspopup="dialog" onClick={onSave}>Save in Mini</Button>
           <Button icon="popout" haspopup="dialog" onClick={onLarge}>Show large</Button>
           <PictureButtons code={code} name={nameFor(kind, fieldsFor(kind, fields))} onSay={onSay} onFail={onFail} />
         </div>}

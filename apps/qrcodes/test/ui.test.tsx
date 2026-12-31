@@ -115,7 +115,7 @@ describe("making a code", () => {
 describe("saved codes", () => {
   it("keeps a Wi-Fi password only after Save, and says where", async () => {
     await mount(); await type("What it is for", "wifi"); await type("Network name", "Home"); await type("Password", "correct horse");
-    await press("Save");
+    await press("Save in Mini"); // says where, next to Download
     expect(host.kv.size).toBe(0);
     expect(top()?.textContent).toContain("The Wi-Fi password is kept on this computer with the code");
     await enter(await type("Name", "Guest Wi-Fi"));
