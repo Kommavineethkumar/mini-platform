@@ -26,4 +26,19 @@ describe("Homes", () => {
       expect(requests?.all().some((r) => r.from === "Leo Martins")).toBe(false);
     });
   });
+  it("calls the inspections of a home by its new name", { timeout: 60_000 }, async () => {
+    await use(homes, async (by) => {
+      const { homes: all, checks, rooms, requests } = by.kept;
+      const h = all?.add({ home: "4 Mill Lane", tenant: "Mia Berg", rooms: "Hall" }) as { id: string };
+      const c = checks?.add({ name: "Regular: 4 Mill Lane", home: h.id, kind: "Regular", day: day(-1) }) as { id: string };
+      const hall = rooms?.add({ check: c.id, room: "Hall", state: "Damaged" }) as { id: string };
+      const r = requests?.add({ home: h.id, what: "Paint the hall", state: "Open", told: day(-1), seen: hall.id }) as { id: string };
+      await by.open("homes", h.id);
+      await by.press("Change");
+      await by.fill({ home: "4a Mill Lane" });
+      expect(checks?.get(c.id)?.name).toBe("Regular: 4a Mill Lane");
+      await by.open("requests", r.id);
+      expect(by.text("#request")).toContain("Hall, Regular: 4a Mill Lane");
+    });
+  });
 });
