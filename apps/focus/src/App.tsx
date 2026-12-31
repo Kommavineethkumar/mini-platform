@@ -559,7 +559,9 @@ export function App() {
   // Read when the timer has been read, and again when a block starts or ends.
   const day = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
   const events = withoutOwnTime(planned.events(day.events), state?.status === "active" || state?.status === "paused" ? state.session?.linkedTaskId && state.session.title : until?.title === title.trim() ? until.title : undefined);
-  const goal = useWeekGoal(goalLab, draftWorkspace, recent.map(d => d.id).join());
+  // What was put right in a block (its end, its name) changes the week, the goal and the hours it is counted in, not only another block.
+  const blocksRead = recent.map(d => [d.id, d.completedAt, d.focusedMin, d.title].join(" ")).join();
+  const goal = useWeekGoal(goalLab, draftWorkspace, blocksRead);
   /** The end a block had before it was ended sooner for an event, for as long as the timer still has the new one. */
   const [cut, setCut] = useState<{ before: string; after: string }>();
   /** A task another app handed over while a block ran: it waits in the intention, and the timer says so. */
@@ -1147,9 +1149,9 @@ export function App() {
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
           {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
-      {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
+      {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={blocksRead} say={minutesShort} />}
     </section>}
-    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} ready={!checkingDigest} say={minutesShort} />}
+    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={blocksRead} ready={!checkingDigest} say={minutesShort} />}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
   </main>;
 }
