@@ -86,6 +86,9 @@ describe("Board tasks for what is typed", () => {
     expect(["2026-03-09", DAY, "2026-03-11", ""].map((d) => dueWords(d, DAY))).toEqual(["Overdue", "Due today", "Due tomorrow", ""]);
     expect(dueWords("2026-03-13", DAY)).toMatch(/^Due Fri/);
   });
+  it("leaves out the samples a new board starts with", () => {
+    expect(readBoard(board([{ title: "Move this card to Doing", columnId: "todo", starter: true }, { title: "Buy paint", columnId: "todo" }]))?.tasks.map((t) => t.title)).toEqual(["Buy paint"]);
+  });
   it("reads Board's own answer, without a bot's tasks, and with the done column the board names", () => {
     const columns = [{ id: "todo", name: "To do" }, { id: "done", name: "Shipped" }, { id: "parked", name: "Parked" }];
     const real = (over: Partial<Task>) => slimTask({ id: "tsk_1", title: "A", notes: "secret", column: "todo", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "1", name: "Me" }, commentCount: 0, updatedAt: 5, ...over } as Task, columns);
