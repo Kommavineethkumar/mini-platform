@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
-import type { Doc, Shape, ShapeId } from "../src/model";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { ARRIVE_MS, GUIDE_FADE_MS, LEAVE_MS, SELECT_FADE_MS } from "../src/motion";
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
@@ -159,7 +159,7 @@ describe("useDrawLoop", () => {
     vi.stubGlobal("OffscreenCanvas", class { constructor(public width: number, public height: number) {} getContext() { return contextOf(this); } });
     const canvas = must(host.canvasRef.current);
     (canvas as unknown as { getContext: unknown }).getContext = () => contextOf(canvas);
-    host.store.current.update(new Map([[A, rect({ x: 10, y: 20, picture: { src: "data:image/png;base64,AAAA", w: 40, h: 30, tone: "#888888" } } as Partial<Shape>)]]) as Doc);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20, picture: { src: "data:image/png;base64,AAAA", w: 40, h: 30, tone: "#888888" } } as Partial<BoxShape>)]]) as Doc);
     act(() => api.invalidate()); flush();
     act(() => api.invalidate()); flush();
     expect([loads.length, drawn.length]).toEqual([1, 0]);
