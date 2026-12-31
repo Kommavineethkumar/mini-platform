@@ -147,9 +147,11 @@ describe("everything Capital keeps", () => {
     vi.useRealTimers();
   });
   it("still opens a file from before there were reviews, usual days, repeating hours and projects", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 8, 5) });
     const { run } = host(), old = readBackup(JSON.stringify({ version: 1, hours: [hour("a", { status: "completed", score: 4 })], backlog: [{ id: "i", title: "Idea", status: "open", minutes: 30 }], tasks: [] }));
     expect(await run("backup.import", { backup: old, batch: "one", name: "old.json" })).toMatchObject({ imported: { hours: 1, backlog: 1 } });
     expect(await run("backlog.list")).toMatchObject({ backlog: [{ id: "i", title: "Idea" }] });
     expect(await run("week.arrange", { put: [{ item: "i", date: "2027-01-05", startTime: "10:00" }] })).toBeTruthy();
+    vi.useRealTimers();
   });
 });

@@ -864,7 +864,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .rollcall-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .rollcall-open .peer-chip + .peer-chip { margin-left: calc(-1 * var(--sp-1)); }
 /* Over the faces of People arriving and leaving, which keep their rings and their places. */
-.canvas-app .rollcall-open.rollcall-over { position: absolute; inset: 0; z-index: 1; padding: 0; }
+.canvas-app .rollcall-open.rollcall-over { position: absolute; inset: 0; z-index: 1; padding: 0; /* style-ok: one above the faces it covers */ }
 .canvas-app .rollcall-count { margin-left: var(--sp-1); }
 .canvas-app .rollcall-list { position: absolute; right: 0; top: calc(100% + var(--sp-1)); z-index: 8; width: max-content; min-width: 16em; max-width: min(24em, calc(100vw - 2 * var(--sp-3))); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--pop); color: var(--ink2); box-shadow: var(--pop-shadow); animation: canvas-corner-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 8 opens the list over the board notes (7), under the toasts (10) */
 /* On a phone the faces stand mid-bar: the list hangs from the bar itself, across the pane, instead of running off its left edge. */

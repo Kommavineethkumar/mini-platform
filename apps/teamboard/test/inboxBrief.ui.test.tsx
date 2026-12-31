@@ -421,8 +421,9 @@ describe("putting a conversation aside (Labs)", () => {
 describe("a line kept as a task (Labs)", () => {
   // Mini leaves the sending app out of a hand-off, and only Board takes tasks: from here a hand-off reaches nobody.
   const handOff = sdk.mini.intents.send.getMockImplementation();
-  beforeEach(async () => { seed(); sdk.mini.portal.request.mockClear(); sdk.mini.intents.send.mockClear(); sdk.mini.intents.send.mockImplementation(async () => ({ ok: false, status: "none", handler: null }) as never); await lab(true); });
-  afterEach(async () => { if (handOff) sdk.mini.intents.send.mockImplementation(handOff); await lab(false); });
+  // The message names 1 January, which is a day to come only in December.
+  beforeEach(async () => { vi.setSystemTime(new Date(2026, 11, 20, 10)); seed(); sdk.mini.portal.request.mockClear(); sdk.mini.intents.send.mockClear(); sdk.mini.intents.send.mockImplementation(async () => ({ ok: false, status: "none", handler: null }) as never); await lab(true); });
+  afterEach(async () => { vi.useRealTimers(); if (handOff) sdk.mini.intents.send.mockImplementation(handOff); await lab(false); });
   const posts = () => sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "POST") as unknown[][];
   const form = () => document.querySelector<HTMLFormElement>(".brief-keep");
   const openForm = async () => {
