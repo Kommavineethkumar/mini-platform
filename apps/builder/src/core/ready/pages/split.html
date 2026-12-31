@@ -327,7 +327,7 @@ $("form").addEventListener("submit", (e) => {
   $("error").textContent = wrong ? wrong[1] : "";
   if (wrong) { if (wrong[0]) wrong[0].focus(); return; }
   const undo = before(), was = g.costs.find((c) => c.id === changing), own = ownParts(), next = { what, amount, by, for: who, date: $("date").value || today(), ...(Object.keys(own).length && { own }) };
-  if (was) delete was.own;
+  if (was) { delete was.own; delete was.typed; }
   if (was) Object.assign(was, next); else g.costs.push({ id: uid(), ...next });
   touched();
   clearForm();
@@ -447,7 +447,19 @@ function evened(c) {
   for (; over > 0; over--) c.own[most()]--;
   if (over < 0 && ids.length === c.for.length) c.own[most()] -= over;
 }
-$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; const to = (n) => Math.max(1, Math.round(n / was * is)); for (const c of g.costs) { c.amount = to(c.amount); if (c.own) { for (const id in c.own) c.own[id] = to(c.own[id]); evened(c); } } touched(); clearForm(); });
+$("currency").addEventListener("change", (e) => {
+  const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value);
+  g.cur = e.target.value;
+  for (const c of g.costs) {
+    // What was typed is kept beside it (`typed`), so a currency without cents that was picked by mistake takes none away.
+    const { typed = { unit: was, amount: c.amount, own: c.own } } = c, to = (n) => Math.max(1, Math.round(n / typed.unit * is));
+    c.amount = to(typed.amount);
+    if (c.own) { c.own = Object.fromEntries(Object.entries(typed.own).map(([id, n]) => [id, to(n)])); evened(c); }
+    if (is < typed.unit) c.typed = typed; else delete c.typed;
+  }
+  touched();
+  clearForm();
+});
 function start(name) {
   const g = blank(name);
   groups.push(g);
