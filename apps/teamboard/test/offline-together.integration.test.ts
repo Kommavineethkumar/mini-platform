@@ -85,3 +85,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("somebody who may only view the board by
   expect(refused.map((r) => [r.title, r.patch ?? r.add ?? r.say?.body])).toEqual([["Poster", { title: "Poster, A2", notes: "Matt paper" }], ["Leaflet", { title: "Leaflet", notes: "Both sides" }], ["Poster", "Printer is booked"]]);
   expect(refused.map((r) => r.why)).toEqual(refused.map(() => expect.stringMatching(/\w+ .*\.$/)));
 }, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("somebody who was taken off the project while they were away is told so, keeps their words, and has them sent when they are let in again", async () => {
+  const w = await apart(), task = await w.make("Poster");
+  await w.leaves();
+  await w.mine.api.updateTask(task.id, { notes: "Matt paper" });
+  await w.mine.api.createTask({ title: "Leaflet" });
+  await w.mine.say(task, { text: "Printer is booked", marks: [] }, "Printer is booked");
+  const places = [`/projects/${w.t.project}`, `/workspaces/${w.t.workspace}`];
+  for (const place of places) await w.t.admin("DELETE", `${place}/members/${w.asha.id}`);
+  await w.asha.online();
+  await until("the answer", () => w.mine.read().then(() => { throw new Error("The board was read."); }, (e: { code?: string }) => e.code === "not_found"), 60_000);
+  expect(w.mine.now()).toMatchObject({ offline: false, count: 0 });
+  expect(w.mine.now().refused.map((r) => [r.title, r.patch ?? r.add ?? r.say?.body])).toEqual([["Poster", { notes: "Matt paper" }], ["Leaflet", { title: "Leaflet" }], ["Poster", "Printer is booked"]]);
+  expect(await w.shown("Poster")).toMatchObject({ notes: "", commentCount: 0 });
+  for (const place of [...places].reverse()) await w.t.admin("POST", `${place}/members`, { userId: w.asha.id, role: "member" });
+  await until("everything to be sent", () => w.mine.read().then(() => w.mine.now().count === 0 && !w.mine.now().refused.length, () => false), 60_000);
+  expect(await w.shown("Poster")).toMatchObject({ notes: "Matt paper", commentCount: 1 });
+  expect(await w.shown("Leaflet")).toBeTruthy();
+}, 240_000);

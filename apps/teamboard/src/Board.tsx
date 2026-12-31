@@ -15,7 +15,7 @@ import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
-import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard";
+import { notReached, offlineBoard, onlyHere, outOfIt, type Refusal } from "./offlineBoard";
 import type { TaskTalk } from "./TaskTalk";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
@@ -344,6 +344,8 @@ const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
   return active?.account === ctx.account && active?.org === ctx.org && active?.workspace === ctx.workspace && active?.project === ctx.project;
 };
+/** What the changes that were not sent are said over when no board could be read. */
+const NO_BOARD: BoardData = { board: { id: "", columns: [], fields: [], cardFields: [], workspace: null, project: null }, tasks: [], people: [], can: { write: false, delete: false, columns: false } };
 
 export function Board({ ctx }: { ctx: Ctx }) {
   const mayMove = useCanMoveBoard(ctx), archived = useArchived(ctx, !inOrganisation(ctx));
@@ -605,6 +607,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
   const [boardReadError, setBoardReadError] = useState<string | null>(null);
+  /** That was the Portal's answer: this person may not open the board any more, or it is gone. */
+  const [takenOff, setTakenOff] = useState(false);
   /** The board on screen is the one this device kept: when it was read, and how many finished tasks it was too big for. */
   const [keptFrom, setKeptFrom] = useState<{ at: number; cut: number } | null>(null);
   useLayoutEffect(() => setKeptFrom(null), [api]);
@@ -687,6 +691,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setSyncedAt(Date.now());
       setKeptFrom(null);
       setBoardReadError(null);
+      setTakenOff(false);
       setError(null);
       // A task that was made here has the Portal's id now: the one that is open stays open.
       const sentId = openIdNow.current && kept?.sentAs(openIdNow.current);
@@ -699,8 +704,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // Keep displaying saved cards when a live refresh fails, but do not call them current.
       if (canPublish() && (!silent || (latest && !personal && latestBoard.current))) {
         publishedBoardRead.current = read;
-        const message = explain(e);
+        const message = explain(e), out = !personal && outOfIt(e);
         setBoardReadError(message);
+        setTakenOff(out);
+        if (out) {
+          // The board stays to look at, but nothing on it can be changed any more, and it is not a matter of the connection.
+          setKeptFrom(null);
+          if (latestBoard.current) { latestBoard.current = { ...latestBoard.current, can: { write: false, delete: false, columns: false } }; setData(latestBoard.current); }
+        }
         if (!silent) setError(message);
       }
       return false;
@@ -2669,17 +2680,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </section>
     </div>
   ) });
-  if (data && without.refused.length) notices.push({ key: "refused", node: <RefusedNote key="refused" refused={without.refused} data={data} milestones={milestones} defs={shownDefs} busy={settling}
-    onMine={(r) => void useMine(r)} onDismiss={(r) => void kept?.dismiss(r.id).catch((e) => mini.ui.toastError(explain(e)))} onOpen={setOpenId} /> });
   if (data && boardReadError) notices.push({ key: "read", node: (
     <div class="tb-pad" key="read">
-      <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      <ErrorNote error={takenOff ? `${boardReadError} This is the board as you last saw it.` : `Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
       <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div>
     </div>
   ) });
   if (error && !data) notices.push({ key: "load", node: (
   <div class="tb-pad" key="load"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
   ) });
+  if ((data || error) && without.refused.length) notices.push({ key: "refused", node: <RefusedNote key="refused" refused={without.refused} data={data ?? NO_BOARD} milestones={milestones} defs={shownDefs} busy={settling}
+    onMine={(r) => void useMine(r)} onDismiss={(r) => void kept?.dismiss(r.id).catch((e) => mini.ui.toastError(explain(e)))} onOpen={setOpenId} /> });
   if (data && timelineMilestoneError) notices.push({ key: "milestones", node: (
     <div class="tb-pad" key="milestones">
       <ErrorNote error={`${timelineMs.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${timelineMilestoneError}`} />
@@ -2867,8 +2878,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* Not one of the notices: it says what the whole page is, for as long as that is so. */}
       {data && keptFrom && <OfflineNote at={keptFrom.at} cut={keptFrom.cut} waiting={without.count} offline={without.offline} trying={tryingNow}
         onTry={() => { setTryingNow(true); void askAgain().finally(() => setTryingNow(false)); }} />}
-      {allNotices ? notices.map((n) => n.node) : notices[0]?.node}
-      {notices.length > 1 && <div class="tb-notice-more">
+      {allNotices || takenOff ? notices.map((n) => n.node) : notices[0]?.node}
+      {notices.length > 1 && !takenOff && <div class="tb-notice-more">
         <Button size="sm" kind="ghost" onClick={() => setAllNotices((v) => !v)}>{allNotices ? "Show fewer" : `Show ${notices.length - 1} more`}</Button>
       </div>}
 

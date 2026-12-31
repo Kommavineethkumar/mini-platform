@@ -12,7 +12,7 @@ import { viewStore } from "../src/viewStore";
 const must = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
 const { request, kv, keeps, toast, tasksOf } = vi.hoisted(() => {
   const held = new Map<string, string>();
-  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], said: [] as unknown[], up: true }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); }, list: async (p: string) => [...held.keys()].filter((k) => k.startsWith(p)) } };
+  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], said: [] as unknown[], up: true, out: "" }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); }, list: async (p: string) => [...held.keys()].filter((k) => k.startsWith(p)) } };
 });
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, kv, ui: { toast, toastError: toast, openView: vi.fn() }, collab: { keeps, room: () => new Promise(() => {}), onScope: () => () => {}, scope: () => ({ kind: "personal" }), setMode: () => {} },
@@ -36,9 +36,10 @@ const offline = () => Object.assign(new Error("The portal could not be reached."
 
 beforeEach(() => {
   kv.held.clear(); toast.mockReset(); keeps.mockReset();
-  tasksOf.now = [mk("a", "Task a", "todo")]; tasksOf.said = []; tasksOf.up = true;
+  tasksOf.now = [mk("a", "Task a", "todo")]; tasksOf.said = []; tasksOf.up = true; tasksOf.out = "";
   request.mockImplementation(async (_account: string, method: string, path: string, body?: Record<string, unknown>) => {
     if (!tasksOf.up) throw offline();
+    if (tasksOf.out) throw Object.assign(new Error(tasksOf.out), { code: "not_found", status: 404 });
     if (method === "GET" && path.endsWith("/board")) return structuredClone({ board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns, fields: [] }, tasks: tasks(), people: [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }], can: { write: true, delete: true, columns: true } });
     if (/(^|\/)me$/.test(path)) return { user: { id: "u1", name: "Asha" } };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
@@ -216,4 +217,41 @@ it("hands a task over with a note without a connection, says that it waits, and 
   expect(tasks()[0]?.assignee).toBe("user:u2");
   expect(tasksOf.said.map((c) => (c as { body: string }).body)).toEqual(["Handed over to @{u2}.\nWhere it stands: Copy is done"]);
   expect(document.querySelector(".offline-says")).toBeNull();
+});
+
+it("tells somebody who was taken off the board meanwhile that they were, not that they are offline, and gives their words back", async () => {
+  await mount();
+  await act(() => render(null, root));
+  tasksOf.up = false;
+  await mount();
+  await add("Call the printer about matt paper");
+  expect(words()).toContain("1 change waits here");
+  const copied = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+  const out = "Ben removed you from the project “Launch”.";
+  tasksOf.up = true; tasksOf.out = out;
+  await press("Try now"); await settle();
+  const said = () => {
+    expect(words()).toContain(out);
+    expect(words()).not.toContain("You are offline");
+    expect(words()).not.toContain("waits here");
+    expect(words()).toContain("It is sent if you are added to this board again.");
+    expect(document.querySelector('button[aria-label^="Try again:"]')).toBeNull();
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New task")).toBe(false);
+  };
+  said();
+  expect(words()).toContain("This is the board as you last saw it.");
+  expect(keeps).toHaveBeenLastCalledWith("tasks", 0);
+  await press("Copy your words: Call the printer about matt paper");
+  expect(copied).toHaveBeenCalledWith("Call the printer about matt paper");
+  // Opened again, there is no board to show, and the words are still there.
+  await act(async () => { render(null, root); });
+  await act(async () => render(<Board ctx={ctx} />, root));
+  await vi.waitFor(() => expect(words()).toContain(out)); await settle();
+  said();
+  // Let in again, it goes out by itself.
+  tasksOf.out = "";
+  await press("Try again"); await settle();
+  expect(tasks().map((t) => t.title)).toEqual(["Task a", "Call the printer about matt paper"]);
+  expect(words()).not.toContain("not sent");
 });
