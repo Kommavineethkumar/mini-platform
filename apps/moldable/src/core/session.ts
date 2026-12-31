@@ -102,7 +102,8 @@ export class Session {
    */
   run(src: string, opts: { signal?: { aborted: boolean }; origin?: string; given?: ReadonlyMap<string, number | string | undefined> } = {}): Promise<Outcome> {
     const job = this.queue.then(async () => {
-      const out = this.out = Session.fresh();
+      const out = Session.fresh();
+      this.out = out;
       this.origin = opts.origin;
       if (opts.origin) this.examples.removeWhere(opts.origin);
       if (opts.given) this.play.give(opts.given);
