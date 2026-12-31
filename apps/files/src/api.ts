@@ -31,7 +31,8 @@ export const api = {
   trash: () => files.call("files.trash.list.v1", undefined),
   lookInTrash: (id: string) => files.call("files.trash.look.v1", { id }),
   restoreTrash: (id: string) => did(files.call("files.trash.restore.v1", { id }), (out) => ({ did: "wrote", path: out.path })),
-  emptyTrash: () => files.call("files.trash.empty.v1", undefined),
+  /** Deletes these items for good, and nothing that came to Trash since they were listed. */
+  emptyTrash: (ids: string[]) => files.call("files.trash.empty.v1", { ids }),
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => did(files.call("files.copy.v1", to === undefined ? { path } : { path, to }), (out) => ({ did: "wrote", path: out.path })),
   /** What a tidy moved is the person's own doing too, for each file and each folder it made. */

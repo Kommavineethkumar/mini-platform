@@ -36,7 +36,8 @@ vi.mock("../src/api", () => {
       trashItem: (path: string) => { calls.trashItem++; return worker["files.trash.v1"]({ path }, ctx()); },
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
-      emptyTrash: () => { calls.emptyTrash++; return worker["files.trash.empty.v1"](undefined, ctx()); },
+      lookInTrash: (id: string) => worker["files.trash.look.v1"]({ id }, ctx()),
+      emptyTrash: (ids: string[]) => { calls.emptyTrash++; return worker["files.trash.empty.v1"]({ ids }, ctx()); },
       copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
       move: (path: string, to: string) => worker["files.move.v1"]({ path, to }, ctx()),
     },
@@ -160,6 +161,38 @@ it("empties Trash only after asking", async () => {
   expect(disk.fake.files.get("keep.md")?.content).toBe("k");
   expect(document.body.textContent).toContain("Trash is empty");
   expect(buttonIn(document.body, "Empty Trash…")).toBeNull();
+});
+
+it("empties Trash of what it showed, and leaves what came there meanwhile", async () => {
+  await mount({ "old.md": "old", "new.md": "new", "keep.md": "k" });
+  await worker["files.trash.v1"]({ path: "old.md" }, disk.fake.ctx);
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  await press(buttonIn(document.body, "Empty Trash…"));
+  // Another window, or an agent, moves something there while the question is on screen.
+  const { item } = await worker["files.trash.v1"]({ path: "new.md" }, disk.fake.ctx);
+  await press(buttonIn(modal("Empty Trash?"), "Empty Trash"));
+  await settle();
+  expect(disk.fake.files.get(`${TRASH_DIR}/${item.id}/new.md`)?.content).toBe("new");
+  expect([...disk.fake.files.keys()].some((k) => k.endsWith("/old.md"))).toBe(false);
+  expect(buttonIn(document.body, "Put back new.md")).not.toBeNull();
+});
+
+it("deletes one item of Trash for good after asking, and leaves the rest", async () => {
+  await mount({ "a.md": "a", "b.md": "b", "keep.md": "k" });
+  const a = (await worker["files.trash.v1"]({ path: "a.md" }, disk.fake.ctx)).item, b = (await worker["files.trash.v1"]({ path: "b.md" }, disk.fake.ctx)).item;
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  const row = [...document.body.querySelectorAll<HTMLButtonElement>(".trash-card .checkpoint-main")].find((button) => button.textContent?.includes("a.md")) ?? null;
+  await press(row);
+  await settle();
+  await press(buttonIn(document.body, "Delete a.md for good"));
+  expect(disk.fake.files.has(`${TRASH_DIR}/${a.id}/a.md`)).toBe(true);
+  await press(buttonIn(modal("Delete “a.md” for good?"), "Delete for good"));
+  await settle();
+  expect(disk.fake.files.has(`${TRASH_DIR}/${a.id}/a.md`)).toBe(false);
+  expect(disk.fake.files.get(`${TRASH_DIR}/${b.id}/b.md`)?.content).toBe("b");
+  expect((await worker["files.trash.list.v1"](undefined, disk.fake.ctx)).items.map((item) => item.id)).toEqual([b.id]);
 });
 
 it("asks before moving a file with unsaved edits to Trash", async () => {
