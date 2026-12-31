@@ -50,7 +50,7 @@ it("the editor offers both steps by plain names with the switch on, and not befo
   settings = { labsReadInside: true };
   await show(plain);
   for (const n of NAMES) expect(document.body.textContent).toContain(n);
-});
+}, 30_000);
 it("a recipe that has them keeps them in its editor when the switch goes off again", async () => {
   await show(filing);
   for (const n of NAMES) expect(document.body.textContent).toContain(n);

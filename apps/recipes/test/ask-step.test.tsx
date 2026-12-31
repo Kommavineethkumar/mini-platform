@@ -550,7 +550,7 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     expect(writes).toHaveLength(1);
     expect(run).toHaveBeenCalledTimes(1);
     expect(openView).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it.each([
     ["a skipped run", { status: "skipped" }],

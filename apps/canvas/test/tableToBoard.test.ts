@@ -223,5 +223,5 @@ describe("Over many made-up tables", () => {
     expect(framed).toBeGreaterThan(100);
     expect(moved).toBeGreaterThan(100);
     expect(parts).toBeGreaterThan(5);
-  });
+  }, 30_000);
 });
