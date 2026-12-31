@@ -225,6 +225,23 @@ function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
   return { minor: Number(m[2]) * 10 ** cash.scale + Number((m[3] ?? "").slice(0, cash.scale).padEnd(cash.scale, "0") || "0"), minus: m[1] === "-" };
 }
 
+/**
+ * The amounts of a file this app made that a spreadsheet saved again, as this app writes them. A spreadsheet set to German or French puts
+ * semicolons between the cells and a comma before the decimals; others group thousands or put brackets round what is below 0. What
+ * could be read in two ways stays as it is, and the row is then left out with its reason.
+ */
+function ownAgain(cells: readonly string[], between: string, { scale }: Cash): (cell: string) => string {
+  const decimals = scale ? `(?:,\\d{1,${scale}})` : "(?!)", commas = between === ";" && cells.some((c) => new RegExp(`\\d${decimals}\\)?$`).test(c.trim()));
+  const groups = commas ? new RegExp(`^(?:\\d+|\\d{1,3}(?:\\.\\d{3})+)${decimals}?$`) : /^\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d{1,3})?$|^\d+(?:\.\d{1,3})?$/;
+  return (cell) => {
+    const m = /^(\(|[-−])?([\d.,'’\s]*\d)\)?$/.exec(cell.trim());
+    if (!m || (!commas && !/[,()−]/.test(cell))) return cell;
+    const digits = (m[2] ?? "").replace(/['’\s]/g, "");
+    if (!groups.test(digits)) return cell;
+    return `${m[1] ? "-" : ""}${commas ? digits.replaceAll(".", "").replace(",", ".") : digits.replaceAll(",", "")}`;
+  };
+}
+
 // ------------------------------------------------------------------ in: the file
 
 /** Choices the person can make when a file can be read in two ways. Left out: the likelier one. */
@@ -274,7 +291,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (!text.trim()) return { help: "This file is empty." };
   const kind = isOfx(text) ? readOfx(text) : isQif(text) ? readQif(text) : null;
   if (kind) return kind.rows.length ? decide(kind, false, cash, choices) : { help: "There are no payments in this file. When you export it, choose an account and the days you want." };
-  const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), lines = readCells(clean, separatorOf(clean));
+  const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), between = separatorOf(clean), lines = readCells(clean, between);
   if (!lines.length) return { help: "This file is empty." };
   const tool = readTool(lines);
   if (tool) return tool.rows.length ? decide(tool, false, cash, choices) : { help: "There are no payments in this file." };
@@ -286,8 +303,8 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
     if (first < 0) return { help: "No columns for a date and an amount were found. The file needs a date, a description and an amount in each row." };
     col = columnsByContent(lines[first]?.cells ?? [], lines[first + 1]?.cells);
     data = lines.slice(first);
-    const rows = data.map((l) => l.cells), between = betweenBalances(rows, cash), money = (rows[0] ?? []).findIndex((_c, i) => rows.every((r) => isCurrency(r[i])));
-    if (between !== undefined) { col.amount = between; signed = true; }
+    const rows = data.map((l) => l.cells), amount = betweenBalances(rows, cash), money = (rows[0] ?? []).findIndex((_c, i) => rows.every((r) => isCurrency(r[i])));
+    if (amount !== undefined) { col.amount = amount; signed = true; }
     if (money >= 0) col.currency = money;
   }
   const own = at >= 0 && plain(lines[at]?.cells[col.amount ?? -1] ?? "") === "amount spent";
@@ -305,8 +322,9 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   const split = col.debit !== undefined;
   // "Amount (USD)" says it for every row.
   const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
+  const money = own ? ownAgain(data.flatMap((l) => [cell(l, "amount"), cell(l, "credit")]), between, cash) : (c: string): string => c;
   const rows = data.map((l) => ({
-    ...(otherHead ? { skip: "currency" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    ...(otherHead ? { skip: "currency" as const } : {}), line: l.line, date: cell(l, "date"), amount: money(cell(l, split ? "debit" : "amount")), ...(split || own ? { into: money(cell(l, "credit")) } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));
