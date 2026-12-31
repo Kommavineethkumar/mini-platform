@@ -295,7 +295,7 @@ export default defineWorker<Actions & OffersData>({
 
   async "bills.cancel.v1"(input, ctx) {
     const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, _cash, day) => cancelBill(b, day)), bill = billOut(after, cash, today());
-    return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less a year.`, undo: undo(`Take “${after.name}” up again`) };
+    return { bill, message: `Marked ${after.name} as cancelled here. The company was not told. That is ${sayIn(cash)(bill.perYear, bill.changesEachTime)} less ${bill.howOften === "once" ? "to pay" : "a year"}.`, undo: undo(`Take “${after.name}” up again`) };
   },
 
   async "bills.price.choose.v1"(input, ctx) {

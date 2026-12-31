@@ -235,6 +235,11 @@ it("repeats a bill in the calendar file at its price, and gives a next payment t
   expect(text.match(/RRULE:.*/g)?.map((l) => l.trim())).toEqual(["RRULE:FREQ=MONTHLY"]);
   expect(text.match(/DTSTART.*/g)?.map((l) => l.trim().slice(-8))).toEqual(["20270105", "20270205"]);
   expect(events).toHaveLength(2);
+  expect(text.replaceAll("\\", "")).toContain("$1,000 this time, then $900 every month.");
+  // The last one of all says no more than itself.
+  await run("bills.update.v1", { id: (await list())[0]?.id ?? "", ends: "2027-01-20" });
+  const last = (await run("bills.export.v1", { format: "ics" })).text.replaceAll("\\", "");
+  expect([last.match(/BEGIN:VEVENT/g)?.length, last.includes("$1,000 once."), last.includes("RRULE")]).toEqual([1, true, false]);
 });
 
 describe("a bill that comes once", () => {

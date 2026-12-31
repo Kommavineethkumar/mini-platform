@@ -66,16 +66,16 @@ export function billEvents(bills: readonly Bill[], cash: Cash, today: string, sa
       if (stop !== undefined) alone.ends = stop;
       const open = (day: string) => firstWhere(alone, day, (p) => !b.log[p.date]?.paid), first = open(from);
       if (!first) return [];
-      const event = (p: Payment, minor: number, uid: string, repeats: boolean): IcsEvent => {
-        const amount = say(toDecimal(minor, cash), !!b.varies), usual = !repeats && !t.once ? `${amount} this time, then ${say(toDecimal(t.amount, cash), false)}` : amount;
-        const note = [`${usual} ${t.once ? "once" : rhythmText(t.every, t.unit)}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
+      const event = (p: Payment, minor: number, uid: string, repeats: boolean, more = repeats): IcsEvent => {
+        const amount = say(toDecimal(minor, cash), !!b.varies), often = more ? rhythmText(t.every, t.unit) : "once";
+        const note = [`${more && !repeats ? `${amount} this time, then ${say(toDecimal(t.amount, cash), false)}` : amount} ${often}.`, b.paidWith && `Paid with: ${b.paidWith}.`, b.cancelDays !== undefined && `The last day to cancel is ${b.cancelDays} ${b.cancelDays === 1 ? "day" : "days"} before.`, b.note].filter(Boolean).join("\n");
         return { uid: `${uid}@bills.mini`, title: `${b.name}, ${amount}`, start: p.date, note, ...(repeats ? { repeat: ruleOf(t, stop) } : {}) };
       };
       const uid = `${b.id}-${t.from}`;
       if (t.once || b.varies || first.amount === t.amount) return [event(first, first.amount, uid, !t.once)];
       // This one comes to something else, just once: it stands alone, and those after it repeat at the price.
       const then = open(addDays(first.date, 1));
-      return [event(first, first.amount, `${uid}-first`, false), ...(then ? [event(then, t.amount, uid, true)] : [])];
+      return [event(first, first.amount, `${uid}-first`, false, !!then), ...(then ? [event(then, t.amount, uid, true)] : [])];
     });
   }).sort((a, b) => compareDays(a.start, b.start) || a.title.localeCompare(b.title));
 }
