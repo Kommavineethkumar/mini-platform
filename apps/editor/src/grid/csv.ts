@@ -271,8 +271,11 @@ export const applyChanges = (text: string, changes: readonly Change[]): string =
 
 // ---------------------------------------------------------------- a block of cells on the clipboard
 
-/** Cells as a spreadsheet reads them from the clipboard: tabs between, a line each, quotes where a cell holds a tab, a line break or a quote. */
-export const toClipboard = (block: readonly (readonly string[])[]): string => block.map((row) => row.map((v) => encodeCell(v, "\t")).join("\t")).join("\n");
+/** Cells as a spreadsheet reads them from the clipboard: tabs between, a line each, quotes where a cell holds a tab, a line break or a quote. An empty cell alone on the last line has its line ended, or it would read as none. */
+export const toClipboard = (block: readonly (readonly string[])[]): string => {
+  const text = block.map((row) => row.map((v) => encodeCell(v, "\t")).join("\t")).join("\n");
+  return text.endsWith("\n") ? `${text}\n` : text;
+};
 
 /** A block copied from a spreadsheet, or any text with tabs and lines. Text whose quotes do not add up is taken as it stands. */
 export function fromClipboard(text: string): string[][] {

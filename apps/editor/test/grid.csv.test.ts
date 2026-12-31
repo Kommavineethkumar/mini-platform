@@ -161,3 +161,8 @@ it("says where columns came in or went, from the first row", () => {
   expect(moved("a\n1,2,3\n", "a\n1,2,3,4\n")).toEqual({ at: 3, by: 1 }); // a short first row says nothing of it
   expect(moved("", "a,b\n")).toEqual({ at: 0, by: 2 });
 });
+
+it("a column copied with an empty last cell is pasted with it, so what stood there goes", () => {
+  for (const block of [["a", ""], ["", ""], ["a", "", ""], ["a", "b"]].map((l) => l.map((v) => [v]))) expect(fromClipboard(toClipboard(block))).toEqual(block);
+  expect(toClipboard([["a"], ["b"]])).toBe("a\nb");
+});
