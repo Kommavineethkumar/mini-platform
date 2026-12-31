@@ -15,14 +15,14 @@ function shared() {
     list: async (p) => [...data.keys()].filter((k) => k.startsWith(p)),
   };
   const onStored: NonNullable<Services["onStored"]> = (f) => { hear.add(f); return () => { hear.delete(f); }; };
-  return { data, store, onStored };
+  return { data, store, onStored, tellAll: () => { for (const f of hear) f(); } };
 }
 const offs: (() => void)[] = [];
 afterEach(() => { for (const off of offs.splice(0)) off(); });
 async function open(s: ReturnType<typeof shared>): Promise<Session> {
   const session = new Session();
   await session.loadTools(await listTools(s.store));
-  offs.push(keepTools(session, s.store, s.onStored));
+  offs.push(keepTools(session, s.store, s.onStored).stop);
   return session;
 }
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 2)); };
@@ -82,5 +82,34 @@ describe("views in two windows", () => {
     const now = writes;
     await settle();
     expect(writes).toBe(now);
+  });
+
+  it("a view that could not be saved stays as it is here, whatever the older one stored says, and is saved with Try again", async () => {
+    const s = shared(), set = s.store.set;
+    s.data.set("tool:count", tool("count", "Count", "old"));
+    const session = new Session();
+    await session.loadTools(await listTools(s.store));
+    const kept = keepTools(session, s.store, s.onStored);
+    offs.push(kept.stop);
+    s.store.set = async () => { throw new Error("full"); };
+    await session.saveTool(tool("count", "Count", "new"));
+    await session.run(view("Rows", "mine"));
+    await settle();
+    expect(kept.unsaved().map((t) => t.title)).toEqual(["Count", "Rows"]);
+    // Mini lost touch for a moment, so every view is read again: before, the older one took the place of the change and Rows went.
+    s.tellAll();
+    await settle();
+    expect(await seen(session, "Count")).toBe("new");
+    expect(await seen(session, "Rows")).toBe("mine");
+    s.store.set = set;
+    kept.retry();
+    await settle();
+    expect(kept.unsaved()).toEqual([]);
+    expect(stored(s, "count")?.source).toContain('"new"');
+    expect(stored(s, "rows")?.source).toContain('"mine"');
+    // And it follows the other window again.
+    await s.store.set("tool:count", tool("count", "Count", "newer"));
+    await settle();
+    expect(await seen(session, "Count")).toBe("newer");
   });
 });

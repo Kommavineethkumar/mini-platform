@@ -5,6 +5,8 @@ import { act } from "preact/test-utils";
 import { PageBook } from "../src/pageBook";
 import { newPage, type Page } from "../src/core/notebook";
 import type { Services } from "../src/services";
+import { keepTools } from "../src/tools";
+import { App } from "../src/ui/App";
 import { Notebook } from "../src/ui/Notebook";
 import { Playground } from "../src/ui/Playground";
 import { click, fakeServices, memoryStore, mount, must, settle } from "./ui-helpers";
@@ -54,6 +56,32 @@ describe("what cannot be saved is said", () => {
     await settle();
     expect(ui.host.textContent).not.toContain("could not be saved");
     expect(store.data.get("page:p_1")).toMatchObject({ title: "Orders 2026" });
+  });
+
+  it("a view, on whatever section is open, and one that could not be deleted", async () => {
+    const { services, store } = fakeServices(), set = store.set, del = store.delete, off = async () => { throw new Error("full"); };
+    const views = keepTools(services.session, store);
+    const ui = mount(<App services={{ ...services, views }} />);
+    drawn.push(ui);
+    await settle();
+    store.set = off;
+    await act(async () => { await services.session.saveTool({ id: "count", title: "Count", source: "defineView({ title: 'Count', build: () => 'x' })", enabled: true }); });
+    await settle();
+    expect(ui.host.textContent).toContain("Your changes to the view “Count” could not be saved");
+    store.set = set;
+    click(ui.byText("button", "Try again"));
+    await settle();
+    expect(ui.host.textContent).not.toContain("could not be");
+    expect(store.data.get("tool:count")).toMatchObject({ title: "Count" });
+    store.delete = off;
+    act(() => { services.session.removeTool("count"); });
+    await settle();
+    expect(ui.host.textContent).toContain("The view “Count” could not be deleted. It comes back");
+    store.delete = del;
+    click(ui.byText("button", "Try again"));
+    await settle();
+    expect(store.data.has("tool:count")).toBe(false);
+    expect(ui.host.textContent).not.toContain("could not be");
   });
 
   it("a page deleted meanwhile is not told of any more", async () => {
