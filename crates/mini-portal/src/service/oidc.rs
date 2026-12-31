@@ -114,7 +114,11 @@ pub fn put_sso(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value, public_
     let was = sso_view(&org.slug, prev.as_ref(), None)["sso"].take();
     let mut now = sso_view(&org.slug, Some(&row), None)["sso"].take();
     let fields = ["enabled", "issuer", "authorizationEndpoint", "tokenEndpoint", "clientId", "scopes", "defaultRole", "jitProvisioning"];
-    still_as_shown(body.get("base"), "single sign-on", fields.map(|k| (k, Some(now[k].take()), was[k].clone())))?;
+    // A secret is never shown, so a form cannot say which one it replaces: with a new one it goes by when all of this was saved last.
+    let new_secret = body.get("clientSecret").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+    let saved_at = ("updatedAt", new_secret.then_some(Value::Bool(true)), was["updatedAt"].clone());
+    let shown = fields.map(|k| (k, Some(now[k].take()), was[k].clone()));
+    still_as_shown(body.get("base"), "single sign-on", shown.into_iter().chain([saved_at]))?;
     tx.upsert_org_sso(&row)?;
     audit(
         tx,

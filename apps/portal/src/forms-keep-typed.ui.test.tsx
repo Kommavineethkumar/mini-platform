@@ -152,6 +152,27 @@ it("single sign-on that a teammate saved first is not written over: it is shown,
   expect(world.saved[1]![3]).toEqual(expect.objectContaining({ clientId: "mini-three", issuer: "https://new.acme.test" }));
 });
 
+it("a new client secret is not written over one that a teammate saved first, and says so", async () => {
+  world.answer.sso = sso({ updatedAt: 1 });
+  await open(<><SsoSection editable /><ToastHost /></>);
+  await type("Client secret", "hush");
+  world.answer.sso = sso({ updatedAt: 2 });
+  world.refuse = first({ updatedAt: 2 });
+  await press("Save single sign-on");
+  expect(world.saved[0]).toEqual(["putSso", "acme", expect.objectContaining({ clientSecret: "hush" }), expect.objectContaining({ updatedAt: 1 })]);
+  expect(root.textContent).toContain("Client secret: it may be a new one");
+  expect(box("Client secret").value).toBe("hush");
+  world.answer.putSso = sso({ updatedAt: 3 });
+  await press("Save single sign-on");
+  expect(world.saved[1]![3]).toEqual(expect.objectContaining({ updatedAt: 2 }));
+  expect([box("Client secret").value, root.textContent?.includes("it may be a new one")]).toEqual(["", false]);
+  // Also when the page heard of it before anybody pressed Save.
+  await type("Client secret", "hush");
+  world.answer.sso = sso({ updatedAt: 4 });
+  await changed();
+  expect(root.textContent).toContain("Client secret: it may be a new one");
+});
+
 it("group mappings that a teammate saved first are not written over, and what was typed is still here", async () => {
   const mapped = (role: string) => [{ group: "eng", workspaceId: "ws1", role }];
   world.answer.mappings = mapped("member");

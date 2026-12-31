@@ -580,6 +580,19 @@ fn of_two_admins_who_save_single_sign_on_or_group_mappings_the_second_hears_of_t
     p.ok(p.put(&sso, &ada, form("two", false, &first)));
     p.ok(p.put(&sso, &c.w.op, json!({"enabled": false, "clientId": "three"})));
 
+    // Two who each type a new secret from the same page: the second hears of it, and neither secret is in an answer.
+    let shown = p.ok(p.get(&sso, &ada))["sso"].clone();
+    let secret = |s: &str, base: &serde_json::Value| json!({"enabled": false, "clientId": "three", "clientSecret": s, "base": {"clientId": base["clientId"], "updatedAt": base["updatedAt"]}});
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    let first = p.ok(p.put(&sso, &c.w.op, secret("hush-one", &shown)))["sso"].clone();
+    let second = p.put(&sso, &ada, secret("hush-two", &shown));
+    assert_eq!(refused(&second), (409, json!("field_conflict"), json!({"updatedAt": first["updatedAt"]})));
+    assert!(!format!("{first}{second:?}").contains("hush"));
+    // Without a new secret the time says nothing, and from what is there now it is saved.
+    p.ok(p.put(&sso, &ada, secret(" ", &shown)));
+    let now = p.ok(p.get(&sso, &ada))["sso"].clone();
+    p.ok(p.put(&sso, &ada, secret("hush-two", &now)));
+
     let map = |role: &str, base: serde_json::Value| json!({"mappings": [{"group": "eng", "workspaceId": c.w.eng, "role": role}], "base": {"mappings": base}});
     let one = p.ok(p.put(&groups, &c.w.op, map("member", json!([]))))["mappings"].clone();
     assert_eq!(refused(&p.put(&groups, &ada, map("admin", json!([])))), (409, json!("field_conflict"), json!({"mappings": one})));

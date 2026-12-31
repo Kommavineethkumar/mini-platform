@@ -29,7 +29,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   // Read again while somebody types: that stays, and what they did not touch follows.
-  const from = useRef(d), typed = useRef(d);
+  const from = useRef(d), typed = useRef(d), savedAt = useRef(cfg?.updatedAt);
   typed.current = d;
   const [theirs, setTheirs] = useState<NewerRow[]>([]);
   const start = (c: SsoConfig | null) => { from.current = ssoDraft(c); setD(from.current); setShow(false); setTheirs([]); };
@@ -38,7 +38,11 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
     from.current = now;
     const { next, clash } = keepTyped(typed.current, was, now);
     setD(next);
-    if (clash.length) setTheirs(clash.map((k) => ({ label: SSO_WORDS[k], now: typeof now[k] === "boolean" ? now[k] ? "on" : "off" : String(now[k]) || "empty" })));
+    // The portal never says a secret, so what was saved meanwhile may hold a new one.
+    const secret = !!typed.current.clientSecret && savedAt.current !== cfg?.updatedAt;
+    savedAt.current = cfg?.updatedAt;
+    if (clash.length || secret) setTheirs([...clash.map((k) => ({ label: SSO_WORDS[k], now: typeof now[k] === "boolean" ? now[k] ? "on" : "off" : String(now[k]) || "empty" })),
+      ...(secret ? [{ label: SSO_WORDS.clientSecret, now: "it may be a new one" }] : [])]);
   }, [cfg]);
   // The Organisation page keeps this under Advanced, and opens that fold by itself once single sign-on is set up.
   const inUse = !!cfg && (cfg.enabled || !!cfg.issuer);
@@ -57,7 +61,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
       void res.reload();
       return SAVED_FIRST;
     } }, async () => {
-      const now = await api.putSso(org, ssoBody(d), ssoBody(ssoDraft(cfg)));
+      const now = await api.putSso(org, ssoBody(d), { ...ssoBody(ssoDraft(cfg)), updatedAt: cfg?.updatedAt ?? null });
       // Before the page shows it: a secret that was sent does not stay in the box.
       start(now);
       res.set(now);

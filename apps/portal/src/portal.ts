@@ -1940,7 +1940,7 @@ export function normSso(r: any): SsoConfig {
 export const sso = async (o: string): Promise<SsoConfig | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/sso`)); return r === null ? null : normSso(r); };
 type SsoForm = Omit<SsoConfig, "clientSecretSet" | "updatedAt" | "redirectUri">;
 /** `clientSecret` is sent only when the admin typed a new one; leaving it out keeps the saved secret. `base`: what the form was made from (`newerValues`). */
-export const putSso = (o: string, body: SsoForm & { clientSecret?: string }, base?: SsoForm) => req<any>("PUT", `/orgs/${enc(o)}/sso`, { ...body, ...(base ? { base } : {}) }).then(normSso);
+export const putSso = (o: string, body: SsoForm & { clientSecret?: string }, base?: SsoForm & { updatedAt: number | null }) => req<any>("PUT", `/orgs/${enc(o)}/sso`, { ...body, ...(base ? { base } : {}) }).then(normSso);
 
 export const webhooks = async (o: string): Promise<Webhook[] | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks`)); return r === null ? null : asList<Webhook>(r, "webhooks"); };
 export const createWebhook = (o: string, body: { url: string; description?: string }) => req<any>("POST", `/orgs/${enc(o)}/webhooks`, body).then((r): WebhookCreated => ({ webhook: r?.webhook ?? r, secret: typeof r?.secret === "string" ? r.secret : undefined }));

@@ -140,7 +140,7 @@ A form that saves several values can send `base`: the values it showed for the f
 | `PATCH /milestones/{id}` | `title`, `description`, `dueDate`, `status` |
 | `PUT /orgs/{o}/access` | `joinMode`, `allowedDomains`, `ssoProvider` |
 | `PUT …/apps/{appId}/config` | effective values of the keys in `values`, as shown at that level |
-| `PUT /orgs/{o}/sso` | the fields of the form, but not the secret |
+| `PUT /orgs/{o}/sso` | the fields of the form. For a new `clientSecret`, `updatedAt` as it was shown (`null` when nothing was saved yet): the secret itself is never sent back |
 | `PUT /orgs/{o}/idp/mappings` | `mappings`, the whole list |
 | `PUT /workspaces/{ws}/board`, `PUT /projects/{p}/board` | `columns` |
 
