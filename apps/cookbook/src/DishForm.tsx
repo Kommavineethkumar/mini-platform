@@ -133,6 +133,8 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     if (!d || busy) return;
     const fields = fieldsOf(d), wrong = dishProblem(fields);
     if (wrong) { setProblem(wrong); if (["photo", "tags", "notes", "source"].includes(wrong.field)) setMore(true); focusSoon(() => field(wrong.field)); return; }
+    // The picture is still being made small: the dish is saved with it in a moment.
+    if (adding) { setWaiting(true); return; }
     setBusy(true);
     setError("");
     try {
@@ -143,7 +145,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     } catch (e) { setError(words(e)); setBusy(false); }
   }
 
-  const picture = usePhoto(d?.photo), [adding, setAdding] = useState(false);
+  const picture = usePhoto(d?.photo), [adding, setAdding] = useState(false), /** Save was pressed meanwhile. */ [waiting, setWaiting] = useState(false);
   /** A picture that was chosen, dropped or pasted. It is kept at once, and is the dish's once the dish is saved. */
   async function addPhoto(file: File): Promise<void> {
     if (!d || adding) return;
@@ -151,6 +153,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     try { const photo = await keepFile(file); set({ photo }); } catch (e) { setProblem({ field: "photo", text: words(e) }); }
     setAdding(false);
   }
+  useEffect(() => { if (waiting && !adding) { setWaiting(false); if (problem?.field !== "photo") void save(); } }, [waiting, adding]);
   const { over } = usePictureIn(form, (file) => void addPhoto(file), !!d && !reading);
   useSettled(form, reading);
   const lines = d ? ingredientLines(d.ingredients) : [], read_ = lines.map(readIngredient).filter((i) => !i.head), kept = read_.filter(hasUnread).length;
@@ -200,7 +203,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
           </Disclosure>
           <ErrorNote error={error} />
           <div class="do sticky">
-            <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">{id || sent || wasPasted ? "Save dish" : "Add dish"}</BusyButton>
+            <BusyButton kind="primary" type="submit" busy={busy || waiting} busyLabel="Saving…">{id || sent || wasPasted ? "Save dish" : "Add dish"}</BusyButton>
             {wasPasted ? <Button onClick={() => { setWasPasted(false); readText(); }}>Back to the text</Button> : <Button onClick={leave}>Cancel</Button>}
           </div>
         </Fragment>

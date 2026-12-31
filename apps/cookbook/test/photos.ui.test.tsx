@@ -9,11 +9,11 @@ import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], changed: [] as string[], gone: false, opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
+  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], changed: [] as string[], gone: false, opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null, /** A picture that takes its time. */ picture: null as Promise<void> | null,
 }));
 const JPEG = "data:image/jpeg;base64,/9j/4AAQ", OTHER = "data:image/jpeg;base64,/9j/4BBQ";
 // No canvas here: what the window makes of a file is stood in for.
-vi.mock("../src/image", async (real) => ({ ...(await real<typeof import("../src/image")>()), readPicture: async (f: File) => (f.name.startsWith("bad") ? null : { photo: f.name.startsWith("two") ? OTHER : JPEG, thumb: JPEG }) }));
+vi.mock("../src/image", async (real) => ({ ...(await real<typeof import("../src/image")>()), readPicture: async (f: File) => { await h.picture; return f.name.startsWith("bad") ? null : { photo: f.name.startsWith("two") ? OTHER : JPEG, thumb: JPEG }; } }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
@@ -41,7 +41,7 @@ const add = async (name: string, ingredients: string[] = ["2 onions"], over = {}
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  Object.assign(h, { title: "", params: {}, refuse: null, copied: "", apps: [], notes: [], opened: [], handoff: undefined, answer: null }); h.listeners.clear();
+  Object.assign(h, { title: "", params: {}, refuse: null, copied: "", apps: [], notes: [], opened: [], handoff: undefined, answer: null, picture: null }); h.listeners.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -103,6 +103,21 @@ describe("the photo of a dish", () => {
     await press("Remove the photo"); await press("Save dish");
     expect((await dish(id)).photo).toBeUndefined();
     await press("Undo"); expect((await dish(id)).photo).toBeDefined();
+  });
+  it("goes with a dish that is saved while the picture is still being made small", async () => {
+    await add("Rice"); await open(); await press("Add dish"); await write("Name", "Dal"); await press(/^More details/);
+    let made = (): void => {};
+    h.picture = new Promise((ok) => { made = ok; });
+    await pick("one.png", "[data-field=photo] input"); await press("Add dish");
+    made(); await settle(); await settle();
+    expect(images()).toEqual([`dish-photo ${JPEG}`]);
+    // One that cannot be opened is said, and nothing is saved without it.
+    await press("All dishes"); await press("Add dish"); await write("Name", "Pulao"); await press(/^More details/);
+    h.picture = new Promise((ok) => { made = ok; });
+    await pick("bad.heic", "[data-field=photo] input"); await press("Add dish");
+    made(); await settle();
+    expect(text()).toContain("This picture cannot be opened here."); expect((find("Name") as HTMLInputElement).value).toBe("Pulao");
+    await press("Add dish"); expect(text()).toContain("Pulao"); expect(has("Name")).toBe(false);
   });
   it("is still in the form when Mini closed while the dish was being written", async () => {
     await add("Rice"); await open(); await press("Add dish"); await write("Name", "Dal"); await press(/^More details/); await pick("one.png", "[data-field=photo] input");
