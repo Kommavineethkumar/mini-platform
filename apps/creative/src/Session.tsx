@@ -113,7 +113,7 @@ import { SessionMark, useMarksLab } from "./SessionMark";
 import { AloneLine } from "./AloneLine";
 import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { RemixLine, useRemixLab, type RemixHooks } from "./RemixLine";
-import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
+import { downOf, finished, isFaceDown, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
@@ -122,7 +122,7 @@ import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
 import { FLOOR_ID, floorOf, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
-import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
+import { BREAKOUT_ID, bringBack as bringTablesBack, cardTables, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
 import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
@@ -3472,8 +3472,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { try { return mini.on("settings", (s) => setUndoTogether(undoTogetherLab(s))); } catch { return undefined; } }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
   const undoLaneTitle = useCallback((lane: string) => laneOptions.find((o) => o.value === lane)?.label ?? lane, [laneOptions]);
+  // The same rules as the board's own (`unparked`), for one card: Changes tells no more than the board shows, also of a card that is gone.
+  const boView = bo.view, boPlan = bo.b, boJoins = bo.joins;
+  const cardAway = useCallback((id: string, card: Card) => {
+    const one: { id: string; value: Item }[] = [{ id, value: card }], open = roundLive ? withoutDown(one, downOf(one, round, me.id, roomNow(), mineAnon)) : one;
+    return withoutOtherTables([...calm.filter(open)], cardTables(open, boPlan, boJoins), boView).length === 0;
+  }, [roundLive, round, me.id, mineAnon, calm.filter, boPlan, boJoins, boView]);
+  const cardUnread = useCallback((_id: string, card: Card) => roundLive && round !== null && isFaceDown(card, round, ""), [roundLive, round]);
   const history = useHistory({
-    room, on: undoTogether, me, entries: rs.entries, quiet: roundLive, laneTitle: undoLaneTitle,
+    room, on: undoTogether, me, entries: rs.entries, quiet: roundLive, away: cardAway, unread: cardUnread, laneTitle: undoLaneTitle,
     onSay: (text) => { setSaid(""); setTimeout(() => setSaid(text), 0); }, onUndone: dropUndo,
   });
   const laneTitles = useRef(laneOptions);
