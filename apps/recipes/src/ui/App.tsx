@@ -709,6 +709,15 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
   const showAll = () => { setQ(""); setNeedsOnly(false); };
   // One that is opened from somewhere else, or was just made, is there whatever was looked for before.
   useEffect(() => { if (open && rows?.some((r) => r.id === open) && !shown.some((r) => r.id === open)) showAll(); }, [open]);
+  // The names of the chats that routines continue, as they are now: one made by the Agent kept none, and a chat may be renamed.
+  const [chatNames, setChatNames] = useState<Record<string, string>>({});
+  const chats = [...new Set((rows ?? []).flatMap((r) => (isHeartbeat(r) && r.heartbeat ? [r.heartbeat.conversationId] : [])))].sort().join(" ");
+  useEffect(() => {
+    if (!chats) return;
+    let on = true;
+    void api.chatNames().then((names) => { if (on) setChatNames(names); }).catch(() => undefined);
+    return () => { on = false; };
+  }, [chats]);
   const [made, setMade] = useState<string | null>(null);
   useEffect(() => {
     if (!fresh || !rows?.some((r) => r.id === fresh)) return;
@@ -863,7 +872,7 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
                     {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : heldNow && next === undefined ? (isOnce(r) ? (r.held?.until === undefined ? "Will not run if its day comes during the pause" : "Its day comes during the pause, so it will not run") : "Waits until routines are back on") : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : r.cover ? "No run left" : "Not scheduled") : r.cover && ended(r, Date.now()) ? "Off, as the cover is over" : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}
                     {r.cover && <span><Icon name="users" size={12} />{ended(r, Date.now()) ? "Covered" : "Covers"} for <bdi>{r.cover.name}</bdi> until {dayWords(r.cover.day)}</span>}
-                    {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={12} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
+                    {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={12} /><span title={chatNames[r.heartbeat?.conversationId ?? ""] ?? r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{chatNames[r.heartbeat?.conversationId ?? ""] ?? r.heartbeat?.chatTitle ?? "A chat"}: {clip(r.heartbeat?.prompt ?? "", 60)}</span></span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={12} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}
                     {last && <span title={new Date(last.at).toLocaleString()}>{lastLine(last)}</span>}

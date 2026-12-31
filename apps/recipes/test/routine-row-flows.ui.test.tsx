@@ -491,3 +491,12 @@ it("a closed row says why its last run stopped and offers the one step that puts
   expect(v.root.querySelector(".rc-fail-why")?.textContent).toBe("Browser was not open, so it could not do this.");
   await v.close();
 });
+
+it("names the chat a routine continues, also one the Agent made and one renamed since", async () => {
+  vi.spyOn(api, "chatNames").mockResolvedValue({ c_1: "Scout", c_2: "Ops, new name" });
+  const chat = (id: string, conversationId: string, chatTitle?: string) => row(id, id, [], { kind: "heartbeat", recipeId: "", heartbeat: { conversationId, prompt: "Look around", ...(chatTitle ? { chatTitle } : {}) } });
+  const v = await open([chat("rt_1", "c_1"), chat("rt_2", "c_2", "Ops"), chat("rt_3", "c_gone", "Kept"), chat("rt_4", "c_gone2")]);
+  await vi.waitFor(() => expect(v.root.textContent).toContain("Scout: Look around"));
+  for (const words of ["Ops, new name: Look around", "Kept: Look around", "A chat: Look around"]) expect(v.root.textContent).toContain(words);
+  await v.close();
+});

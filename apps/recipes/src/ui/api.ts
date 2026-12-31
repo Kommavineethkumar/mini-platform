@@ -270,6 +270,13 @@ export const api = {
     }
   },
 
+  /** The names of the Agent's chats and bots, by id. Empty without the Agent. */
+  chatNames: async (): Promise<Record<string, string>> => {
+    if (!(await api.actions()).some((a) => a.id === "agent.conversations.list.v1")) return {};
+    const list = (await mini.call("agent.conversations.list.v1", { limit: 200 })) as { conversations?: { id: string; title: string }[] };
+    return Object.fromEntries((list?.conversations ?? []).map((c) => [c.id, c.title]));
+  },
+
   /** The pictures of the listed bots that have one, by bot id. Never rejects: a bot whose picture cannot be read keeps its seed face. */
   botPictures: (bots: BotInfo[], have?: Record<string, string>): Promise<Record<string, string>> =>
     readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {}),
