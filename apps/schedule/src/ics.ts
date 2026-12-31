@@ -25,7 +25,7 @@ export interface IcsRead {
   events: IcsEvent[];
   /** What was in the file and is not in `events`, each with why. */
   skipped: IcsSkipped[];
-  /** How many events had a title or notes cut to the length Schedule keeps. */
+  /** How many events had a title, notes or a list of people cut to what Schedule keeps. */
   shortened: number;
   /** What the file calls this calendar, when it says. */
   name?: string;
@@ -436,6 +436,29 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   });
 }
 
+const HTML = /<\/?(?:a|b|i|u|p|br|em|h[1-6]|li|ol|ul|div|span|font|strong|table|html|body)(?:\s[^<>]*)?\/?>|&nbsp;/i;
+/** As much of such a page is read: far more than notes can hold. */
+const PAGE_MOST = 40_000;
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** Google writes the notes of an event as a piece of a web page ("<b>Agenda</b><br>"): the words of it, on their lines, and where its links go. */
+function wordsOf(text: string): string {
+  return text.replace(/<(style|script|head)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, "")
+    .replace(/<a\s[^<>]*?href\s*=\s*["']([^"'<>]*)["'][^<>]*>([\s\S]*?)<\/a>/gi, (_, to: string, said: string) => {
+      const words = said.replace(/<[^<>]*>/g, "").trim(), href = to.replace(/^mailto:/i, "").trim();
+      return !words || words === href ? href : href ? `${said} (${href})` : said;
+    })
+    .replace(/<li\b[^<>]*>/gi, "\n- ").replace(/<br\b[^<>]*>|<\/(?:p|div|h[1-6]|ul|ol|tr)>/gi, "\n")
+    .replace(/<\/?[a-z][^<>]*>/gi, "")
+    .replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, ten?: string, hex?: string, name?: string) => {
+      const code = ten ? Number(ten) : hex ? Number.parseInt(hex, 16) : 0;
+      return name ? ENTITIES[name.toLowerCase()] ?? all : code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/[ \t\u00a0]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** The start of a text, never ending in half a character. */
+const cut = (s: string, most: number): string => s.slice(0, most).replace(/[\ud800-\udbff]$/, "");
+
 /** One VEVENT's lines as an event, or why it cannot be kept. */
 function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
   const one = (name: string) => lines.find((l) => l.name === name);
@@ -462,7 +485,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
 
     let rule: Rule | null = {};
     const ruleLine = one("RRULE");
-    if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
+    if (lines.some((l) => l.name === "RDATE" || l.name === "EXRULE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
     else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
     const clock = rule.repeat ? clockIn(startLine) : {};
@@ -475,26 +498,30 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
 
     let shortened = false;
     let title = text("SUMMARY").replace(/\s+/g, " ").trim() || "Untitled event";
-    if (title.length > LIMITS.title) { title = title.slice(0, LIMITS.title); shortened = true; }
+    if (title.length > LIMITS.title) { title = cut(title, LIMITS.title); shortened = true; }
     const url = one("URL")?.value.trim() ?? "";
     const place = text("LOCATION").replace(/\s+/g, " ").trim();
-    // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
-    const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), place].find(isJoinLink);
-    let notes = text("DESCRIPTION").trim();
+    // Calendars put the video call where they have room for it: Google and Teams beside the event, many people in the place.
+    const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), one("X-MICROSOFT-SKYPETEAMSMEETINGURL")?.value.trim(), place].find(isJoinLink);
+    // Notes that Schedule wrote are the person's own words, also when those are HTML.
+    const said = text("DESCRIPTION"), page = !one("X-MINI-KIND") && HTML.test(said);
+    if (page && said.length > PAGE_MOST) shortened = true;
+    let notes = (page ? wordsOf(said.slice(0, PAGE_MOST)) : said).trim();
     const where = place === link ? "" : cleanWhere(place);
     // A place that is longer than its field is whole in the notes.
     if (where && where.length < place.length) notes = notes ? `${place}\n${notes}` : place;
     // A link Schedule cannot use as a join link (not https) is kept where it can still be read.
     if (url && url !== link) notes = notes ? `${notes}\n${url}` : url;
-    if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
+    if (notes.length > LIMITS.notes) { notes = cut(notes, LIMITS.notes); shortened = true; }
     const organizer = one("ORGANIZER");
     const own = organizer?.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
     const eventHost = own ?? host;
     const attendees = new Map<string, Person>();
     for (const l of lines) if (l.name === "ATTENDEE") { const p = personFrom(l); if (p && p.id !== eventHost.id) attendees.set(p.id, p); }
+    if (attendees.size > LIMITS.attendees) shortened = true;
     const kind = one("X-MINI-KIND")?.value.trim().toLowerCase();
     const value: ScheduleEvent = {
-      title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()],
+      title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()].slice(0, LIMITS.attendees),
       ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}), ...rule, ...clock, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
     };
     const problem = eventProblem(value);
@@ -514,7 +541,8 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
  */
 export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem: string } {
   if (text.length > ICS_LIMITS.bytes) return { problem: `This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.` };
-  const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
+  // A file saved with one line end too many has an empty line after every line, also between the parts of a folded one.
+  const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n+[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
   if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
   fileZone = localZone();
@@ -542,8 +570,15 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; alarms = []; alarm = null; }
       continue;
     }
+    // The end of the event before is missing: this is the next one, not a part of it.
+    if (line.name === "BEGIN" && what === "VEVENT") {
+      out.skipped.push({ title: titleOf(current), reason: "Part of it is missing in the file." });
+      current = []; nested = 0; alarms = []; alarm = null;
+      continue;
+    }
     if (line.name === "BEGIN") { nested++; if (what === "VALARM" && nested === 1 && alarms.length < 20) { alarm = []; alarms.push(alarm); } continue; }
-    if (line.name === "END" && nested > 0) { nested--; if (nested === 0) alarm = null; continue; }
+    // The end of the event, or of the calendar, is the end of its alarms too, also when a file leaves theirs out.
+    if (line.name === "END" && nested > 0 && what !== "VEVENT" && what !== "VCALENDAR") { nested--; if (nested === 0) alarm = null; continue; }
     if (line.name !== "END") { if (nested === 0) current.push(line); else if (nested === 1) alarm?.push(line); continue; }
     const lines = current;
     current = null;
@@ -563,6 +598,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       if (one && !("reason" in one.read) && !seen.has(one.read.id)) {
         seen.add(one.read.id);
         if (one.read.shortened) out.shortened++;
+        const before = out.events.length;
         for (const { d, read } of made) {
           if ("reason" in read) continue;
           const value = { ...read.value, ...timeOn(read.value, addDays(dayOn(read.value, read.value.start), d.shift)) };
@@ -571,6 +607,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
           out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value, ...reminds(value) });
           series.set(uid, { all: [...(series.get(uid)?.all ?? []), value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
         }
+        if (out.events.length === before) { found--; out.skipped.push({ title: titleOf(lines), reason: "The repeat ends before the event starts." }); }
         continue;
       }
     }
@@ -620,8 +657,12 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
   const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-  // A live session, what an event is for and where it came from are not in a calendar file, and whose clock a series keeps is not always, so they are not a difference.
-  const plain = ({ live: _live, about: _about, from: _from, zone: _zone, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  // A live session, what an event is for, the start a day plan gave it and where it came from are not in a calendar file, and whose clock a series keeps is not always, so they are not a difference.
+  // Nor is another way to keep the same: a place in the first line of the notes, "every 1", days left out in another order.
+  const plain = (e: ScheduleEvent) => {
+    const { live: _live, about: _about, plan: _plan, from: _from, zone: _zone, ...rest } = e;
+    return JSON.stringify(sorted({ ...rest, ...splitWhere(e), repeat: e.repeat ?? "none", every: e.every ?? 1, skipped: [...(e.skipped ?? [])].sort() }));
+  };
   return plain(a) === plain(b);
 };
 
