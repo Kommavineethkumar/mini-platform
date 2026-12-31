@@ -4,7 +4,7 @@
 import type { Happened } from "./autoStep";
 import { type Heard, hearing } from "./follows";
 import { noticing } from "./noticing";
-import { type Me, offlineBoard } from "./offlineBoard";
+import { type Me, offlineBoard, outOfIt } from "./offlineBoard";
 import type { KvStore } from "./personal";
 import type { BoardApi } from "./portal";
 
@@ -32,7 +32,8 @@ export async function sendAway(o: { api: BoardApi; store: KvStore; key: string; 
   const known = (id: string) => board.known(id);
   const board = offlineBoard(noticing(hearing(o.api, known, (h) => heard.push(h)), known, new Set(), (h) => steps.push(h)), { store: o.store, key: o.key, me: o.me, onSent: (n) => { sent = n; }, ...(o.clock ? { clock: o.clock } : {}), ...(o.newId ? { newId: o.newId } : {}) });
   try {
-    try { await board.read(); } catch { return { sent: 0, refused: 0, left: ops.length + says }; } // still not reached: it waits on
+    try { await board.read(); }
+    catch (e) { return outOfIt(e) ? { sent: 0, refused: Math.max(0, board.now().refused.length - before), left: board.now().count } : { sent: 0, refused: 0, left: ops.length + says }; } // still not reached: it waits on
     const now = board.now();
     const sentAs = Object.fromEntries(ops.flatMap((op) => { const id = typeof op.id === "string" ? op.id : "", to = id && board.sentAs(id); return to ? [[id, to]] : []; }));
     if (heard.length || steps.length || Object.keys(sentAs).length) {

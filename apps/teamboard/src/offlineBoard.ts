@@ -31,6 +31,8 @@ const PARTS = 5, MOST_PARTS = 8;
 const LEASE_MS = 45_000;
 /** A change the Portal fails on this often, while it answers everything else, is one it cannot take. */
 const TRIES = 5;
+/** Rows of what was not taken. Each holds words of the person, so this is more than anybody changes in a long time offline. */
+const MOST_REFUSED = 1_000;
 /** Clocks of two machines differ a little: a comment this much older than the first try can still be that one. */
 const SKEW_MS = 60_000;
 
@@ -42,7 +44,7 @@ export interface SayOp { id: string; at: number; task: string; title: string; bo
 /** A comment that waits, as the parts of Board read one that is there: what was asked or handed over here is not asked again. */
 export const waitingComment = (s: SayOp, me: Me): Comment => ({ id: `${WAITING}${s.id}`, taskId: s.task, author: { id: me.id, name: me.name }, via: null, body: s.body, createdAt: s.at, thread: { parentId: s.parent ?? null, reactions: [] } });
 /** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
-export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; /** What the task was before `patch`. */ base?: Partial<Task>; say?: SayOp }
+export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; /** What the task was before `patch`. */ base?: Partial<Task>; say?: SayOp; /** Not sent because the person was taken off this board: what waited, to go out by itself if they are let in again. */ out?: Op | SayOp }
 interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
 interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Tasks left out, so that it fits. */ cut?: number; /** The other values with the rest of its tasks; `cut` counts those too, for a Mini that does not know of them. */ more?: More }
 interface More { slot: "a" | "b"; count: number; stamp: string }
@@ -92,6 +94,8 @@ export const NOTHING_WAITS: OfflineNow = { offline: false, waiting: new Set(), r
 const codeOf = (e: unknown) => (e as { code?: unknown } | null)?.code;
 /** The Portal was not reached, or its answer was lost. Anything else is an answer. */
 export const notReached = (e: unknown): boolean => { const c = codeOf(e); return c === "upstream_error" || c === "network_error" || c === "timeout"; };
+/** The board is there no more, or not for this person. */
+export const outOfIt = (e: unknown): boolean => { const c = codeOf(e); return c === "forbidden" || c === "not_found"; };
 /** Nothing is wrong with the change itself: signed out, or asked to wait. */
 const notNow = (e: unknown): boolean => { const c = codeOf(e); return notReached(e) || c === "unauthenticated" || c === "rate_limited" || c === "capability_not_granted"; };
 const trimmed = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -429,7 +433,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     }); };
     const refuse = (r: Omit<Refusal, "id" | "at" | "title">, left?: ChangeOp) => change((k) => ({ ...k,
       ops: k.ops.flatMap((x) => (x.id !== op.id || JSON.stringify(x) !== stamp ? [x] : left ? [left] : [])),
-      refused: [...k.refused, { id: newId(), at: clock(), title: op.kind === "add" ? op.input.title : op.title, ...r }].slice(-50) }));
+      refused: [...k.refused, { id: newId(), at: clock(), title: op.kind === "add" ? op.input.title : op.title, ...r }].slice(-MOST_REFUSED) }));
     const hung = hanging.get(op.id);
     if (hung) {
       const saved = await hung.saved;
@@ -517,7 +521,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       let same = false;
       await change((k) => {
         same = k.ops.some((x) => JSON.stringify(x) === stamp);
-        return { ...k, ops: k.ops.flatMap((x) => (JSON.stringify(x) === stamp ? (next ? [next] : []) : [x])), ...(no && same ? { refused: [...k.refused, { id: newId(), at: clock(), title: op.title, ...no }].slice(-50) } : {}) };
+        return { ...k, ops: k.ops.flatMap((x) => (JSON.stringify(x) === stamp ? (next ? [next] : []) : [x])), ...(no && same ? { refused: [...k.refused, { id: newId(), at: clock(), title: op.title, ...no }].slice(-MOST_REFUSED) } : {}) };
       });
       if (!same) return false; // changed again meanwhile: all of it goes with that, next time
       left = next;
@@ -528,7 +532,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
   async function sendSay(s: SayOp, claimed: Set<string>): Promise<boolean> {
     const settled = (refusal?: string) => change((k) => {
       const { says, ...rest } = k, left = (says ?? []).filter((x) => x.id !== s.id);
-      return { ...rest, ...(left.length ? { says: left } : {}), ...(refusal ? { refused: [...k.refused, { id: newId(), at: clock(), title: s.title, why: refusal, task: s.task, say: s }].slice(-50) } : {}) };
+      return { ...rest, ...(left.length ? { says: left } : {}), ...(refusal ? { refused: [...k.refused, { id: newId(), at: clock(), title: s.title, why: refusal, task: s.task, say: s }].slice(-MOST_REFUSED) } : {}) };
     });
     if (onlyHere(s.task)) {
       if (kept.ops.some((op) => op.id === s.task)) return false;
@@ -730,19 +734,34 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     ? (...a: unknown[]) => (typeof a[0] === "string" && onlyHere(a[0]) ? Promise.reject(later()) : (fn as (...x: unknown[]) => unknown)(...a)) : fn]));
   const api = { ...rest, ...changed } as unknown as BoardApi;
 
+  /** What waits can't be sent by somebody who was taken off the board. It stops waiting and is said, with its words. */
+  const turnedOut = (k: Kept): Kept => {
+    const { says = [], ops, ...rest } = k, why = "It is sent if you are added to this board again.";
+    if (!ops.length && !says.length) return k;
+    const row = (title: string, more: Partial<Refusal>): Refusal => ({ id: newId(), at: clock(), title, why, ...more });
+    return { ...rest, ops: [], refused: [...k.refused,
+      ...ops.map((op) => (op.kind === "add" ? row(op.input.title, { add: op.input, out: op }) : row(op.title, { task: op.id, patch: op.patch, base: op.base, out: op }))),
+      ...says.map((s) => row(s.title, { task: s.task, say: s, out: s }))].slice(-MOST_REFUSED) };
+  };
+  /** They are on the board again: that waits as it did. */
+  const letIn = (k: Kept): Kept => {
+    if (!k.refused.some((r) => r.out)) return k;
+    const back = k.refused.flatMap((r) => (r.out ? [r.out] : [])), ops = back.filter((x): x is Op => "kind" in x && !k.ops.some((op) => op.id === x.id)), says = back.filter((x): x is SayOp => !("kind" in x));
+    return { ...k, ops: [...ops, ...k.ops], ...(says.length ? { says: [...says, ...k.says ?? []] } : {}), refused: k.refused.filter((r) => !r.out) };
+  };
   async function read(fetch: () => Promise<BoardData> = () => inner.board()): Promise<BoardData> {
     let d: BoardData;
     try { d = await fetch(); }
     catch (e) {
       if (notReached(e)) { await lastRead(); went(); }
-      else if (codeOf(e) === "forbidden" || codeOf(e) === "not_found") forget(); // taken out of it: nothing of it stays here
+      else if (outOfIt(e)) { offline = false; forget(); await change(turnedOut).catch(() => {}); tell(); } // nothing of the board stays here but the person's own words
       throw e;
     }
     offline = false;
     forgotten = false;
     const has = (x: BoardData) => { last = { v: 1, at: clock(), data: x, ...(last?.milestones ? { milestones: last.milestones } : {}) }; };
     has(d);
-    await reload();
+    await change(letIn).catch(() => {});
     if (await sendAll(d, o.hold?.())) {
       try { has(await fetch()); } catch (e) { if (notReached(e)) offline = true; }
     }

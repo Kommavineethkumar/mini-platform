@@ -313,6 +313,40 @@ describe("what is on this device", () => {
     expect(await b.last()).toBeNull();
   });
 
+  it("says what can't be sent any more once the person is taken off the board, and sends it when they are let in again", async () => {
+    const { p, store, b } = await cutOff();
+    await b.api.updateTask("a", { notes: "Matt paper" });
+    const mine = await b.api.createTask({ title: "Leaflet" });
+    await b.say({ id: "a", title: "a" }, { text: "Booked", marks: [] }, "Booked");
+    await b.say(mine, { text: "Both sides", marks: [] }, "Both sides");
+    expect(b.now()).toMatchObject({ offline: true, count: 4 });
+    p.up = true;
+    await expect(b.read(async () => { throw fail("not_found"); })).rejects.toMatchObject({ code: "not_found" });
+    // Not "offline", and nothing waits: it can't be sent. The words are all there.
+    expect(b.now()).toMatchObject({ offline: false, count: 0 });
+    expect(b.now().refused.map((r) => [r.title, r.patch ?? r.say?.body ?? r.add])).toEqual([["a", { notes: "Matt paper" }], ["Leaflet", { title: "Leaflet" }], ["a", "Booked"], ["Leaflet", "Both sides"]]);
+    expect(p.asked).toEqual([]);
+    // Again, and after a restart: they are said once.
+    const later = open(p, store);
+    await expect(later.read(async () => { throw fail("forbidden"); })).rejects.toBeTruthy();
+    expect(later.now().refused).toHaveLength(4);
+    await later.dismiss(must(later.now().refused[2]).id);
+    // Let in again.
+    await later.read();
+    expect(later.now()).toMatchObject({ count: 0, refused: [] });
+    expect(must(p.tasks.find((t) => t.id === "a")).notes).toBe("Matt paper");
+    expect(p.said.map((c) => [p.tasks.find((t) => t.id === c.taskId)?.title, c.body])).toEqual([["Leaflet", "Both sides"]]);
+  });
+
+  it("loses none of many changes that are not taken", async () => {
+    const { p, b } = await cutOff();
+    for (let i = 1; i <= 60; i++) await b.api.createTask({ title: `Line ${i}` });
+    p.up = true; p.refuse = fail("forbidden");
+    await b.read();
+    expect(b.now().refused).toHaveLength(60);
+    expect(b.now().refused[0]?.title).toBe("Line 1");
+  });
+
   it("is sent by one view when two are open", async () => {
     const { p, store, b } = await cutOff();
     await b.api.createTask({ title: "One of it" });
