@@ -7,7 +7,7 @@
 // an older copy, is an event of its own from then on, and no change of the others writes over it.
 import type { Change } from "./fitWrites";
 import { endBefore, fromDate } from "./laterDates";
-import { addDays, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, firstIndexFrom, lastDay, minuteOn, nthDay, timeOn, type ScheduleEvent, type Span, type WeekStart } from "./model";
+import { addDays, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, daysTurned, firstIndexFrom, lastDay, minuteOn, nthDay, timeOn, type ScheduleEvent, type Span, type WeekStart } from "./model";
 import { daysIn, onOf, weekdayOf } from "./onDays";
 
 const CODES = ["su", "mo", "tu", "we", "th", "fr", "sa"];
@@ -83,6 +83,11 @@ const withTimes = (e: ScheduleEvent, count: number | undefined): ScheduleEvent =
 /** The event as its form shows it: from its first date on, with the times of all its days together. */
 export const asOne = (days: readonly DayKept[], first: ScheduleEvent): ScheduleEvent => withTimes(first, timesOf(days));
 
+/** The dates taken out of a day of the event, once its time at `was` is at `is`: on the clock it keeps that can be the day before or after. */
+const outAt = (e: ScheduleEvent, was: number, is: number): string[] | undefined => {
+  const turn = daysTurned(e, was, is);
+  return turn === 0 ? e.skipped : e.skipped?.map((key) => { const day = dayFromKey(key); return day === null ? key : dayKey(addDays(day, turn)); });
+};
 const withSkipped = (e: ScheduleEvent, skipped: string[] | undefined): ScheduleEvent => { const { skipped: _skipped, ...rest } = e; return skipped?.length ? { ...rest, skipped } : rest; };
 
 /**
@@ -107,7 +112,7 @@ export function changeDays(days: readonly DayKept[], edited: ScheduleEvent, on: 
     if (!day) { isNew.push(withSkipped(value, undefined)); continue; }
     const at = stays && of && value.repeat === "weekly" ? daysOn(edited, daysBetween(edited.start, of.value.start)) : { start: value.start, end: value.end };
     const count = every && edited.count === was.count ? day.value.count : value.count;
-    const after = withTimes(withSkipped({ ...value, ...at }, out ?? (of ? of.value.skipped : undefined)), count);
+    const after = withTimes(withSkipped({ ...value, ...at }, out ?? (of ? (stays ? outAt(of.value, of.value.start, at.start) : of.value.skipped) : undefined)), count);
     // Its first date comes after the new last one, so nothing of it is left.
     if (after.until && dayKeyOn(after, after.start) > after.until) { left.push(day); continue; }
     if (!same(after, day.value)) changes.push({ id: day.id, before: day.value, after, ifSeq: day.seq });
@@ -158,11 +163,12 @@ export function laterAsOne(days: readonly DayKept[], opened: ScheduleEvent, at: 
  */
 export function changeLater(days: readonly DayKept[], from: string, edited: ScheduleEvent, on: string, weekStart: WeekStart, id: string): { changes: Change[]; moved: { from: DayKept; at: number; to: string }[] } {
   const cuts = cutAt(days, from), values = perWeekday(edited, on, weekStart), ids = idsFor(id, values, () => false);
-  const daysOut = (list: Cut[]) => [...new Set(list.flatMap((c) => c.day.value.skipped ?? []))].filter((d) => d > from).sort();
+  const later = (e: ScheduleEvent): ScheduleEvent => withSkipped(e, e.skipped?.filter((d) => d > from));
+  const daysOut = (list: Cut[]) => [...new Set(list.flatMap((c) => later(c.day.value).skipped ?? []))].sort();
   const ofDay = (v: ScheduleEvent) => cuts.find((c) => weekdayOf(c.day.value.start) === weekdayOf(v.start));
   const added = values.map((value, i): Change => {
     const was = ofDay(value);
-    return { id: ids[i] ?? id, before: null, after: withSkipped(value, value.repeat === "weekly" ? was && daysOut([was]) : daysOut(cuts)), ifSeq: 0 };
+    return { id: ids[i] ?? id, before: null, after: withSkipped(value, value.repeat === "weekly" ? was && outAt(later(was.day.value), timeOn(was.day.value, was.next).start, value.start) : daysOut(cuts)), ifSeq: 0 };
   });
   return {
     changes: [...cuts.map(endDay), ...added],

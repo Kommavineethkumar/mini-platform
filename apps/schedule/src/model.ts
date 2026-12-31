@@ -302,6 +302,13 @@ export function atClock(e: Pick<ScheduleEvent, "zone">, day: number, minute: num
   return instantOf(zone, Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute));
 }
 
+/**
+ * How many days the calendar of a series goes on from `a` to `b` beyond those that go by here: 1 PM to 2 PM in New York is the same day
+ * there, and the next one for a series that keeps the clock of Kolkata. The days it names (`until`, `skipped`) go along by as many.
+ */
+export const daysTurned = (e: Pick<ScheduleEvent, "zone">, a: number, b: number): number =>
+  clockZone(e) === null ? 0 : daysBetween(dayOn(e, a), dayOn(e, b)) - daysBetween(a, b);
+
 /** The start and the end of the time of a series that falls on a calendar day of its own. */
 export const timeOn = (e: ScheduleEvent, day: number): Span =>
   lasting(e, atClock(e, day, minuteOn(e, e.start)), atClock(e, addDays(day, daysBetween(dayOn(e, e.start), dayOn(e, e.end))), minuteOn(e, e.end)));
@@ -478,12 +485,13 @@ export function dayNear(e: ScheduleEvent, at: number, within: number): string | 
  * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
  * amount of time on its own clock. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One
  * on every day or every weekday occurs on the new day anyway, so a change of day means nothing to it and only the times change
- * (the caller says so). A single event is simply `to`.
+ * (the caller says so); one on every day still goes to the next day of its own clock when that alone is past midnight.
+ * A single event is simply `to`.
  */
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
   const on = (ts: number) => dayOn(series, ts), first = on(series.start);
-  const dayShift = ignoresDayChange(series) ? 0 : daysBetween(on(from.start), on(to.start));
+  const dayShift = !ignoresDayChange(series) ? daysBetween(on(from.start), on(to.start)) : series.repeat === "daily" ? daysTurned(series, from.start, to.start) : 0;
   let day = addDays(first, dayShift), before = 0;
   // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
   // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
