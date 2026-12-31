@@ -222,7 +222,7 @@ export function AppDetail(props: {
           {!blockedHere && (
             <div class="muted" data-testid="listing-touch-note" style={{ fontSize: "var(--fs-sm)" }}>
               {e.installed
-                ? `This is what version ${e.version} asks for. Settings, below, shows what it can reach now and lets you take that back${e.availability === "required" ? "" : ", or uninstall it"}.`
+                ? `This is what version ${e.version} asks for. Settings, below, shows what it can reach now and what you can take back.${e.availability === "required" ? "" : " Uninstall is there too."}`
                 : "Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic."}
             </div>
           )}
