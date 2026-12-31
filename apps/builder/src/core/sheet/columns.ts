@@ -70,7 +70,9 @@ export function columnReader(lang: string) {
       minus = true;
       s = s.slice(1, -1);
     }
-    s = s.replace(/^([-+]?)\s*(?:\p{Sc}|(?:[A-Z]{1,3}\p{Sc})|(?:[A-Z]{3}|Rs\.?|kr\.?)(?=[\s\d.,-]))\s*/u, "$1").replace(/\s*(?:%|\p{Sc}|[A-Z]{3}|kr\.?|zł|,-)$/u, "");
+    s = s.replace(/^([-+]?)\s*(?:\p{Sc}|(?:[A-Z]{1,3}\p{Sc})|(?:[A-Z]{3}|Rs\.?|kr\.?)(?=[\s\d.,-]))\s*/u, "$1").replace(/\s*(?:%|\p{Sc}|[A-Z]{3}|kr\.?|zł)$/u, "")
+      // Nothing after the whole ones: "500/-" in India, "12,-" and "12.-" in Europe. It is no minus.
+      .replace(/\s*(?:\/[-=]|[.,]-{1,2})$/, "");
     if (/^[\d.,\s'’]+-$/.test(s)) s = `-${s.slice(0, -1)}`;
     s = s.replace(/(\d)[\s'’](?=\d{3}(?!\d))/g, "$1");
     if (comma) s = s.replace(/[.,]/g, (c) => (c === "." ? "," : "."));

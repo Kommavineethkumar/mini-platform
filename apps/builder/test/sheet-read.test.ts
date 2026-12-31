@@ -184,9 +184,10 @@ describe("columns", () => {
 describe("one cell", () => {
   const c = columnReader("nb-NO");
   it("reads numbers as people write them", () => {
-    const right: [string, number, boolean?][] = [["1,234.50", 1234.5], ["1 234,5", 1234.5, true], ["1.234,50 €", 1234.5, true], ["$1,200", 1200], ["-$5", -5], ["(12.5)", -12.5], ["12.5%", 12.5], ["₹1,50,000", 150000], ["USD 300", 300], ["1 200 kr", 1200], ["5-", -5], ["−7", -7], ["1'234.5", 1234.5], ["1e3", 1000], ["1.234", 1234, true], [".5", 0.5]];
+    const right: [string, number, boolean?][] = [["1,234.50", 1234.5], ["1 234,5", 1234.5, true], ["1.234,50 €", 1234.5, true], ["$1,200", 1200], ["-$5", -5], ["(12.5)", -12.5], ["12.5%", 12.5], ["₹1,50,000", 150000], ["USD 300", 300], ["1 200 kr", 1200], ["5-", -5], ["−7", -7], ["1'234.5", 1234.5], ["1e3", 1000], ["1.234", 1234, true], [".5", 0.5],
+      ["Rs. 500/-", 500], ["₹1,20,000/-", 120000], ["12.-", 12], ["CHF 1'250.–", 1250], ["1.234,- €", 1234, true], ["-12.-", -12]];
     for (const [cell, n, comma] of right) expect([cell, c.number(cell, comma)]).toEqual([cell, n]);
-    for (const cell of ["", "abc", "12 apples", "1,2,3", "1.2.3", "--5", "12-14"]) expect([cell, c.number(cell)]).toEqual([cell, null]);
+    for (const cell of ["", "abc", "12 apples", "1,2,3", "1.2.3", "--5", "12-14", "/-", "5/2"]) expect([cell, c.number(cell)]).toEqual([cell, null]);
     expect(c.usesComma(["1.234,50", "3"])).toBe(true);
     expect(c.usesComma(["12,5"])).toBe(true);
     expect(c.usesComma(["1,234", "2,500"])).toBe(false);
