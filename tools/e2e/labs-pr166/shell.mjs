@@ -73,7 +73,12 @@ try {
     const skip = page.getByRole("button", { name: "Skip for now" });
     if (await skip.count()) { await skip.click(); await settle(); }
   };
-  const openApp = async (name) => { await pressApp(page, name); await settle(1500); };
+  const openApp = async (name) => {
+    await pressApp(page, name); await settle(1500);
+    // With the Browser in front the sidebar shows the Browser's own tabs; the lists of every app are one press away.
+    const everything = page.getByRole("button", { name: "Show everything", exact: true });
+    if (await everything.count()) { await everything.first().click(); await settle(); }
+  };
   const openLabs = async () => {
     await openLabsTab(page);
     await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
@@ -150,12 +155,12 @@ try {
       assert.deepEqual(out.tabs.map((t) => t.title).sort(), ["Harbour one", "Harbour three", "Harbour two"]);
       assert.equal(out.groups.length, 0, "no groups yet");
     });
-    await check("kin on (default): one line \"3 tabs from the … thread\" under the loose tray, with Stack them and Not now", async () => {
+    await check("kin on (default): one line \"3 tabs from the … thread\" under the loose tray, with Group them and Not now", async () => {
       await settle(1500);
       await line.first().waitFor();
       assert.equal(await line.count(), 1, "one line");
       assert.match(flat(await line.first().textContent()), /3 tabs from the .* thread/);
-      assert.equal(await line.first().getByRole("button", { name: /Stack/ }).count(), 1, "Stack them");
+      assert.equal(await line.first().getByRole("button", { name: /^Group/ }).count(), 1, "Group them");
       assert.equal(await line.first().getByRole("button", { name: /Not now/ }).count(), 1, "Not now");
       await snap(page, "labs-pr166-kin-line");
     });
@@ -166,12 +171,12 @@ try {
       await page.reload(); await boot(); await openApp("Browser"); await settle(1500);
       assert.equal(await line.count(), 1, "back after a reload");
     });
-    await check("kin: Stack them groups exactly those tabs; Undo takes the stack apart and closes nothing", async () => {
-      await line.first().getByRole("button", { name: /Stack/ }).click(); await settle(1800);
+    await check("kin: Group them groups exactly those tabs; Undo takes the stack apart and closes nothing", async () => {
+      await line.first().getByRole("button", { name: /^Group/ }).click(); await settle(1800);
       let out = await tabsNow();
       assert.equal(out.groups.length, 1, "one new group");
       assert.equal(out.tabs.filter((t) => t.group).length, 3, "all three tabs are in it");
-      assert.match(await toastText(), /Stacked 3 tabs/);
+      assert.match(await toastText(), /Grouped 3 tabs/);
       assert.equal(await line.count(), 0, "the line is gone once they are stacked");
       await snap(page, "labs-pr166-kin-stacked");
       await page.locator(".toasts").getByRole("button", { name: /Undo/ }).first().click(); await settle(1800);
@@ -181,7 +186,7 @@ try {
       assert.equal(await line.count(), 1, "the line is back");
     });
     await check("kin: Undo on the toast still works after the lab is switched off, and the line goes at once", async () => {
-      await line.first().getByRole("button", { name: /Stack/ }).click(); await settle(1500);
+      await line.first().getByRole("button", { name: /^Group/ }).click(); await settle(1500);
       assert.equal((await tabsNow()).groups.length, 1, "stacked");
       await setLab("kin", false);
       const undo = page.locator(".toasts").getByRole("button", { name: /Undo/ });
@@ -193,7 +198,7 @@ try {
       await openApp("Browser"); await settle(800);
       assert.equal(await line.count(), 0, "no line with the lab off");
       assert.equal(await page.locator("ul.kin-loose").count(), 0, "no list");
-      assert.equal(await page.getByRole("button", { name: /Stack them|Stack \d+ tabs/ }).count(), 0, "no stack button");
+      assert.equal(await page.getByRole("button", { name: /Group them|Group \d+ tabs/ }).count(), 0, "no stack button");
       assert.equal(await page.locator("button.sb-tidy").count(), 1, "Tidy is still there");
       await snap(page, "labs-pr166-kin-off");
       assert.equal(await reloaded("kin"), false, "off after a reload");
