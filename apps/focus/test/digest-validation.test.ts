@@ -72,7 +72,9 @@ describe("session state transitions", () => {
       const f = fake();
       await f.call("focus.session.start.v1", { minutes: 25 });
       await f.call("focus.session.pause.v1");
-      await expect(f.call("focus.session.pause.v1")).rejects.toThrow("Cannot pause this block");
+      await expect(f.call("focus.session.pause.v1")).rejects.toThrow("The focus block is already paused.");
+      // Nor does another start: the one that waits is easily forgotten, so it is named for what it is.
+      await expect(f.call("focus.session.start.v1", { minutes: 25 })).rejects.toMatchObject({ code: "conflict", message: "A focus block is paused. Resume it or finish it first." });
     });
   });
   it("cancelling twice reports no active block", async () => {
