@@ -133,8 +133,8 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   return null;
 }
 
-/** Whether a text ends in a day no year has, like 31 feb. Its number is no minutes and no reps. */
-export function noSuchDay(text: string): boolean {
+/** Whether a text ends in a day that is not there, like 31 feb, or 29 feb in this year. Its number is no minutes and no reps. */
+export function noSuchDay(text: string, today: string): boolean {
   const m = /(?:^|\s)(?:(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?|(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?)$/iu.exec(text), month = monthFromWord(m?.[2] ?? m?.[3] ?? ""), day = Number(m?.[1] ?? m?.[4]);
-  return !!month && day >= 30 && day <= 31 && !makeDay(2028, month, day);
+  return !!month && day >= 29 && day <= 31 && !makeDay(Number(today.slice(0, 4)), month, day);
 }
