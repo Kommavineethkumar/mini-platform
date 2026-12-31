@@ -8,10 +8,11 @@ const LETTERS: Partial<Record<string, Shortcut>> = { t: "today", g: "date", n: "
 
 type KeyLike = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "defaultPrevented" | "isComposing"> & { target: EventTarget | null };
 
+/** A tick box or a choice takes no words, so the keys work from there too. */
 const typing = (target: EventTarget | null): boolean => {
   const el = target as HTMLElement | null;
   if (!el || typeof el.closest !== "function") return false;
-  return !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]');
+  return !!el.closest('input:not([type="checkbox"], [type="radio"]), textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]');
 };
 
 /** A tick box is no text field: it has no undo of its own to leave Mod+Z to. "Fit my tasks" puts the keyboard on one once its blocks are added. */
@@ -25,7 +26,7 @@ const ticking = (target: EventTarget | null): boolean => {
 const resting = (target: EventTarget | null): boolean => {
   const el = target as HTMLElement | null;
   if (!el || typeof el.closest !== "function") return true;
-  return !el.closest('button, a[href], [role="tablist"], [role="grid"], [role="toolbar"], [tabindex]');
+  return !el.closest('button, a[href], input, [role="tablist"], [role="grid"], [role="toolbar"], [tabindex]');
 };
 
 export function shortcutFor(e: KeyLike): Shortcut | null {

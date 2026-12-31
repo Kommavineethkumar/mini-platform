@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import { shortcutFor } from "../src/keys";
 
@@ -23,6 +24,16 @@ it("steps with the arrows only when focus rests on the page, and goes to today o
   expect(shortcutFor(key("ArrowRight", { target: inside("button") }))).toBeNull();
   expect(shortcutFor(key("ArrowLeft", { altKey: true }))).toBeNull();
   expect(shortcutFor(key("t", { target: inside("textarea") }))).toBeNull();
+});
+
+it("keeps the keys, and Undo, while the keyboard is on a tick box, but not the arrows", () => {
+  const at = (type: string) => Object.assign(document.createElement("input"), { type });
+  for (const type of ["checkbox", "radio"]) {
+    expect(shortcutFor(key("z", { ctrlKey: true, target: at(type) }))).toBe("undo");
+    expect(shortcutFor(key("t", { target: at(type) }))).toBe("today");
+    expect(shortcutFor(key("ArrowRight", { target: at(type) })), "a choice moves with them").toBeNull();
+  }
+  for (const type of ["text", "date", "number"]) expect(shortcutFor(key("z", { ctrlKey: true, target: at(type) }))).toBeNull();
 });
 
 it("undoes with Mod+Z on the page, and leaves a text field its own undo", () => {
