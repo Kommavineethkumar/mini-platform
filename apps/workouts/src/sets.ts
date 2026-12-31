@@ -180,7 +180,8 @@ export function setText(kind: Kind, s: SetVals): string {
 export function setsText(kind: Kind, sets: readonly SetVals[], units?: Units): string {
   const runs: SetVals[][] = [];
   for (const s of sets) { const run = runs[runs.length - 1]; if (run && !!run[0]?.warmUp === !!s.warmUp) run.push(s); else runs.push([s]); }
-  return runs.map((run) => (run[0]?.warmUp ? `warm-up ${alikeText(kind, run, units)}` : alikeText(kind, run, units))).join(" · ");
+  // Each weight says so by itself: after the first of two it would read as a set that counts.
+  return runs.map((run) => { const text = alikeText(kind, run, units); return run[0]?.warmUp ? text.split(" · ").map((t) => `warm-up ${t}`).join(" · ") : text; }).join(" · ");
 }
 function alikeText(kind: Kind, sets: readonly SetVals[], units?: Units): string {
   const shown = units ? sets.map((s) => shownIn(s, units)) : sets;

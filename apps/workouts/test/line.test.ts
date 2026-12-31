@@ -39,6 +39,7 @@ describe("the line", () => {
   it("reads warm-ups, before or after their numbers", () => {
     all({
       "squat w 40x5, 60x5, 100x5": "Squat: warm-up 40 kg × 5 · 60 kg × 5 · 100 kg × 5",
+      "squat w 40x5, w 60x3, 100x5": "Squat: warm-up 40 kg × 5 · warm-up 60 kg × 3 · 100 kg × 5",
       "squat, w 40x5, 100 kg 3x5": "Squat: warm-up 40 kg × 5 · 100 kg × 5, 5, 5",
       "squat w40x5, 100 kg 3x5": "Squat: warm-up 40 kg × 5 · 100 kg × 5, 5, 5",
       "bench press warm-up 40 kg 2x10, 60 kg 3x8": "Bench press: warm-up 40 kg × 10, 10 · 60 kg × 8, 8, 8",
