@@ -80,3 +80,16 @@ it("shows a text from Windows that is not UTF-8, and offers no edit that could n
   expect(pane?.textContent).toContain("Older kind of text, only to read here");
   expect(button("Edit")).toBeUndefined();
 });
+
+it("shows a long JSON file whole as text, where a tree would leave out most of it", async () => {
+  const { previewOf } = await import("../src/core");
+  const people = (n: number) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: i, name: `Person ${i}`, town: "Leeds" })));
+  apiMocks.read.mockResolvedValueOnce({ preview: previewOf("people.json", people(900)) } as never);
+  await open("empty.md");
+  const pane = () => host.querySelector(".preview-column");
+  expect(pane()?.textContent).toContain('"Person 899"');
+  expect(pane()?.querySelector(".json-tree")).toBeNull();
+  apiMocks.read.mockResolvedValueOnce({ preview: previewOf("people.json", people(300)) } as never);
+  await open("empty.csv");
+  expect(pane()?.querySelector(".json-tree")?.textContent).toContain('"Person 299"');
+});

@@ -4,7 +4,7 @@ import { EmptyPanel } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatBytes, previewOf } from "../core";
 import { NumberedCode } from "../NumberedCode";
-import { jsonNode } from "../previews/jsonTree";
+import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { pictureMime } from "../previews/pictures";
 import { type SharedFile, textOf } from "./shelf";
@@ -28,7 +28,7 @@ export function SharedView({ file, bytes }: { file: SharedFile; bytes: Uint8Arra
     const text = textOf(bytes);
     return previewOf(file.name, text ?? "\0", bytes.length);
   }, [file.name, bytes]);
-  const tree = useMemo(() => preview?.kind === "json" && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null, [preview]);
+  const tree = useMemo(() => preview?.kind === "json" && preview.tree !== undefined ? jsonTree(preview.tree) : null, [preview]);
   if (!preview) return <Picture name={file.name} bytes={bytes} />;
   if (preview.kind === "markdown") return <PageView path="" text={preview.content ?? ""} size={bytes.length} />;
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.

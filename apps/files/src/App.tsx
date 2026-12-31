@@ -55,7 +55,7 @@ import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces"
 import { asPick, type ChangedRow } from "./changed/model";
 import { useChanged } from "./changed/useChanged";
 import { GIT_KEY, useFilesGit } from "./changed/useFilesGit";
-import { jsonNode } from "./previews/jsonTree";
+import { jsonTree } from "./previews/jsonTree";
 import { kindOf } from "./kinds/kind";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
@@ -2500,7 +2500,7 @@ export function App() {
   const saveAnyway = selection && saveError === tooBigToKeep(basename(selection)) && <Button size="sm" disabled={savingFile} onClick={() => void saveEdit(renderedEditEpoch, false)}>Save anyway</Button>;
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const memoJsonTree = useMemo(
-    () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
+    () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonTree(preview.tree) : null),
     [preview?.kind, preview?.tree, edit],
   );
   /** The open file as it looks (previews/): a picture, or a page of Markdown. It draws its own line of facts; nothing while it is being edited. */
@@ -2548,7 +2548,7 @@ export function App() {
       return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{rows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col" class={figures.has(ci) ? "num" : undefined}>{cell}</th> : <td key={ci} class={figures.has(ci) ? "fig num" : FIGURE.test(cell) ? "fig" : undefined}>{cell}</td>)}</tr>)}</tbody></table></section>;
     }
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
-    if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
+    if (memoJsonTree) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
     return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{edit && preview.kind === "markdown" ? <WriteOutline text={draft} go={(line) => { const field = editText.current; if (field) { field.focus({ preventScroll: true }); writeAtLine(field, line); } }} /> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
         aria-keyshortcuts="Control+S Meta+S Escape"
