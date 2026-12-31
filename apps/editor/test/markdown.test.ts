@@ -97,6 +97,10 @@ describe("what READMEs are written with", () => {
     expect(md("[a [b] c](https://x.io) [`f[0]`](https://x.io/f)")).toBe('<p><a href="https://x.io">a [b] c</a> <a href="https://x.io/f"><code>f[0]</code></a></p>');
     expect(md("![](https://x.io/b.svg) [no] (https)")).toBe('<p><a href="https://x.io/b.svg">b.svg</a> [no] (https)</p>');
   });
+  it("a file with spaces in its name, between < and >", () => {
+    expect(parseInline("see [the plan](<notes/trip plan.md> \"T\")")).toEqual(["see ", { t: "file", href: "notes/trip plan.md", children: ["the plan"] }]);
+    expect(parseInline("[a](<https://x.io/(b)>)")).toEqual([{ t: "link", href: "https://x.io/(b)", children: ["a"] }]);
+  });
   it("addresses named at the foot of the page, which the page does not show", () => {
     expect(md("## [1.2.0] - May\n\nSee [the Docs][d], [d] and [Guide][].\n\n[1.2.0]: https://x.io/v1\n[D]: <https://x.io/d> \"T\"\n[guide]: https://x.io/g"))
       .toBe('<h2><a href="https://x.io/v1">1.2.0</a> - May</h2><p>See <a href="https://x.io/d">the Docs</a>, <a href="https://x.io/d">d</a> and <a href="https://x.io/g">Guide</a>.</p>');

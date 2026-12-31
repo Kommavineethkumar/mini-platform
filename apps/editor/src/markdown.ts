@@ -40,8 +40,8 @@ export function safeHref(href: string): string | null {
 
 const ALNUM = /[A-Za-z0-9]/;
 const SPACE = /\s/;
-/** What follows the words of a link: its address, and a title that is not shown. */
-const ADDRESS = /^\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+/** What follows the words of a link: its address, which can hold spaces between < and >, and a title that is not shown. */
+const ADDRESS = /^\(\s*(?:<([^<>\n]*)>|([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 /** A line that gives an address its name ("[docs]: https://…"), for links written "[the guide][docs]" or "[docs]". Not a footnote. */
 const NAMED = /^ {0,3}\[(?!\^)((?:[^[\]\\]|\\.)+)\]:\s*<?([^\s<>]*[/.#:][^\s<>]*)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
 /** The addresses a page names, by their names in lower case. */
@@ -66,7 +66,7 @@ function linkAt(src: string, i: number, named: Named): { words: string; to: stri
   const close = bracketEnd(src, i);
   if (close < 0) return null;
   const words = src.slice(i + 1, close), m = src[close + 1] === "(" ? ADDRESS.exec(src.slice(close + 1, close + 2000)) : null;
-  if (m) return { words, to: m[1] ?? "", end: close + 1 + m[0].length };
+  if (m) return { words, to: m[1] ?? m[2] ?? "", end: close + 1 + m[0].length };
   if (!named.size) return null;
   const ref = /^\[([^[\]]*)\]/.exec(src.slice(close + 1, close + 500)), to = named.get(nameKey(ref?.[1] || words));
   return to === undefined ? null : { words, to, end: close + 1 + (ref?.[0].length ?? 0) };
