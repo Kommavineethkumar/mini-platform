@@ -354,9 +354,13 @@ function decide(file: RawFile, own: boolean, cash: Cash, choices: FileChoices): 
       ...(l.wider ? { wider: l.wider } : {}), ...(l.makes ? { makes: l.makes } : {}), ...(l.ref ? { ref: shortRef(l.ref) } : {}), ...(l.others ? { others: l.others.map((c) => oneLine(c, WHAT_MAX)) } : {}),
     });
     let amount: number, spent: boolean;
-    // A file of our own has what came in in a column of its own.
-    const ownIn = own && !l.amount.trim() ? read(l.into ?? "") : null;
-    if (ownIn?.minor && !ownIn.minus) { came.push(row(ownIn.minor, false)); drop("in", what); continue; }
+    // A file of our own has what came in in a column of its own. A row that a person filled in both says two things.
+    const ownIn = own ? read(l.into ?? "") : null;
+    if (ownIn?.minor && !ownIn.minus) {
+      came.push(row(ownIn.minor, false));
+      drop("in", what);
+      if (!l.amount.trim() || read(l.amount)?.minor === 0) continue;
+    }
     if (file.signs === "split") {
       const out = read(l.amount), into = read(l.into ?? "");
       if (!out?.minor && !into) { drop(out ? "zero" : "amount", l.amount || what); continue; }

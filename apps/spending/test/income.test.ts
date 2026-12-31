@@ -200,6 +200,11 @@ describe("files", () => {
     expect(await run("spending.import.v1", { text: f.csv, name: "spending.csv" })).toMatchObject({ added: 1, moneyIn: 2, leftOut: 0 });
     expect((await run("spending.income.list.v1", { year: 2026 })).entries.map(({ id: _id, ...e }) => e)).toEqual(was);
   });
+  it("reads both amounts of a row the person filled in both columns of the app's own file, and a 0 as nothing", async () => {
+    const row = (...cells: string[]): string => ["2026-12-01,Bike", ...cells].join(","), text = ["Date,Description,Category,Amount spent,Currency,Note,Money in", row("Fun", "10.00", "INR", "", "50.00"), row("", "0.00", "INR", "", "7.00"), row("", "", "INR", "", "")].join("\r\n");
+    expect(await run("spending.import.preview.v1", { text })).toMatchObject({ adds: 1, moneyIn: { adds: 2, total: 57 }, leftOut: 1, leftReasons: ["1 row has an amount that was not understood."] });
+    expect(await run("spending.import.v1", { text })).toMatchObject({ added: 1, moneyIn: 2, leftOut: 1 });
+  });
   it("refuses more than a month holds before anything is added", async () => {
     const text = `Date,Description,Debit,Credit\n2026-12-01,Shop,5,\n${Array.from({ length: IN_MONTH_MAX + 1 }, (_x, i) => `2026-12-02,Sale ${i},,${i + 1}`).join("\n")}\n`;
     expect(await refusal("spending.import.v1", { text, moneyIn: true })).toContain("conflict: December 2026 is full");
