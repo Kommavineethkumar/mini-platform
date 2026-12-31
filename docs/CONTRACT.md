@@ -1104,6 +1104,8 @@ The host checks a standard intent's `data` before delivery and refuses a wrong o
 
 **`create.countdown`** (added 2026-12-31, additive; a custom intent Countdowns takes with its view `main`) opens Countdowns' form filled in with a day to count down to. Its data are `{title, date, yearly?}`: `title` the name, at most 120 characters are used, and never read for a day, so "Rome 2027" stays as it is; `date` the day, `YYYY-MM-DD`; `yearly: true` when it comes round every year, and then `date` may have been, like the day someone was born. A day that is not one, or has been, is left empty for the person to pick. Without a title and a day Countdowns opens as usual. Nothing is kept before they press Add. The shell delivers it once.
 
+**`create.belonging`** (added 2026-12-31, additive; a custom intent Belongings takes with its view `main`) opens Belongings' form for a new thing, filled in with something that was bought. Its data are `{title?, date?, amount?, currency?, note?}`: `title` what it is, at most 80 characters are used; `date` the day it was bought, `YYYY-MM-DD`, not a day to come; `amount` the price in whole units, like `499.5`, and `currency` its ISO 4217 code; `note`, at most 2,000 characters are used. What cannot be read is left out, and without a title, an amount or a note nothing opens. A price without a currency, or in another than Belongings keeps, is left out and the form says so. While another form is open in Belongings, this one waits until that is closed. Nothing is kept before the person presses Add thing. Any app may send it; Spending does. The shell delivers it once.
+
 Manifest (additive):
 ```jsonc
 "intents": [ { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1" },
