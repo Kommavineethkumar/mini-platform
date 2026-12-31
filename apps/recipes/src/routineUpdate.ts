@@ -19,7 +19,7 @@
 // Pure: worker.ts reads, writes and tells the host.
 import {
   type Creator, type Recipe, type Routine, type RoutineCreateInput, type ScheduleForm,
-  APP_ID, effectiveZone, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
+  APP_ID, effectiveZone, hasClock, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
 } from "./core";
 import { monthStep } from "./calendar";
 import { fillFor } from "./events";
@@ -100,16 +100,16 @@ export interface Clocked { schedule: ScheduleForm; tz: number; /** No zone was k
  */
 export function clocked(r: Pick<Routine, "schedule" | "tzOffsetMinutes">, form: ScheduleForm | undefined, a: Pick<RoutineUpdateInput, "timeZone" | "tzOffsetMinutes">, device: { timeZone?: unknown; tzOffsetMinutes?: unknown } | null, now: number): Clocked {
   const { timeZone: _z, ...plain } = form ?? r.schedule;
-  const calendar = hasTimeOfDay(plain), clock = calendar || plain.kind === "cron";
+  const calendar = hasClock(plain);
   const zone = a.timeZone || undefined, offset = a.tzOffsetMinutes ?? undefined;
   if (zone !== undefined && !validZone(zone)) throw bad(`“${String(zone).slice(0, 64)}” is not a time zone. Give one like Europe/Berlin.`);
   if (zone !== undefined && !calendar) throw bad("A time zone goes with a time of day, like daily 08:30.");
   if (offset !== undefined && !(typeof offset === "number" && Number.isFinite(offset))) throw bad("tzOffsetMinutes is minutes east of UTC, like 330.");
-  if (offset !== undefined && !clock) throw bad("A time zone goes with a time of day, like daily 08:30.");
-  const keeps = !clock || hasTimeOfDay(r.schedule) || (!calendar && r.schedule.kind === "cron");
+  if (offset !== undefined && !calendar) throw bad("A time zone goes with a time of day, like daily 08:30.");
+  const keeps = !calendar || hasTimeOfDay(r.schedule) || !!effectiveZone(r.schedule) || (plain.kind === "cron" && r.schedule.kind === "cron");
   const iana = zone ?? (offset !== undefined ? undefined : keeps ? effectiveZone(r.schedule) : validZone(device?.timeZone) ? device.timeZone : undefined);
   if (iana && calendar) return { schedule: { ...plain, timeZone: iana }, tz: zoneOffsetAt(iana, now), guessed: false };
-  if (offset === undefined && keeps) return { schedule: plain, tz: clock ? offsetFor(r.schedule, r.tzOffsetMinutes, now) : r.tzOffsetMinutes, guessed: false };
+  if (offset === undefined && keeps) return { schedule: plain, tz: calendar ? offsetFor(r.schedule, r.tzOffsetMinutes, now) : r.tzOffsetMinutes, guessed: false };
   const from = resolveTz(offset, device);
   return { schedule: plain, tz: from.tz, guessed: from.source === "assumed-utc" };
 }
