@@ -274,8 +274,10 @@ function remind() {
 }
 function start(name, sec, end) {
   wakeSound();
-  const given = name.trim() || lengthOf(sec), same = timers.filter((t) => t.name === given || t.name.startsWith(`${given}, `)).length;
-  const t = { id: uid(), name: same ? `${given}, ${same + 1}` : given, total: sec, end: end || Date.now() + sec * 1000, left: 0 };
+  const given = name.trim() || lengthOf(sec);
+  let n = 1;
+  while (timers.some((t) => t.name === (n > 1 ? `${given}, ${n}` : given))) n++;
+  const t = { id: uid(), name: n > 1 ? `${given}, ${n}` : given, total: sec, end: end || Date.now() + sec * 1000, left: 0 };
   timers = [...timers, t];
   keep();
   draw();
@@ -437,7 +439,7 @@ function begin(d) {
   keepMeal();
   const next = $("meal-go").hidden ? $("d-name") : $("meal-go");
   next.focus({ preventScroll: true });
-  undoToast(`${d.name} is on, with a timer`);
+  undoToast(`${d.name} is on, with a timer`, () => notYet(d));
 }
 /** Started by mistake: the timer it got goes with it. */
 function notYet(d) {
