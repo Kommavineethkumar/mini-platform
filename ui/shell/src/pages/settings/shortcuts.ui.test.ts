@@ -105,10 +105,10 @@ describe("recording", () => {
     click("Record a key for Close view");
     expect(recordingChord.value).toBe(true);
     expect(document.activeElement).toBe(recBox());
-    press("KeyJ", "J", { ...mod, shiftKey: true });
+    press("KeyO", "O", { ...mod, shiftKey: true });
     await flush();
-    expect(shortcutPrefs.value.overrides).toEqual({ closeView: { key: "Mod+Shift+J" } });
-    expect(toast.mock.calls.at(-1)?.[0]).toBe(`Close view is now ${formatChord("Mod+Shift+J", shortcutOs)}.`);
+    expect(shortcutPrefs.value.overrides).toEqual({ closeView: { key: "Mod+Shift+O" } });
+    expect(toast.mock.calls.at(-1)?.[0]).toBe(`Close view is now ${formatChord("Mod+Shift+O", shortcutOs)}.`);
     expect(recordingChord.value).toBe(false);
   });
 
