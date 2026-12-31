@@ -44,7 +44,7 @@ import { LaunchShelf } from "./LaunchShelf";
 import { useLaunchCardLab } from "./LaunchSheet";
 import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
-import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
+import { NOT_PLANTED, startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 import { SessionDaysLine } from "./OverDaysStrip";
 import { ArchiveFold, GroupDot, GroupHead, GroupRows, GroupSheet, ListTools } from "./ShelfParts";
 import { SessionPicture } from "./SessionPicture";
@@ -423,8 +423,8 @@ export interface HomeProps {
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
   now: number;
-  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. */
-  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed) => void;
+  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. `note`: said once in the session. */
+  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed, note?: string) => void;
   /**
    * Welcome home: how many people are inside each session right now (from presence on the sessions list), so a session
    * people are in joins the live tiles even when its time is not now. Left out, only times and fresh starts count.
@@ -772,10 +772,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     if (!room || tplBlocked || tplBusy) return;
     setTplBusy(true); setTplFailed(null);
     try {
-      const { opening } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
+      const { opening, planted } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
       reveal.current = opening.session;
       setGallery(false);
-      onOpen(opening);
+      if (planted) onOpen(opening); else onOpen(opening, undefined, undefined, NOT_PLANTED);
     } catch (e) {
       setTplFailed(`The session could not be started: ${explain(e)}`);
     } finally {

@@ -806,11 +806,11 @@ export function App() {
       room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
-      onOpen={(opening, via, seed) => {
+      onOpen={(opening, via, seed, note) => {
         const scope = index.room?.scope.key;
         if (!scope || scope !== mini.collab.scope().key) return;
         if (seed?.cards.length) setTemplated((m) => new Map(m).set(opening.session, seed));
-        setOpen({ opening, scope, from: "home", via, listVisit });
+        setOpen({ opening, scope, from: "home", via, listVisit, note });
       }} />
     </>
   );
