@@ -447,6 +447,13 @@ describe("a late invoice", () => {
 });
 
 describe("the list", () => {
+  it("writes another currency with the same sign by its code", async () => {
+    await run("invoices.setup.save.v1", { currency: "AUD" });
+    for (const [currency, price] of [["AUD", 300], ["USD", 700]] as const) { const { invoice } = await run("invoices.create.v1", { client: currency, currency, lines: [{ what: "Work", price }] }); await run("invoices.sent.v1", { id: invoice.id }); }
+    await open();
+    expect(document.querySelector(".waits")?.textContent?.replace(/\s/g, " ")).toBe("$300 and USD 700 to be paid");
+    expect(rows().join(" ")).toContain("USD 700");
+  });
   it("leads with what waits and what is late, and counts in the title without names", async () => {
     await sent("Harbour Yoga", "2026-11-20", 1476); await sent("Tern Films", "2026-12-15", 520); await run("invoices.create.v1", { client: "Café Aurora", lines: [{ what: "a", price: 60 }] });
     await open();

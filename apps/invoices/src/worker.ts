@@ -486,13 +486,13 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.launcher.find.v1"(input, ctx) {
-    const now = today(), { rows } = await read(ctx, now);
-    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now);
+    const now = today(), { book, rows } = await read(ctx, now);
+    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now, book.currency);
   },
 
   async "invoices.widget.waiting.v1"(_input, ctx) {
-    const now = today(), { rows } = await read(ctx, now);
-    return waitingWidget(rows, now);
+    const now = today(), { book, rows } = await read(ctx, now);
+    return waitingWidget(rows, now, book.currency);
   },
 });
 

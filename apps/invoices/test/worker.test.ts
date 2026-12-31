@@ -439,6 +439,14 @@ it("gives an invoice of the old year a number of that year when it is written in
   expect(await refusal("invoices.setup.v1", { date: "2026-02-30" })).toContain("date must be a real day");
 });
 
+it("never writes two currencies with one sign alike", async () => {
+  await run("invoices.setup.save.v1", { currency: "CAD" });
+  await sent("Lindgren", { currency: "CAD" }); await sent("Tern Films", { currency: "USD", lines: [{ what: "Film", price: 700 }] }); await sent("Alder", { currency: "EUR" });
+  const w = await run("invoices.widget.waiting.v1", {}), s = await run("invoices.launcher.find.v1", {}) as unknown as { items: { tags: { text: string }[] }[] };
+  expect(w.footer?.text).toBe("$100, €100 and USD 700 in all");
+  expect(s.items.map((i) => i.tags[0]?.text).sort()).toEqual(["$100", "USD 700", "€100"]);
+});
+
 it("takes several changes to one invoice back, the last one first", async () => {
   const made = await run("invoices.create.v1", { client: "Lindgren", lines: LINE }), id = made.invoice.id;
   const steps = [made, await run("invoices.update.v1", { id, set: { note: "Thanks" } }), await run("invoices.sent.v1", { id }), await run("invoices.paid.v1", { id, amount: 40 }), await run("invoices.paid.v1", { id })];

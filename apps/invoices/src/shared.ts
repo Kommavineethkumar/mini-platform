@@ -4,7 +4,10 @@ import type { Actions, Did } from "./worker";
 import { writerIn } from "./viewMoney";
 
 export const api = mini.typed<Actions>();
-export const w = writerIn();
+let home = "";
+/** The person's own currency: amounts in another one that has the same sign are written by its code. */
+export const writeBeside = (code: string): void => { home = code; };
+export const w = writerIn(undefined, () => home);
 export const messageOf = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
 
 /** How App says things and runs what a part of the view asks for. */

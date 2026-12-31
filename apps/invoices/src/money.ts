@@ -32,9 +32,12 @@ export function share(a: number, b: number, c: number): number {
 /** The decimals to write: none for a whole amount when `short`, else the currency's own. */
 export const decimalsToShow = (minor: number, code: string, short = false): number => (short && minor % 10 ** digitsOf(code) === 0 ? 0 : digitsOf(code));
 
+/** Several currencies can have one sign ($5 and $5): beside those in the person's own, `home`, the other is written by its code. */
+export const needsCode = (code: string, home: string): boolean => code !== home && currencyOf(code).symbol === currencyOf(home).symbol;
+
 /** An amount as the worker writes it: "₹1,20,000", "€12.50", "AED 40", "-£5". */
-export function plainMoney(minor: number, code: string, decimals = decimalsToShow(minor, code, true)): string {
-  const { symbol, digits } = currencyOf(code);
+export function plainMoney(minor: number, code: string, decimals = decimalsToShow(minor, code, true), byCode = false): string {
+  const { symbol: sign, digits } = currencyOf(code), symbol = byCode ? code : sign;
   const all = String(Math.abs(minor)).padStart(digits + 1, "0"), cut = all.length - digits;
   const every = code === "INR" ? /\B(?=(\d\d)*\d\d\d$)/g : /\B(?=(\d\d\d)+$)/g;
   const gap = /[A-Za-zčł]$/.test(symbol) ? " " : "";
