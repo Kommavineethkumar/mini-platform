@@ -141,6 +141,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       {open && (
         <EventPick>
           {events.length + (made?.count ?? 0) > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
+          <span class="sr-only" role="status">{typed && groups.length === 0 && !made?.finds(q) ? `No listed event matches “${typed}”.` : ""}</span>
           {made?.rows(q, () => { setOther(false); setOpen(false); setQ(""); })}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
