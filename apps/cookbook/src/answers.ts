@@ -17,6 +17,8 @@ export interface DishOut {
   id: string; name: string; serves: number; servings: number; minutes: number | null; ingredients: IngredientOut[]; steps: string[]; notes: string | null; source: string | null; tags: string[];
   /** Some line has a number that could not be read, so it is the same for any servings. */
   unscaled: boolean;
+  /** The id of its photo, when it has one. */
+  photo?: string;
 }
 
 export function dishOut(d: Dish, servings = d.serves): DishOut {
@@ -24,7 +26,7 @@ export function dishOut(d: Dish, servings = d.serves): DishOut {
   return {
     id: d.id, name: d.name, serves: d.serves, servings, minutes: d.minutes ?? null, steps: d.steps, notes: d.notes ?? null, source: d.source ?? null, tags: d.tags,
     ingredients: list.map((i) => ({ text: i.text, heading: !!i.head, amount: i.amount ?? null, unit: i.unit ?? null, item: i.item, note: i.note ?? null })),
-    unscaled: servings !== d.serves && someUnread(list),
+    unscaled: servings !== d.serves && someUnread(list), ...(d.photo ? { photo: d.photo } : {}),
   };
 }
 

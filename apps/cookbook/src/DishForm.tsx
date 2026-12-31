@@ -1,6 +1,6 @@
 // Writing a dish down: plain fields, with ingredients and steps typed or pasted as lines. "Paste a whole recipe" takes a text
 // apart into the same fields, so the person sees and corrects what was read before anything is saved.
-import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, FilePicker, NumberField, Skeleton, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import type { MutableRef } from "preact/hooks";
@@ -9,6 +9,7 @@ import type { DishOut } from "./answers";
 import { call, linesOf, type Undo, words } from "./api";
 import { amountText } from "./amount";
 import { type DishFields, dishProblem, flat, ingredientLines, LIMITS, readTags, SERVES, stepLines, tidyFields } from "./dish";
+import { ACCEPT } from "./image";
 import { hasUnread, readIngredient } from "./ingredient";
 import { useSettled } from "./motion";
 import { readWhole } from "./paste";
@@ -16,6 +17,7 @@ import { focusSoon, Top, useEscape, Words } from "./parts";
 import type { Sent } from "./sent";
 import { counted } from "./sentences";
 import { type Draft, here, keep, type Written, writtenKey, writtenOf } from "./unfinished";
+import { keepFile, usePhoto, usePictureIn } from "./usePhotos";
 
 const EMPTY: Draft = { name: "", serves: SERVES, minutes: null, ingredients: "", steps: "", tags: "", notes: "", source: "" };
 /** Tags already in use that are offered to press. */
@@ -24,9 +26,9 @@ const OFFERED = 8;
 const KEEP_AFTER_MS = 600;
 
 const draftOf = (f: DishFields): Draft => ({
-  name: f.name ?? "", serves: f.serves ?? SERVES, minutes: f.minutes ?? null, ingredients: (f.ingredients ?? []).join("\n"), steps: (f.steps ?? []).join("\n"), tags: (f.tags ?? []).join(", "), notes: f.notes ?? "", source: f.source ?? "",
+  name: f.name ?? "", serves: f.serves ?? SERVES, minutes: f.minutes ?? null, ingredients: (f.ingredients ?? []).join("\n"), steps: (f.steps ?? []).join("\n"), tags: (f.tags ?? []).join(", "), notes: f.notes ?? "", source: f.source ?? "", ...(f.photo ? { photo: f.photo } : {}),
 });
-const fieldsOf = (d: Draft): DishFields => tidyFields({ name: d.name, serves: d.serves ?? 0, minutes: d.minutes, ingredients: [d.ingredients], steps: [d.steps], tags: [d.tags], notes: d.notes, source: d.source });
+const fieldsOf = (d: Draft): DishFields => tidyFields({ name: d.name, serves: d.serves ?? 0, minutes: d.minutes, ingredients: [d.ingredients], steps: [d.steps], tags: [d.tags], notes: d.notes, source: d.source, photo: d.photo || null });
 
 /** How the lines were read: the amount, the thing, and what was only kept. */
 function Understood({ lines }: { lines: string[] }) {
@@ -52,7 +54,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
   const [text, setText] = useState(sent?.text ?? ""), [reading, setReading] = useState(!!paste), [wasPasted, setWasPasted] = useState(!!sent?.text);
   const [problem, setProblem] = useState<{ field: string; text: string } | null>(null), [error, setError] = useState("");
   /** More details: open when something in it has a value, until the person opens or closes it. */
-  const [more, setMore] = useState<boolean | null>(null), filled = useMemo(() => !!(d?.tags || d?.notes || d?.source), [d === null, start, wasPasted]);
+  const [more, setMore] = useState<boolean | null>(null), filled = useMemo(() => !!(d?.tags || d?.notes || d?.source || d?.photo), [d === null, start, wasPasted]);
   const [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const set = (patch: Partial<Draft>): void => { setProblem(null); setD((was) => (was ? { ...was, ...patch } : was)); };
@@ -121,7 +123,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     if (!text.trim()) { setProblem({ field: "text", text: "Paste the recipe first." }); field("text")?.focus(); return; }
     const got = draftOf(readWhole(text, d?.name));
     // The page it was handed over from is still where it came from.
-    setD({ ...got, source: got.source || start.source });
+    setD({ ...got, source: got.source || start.source, ...(d?.photo ? { photo: d.photo } : {}) });
     setWasPasted(true);
     setReading(false);
     setProblem(null);
@@ -130,7 +132,7 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
   async function save(): Promise<void> {
     if (!d || busy) return;
     const fields = fieldsOf(d), wrong = dishProblem(fields);
-    if (wrong) { setProblem(wrong); if (["tags", "notes", "source"].includes(wrong.field)) setMore(true); focusSoon(() => field(wrong.field)); return; }
+    if (wrong) { setProblem(wrong); if (["photo", "tags", "notes", "source"].includes(wrong.field)) setMore(true); focusSoon(() => field(wrong.field)); return; }
     setBusy(true);
     setError("");
     try {
@@ -141,6 +143,15 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     } catch (e) { setError(words(e)); setBusy(false); }
   }
 
+  const picture = usePhoto(d?.photo), [adding, setAdding] = useState(false);
+  /** A picture that was chosen, dropped or pasted. It is kept at once, and is the dish's once the dish is saved. */
+  async function addPhoto(file: File): Promise<void> {
+    if (!d || adding) return;
+    setMore(true); setAdding(true); setProblem(null);
+    try { const photo = await keepFile(file); set({ photo }); } catch (e) { setProblem({ field: "photo", text: words(e) }); }
+    setAdding(false);
+  }
+  const { over } = usePictureIn(form, (file) => void addPhoto(file), !!d && !reading);
   useSettled(form, reading);
   const lines = d ? ingredientLines(d.ingredients) : [], read_ = lines.map(readIngredient).filter((i) => !i.head), kept = read_.filter(hasUnread).length;
   const chosen = d ? readTags(d.tags) : [], offered = tags.filter((t) => !chosen.some((c) => flat(c) === flat(t.name))).slice(0, OFFERED);
@@ -171,8 +182,14 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
           </div>
           {lines.length > 0 && <Disclosure title="How they are understood" defaultOpen={wasPasted && kept > 0}><Understood lines={lines} /></Disclosure>}
           <div data-field="steps"><TextArea label="Steps, one on each line" rows={Math.min(14, Math.max(5, stepLines(d.steps).length * 2))} value={d.steps} error={wrong("steps")} onInput={(steps) => set({ steps })} /></div>
-          <Disclosure title="More details" sub={id ? undefined : "Tags, notes, where it came from"} open={more ?? filled} onToggle={setMore}>
+          <Disclosure title="More details" sub={id ? undefined : "Photo, tags, notes, where it came from"} open={more ?? filled} onToggle={setMore}>
             <div class="fields">
+              <div data-field="photo" class="photo-field" data-over={over || undefined}>
+                {d.photo && <><span class="lbl">Photo</span>{picture ? <img class="photo-small" src={picture} alt="" /> : <Skeleton width={120} height={90} radius={8} />}</>}
+                <FilePicker label={d.photo ? undefined : "Photo"} accept={ACCEPT} disabled={adding} buttonLabel={d.photo ? "Choose another" : "Choose a photo"} emptyText={adding ? "Adding…" : "or drop or paste one"} onFiles={([file]) => { if (file) void addPhoto(file); }} />
+                {d.photo && <div><Button size="sm" onClick={() => { setProblem(null); setD((was) => { if (!was) return was; const { photo: _off, ...rest } = was; return rest; }); }}>Remove the photo</Button></div>}
+                {wrong("photo") && <p class="hint photo-wrong" role="alert">{wrong("photo")}</p>}
+              </div>
               <div data-field="tags">
                 <Field label="Tags" value={d.tags} error={wrong("tags")} onInput={(t) => set({ tags: t })} placeholder="quick, soup" hint="A few words to find it by, with commas between." />
                 {offered.length > 0 && <ChipGroup class="offered" label="Tags you use">{offered.map((t) => <Chip key={t.name} size="sm" icon="plus" onClick={() => set({ tags: [...chosen, t.name].join(", ") })}>{t.name}</Chip>)}</ChipGroup>}

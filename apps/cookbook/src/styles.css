@@ -63,6 +63,16 @@ body { color: var(--ink); }
 .about { display: grid; margin-top: calc(-1 * var(--sp-2)); }
 .from { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; white-space: nowrap; }
 .from a { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); }
+/* The photo of a dish */
+.dish-photo { display: block; width: 100%; max-height: min(320px, calc(45 * var(--dvh))); object-fit: cover; border-radius: var(--r-xl); background: var(--fill); }
+.dish-thumb { display: block; width: 36px; height: 36px; object-fit: cover; border-radius: var(--r-lg); }
+.photo-field { display: grid; gap: var(--sp-2); justify-items: start; }
+.photo-field .lbl { margin: 0; }
+.photo-field[data-over] { outline: 2px dashed var(--a-drop-edge); outline-offset: var(--sp-1); border-radius: var(--r-md); background: var(--a-drop); }
+.photo-small { max-width: min(100%, 240px); max-height: 160px; border-radius: var(--r-lg); }
+.photo-wrong { color: var(--danger-ink); }
+/* Beside the steps there is room for it. Above them it would only be in the way. */
+.cook-photo { display: none; }
 .dish { display: grid; gap: var(--sp-6); }
 .dish-needs, .dish-steps, .notes { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .serves { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2) var(--sp-3); }
@@ -308,6 +318,7 @@ body { color: var(--ink); }
 @media (min-width: 860px) {
   .column:has(.cook) { max-width: 1040px; }
   .cook { grid-template-columns: minmax(240px, 3fr) minmax(0, 5fr); gap: var(--sp-10); align-items: start; }
+  .cook-photo { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: var(--r-lg); }
   .cook-now { min-height: calc(260px * var(--text-scale)); }
   .cook-text { font-size: calc(var(--fs-head) * 1.6); }
 }

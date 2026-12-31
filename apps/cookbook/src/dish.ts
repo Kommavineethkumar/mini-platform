@@ -1,6 +1,7 @@
 // A dish: what is kept of it, what it may hold, how it is found and how it is served to more or fewer people. Pure.
 import { hasUnread, type Ingredient, LINE_MAX, readIngredient, scaleIngredient, tidyLine } from "./ingredient";
 import { shopName } from "./food";
+import { isPhotoId } from "./photos";
 
 export interface Dish {
   v: 1; id: string; name: string; serves: number;
@@ -10,6 +11,8 @@ export interface Dish {
   ingredients: string[]; steps: string[]; notes?: string;
   /** The web page it came from, http or https only. */
   source?: string;
+  /** The id of its photo, which is kept beside the dishes (photos.ts). */
+  photo?: string;
   tags: string[]; at: number;
 }
 /** What is known of a dish without opening it: one line of the list. */
@@ -17,9 +20,10 @@ export interface DishRow {
   id: string; name: string; serves: number; minutes: number | null; tags: string[]; /** What it is made of, for searching. */ items: string[];
   /** The web page it came from, "" without one. Not there in a row kept before version 0.2.0: then only the dish itself knows. */
   page?: string;
+  /** The id of its photo, when it has one. */ photo?: string;
 }
 /** What can be written about a dish. `null` empties a field that may be empty. */
-export interface DishFields { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
+export interface DishFields { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; photo?: string | null; tags?: string[] }
 
 export const LIMITS = { name: 120, ingredients: 100, ingredient: LINE_MAX, steps: 80, step: 2000, notes: 5000, source: 1000, tags: 12, tag: 30, serves: 1000, minutes: 7 * 24 * 60, dishes: 1000 } as const;
 export const SERVES = 4;
@@ -69,6 +73,7 @@ export function dishProblem(f: DishFields): { field: keyof DishFields; text: str
   if (f.steps?.some((s) => s.length > LIMITS.step)) return bad("steps", `A step can be up to ${LIMITS.step} characters. Put a long one on several lines.`);
   if (f.notes && f.notes.length > LIMITS.notes) return bad("notes", `Notes can be up to ${LIMITS.notes} characters.`);
   if (f.source && (f.source.length > LIMITS.source || readLink(f.source) !== f.source)) return bad("source", "Give a web address, like https://example.com/dal, or leave it empty.");
+  if (f.photo && !isPhotoId(f.photo)) return bad("photo", "photo must be the id of a photo, or null for none.");
   if (f.tags && f.tags.length > LIMITS.tags) return bad("tags", `A dish can have up to ${LIMITS.tags} tags.`);
   if (f.tags?.some((t) => t.length > LIMITS.tag)) return bad("tags", `A tag can be up to ${LIMITS.tag} characters.`);
   return null;
@@ -84,14 +89,15 @@ export function tidyFields(f: DishFields): DishFields {
   if (f.steps) out.steps = f.steps.flatMap(stepLines);
   if (f.notes !== undefined) out.notes = manyLines(f.notes ?? "") || null;
   if (f.source !== undefined) { const s = (f.source ?? "").trim(); out.source = s ? readLink(s) ?? s : null; }
+  if (f.photo !== undefined) out.photo = f.photo || null;
   if (f.tags) out.tags = readTags(f.tags.join(","));
   return out;
 }
 
 /** `was` with tidy fields written over it. */
 export function withFields(was: Dish, f: DishFields): Dish {
-  const { minutes, notes, source, ...rest } = { ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) } as Dish & { minutes?: number | null; notes?: string | null; source?: string | null };
-  return { ...rest, ...(minutes ? { minutes } : {}), ...(notes ? { notes } : {}), ...(source ? { source } : {}) };
+  const { minutes, notes, source, photo, ...rest } = { ...was, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) } as Dish & { minutes?: number | null; notes?: string | null; source?: string | null; photo?: string | null };
+  return { ...rest, ...(minutes ? { minutes } : {}), ...(notes ? { notes } : {}), ...(source ? { source } : {}), ...(photo ? { photo } : {}) };
 }
 
 // ------------------------------------------------------------------ reading what was kept
@@ -108,18 +114,18 @@ export function readDish(v: unknown): Dish | null {
     v: 1, id: v.id, name: v.name, serves: whole(v.serves, LIMITS.serves) ?? SERVES, ingredients: texts(v.ingredients, LIMITS.ingredients), steps: texts(v.steps, LIMITS.steps), tags: texts(v.tags, LIMITS.tags),
     at: typeof v.at === "number" ? v.at : 0, ...(minutes ? { minutes } : {}), ...(typeof v.notes === "string" && v.notes ? { notes: v.notes } : {}),
     // Checked again on the way out: what is shown can be pressed.
-    ...(typeof v.source === "string" && readLink(v.source) === v.source ? { source: v.source } : {}),
+    ...(typeof v.source === "string" && readLink(v.source) === v.source ? { source: v.source } : {}), ...(isPhotoId(v.photo) ? { photo: v.photo } : {}),
   };
 }
 
 export function readRow(v: unknown): DishRow | null {
   if (!isObj(v) || typeof v.id !== "string" || typeof v.name !== "string" || !v.name) return null;
-  return { id: v.id, name: v.name, serves: whole(v.serves, LIMITS.serves) ?? SERVES, minutes: whole(v.minutes, LIMITS.minutes) ?? null, tags: texts(v.tags, LIMITS.tags), items: texts(v.items, LIMITS.ingredients), ...(typeof v.page === "string" ? { page: v.page } : {}) };
+  return { id: v.id, name: v.name, serves: whole(v.serves, LIMITS.serves) ?? SERVES, minutes: whole(v.minutes, LIMITS.minutes) ?? null, tags: texts(v.tags, LIMITS.tags), items: texts(v.items, LIMITS.ingredients), ...(typeof v.page === "string" ? { page: v.page } : {}), ...(isPhotoId(v.photo) ? { photo: v.photo } : {}) };
 }
 
 export function rowOf(d: Dish): DishRow {
   const items = [...new Set(d.ingredients.map(readIngredient).filter((i) => !i.head).map((i) => cutTo(shopName(i.item).toLowerCase(), 40)))];
-  return { id: d.id, name: d.name, serves: d.serves, minutes: d.minutes ?? null, tags: d.tags, items, page: d.source ?? "" };
+  return { id: d.id, name: d.name, serves: d.serves, minutes: d.minutes ?? null, tags: d.tags, items, page: d.source ?? "", ...(d.photo ? { photo: d.photo } : {}) };
 }
 
 // ------------------------------------------------------------------ finding

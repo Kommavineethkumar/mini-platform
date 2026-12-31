@@ -37,7 +37,8 @@ import { counted, listed, neededText, typedText } from "./sentences";
 import {
   BASICS_MAX, capital, changeLine, findLines, type GroupOut, groupsOf, isLeft, type ItemOut, itemOut, type Line, lineText, linesOf, listText, needsOf, type Put, put, takeOut, THING_MAX, typedNeeds,
 } from "./shopping";
-import { change, read, refuse, type State, takeBack } from "./store";
+import { isPhoto, THUMB_MAX, URL_MAX } from "./photos";
+import { change, keepPhoto, noPhoto, read, refuse, type State, takeBack } from "./store";
 import { tonightText } from "./tonight";
 import { toBuy, type ToBuyOut } from "./toBuy";
 import { BUSY_MINUTES, choose, type Filled, filledText, inTurn, isDinner, NAMES_MAX, PAST_DAYS } from "./weekFill";
@@ -46,7 +47,7 @@ import { BUSY_MINUTES, choose, type Filled, filledText, inTurn, isDinner, NAMES_
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 interface Said { message: string; undo?: Undo }
 
-export interface DishInput { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
+export interface DishInput { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; photo?: string | null; tags?: string[] }
 interface Which { id?: string; name?: string }
 export type NeedState = "new" | "there" | "changed" | "nothing";
 export interface NeededMeal { id: string; date: string; when: string; name: string; servings: number | null; state: NeedState; shoppedFor: number | null }
@@ -62,6 +63,7 @@ export type Actions = {
   "cookbook.dish.get.v1": { input: Which & { servings?: number; measures?: Measures }; output: { dish: DishOut } };
   "cookbook.dish.add.v1": { input: DishInput & { text?: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
+  "cookbook.photo.keep.v1": { input: { photo: string; thumb: string }; output: { photo: string } };
   "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
   "cookbook.dishes.export.v1": { input: { ids: string[] }; output: { dishes: Omit<Dish, "v" | "at">[] } };
   "cookbook.import.v1": { input: { import?: string; name?: string; dishes: DishInput[] }; output: { import?: string; added: number; alreadyHere: number; undo?: Undo } };
@@ -169,10 +171,15 @@ function fieldsOf(input: DishInput): DishFields {
   if (input.steps !== undefined) f.steps = lines(input.steps, "steps");
   if (input.notes !== undefined) f.notes = input.notes === null ? null : textOf(input.notes, "notes", WHOLE_MAX);
   if (input.source !== undefined) f.source = input.source === null ? null : textOf(input.source, "source", WHOLE_MAX);
+  if (input.photo !== undefined) f.photo = input.photo === null ? null : textOf(input.photo, "photo", 100);
   if (input.tags !== undefined) f.tags = lines(input.tags, "tags");
   const tidy = tidyFields(f), problem = dishProblem(tidy);
   if (problem) throw refuse(problem.text);
   return tidy;
+}
+/** A dish can only name a photo that is kept here. */
+async function photosThere(ctx: WorkerCtx, fields: readonly DishFields[]): Promise<void> {
+  if ((await noPhoto(ctx, fields.flatMap((f) => f.photo ?? []))).length) throw refuse("photo: there is no photo with that id. Photos are added in Cookbook itself.", "not_found");
 }
 function freeName(s: State, name: string, but?: string): void {
   if ([...s.rows.values()].some((r) => r.id !== but && flat(r.name) === flat(name))) throw refuse(`You already have a dish called “${name}”. Use another name.`, "conflict");
@@ -316,6 +323,7 @@ export default defineWorker<Actions>({
     const pasted = text === undefined ? {} : readWhole(textOf(text, "text", WHOLE_MAX));
     const f = fieldsOf({ ...pasted, ...given });
     if (!f.name) throw refuse("Give the dish a name.");
+    await photosThere(ctx, [f]);
     const dish = withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     const { undo } = await change(ctx, { dishes: [dish.id] }, (s) => { freeName(s, dish.name); s.dishes[dish.id] = dish; });
     const needs = dishOut(dish).ingredients.filter((i) => !i.heading).length;
@@ -325,6 +333,7 @@ export default defineWorker<Actions>({
 
   async "cookbook.dish.update.v1"(input, ctx) {
     const { id, ...given } = input ?? {}, f = fieldsOf(given);
+    await photosThere(ctx, [f]);
     const { out, undo } = await change(ctx, { dishes: [textOf(id, "id", 100)] }, (s) => {
       const was = s.dishes[id];
       if (!was) throw refuse("That dish is not here any more.", "not_found");
@@ -334,6 +343,13 @@ export default defineWorker<Actions>({
       return next;
     });
     return { dish: dishOut(out), message: undo ? `Saved ${out.name}.` : `${out.name} is as it was.`, ...undoOf(undo, `Put ${out.name} back as it was`) };
+  },
+
+  async "cookbook.photo.keep.v1"(input, ctx) {
+    const { photo, thumb } = input ?? {};
+    if (!isPhoto(photo, URL_MAX)) throw refuse("photo must be a JPEG picture under 350 KB.");
+    if (!isPhoto(thumb, THUMB_MAX)) throw refuse("thumb must be a JPEG picture under 8 KB.");
+    return { photo: await keepPhoto(ctx, photo, thumb) };
   },
 
   async "cookbook.dish.delete.v1"(input, ctx) {
@@ -357,6 +373,7 @@ export default defineWorker<Actions>({
       if (!f.name) throw refuse("Give every dish a name.");
       return withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     });
+    await photosThere(ctx, dishes);
     const name = (input.name === undefined ? "" : cutTo(oneLine(textOf(input.name, "name", 1000)), 120)) || "a file";
     const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: textOf(input.import, "import", 100) }), name, dishes });
     return { added, alreadyHere: known, ...(id ? { import: id, undo: { action: "cookbook.import.undo.v1", input: { import: id }, title: cutTo(`Take back the dishes from ${name}`, 80) } } : {}) };

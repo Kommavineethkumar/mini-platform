@@ -7,12 +7,14 @@ import type { CookedOut } from "./cooked";
 import { HowWasIt, Made, MadeDialog } from "./CookedPage";
 import { dishText, LIMITS, minutesText } from "./dish";
 import { MeasuresLine, measuresItem, useMeasures } from "./MeasuresLine";
+import { ACCEPT } from "./image";
 import { inMeasures } from "./measures";
 import { Dots, More, Top, useEscape, Words } from "./parts";
 import { StartDialog } from "./StartDialog";
 import { SwapsDialog } from "./SwapsDialog";
 import { hasSwaps } from "./swaps";
 import { useCook } from "./unfinished";
+import { keepFile, usePhoto, usePictureIn } from "./usePhotos";
 
 /** A web address without what every one begins with. */
 const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -60,6 +62,18 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
   const cook = useCook(id, desk.today), [measures, setMeasures] = useMeasures(), [cooked, setCooked] = useState(false), [swapping, setSwapping] = useState(false), [starting, setStarting] = useState(false);
   useEscape(onBack);
+  const photo = usePhoto(dish?.photo), page = useRef<HTMLDivElement>(null), chooser = useRef<HTMLInputElement>(null), adding = useRef(false);
+  async function addPhoto(file: File): Promise<void> {
+    if (!dish || adding.current) return;
+    adding.current = true;
+    try {
+      const r = await call("cookbook.dish.update.v1", { id, photo: await keepFile(file) });
+      await desk.refresh();
+      desk.tell(`${dish.photo ? "Changed the photo" : "Added a photo"} of ${dish.name}.`, r.undo);
+    } catch (e) { desk.fail(e); }
+    adding.current = false;
+  }
+  usePictureIn(page, (file) => void addPhoto(file), !!dish);
 
   useEffect(() => {
     let live = true;
@@ -88,6 +102,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
           { label: "When to start", icon: "clock", onSelect: () => setStarting(true) },
           { label: "I cooked this", icon: "check", onSelect: () => setCooked(true) },
+          { label: dish.photo ? "Change the photo" : "Add a photo", icon: "image", onSelect: () => chooser.current?.click() },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           ...(hasSwaps(dish.ingredients) ? [{ label: "Use something else", icon: "refresh" as const, onSelect: () => setSwapping(true) }] : []),
           measuresItem(measures, setMeasures),
@@ -97,6 +112,8 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", m
         ]} />
       </Top>
       <About dish={dish} first={when} copy={copy} />
+      <input ref={chooser} type="file" accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, [file] = el.files ?? []; el.value = ""; if (file) void addPhoto(file); }} />
+      <div ref={page} hidden={!photo}>{photo && <img class="dish-photo" src={photo} alt={dish.name} />}</div>
       <HowWasIt days={made} desk={desk} />
       <div class="dish">
         <section class="dish-needs" aria-labelledby="needs">

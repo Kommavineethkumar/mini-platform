@@ -12,10 +12,10 @@ import { readMinutes, readWhole } from "./paste";
 /** The fields of one recipe, tidy and within what a dish can hold. */
 export type Recipe = DishFields & { name: string };
 export interface LeftRecipe { text: string; why: string }
-export interface RecipesRead { recipes: Recipe[]; left: LeftRecipe[]; /** Something in the file that Cookbook does not keep. */ pictures: boolean; ratings: boolean; nutrition: boolean; /** Notes too long to keep whole. */ cut: number }
+export interface RecipesRead { recipes: Recipe[]; left: LeftRecipe[]; /** Where the photo of a recipe is: a `data:` address, or its path in the ZIP the recipe came in. recipeOpen.ts gets them. */ photos: Map<Recipe, string>; /** Something in the file that Cookbook does not keep. */ pictures: boolean; ratings: boolean; nutrition: boolean; /** Notes too long to keep whole. */ cut: number }
 
 export const RECIPES_MAX = 2000;
-export const nothingRead = (): RecipesRead => ({ recipes: [], left: [], pictures: false, ratings: false, nutrition: false, cut: 0 });
+export const nothingRead = (): RecipesRead => ({ recipes: [], left: [], photos: new Map(), pictures: false, ratings: false, nutrition: false, cut: 0 });
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -82,7 +82,7 @@ function shortLines(words: string, max: number): string[] {
 
 // ------------------------------------------------------------------ in: one recipe
 
-interface Found { name: string; serves?: number; minutes?: number; ingredients: string[]; steps: string[]; notes: string[]; source: string; tags: string[] }
+interface Found { name: string; serves?: number; minutes?: number; ingredients: string[]; steps: string[]; notes: string[]; source: string; tags: string[]; photo?: string }
 
 /** Holds what was found to the rules of a dish, and adds it, or says why not. A dish of Mini's own may be only a name. */
 function take(out: RecipesRead, f: Found, own = false): void {
@@ -96,23 +96,43 @@ function take(out: RecipesRead, f: Found, own = false): void {
   const text = recipe.name || "A recipe without a name";
   const why = !recipe.name ? "It has no name" : !own && !recipe.ingredients?.length && !recipe.steps?.length ? "No ingredients and no steps were found" : dishProblem(recipe)?.text.replace(/\.$/, "");
   if (why || !recipe.name) out.left.push({ text, why: why ?? "" });
-  else out.recipes.push({ ...recipe, name: recipe.name });
+  else {
+    const kept: Recipe = { ...recipe, name: recipe.name };
+    out.recipes.push(kept);
+    if (f.photo) out.photos.set(kept, f.photo);
+  }
 }
 
 const typeIs = (v: Json, type: string): boolean => listOf(v["@type"]).some((t) => typeof t === "string" && t.replace(/^https?:\/\/schema\.org\//, "") === type);
 const isPaprika = (v: Json): boolean => typeof v.name === "string" && (typeof v.directions === "string" || typeof v.ingredients === "string");
 const isRecipe = (v: Json): boolean => typeIs(v, "Recipe") || (typeof v.name === "string" && Array.isArray(v.recipeIngredient));
 
+/** Said of Mealie's pictures: which one it is, is a code, and the file lies in a folder beside the recipe. */
+export const BESIDE = "beside:";
+/** Where the photo of a recipe is, when it is in the file at all. A web address is not: nothing a file names is fetched. */
+function photoIn(v: Json, own: boolean): string {
+  const raw = [v.photo_data, ...listOf(v.photos).map((p) => (isObj(p) ? p.data : ""))].find((p): p is string => typeof p === "string" && /^[A-Za-z0-9+/\s]{40,}={0,2}\s*$/.test(p));
+  if (raw) return `data:image/jpeg;base64,${raw.replace(/\s+/g, "")}`;
+  for (const x of listOf(v.image)) {
+    const said = isObj(x) ? x.url ?? x.contentUrl : x, at = typeof said === "string" ? said : "";
+    if (/^data:image\/[a-z+.-]+;base64,/i.test(at)) return at;
+    if (at.length <= 1000 && !/^[a-z][a-z0-9+.-]*:/i.test(at) && /\.(?:jpe?g|png|webp|gif|heic|avif)$/i.test(at)) return at;
+    if (!own && /^[\w-]{1,40}$/.test(at) && typeof v.slug === "string") return `${BESIDE}${at}`;
+  }
+  return "";
+}
+
 function readOne(out: RecipesRead, v: Json, own: boolean): void {
   const say = own ? ownWords : webWords, has = (x: unknown): boolean => listOf(x).some((y) => (isObj(y) ? Object.keys(y).length > 0 : y !== "" && y !== false && y !== 0));
-  if (has(v.image) || has(v.photo_data) || has(v.photo)) out.pictures = true;
+  const photo = photoIn(v, own);
+  if (!photo && (has(v.image) || has(v.photo_data) || has(v.photo))) out.pictures = true;
   if (has(v.aggregateRating) || has(v.rating)) out.ratings = true;
   if (has(v.nutrition) || has(v.nutritional_info)) out.nutrition = true;
   if (isPaprika(v) && !isRecipe(v)) {
     const total = minutesOf(v.total_time), parts = (minutesOf(v.prep_time) ?? 0) + (minutesOf(v.cook_time) ?? 0);
     take(out, {
       name: say(v.name), serves: servesOf(v.servings), minutes: total ?? (parts || undefined), ingredients: say(v.ingredients).split("\n"), steps: say(v.directions).split("\n"),
-      notes: [say(v.description), say(v.notes)], source: ownWords(v.source_url), tags: listOf(v.categories).map((c) => named(say, c)),
+      notes: [say(v.description), say(v.notes)], source: ownWords(v.source_url), tags: listOf(v.categories).map((c) => named(say, c)), photo,
     });
     return;
   }
@@ -123,7 +143,7 @@ function readOne(out: RecipesRead, v: Json, own: boolean): void {
     ingredients: ingredientsOf(say, v.recipeIngredient ?? v.ingredients), steps: stepsOf(say, v.recipeInstructions),
     notes: [say(v.description), ...listOf(v.notes).map((n) => (isObj(n) ? [say(n.title), say(n.text)].filter(Boolean).join(": ") : say(n)))],
     source: [v.url, v.orgURL, v.isBasedOn, page].map(ownWords).find((u) => readLink(u) && /^https?:/i.test(u)) ?? "",
-    tags: [v.keywords, v.tags, v.recipeCategory, v.recipeCuisine].flatMap(listOf).map((t) => named(say, t)),
+    tags: [v.keywords, v.tags, v.recipeCategory, v.recipeCuisine].flatMap(listOf).map((t) => named(say, t)), photo,
   }, own);
 }
 
@@ -196,7 +216,7 @@ export function planRecipes(recipes: readonly Recipe[], names: readonly string[]
 }
 
 /** What stays behind, in a sentence, or "". */
-export function behindWords(r: RecipesRead): string {
+export function behindWords(r: Pick<RecipesRead, "pictures" | "ratings" | "nutrition">): string {
   const what = [r.pictures ? "pictures" : "", r.ratings ? "ratings" : "", r.nutrition ? "nutrition facts" : ""].filter(Boolean);
   return what.length ? `What does not come along: ${what.length === 1 ? what[0] : `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}`}.` : "";
 }
@@ -206,11 +226,11 @@ export function behindWords(r: RecipesRead): string {
 export type DishFile = Omit<Dish, "v" | "id" | "at">;
 
 /** Dishes as schema.org recipes, which other recipe apps read too. */
-export const recipesJson = (dishes: readonly DishFile[]): Json => ({
+export const recipesJson = (dishes: readonly DishFile[], /** Where the photo of a dish is: in it, or a file beside it. */ photoAt: (d: DishFile) => string | undefined = () => undefined): Json => ({
   "@context": "https://schema.org", generator: GENERATOR,
   "@graph": dishes.map((d) => ({
     "@type": "Recipe", name: d.name, recipeYield: `${d.serves} servings`, ...(d.minutes ? { totalTime: `PT${d.minutes}M` } : {}), recipeIngredient: d.ingredients,
-    recipeInstructions: d.steps.map((text) => ({ "@type": "HowToStep", text })), ...(d.notes ? { description: d.notes } : {}), ...(d.source ? { url: d.source } : {}), ...(d.tags.length ? { keywords: d.tags } : {}),
+    recipeInstructions: d.steps.map((text) => ({ "@type": "HowToStep", text })), ...(d.notes ? { description: d.notes } : {}), ...(d.source ? { url: d.source } : {}), ...(d.tags.length ? { keywords: d.tags } : {}), ...(photoAt(d) ? { image: photoAt(d) } : {}),
   })),
 });
 

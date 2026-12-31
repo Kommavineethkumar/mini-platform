@@ -168,6 +168,10 @@
                     "type": "string"
                   },
                   "description": "What it is made of, without amounts."
+                },
+                "photo": {
+                  "type": "string",
+                  "description": "The id of its photo, when it has one. The picture itself is only shown in Cookbook."
                 }
               },
               "required": [
@@ -358,6 +362,10 @@
                 ],
                 "description": "The web page it came from."
               },
+              "photo": {
+                "type": "string",
+                "description": "The id of its photo, when it has one. The picture itself is only shown in Cookbook."
+              },
               "tags": {
                 "type": "array",
                 "items": {
@@ -448,6 +456,13 @@
               "null"
             ],
             "description": "The web page it came from, http or https only."
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of its photo, from another answer, or null for none. Photos are added in Cookbook itself."
           },
           "tags": {
             "type": "array",
@@ -563,6 +578,10 @@
                   "null"
                 ],
                 "description": "The web page it came from."
+              },
+              "photo": {
+                "type": "string",
+                "description": "The id of its photo, when it has one. The picture itself is only shown in Cookbook."
               },
               "tags": {
                 "type": "array",
@@ -682,6 +701,13 @@
             ],
             "description": "The web page it came from, http or https only."
           },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of its photo, from another answer, or null for none. Photos are added in Cookbook itself."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -800,6 +826,10 @@
                 ],
                 "description": "The web page it came from."
               },
+              "photo": {
+                "type": "string",
+                "description": "The id of its photo, when it has one. The picture itself is only shown in Cookbook."
+              },
               "tags": {
                 "type": "array",
                 "items": {
@@ -861,6 +891,48 @@
         "kind": "text",
         "template": "Changes a dish; Undo puts it back as it was"
       }
+    },
+    {
+      "id": "cookbook.photo.keep.v1",
+      "title": "Keep a photo for a dish",
+      "description": "Keeps a picture and answers with its id, for a dish to name when it is saved. Cookbook's own view uses this after it has made the picture small.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "A JPEG picture as a data address, under 350 KB",
+            "maxLength": 500000
+          },
+          "thumb": {
+            "type": "string",
+            "description": "The same as a small square, under 8 KB",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "photo",
+          "thumb"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "photo": {
+            "type": "string",
+            "description": "The photo's id"
+          }
+        },
+        "required": [
+          "photo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps a photo for a dish"
+      },
+      "handler": "worker"
     },
     {
       "id": "cookbook.dish.delete.v1",
@@ -1239,6 +1311,10 @@
                 "source": {
                   "type": "string"
                 },
+                "photo": {
+                  "type": "string",
+                  "description": "The id of its photo, when it has one. The picture itself is only shown in Cookbook."
+                },
                 "tags": {
                   "type": "array",
                   "items": {
@@ -1332,6 +1408,13 @@
                     "null"
                   ],
                   "description": "The web page it came from, http or https only."
+                },
+                "photo": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The id of its photo, from another answer, or null for none. Photos are added in Cookbook itself."
                 },
                 "tags": {
                   "type": "array",

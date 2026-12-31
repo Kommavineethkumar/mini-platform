@@ -14,6 +14,7 @@ import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
+import { useThumbs } from "./usePhotos";
 
 /** From this many dishes on, there is a search box. */
 const SEARCH_FROM = 6;
@@ -46,6 +47,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look,
   const found = useMemo(() => inOrderOf(findDishes(dishes, query, tag), order, around.when, made), [dishes, query, tag, order, around, made]);
   const chunk = useAutoChunk(found.length, { resetKey: `${query}|${tag}|${order}`, minShown: useShownBefore(look, `${query}|${tag}|${order}`) });
   if (look) Object.assign(look, { query, tag, allTags, shown: chunk.shown });
+  const thumbs = useThumbs(found.slice(0, chunk.shown).map((d) => d.photo));
   useListMotion(list, found.slice(0, chunk.shown).map((d) => d.id), { view: `${tag ?? ""}|${order}`, still: useScrolledOn(found.length, chunk.shown) });
   const narrowed = query.trim() !== "" || tag !== null, words = query.trim().replace(/\s+/g, " ");
 
@@ -80,7 +82,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look,
       <ul ref={list} class="rows mini-home-list" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" wrap lead={<KindTile {...dishPicture(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[verdictText(made.get(d.id)?.verdict === "good" ? null : made.get(d.id)?.verdict), whenText(around.when.get(d.id), desk.today, order === "lately"), aboutRow(d)].filter(Boolean).join(" · ")} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
+            <ListRow size="lg" wrap lead={d.photo && thumbs.has(d.photo) ? <img class="dish-thumb" src={thumbs.get(d.photo)} alt="" /> : <KindTile {...dishPicture(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[verdictText(made.get(d.id)?.verdict === "good" ? null : made.get(d.id)?.verdict), whenText(around.when.get(d.id), desk.today, order === "lately"), aboutRow(d)].filter(Boolean).join(" · ")} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

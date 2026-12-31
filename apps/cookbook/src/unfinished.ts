@@ -1,10 +1,11 @@
 // What is half done in Cookbook, kept on this device until it is finished: a dish that is being written, and where a person is with
 // what they are cooking. Close the pane or restart Mini, and it is there again.
+import { isPhotoId } from "./photos";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 
 /** What the form holds: each field as it was typed. */
-export interface Draft { name: string; serves: number | null; minutes: number | null; ingredients: string; steps: string; tags: string; notes: string; source: string }
+export interface Draft { name: string; serves: number | null; minutes: number | null; ingredients: string; steps: string; tags: string; notes: string; source: string; /** The id of the photo. */ photo?: string }
 /** A dish that is not saved yet. `start`: the fields before the person changed them, `text`: a whole recipe, `reading`: that text is what was open. */
 export interface Written { d: Draft; start: Draft; text: string; reading: boolean; wasPasted: boolean }
 /** One of Mini's timers that was started while cooking. `at`: when it is up. `left`: it is paused, with so many milliseconds to go.
@@ -27,7 +28,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 function readDraft(v: unknown): Draft | null {
   const b = bag(v);
-  return b && { name: str(b.name), serves: num(b.serves), minutes: num(b.minutes), ingredients: str(b.ingredients), steps: str(b.steps), tags: str(b.tags), notes: str(b.notes), source: str(b.source) };
+  return b && { name: str(b.name), serves: num(b.serves), minutes: num(b.minutes), ingredients: str(b.ingredients), steps: str(b.steps), tags: str(b.tags), notes: str(b.notes), source: str(b.source), ...(isPhotoId(b.photo) ? { photo: b.photo } : {}) };
 }
 /** What was kept of a dish, or null when it is nothing, too old or not to be understood. */
 export function readWritten(raw: unknown, now: number): Written | null {

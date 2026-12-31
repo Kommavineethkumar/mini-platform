@@ -22,6 +22,7 @@ import { SwapsDialog } from "./SwapsDialog";
 import { hasSwaps } from "./swaps";
 import { TimerBar } from "./TimerBar";
 import { begun, type Place, placeOf, setPlaceOf, usePlaces } from "./unfinished";
+import { usePhoto } from "./usePhotos";
 
 /** From this width on the ingredients stand beside the steps (styles.css). */
 const BESIDE = "(min-width: 860px)";
@@ -59,6 +60,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
     return () => { live = false; };
   }, [id, valid]);
 
+  const photo = usePhoto(dish?.photo);
   const steps = dish?.steps ?? [], step = Math.min(place.step, Math.max(0, steps.length - 1));
   // The words of the dish, not its amounts: another number of people names the same things.
   const needs = useMemo(() => needsOf(dish?.steps ?? [], dish?.ingredients ?? []), [dish]);
@@ -120,6 +122,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
       )}
       <div class="cook">
         {(dish.ingredients.length > 0 || dish.notes) && <div class="cook-side">
+        {photo && <img class="cook-photo" src={photo} alt="" />}
         {dish.ingredients.length > 0 && (
           <Disclosure class="cook-needs" title={`Ingredients for ${dish.servings}`} sub={ticked ? `${ticked} of ${toTick} ticked` : undefined} defaultOpen={listed}>
             <div class="serves">

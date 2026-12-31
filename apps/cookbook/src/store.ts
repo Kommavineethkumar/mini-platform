@@ -1,5 +1,5 @@
 // Storage. One key per dish (`dish:<id>`), `shelf` with one short row per dish (so the list and the search open one key, not
-// hundreds), one key per month of planned meals (`plan:2026-12`), `shopping`, `basics`, `avoid` with the foods to leave out, `pantry` with what is at home, `cooked` with the days each dish was made, and `undo` with what the last changes
+// hundreds), `photo:<id>` and `thumb:<id>` with the pictures (photos.ts), one key per month of planned meals (`plan:2026-12`), `shopping`, `basics`, `avoid` with the foods to leave out, `pantry` with what is at home, `cooked` with the days each dish was made, and `undo` with what the last changes
 // replaced. Every change reads what it touches, works on it, and is written in one step only if nothing else changed it
 // meanwhile; otherwise it starts again. What a change replaced is worked out from the difference, so every change can be undone.
 import type { WorkerCtx } from "@mini/sdk/worker";
@@ -9,6 +9,7 @@ import { monthOf } from "./days";
 import { type Dish, type DishRow, flat, LIMITS, readDish, readRow, rowOf } from "./dish";
 import { WORDS_MAX as AVOID_MAX } from "./notEaten";
 import { PANTRY_MAX, readPantry, readThing, type Thing } from "./pantry";
+import { looseKeys, newPhotoId, PHOTO, type Photo, photoKey, THUMB, thumbKey } from "./photos";
 import { inOrder, type Meal, readMeals } from "./plan";
 import { lineBack, listBack, valueBack } from "./putBack";
 import { BASICS_MAX, LINES_MAX, linesOf, readBasics, readShopping, type Shopping } from "./shopping";
@@ -89,6 +90,32 @@ export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => s
 export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<string>> {
   const { entries } = await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PLAN, limit: 1000 });
   return new Set(entries.flatMap((e) => readMeals(e.value)).flatMap((m) => (m.dish && m.date >= day ? [m.dish] : [])));
+}
+
+// ------------------------------------------------------------------ photos
+
+/** Keeps a picture and answers with its id. It belongs to no dish yet: a dish that names it is saved like any other change, so Undo
+ *  brings the photo back with it. */
+export async function keepPhoto(ctx: WorkerCtx, url: string, thumb: string): Promise<string> {
+  const id = newPhotoId(Date.now(), crypto.randomUUID());
+  await ctx.cap("storage.kv", "setMany", { entries: { [photoKey(id)]: { v: 1, url } satisfies Photo, [thumbKey(id)]: { v: 1, url: thumb } satisfies Photo } });
+  // Best done now and then, and never a reason to refuse the new one.
+  await letGo(ctx).catch(() => {});
+  return id;
+}
+/** Which of these photos are not kept here. */
+export async function noPhoto(ctx: WorkerCtx, ids: readonly string[]): Promise<string[]> {
+  const there = ids.length ? await getMany(ctx, ids.map(thumbKey)) : {};
+  return ids.filter((id) => !isObj(there[thumbKey(id)]));
+}
+/** Photos of no dish, that no undo and no half written dish could ask for any more. */
+async function letGo(ctx: WorkerCtx): Promise<void> {
+  const keysAt = async (prefix: string): Promise<string[]> => (await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix })).keys;
+  const keys = [...await keysAt(PHOTO), ...await keysAt(THUMB)];
+  if (!looseKeys(keys, "", Date.now()).length) return;
+  const { entries } = await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: "open:", limit: 1000 });
+  const loose = looseKeys(keys, JSON.stringify([await getMany(ctx, [SHELF, UNDO]), entries]), Date.now()).slice(0, 400);
+  if (loose.length) await ctx.cap("storage.kv", "deleteMany", { keys: loose });
 }
 
 // ------------------------------------------------------------------ undo

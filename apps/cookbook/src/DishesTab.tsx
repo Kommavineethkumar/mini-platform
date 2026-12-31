@@ -124,7 +124,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
         <p data-tells>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
-        <p class="muted">Your notes and tags stay with you.</p>
+        <p class="muted">{one ? (dishes.find((d) => d.id === one.id)?.photo ? "Your notes, your tags and the photo stay with you." : "Your notes and tags stay with you.") : dishes.some((d) => d.photo) ? "Your notes, tags and photos stay with you." : "Your notes and tags stay with you."}</p>
         {!one && dishes.length >= SEARCH_FROM && <SearchField label="Search your dishes" value={query} onInput={setQuery} />}
         {!one && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
