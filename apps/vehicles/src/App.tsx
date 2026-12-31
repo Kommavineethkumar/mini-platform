@@ -18,6 +18,7 @@ import { fillLook, paperLook, workLook } from "./looks";
 import { toKept } from "./money";
 import { useChanged, useShown } from "./motion";
 import { useBook } from "./useBook";
+import { useSpending } from "./useSpending";
 import { sayMoney } from "./viewMoney";
 import type { Added, Undo } from "./worker";
 
@@ -57,7 +58,7 @@ function Part<T extends { id: string }>({ of, title, add, onAdd, rows, draw, chi
 
 export function App() {
   const [wanted, setWanted] = useState(() => vehicleOf(mini.view?.params));
-  const { shown, error, reload } = useBook(wanted);
+  const { shown, error, reload } = useBook(wanted), { spending, put } = useSpending(shown);
   const [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null), [toasts, setToasts] = useState<StackToast[]>([]);
   const toastId = useRef(0), page = useRef<HTMLElement>(null), whole = useRef<HTMLDivElement>(null), top = useRef<HTMLDListElement>(null);
   useKeepFocus(page);
@@ -81,8 +82,15 @@ export function App() {
   }, [linked, shown]);
   useEffect(() => { mini.shared?.linkable?.(book ? { key: mineKey(book.vehicle.id), title: book.vehicle.name } : null); }, [book?.vehicle.id, book?.vehicle.name]);
   const steps = useSteps({ ns: "vehicles", place: mini.context.workspace, onDone: async (said) => { await reload(); setToasts((all) => [...all.filter((t) => !t.actions), { id: ++toastId.current, text: said, duration: TOAST_MS }]); }, onError: (e) => { failed(e); void reload(); } });
-  function tell(text: string, { undo, vehicle, version }: Added, more?: { label: string; run: () => void }) {
-    const id = ++toastId.current;
+  /** From a message below the page: writes a cost into Spending, or takes it out, and offers the way back. */
+  async function writeInSpending(entry: string, there: boolean): Promise<void> {
+    try {
+      const { message, undo } = await put(entry, there), id = ++toastId.current;
+      setToasts((all) => [...all, { id, text: message, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: () => { drop(id); void writeInSpending(entry, !there); } }] } : {}) }]);
+    } catch (e) { failed(e); }
+  }
+  function tell(words: string, { undo, vehicle, version, spending: says }: Added, more?: { label: string; run: () => void }) {
+    const id = ++toastId.current, text = says ? `${words}. ${says}` : words;
     const back = async () => {
       drop(id);
       setWanted(vehicle);
@@ -123,7 +131,8 @@ export function App() {
     await reload(done.vehicle);
     // What was just done often has a next time: it is one press away, on the row that is there or on a new one.
     const next = action === "vehicles.work.v1" && !input.id && book ? nextOf(String(input.what), book.papers) : null, day = typeof input.day === "string" ? input.day : today;
-    tell(typeof words === "string" ? words : words(input.what), done, next ? { label: "Set the next one", run: () => setDialog({ kind: "paper", ...next, done: day }) } : undefined);
+    const spend = !input.id && input.cost && spending?.ready ? { label: "Write in Spending", run: () => void writeInSpending(done.id, true) } : undefined;
+    tell(typeof words === "string" ? words : words(input.what), done, next ? { label: "Set the next one", run: () => setDialog({ kind: "paper", ...next, done: day }) } : spend);
   };
   const remove = (id: string, words: string) => async () => {
     const done = await vehicles.call("vehicles.delete.v1", { id });
@@ -136,7 +145,8 @@ export function App() {
   const v = book?.vehicle ?? null;
   const say = (cost: number) => sayMoney(toKept(cost), v?.currency ?? "");
   const history = (item: string, title: string) => () => setDialog({ kind: "history", item, title });
-  const common = book && { book, today, onClose: close };
+  const common = book && { book, today, onClose: close }, beside = spending ? { spending: { spending, put } } : {};
+  const isThere = (id: string): boolean => !!spending?.ids.includes(id);
   const dialogs = dialog && (
     dialog.kind === "remind" ? (book ? <RemindMeDialog what={{ text: `Look at ${book.vehicle.name}`, about: { app: mini.app.id, params: { vehicle: book.vehicle.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
       invoke={mini.invoke} onClose={close} onSet={(said) => setToasts((all) => [...all, { id: ++toastId.current, text: said, duration: TOAST_MS }])} /> : null)
@@ -146,8 +156,8 @@ export function App() {
     : dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
     : dialog.kind === "costs" ? <CostsDialog {...common} onFill={(row) => setDialog({ kind: "fill", row })} onWork={(row) => setDialog({ kind: "work", row })} />
-    : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, `Fill-up, ${dateText(dialog.row.day, today)}`), onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
-    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
+    : dialog.kind === "fill" ? <FillForm {...common} {...beside} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, `Fill-up, ${dateText(dialog.row.day, today)}`), onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
+    : dialog.kind === "work" ? <WorkForm {...common} {...beside} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
     : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what ?? dialog.row?.what}`)} />
   );
 
@@ -192,13 +202,13 @@ export function App() {
                 {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
               </Part>
               <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...fillLook(v.fuel)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
+                <ListRow size="lg" wrap lead={<KindTile {...fillLook(v.fuel)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}${isThere(r.id) ? " · in Spending" : ""}`}
                   meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
               )}>
                 {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : `${isUse(v) ? "What it uses" : "How far it goes"} shows after two full ${v.fuel === "kwh" ? "charges" : "tanks"}, with nothing left out between them.`}</p>}
               </Part>
               <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...workLook(r.what)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+                <ListRow size="lg" wrap lead={<KindTile {...workLook(r.what)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : []), ...(isThere(r.id) ? ["in Spending"] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
               )}>
                 {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
               </Part>

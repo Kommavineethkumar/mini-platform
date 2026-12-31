@@ -15,10 +15,11 @@ import { past } from "./past";
 import { type CostsOut, costsOut } from "./overAnswer";
 import { findScreen } from "./launcher";
 import { paperDates } from "./forSchedule";
+import { follow, followGone, putThere, SPENT, type SpendingState, stateOf, takeOut, written, writtenBy } from "./spending";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
-export interface Changed { id: string; vehicle: string; text: string; undo: Undo; /** This change in its history, for Undo and Redo (@mini/past). */ version?: string }
+export interface Changed { id: string; vehicle: string; text: string; undo: Undo; /** This change in its history, for Undo and Redo (@mini/past). */ version?: string; /** What became of its cost in Spending, when it was written there. */ spending?: string }
 /** What a call that adds answers: `already` when it was there, and nothing was added. */
 export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 export interface Coming { id: string; vehicle: string; what: string; state: DueState; text: string }
@@ -37,7 +38,9 @@ export type Actions = {
   "vehicles.get.v1": { input: { vehicle?: string }; output: { today: string } & Book };
   "vehicles.costs.v1": { input: { vehicle?: string; year?: number }; output: CostsOut };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
-  "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
+  "vehicles.restore.v1": { input: { id: string }; output: { id: string; spending?: string } };
+  "vehicles.spending.state.v1": { input: { vehicle?: string }; output: SpendingState };
+  "vehicles.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; /** Left out where nothing changed. */ undo?: Undo } };
   "vehicles.dates.list.v1": { input: DatesInput; output: DatesList };
   "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "vehicles.export.v1": { input: { vehicle?: string }; output: { name: string; csv: string; rows: number } };
@@ -87,7 +90,9 @@ async function prune(ctx: WorkerCtx): Promise<void> {
   const keys = old.map((e) => e.key);
   for (const { value } of old) {
     const k = value as Kept | null;
-    if (k?.key?.startsWith(CAR) && !k.now && !again.has(k.key) && !(await get(ctx, k.key))) for (const type of ["fill:", "work:", PAPERS]) keys.push(...(await prefix(ctx, `${type}${part(k.key)}:`)).map((e) => e.key));
+    if (typeof k?.key !== "string" || k.now || again.has(k.key) || (await get(ctx, k.key))) continue;
+    if (k.key.startsWith(CAR)) for (const type of ["fill:", "work:", PAPERS, `${SPENT}fill:`, `${SPENT}work:`]) keys.push(...(await prefix(ctx, `${type}${part(k.key)}:`)).map((e) => e.key));
+    else keys.push(SPENT + k.key);
   }
   for (let i = 0; i < keys.length; i += 400) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(i, i + 400) });
 }
@@ -105,6 +110,12 @@ async function write(ctx: WorkerCtx, key: string, was: unknown, now: Entry | Veh
   const back = `${BIN}${newId()}`, kept: Kept = { v: 1, at: Date.now(), key, was, now };
   const { versions: [version] } = await past.change(ctx, [{ key, was, now }], { entries: { [back]: kept } });
   return { id: key, vehicle, text, ...(version ? { version } : {}), undo: { action: "vehicles.restore.v1", input: { id: back }, title } };
+}
+
+/** The answer to a change of an entry, once Spending has followed it. */
+async function followed(ctx: WorkerCtx, c: Changed): Promise<Changed> {
+  const says = await follow(ctx, c.id);
+  return says ? { ...c, spending: says } : c;
 }
 
 /** The entry an input means, when it changes one, and its vehicle. */
@@ -134,8 +145,16 @@ const hands = (ctx: WorkerCtx): Hands => ({
   vehicles: () => vehiclesIn(ctx), kept: async (v) => ({ fills: await fillsOf(ctx, v), works: await worksOf(ctx, v), papers: await papersOf(ctx, v) }), newId, part, currency: hereCurrency,
 });
 
+const history = past.actions("vehicles");
+
 export default defineWorker<Actions>({
-  ...past.actions("vehicles"),
+  ...history,
+  // Undo and Redo go by the history: what was written into Spending follows them too.
+  async "vehicles.history.restore.v1"(i, ctx) {
+    const back = await history["vehicles.history.restore.v1"](i, ctx), said = new Set<string>();
+    for (const { item } of back.items) { const says = await follow(ctx, item); if (says) said.add(says); }
+    return said.size ? { ...back, text: `${back.text}. ${[...said].join(" ")}` } : back;
+  },
   async "vehicles.vehicle.v1"(i, ctx) {
     const cars = await vehiclesIn(ctx), was = i.id ? cars.find((c) => c.id === i.id) : undefined;
     if (i.id && !was) throw notThere();
@@ -153,7 +172,7 @@ export default defineWorker<Actions>({
     const works = await worksOf(ctx, v);
     checkOdometer(now, fills, works, v, day);
     const book = bookOf(v, [...fills.filter((f) => f.id !== key), now], works, [], day), row = book.fills.find((f) => f.id === key);
-    return write(ctx, key, raw, over(raw, was, now), v.id, `${v.name}: ${row?.text ?? ""}`, was ? "Change the fill-up back" : "Take the fill-up away again");
+    return followed(ctx, await write(ctx, key, raw, over(raw, was, now), v.id, `${v.name}: ${row?.text ?? ""}`, was ? "Change the fill-up back" : "Take the fill-up away again"));
   },
   async "vehicles.work.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Work>(ctx, "work", i, readWork), works = await worksOf(ctx, v), day = today();
@@ -161,7 +180,7 @@ export default defineWorker<Actions>({
     if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
     room(was, works, "entries of work");
     checkOdometer(now, now.odometer === undefined ? [] : await fillsOf(ctx, v), works, v, day);
-    return write(ctx, key, raw, over(raw, was, now), v.id, text, was ? "Change the work back" : "Take the work away again");
+    return followed(ctx, await write(ctx, key, raw, over(raw, was, now), v.id, text, was ? "Change the work back" : "Take the work away again"));
   },
   async "vehicles.paper.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Paper>(ctx, "paper", i, readPaper), papers = await papersOf(ctx, v), day = today();
@@ -190,7 +209,9 @@ export default defineWorker<Actions>({
     const v = readVehicle(await get(ctx, car));
     if (raw === null || !v) throw notThere();
     const fill = id.startsWith("fill:"), text = id === car ? v.name : fill ? "Fill-up" : (raw as { what?: string }).what ?? "Entry";
-    return write(ctx, id, raw, null, v.id, text, `Bring back: ${text}`);
+    // A vehicle that is let go was still paid for: what was written about it stays there.
+    const stays = id === car && (await written(ctx, car)).length > 0, gone = await write(ctx, id, raw, null, v.id, text, `Bring back: ${text}`);
+    return id === car ? { ...gone, ...(stays ? { spending: "What is in Spending stays there." } : {}) } : followed(ctx, gone);
   },
   async "vehicles.restore.v1"(i, ctx) {
     const id = typeof i?.id === "string" && i.id.startsWith(BIN) ? i.id : "", kept = id ? ((await get(ctx, id)) as Kept | null) : null;
@@ -201,7 +222,21 @@ export default defineWorker<Actions>({
     const here = await get(ctx, kept.key);
     if (JSON.stringify(here) !== JSON.stringify(kept.now)) throw changedSince();
     await past.change(ctx, [{ key: kept.key, was: here, now: kept.was }], { deleteKeys: [id] });
-    return { id: kept.key };
+    const says = await follow(ctx, kept.key);
+    return { id: kept.key, ...(says ? { spending: says } : {}) };
+  },
+  async "vehicles.spending.state.v1"(i, ctx) { return stateOf(ctx, findVehicle(await vehiclesIn(ctx), i?.vehicle)); },
+  async "vehicles.spending.set.v1"(i, ctx) {
+    const id = typeof i?.id === "string" ? i.id : "";
+    if (!/^(fill|work):/.test(id)) throw problem("Give the id of a fill-up or of work done.");
+    const back = (there: boolean, title: string): { undo: Undo } => ({ undo: { action: "vehicles.spending.set.v1", input: { id, there }, title } });
+    if (i.there === false) {
+      const { result, said } = await takeOut(ctx, id);
+      if (result === "kept") return { id, message: "It stays in Spending, because you changed it there." };
+      return result === "removed" ? { id, message: `Taken out of Spending: ${said}`, ...back(true, "Write it in Spending again") } : { id, message: "It is not in Spending any more." };
+    }
+    const { fresh, said } = await putThere(ctx, id);
+    return fresh ? { id, message: `Written in Spending: ${said}`, ...back(false, "Take it out of Spending") } : { id, message: `In Spending already: ${said}` };
   },
   async "vehicles.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
@@ -225,7 +260,10 @@ export default defineWorker<Actions>({
   },
   async "vehicles.import.preview.v1"(i, ctx) { return preview(hands(ctx), i, today()); },
   async "vehicles.import.v1"(i, ctx) { return run(ctx, hands(ctx), i, today()); },
-  async "vehicles.import.undo.v1"(i, ctx) { return takeBack(ctx, hands(ctx), i?.id); },
+  async "vehicles.import.undo.v1"(i, ctx) {
+    const there = typeof i?.id === "string" ? await writtenBy(ctx, i.id) : [], done = await takeBack(ctx, hands(ctx), i?.id), says = await followGone(ctx, there);
+    return says ? { ...done, message: `${done.message} ${says}` } : done;
+  },
   async "vehicles.import.last.v1"(_i, ctx) { return lastImport(ctx); },
   // Every vehicle and what runs out: Mini picks the ones that have the words.
   async "vehicles.launcher.find.v1"(_i, ctx) {
