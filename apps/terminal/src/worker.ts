@@ -68,12 +68,23 @@ function stands(s: RunLook, ended: boolean): { busy?: boolean; lastExitCode?: nu
   return { busy: s.commandRunning === true, lastExitCode: typeof s.lastExitCode === "number" ? s.lastExitCode : null };
 }
 
-/** What a session printed since the mark: the last `most` bytes of it, from the line that says `command` where that can be found. */
+/**
+ * What a session printed since the mark, as far as the host keeps it: about the last `most` bytes of it. It looks further back when that
+ * begins inside a line longer than all that comes after it (a progress bar that draws over itself, a page of JSON on one line): a line
+ * is never handed over without its start, where the name of a secret stands. So it can be longer than `most`: cover it, then cut it.
+ */
 async function printedSince(ctx: Pick<WorkerCtx, "cap">, id: string, mark: Mark, most: number, command: string): Promise<{ text: string; truncated: boolean }> {
   const bytes = await printed(ctx, id), full = bytes >= SCROLLBACK_MAX;
-  const fresh = full ? most : Math.max(1, bytes - mark.bytes);
-  const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id, maxBytes: Math.min(most, fresh) });
-  return afterCommand(String(snap?.text ?? ""), command, full || fresh > most);
+  // Once older output is gone the mark only says that at least this much is new. In more than that, the typed line says where it begins.
+  const since = Math.max(1, bytes - mark.bytes), all = full ? SCROLLBACK_MAX : since;
+  let best: { text: string; truncated: boolean } | undefined;
+  for (let size = Math.min(most, all); ; size = Math.min(all, size * 4)) {
+    const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id, maxBytes: size });
+    const old = size > since, got = afterCommand(String(snap?.text ?? ""), old ? command : "", full || size < all);
+    // Further back without the typed line may be what an earlier command printed.
+    if (!best || !old || !got.truncated) best = { text: got.text, truncated: got.truncated };
+    if (size >= all || !got.truncated || (got.text.trim() && got.lost <= got.text.length)) return best;
+  }
 }
 
 /**
@@ -89,7 +100,11 @@ const handed = (ctx: Pick<WorkerCtx, "actor">, text: string): { text: string; co
 /** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. */
 async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
   const start = Date.now();
-  const since = async (s: RunLook, most: number) => { const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title), said = handed(ctx, text); return { output: said.text, truncated, covered: said.covered }; };
+  // Covered before it is cut, as in terminal.run.v1.
+  const since = async (s: RunLook, most: number) => {
+    const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title), said = handed(ctx, text), end = runTail(said.text, Infinity, most);
+    return { output: end.text, truncated: truncated || end.truncated, covered: said.covered };
+  };
   for (;;) {
     const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
     if (!s) return { state: "closed", exitCode: null, output: "", truncated: false, covered: false };

@@ -38,12 +38,12 @@ export function parseRun(raw: unknown): RunResult {
 }
 
 /** The last lines of the output, bounded in lines and characters. */
-export function runTail(text: string): { text: string; truncated: boolean } {
+export function runTail(text: string, maxLines = RUN_TAIL_LINES, maxChars = RUN_TAIL_CHARS): { text: string; truncated: boolean } {
   const lines = text.replace(/\s+$/, "").split("\n");
-  let out = lines.slice(-RUN_TAIL_LINES).join("\n");
-  let truncated = lines.length > RUN_TAIL_LINES;
-  if (out.length > RUN_TAIL_CHARS) {
-    out = out.slice(out.length - RUN_TAIL_CHARS);
+  let out = lines.slice(-maxLines).join("\n");
+  let truncated = lines.length > maxLines;
+  if (out.length > maxChars) {
+    out = out.slice(out.length - maxChars);
     if ((out.charCodeAt(0) & 0xfc00) === 0xdc00) out = out.slice(1); // the cut fell inside a surrogate pair: drop the lone half
     truncated = true;
   }

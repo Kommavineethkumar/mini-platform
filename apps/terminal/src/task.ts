@@ -71,11 +71,16 @@ export function reusable(s: Listed & object, name: string): boolean {
   return !!s.startCwd && s.cwd === s.startCwd;
 }
 
-/** The output after the line that started the command. `cut`: the text starts somewhere in the middle, so that line may be gone. */
-export function afterCommand(text: string, name: string, cut: boolean): { text: string; truncated: boolean } {
+/**
+ * The output after the line that started the command, looked for only where `command` is given. `cut`: the text starts somewhere in the
+ * middle, so that line may be gone. `lost`: how long the line was that the cut went through, which is left out.
+ */
+export function afterCommand(text: string, command: string, cut: boolean): { text: string; truncated: boolean; lost: number } {
   const lines = text.replace(/\s+$/, "").split("\n");
-  const line = name.endsWith("…") ? name.slice(0, -1) : name;
-  if (!cut) return { text: lines.join("\n"), truncated: false };
-  for (let i = lines.length - 1; i >= 0; i--) if (line && lines[i]?.includes(line)) return { text: lines.slice(i + 1).join("\n"), truncated: false };
-  return { text: lines.slice(1).join("\n"), truncated: true };
+  const line = command.endsWith("…") ? command.slice(0, -1) : command;
+  if (!cut) return { text: lines.join("\n"), truncated: false, lost: 0 };
+  // The typed line ends with the command. What a program prints may name it too ("Re-run npm test with …"), so that counts only without one.
+  for (const typed of line ? [(l: string) => l.trimEnd().endsWith(line), (l: string) => l.includes(line)] : [])
+    for (let i = lines.length - 1; i >= 0; i--) if (typed(lines[i] ?? "")) return { text: lines.slice(i + 1).join("\n"), truncated: false, lost: 0 };
+  return { text: lines.slice(1).join("\n"), truncated: true, lost: lines[0]?.length ?? 0 };
 }
