@@ -89,11 +89,13 @@ export function useToday(
     if (at === workspace.current) setBook({ ws: at, book: next });
   };
 
+  /** Days' notes that are not listed and turned out to be gone. A long library lists only its newest, so one that is missing may still be there. */
+  const [lost, setLost] = useState<ReadonlySet<string>>(new Set());
   const days = useMemo(() => {
     if (!on || !notes || !book || book.ws !== ws) return [];
     const ids = new Set(notes.map((n) => n.id));
-    return dayNotes(book.book, notes, (id) => !ids.has(id) && notes.length < LISTED);
-  }, [on, notes, book, ws]);
+    return dayNotes(book.book, notes, (id) => !ids.has(id) && (notes.length < LISTED || lost.has(id)));
+  }, [on, notes, book, ws, lost]);
   const mine = selId ? days.find((d) => d.id === selId) : undefined;
 
   /** Put the keyboard at the end of the note, ready to write. */
@@ -160,6 +162,12 @@ export function useToday(
 
   const at = mine ? days.indexOf(mine) : -1;
   const before = at > 0 ? days[at - 1] : undefined, after = at >= 0 ? days[at + 1] : undefined;
+  // An arrow must not lead to a note in Trash: every day behind it would be out of reach.
+  useEffect(() => {
+    let live = true;
+    for (const d of [before, after]) if (d && !notes?.some((n) => n.id === d.id)) void api.get(d.id, ws).catch((e) => { if (live && missing(e)) setLost((all) => new Set(all).add(d.id)); });
+    return () => { live = false; };
+  }, [before?.id, after?.id]);
 
   // What the last day's note before today left open. Only looked at while today's note is the one shown.
   const left = useMemo(() => {
