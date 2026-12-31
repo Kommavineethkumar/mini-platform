@@ -6,14 +6,21 @@ const calls: string[] = [];
 let responses: Record<string, unknown> = {};
 const mem = new Map<string, string>();
 const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
+const doc = { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" };
 
 // Reading the store and all it brings takes seconds on a busy computer the first time, which is no part of what is timed here.
-beforeAll(async () => { vi.stubGlobal("window", win); vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" }); await import("./store").catch(() => {}); vi.unstubAllGlobals(); }, 60_000);
+// It has the page's globals too: without one, reading stops at the first module that asks for it, and the first test reads the rest.
+beforeAll(async () => {
+  vi.stubGlobal("window", win); vi.stubGlobal("document", doc); vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem() {} });
+  await import("./store");
+  vi.unstubAllGlobals();
+}, 60_000);
 beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", win);
-  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
+  vi.stubGlobal("document", doc);
   vi.useFakeTimers();
   vi.resetModules();
   calls.length = 0;
