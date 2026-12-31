@@ -29,7 +29,7 @@ async function phone(snap: RemoteSnapshot) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (url.endsWith("/pair")) { const t = `t${good.size + 2}`; good.add(t); return json({ clientToken: t, deviceId: t, snapshot: snap, ...(c.ends ? { expiresAt: c.ends } : {}) }); }
-    if (!good.has(String((init?.headers as Record<string, string>).Authorization).slice(7))) return json({ error: { code: "unauthenticated", message: "This paired device was disconnected or expired." } }, 401);
+    if (!good.has(String((init?.headers as Record<string, string> | undefined)?.Authorization).slice(7))) return json({ error: { code: "unauthenticated", message: "This paired device was disconnected or expired." } }, 401);
     if (body.op === "decide_request") {
       const was = status.get(body.requestId);
       if (was) return json({ error: { code: "conflict", message: `this request is already ${was}.` } }, 409);
@@ -41,7 +41,7 @@ async function phone(snap: RemoteSnapshot) {
   live = createLinkSource({ sessionId: "rs_1", apiBase: "/s/rs_1", via: "direct" }, { fetch, location, history: { replaceState: () => { location.hash = ""; } }, storage: [{ getItem: (k) => held.get(k) ?? null, setItem: (k, v) => void held.set(k, v), removeItem: (k) => void held.delete(k) }] });
   await act(async () => { render(<RemoteApp source={live} store={linkStore("rs_1")} />, root); });
   await until(() => !!root.querySelector(".mobile"));
-  return Object.assign(c, { good, answered, status, location, fetch });
+  return Object.assign(c, { held, good, answered, status, location, fetch });
 }
 const box = () => root.querySelector<HTMLTextAreaElement>(".live-output textarea, textarea")!;
 const type = (v: string) => act(async () => { const el = box(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -80,6 +80,16 @@ describe("a phone whose access ends in the middle of a sentence", () => {
     expect(said()).toContain("After that it needs a new code from your computer. What you typed stays here.");
     await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.includes("Apps"))!.click(); });
     expect(root.querySelector(".m-until")?.textContent).toMatch(/^This phone stays connected until .+\.$/);
+  });
+
+  it("is told when it has no room to remember that it is connected", async () => {
+    const c = await phone(snapshot());
+    c.good.clear();
+    await act(async () => { await live.pair("ABCD-EFGH"); });
+    expect(said()).not.toContain("no room");
+    c.held.set = () => { throw new DOMException("full", "QuotaExceededError"); };
+    await act(async () => { await live.pair("ABCD-EFGH"); });
+    expect(said()).toContain("This phone has no room to remember the connection. Keep this page open, or you will need a new code.");
   });
 
   it("is connected by a new link opened in the same tab", async () => {

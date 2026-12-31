@@ -48,6 +48,8 @@ export interface SourceListener {
   command?(lifecycle:string):void;
   pairing?(p: PairingStatus | null): void;
   state(c: ConnState, error?: string): void;
+  /** Something the person should know that is no change of the connection. */
+  note?(text: string): void;
   slot?(slot: string): void;
   settings?(s: Record<string, unknown>): void;
   visibility?(visible: boolean): void;
@@ -699,6 +701,9 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
     saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? ""), ...(typeof res.expiresAt === "number" && res.expiresAt > 0 ? { until: res.expiresAt - ahead } : {}) };
     saveClient(env, boot.sessionId, saved);
+    // The code is used up by now: a phone that keeps nothing (its storage is full or blocked) should not find that out when the page is gone.
+    const held = (env.storage ?? []).some((s) => loadSavedClient({ storage: [s] }, boot.sessionId)?.clientToken === res.clientToken);
+    if (!held) listener?.note?.("This phone has no room to remember the connection. Keep this page open, or you will need a new code.");
     if (isObj(res.snapshot)) publish(res.snapshot);
     else listener?.state("connecting");
     connect();
