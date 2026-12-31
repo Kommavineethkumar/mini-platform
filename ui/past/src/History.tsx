@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import type { DeletedRow, Difference, HistoryAnswer, RestoreAnswer, VersionRow } from "@mini/sdk/history";
 import { whoSays } from "@mini/sdk/history";
 import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, ListRow, Pill, Skeleton, ago, useKeepFocus, useListMotion } from "@mini/kit";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type AppName, clock, dayHead, daysLeft, headline, inLine, low, whoIcon } from "./historyWords";
 import type { Call, Steps } from "./steps";
 import "./history.css";
@@ -56,6 +56,12 @@ export function HistoryDialog({ ns, item, title, call = own, onClose, onChanged,
   const [data, setData] = useState<HistoryAnswer | null>(null), [error, setError] = useState(""), [at, setAt] = useState<string | null>(null), [open, setOpen] = useState(false);
   const [look, setLook] = useState<Look | null>(null), [lookError, setLookError] = useState(""), [wrong, setWrong] = useState("");
   const [busy, setBusy] = useState(""), [done, setDone] = useState<RestoreAnswer | null>(null), [clear, setClear] = useState(false);
+  // The question takes the place of its button, and the button that of the question: the keyboard goes along, and not on to Close.
+  const foot = useRef<HTMLSpanElement>(null), asked = useRef(false);
+  useLayoutEffect(() => {
+    if (clear) foot.current?.querySelector<HTMLElement>("[data-keep] button")?.focus(); else if (asked.current) foot.current?.querySelector<HTMLElement>("button")?.focus();
+    asked.current = clear;
+  }, [clear]);
   const turn = useRef(0), list = useRef<HTMLDivElement>(null), detail = useRef<HTMLElement>(null);
   const read = useCallback(async () => {
     try { const r = await call<HistoryAnswer>(`${ns}.history.v1`, { item }); setData(r); setError(""); return r; } catch (e) { setError(why(e)); return null; }
@@ -106,14 +112,17 @@ export function HistoryDialog({ ns, item, title, call = own, onClose, onChanged,
   return (
     <Dialog title="History" sub={data?.item?.name ?? title} width={800} onClose={onClose} class="hist-dialog" first=".hist-row[aria-current]"
       footer={<>
+        <span ref={foot} class="hist-foot">
         {versions.length > 0 && !clear && <Button kind="ghost" onClick={() => setClear(true)}>Clear earlier versions</Button>}
-        {clear && <span class="hist-sure" role="alert">{gone ? "Delete it for good?" : "Nobody can bring them back then."}<BusyButton size="sm" kind="danger" busy={busy === "clear"} onClick={() => void forget()}>Clear for good</BusyButton><Button size="sm" onClick={() => setClear(false)}>Keep</Button></span>}
+        {clear && <span class="hist-sure"><span role="alert">{gone ? "Delete it for good?" : "Nobody can bring them back then."}</span><BusyButton size="sm" kind="danger" busy={busy === "clear"} onClick={() => void forget()}>Clear for good</BusyButton><span data-keep=""><Button size="sm" onClick={() => setClear(false)}>Keep</Button></span></span>}
+        </span>
         <span class="hist-gap" />
         <Button onClick={onClose}>Close</Button>
         {versions.length > 0 && <BusyButton kind="primary" icon="undo" busy={busy === "restore"} busyLabel="Bringing it back…" disabled={!canBack} onClick={() => row && look && void run("restore", { version: row.id, seen: look.seen })}>{gone ? "Bring it back" : "Bring this version back"}</BusyButton>}
       </>}>
       <div class="hist">
-        {done && <div class="hist-done" role="status"><Icon name="check" size={14} /><span>{done.text}. What was there before is kept in this list.</span><Button size="sm" busy={busy === "undo"} onClick={() => void run("undo", done.undo.input)}>Undo</Button></div>}
+        {/* There before its words, or they are not read out. */}
+        <div class="hist-said" role="status">{done && <div class="hist-done"><Icon name="check" size={14} /><span>{done.text}. What was there before is kept in this list.</span><Button size="sm" busy={busy === "undo"} onClick={() => void run("undo", done.undo.input)}>Undo</Button></div>}</div>
         <ErrorNote error={wrong} />
         {!data ? (error ? <EmptyPanel kind="error" title="The history could not be opened" body={error} action={{ label: "Try again", onClick: () => { setError(""); void read(); } }} />
           : <div class="hist-two" aria-busy="true"><div class="hist-wait">{[70, 55, 80, 60].map((w) => <div key={w}><Skeleton width={26} height={26} radius={13} /><span><Skeleton width={`${w}%`} height={11} /><Skeleton width="40%" height={9} /></span></div>)}</div><div class="hist-wait hist-wait-look"><Skeleton width="45%" height={18} /><Skeleton height={54} radius={10} /><Skeleton height={54} radius={10} /></div><span class="sr-only" role="status">Opening the history…</span></div>)
