@@ -32,6 +32,13 @@ describe("restore default layout", () => {
 });
 
 describe("undo", () => {
+  it("a move that changes nothing leaves no step, so Undo is never a press that does nothing", () => {
+    moveItem("a", { slot: "pane", index: 0 });
+    insertItem("a", 0);
+    swapItems(1, 1);
+    expect(canUndoLayoutChange.value).toBe(false);
+  });
+
   it("steps back through swap, insert and move", () => {
     const l0 = layout.value;
     swapItems(0, 1);
