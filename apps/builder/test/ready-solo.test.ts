@@ -55,3 +55,17 @@ it("Look back: a day is a date in the text that is copied and on Home, which are
     expect((by.stored("widget") as { items: object[] }).items).toEqual([{ title: "Thank them", subtitle: "Ana, by Fri, Jan 1" }, { title: "Buy cups", subtitle: "" }]);
   }, { "app:sessions": [{ id: "s", name: "Party", date: "2026-12-30", columns: [{ id: "c1", name: "Good" }], notes: [], actions: [{ id: "a", text: "Thank them", who: "Ana", due: "2027-01-01", done: false }] }] });
 });
+
+it("Price calculator: where the comma stands before the parts of one, a field shows it, so the next change is not a thousand times as much", async () => {
+  const say = Number.prototype.toLocaleString;
+  vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, ...how) { return say.call(this, "de-DE", how[1] as Intl.NumberFormatOptions); });
+  try {
+    await use(price, async (by) => {
+      const qty = by.every('[aria-label="Amount of cost 1"]')[0]!;
+      expect(qty.value).toBe("1,125");
+      // One figure is changed, as somebody does who corrects it.
+      by.type('[aria-label="Amount of cost 1"]', qty.value.replace(/5$/, "6"));
+      expect((by.stored("products") as { stuff: { qty: number }[] }[])[0]?.stuff[0]?.qty).toBe(1.126);
+    }, { "app:products": [{ id: "p", name: "Bread", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Flour, kg", qty: 1.125, price: 2 }], others: [] }], "app:current": "p" });
+  } finally { vi.restoreAllMocks(); }
+});

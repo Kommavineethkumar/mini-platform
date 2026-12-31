@@ -232,7 +232,8 @@ function read(text) {
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
 }
-const written = (n) => (n ? String(Math.round(n * 10000) / 10000) : "");
+/** For a field, with the sign the person writes: "1.125" would be read as a thousand and more where that is a comma. */
+const written = (n) => (n ? String(Math.round(n * 10000) / 10000).replace(".", (1.5).toLocaleString().includes(",") ? "," : ".") : "");
 
 // ---- The sum ---------------------------------------------------------------------------------
 
