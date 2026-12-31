@@ -961,11 +961,13 @@ export class LiveSession {
   }
 
   /**
-   * Insert a single-line history entry at the terminal cursor without submitting it.
+   * Insert a single-line history entry at the terminal cursor without submitting it. The shell reports its commands in its output, so
+   * any program can report one: like a paste, it goes in without control characters, which could start it or end the paste early.
    */
   insert(text: string): void {
-    if (this.ended || !text) return;
-    this.term.paste(text);
+    const clean = sanitizePaste(text);
+    if (this.ended || !clean) return;
+    this.term.paste(clean);
     this.term.focus();
   }
 
