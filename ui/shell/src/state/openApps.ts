@@ -101,7 +101,13 @@ const atWork = computed<ReadonlyMap<string, string>>(() => {
 /** An app's view that waits out of sight (its newest, when it has several), if its page is still running. */
 const waitingView = (appId: string) => parked.value.filter((p) => p.item.appId === appId && (!p.context || sameContext(p.context, activeContext.value))).sort((a, b) => b.lastActive - a.lastActive)[0];
 
-/** The rows the sidebar draws. An app that is not installed or is turned off here is left out, and is back when the app is. */
+const sameRow = (a: OpenRow, b: OpenRow | undefined): boolean =>
+  !!b && a.appId === b.appId && a.name === b.name && a.at === b.at && a.title === b.title && a.shown === b.shown && a.front === b.front && a.calls === b.calls && a.asks === b.asks && a.working === b.working;
+let lastRows: OpenRow[] = [];
+/**
+ * The rows the sidebar draws. An app that is not installed or is turned off here is left out, and is back when the app is.
+ * While they say the same it is the same list: a badge, a step of an agent or a title elsewhere does not draw the sidebar again.
+ */
 export const openRows = computed<OpenRow[]>(() => {
   const front = frontId();
   const shown = onScreen.value;
@@ -120,6 +126,8 @@ export const openRows = computed<OpenRow[]>(() => {
     const kind = islands.value[o.appId]?.kind;
     out.push({ appId: o.appId, name, at: o.at, title, shown: shown.has(o.appId), front: o.appId === front, calls: kind === "needs" || !!badges.value[o.appId], asks: kind === "needs", working: kind === "working" || working.has(o.appId) });
   }
+  if (out.length === lastRows.length && out.every((r, n) => sameRow(r, lastRows[n]))) return lastRows;
+  lastRows = out;
   return out;
 });
 

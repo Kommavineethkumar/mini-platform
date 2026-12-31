@@ -10,12 +10,17 @@ import { snoozeTidyOffer, tidyOfferFor, tidyOfferHidden, tidyOfferMin, TIDY_UNTO
 import { shownLooseThreads } from "./kinLoose";
 import { openTidy, tidyReview } from "./tidyApply";
 
+/** The last answer: the line and the bar under it ask for the same tabs in one drawing, and each answer tries out a whole proposal. */
+let last: { loose: readonly SbEntry[]; t: number; min: number; tabs: SbEntry[] | null } | undefined;
+
 /** The untouched tabs the line speaks of, or null when the line is not shown. The loose tabs bar reads this too: while the line is up
  *  it holds the one Tidy button, so the bar gives its own up (one next step, not two). */
 export function tidyOfferTabs(loose: readonly SbEntry[]) {
   const t = now.value;
   if (tidyReview.value || tidyOfferHidden(t) || shownLooseThreads(loose).length) return null;
-  return tidyOfferFor(loose, t, tidyOfferMin.value);
+  const min = tidyOfferMin.value;
+  if (!last || last.loose !== loose || last.t !== t || last.min !== min) last = { loose, t, min, tabs: tidyOfferFor(loose, t, min) };
+  return last.tabs;
 }
 
 export function TidyOffer({ loose, piles }: { loose: readonly SbEntry[]; piles: readonly Pile[] }) {
