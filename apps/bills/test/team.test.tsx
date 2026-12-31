@@ -28,6 +28,7 @@ vi.mock("@mini/sdk", () => {
   } };
 });
 import { App } from "../src/App";
+import { renewalFrom, type Sub } from "../src/teamSubs";
 
 const team = createTeam();
 let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
@@ -90,6 +91,15 @@ describe("putting one on the team's list", () => {
     expect(Object.values(values())).toEqual([{ kind: "sub", name: "Design tool", amount: 450000, currency: "INR", every: 1, unit: "month", start: "2027-01-05", owner: me }]);
     expect(group("Running")).toContain("Design tool");
     expect(text()).toContain("₹54,000 a year");
+  });
+  it.each([[29, "1 month", "2027-03-29"], [30, "1 month", "2027-03-30"], [31, "1 month", "2027-03-31"], [30, "3 month", "2027-05-30"]])("shares a bill of day %i in February, every %s, and the team has its own day again on %s", async (day, howOften, after) => {
+    host.clock.set(new Date(2026, 10, 1, 10));
+    await host.run(worker, "bills.add.v1", { name: "Figma", amount: 1200, howOften, next: `2026-11-${Math.min(day, 30)}`, ...(day === 31 ? { lastDayOfMonth: true } : {}) });
+    host.clock.set(new Date(2027, 1, 10, 10));
+    await mount();
+    await press("Figma"); await press("More for Figma"); await press("Share with Studio…"); await press("Share it");
+    const [value] = Object.values(values()) as unknown as Sub[];
+    expect(value && [renewalFrom(value, "2027-02-10"), renewalFrom(value, "2027-03-01")]).toEqual(["2027-02-28", after]);
   });
   it("shares a bill of one's own with only what the form shows, and takes it back", async () => {
     await host.run(worker, "bills.add.v1", { name: "Figma", amount: 1200, howOften: "1 month", next: "2027-01-02", paidWith: "Visa 4242", note: "On my own card", cancelDaysBefore: 3 });

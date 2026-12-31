@@ -1403,6 +1403,10 @@
               "estimated",
               "since"
             ]
+          },
+          "usualDay": {
+            "type": "integer",
+            "description": "The day of the month it is usually paid on, while the next payment is in a month too short for it"
           }
         },
         "required": [

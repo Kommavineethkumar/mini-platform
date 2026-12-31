@@ -150,6 +150,17 @@ export function renewalFrom({ every, unit, start, last }: Rhythm, from: string):
   while (day(n) < from) n++;
   return day(n);
 }
+/** The day to count from for one that is paid on `day` of the month and next on `next`, the end of a shorter one: the last time it had its
+ *  own day. `next` itself where a payment would then seem to come before it. */
+export function countedFrom({ every, unit, next }: { every: number; unit: Unit; next: string }, day: number, today: string): string {
+  const step = unit === "year" ? every * 12 : every;
+  // Eight years hold a 29th of February.
+  for (let n = 1; n <= 8; n++) {
+    const start = monthsOn(next, -n * step, day);
+    if (dayOfMonth(start) === day) return renewalFrom({ every, unit, start }, today) === next ? start : next;
+  }
+  return next;
+}
 /** Paid so seldom that each renewal is worth a decision. */
 export const isLong = ({ every, unit }: Pick<Sub, "every" | "unit">): boolean => every * { day: 1, week: 7, month: 30, year: 365 }[unit] >= LONG_DAYS;
 
@@ -199,14 +210,14 @@ export const needsMe = (row: Row, me: Me): boolean => row.sub.owner.id === me.id
 export const waiting = (entries: readonly Entry[], me: string, today: string): { id: string; by: string }[] =>
   rowsOf(entries, today).filter((r) => needsMe(r, { id: me, name: "", manages: false })).map((r) => ({ id: r.key.slice(2), by: r.by }));
 
-export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; last: boolean; cancelDays: number | null; about: string; seats?: number; /** Nothing is paid before `next`. */ trial?: boolean; /** The old amount was wrong all along: it is no earlier price. */ mistake?: boolean }
+export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; /** An earlier day it was paid on, when `next` is in a month too short for its usual day. */ start?: string; last: boolean; cancelDays: number | null; about: string; seats?: number; /** Nothing is paid before `next`. */ trial?: boolean; /** The old amount was wrong all along: it is no earlier price. */ mistake?: boolean }
 /** What was typed, as it is kept. A plan stays while it is still about the same renewal. */
 export function tell(was: Pick<Sub, "owner"> & Partial<Sub>, t: Told, today: string): Sub {
   const about = clean(t.about, ABOUT_MAX);
   // The day it began is kept while it leads to the same renewals.
   const same = was.start && was.every === t.every && was.unit === t.unit && !!was.last === t.last && renewalFrom(was as Sub, today) === t.next;
   return {
-    kind: "sub", name: clean(t.name, NAME_MAX), amount: t.amount, currency: t.currency, ...(t.varies ? { varies: true as const } : {}), every: t.every, unit: t.unit, start: same && was.start ? was.start : t.next, ...(t.last ? { last: true as const } : {}),
+    kind: "sub", name: clean(t.name, NAME_MAX), amount: t.amount, currency: t.currency, ...(t.varies ? { varies: true as const } : {}), every: t.every, unit: t.unit, start: same && was.start ? was.start : t.start ?? t.next, ...(t.last ? { last: true as const } : {}),
     ...(t.cancelDays === null ? {} : { cancelDays: t.cancelDays }), ...(about ? { about } : {}), owner: was.owner, ...(was.plan && same ? { plan: was.plan } : {}), ...(was.over ? { over: was.over } : {}),
   };
 }
