@@ -657,3 +657,18 @@ describe("adding under a heading", () => {
     expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_3", text: `# Trip\n\n## Food\n\n- soup\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser\n\n## Trains` })]]);
   });
 });
+
+describe("a line of the person's own", () => {
+  it("is told to Mini as not saved, so that quitting asks first, until it is saved with the capture", async () => {
+    const told: boolean[] = [];
+    vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage: (m: { type?: string; on?: boolean }) => { if (m?.type === "unsaved") told.push(!!m.on); } } as never);
+    try {
+      await mount(); await wait(5);
+      expect(told).toEqual([]);
+      await type(lineField(), "for the cache work"); await wait(5);
+      expect(told).toEqual([true]);
+      await click(button("Save")); await wait(5);
+      expect(told).toEqual([true, false]);
+    } finally { vi.restoreAllMocks(); }
+  });
+});

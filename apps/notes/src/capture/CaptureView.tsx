@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, parseIntentBack } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, LinkButton, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, LinkButton, ListRow, Radio, Select, Spinner, ago, formatShortcut, useUnsaved } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
@@ -166,6 +166,8 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   // `opens`: one that was saved before this pane started again, and whether Notes can show it from here.
   const [saved, setSaved] = useState<{ result: Saved; place: Place; opens?: boolean } | null>(ended?.was === "saved" ? { result: { id: ended.note, title: "", appended: ended.added }, place: "mine", opens: ended.opens } : null);
   const key = useMemo(() => digestOf(capture), [capture]);
+  // A line of the person's own is nowhere else until it is saved with the capture.
+  useUnsaved((phase === "form" || phase === "saving") && !!line.trim());
   // How to open it again where it came from stays beside a note of the person's own, on this device.
   const way = (note: string, keep: boolean) => (capture.back && capture.fromApp && place === "mine"
     ? keepWay(note, { app: capture.fromApp, name: appLabel(capture) || "the app it came from", title: capture.title, ...capture.back }, keep, workspace.current) : undefined);
