@@ -156,7 +156,7 @@ export function makeDesk(host: () => DeskHost) {
       const before = look.exitCode !== null && !stopped && look.exitCode !== 127 ? passedBefore(what, start.cwd, look.exitCode) : null;
       if (look.exitCode === 0) { end("passed", { ...more, result: null, tail: [] }); return; }
       if (stopped) { end("stopped", more); return; } // what was left to fix still is
-      if (look.exitCode === null) { end("untold", { ...more, note: "Something else ran in its Terminal tab, so Mini can't tell how it ended." }); return; }
+      if (look.exitCode === null) { end("untold", { ...more, note: "Mini can't tell how it ended. Something else may have run in its Terminal tab, or the line has a mistake in it, such as a quote that is not closed." }); return; }
       const found = await readRun(look.output, { command: what.command, cwd: start.cwd, folder: what.folder, exit: look.exitCode }, (rel) => host().exists(rel).catch(() => false)).catch(() => null);
       if (!live()) return;
       if (look.exitCode === 127) void forget(what);
