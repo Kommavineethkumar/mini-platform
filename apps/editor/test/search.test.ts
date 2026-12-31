@@ -125,10 +125,17 @@ describe("searchWorkspace", () => {
 
   it("uses files.search.v1 for candidates, reads them, and prefers unsaved buffers", async () => {
     const walk = vi.fn(async () => ({ files: [], truncated: false }));
-    const r = await searchWorkspace(" foo ", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
+    const r = await searchWorkspace("foo", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
     expect(walk).not.toHaveBeenCalled();
     expect(r).toMatchObject({ source: "files", total: 2, truncated: true });
     expect(r!.groups.map((g) => [g.path, g.hits[0].line, g.hits[0].text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
+  });
+
+  it("looks for the text with the spaces around it, and asks Files for the words", async () => {
+    const remote = vi.fn(async () => ({ paths: ["a.ts"], truncated: false }));
+    const r = await searchWorkspace("foo ", {}, deps({ remote, read: async () => "foo bar\nfood\nfoo" }));
+    expect(remote).toHaveBeenCalledWith("foo");
+    expect(r?.groups[0]?.hits.map((h) => h.line)).toEqual([1]);
   });
 
   it("falls back to scanning the workspace when the Files app is not available", async () => {

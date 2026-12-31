@@ -119,8 +119,9 @@ export interface SearchDeps {
 }
 
 export async function searchWorkspace(query: string, opts: SearchOptions, deps: SearchDeps, cancelled: () => boolean = () => false): Promise<SearchResult | null> {
-  const q = query.trim();
-  if (q.length < MIN_QUERY) return { groups: [], total: 0, truncated: false, source: "scan" };
+  // As it was typed: "a " is not "a", and what is found is what Replace takes out.
+  const q = query;
+  if (q.trim().length < MIN_QUERY) return { groups: [], total: 0, truncated: false, source: "scan" };
   if (cancelled()) return null;
   const { within } = opts, also = new Set(within === undefined ? [] : deps.also);
   /** Asked again of every path: an open file can be from anywhere, and what is listed is what Replace works on. */
@@ -129,7 +130,7 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   let paths: string[];
   const pattern = opts.regex ? await import("./pattern/model") : null;
   // Files knows words, not patterns: it is asked for the letters that every place must have.
-  const words = pattern ? pattern.lettersOf(q) : q;
+  const words = pattern ? pattern.lettersOf(q) : q.trim();
   // Older Files workers lowercase sigma contextually and can drop a valid candidate before we read it.
   const remote = words === null || SIGMA.test(words) ? null : await (within === undefined ? deps.remote(words) : deps.remote(words, within)).catch(() => null);
   if (cancelled()) return null;

@@ -15,8 +15,8 @@ const SETTLE_MS = 120;
 export const lookInAllFiles = Facet.define<(text: string, pattern?: { caseSensitive: boolean }) => void>();
 /** What to look for in all files: nothing for less than Find in files takes. */
 export function lookFor(state: EditorState): string {
-  const q = getSearchQuery(state), text = q.regexp ? q.search : q.search.trim();
-  return q.valid && text.length > 1 && state.facet(lookInAllFiles).length ? text : "";
+  const q = getSearchQuery(state), text = q.search;
+  return q.valid && text.trim().length > 1 && state.facet(lookInAllFiles).length ? text : "";
 }
 
 export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): string {
