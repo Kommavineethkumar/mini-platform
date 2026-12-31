@@ -2286,7 +2286,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, terms: CallTe
     if (stain.is_some() || private.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
-    // A yes given to a command that only looks (`ls`) covers other commands that only look, never one that does more.
+    // A yes given to a command that only looks (`ls`) covers other commands that only look, never one that does more. Nor does a yes
+    // cover the action once an update made it reach further.
     if let (Verdict::Allow, Some(id), true) = (&verdict, &allowed_by_rule, actor.is_agentic()) {
         if state.store.rule_get(id)?.is_some_and(|rule| crate::trust::rule_is_beneath(state, &rule, def, &req.input)) {
             verdict = Verdict::Ask;
