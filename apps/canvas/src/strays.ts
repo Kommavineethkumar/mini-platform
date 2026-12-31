@@ -5,8 +5,11 @@
 // And a line joined to a shape at the moment a teammate deleted that shape: it has nothing to join, is drawn nowhere, and would stay
 // on the board for good, where nobody can see or pick it. It goes as it would have a moment later, with the shape, and comes back
 // with it when the deletion is undone (edits.ts `follow`).
+//
+// And two frames that two people put into each other at the same moment: neither is on the board then, and both would jump to its
+// corner. The one that was put away last stays on the board where it was dropped, and holds the other.
 import type { CanvasRoom } from "./collab";
-import { attached, isBox, isConnector, type BoxShape, type Connector, type DocOp, type End, type Shape, type ShapeId, type World } from "./model";
+import { attached, isBox, isConnector, type BoxShape, type Connector, type Doc, type DocOp, type End, type Shape, type ShapeId, type World } from "./model";
 import { apply, localMatrix, multiply, placementOf, type Mat } from "./transform";
 
 /** Frames remembered after they went: a teammate's change made without a connection can come much later. */
@@ -34,12 +37,35 @@ export interface StrayHost {
   settle(ops: DocOp[]): Promise<boolean>;
 }
 
+/** The frames that `id` sits in, up to itself, when frames were put into each other; else null. */
+function ringOf(doc: Doc, id: ShapeId): ShapeId[] | null {
+  const ring: ShapeId[] = [id], seen = new Set(ring);
+  for (let p = doc.get(id)?.parent.id; p && p !== "root"; p = doc.get(p)?.parent.id) {
+    if (p === id) return ring;
+    if (seen.has(p) || doc.get(p)?.kind !== "frame") return null;
+    seen.add(p); ring.push(p);
+  }
+  return null;
+}
+
 export function keepStrays(room: CanvasRoom, host: StrayHost) {
   const frames = new Map<ShapeId, Mat>();
   /** Shapes seen to go while this board is open: what is only not here yet is not gone. */
   const gone = new Set<ShapeId>();
   let timer: ReturnType<typeof setTimeout> | undefined, tries = 0;
   const me = room.scope.self?.id;
+  const remember = (id: ShapeId) => {
+    const m = host.layout().transform(id);
+    if (!m) return;
+    frames.delete(id); frames.set(id, m);
+    const [oldest] = frames.keys();
+    if (frames.size > FRAMES_MAX && oldest) frames.delete(oldest);
+  };
+  /** Of frames put into each other, the one that goes back on the board: whose place was written last. One still on its way is later than all that was heard. */
+  const last = (ring: readonly ShapeId[]): ShapeId | undefined => {
+    const at = (id: ShapeId) => { const e = room.get(id); return !e || e.pending ? Infinity : e.seq; };
+    return [...ring].sort((a, b) => at(b) - at(a) || (a < b ? -1 : 1))[0];
+  };
   const found = (): DocOp[] => {
     const { doc } = host.layout(), out: DocOp[] = [], here = new Set(room.presence().map((p) => p.id));
     for (const [id, s] of doc) {
@@ -48,6 +74,15 @@ export function keepStrays(room: CanvasRoom, host: StrayHost) {
         // Whoever deleted the shape has the step that brings it back, so it is theirs to take along; its writer's when they are not here.
         const by = room.removedBy?.(lost)?.by;
         if (by && (by === me || (room.get(id)?.by === me && !here.has(by)))) out.push({ op: "delete", id });
+        continue;
+      }
+      const ring = s.kind === "frame" && s.parent.id !== "root" ? ringOf(doc, id) : null;
+      if (ring) {
+        const at = s.parent.id === "root" ? undefined : frames.get(s.parent.id), by = room.get(id)?.by;
+        // Its writer puts it right, or somebody else who wrote one of them when they are not here.
+        const mine = by === me || (!!by && !here.has(by) && ring.some((x) => room.get(x)?.by === me));
+        const op = at && mine && last(ring) === id ? onBoard(id, s, at) : null;
+        if (op) out.push(op);
         continue;
       }
       const frame = s.parent.id === "root" || doc.has(s.parent.id) ? undefined : frames.get(s.parent.id);
@@ -67,23 +102,23 @@ export function keepStrays(room: CanvasRoom, host: StrayHost) {
     if (!host.idle()) { later(); return; }
     void host.settle(ops).then((done) => { if (done) tries = 0; else later(); }, later);
   };
-  const changed = () => { if (gone.size) { tries = 0; timer ??= setTimeout(look, 0); } };
+  const changed = () => { if (gone.size || frames.size) { tries = 0; timer ??= setTimeout(look, 0); } };
   // What somebody who has left would have done is for those who are still here.
   const off = room.subscribe("presence", (e) => { if (e.left.length) changed(); });
   return {
-    /** Before the board forgets what a teammate, or this person, took away: where its frames stood. */
-    leaving(removed: readonly string[]) {
+    /** Before the board forgets what a teammate, or this person, took away, or put into another frame: where its frames stood. */
+    leaving(removed: readonly string[], moved: readonly { id: string; value: Shape }[] = []) {
       const { doc } = host.layout();
+      for (const { id, value } of moved as readonly { id: ShapeId; value: Shape }[]) {
+        const was = value.kind === "frame" && value.parent.id !== "root" ? doc.get(id) : undefined;
+        if (was && was.parent.id !== value.parent.id && !ringOf(doc, id)) remember(id);
+      }
       for (const id of removed as readonly ShapeId[]) {
         gone.delete(id);
         if (isBox(doc.get(id))) gone.add(id);
         const [first] = gone;
         if (gone.size > GONE_MAX && first) gone.delete(first);
-        const m = doc.get(id)?.kind === "frame" ? host.layout().transform(id) : undefined;
-        if (!m) continue;
-        frames.delete(id); frames.set(id, m);
-        const [oldest] = frames.keys();
-        if (frames.size > FRAMES_MAX && oldest) frames.delete(oldest);
+        if (doc.get(id)?.kind === "frame") remember(id);
       }
     },
     /** After the board has changed. */

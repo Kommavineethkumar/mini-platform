@@ -2101,7 +2101,7 @@ export function App() {
         let doc: Doc;
         // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
         const was = store.current.doc;
-        strays.leaving(e.removed);
+        strays.leaving(e.removed, e.entries);
         if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
