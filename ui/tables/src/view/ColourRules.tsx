@@ -1,8 +1,8 @@
 // The editor of the colour rules. Every change is in the table at once, so the table itself is the preview, and beside it a sample
 // says how a cell will look. The first rule in the list that fits a cell colours it, so the list has an order. What a rule is and how
 // a cell is judged by it is gridRules.ts.
-import { useState } from "preact/hooks";
-import { Button, Checkbox, DateField, Field, Icon, IconButton, NumberField, Segmented, Select, Toggle } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, DateField, Field, Icon, IconButton, NumberField, RadioGroup, Segmented, Select, Toggle } from "@mini/kit";
 import type { Column, Sheet } from "../types";
 import type { GridLayout } from "./gridLayout";
 import { HUES, MOST_RULES, type Rule, ruleWords, type Sign, SIGNS, WAY_NAMES, waysFor, type When } from "./gridRules";
@@ -46,14 +46,21 @@ export function ColourRules({ sheet, layout, onLayout, column }: { sheet: Sheet;
   const change = (id: string, to: Rule) => put(rules.map((r) => (r.id === id ? to : r)));
   const add = () => { const best = bestColumn(sheet, "sum"), made = firstRule(sheet, column ?? Math.max(0, best), rules); put([...rules, made]); setAt(made.id); };
   const move = (i: number, by: -1 | 1) => { const next = [...rules], [one] = next.splice(i, 1); if (one) next.splice(i + by, 0, one); put(next); };
+  // Back in the list the keyboard is on the rule it was in, not on the first of them.
+  const list = useRef<HTMLUListElement>(null), was = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = at;
+    if (!at && from) [...(list.current?.querySelectorAll<HTMLElement>("[data-rule]") ?? [])].find((b) => b.dataset.rule === from)?.focus({ preventScroll: true });
+  }, [at]);
   if (rule) return <OneRule key={rule.id} sheet={sheet} rule={rule} onChange={(r) => change(rule.id, r)} onBack={() => setAt(null)} onRemove={() => { setAt(null); put(rules.filter((r) => r !== rule), "Colour rule removed"); }} />;
   return (
     <div class="tb-panel tb-rules">
       <div class="tb-panel-title">{rules.length > 1 ? "The first rule that fits a cell colours it." : rules.length ? "Press the rule to change it." : "Make what matters stand out: a value, a range, or a bar as long as each number."}</div>
-      {rules.length > 0 && <ul class="tb-rule-list">
+      {rules.length > 0 && <ul ref={list} class="tb-rule-list">
         {rules.map((r, i) => (
           <li key={r.id} class={`tb-rule${r.off ? " off" : ""}`}>
-            <button type="button" class="tb-rule-open" onClick={() => setAt(r.id)}>
+            <button type="button" class="tb-rule-open" data-rule={r.id} onClick={() => setAt(r.id)}>
               <Sample rule={r} />
               <span class="tb-rule-t"><span class="tb-rule-col">{sheet.columns[r.col]?.name}</span><span class="tb-rule-w">{ruleWords(sheet, r)}</span></span>
             </button>
@@ -97,15 +104,15 @@ function OneRule({ sheet, rule, onChange, onBack, onRemove }: { sheet: Sheet; ru
         {w.is === "between" && <div class="tb-two"><NumberField label="From" value={w.from} unit={unit} onInput={(n) => { if (n !== null) when({ ...w, from: n }); }} /><NumberField label="To" value={w.to} unit={unit} onInput={(n) => { if (n !== null) when({ ...w, to: n }); }} /></div>}
         {(w.is === "before" || w.is === "after") && <DateField label="Day" value={isoOf(w.day)} onInput={(v) => { const d = Date.parse(`${v}T00:00:00Z`); if (!Number.isNaN(d)) when({ ...w, day: d }); }} />}
       </div>}
-      <div class="tb-hues" role="radiogroup" aria-label="Colour">{HUE_NAMES.map((name, h) => (
+      <RadioGroup class="tb-hues" label="Colour">{HUE_NAMES.map((name, h) => (
         // biome-ignore lint/a11y/useSemanticElements: colours to pick one from, drawn as buttons
         <button key={name} type="button" role="radio" aria-checked={rule.hue === h} aria-label={name} title={name} class="tb-hue" style={{ "--tb-hue": `var(--peer-${h})` }} onClick={() => onChange({ ...rule, hue: h })}>{rule.hue === h && <Icon name="check" size={12} />}</button>
-      ))}</div>
+      ))}</RadioGroup>
       {rule.by === "value" && <>
-        <div class="tb-signs" role="radiogroup" aria-label="And without the colour">{SIGNS.map((s) => (
+        <RadioGroup class="tb-signs" label="And without the colour">{SIGNS.map((s) => (
           // biome-ignore lint/a11y/useSemanticElements: as the colours
           <button key={s} type="button" role="radio" aria-checked={rule.sign === s} aria-label={SIGN_NAMES[s]} title={SIGN_NAMES[s]} class="tb-sign-pick" style={{ "--tb-hue": `var(--peer-${rule.hue})` }} onClick={() => onChange({ ...rule, sign: s })}>{s === "bold" ? <b>B</b> : <span class="tb-sign" data-sign={s} />}</button>
-        ))}</div>
+        ))}</RadioGroup>
         <Checkbox size="sm" checked={!!rule.row} onChange={(v) => { const { row: _row, ...rest } = rule; onChange(v ? { ...rule, row: true } : rest); }} label="Colour the whole row" />
       </>}
       {rule.by === "scale" && <Checkbox size="sm" checked={!!rule.turn} onChange={(v) => { const { turn: _turn, ...rest } = rule; onChange(v ? { ...rule, turn: true } : rest); }} label="Low is the strong end" />}
