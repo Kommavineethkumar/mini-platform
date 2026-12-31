@@ -3105,9 +3105,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <AddWork key={arrival.id} work={arrival.work} names={names} links={isPrivate(arrival.work) ? privateLinks : linked.links} canMake={can.write} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}
           people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => addLink(id, arrival.work)} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onOpen={(t) => { setArrival(null); if (!(sheetHeld() && openIdNow.current !== t.id)) setOpenId(t.id); }} onClose={() => setArrival(null)} />
       )}
-      {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
+      {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes || recoveredTaskDraft.draft.other ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
         <p>That task is no longer on this board. Copy your draft before leaving.</p>
+        {recoveredTaskDraft.draft.other && <label class="lbl">Other words that were not saved
+          <textarea class="inp notes" rows={2} readOnly aria-label="Other words to copy" value={recoveredTaskDraft.draft.other} />
+        </label>}
         {recoveredTaskDraft.draft.notes && <label class="lbl">Unsaved task notes
           <textarea class="inp notes" rows={4} readOnly aria-label="Notes draft to copy" value={recoveredTaskDraft.draft.notes} />
         </label>}

@@ -75,7 +75,7 @@ const NEW_AGENT = "agent:+new";
 /** A title is one line of text: a pasted line break becomes a space. */
 const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 
-export type OpenTaskDraft = { comment?: string; notes?: string };
+export type OpenTaskDraft = { comment?: string; notes?: string; /** The name and the details with words of the person's own, a line each. */ other?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
 /** Said of a comment written offline, for as long as it waits. */
@@ -390,8 +390,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
       const name = was.columns.find((c) => c.id === picked)?.name;
       lost.push(name ? `“${name}” is no longer a status on this board. Pick another one if you still want to move the task.` : "The status you picked is no longer on this board.");
     }
-    for (const d of visibleFields(was.fields)) {
-      if (now.fields.some((f) => f.id === d.id) || !Object.keys(fieldsPatch([d], base.current.fields, currentValues.current)).length) continue;
+    for (const d of visibleFields(was.fields ?? [])) {
+      if ((now.fields ?? []).some((f) => f.id === d.id) || !Object.keys(fieldsPatch([d], base.current.fields, currentValues.current)).length) continue;
       const words = currentValues.current[d.id];
       lost.push(`“${d.name}” is no longer on this board, so it can’t be saved.${typeof words === "string" && words.trim() && (d.type === "text" || d.type === "longtext" || d.type === "url") ? ` What you wrote there: ${words}` : ""}`);
     }
@@ -472,12 +472,17 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         const unsentComment = !postingComment.current && comment.trim() ? comment : undefined;
         const unsavedNotes = canEdit && !savingTask.current && !reviewDraft && !showProposals &&
           !composingTaskText.current.has("notes") && notes.trim() && notes.trimEnd() !== notesReview.current.trimEnd() ? notes : undefined;
-        return unsentComment || unsavedNotes ? { comment: unsentComment, notes: unsavedNotes } : undefined;
+        const title = currentText.current.title.trim(), was = base.current.fields ?? {}, has = currentValues.current;
+        const other = !canEdit || savingTask.current ? "" : [
+          ...(title && title !== titleReview.current.value ? [title] : []),
+          ...visibleFields(data.board.fields ?? []).flatMap((d) => { const v = has[d.id]; return (d.type === "text" || d.type === "longtext" || d.type === "url") && typeof v === "string" && v.trim() && v !== was[d.id] ? [`${d.name}: ${v}`] : []; }),
+        ].join("\n");
+        return unsentComment || unsavedNotes || other ? { comment: unsentComment, notes: unsavedNotes, ...(other ? { other } : {}) } : undefined;
       },
     };
     openTaskDraft.current = read;
     return () => { if (openTaskDraft.current === read) openTaskDraft.current = undefined; };
-  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, canEdit, reviewDraft, showProposals]);
+  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, data.board.fields, canEdit, reviewDraft, showProposals]);
   const handWords = useRef((): string => "");
   const composingComment = useRef(false);
   const [unfinishedComment, setUnfinishedComment] = useState(false);
