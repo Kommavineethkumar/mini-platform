@@ -18,7 +18,7 @@ export interface OffboardSources {
 }
 
 export function offboardPreview(member: Pick<Member, "userId" | "name" | "managerUserId">, src: OffboardSources,
-  opts: { toName: string; when: string; nameOf: (id: string) => string }): OffboardCard[] {
+  opts: { toName: string; nameOf: (id: string) => string }): OffboardCard[] {
   const cards: OffboardCard[] = [];
   const unknown = "Could not be read. Nothing changes until the offboarding finishes.";
   const person = src.people?.find((p) => p.userId === member.userId);
@@ -26,7 +26,7 @@ export function offboardPreview(member: Pick<Member, "userId" | "name" | "manage
   cards.push({
     key: "workspaces",
     title: src.people === undefined ? "Workspaces" : plural(teams, "workspace"),
-    line: src.people === undefined ? unknown : teams ? `Their access ends ${opts.when}.` : "They are in no workspace.",
+    line: src.people === undefined ? unknown : teams ? "Their access ends as soon as you confirm." : "They are in no workspace.",
   });
   const mine = (src.listings ?? []).filter((l) => l.requestedBy === member.userId);
   const apps = new Set(mine.map((l) => l.packageId)).size;
@@ -57,5 +57,5 @@ export function offboardPreview(member: Pick<Member, "userId" | "name" | "manage
 /** The note the Offboarding page keeps after a confirmed offboarding. */
 export function offboardDoneNote(name: string, now: boolean, at: string): string {
   return now ? `Done. ${name}'s access ended. Everything moved as previewed.`
-    : `Scheduled. ${name} keeps access until ${at}. Then everything moves as previewed.`;
+    : `Scheduled. ${name} has no access from now. On ${at} they are removed and everything moves as previewed.`;
 }
