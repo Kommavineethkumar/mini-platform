@@ -38,17 +38,23 @@ export function useDraftKeep(dirty: boolean, text: string, now: () => Held | nul
   latest.current = now;
   /** The kept copy that belongs to the edit in this view. */
   const held = useRef<Held>();
+  /** Where that copy is since its file was renamed: the rename takes the kept copy along (worker.ts) while the edit goes on. */
+  const moved = useRef<Held>();
+  useEffect(() => {
+    const here = dirty && held.current ? latest.current() : null;
+    if (here) moved.current = here.path === held.current?.path ? undefined : here;
+  });
   /** One write at a time, so a copy that is spent is never written after it was forgotten. */
   const line = useRef<Promise<unknown>>(Promise.resolve()), stop = useRef<(() => void) | undefined>(undefined);
   const next = (work: () => unknown) => (line.current = line.current.then(work).catch(() => undefined));
   const forget = (spent: Held) => { void next(() => kvApi()?.delete?.(draftKey(spent.path), spent.workspace)); };
   /** The edit on screen is nowhere but on screen: said beside it. */
   const [unkept, setUnkept] = useState(false), again = useRef<ReturnType<typeof setTimeout>>();
-  const settle = () => { stop.current?.(); stop.current = undefined; clearTimeout(again.current); setUnkept(false); if (held.current) forget(held.current); held.current = undefined; };
+  const settle = () => { stop.current?.(); stop.current = undefined; clearTimeout(again.current); setUnkept(false); for (const spent of [held.current, moved.current]) if (spent) forget(spent); held.current = moved.current = undefined; };
   const keep = (draft: Held | null) => {
     if (!draft) return;
     const before = held.current;
-    held.current = draft;
+    held.current = draft; moved.current = undefined;
     // The file was renamed while it was being edited: the copy under the old name is spent.
     if (before && before.path !== draft.path) forget(before);
     void next(async () => {
@@ -80,7 +86,7 @@ export function useDraftKeep(dirty: boolean, text: string, now: () => Held | nul
         return kept && { ...kept, workspace };
       } catch { return null; }
     },
-    hold(draft: Held) { held.current = draft; },
+    hold(draft: Held) { held.current = draft; moved.current = undefined; },
     settle,
   };
 }

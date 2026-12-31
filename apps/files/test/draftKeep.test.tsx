@@ -59,6 +59,18 @@ it("moves with the file when it is renamed", async () => {
   expect([kept(), kept("b.txt")]).toEqual([undefined, "xy"]);
 });
 
+it("lets the kept copy go when the edit ends right after a rename, which had taken that copy along", async () => {
+  draw({ text: "x" });
+  await pass(KEEP_AFTER_MS);
+  host.kv.set(draftKey("b.txt"), { ...(host.kv.get(draftKey("a.txt")) as KeptDraft), path: "b.txt" }); // what files.rename.v1 does with it
+  host.kv.delete(draftKey("a.txt"));
+  draw({ text: "x", path: "b.txt" });
+  await pass(KEEP_AFTER_MS / 2);
+  draw({ text: "x", path: "b.txt", dirty: false });
+  await pass(0);
+  expect([kept(), kept("b.txt")]).toEqual([undefined, undefined]);
+});
+
 it("says so while the edit can't be kept, and keeps it as soon as it can, also when nothing more is typed", async () => {
   host.full = true;
   draw({ text: "x" });
