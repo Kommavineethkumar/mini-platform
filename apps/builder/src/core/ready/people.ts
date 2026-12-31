@@ -261,7 +261,7 @@ const guests: ReadySpec = {
   },
   pages: {
     guests: { quick: ["reply"], facts: ["howMany", "table", "food", "contact", "arrived"], texts: ["notes"] },
-    tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
+    tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", stays: true, sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
   },
   tones: { "Too many": "hot" },
   hues: { Coming: HUE.green, "No answer yet": HUE.amber, "Not coming": HUE.grey, Full: HUE.green },

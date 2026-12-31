@@ -115,7 +115,7 @@ const budget: ReadySpec = {
   },
   pages: {
     categories: { sub: js("() => monthWords(shownMonth())"), figures: js('(r) => [["Spent", money(spentOn(r))], ...(r.monthlyLimit ? [[spentOn(r) > r.monthlyLimit ? "Over by" : "Left", money(Math.abs(r.monthlyLimit - spentOn(r))), `of ${money(r.monthlyLimit)}`]] : [])]'), facts: [], texts: [],
-      lists: [{ table: "spending", by: "category", sort: js('newestFirst("date")'), empty: "Nothing spent here yet." }] },
+      lists: [{ table: "spending", by: "category", stays: true, sort: js('newestFirst("date")'), empty: "Nothing spent here yet." }] },
   },
   tones: { Over: "hot" },
   hues: { "To pay": HUE.amber, Food: HUE.orange, Home: HUE.blue, Travel: HUE.teal, Fun: HUE.pink },
