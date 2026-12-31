@@ -14,10 +14,12 @@ export function readRun(v: unknown): Run | null {
 
 /** The run with the days of the blocks that make room now. A gap before one of them begins another run. */
 export function withPast(run: Run | null, days: readonly string[]): Run | null {
-  return [...days].sort().reduce<Run | null>((r, day) => {
-    if (!r || day > addDays(r.to, 1)) return { from: day, to: day };
-    return day > r.to ? { ...r, to: day } : r;
-  }, run);
+  let r = run;
+  for (const day of [...days].sort()) {
+    if (!r || day > addDays(r.to, 1)) r = { from: day, to: day };
+    else if (day > r.to) r = { from: r.from, to: day };
+  }
+  return r;
 }
 
 /** Days in a row up to `today`, or up to yesterday while today has none yet: by the blocks there are, then by `run` where it goes on from them. */
