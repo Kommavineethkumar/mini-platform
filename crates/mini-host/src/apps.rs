@@ -2269,6 +2269,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     let processes = mini_caps::kill_owned_processes(id);
     // What it answers other programs with (`net.listen`) ends too; the port is free a moment later.
     mini_caps::stop_owned_listeners(id);
+    // Its folder watches too: its pages are going, and their tokens go below, before a page could end its own.
+    mini_caps::fs::stop_owned_watches(id);
     let still_running = if terminals + processes > 0 {
         settle_terminals(
             || owned_terminals_alive(id) + mini_caps::running_owned_processes(id),

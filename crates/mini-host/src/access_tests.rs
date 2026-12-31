@@ -261,6 +261,11 @@ async fn taking_files_back_ends_a_live_watch() {
     apps::access_taken(s, APP, "host.fs").unwrap();
     assert!(!changed("two"), "nothing is told after it was taken back");
     assert!(refused(watch().await));
+    // Closing and stopping the app ends them as well. An app may hold 16, and nothing else ended the ones its last pages left behind.
+    s.store.grant_insert(&fs_grant).unwrap();
+    watch().await.unwrap();
+    apps::stop_owned_work(s, APP, "Files", apps::Sweep::Fail).unwrap();
+    assert_eq!(mini_caps::fs::stop_owned_watches(APP), 0, "none is left behind by a stopped app");
 }
 
 /// The person allows it on the app's page while the card is still up: the app has its answer, and no card is left to answer.
