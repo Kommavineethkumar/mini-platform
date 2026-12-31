@@ -43,7 +43,7 @@ const SPACE = /\s/;
 /** What follows the words of a link: its address, which can hold spaces between < and >, and a title that is not shown. */
 const ADDRESS = /^\(\s*(?:<([^<>\n]*)>|([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 /** A line that gives an address its name ("[docs]: https://…"), for links written "[the guide][docs]" or "[docs]". Not a footnote. */
-const NAMED = /^ {0,3}\[(?!\^)((?:[^[\]\\]|\\.)+)\]:\s*<?([^\s<>]*[/.#:][^\s<>]*)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
+const NAMED = /^ {0,3}\[(?!\^)((?:[^[\]\\]|\\.)+)\]:\s*<?(?=[^\s<>]*[/.#:])([^\s<>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
 /** The addresses a page names, by their names in lower case. */
 type Named = ReadonlyMap<string, string>;
 const NONE: Named = new Map();
@@ -80,7 +80,9 @@ function signOf(name: string): string | undefined {
   return n > 31 && n < 0x110000 && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : undefined;
 }
 
-/** Where the emphasis opened at `i` with `marker` closes, or -1. */
+/** Nothing after it closes it, nor any later one like it. */
+const NEVER = -2;
+/** Where the emphasis opened at `i` with `marker` closes, or -1 when nothing is opened there. */
 function closeOf(src: string, i: number, marker: string): number {
   const c = marker[0], len = marker.length;
   const after = src[i + len];
@@ -94,7 +96,7 @@ function closeOf(src: string, i: number, marker: string): number {
     if (closes) return k;
     k = src.indexOf(marker, k + 1);
   }
-  return -1;
+  return NEVER;
 }
 
 /** Bare URLs often end beside prose punctuation. Keep matched delimiters that belong to the URL. */
@@ -120,6 +122,8 @@ function bareUrlOf(raw: string): string {
 export function parseInline(src: string, named: Named = NONE): Inline[] {
   const out: Inline[] = [];
   let buf = "", i = 0;
+  /** Marks that nothing closes from here on: not looked for again at every one of them, which took minutes in a long text. */
+  const open = new Set<string>();
   const flush = () => { if (buf) { out.push(buf); buf = ""; } };
   const emit = (...nodes: Inline[]) => { flush(); out.push(...nodes); };
   while (i < src.length) {
@@ -147,7 +151,8 @@ export function parseInline(src: string, named: Named = NONE): Inline[] {
     }
     if (c === "*" || c === "_" || (c === "~" && src[i + 1] === "~")) {
       const marker = src[i + 1] === c ? c + c : c;
-      const k = closeOf(src, i, marker);
+      const k = open.has(marker) ? -1 : closeOf(src, i, marker);
+      if (k === NEVER) open.add(marker);
       if (k < 0) { buf += marker; i += marker.length; continue; }
       emit({ t: c === "~" ? "del" : marker.length === 2 ? "strong" : "em", children: parseInline(src.slice(i + marker.length, k), named) });
       i = k + marker.length;

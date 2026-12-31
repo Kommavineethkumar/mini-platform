@@ -135,6 +135,12 @@ describe("parseInline", () => {
   });
 });
 
+it("reads a long text full of marks that nothing closes in no time, and still finds a pair after them", () => {
+  const t = performance.now(), blocks = parseMarkdown("**a ".repeat(20_000) + "_b_");
+  expect(performance.now() - t).toBeLessThan(1500);
+  expect(blocks[0]).toMatchObject({ t: "para", children: ["**a ".repeat(20_000), { t: "em", children: ["b"] }] });
+});
+
 describe("isMarkdownPath", () => {
   it("recognises Markdown files by extension", () => {
     expect(isMarkdownPath("README.md")).toBe(true);
