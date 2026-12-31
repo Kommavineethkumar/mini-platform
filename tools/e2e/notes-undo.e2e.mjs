@@ -69,6 +69,7 @@ async function edits(o, where) {
 }
 
 try {
+  await t.host.install?.(APP);
   const trip = await make(NOTE), o = await open(trip, { params: { mode: "split" } });
   await edits(o, "on its own");
   await act("notes.append.v1", { id: trip, text: "The agent's line" });
