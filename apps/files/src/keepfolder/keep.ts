@@ -93,8 +93,10 @@ export function changesSince(kept: KeptIndex, now: Scan, hash: (text: string) =>
   return { items, unsure, same };
 }
 
+/** Made once: `localeCompare` with options makes one for every two paths. */
+const byPath = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const ORDER: Record<ChangeKind, number> = { changed: 0, gone: 1, new: 2 };
-export const inOrder = (items: readonly ChangedItem[]): ChangedItem[] => [...items].sort((a, b) => ORDER[a.change] - ORDER[b.change] || a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" }) || (a.path < b.path ? -1 : 1));
+export const inOrder = (items: readonly ChangedItem[]): ChangedItem[] => [...items].sort((a, b) => ORDER[a.change] - ORDER[b.change] || byPath.compare(a.path, b.path) || (a.path < b.path ? -1 : 1));
 /** One name can be both gone (the file) and new (a folder that took its name). */
 export const keyOf = (item: Pick<ChangedItem, "path" | "change">): string => `${item.change}\n${item.path}`;
 
