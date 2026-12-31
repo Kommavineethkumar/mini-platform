@@ -1,5 +1,5 @@
 // Storage. One key per dish (`dish:<id>`), `shelf` with one short row per dish (so the list and the search open one key, not
-// hundreds), `photo:<id>` and `thumb:<id>` with the pictures (photos.ts), one key per month of planned meals (`plan:2026-12`), `shopping`, `basics`, `avoid` with the foods to leave out, `pantry` with what is at home, `cooked` with the days each dish was made, and `undo` with what the last changes
+// hundreds), `photo:<id>` and `thumb:<id>` with the pictures (photos.ts), one key per month of planned meals (`plan:2026-12`), `shopping`, `basics`, `avoid` with the foods to leave out, `pantry` with what is at home, `cooked` with the days each dish was made, `spent` with the ticked things whose total went into Spending (spending.ts), and `undo` with what the last changes
 // replaced. Every change reads what it touches, works on it, and is written in one step only if nothing else changed it
 // meanwhile; otherwise it starts again. What a change replaced is worked out from the difference, so every change can be undone.
 import type { WorkerCtx } from "@mini/sdk/worker";
