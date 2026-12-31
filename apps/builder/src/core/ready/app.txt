@@ -409,8 +409,14 @@ function drawMonth(name, v) {
     onDay: mini.can("add", v.table) && ((date) => edit(v.table, null, v.day(date))),
     onMove: (id, values) => {
       const wrong = CHECK[v.table]?.({ ...TABLES[v.table].get(id), ...values }, id);
-      if (wrong) undoToast(wrong);
-      return !wrong && change(v.table, id, values);
+      if (wrong) { undoToast(wrong); return false; }
+      const was = TABLES[v.table].get(id), now = change(v.table, id, values), shown = monthShown;
+      return () => {
+        const held = box.contains(document.activeElement);
+        monthShown = shown;
+        takeBack(v.table, [[was, now]]);
+        if (held) box.querySelector(`[data-k^="i:"][data-k$=":${id}"]`)?.focus();
+      };
     },
     fixed: (r) => !mini.can("edit", v.table, r.id),
     onMonth: (m) => { monthShown = m; draw(); },
