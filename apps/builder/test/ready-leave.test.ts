@@ -104,3 +104,15 @@ it("brings the days over once, with Undo, and two computers at once count once",
   await drawn();
   expect(p.card("Ana Costa")).toContain("45 of 45 days left");
 }, KEPT));
+
+it("counts what somebody corrects, whichever of two brought over at once it is", () => team(async (p) => {
+  await p.press("People");
+  const both = [1, 2].map(() => p.kept.extra.add({ person: "ana", days: 20, year: String(NOW), why: "", broughtFrom: String(NOW - 1) }));
+  // Five may go over at most.
+  for (const [n, one] of both.entries()) {
+    await drawn();
+    p.kept.extra.update(one.id, { days: 5 + n });
+    await drawn();
+    expect(p.card("Ana Costa")).toContain(`${30 + n} of ${30 + n} days left`);
+  }
+}, KEPT));

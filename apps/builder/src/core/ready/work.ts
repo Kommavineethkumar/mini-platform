@@ -219,9 +219,9 @@ function daysOff(person, answer, y = year()) {
   for (const r of linked("leave", "person", person)) if (!answer || r.answer === answer) for (const d of workdays(r, y)) took.set(d, took.get(d) | takes(r));
   return [...took.values()].reduce((n, t) => n + (t === 3 ? 1 : 0.5), 0);
 }
-/** The days a person has in a year with the extra ones. Days brought over on two computers at once count once. */
+/** The days a person has in a year with the extra ones. Days brought over on two computers at once count once, as they were changed last. */
 function allDays(r, y = year()) {
-  const own = linked("extra", "person", r.id).filter((x) => x.year === y), over = own.filter((x) => x.broughtFrom);
+  const own = linked("extra", "person", r.id).filter((x) => x.year === y), over = own.filter((x) => x.broughtFrom).sort((a, b) => b.updatedAt - a.updatedAt);
   return total([...own.filter((x) => !x.broughtFrom), ...over.slice(0, 1)], (x) => x.days) + (r.daysAYear || 0);
 }
 const daysLeft = (r, y = year()) => allDays(r, y) - daysOff(r.id, "", y);
