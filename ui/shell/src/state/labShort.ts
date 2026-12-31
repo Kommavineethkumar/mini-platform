@@ -364,7 +364,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   runtime: "Says about how long a command still takes, and puts one on your Schedule for later.",
   saidanddone: "See which of the things you planned last time are done, and carry on with the rest.",
-  sametab: "A link in another app shows the tab you already have on that page, not one more.",
+  sametab: "A link that opens in Mini's Browser shows the tab you already have on that page, not one more.",
   sayedit: "Say what should change in your code, and read the new lines before you keep them.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
   sayland: "File a thought from your phone in the right room. Your phone gets your room names to match it.",

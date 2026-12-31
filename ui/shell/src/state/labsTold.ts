@@ -1450,7 +1450,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Check-ins, above the form",
   },
   sametab: {
-    sentence: "Press a web link in a note, a task, an event, a chat or a terminal, and if that page is already open the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays.",
+    sentence: "When a web link you press in another Mini app opens in Mini's Browser and that page is already open, you get that tab, not one more. One press opens a second copy, or the other part of the page the link points to. What you typed on the page stays. A link for your computer's own browser still goes there.",
     where: "Browser, when you press a link in another Mini app",
   },
   sayedit: {

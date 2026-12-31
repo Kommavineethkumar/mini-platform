@@ -97,8 +97,9 @@ the Browser is opened again.
 
 ## A link goes to the page you already have open
 
-You press a link in a note, a task, an event, a chat or a terminal. If that page is open already, the Browser shows that tab instead of
-opening one more. One line says **This page was already open**, with **Open another copy**.
+You press a link in a note, a task, an event, a chat or a terminal, and it opens in Mini's Browser. If that page is open already, the
+Browser shows that tab instead of opening one more. A link that goes to the computer's own browser still goes there: a plain link in a
+note does, unless **Related tabs** is on and the note is pinned. One line says **This page was already open**, with **Open another copy**.
 
 Labs switch: **A link goes to the page you already have open** (Browser setting `labsSameTab`, off by default). Off, a link opens as before.
 
