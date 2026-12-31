@@ -80,6 +80,17 @@ it("shows the page although a download reports its progress while the engine is 
   await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 100 * 2 ** 20, total: 200 * 2 ** 20 }); });
   expect(root.textContent).toContain("50%");
 });
+it("opened midway through a download, tells its speed and time left from what came since", async () => {
+  engine.download = { phase: "downloading", received: 150 * 2 ** 20, total: 200 * 2 ** 20 };
+  await mount();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 10_000);
+  try {
+    await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 155 * 2 ** 20, total: 200 * 2 ** 20 }); });
+    // 5 MB in 10 seconds, 45 MB to go: not 155 MB in 10 seconds.
+    expect(root.querySelector(".runtime-progress-copy")?.textContent).toMatch(/51[0-2] KB\/s · About 2 min left/);
+  } finally { clock.mockRestore(); }
+});
 it("skips periodic engine requests while hidden, polls every 5s only while running, and avoids redundant setTitle IPC", async () => {
   vi.useFakeTimers();
   try {

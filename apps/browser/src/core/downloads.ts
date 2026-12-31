@@ -104,8 +104,19 @@ export function retainDownloads(rows: Download[], report?: Download): Download[]
 /** A PDF of a private tab stays out of Reader, which keeps a copy in the workspace and remembers it. */
 export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !d.private && !!d.path && /\.pdf$/i.test(d.name);
 
+/** Only web addresses (not blob:, data:, file:), and not one that the 2000-character cut may have shortened. */
+function wholeWebAddress(url: string): boolean {
+  try { return url.length < 2000 && /^https?:$/.test(new URL(url).protocol); } catch { return false; }
+}
+
 /**
- * Try again for a failed row: the same address is sent to the page that started it, and only while that page is still the
+ * Open the link again, for a row that failed or was cancelled and whose page is gone (Mini was started again, the person moved on), so
+ * Try again has nowhere to ask from: a new tab of the person's own, as if they had pasted the address. Never one from a private tab.
+ */
+export const canOpenLink = (d: Download): boolean => (d.state === "failed" || d.state === "cancelled") && !d.blocked && !d.private && wholeWebAddress(d.url);
+
+/**
+ * Try again for a row that failed or was cancelled: the same address is sent to the page that started it, and only while that page is still the
  * one the person is on and is not busy. Anything less certain gets no button, and the row keeps its text.
  */
 export function canRetry(
@@ -113,12 +124,9 @@ export function canRetry(
   tab: { id: string; url: string; private: boolean; agent: boolean } | undefined,
   page: { wvId?: string; loading?: boolean } | undefined,
 ): boolean {
-  // Only a plain failure: a block by the organization stays a block.
-  if (d.state !== "failed" || d.blocked) return false;
-  // Only web addresses (not blob:, data:, file:), and not one that the 2000-character cut may have shortened.
-  let web = false;
-  try { web = /^https?:$/.test(new URL(d.url).protocol); } catch { /* not an address */ }
-  if (!web || d.url.length >= 2000) return false;
+  // Not a block by the organization, which stays a block.
+  if ((d.state !== "failed" && d.state !== "cancelled") || d.blocked) return false;
+  if (!wholeWebAddress(d.url)) return false;
   // The tab that started it, still on the page it started from (a row from an earlier run recorded no page).
   if (!tab || !d.tabId || tab.id !== d.tabId || !d.pageUrl || tab.url !== d.pageUrl) return false;
   // Never an agent's tab, and a private row only in a private tab (and the other way round).
@@ -148,8 +156,8 @@ export function downloadOpenData(d: Download): { path: string; mime: "applicatio
   const source = downloadSource(d);
   return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}), ...(source ? { source } : {}) };
 }
-// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there (and at 1,023.95 KB on Windows).
-const bytes = (n: number, step: number) => n >= (step - 0.05) * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${(n / step).toFixed(1)} KB` : `${n} B`;
+// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there (and at 1,023.95 KB on Windows); gigabytes the same way.
+const bytes = (n: number, step: number) => n >= (step - 0.05) * step * step ? `${(n / step ** 3).toFixed(1)} GB` : n >= (step - 0.05) * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${(n / step).toFixed(1)} KB` : `${n} B`;
 
 export const inProgress = (list: Download[]) => list.filter((d) => d.state === "started").length;
 

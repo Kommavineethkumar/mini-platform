@@ -24,6 +24,13 @@ describe("bookmarksFile", () => {
     ]);
   });
 
+  it("brings back a folder that has the name of a browser's own one", () => {
+    const own = { folders: [{ id: "f", name: "Favorites" }], items: [{ id: "a", url: "https://soup.test/", title: "Soup", folder: "f", addedAt: 1_700_000_000_000 }] };
+    expect(parseBookmarkFile(bookmarksFile(own)).items[0]?.folder).toBe("Favorites");
+    // The same name in another browser's file is that browser's own folder.
+    expect(parseBookmarkFile(bookmarksFile(own).replace(/ MINI_FOLDER="1"/, "")).items[0]?.folder).toBeNull();
+  });
+
   it("opens with the line other browsers look for, and lets no name become markup", () => {
     const text = bookmarksFile(saved);
     expect(text.startsWith("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")).toBe(true);

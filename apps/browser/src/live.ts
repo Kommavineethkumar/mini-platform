@@ -23,19 +23,26 @@ let dismissalWrite: Promise<boolean> | undefined;
 let historyWrite: Promise<boolean> | undefined;
 /** The rows this view has seen in the saved list: one of them that is not there any more was taken out in another window. */
 const wereSaved = new Set<string>();
+/** The rows whose download this view was told of itself. Any other row is a copy of what a window saved, and the saved one is newer. */
+const heardHere = new Set<string>();
 
-function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boolean> {
+/** `gone`: the rows the person took off the list here ("all" for the whole list). */
+function saveDownloadHistory(gone?: ReadonlySet<string> | "all"): Promise<boolean> {
   const snapshot = storable(downloads.value);
   const workspace = mini.context?.workspace;
   const persist = async () => {
     try {
       let rows = snapshot;
-      if (mode === "append") {
-        // A transfer can finish before this view has loaded the saved list.
-        if (mini.context?.workspace !== workspace) return false;
+      if (gone !== "all") {
+        // A transfer can finish before this view has loaded the saved list, and another window saves its own there.
+        if (!gone && mini.context?.workspace !== workspace) return false;
         const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads));
-        if (!saved || mini.context?.workspace !== workspace) return false;
-        rows = storable([...snapshot, ...missingSavedDownloads(saved, snapshot)]);
+        if (mini.context?.workspace !== workspace || (!saved && !gone)) return false;
+        // A list that can't be made out is replaced by what is left here once the person takes something off it.
+        const others = missingSavedDownloads(saved ?? [], snapshot).filter((d) => !gone?.has(d.id));
+        rows = settledElsewhere(snapshot, saved ?? []);
+        // Newest first, as in the list: the oldest go when there are too many.
+        if (others.length) rows = storable([...rows, ...others].sort((a, b) => b.startedAt - a.startedAt));
       }
       await mini.kv.set(KV.downloads, rows);
       for (const d of rows) wereSaved.add(d.id);
@@ -48,9 +55,9 @@ function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boo
   return write;
 }
 
-function saveDismissedHistory() {
+function saveDismissedHistory(gone: ReadonlySet<string> | "all") {
   historyRevision++;
-  const write = saveDownloadHistory("dismiss");
+  const write = saveDownloadHistory(gone);
   dismissalWrite = write;
   void write.then((confirmed) => {
     if (dismissalWrite !== write) return;
@@ -78,6 +85,7 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
   const row = next.find(d => !previousRows.has(d))!;
+  heardHere.add(row.id);
   if (row.downloadId && quietTimers.has(row.downloadId)) {
     if (row.state === "started") waitForWord(row.downloadId);
     else { clearTimeout(quietTimers.get(row.downloadId)); quietTimers.delete(row.downloadId); }
@@ -91,16 +99,16 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
 export const clearDownloads = (reviewed?: readonly Download[]) => {
   const current = downloads.value;
   const seen = reviewed === undefined ? undefined : new Set(reviewed);
-  let removedSaved = !seen;
+  const removed = new Set<string>();
   const next = current.filter(d => {
     if (d.state === "started" || (seen && !seen.has(d))) return true;
-    if (!d.private) removedSaved = true;
+    if (!d.private) removed.add(d.id);
     return false;
   });
   if (seen && next.length === current.length) return;
   downloads.value = next;
   // Clear only applies to the reviewed rows. Clearing session-only entries must not overwrite unloaded history.
-  if (removedSaved) saveDismissedHistory();
+  if (!seen || removed.size) saveDismissedHistory(seen ? removed : "all");
 };
 export const cancellingDownloads = signal<string[]>([]);
 
@@ -197,7 +205,7 @@ const dismissDownload = (id: string) => {
   if (!item) return;
   downloads.value = list.filter(d => d.id !== id);
   // Removing a session-only item must not rewrite or invalidate the saved Downloads list.
-  if (!item.private) saveDismissedHistory();
+  if (!item.private) saveDismissedHistory(new Set([id]));
 };
 /**
  * Undo of Remove or Clear: the rows taken away go back to their places in `order`, the list as it was before. Downloads that
@@ -213,7 +221,7 @@ export function restoreDownloads(gone: readonly Download[], order: readonly Down
     ...current.filter(d => !known.has(d.id)),
     ...order.flatMap(d => here.get(d.id) ?? (back.has(d.id) ? [d] : [])),
   ]);
-  if (gone.some(d => back.has(d.id) && !d.private)) saveDismissedHistory();
+  if (gone.some(d => back.has(d.id) && !d.private)) saveDismissedHistory(new Set());
 }
 export const openingDownloads = signal<string[]>([]);
 
@@ -246,8 +254,8 @@ export const retryingDownloads = signal<ReadonlyMap<string, string>>(new Map());
 export const retryPendingInView = (wvId: string): boolean => [...retryingDownloads.peek().values()].includes(wvId);
 
 /**
- * Try again for a failed row: send the same address to the page that started it, as a click on a link in that page would. The
- * tab's own address, title and history are not touched. The failed row goes only once the engine has taken the request; the new
+ * Try again for a row that failed or was cancelled: send the same address to the page that started it, as a click on a link in that page would. The
+ * tab's own address, title and history are not touched. The row goes only once the engine has taken the request; the new
  * download arrives as an ordinary event with its own row. "skipped" = nothing was sent. The organization's address rules are asked
  * first, as navigate() does, so a blocked or plain-http address is never requested. `beforeSend` runs right before the engine is
  * told, for the caller to say the Browser (not the page) is sending the page on (Look again's sign-in watch, pages.ts `pageLeftBy`).
@@ -266,8 +274,8 @@ export async function retryDownload(
   try {
     beforeSend?.();
     await wv.navigate(wvId, current.url);
-    // The row may have changed or gone while the engine answered: only the failed row that was retried is removed.
-    if (downloads.peek().some(row => row.id === d.id && row.state === "failed" && row.url === current.url)) dismissDownload(d.id);
+    // The row may have changed or gone while the engine answered: only the row that was retried is removed.
+    if (downloads.peek().some(row => row.id === d.id && row.state === current.state && row.url === current.url)) dismissDownload(d.id);
     return "started";
   } catch {
     // Never the address or the engine's words: both can carry what the page put there.
@@ -306,6 +314,20 @@ function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly D
     });
 }
 
+/**
+ * A download still running in another window reads as failed here, as the saved list keeps no running row. When that window saves
+ * how it ended, the row here takes it. Gives back `rows` itself when there is nothing new.
+ */
+function settledElsewhere(rows: Download[], saved: readonly SavedDownload[]): Download[] {
+  const stale = (d: Download) => d.state === "failed" && !d.private && !heardHere.has(d.id);
+  const ended = new Map(saved.filter((d) => d.state !== "failed").map((d) => [d.id, d]));
+  if (!ended.size || !rows.some((d) => stale(d) && ended.has(d.id))) return rows;
+  return rows.map((d) => {
+    const now = stale(d) ? ended.get(d.id) : undefined;
+    return (now && missingSavedDownloads([now], [])[0]) ?? d;
+  });
+}
+
 /** Remember the copy that was made of a download, with its row. A row taken off the list meanwhile keeps nothing. */
 export function noteKept(id: string, kept: Kept): void {
   if (!downloads.peek().some(d => d.id === id && !d.private)) return;
@@ -332,13 +354,14 @@ export async function loadDownloads(): Promise<boolean> {
     if (!saved) return false;
     for (const d of saved) wereSaved.add(d.id);
     if (!saved.length) return true;
-    const live = downloads.value;
+    const live = settledElsewhere(downloads.value, saved);
     downloads.value = retainDownloads([...live, ...missingSavedDownloads(saved, live)]);
     return true;
   } catch { return false; }
 }
 
-/** Another window saved the list: what was removed there goes here too, or this view would put it back with its next download. */
+/** Another window saved the list: what was removed there goes here too, or this view would put it back with its next download,
+ *  and a download that ended there says so here. */
 export async function followSavedDownloads(): Promise<void> {
   // What this view is about to save comes first; saving it brings this here again.
   if (saveTimer || historyWrite) return;
@@ -347,7 +370,9 @@ export async function followSavedDownloads(): Promise<void> {
   if (!saved || saveTimer || historyWrite || revision !== historyRevision) return;
   const there = new Set(saved.map((d) => d.id));
   const gone = (d: Download) => !d.private && d.state !== "started" && wereSaved.has(d.id) && !there.has(d.id);
-  if (downloads.peek().some(gone)) downloads.value = downloads.peek().filter((d) => !gone(d));
+  const rows = settledElsewhere(downloads.peek(), saved);
+  if (rows.some(gone)) downloads.value = rows.filter((d) => !gone(d));
+  else if (rows !== downloads.peek()) downloads.value = rows;
 }
 
 // ---------------------------------------------------------------- prompts

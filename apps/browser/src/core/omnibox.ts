@@ -1,7 +1,7 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
 // shell draws in the top band (toolbar.commit), so both go where the person means. Paste and go (`pasteAndGo`) sends clipboard text down the same parser.
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
-import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from "./url";
+import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, readableUrl, searchUrl } from "./url";
 import { historyUrlKey } from "./history";
 import { siteRows, type SiteSearch } from "./siteSearch";
 import { withLinkedPages } from "./pageLinksSuggest";
@@ -103,6 +103,18 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
   return rows;
 }
 
+const withoutWww = (url: string) => url.replace(/^(https?:\/\/)www\./i, "$1").replace(/\/$/, "");
+/**
+ * The page behind a typed address that was typed without "www.", as the list and ⇥ write it: some sites only answer with it, so
+ * the address it was visited at is the one to open. An address typed with its https:// or "www." is opened as it is.
+ */
+function knownWithWww(text: string, url: string, rows: readonly Suggestion[]): Suggestion | undefined {
+  if (/^\s*(?:https?:|www\.)/i.test(text)) return undefined;
+  const page = rows.find((r) => (r.kind === "history" || r.kind === "bookmark" || r.kind === "tab") && r.url !== url && withoutWww(r.url) === withoutWww(url));
+  // Return opens the address in this tab, also when another tab shows it.
+  return page && { ...page, kind: "url", tabId: undefined };
+}
+
 /**
  * Without moving the highlight, the typed text wins: a URL goes there, words search, unless the top hit starts with them; a question
  * asks Mini when the list leads with "Ask Mini: …" (BRW-02). After moving the highlight, the highlighted row wins.
@@ -114,8 +126,9 @@ export function enterPick(text: string, rows: readonly Suggestion[], sel: number
   if (link) return link;
   const q = text.trim().toLowerCase();
   const top = rows.find((r) => r.top);
-  const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || displayUrl(top.url).toLowerCase().startsWith(q));
-  if (parseInput(text, engine).kind === "url") return rows.find((r) => r.kind === "url");
+  const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || readableUrl(top.url).toLowerCase().startsWith(q));
+  const typed = parseInput(text, engine);
+  if (typed.kind === "url") return rows.find((r) => r.kind === "url") ?? knownWithWww(text, typed.url, rows);
   if (strong) return top;
   return rows[0]?.kind === "ask" ? rows[0] : rows.find((r) => r.kind === "search");
 }

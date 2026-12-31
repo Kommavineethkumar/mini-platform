@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Banner, Button, Chip, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp, useMenuGroups } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
-import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
+import { bookmarkAddressTaken, findBookmark, folderNamed } from "../core/bookmarks";
 import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
@@ -1156,6 +1156,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       e.preventDefault(); stepHistory(e.key === "ArrowLeft" ? "back" : "forward"); return;
     }
     const mod = e.metaKey || e.ctrlKey;
+    // ⇧⌘G only while the find bar is up: elsewhere it is the shell's.
+    if (!e.altKey && ((e.key === "F3" && !mod) || (mod && e.key.toLowerCase() === "g" && (!e.shiftKey || showFind)))) {
+      e.preventDefault(); if (!e.repeat) findAgain(e.shiftKey); return;
+    }
     if (!mod) return;
     // Mod+Shift+L is the shell's Look panel (the SDK forwards it from this frame); it is no longer "focus the address bar".
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
@@ -1260,6 +1264,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     let problem: BookmarkSaveProblem | undefined;
+    const folderId = uid("f");
+    let filed = choice.folder;
     await mutateBookmarks((s) => {
       if (!bookmarkAskInScope(ask)) { problem = "context-changed"; return s; }
       const edited = ask.edit?.bookmark;
@@ -1272,11 +1278,14 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing"
           : edited && choice.url && bookmarkAddressTaken(s, edited.id, choice.url) ? "address-taken" : undefined;
       if (problem) return s;
-      return edited ? bm.edit(s, edited.id, choice) : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
+      // The new folder and the bookmark in it are one change, so neither is kept without the other.
+      const made = choice.newFolder ? folderNamed(s, folderId, choice.newFolder) : { state: s, folder: choice.folder };
+      filed = made.folder;
+      return edited ? bm.edit(made.state, edited.id, { ...choice, folder: filed }) : bm.add(made.state, { id: uid("b"), url: ask.url, title: choice.title, folder: filed, at: Date.now(), private: !!ask.private });
     });
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     if (problem) return problem;
-    const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    const folder = filed ? bookmarks.value.folders.find((f) => f.id === filed)?.name ?? null : null;
     if (!ask.edit && !ask.private) noteTrailSaved(activeTab.peek(), tabs.peek().tabs, ask.url);
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));
@@ -1315,21 +1324,31 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     }
   }
 
-  function openFind() {
+  /** The words searched for last in this view, for Find next once the bar is closed. Never a private tab's. */
+  const lastFind = useRef("");
+  /** Find next and Find previous (F3, ⌘G): the next match of the words in the bar, or, with no bar up, of the ones searched for last. */
+  function findAgain(backwards: boolean) {
+    const words = showFind ? findInput.current?.value : "";
+    if (words) { void runFind(words, backwards); return; }
+    if (openFind() && lastFind.current) typeFind(lastFind.current);
+  }
+  /** Whether the find bar is up now. */
+  function openFind(): boolean {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
     // A saved copy open on the Read later page is an article, and brings Reader's own finder.
-    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
-    if (!findIsCurrent()) return;
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return false; }
+    if (!findIsCurrent()) return false;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
-      return;
+      return false;
     }
     if (findView === "rewrite") {
       quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
-      return;
+      return false;
     }
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
+    return true;
   }
   /** Find in all tabs (ui/FindInTabs.tsx), from the word in the find bar when that is open. */
   function openFindInTabs() {
@@ -1377,6 +1396,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
+    if (text && !tab.private) lastFind.current = text;
     try {
       // With the Reader in front, find searches the article shown, not the page behind it.
       const look = (t: string) => (local ? local(t, backwards) : findIn(tab.id, t, backwards));
@@ -2077,8 +2097,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
-          <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
-          <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
+          <IconButton icon="up" label="Previous match" shortcut="Mod+Shift+G" onClick={() => stepFind(true)} disabled={!find.count} />
+          <IconButton icon="down" label="Next match" shortcut="Mod+G" onClick={() => stepFind()} disabled={!find.count} />
           <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <Button size="sm" kind="ghost" class="find-all" title={`Find in all tabs (${formatShortcut("Mod+Alt+F")})`} onClick={openFindInTabs}>In all tabs</Button>
