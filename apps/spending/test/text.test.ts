@@ -157,6 +157,15 @@ describe("the entry line", () => {
     expect(line("lunch 12 GBP")).toContain("without GBP");
     expect(line("$5 lunch", { code: "CAD", scale: 2 })).toBe("5|lunch|2026-12-24");
   });
+  it("reads an amount as the app itself writes it, in every currency there is", () => {
+    for (const { code, digits } of CURRENCIES) for (const minor of [5 * 10 ** digits, 1_234_567]) {
+      const cash: Cash = { code, scale: digits }, said = plainMoney(minor, cash);
+      expect(readEntry(`${said} lunch`, cash, TODAY), `${code} ${said}`).toMatchObject({ ok: true, minor, what: "lunch" });
+      expect(readMoney(said, cash), `${code} ${said}`).toEqual({ minor });
+    }
+    const BRL: Cash = { code: "BRL", scale: 2 };
+    expect([line("R$ 1.234,50 aluguel", BRL), line("padaria R$5", BRL), line("F CFA 1500 taxi", { code: "XOF", scale: 0 })]).toEqual(["1234.5|aluguel|2026-12-24", "5|padaria|2026-12-24", "1500|taxi|2026-12-24"]);
+  });
   it("knows the letters dinars go by, and asks for a space where a word touches the amount", () => {
     expect([line("KD 3.500 lunch", KWD), line("lunch 1,250.500 kd", KWD), line("3.250 KD lunch", KWD)]).toEqual(["3.5|lunch|2026-12-24", "1250.5|lunch|2026-12-24", "3.25|lunch|2026-12-24"]);
     expect(line("₹300uber", INR)).toBe("Leave a space after the amount, like 600 lunch.");

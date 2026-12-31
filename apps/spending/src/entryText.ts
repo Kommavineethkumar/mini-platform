@@ -102,7 +102,7 @@ const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})$
 const SIGNS = "$€£¥₹₽₺₩₫₴₪₦₱฿₡₲₵₸₮₭₼₾֏؋৳៛";
 const OTHER_NAMES: Record<string, readonly string[]> = {
   INR: ["rs.", "rs", "/-"], PKR: ["rs.", "/-"], LKR: ["rs.", "/-"], NPR: ["rs."], MUR: ["rs."], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
-  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
+  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], XOF: ["f cfa", "fcfa"], XAF: ["f cfa", "fcfa"], RWF: ["rf", "frw"], GNF: ["fg"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
 };
 
 /** What may stand beside an amount in this currency. Codes count in capitals only: "try", "all" and "pen" are words too. */
@@ -118,13 +118,14 @@ const letterStarts = (s: string): boolean => /^[\p{L}\p{N}]/u.test(s);
 function markBefore(before: string, cash: Cash): { mark: string; from: number } | null {
   const near = before.replace(/ $/, "");
   const { exact, loose } = ownMarks(cash);
-  for (const m of [...exact, ...loose]) {
+  // The longest first: "R$" is not a word that ends in R before a "$".
+  for (const m of [...exact, ...loose].sort((a, b) => b.length - a.length)) {
     const part = near.slice(-m.length);
     if (part !== m && !(loose.includes(m) && part.toLowerCase() === m)) continue;
     const from = near.length - m.length;
-    // A mark made of letters is a word of its own, and a single letter (R, K) touches its number.
+    // A mark made of letters is a word of its own, and a single letter (R, K) touches its number, or begins the line.
     if (/^\p{L}/u.test(m) && letterEnds(near.slice(0, from))) continue;
-    if (/^\p{L}$/u.test(m) && near !== before) continue;
+    if (/^\p{L}$/u.test(m) && near !== before && from > 0) continue;
     return { mark: m, from };
   }
   return null;
