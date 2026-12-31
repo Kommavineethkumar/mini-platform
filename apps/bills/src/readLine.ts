@@ -12,20 +12,20 @@ export type LineReading =
   | { ok: false; help: string };
 
 interface Rhythm { every: number; unit: Unit; once?: true }
-const N = "(\\d{1,3}|two|three|four|six)", UNIT = "(day|week|month|year)s?";
-const NUMBERS: Record<string, number> = { two: 2, three: 3, four: 4, six: 6 };
+const N = "(\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)", UNIT = "(day|week|month|year)s?";
+const NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
 /** Looked through in this order: "every 3 months" before "month". */
 const RHYTHMS: readonly [RegExp, (m: RegExpExecArray) => Rhythm][] = [
   [new RegExp(`\\bevery\\s+${N}\\s+${UNIT}\\b`), (m) => ({ every: NUMBERS[m[1] ?? ""] ?? Number(m[1]), unit: m[2] as Unit })],
   [/\bevery (?:other|second) (day|week|month|year)\b/, (m) => ({ every: 2, unit: m[1] as Unit })],
   [/\b(?:fortnightly|bi-?weekly|every fortnight|a fortnight)\b/, () => ({ every: 2, unit: "week" })],
   [/\b(?:quarterly|every quarter|(?:a|per) quarter)\b/, () => ({ every: 3, unit: "month" })],
-  [/\b(?:half[- ]yearly|twice a year)\b/, () => ({ every: 6, unit: "month" })],
+  [/\b(?:half[- ]yearly|twice a year|semi[- ]?annual(?:ly)?|biannual(?:ly)?)\b/, () => ({ every: 6, unit: "month" })],
   [/\b(?:just once|only once|once|one[- ]time|one[- ]off)\b(?! an? )/, () => ({ every: 1, unit: "year", once: true })],
   [/(?:\b(?:monthly|(?:of )?(?:every|each) month|(?:a|per|once a) month)\b|\/\s?(?:month|mo)\b|\bp\.?m\.?(?=\s|$))/, () => ({ every: 1, unit: "month" })],
   [/(?:\b(?:yearly|annual(?:ly)?|per annum|(?:every|each) year|(?:a|per|once a) year)\b|\/\s?(?:year|yr)\b|\bp\.?a\.?(?=\s|$))/, () => ({ every: 1, unit: "year" })],
   [/(?:\b(?:weekly|(?:every|each) week|(?:a|per|once a) week)\b|\/\s?(?:week|wk)\b)/, () => ({ every: 1, unit: "week" })],
-  [/\bdaily\b/, () => ({ every: 1, unit: "day" })],
+  [/(?:\b(?:daily|(?:every|each) day|(?:a|per|once a) day)\b|\/\s?day\b)/, () => ({ every: 1, unit: "day" })],
 ];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -76,8 +76,9 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
     [new RegExp(`${LEAD}\\b(\\d{4}-\\d\\d-\\d\\d)\\b`), (m) => (isDay(m[1]) ? { date: m[1] } : null)],
     [new RegExp(`${LEAD}\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])(?:,? (20\\d\\d)\\b)?`), (m, r) => named(m[1], m[2], m[3], r)],
     [new RegExp(`${LEAD}\\b${MONTH} (\\d{1,2})(?:st|nd|rd|th)?\\b(?![.,]\\d)(?:,? (20\\d\\d)\\b)?`), (m, r) => named(m[2], m[1], m[3], r)],
-    [/\b(?:on |at )?(?:the )?(?:last day|end)(?: of (?:the|every|each) month)?(?=\s|,|$)/, () => ({ date: lastDayOf(monthOf(today)), last: true })],
-    [/\b(?:on |at )?(?:the )?(?:first(?: day)?|start|beginning) of (?:the|every|each) month\b/, () => ofMonth(1)],
+    [/\b(?:on |at )?(?:the )?(?:last day|end)(?: of (?:(?:the|every|each) )?month)?(?=\s|,|$)/, () => ({ date: lastDayOf(monthOf(today)), last: true })],
+    [/\b(?:on |at )?(?:the )?(?:first(?: day)?|start|beginning) of (?:(?:the|every|each) )?month\b/, () => ofMonth(1)],
+    [/\bon the first\b(?! \p{L})/u, () => ofMonth(1)],
     [new RegExp(`${LEAD}\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?: of (?:the|every|each) month)?`), (m) => ofMonth(Number(m[1]))],
     [/(?:\bon the|\bon|\bdue) (\d{1,2})(?=\s*(?:,|$))/, (m) => ofMonth(Number(m[1]))],
     [new RegExp(`${LEAD}\\b(today|tomorrow)\\b`), (m) => ({ date: m[1] === "today" ? today : addDays(today, 1) })],
@@ -109,6 +110,26 @@ function untilDay(m: RegExpExecArray, today: string): string | null {
   const month = MONTHS.findIndex((x) => x.startsWith((m[3] ?? m[4] ?? "").slice(0, 3))) + 1, year = Number(today.slice(0, 4));
   return (m[6] ? [Number(m[6])] : [year, year + 1]).map((y) => `${y}-${pad(month)}-${pad(Number(m[2] ?? m[5]))}`).find((d) => isDay(d) && (!!m[6] || d >= today)) ?? null;
 }
+/** "for 12 payments", "for 10 months": when it ends, told by how long it runs. What is free or on trial for so long has not ended then. */
+const RUNS_FOR = new RegExp(`(?<!\\b(?:free|trial),? ?),? ?\\bfor ${N} (day|week|month|year|time|payment|instal?lment)s?\\b`);
+/** The last payment of one that runs for so long from `next` on. */
+function lastOf(m: RegExpExecArray, next: string, r: Rhythm, on: number): string {
+  const n = NUMBERS[m[1] ?? ""] ?? Number(m[1]), unit = m[2] as string;
+  const after = (k: number, u: Unit) => (u === "day" || u === "week" ? addDays(next, k * (u === "week" ? 7 : 1)) : monthsOn(next, k * (u === "year" ? 12 : 1), on)), nth = (k: number) => after(k * r.every, r.unit);
+  if (unit !== "day" && unit !== "week" && unit !== "month" && unit !== "year") return nth(n - 1);
+  const over = after(n, unit);
+  let k = 0;
+  while (nth(k + 1) < over) k++;
+  return nth(k);
+}
+/** Rounds that Bills does not have, or that mean one thing to some and another to others. Read as every month they would be wrong without a word. */
+const NO_ROUND: readonly [RegExp, string][] = [
+  [/\b(?:twice|two times|2 times|2x) (?:a|per|every|each) (?:day|week|month)\b|\bsemi-?monthly\b/, "Add it as two bills, one for each day it is paid."],
+  [/\bbi-?monthly\b/, "Write “every 2 months” or “every 2 weeks”, so that it is clear which is meant."],
+  [/\b(?:every|each|on) weekdays?\b/, "Bills cannot leave out weekends. Write “every day”, or what a week comes to and “every week”."],
+];
+/** "250 x 12": either of them may be the amount. */
+const TIMES_OVER = /(?:^|\s)\S*\d\s[x×]\s?\S*\d/;
 /** What an example amount looks like in the currency, for the line to show. */
 export const lineExample = (cash: Cash): string => `Music ${currencyOf(cash.code).digits === 0 ? "1200" : cash.code === "INR" || cash.code === "PKR" ? "119" : "11"} monthly on the 5th`;
 
@@ -150,6 +171,9 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   let text = line.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
   const take = (at: number, length: number) => { text = cut(text, at, length); low = text.toLowerCase(); };
   let rhythm: Rhythm | null = null, day: Day | null = null;
+  const none = NO_ROUND.find(([re]) => re.test(low));
+  if (none) return { ok: false, help: none[1] };
+  if (TIMES_OVER.test(low)) return { ok: false, help: "Write what one payment is, and how many there are like “for 12 payments”." };
   for (const [re, read] of RHYTHMS) {
     const m = re.exec(low);
     if (m) { rhythm = read(m); take(m.index, m[0].length); break; }
@@ -157,6 +181,8 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   // "until 31 Dec 2027": taken first, or it would be read as the day of the next payment.
   const end = UNTIL.exec(low), ends = end && untilDay(end, today);
   if (end && ends && /\d/.test(cut(low, end.index, end[0].length))) take(end.index, end[0].length);
+  const runs = ends || rhythm?.once ? null : RUNS_FOR.exec(low), taken = runs && Number(NUMBERS[runs[1] ?? ""] ?? runs[1]) > 0 && /\d/.test(cut(low, runs.index, runs[0].length));
+  if (runs && taken) take(runs.index, runs[0].length);
   for (const [re, read] of days(today)) {
     const m = re.exec(low), d = m && read(m, rhythm ?? { every: 1, unit: "month" });
     // "3 may" is never the only number of the line: then it is the amount.
@@ -184,10 +210,11 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   // Typed on the 31st with no day in it, it means the 31st too.
   const said = day ? day.on ?? 0 : dayOfMonth(today), short = (r.unit === "month" || r.unit === "year") && !r.once && next === lastDayOf(monthOf(next));
   const last = (day ? !!day.last : said === 31) && short && dayOfMonth(next) < 31, on = !last && short && said > dayOfMonth(next) ? said : undefined;
+  const over = ends ?? (runs && taken ? lastOf(runs, next, r, last ? 31 : on ?? dayOfMonth(next)) : null);
   const howOften = r.once ? "once" : `${r.every} ${r.unit}`;
   return {
     ok: true, dated: !!day, varies: !!about && !r.once, often: r.once ? "once" : rhythmText(r.every, r.unit),
-    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(on ? { dayOfMonth: on } : {}), ...(about && !r.once ? { changesEachTime: true } : {}), ...(ends && !r.once ? { ends } : {}) },
+    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(on ? { dayOfMonth: on } : {}), ...(about && !r.once ? { changesEachTime: true } : {}), ...(over && !r.once ? { ends: over } : {}) },
   };
 }
 
