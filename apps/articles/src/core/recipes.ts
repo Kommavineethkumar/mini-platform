@@ -53,7 +53,8 @@ const given = (input: unknown): Record<string, unknown> => (typeof input === "ob
 
 /** A site's words in a note: they start no link, picture or note link of their own. */
 const plain = (s: string): string => s.replace(/[\\[\]]/g, "\\$&");
-const address = (url: string): string => url.replace(/[\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase()}`);
+/** An address that ends where it ends, in a link of Markdown. */
+export const address = (url: string): string => url.replace(/[\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase()}`);
 const linkTo = (a: ToRead): string => `[${plain(a.title)}](${address(a.url)})${a.site && a.site !== a.title ? `, ${plain(a.site)}` : ""}`;
 const named = (a: { title: string; site: string; url: string }): ToRead => { const site = cutAtWord(fold(a.site), 120); return { title: cutAtWord(fold(a.title), 200) || site || a.url, site, url: a.url }; };
 const quoted = (s: string): string => s.split("\n").map((l) => `> ${plain(l.trim())}`.trimEnd()).join("\n");

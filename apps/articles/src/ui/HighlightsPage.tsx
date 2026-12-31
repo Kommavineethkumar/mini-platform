@@ -3,8 +3,9 @@ import { Button, MenuItem } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { openAddress } from "../api";
 import { wordsOf, type Highlight, type MarkedArticle } from "../core/highlights";
+import { highlightsFile } from "../core/highlightsFile";
 import { Filter, focusFilter, has, LONG } from "./Filter";
-import { copyWords, toNotes } from "./highlightActs";
+import { copyWords, saveHighlights, toNotes } from "./highlightActs";
 import { HighlightItems, NoteDialog } from "./HighlightMenu";
 import { MoreMenu } from "./Menu";
 import { Rows } from "./Rows";
@@ -29,6 +30,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
   const [noting, setNoting] = useState<{ article: string; id: string } | null>(null);
   const all = state.marked.reduce((n, a) => n + a.items.length, 0);
   const found = query.trim() ? state.marked.flatMap((a) => { const items = a.items.filter((h) => has(query, h.text, h.note, a.title, a.site)); return items.length ? [{ ...a, items }] : []; }) : state.marked;
+  const shown = found.reduce((n, a) => n + a.items.length, 0);
   const note = noting && state.marked.find((a) => a.id === noting.article)?.items.find((h) => h.id === noting.id);
   return (
     <div class="marks mini-settle-sm">
@@ -36,6 +38,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
       <div class="marks-head">
         <h2 class="site-title" tabIndex={-1}>Highlights</h2>
         {all > 0 && <p class="row-facts">{howMany(state.marked)}</p>}
+        {shown > 0 && <div><Button size="sm" icon="download" title="By article, with your notes, as a Markdown file" onClick={() => saveHighlights(store, highlightsFile(found, Date.now()))}>{shown === all ? "Save all as a file" : shown === 1 ? "Save this one as a file" : `Save these ${shown.toLocaleString()} as a file`}</Button></div>}
       </div>
       {!all && <div class="end blank"><p class="end-title">No highlights yet</p><p class="end-sub">Choose words in an article and press Highlight. They are kept here, also when the article is gone.</p></div>}
       {all > LONG && <Filter value={query} onChange={setQuery} label="Search highlights" />}

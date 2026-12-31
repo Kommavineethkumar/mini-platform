@@ -7,7 +7,7 @@ import { withHighlights } from "../lab/marked";
 import { chipPlace } from "../src/ui/ArticleHighlights";
 import { articleId } from "../src/core/highlights";
 import { forgetWhole } from "../src/ui/whole";
-import { all, button, calls, host, key, must, press, root, row, settle, start, stop } from "./ui.setup";
+import { all, button, calls, host, key, must, press, root, row, settle, start, stop, type } from "./ui.setup";
 
 const painted = new Map<string, Range[]>();
 const LINE = new DOMRect(100, 300, 200, 20);
@@ -234,4 +234,23 @@ it("opened from Notes at one highlight, it goes to its article and passage; one 
   await start({ params: { article: id, highlight: "h99" }, change: withHighlights }); await settle(40);
   expect(document.body.textContent).toContain("This highlight is not here any more.");
   expect(document.querySelector(".art")).toBeNull();
+});
+it("saves all of them, or those a search shows, as one file", async () => {
+  const files: Blob[] = [], names: string[] = [];
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: (b: Blob) => { files.push(b); return "blob:x"; }, revokeObjectURL: () => {} }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+  await start({ params: { highlights: true }, change: (s) => {
+    withHighlights(s);
+    const [first] = Object.values(s.marks ?? {}) as { items: object[] }[];
+    if (first) first.items = [...first.items, ...Array.from({ length: 5 }, (_, i) => ({ ...first.items[0], id: `x${i}`, text: `More words ${i}`, place: 9000 + i }))];
+  } });
+  await press("Save all as a file");
+  const text = await must(files[0]).text();
+  expect(names[0]).toMatch(/^highlights-\d{4}-\d\d-\d\d\.md$/);
+  expect(text).toContain("10 highlights in 3 articles"); expect(text).toContain("My note: Tell Mira about this one"); expect(text).toContain("<https://tidepoolnotes.example/limpet>");
+  expect(document.body.textContent).toContain("Saved 10 highlights as");
+  await type("Search highlights", "glue"); await press("Save this one as a file");
+  const one = await must(files[1]).text();
+  expect(one).toContain("1 highlight in 1 article"); expect(one).toContain("> New glue does not hold on to old glue."); expect(one).not.toContain("limpet");
+  click.mockRestore();
 });

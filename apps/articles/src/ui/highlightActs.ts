@@ -3,6 +3,7 @@ import { mini, sourceUrl } from "@mini/sdk";
 import { call } from "../api";
 import type { Anchor } from "../core/anchor";
 import { HIGHLIGHTS, wordsOf, type Highlight, type HighlightColor, type MarkedArticle } from "../core/highlights";
+import { saveFile } from "./saveFile";
 import type { Store } from "./store";
 import { plural } from "./words";
 
@@ -38,6 +39,12 @@ export async function removeHighlight(store: Store, article: string, h: Highligh
 export async function copyWords(store: Store, text: string, what: string): Promise<void> {
   try { await navigator.clipboard.writeText(text); store.toast({ text: `${what} copied.` }); }
   catch { store.toast({ text: "Could not copy the words.", kind: "danger", icon: "warn" }); }
+}
+
+/** Hands the person their highlights as one file. */
+export function saveHighlights(store: Store, file: { name: string; text: string; count: number }): void {
+  if (saveFile(file.name, file.text, "text/markdown")) store.toast({ text: `Saved ${plural(file.count, "highlight")} as ${file.name}.`, kind: "ok" });
+  else store.toast({ text: "The file could not be saved from this window.", kind: "danger", icon: "warn" });
 }
 
 /**
