@@ -13,6 +13,8 @@ export function MoneyInDialog({ desk, month, open, version, onTyped, onClose }: 
   const { money, today } = desk, minor = (n: number): number => minorOf(n, money);
   const [data, setData] = useState<IncomeMonths | null>(null), [error, setError] = useState(""), [form, setForm] = useState<IncomeOut | "new" | null>(null);
   const first = useRef(true), list = useRef<HTMLDivElement>(null);
+  /** Those being deleted: a second press of a double click would fail, and put its words in place of Undo. */
+  const going = useRef(new Set<string>());
   useEffect(() => {
     let on = true;
     spending.call("spending.income.list.v1", { month, limit: IN_MONTH_MAX }).then((d) => {
@@ -27,11 +29,13 @@ export function MoneyInDialog({ desk, month, open, version, onTyped, onClose }: 
   }, [month, version]);
 
   function remove(e: IncomeOut): void {
+    if (going.current.has(e.id)) return;
+    going.current.add(e.id);
     spending.call("spending.income.delete.v1", { id: e.id }).then((r) => {
       if (data?.count === 1) onClose(); else list.current?.querySelector<HTMLElement>(".mini-lr-main")?.focus();
       desk.tell(`Deleted ${money.say(minor(e.amount))} that came in${e.what ? ` for ${e.what}` : ""}.`, r.undo);
       return desk.refresh();
-    }).catch(desk.fail);
+    }).catch(desk.fail).finally(() => going.current.delete(e.id));
   }
   if (form) return <IncomeForm desk={desk} was={form === "new" ? null : form} day={month === monthOf(today) ? today : `${month}-01`} onTyped={onTyped} onBack={data?.count ? () => setForm(null) : onClose} onSaved={(e) => { if (monthOf(e.date) !== month || !data?.count) onClose(); else setForm(null); }} remove={(e) => { setForm(null); remove(e); }} />;
 

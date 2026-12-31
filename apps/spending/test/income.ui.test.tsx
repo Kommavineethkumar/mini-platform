@@ -133,6 +133,12 @@ describe("money that came in", () => {
     await press("Show 20 more"); await settle(250);
     expect(all(".found-in li")).toHaveLength(320); expect(all("button").map(nameOf)).not.toContain("Show 20 more");
   });
+  it("keeps Undo when a delete is pressed twice", async () => {
+    for (const text of ["100 pay", "200 gift"]) await run("spending.income.add.v1", { text });
+    await open(); await more("Money in");
+    const b = control(/^Delete gift/); await act(async () => { b.click(); b.click(); }); await settle();
+    expect(told()).toContain("Deleted ₹200 that came in for gift."); await press("Undo"); expect(dialog()).toContain("gift");
+  });
   it("comes with a bank's file only when the person turns it on", async () => {
     await open(); await add("5 tea"); await more("Import a file");
     const picker = document.querySelector<HTMLInputElement>("[role=dialog] input[type=file]") as HTMLInputElement;
