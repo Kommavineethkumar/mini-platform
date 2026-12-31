@@ -228,9 +228,9 @@ export class RecordingService {
       if (why === "error") this.lost = isMicTaken(e) ? { why: "taken", problem: "" } : { why: "mic", problem: `${said(e)}${this.info?.parts.length ? " What came before is kept." : ""}` };
       return;
     }
-    const by: Why = asked !== "stop" ? asked : why === "hidden" ? "hidden" : why === "max" ? "long" : why === "error" ? (isMicTaken(e) ? "taken" : "mic") : "";
+    const by: Why = asked !== "stop" ? asked : why === "hidden" ? "hidden" : why === "max" ? "long" : why === "error" ? (isMicTaken(e) ? "taken" : "mic") : why === "lost" ? "mic" : "";
     // The person pressed "Mic in use" in the bar: that is Pause, as they may only want the microphone back.
-    const problem = why === "error" ? (isMicTaken(e) ? "" : said(e)) : "";
+    const problem = why === "error" ? (isMicTaken(e) ? "" : said(e)) : why === "lost" ? "It was unplugged or turned off. Connect it, or another one, then go on." : "";
     if (!this.info?.parts.length) { this.info = null; this.set({ ...IDLE, why: by || "mic", problem: problem || "Nothing was recorded." }); return; }
     this.set({ phase: "paused", ms: this.before, why: by, problem: this.state.problem || problem });
   }

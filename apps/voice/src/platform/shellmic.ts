@@ -105,8 +105,8 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
 }
 
 export interface PartClip { mime: string; audio: string; durationMs: number; peak: number }
-/** Why a recording in parts is over. `max`: it is as long as one may be. `hidden`: Mini went to the background. `user`: the person pressed "Mic in use". */
-export type PartsEnd = "stop" | "max" | "hidden" | "user" | "error";
+/** Why a recording in parts is over. `max`: it is as long as one may be. `hidden`: Mini went to the background. `user`: the person pressed "Mic in use". `lost`: the microphone was unplugged. */
+export type PartsEnd = "stop" | "max" | "hidden" | "user" | "lost" | "error";
 export interface PartsOptions { deviceId: string; partMs: number; maxMs: number; onRaw(v: number): void; /** A finished part, in order; the last one comes before `onEnd`. */ onPart(p: PartClip): void; onEnd(why: PartsEnd, e?: Error): void }
 export interface PartsRecording { stop(): void }
 
@@ -121,7 +121,7 @@ export async function startShellParts(o: PartsOptions): Promise<PartsRecording> 
     if (m.type === "mic.error") { window.clearTimeout(late); quiet(); o.onEnd("error", micError(m)); return; }
     if (m.type !== "mic.part" && m.type !== "mic.clip") return;
     o.onPart({ mime: String(m.mime ?? started.mime ?? "audio/webm"), audio: String(m.audio ?? ""), durationMs: Number(m.durationMs ?? 0), peak: Number(m.peak ?? 0) });
-    if (m.type === "mic.clip") { window.clearTimeout(late); quiet(); o.onEnd(m.reason === "max" || m.reason === "hidden" || m.reason === "user" ? m.reason : "stop"); }
+    if (m.type === "mic.clip") { window.clearTimeout(late); quiet(); o.onEnd(m.reason === "max" || m.reason === "hidden" || m.reason === "user" || m.reason === "lost" ? m.reason : "stop"); }
   });
   return {
     stop() {

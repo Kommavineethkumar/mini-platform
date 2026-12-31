@@ -150,6 +150,19 @@ it("says so when the last seconds do not come back from the microphone", async (
   expect(t.info()?.parts.length).toBe(1);
 });
 
+it("pauses when the microphone is unplugged, says so, and goes on with the next one", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.say(6000);
+  t.opened.mock.calls[0]?.[0].onEnd("lost");
+  await t.settle();
+  expect(t.s.state).toMatchObject({ phase: "paused", why: "mic", ms: 6000 });
+  expect(t.s.state.problem).toContain("unplugged");
+  expect(t.info()?.parts.length).toBe(1);
+  await t.s.call({ op: "resume" });
+  expect(t.s.state).toMatchObject({ phase: "recording", ms: 6000, why: "", problem: "" });
+});
+
 it("at the next start closes one that was cut off, and takes the deleted and the expired away whole", async () => {
   const t = await setup(), part = { ms: 1000, mime: "audio/webm", size: 3, levels: "z", text: "done" }, rec = (id: string, live = false) => ({ id, at: 5, live, cut: false, parts: [part], problem: "" });
   for (const id of ["cutoff1", "deleted1", "expired1"]) { t.store.set(keyOf("info", "", id), rec(id, id === "cutoff1")); t.store.set(keyOf("words", "", id, 0), { words: [["a", 0, 1]], exact: true }); if (id !== "expired1") t.store.set(keyOf("sound", "", id, 0), { mime: "audio/webm", audio: "eA==" }); }
