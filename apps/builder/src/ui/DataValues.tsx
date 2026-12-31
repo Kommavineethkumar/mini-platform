@@ -2,7 +2,7 @@
 // many things: each single one is changed on its own and stays the kind it is, so the app can always read the whole back.
 import { Button, Checkbox, EmptyPanel, Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { groupsOf, type Json, type Leaf, num, type PlainValue, valueWords, withLeaf } from "../core/savedData";
+import { groupsOf, type Json, type Leaf, num, type PlainValue, tools, valueWords, withLeaf } from "../core/savedData";
 
 export function DataValues({ values, find, onChange, onDelete }: {
   values: PlainValue[]; find: string;
@@ -54,9 +54,8 @@ function LeafBox({ leaf, onKeep }: { leaf: Leaf; onKeep: (v: Leaf["value"]) => v
   const keep = () => {
     if (now === was) return;
     if (typeof leaf.value === "number") {
-      const n = Number(now.replace(/[\s,]/g, ""));
-      if (now.trim() === "" || !Number.isFinite(n)) { setWrong("This must be a number."); return; }
-      onKeep(n);
+      // Read as in a record, where "12,5" is twelve and a half.
+      try { onKeep(tools.value([], { name: "number", type: "number", required: false }, now, () => []) as number); } catch { setWrong("This must be a number."); }
     } else onKeep(now);
   };
   const shared = {

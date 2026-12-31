@@ -4,6 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Kv } from "../src/core/savedData";
+import { DataValues } from "../src/ui/DataValues";
 import { SavedData } from "../src/ui/DataView";
 
 const html = `<script type="application/json" data-mini-tables>{"jobs":{"one":"job","title":"name","fields":{"name":"text!","status":"choice:To do|Done","price":"number"}}}</script>`;
@@ -55,4 +56,18 @@ it("adds, changes in place, deletes what is ticked, and takes each back", async 
   expect(document.body.textContent).toContain("Changed the price of Paint.");
   await press("Undo: Changed the price of Paint.");
   expect(records()[0]?.price).toBeNull();
+});
+
+it("takes a value the app keeps for a number as it is written with a decimal comma", async () => {
+  const kept: unknown[] = [], put = (words: string) => {
+    const box = document.querySelector<HTMLInputElement>('input[aria-label="Hourly rate"]') as HTMLInputElement;
+    type(box, words);
+    act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  };
+  act(() => { render(h(DataValues, { values: [{ key: "app:settings", name: "Settings", value: { hourlyRate: 40 }, raw: false }], find: "", onChange: (_: unknown, v: unknown) => { kept.push(v); }, onDelete: () => undefined }), root); });
+  put("12,50");
+  put("1,250");
+  put("lots");
+  expect(kept).toEqual([{ hourlyRate: 12.5 }, { hourlyRate: 1250 }]);
+  expect(document.querySelector("[role=alert]")?.textContent).toBe("This must be a number.");
 });
