@@ -57,7 +57,7 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const clean = (s: string, max: number) => decodeEntities(s.replace(/<[^>]*>/g, "")).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const clean = (s: string, max: number) => decodeEntities(s.replace(/<[^>]*>/g, "")).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trimEnd();
 
 function attrs(raw: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -110,7 +110,8 @@ function collector(opts: { existing?: Iterable<string>; max?: number }) {
   };
 }
 
-type Frame = { name: string; container: boolean } | null;
+/** `marked`: the file itself says that this is one of the browser's own folders, so the folders in it are the person's, whatever their names. */
+type Frame = { name: string; container: boolean; marked?: boolean } | null;
 
 /** Read a bookmarks export. `existing` URLs are skipped (as duplicates); at most `max` bookmarks are returned. */
 export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
@@ -151,7 +152,9 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
 
     if (tag === "h3") {
       const name = clean(text, MAX_FOLDER);
-      pending = { name, container: !name || (!(OWN_FOLDER.toLowerCase() in at) && isBrowserFolder(name)) || CONTAINER_ATTRS.some((k) => k in at) };
+      const marked = CONTAINER_ATTRS.some((k) => k in at);
+      const own = OWN_FOLDER.toLowerCase() in at || stack.some((f) => f?.marked);
+      pending = { name, container: marked || !name || (!own && isBrowserFolder(name)), marked };
       continue;
     }
 
@@ -206,7 +209,7 @@ function walkTree(root: unknown[], kind: "chrome" | "firefox", out: ReturnType<t
       if (node.type !== "text/x-moz-place-container" || node.root === "tagsFolder" || !Array.isArray(node.children)) return;
     }
     const name = clean(label, MAX_FOLDER);
-    stack.push({ name, container: top || !name || CONTAINERS.has(name.toLowerCase()) });
+    stack.push({ name, container: top || !name });
     for (const child of node.children) visit(child, false);
     stack.pop();
   };
