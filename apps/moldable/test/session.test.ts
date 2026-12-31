@@ -125,6 +125,29 @@ describe("tools", () => {
   });
 });
 
+describe("a view that never ends while it is asked whether it fits", () => {
+  it("is turned off with the reason, once, and works again when it is mended", async () => {
+    const s = new Session(), source = "defineView({ title: 'Big', when: (v) => { let n = v; while (n > 10) {} return true; }, build: () => 'big' })";
+    await s.saveTool({ id: "big", title: "Big", source, enabled: true });
+    const titles = (v: unknown) => s.views.viewsFor(v).map((d) => d.title);
+    expect(titles(1)).toContain("Big");
+    const t0 = s.listTools()[0];
+    expect(titles(50)).not.toContain("Big");
+    // Asked again before the page was drawn: not one more wait.
+    expect(s.views.list().some((d) => d.title === "Big")).toBe(false);
+    expect(s.listTools()[0]).toBe(t0);
+    await Promise.resolve();
+    expect(s.listTools()[0]).toMatchObject({ enabled: false, error: expect.stringContaining("possible endless loop") });
+    await s.saveTool({ id: "big", title: "Big", source: source.replace("while (n > 10) {} ", ""), enabled: true });
+    expect(titles(50)).toContain("Big");
+    // One that only throws for a value it was not made for stays on.
+    await s.saveTool({ id: "len", title: "Len", source: "defineView({ title: 'Len', when: (v) => v.length > 0, build: () => 'x' })", enabled: true });
+    expect(titles(null)).not.toContain("Len");
+    await Promise.resolve();
+    expect(s.listTools().find((t) => t.id === "len")).toMatchObject({ enabled: true });
+  });
+});
+
 describe("examples", () => {
   it("runs examples, passing the value of the ones they follow", async () => {
     const s = new Session();

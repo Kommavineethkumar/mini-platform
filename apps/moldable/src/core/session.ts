@@ -4,7 +4,7 @@
 // The playground interpreter gets the host's data sources (files, git, ...). A tool never does: each tool runs in an interpreter
 // of its own with only the standard globals and the view builders, so a saved view can reshape the object it is given and
 // cannot reach out to anything else, nor see another tool's variables.
-import { Interpreter, safeString, stdlib, type RunResult } from "@mini/moldscript";
+import { Halt, Interpreter, safeString, stdlib, type RunResult } from "@mini/moldscript";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";
@@ -173,6 +173,13 @@ export class Session {
     this.emit();
   }
 
+  /** `reportViewError` for a view that was asked while the page is being drawn: it is asked nothing more from here, and told of a moment later. */
+  private turnOff(id: string, message: string): void {
+    const sandbox = this.on.get(id);
+    this.views.remove(`tool:${id}`);
+    void Promise.resolve().then(() => { if (this.on.get(id) === sandbox) this.reportViewError(id, message); });
+  }
+
   /** Starts the part of a view that people use together, while the view is on. Another one after each time its script is run. */
   togetherOf(id: string | undefined): (() => Running) | undefined { return this.views.list().find((d) => d.id === `tool:${id}`)?.together; }
 
@@ -225,7 +232,13 @@ export class Session {
     const ask = <T>(f: () => T): T => sandbox.within(sandbox.limits.maxSteps, ASK_MS, f);
     const def: ViewDef = {
       id: `tool:${toolId}`, title, priority, origin: "tool", ...(together && { together: () => this.begin(source) }),
-      when: (v) => (when ? ask(() => !!when(v)) : true),
+      when: (v) => {
+        try { return when ? ask(() => !!when(v)) : true; } catch (e) {
+          // One that never ends would hold the window up again for every value looked at. One that throws only does not fit.
+          if (e instanceof Halt && this.on.get(toolId) === sandbox) this.turnOff(toolId, e.message);
+          throw e;
+        }
+      },
       // The changes are read when the view builds, so accepting or undoing one shows at the next build.
       build: (v) => {
         const shape = (x: unknown) => {
