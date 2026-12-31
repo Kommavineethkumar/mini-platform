@@ -10,6 +10,7 @@ import { Button, Icon, IconButton, Segmented, Sheet, Toggle, useLiveSession } fr
 import { mini, type LiveSession } from "@mini/sdk";
 import type { CardView, Entry, Item, Lane, Person } from "./model";
 import { oneLine } from "./model";
+import { roomNow } from "./roomClock";
 import type { Room } from "./rooms";
 import {
   askedOut, CALM_ID, CALM_TITLE, calmAny, calmCardId, calmLab, calmOf, calmPersonId, CLOSED_SUB, CLOSED_TITLE, effectCount, hiddenCard, hiddenText,
@@ -96,7 +97,7 @@ export function useCalm({ room, entries, live, me, readOnly }: {
   }, [calm, canCalm]);
 
   const hide = useMemo(() => !canCalm ? undefined : (c: CardView) => {
-    write(calmCardId(c.id), hiddenCard(c.id, c.card, me, Date.now()));
+    write(calmCardId(c.id), hiddenCard(c.id, c.card, me, roomNow()));
     setSaid({ text: `Hid "${oneLine(c.card.text, 32)}" from everyone.`, undo: () => write(calmCardId(c.id), null), key: Date.now() });
   }, [canCalm, write, me]);
 
@@ -203,7 +204,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
   const { calm, write } = state;
   const [asking, setAsking] = useState<string | null>(null);
   const [allPeople, setAllPeople] = useState(false);
-  const now = () => Date.now();
+  const now = roomNow;
   const r = calm.room;
   const setRoom = (next: ReturnType<typeof roomWith>) => write(CALM_ID, roomEmpty(next) ? null : next);
   const others = (snap?.people ?? []).filter((p) => !p.me && !calm.people.get(p.id)?.out);
@@ -317,7 +318,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
 }
 
 const timeAgo = (at: number): string => {
-  const min = Math.round((Date.now() - at) / 60_000);
+  const min = Math.round((roomNow() - at) / 60_000);
   return min < 1 ? "just now" : min === 1 ? "a minute ago" : min < 60 ? `${min} minutes ago` : "a while ago";
 };
 

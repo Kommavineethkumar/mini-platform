@@ -8,6 +8,8 @@ import { breakoutOf, BREAKOUT_ID, cardTables, newBreakout } from "../src/breakou
 import { closeStep, gameOf, GAME_ID, newGame } from "../src/games";
 import type { Entry, Item } from "../src/model";
 import { RoomClock } from "../src/roomClock";
+import { calmOf, calmPersonId, NO_CALM, personWith, withoutCalm } from "../src/calm";
+import { floorOf, FLOOR_ID, giving } from "../src/floor";
 import { echoesOf } from "../src/reveal";
 import { downOf, finished, newRound, overText, ROUND_ID, roundCount, roundOf } from "../src/round";
 import { answerId, answersOf, newWarmup } from "../src/warmup";
@@ -106,6 +108,17 @@ describe("what a computer whose clock is ahead wrote", () => {
     const sprint = newWarmup("sprint", "Names", [], me, T, "abc123xyz1");
     expect(answersOf([{ id: "c", value: card("c", "Mini", T + 5000 + FAST), at: T + 5000 }], sprint)).toHaveLength(1);
     expect(answersOf([{ ...said, at: poll.ends + MIN, value: { ...said.value, at: poll.ends + MIN + FAST } as Item }], poll)).toEqual([]);
+  });
+  it("someone has the floor from when they were given it", () => {
+    expect(floorOf([{ id: FLOOR_ID, value: giving(ben, true, me, T + FAST), at: T }])?.since).toBe(T);
+  });
+  it("what someone wrote before they were asked to leave stays on the board, whoever's clock is ahead", () => {
+    const out = (at: number, taken: number): Entry<Item> => ({ id: calmPersonId("ben"), value: personWith(NO_CALM, ben, { out: true }, me, at) as unknown as Item, at: taken });
+    const before: Entry<Item> = { id: "a", value: card("a", "Before", T + FAST), at: T }, after: Entry<Item> = { id: "b", value: card("b", "After", T + 2 * MIN), at: T + 2 * MIN };
+    for (const asked of [out(T + MIN, T + MIN), out(T + MIN + FAST, T + MIN)]) {
+      const all = [before, after, asked];
+      expect(withoutCalm(all, calmOf(all)).map((e) => e.id)).toEqual(["a", calmPersonId("ben")]);
+    }
   });
   it("one written offline and sent later keeps its times", () => {
     const r = newRound(3, ben, T);
