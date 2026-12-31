@@ -240,14 +240,17 @@ export function planIncome(files: readonly FileRead[], kept: readonly Entry[], b
 export function fitsIncome(entries: readonly { date: string }[], kept: ReadonlyMap<string, readonly Entry[]>): void {
   for (const [m, list] of kept) if (list.length + entries.filter((e) => monthOf(e.date) === m).length > IN_MONTH_MAX) throw refuse(`${fullWords(m)} Import the file without the money that came in. Nothing was added.`, "conflict");
 }
-/** `done` hears of what each write added, so that it is known when a later one fails. */
-export async function importIncome(ctx: WorkerCtx, files: readonly FileRead[], months: readonly string[], id: string, at: number, done: (n: number) => void): Promise<void> {
+/** `fresh`: what of the files is new, seen over all their months. A write sees only its own, and one that the person moved to another
+ *  month would look new to it. `done` hears of what each write added, so that it is known when a later one fails. */
+export async function importIncome(ctx: WorkerCtx, files: readonly FileRead[], fresh: readonly Omit<Entry, "id" | "at" | "from">[], months: readonly string[], id: string, at: number, done: (n: number) => void): Promise<void> {
   for (let i = 0; i < months.length; i += STEP_MONTHS) {
     const some = months.slice(i, i + STEP_MONTHS);
     done(await changeIncome(ctx, some, (w) => {
-      const plan = planIncome(files.map((f) => ({ ...f, came: f.came.filter((r) => some.includes(monthOf(r.date))) })), [...w.months.values()].flat(), w.book);
-      plan.entries.forEach((e, n) => { w.put({ ...e, what: oneLine(e.what, WHAT_MAX), id: newId("n"), at: at + n / 1000, from: id }); });
-      return plan.entries.length;
+      const { cash } = w.book, left = new Map<string, number>(), plan = planIncome(files.map((f) => ({ ...f, came: f.came.filter((r) => some.includes(monthOf(r.date))) })), [...w.months.values()].flat(), w.book);
+      for (const e of fresh) { const mark = markOf(e, cash); left.set(mark, (left.get(mark) ?? 0) + 1); }
+      const news = plan.entries.filter((e) => { const mark = markOf(e, cash), n = left.get(mark) ?? 0; left.set(mark, n - 1); return n > 0; });
+      news.forEach((e, n) => { w.put({ ...e, what: oneLine(e.what, WHAT_MAX), id: newId("n"), at: at + n / 1000, from: id }); });
+      return news.length;
     }));
   }
 }

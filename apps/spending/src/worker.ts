@@ -628,7 +628,7 @@ export default defineWorker<Actions>({
     // What came in goes in after the entries, noted first with the import, so that taking the import back takes it too.
     if (came && comes && !stopped) {
       let failed: unknown;
-      try { await noteCame(comes); await importIncome(ctx, files.map((f) => f.read), came.months, id, at, (n) => { cameHere += n; }); } catch (e) { failed = e; stopped = whyOf(e); }
+      try { await noteCame(comes); await importIncome(ctx, files.map((f) => f.read), came.plan.entries, came.months, id, at, (n) => { cameHere += n; }); } catch (e) { failed = e; stopped = whyOf(e); }
       // Fewer than was noted: those that are missing were not changed or deleted by the person.
       if (cameHere !== comes) await noteCame(cameHere).catch(() => { /* What was added is there, and can be taken back. */ });
       if (failed && !added && !cameHere) throw failed;

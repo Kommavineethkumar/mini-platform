@@ -205,6 +205,16 @@ describe("files", () => {
     expect(await run("spending.import.preview.v1", { text })).toMatchObject({ adds: 1, moneyIn: { adds: 2, total: 57 }, leftOut: 1, leftReasons: ["1 row has an amount that was not understood."] });
     expect(await run("spending.import.v1", { text })).toMatchObject({ added: 1, moneyIn: 2, leftOut: 1 });
   });
+  it("knows a payment that the person moved to another month when a longer file brings it again", async () => {
+    const text = `Date,Description,Debit,Credit\n${Array.from({ length: 12 }, (_x, m) => `2026-${String(m + 1).padStart(2, "0")}-01,Pay,,${m + 100}`).join("\n")}\n`;
+    await run("spending.import.v1", { text, moneyIn: true });
+    const [july] = (await run("spending.income.list.v1", { month: "2026-07" })).entries;
+    await run("spending.income.update.v1", { id: july?.id ?? "", date: "2026-06-30" });
+    const more = `${text}2026-12-20,Bonus,,5\n2026-12-20,Bonus,,5\n`;
+    expect(await run("spending.import.preview.v1", { text: more })).toMatchObject({ moneyIn: { adds: 2, alreadyHere: 12 } });
+    expect(await run("spending.import.v1", { text: more })).toMatchObject({ moneyIn: 2 });
+    expect(await run("spending.income.list.v1", { year: 2026 })).toMatchObject({ count: 14 });
+  });
   it("refuses more than a month holds before anything is added", async () => {
     const text = `Date,Description,Debit,Credit\n2026-12-01,Shop,5,\n${Array.from({ length: IN_MONTH_MAX + 1 }, (_x, i) => `2026-12-02,Sale ${i},,${i + 1}`).join("\n")}\n`;
     expect(await refusal("spending.import.v1", { text, moneyIn: true })).toContain("conflict: December 2026 is full");
