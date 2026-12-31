@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-// The colour rules with the keyboard: the colours are one stop with arrows between them, and the way back is to the rule one was in.
+// The table's own panels with the keyboard and by ear: the colours are one stop with arrows between them, the way back is to the rule
+// one was in, and a menu says which of its rows is the choice now.
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { ColourRules } from "../src/view/ColourRules";
+import { TableMenu, TotalMenu } from "../src/view/GridFoot";
 import type { GridLayout } from "../src/view/gridLayout";
 import type { Rule } from "../src/view/gridRules";
 import { spending } from "./viewSheet";
@@ -39,4 +41,13 @@ it("Back and Done go to the rule that was open", () => {
   open(1);
   act(() => root.querySelector<HTMLElement>('[aria-label="Back to the rules"]')?.click());
   expect(at()).toBe(root.querySelectorAll(".tb-rule-open")[1]);
+});
+
+it("the row height and the figure that are chosen say so, not only with a tick", () => {
+  const none = () => {}, chosen = () => [...document.querySelectorAll('[role="menuitem"][aria-current="true"] .t')].map((r) => r.textContent?.split(",")[0]);
+  const sheet = spending(), layout = { height: "compact", totals: [undefined, undefined, undefined, "sum"] } as unknown as GridLayout;
+  act(() => render(<TableMenu sheet={sheet} rows={[0, 1]} page="menu" anchor={root} layout={layout} onLayout={none} groups={undefined} onFit={none} onClose={none} />, root));
+  expect(chosen()).toEqual(["Low rows"]);
+  act(() => render(<TotalMenu sheet={sheet} rows={[0, 1]} column={3} anchor={root} layout={layout} onLayout={none} onClose={none} />, root));
+  expect(chosen()).toEqual(["Sum"]);
 });
