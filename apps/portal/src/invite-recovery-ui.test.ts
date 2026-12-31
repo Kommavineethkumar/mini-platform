@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { InviteDialog } from "./sections/Members";
 import { InviteChecks } from "./InviteChecks";
+import { signedInAgain, signInEnded } from "./typedKept";
 import manifest from "../manifest.json";
 import type { InviteInput } from "./portal";
 
@@ -1228,4 +1229,35 @@ it("keeps the end date and the message under More options, and says the end date
   await fill("new@acme.test");
   await click("Create invite");
   await vi.waitFor(() => expect(posts()[0]?.[3]).toMatchObject({ expiresInDays: 30 }));
+});
+
+it("gives back what was typed when the sign-in ended meanwhile, once, and never after Cancel", async () => {
+  fx.workspaces = [{ id: "ws1", name: "Design", projects: [] }];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => route === "/me" ? me() : { workspaces: fx.workspaces });
+  const emails = () => [...root.querySelectorAll(".chip")].map((c) => c.textContent);
+  const show = () => act(() => render(el(), root)), hide = () => act(() => render(null, root));
+  await show();
+  await fill("one@acme.test two@acme.test ");
+  await act(async () => need([...root.querySelectorAll<HTMLButtonElement>(".portal-cardbtn")].find((b) => b.textContent?.startsWith("Developer")), "role").click());
+  // Another page was opened: it was left, not taken away.
+  await hide();
+  await show();
+  expect(emails()).toEqual([]);
+  await fill("one@acme.test two@acme.test ");
+  await act(async () => need([...root.querySelectorAll<HTMLButtonElement>(".portal-cardbtn")].find((b) => b.textContent?.startsWith("Developer")), "role").click());
+  signInEnded(fx.account);
+  await hide();
+  // Somebody else on this computer sees none of it.
+  fx.user = "somebody-else";
+  await show();
+  expect(emails()).toEqual([]);
+  await hide();
+  fx.user = "issuer";
+  signedInAgain(fx.account);
+  await show();
+  expect(emails()).toEqual(["one@acme.test", "two@acme.test"]);
+  expect(root.querySelector('.portal-cardbtn[aria-pressed="true"]')?.textContent).toContain("Developer");
+  await hide();
+  await show();
+  expect(emails()).toEqual([]);
 });
