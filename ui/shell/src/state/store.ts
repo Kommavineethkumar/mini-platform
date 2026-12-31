@@ -1129,6 +1129,8 @@ export function openView(req: OpenRequest): string | null {
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || !!held);
   if (req.appId !== CORE) noteFrameAsk(r.id);
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
+  // A pane made the full page: more panes again brings back the ones beside it (`setMode`).
+  if (slot === "full-page" && r.closed.length && findItem(layout.peek(), r.id)) folded = { ws: activeWorkspaceId.peek(), before: layout.peek(), left: paneIds(r.layout) };
   commit(r.layout, r.closed, r.id);
   // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
   if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);

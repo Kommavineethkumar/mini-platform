@@ -118,6 +118,16 @@ describe("frame lifecycle", () => {
     expect(s.layout.value.items.map((i) => [i.id, i.size])).toEqual(before.items.map((i) => [i.id, i.size]));
   });
 
+  it("a pane made the full page gives the others back with more panes again", async () => {
+    const { s } = await setup(["a.two"], [app("a.one", [{ id: "main", slots: ["pane", "full-page"] }])]);
+    const one = must(s.openView({ appId: "a.one" }));
+    const two = must(s.openView({ appId: "a.two", placement: "beside" }));
+    s.openView({ appId: "a.one", slot: "full-page" });
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([one]);
+    s.setMode(2);
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([one, two]);
+  });
+
   it("a view closed meanwhile stays away, and after another was opened the new pane is empty", async () => {
     const { s, f } = await setup(["a.one", "a.two", "a.three"]);
     const one = must(s.openView({ appId: "a.one" }));
