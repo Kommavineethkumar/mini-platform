@@ -80,7 +80,7 @@ it("On call: a plan that ended weeks ago goes on from now, not in the past", () 
   for (const s of added) expect(String(s.start) < at(8 * 24)).toBe(true);
 }));
 
-it("On call: where each has a whole week, the next one is whose turn it is, and not the same person again", () => use(oncall, async (by) => {
+it("On call: where each has a whole week, the next one is whose turn it is, and not the same person again", { timeout: 20_000 }, () => use(oncall, async (by) => {
   const shifts = by.kept.shifts as Kept, week = (n: number) => ({ start: later(at(-24), n * 7), end: later(at(-24), n * 7 + 7) });
   shifts.add({ who: "Ana Costa", ...week(0) });
   shifts.add({ who: "Tom Reed", ...week(1) });

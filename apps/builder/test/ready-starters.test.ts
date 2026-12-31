@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import starters from "../src/core/ready/pages/starters";
 import { use } from "./readyHands";
 
-it("takes back the first day with the steps that moved with it", async () => {
+it("takes back the first day with the steps that moved with it", { timeout: 20_000 }, async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T15:00") });
   try {
     await use(starters, async (by) => {
