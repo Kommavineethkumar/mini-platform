@@ -1457,6 +1457,9 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 | `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue and retains a requester-only receipt for exact reads; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
 
 A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
+Asking, withdrawing and deciding (here and for projects, below) reach open apps as the content-free `org.tree_changed`: everyone
+reads their own lists again, and nobody is told who asked or for what.
+
 requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
 
 ## Projects shared between workspaces
