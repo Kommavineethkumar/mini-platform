@@ -88,6 +88,20 @@ describe("only those that…", () => {
   });
 });
 
+it("a filter that was kept goes on asking the same once a field or a choice has another name, and nothing of a field of another kind", () => {
+  const now = tablesOf('<script type="application/json" data-mini-tables>{"deals":{"one":"deal","fields":{"name":"text!","phase":"choice: Fresh | Won","value":"choice: Big | Small"}}}</script><script>mini.table("deals")</script>')[0] as TableSpec;
+  const phase = now.fields.find((f) => f.name === "phase") as TableField;
+  phase.moved = [{ ...phase, name: "stage" }];
+  phase.was = { New: "Fresh" };
+  const all = [{ id: "a", createdAt: 1, updatedAt: 1, name: "A", phase: "Fresh", value: "Big" }, { id: "b", createdAt: 1, updatedAt: 1, name: "B", phase: "Won", value: "Big" }] as unknown as AppRecord[];
+  const bulk = recordBulk(tools, [now], () => all), kept = (c: { field: string; how: string; v: string }) => bulk.siftNow(now, false, c);
+  expect(kept({ field: "stage", how: "is", v: "New" })).toEqual({ field: "phase", how: "is", v: "Fresh" });
+  expect(bulk.sift(now, all, [kept({ field: "phase", how: "is", v: "New" })]).map((r) => r.id)).toEqual(["a"]);
+  // "At least 2" cannot be asked of a choice: nothing is shown as asked for that is not.
+  expect(kept({ field: "value", how: "least", v: "2" })).toEqual({ field: "value", how: "is", v: "" });
+  expect(kept({ field: "gone", how: "is", v: "x" })).toEqual({ field: "gone", how: "is", v: "x" });
+});
+
 describe("one field of many", () => {
   const start = () => kept({ people: [rec("people", "p", { name: "Ann" })], deals: [rec("deals", "a", { name: "A", stage: "Won" }), rec("deals", "b", { name: "B" }), rec("deals", "c", { name: "C", notes: "n".repeat(19_000) })] });
   it("changes only that field, counts who had it already, and passes over one that is gone", () => {

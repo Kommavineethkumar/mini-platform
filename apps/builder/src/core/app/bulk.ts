@@ -157,6 +157,18 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const n = how.takes === "days" ? Number(v) : how.takes === "number" ? typed(v) : 0;
     return Number.isNaN(n) || (how.takes === "days" && (n < 1 || n > 36500)) ? [] : [{ field, how, v, n }];
   });
+  /**
+   * A condition that was kept, as the table says it now: a field and a choice may have got another name since, and a field another kind,
+   * which has other ways to ask. It would leave everything out, or be shown and leave nothing out.
+   */
+  const siftNow = (t: TableSpec, shared: boolean, c: Sift): Sift => {
+    const field = siftable(t, shared).find((x) => x.name === c.field || x.f?.moved?.some((o) => o.name === c.field));
+    if (!field) return { ...c };
+    const how = field.hows.find((h) => h.how === c.how);
+    if (!how) return { field: field.name, how: field.hows[0]?.how ?? "", v: "" };
+    const was = how.takes === "pick" && !field.f?.options?.includes(c.v) ? field.f?.was?.[c.v] : undefined;
+    return { field: field.name, how: how.how, v: was ?? c.v };
+  };
   /** A number as a person types it: "1,200.50" or "1 200,50". */
   const typed = (v: string): number => {
     const s = v.replace(/[\s'’]/g, ""), last = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
@@ -540,5 +552,5 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled, wrong };
   };
 
-  return { canSet, value, fold, show, text, changed, search, siftable, sift, siftWords, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
+  return { canSet, value, fold, show, text, changed, search, siftable, sift, siftNow, siftWords, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
 }

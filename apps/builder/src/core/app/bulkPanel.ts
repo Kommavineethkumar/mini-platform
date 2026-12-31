@@ -204,7 +204,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       return out;
     };
     /** The filter, which the app's own list brings along itself where the window was opened from it. */
-    const only: Sift[] = picked ? [] : (ui.kept[t.name]?.only ?? []);
+    const only: Sift[] = picked ? [] : (ui.kept[t.name]?.only ?? []).map((c) => bulk.siftNow(t, shared(), c));
+    if (only.length > 0) ui.kept[t.name] = { ...ui.kept[t.name], only };
     const keep = () => {
       if (picked) return;
       ui.kept[t.name] = { ...(only.length > 0 ? { only } : {}), ...(by ? { by: [by.f.name, by.down] } : {}) };
