@@ -48,6 +48,7 @@ import { useAppsToSearch } from "./foundFacts";
 import { listSettings, markRange, nearSettings, noSettingFor, stepIndex, type SearchableSection, type SettingsHit } from "./search";
 import { useKeepKeyboard } from "./keepKeyboard";
 import { hitName } from "./rowNames";
+import { INSTEAD } from "./rowInstead";
 import { labRowId } from "./labsGroups";
 import { forgetRecent, readRecent, recentHits, rememberPick } from "./settingsRecent";
 import { isTyping } from "./slashFind";
@@ -245,7 +246,9 @@ export function SettingsPage(props: PageProps) {
   };
   useEffect(() => {
     if (!jump || jump.section !== section) return;
-    return focusSettingSoon(jump.row, body.current ?? document, { focus: jump.focus });
+    // Said to who asked just now; a page that Mini opens again after a restart still carries its row, and only lights the nearest one.
+    const other = INSTEAD[jump.row], asked = jump.n > 0 || Date.now() - rowAt < 10_000;
+    return focusSettingSoon(jump.row, body.current ?? document, { focus: jump.focus, ...(other ? { instead: { at: other.at, said: () => { if (asked) props.toast(other.why); } } } : {}) });
   }, [jump, section]);
   const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
   // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own
