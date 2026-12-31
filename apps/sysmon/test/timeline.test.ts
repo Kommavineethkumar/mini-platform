@@ -171,6 +171,15 @@ describe("recording while the page is closed", () => {
     expect((await tick(8 * 60 + 5)).recorded).toBe(true);
     expect(must((await load(h.cap)).record).gaps).toMatchObject([{ closed: true }]);
   });
+  it("a night's sleep is not taken for Mini being closed, though Mini's count of how long it runs stands still meanwhile", async () => {
+    const { h, tick } = host();
+    // Started an hour before the lid was closed.
+    h.started = h.now - HOUR;
+    while (!(await tick()).recorded) { /* until the last reading is written */ }
+    h.started += 8 * HOUR;
+    expect((await tick(8 * 60 + 5)).recorded).toBe(true);
+    expect(must((await load(h.cap)).record).gaps).toMatchObject([{ closed: false }]);
+  });
   it("goes on when the computer's clock is put back", async () => {
     const { h, tick } = host();
     for (let i = 0; i < 8; i++) await tick();

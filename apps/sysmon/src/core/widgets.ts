@@ -1,7 +1,7 @@
 // The Dashboard widgets (CONTRACT § 3.7). Pure functions from host.metrics answers to WidgetData; the worker only fetches.
 import type { MetricsHistory, MetricsSnapshot, WidgetData } from "./types";
 import { ago, appName, bytes, cpu as pct } from "./format";
-import { groupName } from "./model";
+import { CHART_MS, groupName } from "./model";
 import { loadStatus } from "./status";
 import { SHOW_CACHES } from "./showCaches";
 
@@ -17,7 +17,8 @@ export const CACHES_WORTH = 200 * 1024 * 1024;
 export function summaryWidget(snap: MetricsSnapshot, hist: MetricsHistory): WidgetData {
   // How long ago, not the time of day: the worker that writes this does not know the reader's clock.
   const when = (t: number) => (t >= snap.t ? "now" : ago(t, snap.t));
-  const points = hist.samples.slice(-60).map((p) => [when(p.t), p.cpu] as [string, number]);
+  // The host's history can begin hours ago, when somebody last looked: those readings are not the last minutes this chart is about.
+  const points = hist.samples.filter((p) => p.t > snap.t - CHART_MS).slice(-60).map((p) => [when(p.t), p.cpu] as [string, number]);
   const status = loadStatus(snap);
   const free = snap.disk.scannedAt ? snap.disk.categories.find((c) => c.id === "caches" && c.clearable)?.clearableBytes ?? 0 : 0;
   return {

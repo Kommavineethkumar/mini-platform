@@ -81,7 +81,8 @@ describe("Limits", () => {
     expect(card().textContent).toMatch(/Mini is within your limits\..*600 MB limit 1 GB/);
     expect(document.activeElement?.textContent).toBe("Change limits…");
     expect(notices).not.toContain("toast");
-  });
+    // The first test draws the whole page for the first time, which a busy computer takes its time for.
+  }, 20_000);
   it("says what is over, which part, and what helps", async () => {
     await mount({ still: true, alerts: told(record(true)) });
     expect(card().querySelector(".lim-say")?.textContent).toMatch(/^Mini has used more than 1 GB of memory for 55 min, mostly Web pages\.Close the apps, tabs and panes/);
