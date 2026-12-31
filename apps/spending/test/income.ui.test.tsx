@@ -118,6 +118,14 @@ describe("money that came in", () => {
     await press("Search all months"); await type("Search all months", "gift"); await settle(200);
     expect(document.querySelector(".found-in")?.textContent).toContain("gift"); expect(page()).not.toContain("Nothing found");
   });
+  it("keeps a form that holds something when Mini's bar asks for another payment, and goes there when it holds nothing", async () => {
+    const { entry } = await run("spending.income.add.v1", { text: "700 gift" }) as { entry: { id: string } }, go = async (): Promise<void> => { await act(async () => { shell.go({ month: "2026-12", moneyIn: entry.id }); }); await settle(); };
+    await open(); await more("Money in"); await press("Add money in"); await type("What it was", "Sold the old bike");
+    await go();
+    expect((control("What it was") as HTMLInputElement).value).toBe("Sold the old bike"); expect(told()).toContain("Finish or close what is open in Spending first.");
+    await type("What it was", ""); await go();
+    expect(dialog()).toContain("Edit money in");
+  });
   it("shows the rest of many payments that a search found", async () => {
     await run("spending.import.v1", { moneyIn: true, text: `Date,Description,Debit,Credit\n${Array.from({ length: 320 }, (_x, i) => `2026-12-0${1 + (i % 9)},Sale ${i},,${i + 1}`).join("\n")}\n` });
     await open(); await press("Search all months"); await type("Search all months", "sale"); await settle(250);

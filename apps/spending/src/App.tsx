@@ -68,6 +68,8 @@ function Under({ box, children }: { box: RefObject<HTMLDivElement>; children: Co
   return <div ref={box}>{children}</div>;
 }
 
+const IN_THE_WAY = "Finish or close what is open in Spending first.";
+
 /** The months in which something was spent or came in, newest first. */
 const writtenIn = (setup: SetupOut | null): string[] => [...new Set([...(setup?.months ?? []), ...(setup?.moneyIn?.months ?? [])])].sort().reverse();
 
@@ -98,7 +100,7 @@ export function App() {
   const [editing, setEditing] = useState<EntryOut | null>(null);
   useBrought((take) => onBroughtFiles(mini, take), (files) => {
     if (!setup) return false;
-    if (editing || (panel && panel !== "import")) return "Finish or close what is open in Spending first.";
+    if (editing || (panel && panel !== "import")) return IN_THE_WAY;
     setBrought(files);
     setPanel("import");
   });
@@ -161,7 +163,8 @@ export function App() {
     if (isMonth(p.month)) setChosen(p.month === monthOf(dayOf(new Date())) ? null : p.month);
     if (typeof p.category === "string") setFilter(p.category);
     if (typeof p.entry === "string") setAsked(p.entry);
-    if (p.moneyIn === true || typeof p.moneyIn === "string") { setCameIn({ month: isMonth(p.month) ? p.month : monthOf(dayOf(new Date())), ...(typeof p.moneyIn === "string" ? { id: p.moneyIn } : {}) }); setPanel("money-in"); }
+    if ((p.moneyIn === true || typeof p.moneyIn === "string") && (atMoneyIn.current ? typed.current : windowOpen())) setTold({ id: ++messages.current, text: IN_THE_WAY, bad: true });
+    else if (p.moneyIn === true || typeof p.moneyIn === "string") { setCameIn({ month: isMonth(p.month) ? p.month : monthOf(dayOf(new Date())), ...(typeof p.moneyIn === "string" ? { id: p.moneyIn } : {}) }); setPanel("money-in"); }
     const to = placeIn(p.place) ?? (typeof p.category === "string" || typeof p.entry === "string" ? "month" : null);
     if (to) setPlace(to);
     if (p.month !== undefined || to) setSearching(false);
@@ -171,14 +174,15 @@ export function App() {
     if (entry) { setEditing(entry); setAsked(null); }
   }, [data, asked]);
   // One that is linked to something in another app. It can be of any month, so they are looked through, the latest first.
-  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false), onForm = useRef(false);
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false), onForm = useRef(false), atMoneyIn = useRef(false);
   onForm.current = !!editing;
+  atMoneyIn.current = panel === "money-in" && !editing;
   useEffect(() => mini.shared?.onOpen(setLinked), []);
   useEffect(() => {
     if (linked === null || !setup) return;
     setLinked(null);
     const problem = (text: string): void => setTold({ id: ++messages.current, text, bad: true });
-    const inTheWay = (): boolean => { const on = onForm.current ? typed.current : windowOpen(); if (on) problem("Finish or close what is open in Spending first."); return on; };
+    const inTheWay = (): boolean => { const on = onForm.current ? typed.current : windowOpen(); if (on) problem(IN_THE_WAY); return on; };
     if (inTheWay()) return;
     void (async () => {
       for (const m of setup.months) {
@@ -355,7 +359,7 @@ export function App() {
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "copies" && <CopiesDialog desk={desk} onClose={() => setPanel(null)} />}
-      {panel === "money-in" && <MoneyInDialog key={`${cameIn.month} ${cameIn.id ?? ""}`} desk={desk} month={cameIn.month} open={cameIn.id} version={version} onClose={() => setPanel(null)} />}
+      {panel === "money-in" && <MoneyInDialog key={`${cameIn.month} ${cameIn.id ?? ""}`} desk={desk} month={cameIn.month} open={cameIn.id} version={version} onTyped={(on) => { typed.current = on; }} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
       {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onTyped={(on) => { typed.current = on; }} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{

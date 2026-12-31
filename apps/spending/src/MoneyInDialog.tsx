@@ -9,7 +9,7 @@ import { IN_MONTH_MAX, type IncomeMonths, type IncomeOut, moreWords } from "./in
 import { decimalsToShow, toDecimal } from "./money";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
 
-export function MoneyInDialog({ desk, month, open, version, onClose }: { desk: Desk; month: string; /** One to open at once, by its id. */ open?: string | undefined; version: number; onClose: () => void }) {
+export function MoneyInDialog({ desk, month, open, version, onTyped, onClose }: { desk: Desk; month: string; /** One to open at once, by its id. */ open?: string | undefined; version: number; /** Whether its form holds something that is not saved. */ onTyped?: (on: boolean) => void; onClose: () => void }) {
   const { money, today } = desk, minor = (n: number): number => minorOf(n, money);
   const [data, setData] = useState<IncomeMonths | null>(null), [error, setError] = useState(""), [form, setForm] = useState<IncomeOut | "new" | null>(null);
   const first = useRef(true), list = useRef<HTMLDivElement>(null);
@@ -33,7 +33,7 @@ export function MoneyInDialog({ desk, month, open, version, onClose }: { desk: D
       return desk.refresh();
     }).catch(desk.fail);
   }
-  if (form) return <IncomeForm desk={desk} was={form === "new" ? null : form} day={month === monthOf(today) ? today : `${month}-01`} onBack={data?.count ? () => setForm(null) : onClose} onSaved={(e) => { if (monthOf(e.date) !== month || !data?.count) onClose(); else setForm(null); }} remove={(e) => { setForm(null); remove(e); }} />;
+  if (form) return <IncomeForm desk={desk} was={form === "new" ? null : form} day={month === monthOf(today) ? today : `${month}-01`} onTyped={onTyped} onBack={data?.count ? () => setForm(null) : onClose} onSaved={(e) => { if (monthOf(e.date) !== month || !data?.count) onClose(); else setForm(null); }} remove={(e) => { setForm(null); remove(e); }} />;
 
   const decimals = columnDecimals(data?.entries.map((e) => minor(e.amount)) ?? [], money.cash);
   return (
@@ -56,10 +56,12 @@ export function MoneyInDialog({ desk, month, open, version, onClose }: { desk: D
   );
 }
 
-function IncomeForm({ desk, was, day, onBack, onSaved, remove }: { desk: Desk; was: IncomeOut | null; /** The day of a new one. */ day: string; onBack: () => void; onSaved: (e: IncomeOut) => void; remove: (e: IncomeOut) => void }) {
+function IncomeForm({ desk, was, day, onTyped, onBack, onSaved, remove }: { desk: Desk; was: IncomeOut | null; /** The day of a new one. */ day: string; onTyped?: ((on: boolean) => void) | undefined; onBack: () => void; onSaved: (e: IncomeOut) => void; remove: (e: IncomeOut) => void }) {
   const { money, setup } = desk, kept = was ? minorOf(was.amount, money) : 0, written = was ? toDecimal(kept, money.cash).toFixed(decimalsToShow(kept, money.cash, true)) : "";
   const [amount, setAmount] = useState(written), [what, setWhat] = useState(was?.what ?? ""), [date, setDate] = useState(was?.date ?? day);
   const [problem, setProblem] = useState<{ amount?: string; date?: string; other?: string }>({}), [busy, setBusy] = useState(false);
+  const changed = amount !== written || what !== (was?.what ?? "") || date !== (was?.date ?? day);
+  useEffect(() => { onTyped?.(changed); return () => onTyped?.(false); }, [changed]);
   async function save(): Promise<void> {
     if (busy) return;
     const read = was && amount === written ? { minor: kept } : readMoney(amount, money.cash);
