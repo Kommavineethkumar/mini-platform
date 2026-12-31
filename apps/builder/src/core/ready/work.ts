@@ -153,7 +153,9 @@ const leave: ReadySpec = {
   description: "Who is away and when, and how many days each person has left.",
   tables: {
     people: { one: "person", many: "people", title: "name", fields: { name: "text!", daysAYear: "number", notes: "long" } },
-    leave: { one: "time off", many: "time off", title: "what", fields: { person: "link!: people", what: "text", from: "date!", until: "date!", answer: "choice: Asked | Agreed" } },
+    leave: { one: "time off", many: "time off", title: "what", fields: { person: "link!: people", what: "text", from: "date!", until: "date!", dayPart: "choice: Whole days | Mornings only | Afternoons only", answer: "choice: Asked | Agreed" }, labels: { dayPart: "How much of each day" } },
+    extra: { one: "extra days", many: "extra days", title: "why", fields: { person: "link!: people", days: "number!", year: "text!", why: "text", broughtFrom: "text" }, labels: { year: "For the year", why: "What for" } },
+    holidays: { one: "day off for all", many: "days off for all", title: "what", fields: { what: "text!", day: "date!" } },
   },
   main: "leave",
   views: {
@@ -162,22 +164,26 @@ const leave: ReadySpec = {
       search: js('(r) => [nameOf("people", r.person), r.what]'), sort: js('byDate("from")'), group: js('(r) => (r.from <= today() ? "Away today" : "Next 7 days")'),
       empty: ["Everyone is in this week", "Time off shows here while it lasts."] },
     calendar: { kind: "month", label: "Month", about: "all time off on a calendar; press a day to add some", table: "leave", date: "from", end: "until", tint: js('(r) => nameOf("people", r.person)'), day: js("(date) => ({ from: date, until: date })") },
-    people: { kind: "list", label: "People", cards: true, about: "each person and the days they have left", table: "people", search: js("(r) => [r.name, r.notes]"), sort: js('byName("name")'),
+    people: { kind: "list", label: "People", cards: true, top: js("yearBar"), about: "each person and the days they have left, for this year or another one", table: "people", search: js("(r) => [r.name, r.notes]"), sort: js('byName("name")'),
       empty: ["No people yet", "Add each person with the days they have for the year."] },
     all: { kind: "list", label: "All time off", about: "every booking, with a filter by person", table: "leave", search: js('(r) => [nameOf("people", r.person), r.what]'),
       filters: { Person: js('(r) => nameOf("people", r.person)'), Answer: js("(r) => r.answer") }, sort: js('(a, b) => (a.until < today()) - (b.until < today()) || byDate("from")(a, b)'),
       group: js('(r) => (r.until < today() ? "Over" : "Now and coming")'), empty: ["No time off yet", "Add the first one, for a person and its first and last day."] },
+    holidays: { kind: "list", label: "Days off for all", about: "public holidays and other days nobody works, which cost no leave", table: "holidays", search: js("(r) => [r.what]"), sort: js('(a, b) => (a.day < today()) - (b.day < today()) || byDate("day")(a, b)'),
+      group: js('(r) => (r.day < today() ? "Over" : r.day.slice(0, 4))'), empty: ["No days off for all yet", "Add public holidays. A day here is taken off nobody's leave."] },
   },
   show: {
-    people: { lead: js("(r) => face(r.name)"), sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
-    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), count(workdays(r).length, "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
+    people: { lead: js("(r) => face(r.name)"), sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked ${inYear()}` : `${daysLeft(r)} of ${allDays(r)} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
+    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), r.dayPart !== "Whole days" && r.dayPart?.toLowerCase(), count(daysOf(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
+    extra: { title: js('(r) => `${count(r.days, "day", "days")} for ${r.year}`'), sub: js('(r, from) => line(from !== "people" && nameOf("people", r.person), r.why)') },
+    holidays: { lead: js("(r) => leaf(r.day)"), sub: js('(r) => written(asDate(r.day), { weekday: "long", day: "numeric", month: "long", year: "numeric" })') },
   },
   pages: {
     people: { figures: js(`(r) => [
-      ...(r.daysAYear === null ? [] : [["Days left", r.daysAYear - daysOff(r.id), \`of \${r.daysAYear} this year\`]]),
-      ["Agreed", daysOff(r.id, "Agreed"), "days this year"],
-      ["Asked for", daysOff(r.id, "Asked"), "days this year"],
-    ]`), facts: ["daysAYear"], texts: ["notes"], lists: [{ table: "leave", by: "person", sort: js('newestFirst("from")'), empty: "No time off yet." }] },
+      ...(r.daysAYear === null ? [] : [["Days left", daysLeft(r), \`of \${allDays(r)} \${inYear()}\`]]),
+      ["Agreed", daysOff(r.id, "Agreed"), \`days \${inYear()}\`],
+      ["Asked for", daysOff(r.id, "Asked"), \`days \${inYear()}\`],
+    ]`), facts: ["daysAYear"], texts: ["notes"], lists: [{ table: "leave", by: "person", sort: js('newestFirst("from")'), empty: "No time off yet." }, { table: "extra", by: "person", sort: js("(a, b) => b.year.localeCompare(a.year)"), empty: "Days brought over from last year, or given on top, go here." }] },
   },
   hues: { Asked: HUE.amber, Agreed: HUE.green, Away: HUE.violet },
   headline: js(`() => {
@@ -191,17 +197,57 @@ function inWorkdays(n) {
   return inDays(day);
 }
 const isAway = (r) => r.from <= today() && r.until >= today();
-/** Monday to Friday, both ends counted. With a year, only the days in that year. */
+/** The days nobody works, which are taken off nobody's leave. */
+const forAll = () => once("for all", () => new Set(rows("holidays").map((r) => r.day)));
+/** Monday to Friday, both ends counted, without the days off for all. With a year, only the days in that year. */
 function workdays({ from, until }, year = "") {
   const all = [];
-  for (const d = asDate(from), last = asDate(until); d <= last; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && dayOf(d).startsWith(year)) all.push(dayOf(d));
+  for (const d = asDate(from), last = asDate(until); d <= last; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && dayOf(d).startsWith(year) && !forAll().has(dayOf(d))) all.push(dayOf(d));
   return all;
 }
-/** The working days a person has booked this year: all of them, or only the ones with this answer. A day that two bookings have in common is one day. */
-const daysOff = (person, answer) => new Set(linked("leave", "person", person).filter((r) => !answer || r.answer === answer).flatMap((r) => workdays(r, today().slice(0, 4)))).size;
+/** What a booking takes of each day: 1 the morning, 2 the afternoon, 3 both. */
+const takes = (r) => ({ "Mornings only": 1, "Afternoons only": 2 })[r.dayPart] || 3;
+const daysOf = (r) => workdays(r).length * (takes(r) === 3 ? 1 : 0.5);
+const thisYear = () => today().slice(0, 4);
+/** The year the days are counted for: this one, until another is picked above People. */
+let picked = null;
+const year = () => picked || thisYear();
+const inYear = () => (year() === thisYear() ? "this year" : \`in \${year()}\`);
+/** The working days a person has booked in a year: all of them, or only the ones with this answer. What two bookings have in common counts once. */
+function daysOff(person, answer, y = year()) {
+  const took = new Map();
+  for (const r of linked("leave", "person", person)) if (!answer || r.answer === answer) for (const d of workdays(r, y)) took.set(d, took.get(d) | takes(r));
+  return [...took.values()].reduce((n, t) => n + (t === 3 ? 1 : 0.5), 0);
+}
+/** The days a person has in a year with the extra ones. Days brought over on two computers at once count once. */
+function allDays(r, y = year()) {
+  const own = linked("extra", "person", r.id).filter((x) => x.year === y), over = own.filter((x) => x.broughtFrom);
+  return total([...own.filter((x) => !x.broughtFrom), ...over.slice(0, 1)], (x) => x.days) + (r.daysAYear || 0);
+}
+const daysLeft = (r, y = year()) => allDays(r, y) - daysOff(r.id, "", y);
+/** Above People: which year it is about, and what is left from the one before, brought over with one press. */
+function yearBar() {
+  if (!rows("people").length) return null;
+  const now = year(), before = String(now - 1);
+  const step = (words, by) => {
+    const el = button(words, "", () => { picked = String(Number(now) + by); draw(); });
+    el.dataset.key = words;
+    return el;
+  };
+  // Only people who were here then, once that year is over.
+  const over = before < thisYear() && mini.can("add", "extra") && !rows("extra").some((x) => x.year === now && x.broughtFrom)
+    ? rows("people").filter((r) => !r.demo && r.daysAYear !== null && dayOf(new Date(r.createdAt)) < \`\${now}-01-01\`).map((r) => [r, daysLeft(r, before)]).filter(([, n]) => n > 0) : [];
+  const bring = button(\`Bring over what is left from \${before}\`, "", () => {
+    const added = over.map(([r, days]) => TABLES.extra.add({ person: r.id, days, year: now, why: \`Left from \${before}\`, broughtFrom: before }));
+    undoToast(\`Brought over for \${count(added.length, "person", "people")}. Change it on a person's page\`, () => { for (const x of added) TABLES.extra.remove(x.id); });
+  });
+  bring.dataset.key = "bring";
+  return make("div", "toolbar bar", make("h2", "grow", now), ...(over.length ? [bring] : []), step("Year before", -1), step("Next year", 1));
+}
 const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWords(r.from)} to \${dateWords(r.until)}\`);`),
-  fresh: { leave: js("() => ({ from: today(), until: today() })"), people: js("() => ({ daysAYear: 25 })") },
-  check: { leave: js('(v) => (v.until < v.from ? "The last day is before the first day." : asDate(v.until) - asDate(v.from) > 366 * 86400000 ? "That is more than a year. Check the dates." : "")') },
+  fresh: { leave: js("() => ({ from: today(), until: today() })"), people: js("() => ({ daysAYear: 25 })"), extra: js("() => ({ year: year() })") },
+  own: { extra: ["broughtFrom"] },
+  check: { extra: js('(v) => (/^\\d{4}$/.test(v.year) ? "" : "Give the year in four figures, like 2027.")'), leave: js('(v) => (v.until < v.from ? "The last day is before the first day." : asDate(v.until) - asDate(v.from) > 366 * 86400000 ? "That is more than a year. Check the dates." : "")') },
   widget: js(`(own) => {
   // The days are written out, so the widget stays right when the app is not opened for a while.
   const next = own("leave").filter((r) => r.until >= today()).sort(byDate("from"));
@@ -213,7 +259,7 @@ const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWord
     people: [
       { id: "a1", name: "Aroha Williams", daysAYear: 25, notes: "" },
       { id: "a2", name: "Elif Yilmaz", daysAYear: 25, notes: "" },
-      { id: "a3", name: "Kwame Mensah", daysAYear: 28, notes: "Three days came over from last year." },
+      { id: "a3", name: "Kwame Mensah", daysAYear: 25, notes: "" },
       { id: "a4", name: "Mateo Silva", daysAYear: 20, notes: "Works Monday to Thursday." },
       { id: "a5", name: "Priya Nair", daysAYear: 25, notes: "" },
     ],
@@ -224,11 +270,12 @@ const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWord
       { person: "a5", from: working(11), until: working(12), what: "Long weekend", answer: "Agreed" },
       { person: "a3", from: working(-16), until: working(-12), what: "Holiday", answer: "Agreed" },
     ],
+    extra: [{ person: "a3", days: 3, year: js("thisYear()"), why: "Left from last year" }],
   },
   plan: {
     who: "A small team that plans around each other's time off.",
-    features: ["Add, edit and remove time off, with Undo; press a day on the calendar to start from it", "See who is away today and in the next 7 days", "Open a person to see the days they have left and all their time off", "Filter all time off by person or answer"],
-    rules: ["A day counts when it is Monday to Friday; both the first and the last day count", "Days left: the days a year less the working days booked in this year, asked for or agreed", "The last day cannot be before the first"],
+    features: ["Add, edit and remove time off, with Undo; press a day on the calendar to start from it", "See who is away today and in the next 7 days", "Open a person to see the days they have left and all their time off", "Filter all time off by person or answer", "Book mornings or afternoons only; each counts as half a day", "Look at the days of another year, and bring over what was left from the year before, for everybody with one press; give a person extra days", "Keep public holidays, which are taken off nobody's leave"],
+    rules: ["A day counts when it is Monday to Friday and no day off for all; both the first and the last day count", "Days left: the days a year and the extra days of that year, less the working days booked in it, asked for or agreed", "The last day cannot be before the first"],
     widget: "who is away now and next, with the dates", doneWhen: ["Adding two working days for a person lowers their days left by 2; Undo puts them back"],
   },
 };

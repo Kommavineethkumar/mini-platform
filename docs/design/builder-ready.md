@@ -127,6 +127,9 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   counts as spent, and paying the rent puts the next one under To pay. An expense written down as already paid can come back too. A standing
   order comes back once it is delivered, not paid yet. What was in it stays with the delivered one, so an order with nothing in it offers
   what that customer had the last time (`start` on a linked list: what stands under its words while it is empty).
+- **Team leave goes on in the new year.** People can be looked at for any year. A booking may take only the mornings or the afternoons, which
+  is half of each day, and a day in Days off for all (a public holiday) is taken off nobody's leave. Extra days are records of their own, each
+  for one year, so what is left over from the year before is brought over with one press, and changed where a team allows fewer.
 - **A rota copies its week instead.** It is planned ahead and no shift is ever "done", so nothing could start the next one. "Same again next
   week" adds the shifts of these 7 days a week later, leaves out those that are there, and leaves the person out who has another shift then.
 - **Without work that comes back, on purpose:** apps where each record happens once (Customers, Hiring, Interviews, Job search, Decisions,
