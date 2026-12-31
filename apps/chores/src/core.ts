@@ -156,8 +156,8 @@ export function soonDays(every: number, unit: Unit): number {
 /** "every 3 months", "every Monday", "every 2 weeks on Friday", "every month on the 15th". */
 export const rhythmWords = ({ every, unit, fixed }: Pick<Chore, "every" | "unit" | "fixed">): string =>
   (!fixed ? rhythmText(every, unit) : unit === "week" && every === 1 ? `every ${dayWords(fixed)}` : `${rhythmText(every, unit)} on ${dayWords(fixed)}`);
-/** The same as `parseRhythm` reads it back, with the first day of one that nobody has done yet. */
-export const rhythmKept = (c: Pick<Chore, "every" | "unit" | "fixed" | "log">): string => `${c.every} ${c.unit}${c.fixed ? ` on ${dayWords(c.fixed)}${c.fixed.from && !c.log.length ? ` from ${c.fixed.from}` : ""}` : ""}`;
+/** The same as `parseRhythm` reads it back, with its first day: one marked done meanwhile may be put back to not done. */
+export const rhythmKept = (c: Pick<Chore, "every" | "unit" | "fixed">): string => `${c.every} ${c.unit}${c.fixed ? ` on ${dayWords(c.fixed)}${c.fixed.from ? ` from ${c.fixed.from}` : ""}` : ""}`;
 
 export type Status = "due" | "soon" | "later" | "paused";
 

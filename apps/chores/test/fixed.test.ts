@@ -128,6 +128,18 @@ describe("through the actions", () => {
     await run("chores.done.v1", { id });
     expect((await list())[0]).toMatchObject({ due: "2027-01-11" });
   });
+  it("is put back after it was marked done, with the first day it had", async () => {
+    const { chore: { id } } = await run("chores.add.v1", { name: "Bins", rhythm: "every Monday" }), back = async (u: { action: string; input: unknown } | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
+    host.clock.set(new Date(2027, 0, 2, 10));
+    const other = (await run("chores.update.v1", { id, rhythm: "every Tuesday" })).undo, done = (await run("chores.done.v1", { id })).undo;
+    // The change first, though the chore was done after it.
+    await back(other); expect((await list())[0]).toMatchObject({ rhythm: "every Monday" });
+    await back(done); expect((await list())[0]).toMatchObject({ rhythm: "every Monday", due: "2026-12-28", status: "due" });
+    // And one that was done already when it was changed.
+    const again = (await run("chores.done.v1", { id })).undo, plain = (await run("chores.update.v1", { id, rhythm: "every week" })).undo;
+    await back(plain); await back(again);
+    expect((await list())[0]).toMatchObject({ due: "2026-12-28", status: "due" });
+  });
   it("is in Schedule on its day", async () => {
     await run("chores.add.v1", { name: "Bins", rhythm: "every Monday", lastDone: "2026-12-22" });
     const { dates } = await host.run<{ dates: { day: string; detail?: string }[] }>(worker, "chores.dates.list.v1", { from: "2026-12-01", to: "2027-01-31" }, { actor: { kind: "app", appId: "dev.mini.schedule" } });
