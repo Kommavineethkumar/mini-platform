@@ -89,9 +89,9 @@ it("is read and written that way through the room, and the same entry stays the 
     expect(e && dates(e.value)).toEqual(["2027-03-10", "2027-03-11"]);
     expect(room.entries()[0]).toBe(e);
     const saved = await room.update("e", { ...(e?.value as ScheduleEvent), title: "Trip" }, { ifSeq: 4 });
-    expect(wrote).toHaveBeenLastCalledWith("e", { ...kept, title: "Trip" }, { ifSeq: 4 });
+    expect(wrote).toHaveBeenLastCalledWith("e", { ...kept, title: "Trip", host: { ...asha, zone: kept.zone } }, { ifSeq: 4 });
     expect(dates(saved.value)).toEqual(["2027-03-10", "2027-03-11"]);
     await room.batch([{ op: "set", id: "new", value: offsite([2027, 3, 1]), ifSeq: 0 }, { op: "del", id: "e" }]);
-    expect(wrote).toHaveBeenLastCalledWith([{ op: "set", id: "new", value: { ...offsite([2027, 3, 1]), zone: "America/New_York" }, ifSeq: 0 }, { op: "del", id: "e" }]);
+    expect(wrote).toHaveBeenLastCalledWith([{ op: "set", id: "new", value: { ...offsite([2027, 3, 1]), zone: "America/New_York", host: { ...asha, zone: "America/New_York" } }, ifSeq: 0 }, { op: "del", id: "e" }]);
   } finally { if (prior === undefined) delete process.env.TZ; else process.env.TZ = prior; }
 });

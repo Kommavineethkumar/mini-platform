@@ -3,9 +3,45 @@
 // same dates for everyone. Read here, such an event has the midnights of this device and names no zone, so everything that looks at
 // it takes it for the whole days it is; written, it has those of the zone it was in. An older Mini reads and writes it as before.
 import type { CollabEntry, CollabRoom } from "@mini/sdk";
-import { atClock, clockZone, dayOn, eventProblem, type ScheduleEvent, type Span, type Stored } from "./model";
+import { LIMITS, addDays, atClock, clockZone, dayFromKey, dayKey, dayOn, eventProblem, indexOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { whereOf } from "./where";
 import { isWholeDays } from "./wholeDays";
-import { zoneHere } from "./zoneTime";
+import { knowsZone, zoneHere } from "./zoneTime";
+
+type HostKept = Person & { zone?: unknown; where?: unknown; skipped?: unknown };
+/**
+ * The event as a shared schedule holds it. The form of an older Schedule (before 27 December 2026) writes only the fields it knows, so a
+ * teammate's new title there took the place and the time zone off for everyone. It does hand the stored host on as it is, so both stand
+ * there too (as `from` does, origin.ts), and with them the deleted days this version knows of. Only written by `onHost` and read by `offHost`: nothing else in the app sees them there.
+ */
+export function onHost(e: ScheduleEvent): ScheduleEvent {
+  const { zone: _zone, where: _where, skipped: _skipped, ...host } = e.host as HostKept;
+  return { ...e, host: { ...host, ...(e.where ? { where: e.where } : {}), ...(e.zone ? { zone: e.zone, ...(e.skipped?.length ? { skipped: e.skipped } : {}) } : {}) } as Person };
+}
+/**
+ * A day that an older Schedule deleted is named as it is on the clock there: Monday, for the Tuesday of the series. Where the series has
+ * nothing on that day it can only be the one before or after, and that one goes for everyone. The old name stays for the older ones.
+ */
+function withDaysDeleted(e: ScheduleEvent, known: unknown): ScheduleEvent {
+  const has = (day: number) => indexOfDay(e, day) !== null, meant = (e.skipped ?? []).flatMap((key) => {
+    const day = dayFromKey(key);
+    if (day === null || (Array.isArray(known) && known.includes(key)) || has(day)) return [];
+    const beside = [addDays(day, -1), addDays(day, 1)].filter(has);
+    return beside.length === 1 ? beside.map(dayKey) : [];
+  });
+  return meant.length ? { ...e, skipped: [...new Set([...(e.skipped ?? []), ...meant])].sort().slice(-LIMITS.skipped) } : e;
+}
+/** The event with its place and its zone back where they belong. A zone that no longer fits what the event became there is left out. */
+export function offHost(e: ScheduleEvent): ScheduleEvent {
+  const kept = (e as Partial<ScheduleEvent> | null)?.host as HostKept | undefined;
+  if (!kept || typeof kept !== "object" || !("zone" in kept || "where" in kept)) return e;
+  const { zone, where, skipped, ...host } = kept;
+  const next = { ...e, host, ...(typeof where === "string" && where && where.length <= LIMITS.where && !whereOf(e) ? { where } : {}) };
+  if (!knowsZone(zone)) return next;
+  const there = e.zone === undefined ? { ...next, zone } : next, repeats = (e.repeat ?? "none") !== "none";
+  if (e.zone === undefined && !((repeats || datesOf(there)) && eventProblem(there) === null)) return next;
+  return repeats ? withDaysDeleted(there, skipped) : there;
+}
 
 /** The first and the day after the last date of an event that is whole days in its own zone, as days here; null for any other. */
 function datesOf(e: ScheduleEvent): Span | null {
@@ -15,8 +51,8 @@ function datesOf(e: ScheduleEvent): Span | null {
 }
 
 /** The event as it is on this device. */
-export function daysHere(e: ScheduleEvent): ScheduleEvent {
-  const dates = datesOf(e);
+export function daysHere(stored: ScheduleEvent): ScheduleEvent {
+  const e = offHost(stored), dates = datesOf(e);
   if (!dates) return e;
   const { zone: _zone, ...rest } = e;
   return { ...rest, ...dates };
@@ -48,7 +84,7 @@ export function withDaysHere(room: Room): Room {
     }
     return is;
   };
-  const kept = (id: string, value: ScheduleEvent) => daysKept(value, room.get(id)?.value);
+  const kept = (id: string, value: ScheduleEvent) => { const before = room.get(id)?.value; return onHost(daysKept(value, before && offHost(before))); };
   const own: Partial<Room> = {
     get: (id) => { const e = room.get(id); return e && here(e); },
     entries: () => room.entries().map(here),

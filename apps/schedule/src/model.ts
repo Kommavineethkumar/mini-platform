@@ -39,8 +39,8 @@ export interface ScheduleEvent {
   notes?: string;
   /** An https link to join somewhere outside Mini. */
   link?: string;
-  /** Where it is, in the person's own words: a room or an address (where.ts). How long the way there takes is never here (travel.ts). A
-   *  version from before it leaves it as it is. */
+  /** Where it is, in the person's own words: a room or an address (where.ts). How long the way there takes is never here (travel.ts). The
+   *  form of a version from before it writes an event without it, so on a shared schedule it stands on the host too (`onHost`, daysHere.ts). */
   where?: string;
   /**
    * Absent means "none". A monthly series falls on the day of the month it starts on, or on the last day of a month
@@ -154,7 +154,9 @@ export function eventProblem(value: unknown): string | null {
   if (Array.isArray(skipped) && skipped.length > LIMITS.skipped) return `At most ${LIMITS.skipped} days can be skipped. Delete the whole series instead.`;
   if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
   if (about !== undefined && !isAbout(about)) return "What this event is for is not valid.";
-  if (repeat !== undefined && repeat !== "none") {
+  // Saved in an older Schedule, it says its zone on its host alone (daysHere.ts): it is right when it is on that clock.
+  const onHost = (host as Person & { zone?: unknown }).zone;
+  if (repeat !== undefined && repeat !== "none" && !(zone === undefined && knowsZone(onHost) && eventProblem({ ...value, zone: onHost }) === null)) {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
     // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
     // All of it on the clock the series keeps: Monday morning in Sydney is still Sunday in New York, and is a weekday there too.
