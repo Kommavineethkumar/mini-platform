@@ -156,6 +156,10 @@ describe("words", () => {
     expect(rangeLabel(at(5, 10), at(5, 11, 30))).toBe("10 – 11:30 AM");
     expect(rangeLabel(at(5, 11, 30), at(5, 12, 30))).toBe("11:30 AM – 12:30 PM");
     expect(rangeLabel(at(5, 9), at(5, 10, 30), false)).toBe("09:00 – 10:30");
+    // Until midnight, and past it: not the morning that "9 – 12 AM" would be.
+    expect(rangeLabel(at(5, 9), at(6, 0))).toBe("9 AM – 12 AM");
+    expect(rangeLabel(at(5, 11), at(6, 1))).toBe("11 AM – 1 AM");
+    expect(rangeLabel(at(5, 0), at(5, 11, 45))).toBe("12 – 11:45 AM");
   });
 });
 
