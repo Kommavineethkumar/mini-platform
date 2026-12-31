@@ -30,6 +30,26 @@ describe("working a report out", () => {
     expect(said(about.result(part({ by: "firm", look: "bars" }), "all", rows([visit("a"), visit("b"), visit("c", { firm: "f1" }), visit("d", { firm: "gone" })], firms), NOW))).toEqual([["Harbor", 1], ["No firm", 3]]);
   });
 
+  it("counts a record once where it says one thing twice, or several of what is drawn as one", () => {
+    const list = [visit("two", { tags: ["Red", "red"], hours: 5 }), ...Array.from({ length: 12 }, (_, i) => visit(`v${i}`, { tags: i === 0 ? ["t10", "t11"] : [`t${i}`], hours: 1 }))];
+    const r = about.result(part({ by: "tags", look: "bars" }), "all", rows(list), NOW);
+    expect(r.rows.find((x) => x.label === "Red")).toMatchObject({ value: 1, many: 1 });
+    for (const x of [...r.rows, ...r.chart]) expect([x.label, x.value]).toEqual([x.label, about.behind(x).length]);
+    const hours = about.result(part({ by: "tags", look: "bars", of: "hours" }), "all", rows(list), NOW);
+    for (const x of [...hours.rows, ...hours.chart]) expect([x.label, x.value]).toEqual([x.label, about.behind(x).reduce((n, v) => n + Number(v.hours), 0)]);
+  });
+
+  it("keeps the latest records in days however old the first one is, and takes a moment by this computer's clock", () => {
+    const old = [visit("born", { day: "1987-05-01" }), visit("new", { day: "2026-12-14" })];
+    const r = about.result(part({ by: "day", look: "line", per: "day" }), "all", rows(old), NOW);
+    expect(r.rows.reduce((n, x) => n + (x.value ?? 0), 0)).toBe(2);
+    expect(r.chart.reduce((n, x) => n + (x.value ?? 0), 0)).toBe(1);
+    const calls = tablesOf('<script type="application/json" data-mini-tables>{"calls":{"one":"call","fields":{"who":"text!","at":"text"}}}</script><script>mini.table("calls")</script>');
+    const late = new Date(2026, 11, 15, 0, 20), early = new Date(2026, 11, 14, 23, 40);
+    const got = reportTools(tools, REPORT_LIMITS, calls).result({ table: "calls", look: "figure" }, "2026-12-15..2026-12-15", () => [late, early].map((d, i) => ({ id: `c${i}`, createdAt: 1, updatedAt: 1, who: "x", at: d.toISOString() })) as unknown as AppRecord[], NOW);
+    expect(got.total).toBe(1);
+  });
+
   it("knows the records behind each number, also behind what is drawn as one and behind a stretch of time", () => {
     const list = Array.from({ length: 12 }, (_, i) => visit(`v${i}`, { tags: i === 0 ? ["t0", "t11"] : [`t${i}`], hours: i, day: `2026-12-${String((i % 3) + 1).padStart(2, "0")}` }));
     const ids = (r: AppRecord[]) => r.map((x) => x.id);

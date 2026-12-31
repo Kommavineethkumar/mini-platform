@@ -139,6 +139,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   const dayIn = (r: AppRecord, day: string): string => {
     const v = day === ADDED ? r.createdAt : (r as Record<string, unknown>)[day];
     if (typeof v === "number" && v > 0) return dayKey(new Date(v));
+    // A moment as a clock in Greenwich says it is another day here for some hours.
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})$/.test(v)) { const d = new Date(v); if (!Number.isNaN(d.getTime())) return dayKey(d); }
     return typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "";
   };
 
@@ -284,7 +286,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
           if (to) return names.has(s) ? { key: s, label: names.get(s) || say("Without a name") } : { key: "", label: none };
           // The same word in other letters is the same group.
           return s ? { key: s.toLowerCase(), label: s } : { key: "", label: none };
-        });
+        }).filter((x, i, all) => all.findIndex((o) => o.key === x.key) === i);
       },
     };
   };
@@ -451,7 +453,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const from = when && when.from !== "0000" ? when.from : (days[0] ?? today);
       const to = when ? [when.to, [last, today].sort()[1] as string].sort()[0] as string : day === ADDED && today > last ? today : last;
       const long = Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / 86_400_000) + 1;
-      const per = part.per ?? (long <= 31 ? "day" : long <= 183 ? "week" : long <= 1100 ? "month" : "year");
+      // In steps so small that they come to thousands the latest would find no place: such a stretch is told in larger ones.
+      const per = (part.per === "day" && long > 4000) || (part.per === "week" && long > 28_000) ? "month" : part.per ?? (long <= 31 ? "day" : long <= 183 ? "week" : long <= 1100 ? "month" : "year");
       const bins = new Map<string, AppRecord[]>();
       for (let b = binOf(from, per), n = 0, end = binOf(to, per); b <= end && n < 5000; b = nextBin(b, per), n++) bins.set(b, []);
       for (const [d, r] of dated) bins.get(binOf(d, per))?.push(r);
@@ -491,7 +494,11 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const rest = list.filter((x) => !top.includes(x));
       out.chart = top.map(({ label, value, many, rows }) => knows({ label, value, many }, rows));
       if (part.average) notes.push(say("The {0} highest are drawn. The table has all of them.", num(top.length)));
-      else out.chart.push(knows({ label: say("Other ({0})", num(rest.length)), value: rest.reduce((n, x) => n + (x.value ?? 0), 0), many: rest.reduce((n, x) => n + x.many, 0) }, [...new Set(rest.flatMap((x) => x.rows))]));
+      else {
+        // One that is in several of them is there once, in the number as in the list behind it.
+        const once = [...new Set(rest.flatMap((x) => x.rows))];
+        out.chart.push(knows({ label: say("Other ({0})", num(rest.length)), ...measureOf(part, once) }, once));
+      }
     }
     return out;
   };
