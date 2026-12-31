@@ -6,7 +6,7 @@
 import { appColour, faceOf, faceUrl, type IconChoice, reviveIcon } from "./appIcon";
 import { usedActions, usedChanges } from "./app/crossApp";
 import type { AppHeader } from "./app/format";
-import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, withApp } from "./app/history";
+import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, versionNow, withApp } from "./app/history";
 import { packDraft } from "./app/pack";
 import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
@@ -85,12 +85,12 @@ export function tookOf(d: Pick<Draft, "app" | "carried">): { took: TookAt[]; sin
 /** The app as it is now, or undefined when there is none to copy. */
 export async function parcelOf(d: Draft, shown = false, busy = false): Promise<CarryParcel | undefined> {
   if (!d.app || !d.projectId) return undefined;
-  const { html, header, head } = d.app, face = faceOf(d);
+  const { html, header } = d.app, face = faceOf(d);
   // A colour that comes from the project's id would be another one in the copy, whose id is new.
   const icon: IconChoice = { ...d.icon, ...(!face.drawn && !d.icon?.colour && !appColour(html) ? { colour: face.colour } : {}) };
   return {
     project: d.projectId, name: d.name.trim() || header.name, about: header.description || d.description, picture: faceUrl(face),
-    ...(Object.keys(icon).length ? { icon } : {}), ...(d.tour ? { tour: d.tour } : {}), header, html, number: head + 1, version: await snapshotSha(html),
+    ...(Object.keys(icon).length ? { icon } : {}), ...(d.tour ? { tour: d.tour } : {}), header, html, number: versionNow(d.app), version: await snapshotSha(html),
     keeps: deriveCaps(html, [], []).caps.includes("storage.kv"), uses: [...usedActions(html).ids, ...usedChanges(html).ids], fromTeam: Boolean(d.fromTeam), shown,
     ...(d.carried ? { origin: { workspace: d.carried.workspace, app: d.carried.app } } : {}), ...tookOf(d), ...(busy ? { busy } : {}),
     ...(d.sent?.some(isGiven) ? { given: true } : {}), ...(d.sent?.length ? { inMini: true } : {}),
@@ -213,7 +213,7 @@ export async function copiesOf(kv: KvLike, input: Partial<Record<keyof CopiesInp
     const changed = same ? false : shared ? shared.changed : source || at !== draft.carried?.version, news = !same && (shared?.news ?? true);
     const last = tookOf(draft).took.filter((t) => sameApp(t, input)).pop() ?? draft.carried;
     copies.push({
-      project, name: row.name, number: last?.number ?? app.head + 1, version: draft.carried?.version ?? at, changed, news, now: app.head + 1, at, ...(source ? { source } : {}), ...(source && gone ? { away: true as const } : {}), ...(draft.sent?.length ? { inMini: true as const } : {}),
+      project, name: row.name, number: last?.number ?? versionNow(app), version: draft.carried?.version ?? at, changed, news, now: versionNow(app), at, ...(source ? { source } : {}), ...(source && gone ? { away: true as const } : {}), ...(draft.sent?.length ? { inMini: true as const } : {}),
       // Worked out for the one that the window asks about.
       ...(!copies.length && changed && news ? { both: fits(app, shared, input) } : {}),
       ...(!copies.length && changed && !news && shared ? { newer: await parcelOf(here) } : {}),

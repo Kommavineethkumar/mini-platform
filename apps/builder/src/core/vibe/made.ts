@@ -6,7 +6,7 @@
 import { inOrder, type VibeResult, type VibeVerdict } from "@mini/types/vibe";
 import { afterTurn } from "../afterTurn";
 import { findApp } from "../appChange";
-import { commit, withApp } from "../app/history";
+import { commit, versionNow, withApp } from "../app/history";
 import { packDraft } from "../app/pack";
 import type { HostModel } from "../app/model";
 import { readStyle } from "../app/look";
@@ -67,7 +67,7 @@ async function look(model: HostModel, m: Pick<Made, "draft" | "style">): Promise
 }
 
 const said = ({ draft, place, style }: Made, r: VibeResult, next: string): MadeVibe => ({
-  draftId: draft.projectId, name: draft.name, version: draft.app.head + 1, verdict: r.verdict, style: style.name, found: listed(r), ...(r.reason ? { reason: r.reason } : {}),
+  draftId: draft.projectId, name: draft.name, version: versionNow(draft.app), verdict: r.verdict, style: style.name, found: listed(r), ...(r.reason ? { reason: r.reason } : {}),
   ...(place.check.mustPass ? { mustPass: true as const } : {}), next,
 });
 
