@@ -485,7 +485,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
 
     let rule: Rule | null = {};
     const ruleLine = one("RRULE");
-    if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
+    if (lines.some((l) => l.name === "RDATE" || l.name === "EXRULE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
     else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
     const clock = rule.repeat ? clockIn(startLine) : {};

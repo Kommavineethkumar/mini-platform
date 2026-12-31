@@ -82,6 +82,12 @@ describe("what other calendars write in an .ics file", () => {
     expect(notes("Use <b>bold</b>", "X-MINI-KIND:meeting")).toBe("Use <b>bold</b>");
   });
 
+  it("names an event with a rule for dates that are left out, instead of showing those dates", () => {
+    const { events, skipped } = read(calendar(...vevent("UID:x", "DTSTART:20261231T090000", "DTEND:20261231T100000", "RRULE:FREQ=DAILY", "EXRULE:FREQ=WEEKLY", "SUMMARY:Shift")));
+    expect(events).toEqual([]);
+    expect(skipped).toEqual([{ title: "Shift", reason: "It repeats in a way Schedule cannot show." }]);
+  });
+
   it("knows Outlook's names for time zones, and the longer ones of older tools", () => {
     const start = (zone: string) => read(calendar(...vevent("UID:x", `DTSTART;TZID=${zone}:20240205T150000`, `DTEND;TZID=${zone}:20240205T160000`, "SUMMARY:x"))).events[0]?.value.start;
     expect(start("India Standard Time")).toBe(Date.UTC(2024, 1, 5, 9, 30));
