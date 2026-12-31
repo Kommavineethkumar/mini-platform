@@ -1,0 +1,1 @@
+minor: Change the name of a finished block. A block left on pause overnight counts for the day you worked on it, days in a row no longer shrink on busy days, and an event just after midnight is known in the evening.

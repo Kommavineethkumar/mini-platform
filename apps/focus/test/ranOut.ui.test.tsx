@@ -146,3 +146,24 @@ it("the name of a block for a task is the task's, and is not changed here", asyn
   expect(root.querySelector(".fix-end input[type=time]")).not.toBeNull();
   expect(root.querySelector(".fix-name")).toBeNull();
 });
+
+it("a block left on pause overnight says since when, and finished the next day it counts for the day it was worked on", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 17, 40));
+  await mount(); await press("Start"); await go(12); await press("Pause");
+  expect(root.querySelector(".ends-since")).toBeNull();
+  act(() => render(null, root));
+  vi.setSystemTime(new Date(2027, 0, 1, 9, 0));
+  await mount();
+  expect(root.querySelector(".ends-since")?.textContent).toMatch(/^On pause since yesterday 5:52\sPM\. Finish early counts it for that day\.$/);
+  await press("Finish early");
+  expect(log()).toMatchObject([{ focusedMin: 12, completedAt: new Date(2026, 11, 31, 17, 52).toISOString() }]);
+  expect(root.querySelector(".recent time")?.textContent).toMatch(/^Yesterday 5:52\sPM$/);
+});
+
+it("a block paused, resumed the next day and finished then counts for that day", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 17, 40));
+  await mount(); await press("Start"); await go(12); await press("Pause");
+  act(() => render(null, root)); vi.setSystemTime(new Date(2027, 0, 1, 9, 0)); await mount();
+  await press("Resume"); await go(5); await press("Finish early");
+  expect(log()).toMatchObject([{ focusedMin: 17, completedAt: new Date(2027, 0, 1, 9, 5).toISOString() }]);
+});

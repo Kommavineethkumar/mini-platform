@@ -25,7 +25,7 @@ import { minutesLeft } from "./focusTogether";
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
 type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.widget.lengths.v1" | "focus.widget.abouts.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1" | "focus.break.start.v1" | "focus.break.end.v1", Action>;
-type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
+type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; /** When it was paused, while it is. */ pausedAt?: string; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
 const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
@@ -137,7 +137,9 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  }
  await disarm(c);
  // A block that ran out while Mini was closed is settled later, even days later: it counts on the day it ended.
- await record(c,s,at,i);
+ // One left on pause since an earlier day was worked on then, whenever it is finished.
+ const left = s.status === "paused" ? Date.parse(s.pausedAt ?? "") : Number.NaN;
+ await record(c,s,Number.isFinite(left) && dayKey(left) < dayKey(Date.now()) ? new Date(left).toISOString() : at,i);
  await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);
  return next;
@@ -171,8 +173,8 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  requireTimer(s, i.expectedTimer);
  if (!s || (s.status !== "active" && s.status !== "paused")) throw Object.assign(new Error("No active focus block"), { code: "conflict" });
  const ms=remaining(s); let next: Session;
- if(op === "pause") { if(s.status !== "active" || !ms) throw Object.assign(new Error("Cannot pause this block"), { code: "conflict" }); next={...s,status:"paused",remainingMs:ms}; }
- else if(op === "resume") { if(s.status !== "paused") throw Object.assign(new Error("Block is not paused"), { code: "conflict" }); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
+ if(op === "pause") { if(s.status !== "active" || !ms) throw Object.assign(new Error("Cannot pause this block"), { code: "conflict" }); next={...s,status:"paused",remainingMs:ms,pausedAt:new Date().toISOString()}; }
+ else if(op === "resume") { if(s.status !== "paused") throw Object.assign(new Error("Block is not paused"), { code: "conflict" }); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined,pausedAt:undefined}; }
  else if(op === "complete") { const session=await finish(c,s,i); if(!session) throw Object.assign(new Error("Focus block changed; try again"), { code: "conflict" }); return {session}; }
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
