@@ -2312,6 +2312,8 @@ export function App() {
   const toName = useToName();
   // Among icons the preview opens on a press or Enter, and follows the arrows from then on.
   const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
+  /** Rows that fit in the list, less the one that stays in sight. */
+  const rowsInSight = () => Math.max(1, Math.floor((listRef.current?.clientHeight || 11 * ROW_SIZE.pitch) / ((listRef.current?.querySelector<HTMLElement>(".file-row")?.offsetHeight || ROW_SIZE.pitch - ROW_SIZE.gap) + ROW_SIZE.gap)) - 1);
   const onListKey = (event: KeyboardEvent) => {
     if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
@@ -2357,10 +2359,12 @@ export function App() {
       showRow(named);
       return;
     }
-    if (hop || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
+    // A screenful at a time, with the cursor along: scrolling alone left it behind, and the next arrow went back to it.
+    const page = !typing && views.look !== "icons" && (event.key === "PageDown" || event.key === "PageUp") ? event.key === "PageDown" ? 1 : -1 : 0;
+    if (hop || (page && (!event.shiftKey || picking.on)) || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
       event.preventDefault();
       const at = shown.findIndex(item => item.path === current), gone = at < 0 && !hop && event.key.startsWith("Arrow") ? goneAt() : -1;
-      const index = gone >= 0 ? Math.max(0, Math.min(shown.length - 1, event.key === "ArrowUp" ? gone - 1 : gone)) : hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
+      const index = gone >= 0 ? Math.max(0, Math.min(shown.length - 1, event.key === "ArrowUp" ? gone - 1 : gone)) : page ? Math.max(0, Math.min(shown.length - 1, Math.max(0, at) + page * rowsInSight())) : hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
       const row = shown[index];
       if (!row) return;
       pointAtRow({ rows: shown, path: row.path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
