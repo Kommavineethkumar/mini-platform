@@ -77,6 +77,14 @@ it("counts by the second when it has a time", async () => {
   host.clock.advance(61_000); await act(async () => { for (const t of shell.ticks) t(); });
   expect(clock()).toBe("2days03hours28minutes59seconds");
 });
+it("stops at its moment, and does not count up as if there were time left", async () => {
+  await add("Party 24 December 10:01 am", { up: false }); await add("Stand-up 24 December 9 am", { every: "week" }); await mount(); await press("Party");
+  const tick = async (ms: number) => { host.clock.advance(ms); await act(async () => { for (const t of shell.ticks) t(); }); };
+  await tick(59_000); expect(root.querySelector(".cd-clock")?.textContent).toBe("00hours00minutes01seconds");
+  await tick(1000); expect(root.querySelector(".cd-clock")).toBeNull(); expect(root.querySelector(".cd-figure")?.textContent).toBe("Today");
+  await tick(3_600_000); expect(root.querySelector(".cd-clock")).toBeNull();
+  await press("All countdowns"); await press("Stand-up"); expect(root.querySelector(".cd-clock")).toBeNull(); expect(root.querySelector(".cd-figure")?.textContent).toBe("Today");
+});
 it("adds a step, ticks it, changes it and deletes it, each with a way back", async () => {
   await add("Wedding 6 June 2027"); await mount(); await press("Wedding");
   await press("Add step"); await primary(); expect(dialog()?.textContent).toContain("Say what the step is");
