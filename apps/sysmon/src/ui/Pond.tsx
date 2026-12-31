@@ -18,18 +18,19 @@ export type PondView = "pond" | "list" | "numbers";
 export const creaturePx = (size: number) => Math.round(28 + size * 52);
 
 function Body({ c }: { c: Creature }) {
-  return c.form === "fish" ? (
-    <svg class="body" viewBox="0 0 48 28" aria-hidden="true">
+  // The drift is the box's, not the drawing's: a browser moves a box by itself, but draws a moving <svg> again for every frame.
+  return <span class="body">{c.form === "fish" ? (
+    <svg viewBox="0 0 48 28" aria-hidden="true">
       <path d="M33 14 L46 4 L44 14 L46 24 Z" fill="currentColor" opacity=".8" />
       <ellipse cx="19" cy="14" rx="16" ry="10" fill="currentColor" />
       <circle cx="10" cy="11" r="2" class="eye" />
     </svg>
   ) : (
-    <svg class="body" viewBox="0 0 48 28" aria-hidden="true">
+    <svg viewBox="0 0 48 28" aria-hidden="true">
       <ellipse cx="24" cy="17" rx="21" ry="10" fill="currentColor" />
       <ellipse cx="18" cy="13" rx="8" ry="3" class="shine" />
     </svg>
-  );
+  )}</span>;
 }
 
 function PondPicture({ pond, open, onOpen, onPoint }: { pond: Pond; open: string | null; onOpen: (id: string) => void; onPoint: (id: string | null) => void }) {

@@ -146,4 +146,11 @@ describe("motion", () => {
       expect(css).toContain(`${root} .pond .fish .body { animation: none; }`);
     }
   });
+  it("what moves for ever is a box: a moving <svg> had the whole page styled and drawn again sixty times a second", () => {
+    const forever = [...css.matchAll(/^\.pond ([^{]+) \{[^}]*animation:[^;]*infinite/gm)].map((m) => m[1]);
+    expect(forever).toEqual([".fish .body", ".ring"]);
+    const pond = readFileSync(`${import.meta.dirname}/../src/ui/Pond.tsx`, "utf8");
+    expect(pond).toContain('<span class="body"');
+    expect(pond).not.toMatch(/<svg[^>]*class="(?:body|ring)/);
+  });
 });

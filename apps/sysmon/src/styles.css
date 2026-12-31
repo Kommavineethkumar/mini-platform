@@ -169,7 +169,7 @@ body.compact-view { background: var(--side); }
 .pond .creature.heavy { color: var(--warn-ink); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 65%, transparent)); }
 .pond .creature:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .pond .fish .body { animation: pond-drift var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
-.pond .creature .body { display: block; width: 100%; height: 100%; overflow: visible; }
+.pond .creature .body, .pond .creature .body svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .pond .creature.flip .body { transform: scaleX(-1); }
 .pond .creature .eye { fill: var(--raised); }
 .pond .creature .shine { fill: var(--raised); opacity: .35; }
