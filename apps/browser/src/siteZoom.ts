@@ -43,9 +43,10 @@ let loadingZooms: Set<string> | undefined;
 export async function loadSiteZooms() {
   const edited = new Set(pendingBySite.keys());
   loadingZooms = edited;
+  const ws = mini.context?.workspace;
   try {
     let saved = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom));
-    if (loadingZooms !== edited) return;
+    if (loadingZooms !== edited || mini.context?.workspace !== ws) return;
     // A startup snapshot can predate a local change. Restore other sites, but never undo a change or Reset.
     const current = siteZooms.peek();
     for (const key of edited) saved = withSiteZoomKey(saved, key, current[key] ?? 1);
@@ -102,8 +103,10 @@ export function startSiteZoom(): () => void {
   const seen = new Map<string, string | null>();
   let live = true, last: SiteZooms | undefined;
   let stop = () => {};
-  void loadSiteZooms().then(() => {
+  let ws = mini.context?.workspace;
+  const follow = () => {
     if (!live) return;
+    stop();
     stop = effect(() => {
       const list = tabs.value.tabs;
       const same = siteZooms.value === last;
@@ -121,11 +124,24 @@ export function startSiteZoom(): () => void {
       }
       for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
     });
+  };
+  const load = () => { const asked = ws; void loadSiteZooms().then(() => { if (asked === ws) follow(); }); };
+  load();
+  // Zoom is kept by workspace, as the tabs are: after a switch nothing is zoomed until that workspace's sites are read.
+  const stopContext = mini.on("context", () => {
+    const now = mini.context?.workspace;
+    if (now === ws) return;
+    ws = now;
+    stop();
+    seen.clear(); last = undefined;
+    pendingBySite.clear();
+    siteZooms.value = {};
+    load();
   });
   const stopStored = mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
     if (e.key === KV.siteZoom && e.appId === mini.app?.id && e.workspace === mini.context?.workspace) void followStored();
   });
-  return () => { live = false; stop(); stopStored(); };
+  return () => { live = false; stop(); stopContext(); stopStored(); };
 }
 /** Another window zoomed a site: the site's pages in this one take the zoom, and those that open next. */
 async function followStored(): Promise<void> {

@@ -167,6 +167,8 @@ export interface Turn {
   mine?: true;
   /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
   called?: string;
+  /** Its number, once older turns were let go and it no longer stands in the place its number says (core/app/history.ts `numberAt`). */
+  n?: number;
   /** What went with this change though its ask did not name it, in a few words each (core/app/kept.ts). Said under the change. */
   gone?: string[];
   /** Other people used the app when this change was made: what it means for them and for what they put in (core/app/sayFirst.ts). */

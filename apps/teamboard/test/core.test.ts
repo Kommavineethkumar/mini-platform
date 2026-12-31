@@ -206,6 +206,9 @@ describe("explain", () => {
     expect(explain({ code: "forbidden", message: "forbidden" })).toMatch(/view this board but not change it/);
     expect(explain({ code: "capability_not_granted", message: "x" })).toMatch(/not allowed to reach/);
     expect(explain({ code: "not_found", message: "Not found." })).toMatch(/no longer exists/);
+    expect(explain({ code: "not_found", message: "Task not found." })).toMatch(/may have been deleted/);
+    expect(explain({ code: "invalid_input", message: "This board has no column 'c_9f'. Columns: todo, done." })).toBe("That column is no longer on this board. Pick another one.");
+    expect(explain({ code: "invalid_input", message: "This board has no field 'f_1'." })).toContain("no longer on this board");
     expect(explain({ code: "network_error", message: "x" })).toMatch(/could not be reached/);
     expect(explain(new Error("plain"))).toBe("plain");
     expect(explain({})).toBeTruthy();

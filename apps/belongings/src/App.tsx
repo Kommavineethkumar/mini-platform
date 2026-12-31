@@ -14,6 +14,7 @@ import { belongings, explain } from "./api";
 import { currencyOf } from "@mini/types/currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog, PricesDialog, ImportDialog, AskDialog, BookDialog, BrokenDialog, CareDialog, CheckDialog, DayDialog, GoesDialog, RecallDialog, StepBackDialog, TellDialog, WantDialog, MoveDialog, SharedList, SharedPage, ThingForm, ThingPage } from "./later";
 import { ExportDialog } from "./ExportDialog";
+import { readSent, startOf } from "./fromApp";
 import { ExampleLine, exampleThing, FirstThing, focusFirst, isExample } from "./FirstThing";
 import { dateText, localDay } from "./days";
 import { type Picture, readPictures } from "./image";
@@ -104,6 +105,8 @@ export function App() {
   const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
   /** One of the person's own things, from what it is linked to in another app: it waits for the list too. */
   const [wanted, setWanted] = useState<string | null>(null);
+  /** A thing that another app hands over, until the form for it opens. */
+  const [bought, setBought] = useState(() => readSent(mini.view?.params, localDay(Date.now())));
   const toastId = useRef(0);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false);
   const close = () => setDialog(null);
@@ -134,7 +137,7 @@ export function App() {
   useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", aside: true, ready: !!list });
   useListMotion(first, NONE, { view: teamTab ? "team" : !rows.length ? "none" : onPlaces ? `places ${room ? `in ${room.key}` : ""}` : "", ready: !!list });
 
-  useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); }), []);
+  useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); const thing = readSent(p, localDay(Date.now())); if (thing) setBought(thing); }), []);
   useEffect(() => {
     if (!list) return;
     const soon = coming(list.things, list.today).length;
@@ -164,6 +167,14 @@ export function App() {
     if (isWantKey(sent)) return; // it is on the list, for as long as somebody looks for it
     if (shared.rowOf(sent)) setSharedKey(sent); else failed(new Error("That thing is no longer shared."));
   }, [sent, list, team, shared.state]);
+
+  // Its form opens once nothing else is: what is half written here is never put away for it.
+  useEffect(() => { if (bought && dialog) tell(`${bought.name ? `“${cut(bought.name, 40)}”` : "What you handed over"} waits. Finish or close what is open here first.`); }, [bought]);
+  useEffect(() => {
+    if (!bought || !list || dialog) return;
+    setBought(null); setOnTeam(false);
+    setDialog({ kind: "add", start: startOf(bought, list.currency) });
+  }, [bought, list, dialog]);
 
   /** In a wide pane the page opens after the whole list, so a thing opened with the keyboard takes it along; Escape brings it back. */
   const openThing = (id: string, keyboard: boolean) => { goAlong.current = keyboard; setOpenId(id); };

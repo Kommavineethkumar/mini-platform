@@ -10,6 +10,7 @@ const SMALL = "Item,Cost,Due\npear,10,2026-03-09\nfig,9,2025-12-01\napple,100,20
 const LONG = `Item,Cost\n${Array.from({ length: 400 }, (_, i) => `row ${i + 1},1`).join("\n")}\n`;
 const h = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, workspace: "one", listeners: new Map<string, Set<(v: unknown) => void>>(), read: vi.fn(), toast: vi.fn(), texts: {} as Record<string, string>, oversize: false }));
 vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
+  search: async () => ({ results: [{ path: "long.csv", kind: "file", size: 9, snippet: "row 390,1" }], truncated: false }),
   list: async (path: string) => ({ path, entries: Object.keys(h.texts).map((p) => ({ path: p, name: p, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false })) }),
   read: async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "At 2.9 MB, it is too large to show here." } : previewOf(path, h.texts[path]), revision: "r" }),
   recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
@@ -127,4 +128,38 @@ it("drops an answer that belongs to another workspace", async () => {
   await mount(".error-note, .mini-empty-panel[data-kind='error'], .mini-empty-panel");
   await vi.waitFor(() => expect(root.textContent).toContain("The workspace changed. Pick the file again."));
   expect(root.textContent).not.toContain("Secret");
+});
+
+it("shows the names in a long table that Excel on Windows saved with their own letters", async () => {
+  h.texts = { "long.csv": LONG };
+  // btoa gives one byte to a letter, as Windows does.
+  h.read.mockImplementation(async () => ({ data: btoa(LONG.replace("row 1,", "M\u00fcller,")), eof: true }));
+  await mount();
+  await vi.waitFor(() => expect(root.querySelector(".tv-count")?.textContent).toBe("400 rows"));
+  expect(firsts()[0]).toBe("M\u00fcller");
+});
+
+it("finds words in the rows of a long table that are out of sight", async () => {
+  h.texts = { "long.csv": LONG };
+  await mount();
+  const find = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
+  await find();
+  expect(document.activeElement).toBe(root.querySelector(".tv-find input"));
+  expect(root.querySelector(".find-bar")).toBeNull();
+  // Opened from a search by the words in it.
+  const box = root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]');
+  await act(async () => { if (box) { box.value = "row 390"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await vi.waitFor(() => expect(root.querySelector('[role="listbox"]')?.textContent).toContain("row 390,1"));
+  await act(async () => { root.querySelector<HTMLElement>('[role="option"][title="long.csv"]')?.click(); });
+  await vi.waitFor(() => expect(root.querySelector(".tv-count")?.textContent).toBe("1 of 400 rows"));
+  expect(firsts()).toEqual(["row 390"]);
+});
+
+it("says that Find looked only through the rows shown, where the rest of the file is not on the page", async () => {
+  h.settings = {}; h.texts = { "long.csv": LONG };
+  await mount(".csv-wrap table");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
+  const bar = root.querySelector<HTMLInputElement>(".find-bar input");
+  await act(async () => { if (bar) { bar.value = "row 390"; bar.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("No matches in the rows shown"));
 });

@@ -1,9 +1,9 @@
 // The find bar goes to a match while the person is still typing: the first one from where they were, so a match further down a long
 // file shows itself without a press of Next. Taking letters away again, or a text that is not in the file, goes back to that place.
 // Only what is typed or ticked in the bar itself moves the text, never a search that something else set.
-import { getSearchQuery, search, searchPanelOpen } from "@codemirror/search";
-import { EditorSelection, type Extension, type StateEffect } from "@codemirror/state";
-import { EditorView, type ViewUpdate, ViewPlugin } from "@codemirror/view";
+import { getSearchQuery, openSearchPanel, search, SearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
+import { EditorSelection, EditorState, type Extension, type StateEffect } from "@codemirror/state";
+import { EditorView, keymap, type ViewUpdate, ViewPlugin } from "@codemirror/view";
 
 /** Long enough that a word typed at speed moves the text once or twice, not at every letter. */
 export const NEAR_MS = 90;
@@ -55,5 +55,33 @@ const near = ViewPlugin.fromClass(class {
 
 const toMatch = (range: Parameters<typeof EditorView.scrollIntoView>[0]) => EditorView.scrollIntoView(range, { y: "nearest", yMargin: AROUND });
 
+/** CodeMirror's bar reads "\\n" and "\\t" as a new line and a Tab in a plain text too, so a path like C:\\new was never found. Only a pattern has such signs. */
+const asTyped = EditorState.transactionExtender.of((tr) => {
+  const asked = tr.effects.filter((e) => e.is(setSearchQuery)).at(-1)?.value as SearchQuery | undefined;
+  if (!asked || asked.regexp === !asked.literal) return null;
+  const { search, replace, caseSensitive, regexp, wholeWord } = asked;
+  return { effects: setSearchQuery.of(new SearchQuery({ search, replace, caseSensitive, regexp, wholeWord, literal: !regexp })) };
+});
+
+/** Longest selection that is looked for when the bar is opened, as CodeMirror has it. */
+const SELECTED_MAX = 100;
+/**
+ * Open the find bar, or go to it, with what is selected as the words to find. CodeMirror's own command drops what was typed to
+ * replace with, takes a selection as a pattern while Regex is on, and puts lines one after another into a field of one line.
+ */
+export function openFind(view: EditorView): boolean {
+  const { state } = view, { main } = state.selection, was = getSearchQuery(state), there = findingIn(view);
+  openSearchPanel(view);
+  const field = view.dom.querySelector<HTMLInputElement>(".cm-search [name=search]");
+  if (!there) { field?.focus(); field?.select(); }
+  if (there || main.empty) return true;
+  const said = main.to - main.from > SELECTED_MAX ? "" : state.sliceDoc(main.from, main.to);
+  const { caseSensitive, regexp, wholeWord, replace } = was;
+  const words = !said || said.includes("\n") ? was.search : regexp ? said.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&") : said;
+  view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: words, replace, caseSensitive, regexp, wholeWord, literal: !regexp })) });
+  field?.select();
+  return true;
+}
+
 /** The find bar over the text, for both the text being written and text only read. */
-export const findBar: Extension = [search({ top: true, scrollToMatch: toMatch }), near];
+export const findBar: Extension = [search({ top: true, literal: true, scrollToMatch: toMatch }), asTyped, near, keymap.of([{ key: "Mod-f", run: openFind, scope: "editor search-panel" }])];

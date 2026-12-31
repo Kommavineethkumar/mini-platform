@@ -92,7 +92,9 @@ export function useViews({ folder, workspace, narrow, plain }: { folder: string;
   };
   const change = (part: Partial<View>) => put(changeView(now.current, folder, part));
   const order = (view: View): Order | undefined => on && view.by ? { by: view.by, back: !!view.back } : undefined;
-  const state = useMemo(() => ({}), [on, plain, look, chosen.group, chosen.by, chosen.back, shut]);
+  // Past midnight what was under Today is under Yesterday.
+  const today = grouped && chosen.group === "date" ? new Date().toDateString() : "";
+  const state = useMemo(() => ({}), [on, plain, look, chosen.group, chosen.by, chosen.back, shut, today]);
   const last = useRef<{ groups: Arranged<Item>["groups"]; all: readonly Item[] }>({ groups: [], all: [] });
   const setLook = (next: Look) => { change({ look: next }); };
 

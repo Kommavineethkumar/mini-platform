@@ -17,11 +17,12 @@ const pagesState = signal<Record<string, { wvId?: string; loading: boolean; load
 const navigate = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ navigated: true }));
 const control = vi.fn(async (..._a: unknown[]) => {});
 const pageLeftBy = vi.fn((..._a: unknown[]) => {});
+const openTab = vi.fn(async (..._a: unknown[]) => {});
 
-vi.mock("../state", () => ({ settings, tabs: tabsState }));
+vi.mock("../state", () => ({ settings, tabs: tabsState, activeTab: { peek: () => tabsState.peek().tabs[0] } }));
 vi.mock("../pages", () => ({ pages: pagesState, webviewIdOf: (id: string) => pagesState.value[id]?.wvId, control }));
 vi.mock("../webview", () => ({ wv: { answerPermission: vi.fn(async () => ({})), navigate } }));
-vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn() }));
+vi.mock("../tabActions", () => ({ useOcclusion: () => {}, copyAndToast: vi.fn(), openTab }));
 vi.mock("../landing", () => ({ downloadsLandOn: signal(false), openShelf: vi.fn() }));
 vi.mock("../lookAgainPageSignIn", () => ({ pageLeftBy }));
 vi.mock("../mini", () => ({
@@ -128,12 +129,12 @@ const onTab = { id: "t1", url: PAGE, private: false, agent: false };
 const onPage = { wvId: "w1", loading: false };
 
 describe("canRetry", () => {
-  it("offers Try again only for a failed row whose page is still open and unchanged", () => {
-    expect(canRetry(failedRow("a.zip"), onTab, onPage)).toBe(true);
+  it("offers Try again for a failed or cancelled row whose page is still open and unchanged", () => {
+    for (const state of ["failed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(true);
   });
 
-  it("gives no retry for started, completed or cancelled rows", () => {
-    for (const state of ["started", "completed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
+  it("gives no retry for started or completed rows", () => {
+    for (const state of ["started", "completed"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
   });
 
   it("gives no retry when the organisation blocked the download", () => {
@@ -254,7 +255,7 @@ describe("Try again on a failed download", () => {
 
   it("shows Try again only on a retryable failed row", async () => {
     expect(await shows(failedRow("a.zip"))).toBe(1);
-    for (const over of [{ state: "completed" as const, path: "/x/a.zip" }, { state: "cancelled" as const }, { state: "started" as const }, { blocked: true }, { url: "blob:https://files.example/1" }]) {
+    for (const over of [{ state: "completed" as const, path: "/x/a.zip" }, { state: "started" as const }, { blocked: true }, { url: "blob:https://files.example/1" }]) {
       expect(await shows(failedRow("a.zip", over)), JSON.stringify(over)).toBe(0);
     }
     tabsState.value = { tabs: [] };
@@ -273,6 +274,33 @@ describe("Try again on a failed download", () => {
     expect(buttons().map((b) => b.textContent)).toEqual(["Try again"]);
   });
 
+  it("opens the link in a new tab when the page it came from is gone, as after Mini starts again", async () => {
+    const link = () => [...document.body.querySelectorAll("button")].filter((b) => b.textContent === "Open the link again");
+    live.downloads.value = [failedRow("a.zip")];
+    await mount();
+    expect(link()).toHaveLength(0); // Try again is there
+    render(null, root);
+    for (const over of [{ private: true }, { blocked: true }, { url: "blob:https://files.example/1" }, { state: "completed" as const, path: "/x/a.zip" }]) {
+      live.downloads.value = [failedRow("a.zip", { pageUrl: undefined, ...over })];
+      await mount();
+      expect(link(), JSON.stringify(over)).toHaveLength(0);
+      render(null, root);
+    }
+    live.downloads.value = [failedRow("a.zip", { pageUrl: undefined, tabId: "before-restart" })];
+    await mount();
+    await press(link()[0]);
+    expect(openTab).toHaveBeenCalledExactlyOnceWith("https://files.example/a.zip", { after: "t1", parentId: "t1" });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("says so while another window downloads it, with no way to fetch it twice or take it off the list", async () => {
+    live.downloads.value = [failedRow("a.zip", { runningAt: Date.now() }), failedRow("b.zip", { runningAt: Date.now(), pageUrl: undefined, tabId: "theirs" })];
+    await mount();
+    expect(rowText()).toContain("Downloading in another window");
+    expect(document.body.textContent).not.toMatch(/Failed|Try again|Open the link again|Clear/);
+    expect(document.body.querySelector('[aria-label^="Remove "]')).toBeNull();
+  });
+
   it("loads the same address in the same page once and removes the failed row", async () => {
     live.downloads.value = [failedRow("a.zip"), failedRow("b.zip")];
     await mount();
@@ -281,6 +309,14 @@ describe("Try again on a failed download", () => {
     expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/a.zip");
     expect(live.downloads.value.map((d) => d.name)).toEqual(["b.zip"]);
     expect(control).not.toHaveBeenCalled();
+  });
+
+  it("starts a cancelled download again, and its old row makes room for the new one", async () => {
+    live.downloads.value = [failedRow("a.zip", { state: "cancelled" }), failedRow("b.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/a.zip");
+    expect(live.downloads.value.map((d) => d.name)).toEqual(["b.zip"]);
   });
 
   it("says the Browser sent the page on, once, before the engine is told", async () => {

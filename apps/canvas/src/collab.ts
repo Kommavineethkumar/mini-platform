@@ -143,6 +143,12 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
   return ops;
 }
 
+/** What somebody is told whose change to a shape came just after a teammate's: what the teammate did, and what became of their own. */
+export function conflictWords(who: string, e: { mine: unknown; theirs: { value?: unknown } }): string {
+  if (e.theirs.value === undefined) return `${who} deleted this shape at the same time, so your change to it was not kept.`;
+  return `${who} changed this shape at the same time. ${e.mine === undefined ? "It was not deleted, and their change was kept." : "Their change was kept."}`;
+}
+
 /** The words in changes that the portal refused after they had waited for the connection: only what this person wrote, and the board does not say. */
 export function refusedTexts(writes: readonly { id: string; value?: unknown; base?: unknown }[], doc: Doc): string[] {
   const said = (v: unknown): string => { const t = (v as { text?: unknown } | null | undefined)?.text; return typeof t === "string" ? t : ""; };

@@ -566,6 +566,9 @@ export function explain(e: unknown): string {
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
   // Mini itself did not answer (it is starting again): said as such, on a personal board too, which has no portal.
   if (code === "network_error" && msg.startsWith("Could not reach the Mini host")) return "Mini did not answer. Wait a moment and try again.";
+  // The Portal names these by an id. The board was changed under what the person was doing.
+  if (code === "invalid_input" && msg.startsWith("This board has no column '")) return "That column is no longer on this board. Pick another one.";
+  if (code === "invalid_input" && msg.startsWith("This board has no field '")) return "A detail you changed is no longer on this board, so nothing was saved. Open the task again.";
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":
@@ -574,7 +577,7 @@ export function explain(e: unknown): string {
     case "network_error":
     case "upstream_error": return "The portal could not be reached. Check your connection and try again.";
     case "timeout": return "That took too long. Try again.";
-    case "not_found": return msg && !/^not found\.?$/i.test(msg) ? msg : "That no longer exists. It may have been deleted, or you may not have access to it any more.";
+    case "not_found": return msg && !/^(task )?not found\.?$/i.test(msg) ? msg : "That no longer exists. It may have been deleted, or you may not have access to it any more.";
     case "forbidden": return msg && msg !== "forbidden" ? msg : "You can view this board but not change it.";
     case "request_denied": return "That change was not allowed.";
     case "request_expired": return "Nobody answered the approval request in time.";

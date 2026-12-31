@@ -2766,6 +2766,10 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // so everyone is told only that their own lists are worth reading again.
         "project.share_offer" | "project.share_accept" | "project.share_decline" | "project.share_withdraw" | "project.share_level"
         | "project.share_end" => "org.tree_changed",
+        // Somebody asked to be let into a place, took that back, or was answered: whoever decides and the one who asked read their
+        // own lists again. A person who was let in finds the place there; nobody else is told who asked, or for what.
+        "workspace.access_request" | "workspace.access_request.withdraw" | "workspace.access_request.decide"
+        | "project.access_request" | "project.access_request.withdraw" | "project.access_request.decide" => "org.tree_changed",
         "milestone.create" => "milestone.created",
         "milestone.update" => "milestone.updated",
         "milestone.delete" => "milestone.deleted",
@@ -4301,6 +4305,17 @@ mod tests {
                 ("org.tree_changed", Audience::Org, None, None, nothing.clone()),
             ]
         );
+        // asking to be let in, and the answer: everyone looks at their own lists again, and hears no more than that
+        for action in ["workspace.access_request", "workspace.access_request.withdraw", "workspace.access_request.decide",
+            "project.access_request", "project.access_request.withdraw", "project.access_request.decide"]
+        {
+            let r = row(Some("o"), action, with(json!({"workspaceId": "ws_1", "projectId": "prj_1", "userId": "usr_2"})));
+            let told = translate(&r);
+            assert_eq!(told.len(), 1, "{action}");
+            let d = &told[0];
+            assert_eq!((d.kind, &d.audience, &d.actor_id, d.target_id.as_str(), &d.workspace_id, &d.project_id, &d.data),
+                ("org.tree_changed", &Audience::Org, &None, "o", &None, &None, &nothing), "{action}");
+        }
         // an access change is not staffing: only the scoped event
         assert_eq!(
             routed("project.access_change", "prj_1", with(json!({"workspaceId": "ws_1"}))),

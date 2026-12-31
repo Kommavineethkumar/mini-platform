@@ -3,13 +3,13 @@
 // result, and Preview opening where the text was being read.
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import { closeSearchPanel, findNext, getSearchQuery, openSearchPanel, SearchQuery, setSearchQuery } from "@codemirror/search";
+import { closeSearchPanel, findNext, getSearchQuery, openSearchPanel, replaceAll, SearchQuery, setSearchQuery } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goToLine } from "../src/cm";
 import { countWords, WORDS_MAX, wordsLabel } from "../src/counts";
-import { findBar, NEAR_MS } from "../src/findNear";
+import { findBar, NEAR_MS, openFind } from "../src/findNear";
 import { usePreviewPlace } from "../src/previewPlace";
 
 const views: EditorView[] = [];
@@ -97,6 +97,49 @@ describe("the find bar goes to a match while you type", () => {
     expect(at(v)).toEqual([1, 1]);
     type(v, "\\d+");
     expect(at(v)).toEqual([4, 6]);
+  });
+});
+
+describe("the find bar takes words as they are", () => {
+  const field = (v: EditorView, name: string) => v.dom.querySelector<HTMLInputElement>(`.cm-search [name=${name}]`) as HTMLInputElement;
+  const type = (v: EditorView, name: string, text: string) => { const f = field(v, name); f.value = text; f.dispatchEvent(new Event("change")); };
+  const found = (v: EditorView) => [...{ [Symbol.iterator]: () => getSearchQuery(v.state).getCursor(v.state) as Iterator<{ from: number; to: number }> }].map((r) => v.state.sliceDoc(r.from, r.to));
+
+  const leave = () => { (document.activeElement as HTMLElement | null)?.blur(); };
+
+  it("a backslash is a backslash, in what is looked for and in what goes in; in a pattern it has its meaning", () => {
+    const v = editor("open C:\\new\\table\nprint('\\n')\n");
+    openFind(v);
+    type(v, "search", "C:\\new\\t");
+    expect(found(v)).toEqual(["C:\\new\\t"]);
+    type(v, "search", "\\n");
+    expect(found(v)).toEqual(["\\n", "\\n"]);
+    type(v, "search", "open");
+    type(v, "replace", "D:\\n");
+    replaceAll(v);
+    expect(v.state.doc.line(1).text).toBe("D:\\n C:\\new\\table");
+    field(v, "re").click();
+    type(v, "search", "\\n");
+    expect(found(v)).toEqual(["\n", "\n"]);
+  });
+  it("opened on a selection, that is looked for as it stands and the words to replace with stay", () => {
+    const v = editor("a\\tb f(x) fx\ntwo");
+    openFind(v);
+    type(v, "replace", "new");
+    leave();
+    v.dispatch({ selection: { anchor: 0, head: 4 } });
+    openFind(v);
+    expect([field(v, "search").value, field(v, "replace").value, found(v)]).toEqual(["a\\tb", "new", ["a\\tb"]]);
+    field(v, "re").click();
+    leave();
+    v.dispatch({ selection: { anchor: 5, head: 9 } });
+    openFind(v);
+    expect(found(v)).toEqual(["f(x)"]);
+    // Two lines are no words to find: the field has one line.
+    leave();
+    v.dispatch({ selection: { anchor: 10, head: 16 } });
+    openFind(v);
+    expect(found(v)).toEqual(["f(x)"]);
   });
 });
 

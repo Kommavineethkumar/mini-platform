@@ -1,6 +1,6 @@
 // Bookmark files: Chrome's `Bookmarks` and a Firefox backup read like the HTML export does (same rules, same result shape).
 import { describe, expect, it } from "vitest";
-import { IMPORT_MAX, parseBookmarkFile, parseBookmarkHtml, parseBookmarkJson } from "./bookmarkImport";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, parseBookmarkHtml, parseBookmarkJson } from "./bookmarkImport";
 
 // 2023-11-14T22:13:20Z as Chrome writes it (microseconds since 1601) and as Firefox writes it (microseconds since 1970).
 const CHROME_DATE = String((1700000000000 + 11644473600000) * 1000);
@@ -144,4 +144,27 @@ describe("parseBookmarkFile", () => {
     expect(parseBookmarkFile('{"a":1}').recognized).toBe(false);
     expect(parseBookmarkFile('{"broken":').recognized).toBe(false);
   });
+});
+
+it("reads a long list whole when the site icons in the file make it very big", () => {
+  const icon = `data:image/png;base64,${"A".repeat(2600)}`;
+  const rows = Array.from({ length: 4000 }, (_, i) => `<DT><A HREF="https://s${i}.example/" ICON="${icon}">Site ${i}</A>`);
+  const r = parseBookmarkHtml(`<DL><p>\n${rows.join("\n")}\n</DL><p>`, { max: Number.POSITIVE_INFINITY });
+  expect(r.found).toBe(4000);
+  expect(r.items.at(-1)).toMatchObject({ url: "https://s3999.example/", title: "Site 3999" });
+});
+
+it("keeps a person's own folder named Favorites or Menu that sits in the browser's bookmarks bar", () => {
+  const html = `<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3><DL><p>
+    <DT><H3>Favorites</H3><DL><p><DT><A HREF="https://a.example">A</A></DL><p></DL><p></DL><p>`;
+  expect(parseBookmarkHtml(html).items[0]?.folder).toBe("Favorites");
+  const json = { roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [{ type: "folder", name: "Menu", children: [{ type: "url", name: "A", url: "https://a.example" }] }] } } };
+  expect(parseBookmarkFile(JSON.stringify(json)).items[0]?.folder).toBe("Menu");
+});
+
+it("files bookmarks in a folder whose long name is cut at a space", () => {
+  const html = `<DL><DT><H3>${"a".repeat(79)} tail</H3><DL><DT><A HREF="https://a.example">A</A></DL></DL>`;
+  let n = 0;
+  const { state } = mergeBookmarkImport({ folders: [], items: [] }, parseBookmarkHtml(html), (p) => `${p}${n++}`);
+  expect(state.items[0]?.folder).toBe(state.folders[0]?.id);
 });

@@ -784,6 +784,9 @@ const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 const goesWith = (v: Item): string | undefined =>
   v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" || v.t === "size" || v.t === "when" ? v.card : undefined;
 
+/** Whether an entry goes with this card when the card is deleted. */
+export const hangsOn = (v: Item, card: string): boolean => goesWith(v) === card || (v.t === "link" && (v.from === card || v.to === card));
+
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);

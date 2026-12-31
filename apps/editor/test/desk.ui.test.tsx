@@ -307,3 +307,11 @@ it("with the switch off, storage is asked and told what it always was", async ()
   expect(root.querySelector(".desk-row")).toBeNull();
   expect(root.querySelector(".tabs")?.getAttribute("data-mini-region")).toBe("tabs");
 });
+
+it("lets go of an Editor with a picture or a binary file in front: nothing in it is unsaved", async () => {
+  h.disk.set("b.txt", { text: "\0\0\0", mtime: 1 });
+  await mount(); await open("a.txt"); await open("b.txt");
+  expect(front()).toBe("b.txt");
+  await hide();
+  expect(await checkpoint()).toEqual({ saved: true });
+});

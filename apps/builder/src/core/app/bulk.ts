@@ -174,9 +174,11 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const s = v.replace(/[\s'’]/g, ""), last = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
     if (last < 0) return Number(s);
     // One mark with three digits after it is for thousands, as is one that comes twice.
-    const mark = s[last] as string, thousands = s.split(mark).length > 2 || (/^-?\d{1,3}[.,]\d{3}$/.test(s) && mark === (numbers.formatToParts(1000).find((p) => p.type === "group")?.value ?? ","));
+    const mark = s[last] as string, thousands = s.split(mark).length > 2 || (/^-?[1-9]\d{0,2}[.,]\d{3}$/.test(s) && mark === (numbers.formatToParts(1000).find((p) => p.type === "group")?.value ?? ","));
     return Number(thousands ? s.replace(/[.,]/g, "") : `${s.slice(0, last).replace(/[.,]/g, "")}.${s.slice(last + 1)}`);
   };
+  /** A value as it stands in a box to change it: a number with the sign for decimals that `typed` takes it for again. */
+  const box = (v: unknown): unknown => (typeof v === "number" ? String(v).replace(".", numbers.formatToParts(0.5).find((p) => p.type === "decimal")?.value ?? ".") : v);
   const sift = (t: TableSpec, rows: AppRecord[], all: readonly Sift[], shared = false, now = new Date()): AppRecord[] => {
     const conds = sifts(t, shared, all);
     if (conds.length === 0) return rows;
@@ -245,7 +247,8 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const over = overAll();
     const empty = tools.blank(given);
     if (empty && f.required) throw new Error(`Each ${t.one} must have ${/^[aeiou]/i.test(tools.say(f)) ? "an" : "a"} ${tools.say(f)}.`);
-    const to = empty ? null : tools.value([...tables], f, given, over, true);
+    const figure = f.type === "number" && typeof given === "string" ? typed(given) : Number.NaN;
+    const to = empty ? null : tools.value([...tables], f, Number.isFinite(figure) ? figure : given, over, true);
     const now = byId(t.name);
     const plan: BulkPlan = { moves: [], left: [], already: 0, links: 0 };
     for (const id of ids) {
@@ -552,5 +555,5 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled, wrong };
   };
 
-  return { canSet, value, fold, show, text, changed, search, siftable, sift, siftNow, siftWords, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
+  return { canSet, value, box, fold, show, text, changed, search, siftable, sift, siftNow, siftWords, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
 }

@@ -177,3 +177,31 @@ it("waits for Find composition and ignores a held Enter before running one fresh
   expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "確認", false);
   expect(count()).toBe("1 of 2");
 });
+
+it("F3 and Ctrl+G step through the matches, and find the last words again once the bar is closed", async () => {
+  const press = (key: string, init: KeyboardEventInit = {}) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, ...init })); });
+  await press("f", { ctrlKey: true });
+  findIn.mockResolvedValue({ count: 3 });
+  try {
+    await act(async () => {
+      const input = field();
+      if (!input) throw new Error("Missing the rendered Find");
+      input.value = "ferry";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    const count = () => root.querySelector(".find-count")?.textContent;
+    await press("F3");
+    expect(count()).toBe("2 of 3");
+    await press("g", { ctrlKey: true });
+    expect(count()).toBe("3 of 3");
+    await press("G", { ctrlKey: true, shiftKey: true });
+    expect(count()).toBe("2 of 3");
+    expect(findIn).toHaveBeenLastCalledWith(source.id, "ferry", true);
+    await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')?.click());
+    expect(field()).toBeNull();
+    await press("F3");
+    expect(field()?.value).toBe("ferry");
+    await vi.waitFor(() => expect(count()).toBe("1 of 3"));
+  } finally { findIn.mockReset().mockResolvedValue({ count: 0 }); }
+});

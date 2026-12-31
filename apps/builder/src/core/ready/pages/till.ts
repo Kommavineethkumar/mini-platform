@@ -27,7 +27,7 @@ STATES:
 - Till: opens with example products, marked as such. Start my own removes them and the sales made with them.
 - Till with no products: Nothing on the stall yet. Add what you sell, with a price.
 - Takings: No sales on this day yet. Finish a sale, and what came in shows here.
-MINI: products, sales and the open sale are in localStorage "app:products", "app:sales" and "app:sale", the currency in "app:currency". The widget (taken today, cash and card) is saved in tellMini(), only from sales of the person's own products. All sums come from work().
+MINI: products, sales and the open sale are in localStorage "app:products", "app:sales" and "app:sale", the currency in "app:currency". The widget (what was taken on the day, which it names, cash and card) is saved in tellMini(), only from sales of the person's own products. All sums come from work().
 DONE WHEN:
 1. Start your own: add Tea for 2.50 with 10 of them. Press it three times: to pay is 7.50 and 7 are left.
 2. Give 10 per cent off: to pay is 6.75. Press the note for 10: the change to give is 3.25. Finish the sale.

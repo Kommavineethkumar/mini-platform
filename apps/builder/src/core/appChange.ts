@@ -45,7 +45,7 @@ function rowOf(p: ProjectRow, raw: unknown, waiting: string): AppRow {
   const about = oneLine(d.app?.header?.description ?? d.description, 200);
   return {
     draftId: p.id, name: p.name.trim() || "Untitled app", ...(about ? { about } : {}),
-    version: d.app ? head + 1 : 0, published: Boolean(live),
+    version: d.app ? now?.n ?? head + 1 : 0, published: Boolean(live),
     unpublishedChanges: Boolean(live && now && (live.sha ? live.sha !== now.sha : live.turn !== now.id)),
     ...(waiting ? { waitingChange: waiting } : {}),
   };

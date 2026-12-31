@@ -24,8 +24,10 @@ import { reviveUses } from "./uses";
 
 /** Most distinct sources kept. */
 export const MAX_SNAPSHOTS = 120;
-/** Most turns kept. The first turn and the newest ones stay. */
+/** Most turns kept. The first turn, those with a name and the newest ones stay. */
 export const MAX_TURNS = 100;
+/** Most turns that stay for their name alone. */
+const MAX_NAMED = 50;
 /** Most versions kept that a later change took the place of. Those without a name go first, the oldest before the others. */
 export const MAX_PAST = 60;
 /** The longest name of a version. */
@@ -76,6 +78,11 @@ export interface TurnInput {
   at?: number;
 }
 
+/** The number of turn `i`, as the chat, History and the team say it. It stays the turn's own when older ones are let go. */
+export const numberAt = (app: { turns: readonly Turn[] }, i: number): number => app.turns[i]?.n ?? i + 1;
+/** The number of the version on screen. */
+export const versionNow = (app: Pick<AppDraft, "turns" | "head">): number => numberAt(app, app.head);
+
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).length;
 
@@ -97,7 +104,7 @@ function setAside(app: AppDraft | undefined): PastTurn[] {
   if (!app) return [];
   const line = new Set([...app.turns.slice(0, app.head + 1), ...(app.past ?? [])].map((t) => t.sha));
   const gone = app.turns.slice(app.head + 1).flatMap((t, k): PastTurn[] => {
-    const n = app.head + 2 + k, same = t.sha === app.turns[n - 2]?.sha;
+    const at = app.head + 1 + k, n = numberAt(app, at), same = t.sha === app.turns[at - 1]?.sha;
     return app.snapshots[t.sha] !== undefined && (t.called || t.naming || (!same && !line.has(t.sha))) ? [{ ...t, n }] : [];
   });
   return [...(app.past ?? []), ...gone];
@@ -119,10 +126,12 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
   const sha = await snapshotSha(html);
   const kept = app ? app.turns.slice(0, app.head + 1) : [];
   const parent = kept[kept.length - 1]?.sha;
+  const n = app ? numberAt(app, kept.length - 1) + 1 : 1;
   const past = setAside(app);
   const turn: Turn = {
     id: globalThis.crypto.randomUUID(),
     header,
+    ...(n !== kept.length + 1 ? { n } : {}),
     at: input.at ?? Date.now(),
     ask: input.ask,
     ...(input.say ? { say: input.say } : {}),
@@ -194,11 +203,13 @@ export function prune(app: AppDraft): AppDraft {
   let turns = app.turns;
   let head = app.head;
   if (turns.length > MAX_TURNS) {
-    // The first turn, the head and the newest turns stay; the oldest of the rest go.
-    const keep = new Set([0, Math.max(head, 0)]);
+    // The first turn, the head, those with a name and the newest turns stay; the oldest of the rest go. Each keeps its number.
+    // So does one that renamed the app: going back past it gives the old name again (core/naming.ts `movedTo`).
+    const named = app.turns.flatMap((t, i) => (t.called || t.naming ? [i] : [])).slice(-MAX_NAMED);
+    const keep = new Set([0, Math.max(head, 0), ...named]);
     for (let i = turns.length - 1; keep.size < MAX_TURNS; i -= 1) keep.add(i);
     const kept = [...keep].sort((a, b) => a - b);
-    turns = kept.map((i) => app.turns[i]);
+    turns = kept.map((i, at) => { const { n: _n, ...t } = app.turns[i], n = numberAt(app, i); return n === at + 1 ? t : { ...t, n }; });
     head = kept.indexOf(head);
   }
   const first = turns[0]?.sha;
@@ -309,6 +320,7 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     ...(took ? { took } : {}),
     ...(raw.mine === true ? { mine: true as const } : {}),
     ...(called ? { called } : {}),
+    ...(typeof raw.n === "number" && Number.isInteger(raw.n) && raw.n > 0 ? { n: raw.n } : {}),
     ...(Array.isArray(raw.gone) && raw.gone.some(isString) ? { gone: raw.gone.filter(isString).slice(0, 8).map((g) => g.slice(0, 200)) } : {}),
     ...(said ? { said } : {}),
   };

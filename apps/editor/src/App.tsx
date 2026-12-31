@@ -42,7 +42,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { useFileList, useListSlides } from "./fileList";
 import { Leaves, useFileShown, useSavedTick } from "./motion";
-import { type RecentFile, RecentStore } from "./recent";
+import { lastFirst, type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
@@ -88,7 +88,8 @@ import { frontNow, useFrontLink } from "./frontLink";
 import { CameInPane, MissingSettings, useCameIn } from "./camein/useCameIn";
 import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
-import { moveKeys, renameProblem } from "./rename";
+import { foldersOf, moveKeys, renameProblem } from "./rename";
+import { MoveDialog } from "./MoveDialog";
 import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
@@ -96,7 +97,7 @@ import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, Open
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
-import { copyPath, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { copyPath, draftPath as nameFor, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { notReached, whenBack } from "@mini/kit/src/whenBack";
 import { bytesOf, isOldText, LOOK_BYTES, oldText } from "./oldText";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -310,7 +311,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 
 /** Mini did not answer at all: that says nothing of the file. */
 const noAnswer = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "network_error";
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved, or found so by a Save. */ missing?: boolean; /** The same for a file with no edits, seen in passing: only the status bar says it. */ gone?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -340,6 +341,12 @@ const SELECTION_COUNT_MAX = 500_000;
 const RELIST_AFTER_PARKED_MS = 8_000;
 /** Quiet time after the last watched change before the open files are looked at. */
 const WATCH_SETTLE_MS = 300;
+/** What stands in the place of a file whose text can't be edited here. */
+const tooLarge = (size: number): Partial<Tab> => ({ kind: "large", note: `${(size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+const notText = (text: string | null): Partial<Tab> => ({ kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+const OLD_TEXT: Partial<Tab> = { kind: "binary", old: true, note: "This text is in an older form, so it can’t be edited here. A copy of it can." };
+/** Whether a file that is not UTF-8 is a text from before that all the same. */
+const isOlder = (path: string): Promise<boolean> => (isPicture(basename(path)) ? Promise.resolve(false) : fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false));
 /** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
 const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
   const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
@@ -350,6 +357,7 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
+  const dirsRef = useRef(dirs); dirsRef.current = dirs;
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [savedSaid, setSavedSaid] = useState({ name: "", n: 0 });
@@ -358,7 +366,12 @@ export function App() {
    *  showing, the lab is on and the file's tab is the one in front (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: SaveFailureCard } | null>(null);
   const premended = usePremended();
+  /** The file that could not be saved because it is read-only, and what was said: the line then offers to save a copy. */
+  const [readOnly, setReadOnly] = useState<{ path: string; text: string } | null>(null);
   const [quick, setQuick] = useState(false);
+  /** The files that were in front, the latest first, for Quick open: open it and press Enter to go back to the last one. */
+  const visits = useRef<string[]>([]);
+  useEffect(() => { if (active !== null) visits.current = [active, ...visits.current.filter((p) => p !== active)].slice(0, 50); }, [active]);
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
   const [findTurn, setFindTurn] = useState(0);
@@ -382,6 +395,15 @@ export function App() {
   const setSaveAs = (next: SaveAsDraft | null) => {
     activeSaveAs.current = next;
     paintSaveAs(next);
+  };
+  /** Save a copy starts with a name that is free, beside the file: a bare name typed there would go to the top of the workspace. */
+  const askCopy = (path: string) => setSaveAs({ token: Symbol(), path, name: freeName(path, 1), closeAfter: false, copy: true });
+  /** `path` itself (`from` 0) or its first copy whose name is not in the list of its folder. */
+  const freeName = (path: string, from: 0 | 1): string => {
+    const taken = new Set((dirsRef.current[dirname(path)]?.entries ?? []).map((e) => e.name.toLowerCase())), named = (n: number) => (n ? copyPath(path, n) : path);
+    let n: number = from;
+    while (taken.has(basename(named(n)).toLowerCase())) n++;
+    return named(n);
   };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
@@ -465,7 +487,7 @@ export function App() {
   const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   /** The file or folder being renamed (RenameDialog.tsx), whether Files is still at it, and the last rename, for Undo. */
-  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean } | null>(null);
+  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean; /** Another folder, and not another name. */ move?: true } | null>(null);
   const renameBusy = useRef(false), lastRename = useRef<{ from: string; to: string } | null>(null), rowAfter = useRef<string | null>(null);
   /** Files closed here, to bring back (closed.ts), and the one whose edits the last "closed without saving" line offers. */
   const closed = useRef(new ClosedFiles()), dropped = useRef<number | null>(null);
@@ -600,8 +622,12 @@ export function App() {
   });
   useListMotion(tabStrip, tabs.map((t) => t.path), { view: desks.id ?? "", still: desks.coming });
 
-  const patchTab = useCallback((path: string, patch: Partial<Tab>) => { desks.patch(path, patch); setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))); }, []);
-  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
+  /** `tabsRef` has it at once: what goes on in the same turn (a Save after a choice in the comparison) must not read the tab as it was. */
+  const patchTab = useCallback((path: string, patch: Partial<Tab>) => {
+    const to = (ts: Tab[]) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t));
+    desks.patch(path, patch); tabsRef.current = to(tabsRef.current); setTabs(to);
+  }, []);
+  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current && states.current.has(path) ? view.current.state : states.current.get(path)); // with a picture in front the view still holds the text shown before it
 
   /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
   const draftSource = (ws: string, path: string) => {
@@ -1017,19 +1043,19 @@ export function App() {
     checkContext();
     if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`), true);
     if (st.kind === "dir") return unavailable(null, new Error(`${path} is a folder.`));
-    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", ...tooLarge(st.size) });
     // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
     let text: string | null;
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
     twice = already();
     if (twice !== undefined) return twice; // opened twice at once
-    const old = text === null && !isPicture(name) && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false);
+    const old = text === null && await isOlder(path);
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", old, note: "This text is in an older form, so it can’t be edited here. A copy of it can." });
-    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...OLD_TEXT });
+    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...notText(text) });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
@@ -1041,8 +1067,9 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null; // a draft holds only "\n", whatever the file has
-    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
+    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null;
+    // The text the edits began from says it, where the draft has it: a file written again with the same text, or a branch switched there and back, is no change.
+    const changed = restore && (restore.external || (restore.base === undefined ? toMs(restore.mtime) !== toMs(st.mtime) : restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);
     await places;
@@ -1308,6 +1335,7 @@ export function App() {
     const same = !desks.tab(path)?.external && saved.current.get(path)?.toString() === disk.replace(/\r\n?/g, "\n");
     if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
     noteEnding(path, disk);
+    if (!same && saved.current.has(path) && !isEdited(path)) { patchTab(path, { missing: false, unavailable: false }); void reload(path, true); return; } // no text of the person's to compare it with
     patchTab(path, { missing: false, unavailable: false, external: !same, ...(mtime === undefined ? {} : { mtime }) });
   }, [patchTab]);
 
@@ -1330,9 +1358,9 @@ export function App() {
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
-    if (t.unavailable && !t.missing) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
+    if (t.unavailable && !t.missing) { askCopy(p); return false; }
     if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
-    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? "", closeAfter }); return false; }
+    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? freeName(nameFor(t.name, t.lang), 0), closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     if (!auto) setError(null);
@@ -1378,6 +1406,8 @@ export function App() {
           base = ours; same = true;
         }
         if (!base || (missing && !same)) { noteFound(p, disk); return desks.tab(p)?.external ? keepDraft() : !isEdited(p); }
+        // Nothing was typed here, so there is no draft to keep: the new text goes in, as it does when the change is noticed by itself.
+        if (!same && doc.eq(base) && !isEdited(p)) { await reload(p, true); return !desks.tab(p)?.external; }
         if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
@@ -1395,7 +1425,7 @@ export function App() {
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
-        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, gone: false, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
         autoFailed.current.delete(p); unsure.current.delete(p);
         const said = autoSaid.current.get(p);
@@ -1414,6 +1444,7 @@ export function App() {
         if (wrote) unsure.current.set(p, doc);
         if (auto) { autoFailed.current.add(p); autoSaid.current.set(p, text); if (notReached(e)) autoAgain(p); }
         setError(text);
+        if (saveFailureKind(e) === "readonly") setReadOnly({ path: p, text });
         if (premendedOn()) {
           // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
           // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
@@ -1482,13 +1513,18 @@ export function App() {
     const seq = contextSeq.current;
     void Promise.allSettled([...saves.current.values()]).then(() => new Promise((r) => setTimeout(r))).then(() => { if (live(seq)) afterSaves(then); });
   };
+  /** With "Save automatically" on, a file closed before its pause is over is saved then, not asked about: only where Save would need an answer. */
+  const savesItself = (t: Tab): boolean => !t.live && !folderTaken() && isEdited(t.path) && !autosaveHold(autosaveOn(), { ...t, dirty: true }, autoFailed.current.has(t.path));
   const closeTab = (path: string) => {
     if (saves.current.size > 0) { afterSaves(() => closeTab(path)); return; }
     const t = tabsRef.current.find(x => x.path === path);
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
+    if (dirty && !desks.holds(path) && savesItself(t)) {
+      const seq = contextSeq.current;
+      void save(false, path).then((clean) => { if (live(seq) && tabsRef.current.some((x) => x.path === path)) { if (clean) closeTab(path); else setConfirmClose({ path }); } });
+    } else if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
     else doClose(path);
   };
 
@@ -1515,8 +1551,10 @@ export function App() {
   };
 
   /** Close every file but one. A file with edits not saved stays open, and the line says so. */
-  const closeOthers = (keep: string) => {
-    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep)); return; }
+  const closeOthers = (keep: string, saved = false) => {
+    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep, saved)); return; }
+    const own = saved ? [] : tabsRef.current.filter((t) => t.path !== keep && savesItself(t));
+    if (own.length) { const seq = contextSeq.current; void Promise.all(own.map((t) => save(false, t.path))).then(() => { if (live(seq)) closeOthers(keep, true); }); return; }
     const others = tabsRef.current.filter((t) => t.path !== keep), stay = others.filter((t) => t.draft || t.live || t.unavailable || isEdited(t.path));
     if (activeRef.current !== keep) activate(keep);
     for (const t of others) if (!stay.includes(t)) doClose(t.path);
@@ -1658,12 +1696,22 @@ export function App() {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
-    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) }); }
+    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) });
+      if (free) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } } // its draft no longer says that there is a conflict
     else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime);
       // Another pane that saved it had its own draft under this name until now: this one's is kept again.
       else { patchTab(path, { external: true, mtime }); const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } }
     else await reload(path, true);
   }, [patchTab, reload]);
+
+  /** An open file became one that can't be edited here: a log that grew, a text that a program wrote as something else. With edits here it is a conflict; without, the tab shows what opening the file would. */
+  const noLongerText = (path: string, instead: Partial<Tab>, mtime: number) => {
+    if (saves.current.has(path)) return;
+    if (isEdited(path)) { patchTab(path, { external: true, mtime }); return; }
+    if (activeRef.current === path) { keepPlace(); setSel(null); }
+    states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); saver.discard(wsRef.current, path);
+    patchTab(path, { ...instead, dirty: false, external: false, apart: false, restored: undefined, mtime });
+  };
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
   const checkExternal = useCallback((fresh = false): Promise<void> => {
@@ -1679,13 +1727,17 @@ export function App() {
           if (seq !== contextSeq.current) return;
           const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now) return;
-          // Moved or deleted: a file with nothing to lose stays as it is, one with edits says so.
-          if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
+          // Moved or deleted: one with edits says so over the text, one with nothing to lose in the status bar.
+          if (st.exists === false) { if (now.dirty || isEdited(now.path)) { if (!now.missing) patchTab(now.path, { missing: true }); } else if (!now.gone) patchTab(now.path, { gone: true }); return; }
+          if (now.gone) patchTab(now.path, { gone: false });
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime && !undone(now)) return;
-          await follow(now.path, await fsx.read(now.path), st.mtime, seq);
+          const text = st.size > MAX_OPEN_BYTES ? null : await fsx.read(now.path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
+          if (text !== null && !looksBinary(text)) { await follow(now.path, text, st.mtime, seq); return; }
+          const instead = st.size > MAX_OPEN_BYTES ? tooLarge(st.size) : text === null && await isOlder(now.path) ? OLD_TEXT : notText(text);
+          if (seq === contextSeq.current) noLongerText(now.path, instead, st.mtime);
         } catch (e) {
-          // No text any more under the name of a file with edits: they can't be saved over it, so its tab says that it changed. Any other tab stays as it is.
+          // The host would not read what is there now: a file with edits says that it changed. Any other tab stays as it is.
           const now = seq === contextSeq.current ? desks.tab(t.path) : undefined;
           if (now && isEdited(now.path) && !now.external && diskUnread(now.name, { error: e })) patchTab(now.path, { external: true });
         }
@@ -1788,11 +1840,12 @@ export function App() {
     }
   };
 
-  /** Start renaming a file (open or not) or a folder. A snippet with no file yet is named by saving it. */
-  const openRename = (path: string, folder = false, fromList = false) => {
+  /** Start renaming a file (open or not) or a folder, or moving it (`move`). A snippet with no file yet is named by saving it. */
+  const openRename = (path: string, folder = false, fromList = false, move = false) => {
     if (renameBusy.current || path.startsWith("draft:") || desks.tab(path)?.unavailable) return;
-    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be renamed until access comes back`); return; }
-    setRenaming({ path, folder, fromList });
+    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be ${move ? "moved" : "renamed"} until access comes back`); return; }
+    if (move) void loadIndex(); // its folders are the ones to choose from
+    setRenaming({ path, folder, fromList, ...(move ? { move } : {}) });
   };
 
   /** Everything the Editor holds for `from`, or for the files in it, goes to the same place under `to`: tabs, edits not saved, Undo, the tree. */
@@ -1854,10 +1907,24 @@ export function App() {
 
   /** Rename through Files, then follow. Answers why it did not work, or null. */
   const renameTo = async (from: string, typed: string): Promise<string | null> => {
-    const name = typed.trim(), to = join(dirname(from), name), seq = contextSeq.current;
+    const name = typed.trim(), to = join(dirname(from), name);
     const refused = name === basename(from) ? null : renameProblem(typed) ?? nameRefused(to);
     if (refused) return refused;
-    if (to === from) return null;
+    return to === from ? null : carry(from, to, "files.rename.v1", { path: from, name });
+  };
+  /** Move through Files into `folder`, then follow. `make`: the folder may have to be made. */
+  const moveTo = async (from: string, folder: string, make: boolean): Promise<string | null> => {
+    const name = basename(from), to = join(folder, name), seq = contextSeq.current, refused = nameRefused(to);
+    if (refused) return refused;
+    // Files gives a taken name a number. Here the person is told, as the name is what they know the file by.
+    const taken = await fsx.stat(to).then((s) => s.exists !== false, () => false);
+    if (!live(seq)) return null;
+    if (taken) return `There is already ${name} in ${folder || "the workspace folder"}. Rename one of them first.`;
+    return carry(from, to, "files.move.v1", { path: from, to: folder, ...(make ? { makeFolder: true } : {}) });
+  };
+  /** Have Files bring `from` to `to`, and everything open there with it. */
+  const carry = async (from: string, to: string, action: "files.rename.v1" | "files.move.v1", input: Record<string, unknown>): Promise<string | null> => {
+    const seq = contextSeq.current, name = basename(to), moving = action === "files.move.v1";
     gridLink.commit();
     const within = desks.every().filter((t) => movedPath(t.path, from, to) !== null);
     if (renameBusy.current || savingCopy.current || within.some((t) => saves.current.has(t.path))) return "The Editor is still saving. Try again in a moment.";
@@ -1866,18 +1933,20 @@ export function App() {
     renameBusy.current = true;
     for (const t of within) autosaver.cancel(t.path);
     try {
-      const out = await mini.call<{ path?: unknown; from?: unknown }>("files.rename.v1", { path: from, name });
+      const out = await mini.call<{ path?: unknown; from?: unknown }>(action, input);
       if (!live(seq)) return null;
-      if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
+      if (out?.from !== from || out.path !== to) return `The ${moving ? "move" : "rename"} could not be confirmed. Refresh the files before you try again.`;
     } catch (e) {
       if (!live(seq)) return null;
       // Files does the renaming (its bookmarks and history follow the name), and somebody can take it out of Mini.
-      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return "Renaming needs the Files app, and it isn't in Mini here. You can add it from the Library.";
-      return `Could not rename ${basename(from)}: ${explain(e)}`;
+      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return `${moving ? "Moving" : "Renaming"} needs the Files app, and it isn't in Mini here. You can add it from the Library.`;
+      return `Could not ${moving ? "move" : "rename"} ${basename(from)}: ${explain(e)}`;
     } finally {
       renameBusy.current = false;
       if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
     }
+    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
+    if (renaming?.fromList) rowAfter.current = to;
     moveOpen(from, to);
     return null;
   };
@@ -1887,27 +1956,39 @@ export function App() {
     if (why || !live(seq)) return why;
     setRenaming(null);
     if (to === from) return null;
-    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
-    if (renaming?.fromList) rowAfter.current = to;
     lastRename.current = { from, to };
     mini.ui.toast(`Renamed to ${basename(to)}`, UNDO_RENAME);
+    return null;
+  };
+  const finishMove = async (from: string, typed: string, make: boolean): Promise<string | null> => {
+    const seq = contextSeq.current;
+    let folder: string;
+    try { folder = relPath(typed); } catch { return "This folder is outside your workspace folder."; }
+    const why = await moveTo(from, folder, make);
+    if (why || !live(seq)) return why;
+    const to = join(folder, basename(from));
+    setRenaming(null);
+    lastRename.current = { from, to };
+    mini.ui.toast(`Moved to ${folder || "the workspace folder"}`, UNDO_RENAME);
     return null;
   };
   const undoRename = async (): Promise<void> => {
     const last = lastRename.current;
     lastRename.current = null;
     if (!last) return;
-    const why = await renameTo(last.to, basename(last.from));
-    if (why) setError(why); else mini.ui.toast(`Renamed back to ${basename(last.from)}`);
+    const moved = dirname(last.from) !== dirname(last.to);
+    const why = moved ? await moveTo(last.to, dirname(last.from), false) : await renameTo(last.to, basename(last.from));
+    if (why) setError(why); else mini.ui.toast(moved ? `${basename(last.from)} is back in ${dirname(last.from) || "the workspace folder"}` : `Renamed back to ${basename(last.from)}`);
   };
   useEffect(() => {
+    if (renaming) return; // once its dialog is closed
     const row = rowAfter.current && rootRef.current?.querySelector<HTMLElement>(`.trow[data-path="${CSS.escape(rowAfter.current)}"]`);
     if (!row) return;
     rowAfter.current = null;
     // Closing the dialog may have left the keyboard on the page or on a row next to the old one; anywhere else it stays.
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(".tree")) row.focus();
-  }, [dirs]);
+  }, [dirs, renaming]);
 
   /** Move to Trash, from a row's menu, and back again (./trash). */
   const lastTrashed = useRef<Trashed | null>(null);
@@ -3065,6 +3146,12 @@ export function App() {
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
       else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
+      // With the keyboard in the file list or on a tab too. A page has no find bar of its own, so its text comes back with one.
+      else if (!e.shiftKey && k === "f" && view.current && (modeRef.current === "edit" || modeRef.current === "preview") && !document.querySelector('[aria-modal="true"], .qo')) {
+        e.preventDefault();
+        const open = () => { const v = view.current; if (v && modeRef.current === "edit") loadedEditorCore()?.openSearchPanel(v); };
+        if (modeRef.current === "edit") open(); else { setMode("edit"); requestAnimationFrame(open); }
+      }
       else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
       else if (e.shiftKey && k === "t" && closed.current.last(tabsRef.current.map((t) => t.path))) { e.preventDefault(); void act.current.reopenClosed(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
@@ -3460,17 +3547,19 @@ export function App() {
   // A plain error note that comes with "changed on disk" (a refused save) shows with that banner as one notice: the banner
   // holds the way out (Compare versions, Save a copy).
   const notices: JSX.Element[] = [];
-  const goneFile = !!tab?.missing && !!tab.dirty, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
+  const goneFile = !!tab?.missing, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
   const failCard = premended && saveFail && saveFail.text === error && saveFail.path === tab?.path;
   const errorNote = !error ? null : failCard && saveFail ? (
     <div key="error" class="ed-save-fail" data-failure={saveFail.card.kind}>
       <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
         details={saveFail.card.details} level={2} focusAction
         action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
-          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
+          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); askCopy(path); } }
           : undefined} />
     </div>
-  ) : <div key="error" class="ed-note"><ErrorNote error={error} /></div>;
+  ) : <div key="error" class="ed-note"><ErrorNote error={error} />
+    {readOnly && readOnly.text === error && readOnly.path === tab?.path && <Button size="sm" onClick={() => { setError(null); askCopy(readOnly.path); }}>Save a copy</Button>}
+  </div>;
   const errorWithDisk = changedOnDisk && !failCard;
   if (errorNote && !errorWithDisk) notices.push(errorNote);
   if (takenBanner) notices.push(
@@ -3486,14 +3575,14 @@ export function App() {
   );
   if (goneFile && tab) notices.push(
     <Banner key="missing" class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button></>}>
+      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button></>}>
       {tab.name} was moved or deleted. Your text is still here, but it is not saved.
     </Banner>,
   );
   if (changedOnDisk && tab) notices.push(<Fragment key="external">
     {errorWithDisk && errorNote}
     <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
       {tab.name} changed on disk while you have unsaved edits.
     </Banner>
   </Fragment>);
@@ -3743,7 +3832,7 @@ export function App() {
           {say.panels}
           {dryRun && <BarDryRunView run={dryRun} />}
           {!commits.open && asks}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={lastFirst(tabs.map((t) => t.path), visits.current, active)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} desk={finding} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {taskCode.desk && <LazyTaskViews desk={taskCode.desk} />}
           {codeTodos.desk && <LazyTodosViews desk={codeTodos.desk} />}
@@ -3774,7 +3863,7 @@ export function App() {
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           {since.paused && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" title="The files that changed since the command last passed" onClick={since.resume}>Back to what changed</button>}
           <RunStatus run={runOver} held={runErrors.shown} />
-          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
+          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : goneFile || tab.gone ? <span class="sb unsaved">Not in the folder any more</span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
           {/* Said to a screen reader only; one unseen space tells the second save of a file from the first. */}
           <span class="ed-problem-said" role="status">{savedSaid.n ? `Saved ${savedSaid.name}${savedSaid.n % 2 ? "" : "\u00a0"}` : ""}</span>
           {/* Last, so it stays where it is while the rest of the bar comes and goes. */}
@@ -3800,7 +3889,7 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} onDraw={codeMap.on && neighbours.canvas ? codeMap.draw : undefined} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} onDraw={codeMap.on && neighbours.canvas ? codeMap.draw : undefined} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onMove={neighbours.files && !folderGone ? (path, folder) => openRename(path, folder, !fileMenu.at?.tab, true) : undefined} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
         onNear={folderGone ? undefined : near.go} onNew={openNewFile} onFind={folderGone ? undefined : (folder) => openFind(undefined, folder)} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={288} label="More" onClose={() => setMoreMenu(null)}>
@@ -3890,7 +3979,8 @@ export function App() {
         </Dialog>
       )}
       <span class="sr-only" role="status">{tabMoves.said}</span>
-      {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
+      {renaming?.move && <MoveDialog key={renaming.path} path={renaming.path} folders={foldersOf(index.files, Object.entries(dirs).flatMap(([at, d]) => (d.entries ?? []).filter((e) => e.kind === "dir").map((e) => join(at, e.name))))} onMove={(folder, make) => finishMove(renaming.path, folder, make)} onClose={() => setRenaming(null)} />}
+      {renaming && !renaming.move && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
         <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>

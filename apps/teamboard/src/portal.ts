@@ -422,7 +422,17 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
           }
           return reply;
         }),
-    updateTask: (id: string, patch: TaskPatch) => c.request<{ task: Task }>("PATCH", `/tasks/${enc(id)}`, patch).then((r) => r.task),
+    updateTask: async (id: string, patch: TaskPatch): Promise<Task> => {
+      for (let p = patch, tries = 0; ; tries++) {
+        try { return (await c.request<{ task: Task }>("PATCH", `/tasks/${enc(id)}`, p)).task; }
+        catch (e) {
+          // Labels are a set: what two people added or took away at once is joined, and nobody has to choose between two lists.
+          const labels = tries < 3 && !patch.reviewedRevision ? labelsJoined(e, patch) : null;
+          if (!labels) throw e;
+          p = { ...patch, ...labels };
+        }
+      }
+    },
     /** `moveTask(id, "doing", 2)` or `moveTask(id, { column: "doing", index: 2, force: true })`. */
     moveTask: (id: string, to: string | MoveArgs, index?: number) => {
       const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
@@ -462,7 +472,11 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** What was deleted from this board in the last 30 days, newest first; only where the board says `can.restore`. */
     goneTasks: () => c.request<{ tasks: GoneTask[] }>("GET", `${base()}/board/deleted`).then((r) => r.tasks),
     /** Puts a deleted task back where it was, with its comments. */
-    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).then((r) => r.task),
+    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).catch((e: unknown) => {
+      if ((e as { code?: unknown } | null)?.code !== "not_found") throw e;
+      // Not kept any more: a teammate may have brought it back a moment before, and then it is there.
+      return c.request<{ task: Task }>("GET", `/tasks/${enc(id)}`).catch(() => { throw e; });
+    }).then((r) => r.task),
     forgetTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}/deleted`),
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
@@ -504,6 +518,14 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
       return c.request<{ tasks: MyTask[] }>("GET", `/orgs/${enc(org)}/tasks${qs({ ...f })}`).then((r) => r.tasks);
     },
   };
+}
+/** A save that was refused because a teammate changed the labels too: the same change made to the labels there now. Null when it is something else. */
+function labelsJoined(e: unknown, patch: TaskPatch): Pick<TaskPatch, "labels" | "base"> | null {
+  const d = (e as { detail?: { reason?: unknown; field?: unknown; current?: unknown } } | null)?.detail, was = patch.base?.labels, mine = patch.labels;
+  if (d?.reason !== "field_conflict" || d.field !== "labels" || !Array.isArray(d.current) || !was || !mine) return null;
+  const now = d.current.filter((l): l is string => typeof l === "string"), has = (list: readonly string[], l: string) => list.some((x) => x.toLowerCase() === l.toLowerCase());
+  const left = now.filter((l) => has(mine, l) || !has(was, l));
+  return { labels: [...left, ...mine.filter((l) => !has(was, l) && !has(left, l))], base: { ...patch.base, labels: now } };
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
 type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask" | "goneTasks" | "bringBackTask" | "forgetTask";

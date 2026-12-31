@@ -1028,6 +1028,13 @@ button.board-name:hover { background: var(--hover); }
 /* A new board (NewBoardDialog.tsx): under its name, who it is for and what that means. */
 .new-board-who { display: grid; justify-items: start; gap: var(--sp-2); margin-top: var(--sp-3); }
 .new-board-means { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.removed-boards { display: grid; gap: var(--sp-2); max-height: 50vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.removed-boards li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
+.removed-words { display: grid; min-width: 0; }
+.removed-name, .removed-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.removed-name { font-size: var(--fs-sm); }
+.removed-by { color: var(--muted); font-size: var(--fs-meta); }
+.removed-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app div.cap-note > details { flex-basis: 100%; }
 .canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
 .canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: var(--lh); resize: none; }

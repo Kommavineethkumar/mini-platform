@@ -15,6 +15,7 @@ describe("replacing in a text", () => {
   });
   it("follows match case", () => { expect(replaced("Stall stall", "stall", "booth", { caseSensitive: true })).toBe("Stall booth"); });
   it("takes both as plain text, never as a pattern", () => { expect(replaced("a.b axb $1", "a.b", "$& $1")).toBe("$& $1 axb $1"); });
+  it("takes out the spaces that were looked for with it", () => { expect(replaced("let a = 1; outlet", "let ", "")).toBe("a = 1; outlet"); expect(replaced("a  b", "a ", "c ")).toBe("c  b"); });
   it("removes with an empty replacement", () => { expect(replaced("aa--bb", "--", "")).toBe("aabb"); });
   it("keeps a byte order mark and characters outside the basic plane", () => { expect(replaced("\uFEFF😀 stall 😀stall", "stall", "é")).toBe("\uFEFF😀 é 😀é"); });
   it("does not replace twice inside one letter that lower case makes longer", () => { expect(replaced("İİİ", "\u0307i", "x")).toBe("x İ".replace(" ", "")); });

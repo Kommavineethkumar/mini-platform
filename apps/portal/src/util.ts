@@ -220,6 +220,16 @@ export function accessChangedFirst(e: unknown, name: string, label: (role: strin
   return `Not done: a teammate changed this first. ${name} is ${now ? `${/^[aeiou]/.test(now) ? "an" : "a"} ${now} now` : "not here any more"}.`;
 }
 
+/** Why a scheduled removal could not be called off, in one plain sentence, or undefined for any other failure. */
+export function keepRefusal(e: unknown): string | undefined {
+  const x = e as { status?: unknown; message?: unknown; detail?: { code?: unknown } | null } | null | undefined;
+  if (x?.detail?.code === "already_removed") return "They were already removed. Restore them from Removed people on Members.";
+  if (x?.status === 403) return /owner/i.test(String(x.message ?? "")) ? "Only an owner can keep an owner." : "Only owners and admins can keep people.";
+  // An older Portal has no such call. There, joining again with an invitation does the same.
+  if (x?.status === 405 || /no such endpoint/i.test(String(x?.message ?? ""))) return "This portal needs an update to do that. Until then, invite them again: they stay once they accept.";
+  return undefined;
+}
+
 /** One plain sentence for why a restore was refused, or undefined when the failure is something else (the caller then shows the usual message). Reads the portal's code, status or wording; never shows a code. */
 export function restoreRefusal(e: unknown): string | undefined {
   const x = e as { code?: unknown; status?: unknown; message?: unknown; detail?: { code?: unknown } | null } | null | undefined;

@@ -49,6 +49,7 @@ import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { HistoryWhereRow, useHistoryWhere } from "./HistoryWhere";
 import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
 import { setEveryWorkspace, workspaceNames } from "../historyWhere";
+import type { ClosedBack } from "../forgetClosed";
 import type { TrailTaken } from "../projectTrail";
 import { useLinkedByName, useRowLinks } from "./RowLinks";
 import { useDrawnRows } from "./drawnRows";
@@ -928,6 +929,13 @@ export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · $
 const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === b.id :
   a.url === b.url && a.visitedAt === b.visitedAt && a.by === b.by && a.profile === b.profile && a.run === b.run;
 
+/** Whether a visit is one of `rows`; quick for a long list. */
+function isOneOf(rows: readonly HistoryEntry[]): (h: HistoryEntry) => boolean {
+  const at = new Map<string, HistoryEntry[]>();
+  for (const r of rows) (at.get(r.url) ?? at.set(r.url, []).get(r.url))?.push(r);
+  return (h) => at.get(h.url)?.some((r) => sameVisit(h, r)) ?? false;
+}
+
 // A queued local visit can share its URL and timestamp with a visit in a different profile or Agent run.
 const historyRenderKey = (h: HistoryEntry) => h.id ? `host:${h.id}` : JSON.stringify([h.url, h.visitedAt, h.by, h.profile, h.run]);
 
@@ -996,7 +1004,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   const [restoring, setRestoring] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
-  type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[]; trail?: TrailTaken };
+  type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[]; trail?: TrailTaken; closed?: ClosedBack };
   const [done, paintDone] = useState<HistoryClearReceipt>();
   const activeReceipt = useRef<HistoryClearReceipt>();
   const setDone = (receipt?: HistoryClearReceipt) => {
@@ -1004,7 +1012,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     paintDone(receipt);
   };
   useLayoutEffect(() => () => { activeReceipt.current = undefined; }, []);
-  const remove = async (row?: HistoryEntry) => {
+  const remove = async (rows?: readonly HistoryEntry[], said?: string) => {
     if (deleting.current) return;
     deleting.current = true;
     activeConfirm.current = undefined;
@@ -1013,16 +1021,18 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     setDone(undefined);
     try {
       const workspace = mini.context?.workspace;
-      const cleared = await clearHistory(row ? entry => sameVisit(entry, row) : undefined);
+      const cleared = await clearHistory(rows && isOneOf(rows));
       if (mini.context?.workspace !== workspace) return;
       setDeleteProblem(!cleared);
       // A refused history clear must not separately discard what Look again retained.
       if (!cleared) return;
-      if (!row) forgetWordsOf(); else if (row.by === "you") forgetWordsOf({ pages: [row] });
-      void forgetSaves(row ? { pages: [row.url] } : {}).catch(() => {});
-      void forgetTyped(row ? { pages: [row.url] } : {}).catch(() => {});
-      if (!row) await snapshots().forgetAll();
-      else if (row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
+      const mine = rows?.filter((h) => h.by === "you"), pages = rows && { pages: [...new Set(rows.map((h) => h.url))] };
+      if (!mine) forgetWordsOf(); else if (mine.length) forgetWordsOf({ pages: mine });
+      void forgetSaves(pages ?? {}).catch(() => {});
+      void forgetTyped(pages ?? {}).catch(() => {});
+      if (!mine) await snapshots().forgetAll();
+      else if (mine.length) void snapshots().forgetPages(mine).catch(() => {});
+      if (said) setDone({ text: said, workspace });
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
@@ -1057,7 +1067,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
       setDeleteProblem(!res.ok);
       if (!res.ok) return;
       const stays = "left" in res && res.left ? ` ${UNPLACED_STAY}` : "";
-      setDone({ text: rangeDone(r.range, r.reach) + stays, workspace: r.workspace, ...(!everything && res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail } : {}) });
+      setDone({ text: rangeDone(r.range, r.reach) + stays, workspace: r.workspace, ...(!everything && res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail, closed: res.closed } : {}) });
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
       if (everything) void snapshots().forgetAll().catch(() => {});
       else if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
@@ -1076,7 +1086,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     setBusy(true);
     setRestoring(true);
     try {
-      await restoreHistory(receipt.undo, receipt.workspace, receipt.trail);
+      await restoreHistory(receipt.undo, receipt.workspace, receipt.trail, receipt.closed);
       if (activeReceipt.current === receipt && mini.context?.workspace === receipt.workspace && document.activeElement === from) {
         historyHeading.current?.focus({ preventScroll: true });
       }
@@ -1185,7 +1195,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   const removeRow = (from: EventTarget | null | undefined, h: HistoryEntry) => {
     const row = from instanceof Element ? from.closest<HTMLElement>(".hist-row") : null;
     removedAt.current = row ? [...(list.current?.querySelectorAll<HTMLElement>(".hist-row") ?? [])].indexOf(row) : undefined;
-    void remove(h);
+    void remove([h]);
   };
   // A page's own menu (right-click or its More button), as on Bookmarks. It opens a page in the profile it was visited in, as a click does.
   const rowMenu = useRowMenu();
@@ -1262,6 +1272,20 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   };
   useEffect(() => { resetHistoryChanges(); }, []);
   useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
+  // A search, a site or a day narrows the list: what it found can go in one step, older pages it does not show yet included.
+  const view = `${by}\u0001${q}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`;
+  const [asked, setAsked] = useState<{ view: string; rows: HistoryEntry[] }>();
+  const asking = asked?.view === view ? asked.rows : undefined;
+  const foundActs = useRef<HTMLSpanElement>(null);
+  const askFound = () => setAsked({ view, rows: searchHistory(site ? visits.filter((h) => historySite(h.url) === site) : visits, q, Number.POSITIVE_INFINITY, by === "all" ? undefined : by,
+    day && { since: day.day, until: day.end }, named ?? undefined) });
+  const removeFound = (gone: readonly HistoryEntry[]) => {
+    removedAt.current = 0;
+    setAsked(undefined);
+    void remove(gone, `Removed ${gone.length.toLocaleString()} ${gone.length === 1 ? "page" : "pages"} from history.`);
+  };
+  // The question takes the place of its button, and the other way round: the keyboard goes along, to Cancel and never to Remove.
+  useLayoutEffect(() => { if (removedAt.current === undefined && focusFell()) foundActs.current?.querySelector<HTMLButtonElement>("button:last-of-type")?.focus({ preventScroll: true }); }, [asked]);
   // How many pages a search found, said once the typing pauses.
   const [foundSaid, setFoundSaid] = useState("");
   const found = q.trim() && status !== "loading" ? rows.length + wordsShown : null;
@@ -1302,6 +1326,13 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
         {(days.length > 1 || day) && <div class="hist-day"><Select ariaLabel="Day" value={day ? String(day.day) : ""} onChange={setDay} options={[{ value: "", label: "Any day" }, ...days.map((d) => ({ value: String(d.day), label: d.label }))]} /></div>}
         {!nothing && (agentOpened || by !== "all") && <Segmented kind="choice" label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />}
         {narrowed && rows.length > 0 && !wordsShown && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
+        {narrowed && rows.length > 1 && !wordsShown && !status && !choosing && !confirm && <span ref={foundActs} class="hist-found-acts">
+          {asking
+            ? <><span class="muted" role="status">{`Remove ${asking.length.toLocaleString()} ${asking.length === 1 ? "page" : "pages"}? This can’t be undone.`}</span>
+              <Button size="sm" kind="danger" disabled={busy} onClick={() => removeFound(asking)}>Remove</Button>
+              <Button size="sm" onClick={() => setAsked(undefined)}>Cancel</Button></>
+            : <Button size="sm" kind="ghost" icon="trash" disabled={busy} onClick={askFound}>Remove these pages</Button>}
+        </span>}
         {site && <span ref={siteChip} class="hist-site"><Button size="sm" label={`Only ${site}. Show every site`} onClick={() => { setSite(""); toSearch(); }}><span class="hist-site-n">{site}</span><Icon name="x" size={12} /></Button></span>}
       </div>
       {byWords && !q.trim() && !nothing && <LazyPageWordsKept />}

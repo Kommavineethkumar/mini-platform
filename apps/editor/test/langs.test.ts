@@ -65,6 +65,38 @@ it.each(Object.keys(SAMPLES) as Exclude<Lang, null>[])("%s: colours, and a comme
   expect(state.doc.toString()).toBe(doc);
 });
 
+it.each([
+  ["a text between tags", "<ul>\n  |hello\n</ul>", "<ul>\n  {/* hello */}\n</ul>"],
+  ["a tag between tags", "<ul>\n  <li>|x</li>\n</ul>", "<ul>\n  {/* <li>x</li> */}\n</ul>"],
+  ["a list of tags", "<ul>\n  |{all.map((x) => <li>{x}</li>)}\n</ul>", "<ul>\n  {/* {all.map((x) => <li>{x}</li>)} */}\n</ul>"],
+  ["an attribute on its own line", "<a\n  |href=\"x\"\n/>", "<a\n  // href=\"x\"\n/>"],
+  ["a tag in code", "[\n  |<a/>,\n  <b/>,\n]", "[\n  // <a/>,\n  <b/>,\n]"],
+  ["code", "<p/>;\nlet |a;", "<p/>;\n// let a;"],
+])("Toggle comment in a React file, and once more to take it out: %s", async (_what, typed, commented) => {
+  const at = typed.indexOf("|"), doc = typed.replace("|", "");
+  let state = (await stateOf("tsx", doc)).update({ selection: { anchor: at } }).state;
+  const press = () => { ensureSyntaxTree(state, state.doc.length, 2_000); toggleComment({ get state() { return state; }, dispatch: (tr) => { state = tr.state; } }); return state.doc.toString(); };
+  expect(press()).toBe(commented);
+  expect(press()).toBe(doc);
+});
+
+it("Toggle comment in a settings file writes the sign the file itself uses", async () => {
+  const commented = async (doc: string) => {
+    let state = (await stateOf("ini", doc)).update({ selection: { anchor: doc.length } }).state;
+    toggleComment({ get state() { return state; }, dispatch: (tr) => { state = tr.state; } });
+    return state.doc.line(state.doc.lines).text;
+  };
+  expect(await commented("[PHP]\n; The size\n;more\nmemory_limit = 1")).toBe("; memory_limit = 1");
+  expect(await commented("# one; two\nA=1")).toBe("# A=1");
+  expect(await commented("A=1")).toBe("# A=1");
+});
+
+it("a .js file with markup in it is read as React code, and a comparison stays one", async () => {
+  const doc = "const page = <ul>\n  <li>Don't</li>\n</ul>;\nlet n = a <b;\n", state = await stateOf("javascript", doc), tree = ensureSyntaxTree(state, doc.length, 2_000), names: string[] = [];
+  tree?.iterate({ enter: (n) => { if (n.type.isError) names.push("error"); if (n.name === "JSXText") names.push(doc.slice(n.from, n.to).trim()); } });
+  expect(names.filter(Boolean)).toEqual(["Don't"]);
+});
+
 it("a new line goes in after an opener, and a closer comes back out", async () => {
   const enter = async (lang: Lang, doc: string, unit?: string) => {
     let state = await stateOf(lang, doc, unit);

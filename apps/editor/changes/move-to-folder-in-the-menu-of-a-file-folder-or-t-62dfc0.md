@@ -1,0 +1,1 @@
+minor: Move to folder in the menu of a file, folder or tab. Preview shows badges, links by name, line breaks and lists set in by Tabs. Find takes words exactly as typed, backslashes and spaces too, and says how many were replaced. Open a file begins with the last one and takes several words. Comments in React files come out again.

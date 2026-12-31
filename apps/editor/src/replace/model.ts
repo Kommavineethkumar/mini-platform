@@ -19,11 +19,11 @@ export function matchAt(path: string, line: string, at: Edit): Match {
 }
 
 export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string>, query: string, opts: SearchOptions = {}, places?: ReadonlyMap<string, PatternFile>): { files: PlanFile[]; total: number; cut: boolean } {
-  const files: PlanFile[] = [], q = query.trim(), needle = needleOf(q, opts);
+  const files: PlanFile[] = [], needle = needleOf(query, opts);
   let total = 0, cut = false;
   for (const g of groups) {
     const text = texts.get(g.path);
-    if (g.nameOnly || text === undefined || !q) continue;
+    if (g.nameOnly || text === undefined || !query.trim()) continue;
     if (g.more) cut = true;
     const lines = text.split(/\r\n?|\n/), matches: Match[] = [], known = new Map(places?.get(g.path)?.lines.map((l) => [l.line, l.places]));
     for (const hit of g.hits) {

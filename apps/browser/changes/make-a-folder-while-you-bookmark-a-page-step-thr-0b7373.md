@@ -1,0 +1,1 @@
+minor: Make a folder while you bookmark a page, step through what you find with F3, start a cancelled download again, and an address bar that knows email addresses, file names and names in your own letters

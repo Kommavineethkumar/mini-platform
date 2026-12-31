@@ -9,6 +9,7 @@ import { LeaveDialog, More, Top, useEscape, useLinkable, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { type AnyDistance, clock, readNumber, readTime, type SetVals, shownIn, bareTime } from "./sets";
+import { toSchedule } from "./toSchedule";
 import { metresFor, SETS_MAX, type Target, TITLE_MAX } from "./workout";
 
 /** A plan to write: a new one, perhaps with something in it already, or one to change. */
@@ -50,6 +51,7 @@ export function PlansTab({ desk, plans, onEdit }: { desk: Desk; plans: readonly 
                 {!desk.busy && <span data-col="start"><Button size="sm" label={`Start ${p.name}`} onClick={() => desk.start({ plan: p.id })}>Start</Button></span>}
                 <span data-col="more"><More label={`More for ${p.name}`} items={[
                   { label: "Edit", icon: "edit", onSelect: () => onEdit(p) }, { label: "Duplicate", icon: "copy", onSelect: () => again(p) },
+                  { label: "Put it in Schedule", icon: "cal", onSelect: () => { toSchedule(p).catch(desk.fail); } },
                   ...(i > 0 ? [{ label: "Move up", icon: "up" as const, onSelect: () => move(i, -1) }] : []), ...(i < plans.length - 1 ? [{ label: "Move down", icon: "down" as const, onSelect: () => move(i, 1) }] : []),
                   { label: "Delete", icon: "trash", danger: true, onSelect: () => run(call("workouts.plan.delete.v1", { id: p.id })) },
                 ]} /></span>
@@ -73,6 +75,8 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
   useKeepFocus(box);
   useListMotion(box, form.rows.map((r) => String(r.key)));
   const leave = (): void => { if (form !== first) setLeaving(true); else onBack(); };
+  // A plan that is only looked at, as when an event in Schedule led here, can be started from here.
+  const canStart = !!plan.id && form === first && !desk.busy;
   useEscape(leave);
   useUnsaved(form !== first);
   useLinkable(plan.id, plan.name);
@@ -111,7 +115,8 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
   return (
     <>
       <Top title={plan.id ? "Edit plan" : "New plan"} back={{ label: "Back without saving", go: leave }} focus={!!plan.id}>
-        <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save plan</BusyButton>
+        {canStart && <Button kind="primary" label={`Start ${plan.name}`} onClick={() => desk.start({ plan: plan.id })}>Start</Button>}
+        <BusyButton kind={canStart ? undefined : "primary"} busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save plan</BusyButton>
       </Top>
       <div ref={box} class="plan-form">
         {!problem.row && <ErrorNote error={problem.text} />}

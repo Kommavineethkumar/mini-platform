@@ -5,9 +5,9 @@ import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
 import { conversion, readRoom, type CanvasRoom } from "../src/collab";
 import { boardEdits } from "../src/edits";
-import { removeOps, validShape, type BoxShape, type DocOp, type ShapeId } from "../src/model";
+import { moveOps, removeOps, validShape, type BoxShape, type DocOp, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
-import { keepStrays } from "../src/strays";
+import { heldOn, keepStrays } from "../src/strays";
 import { rect } from "./fixtures/boards";
 
 const CANVAS = "dev.mini.canvas";
@@ -21,9 +21,9 @@ async function board(m: Mini) {
   const doc = () => readRoom(room).doc, failed = vi.fn(), incomplete = vi.fn();
   const edits = boardEdits(room, { doc, roomFor: () => true, current: () => room.status !== "closed", changed: () => {}, failed, incomplete });
   let layout = new Layout(doc());
-  const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops) });
-  room.subscribe("change", (e) => { strays.leaving(e.removed); layout = new Layout(doc()); strays.changed(); });
-  return { room, doc, edits, failed, incomplete, take: (id: ShapeId) => edits.commit(removeOps(doc(), new Layout(doc()).tree, [id])), waits: () => room.entries().some((e) => e.pending) || !!room.waiting?.().length };
+  const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops), ...heldOn(m.kv, m.context?.workspace ?? "", room) });
+  room.subscribe("change", (e) => { strays.leaving(e.removed, e.entries); layout = new Layout(doc()); strays.changed(); });
+  return { room, doc, edits, failed, incomplete, close: () => { strays.stop(); room.close(); }, take: (id: ShapeId) => edits.commit(removeOps(doc(), new Layout(doc()).tree, [id])), waits: () => room.entries().some((e) => e.pending) || !!room.waiting?.().length };
 }
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("what was deleted, undone and put into a frame without a connection is the same for both once it is back", async () => {
@@ -55,5 +55,47 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what was deleted, undone and put into a
     expect(asha.doc().get(B)).toMatchObject({ x: 50, text: "Asha's" });
     expect(asha.doc().get(C)).toMatchObject({ x: 2020, y: 220, text: "Ben's" });
     for (const p of [asha, ben]) { expect(p.failed).not.toHaveBeenCalled(); expect(p.incomplete).not.toHaveBeenCalled(); }
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("two frames put into each other, one of them without a connection, stay where they were dropped", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [CANVAS], project: "Launch" });
+  try {
+    const asha = await board(await t.of("Asha").mini(CANVAS)), ben = await board(await t.of("Ben").mini(CANVAS));
+    const frame = (x: number) => rect({ kind: "frame", x, y: 500, w: 400, h: 400 });
+    const put = (p: typeof asha, id: ShapeId, dx: number) => p.edits.commit(moveOps(new Layout(p.doc()), [id], dx, 20, true));
+    asha.edits.commit([add(F, frame(1000)), add(A, rect({ parent: { id: F, pos: "V" }, x: 5, y: 6 })), add(G, frame(2000))]);
+    await until("the board at Ben's", () => ben.doc().size === 3 && !ben.waits());
+    await t.of("Ben").offline();
+    await until("Ben offline", () => ben.room.status === "offline");
+    put(ben, G, -950);
+    await until("Ben's frame put away", () => ben.doc().get(G)?.parent.id === F);
+    put(asha, F, 1050);
+    await until("Asha's frame put away", () => asha.doc().get(F)?.parent.id === G && !asha.waits());
+    await t.of("Ben").online();
+    await until("one frame on the board, for both", () => [asha, ben].every((p) => p.doc().get(G)?.parent.id === "root" && p.doc().get(F)?.parent.id === G && !p.waits()), 30_000);
+    for (const p of [asha, ben]) expect(p.doc().get(G)).toMatchObject({ x: 1050, y: 520 });
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a note put into a frame without a connection is where it was put, though Canvas was closed and the frame deleted meanwhile", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [CANVAS], project: "Launch" });
+  try {
+    const asha = await board(await t.of("Asha").mini(CANVAS)), ben = await board(await t.of("Ben").mini(CANVAS));
+    asha.edits.commit([add(F, rect({ kind: "frame", x: 1000, y: 500, w: 400, h: 400 }))]);
+    await until("the board at Ben's", () => ben.doc().size === 1 && !ben.waits());
+    await t.of("Ben").offline();
+    await until("Ben offline", () => ben.room.status === "offline");
+    ben.edits.commit([add(C, rect({ parent: { id: F, pos: "V" }, x: 20, y: 30, text: "Ben's" }))]);
+    await until("Ben's note", () => ben.doc().has(C) && !!ben.room.waiting?.().length);
+    await new Promise((r) => setTimeout(r, 300));
+    ben.close();
+    asha.take(F);
+    await until("the frame gone", () => !asha.waits() && !asha.doc().size);
+    asha.close();
+    await t.of("Ben").online();
+    const again = await board(await t.of("Ben").mini(CANVAS));
+    await until("the note where it was put", () => again.doc().get(C)?.parent.id === "root" && !again.waits(), 30_000);
+    expect(again.doc().get(C)).toMatchObject({ x: 1020, y: 530, text: "Ben's" });
   } finally { await t.end(); }
 }, 120_000);

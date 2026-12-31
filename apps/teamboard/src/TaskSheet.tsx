@@ -75,11 +75,17 @@ const NEW_AGENT = "agent:+new";
 /** A title is one line of text: a pasted line break becomes a space. */
 const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 
-export type OpenTaskDraft = { comment?: string; notes?: string };
+export type OpenTaskDraft = { comment?: string; notes?: string; /** The name and the details with words of the person's own, a line each. */ other?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
 /** Said of a comment written offline, for as long as it waits. */
 const WAITS = "Not sent yet. It goes out when you are online.";
+
+/** Whether these notes have the edit that made `mine` out of `base`: without it they are something else, and with it again they are the same. */
+function holdsEdit(base: string, mine: string, now: string, stored: (notes: string) => string): boolean {
+  const without = mergeText(mine, base, now), again = without === null ? null : mergeText(base, mine, without);
+  return again !== null && stored(again) === stored(now);
+}
 
 export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = null, following = null, onHeard, linked = null, asked, asksKnown = false, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, beside, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
@@ -347,8 +353,50 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
       setColumn(task.column);
     }
   }, [sheet, task, title, notes, due, column, unfinishedTaskText, saving, data.board.personal]);
+  // The rest of the task follows the same way, on every board: who has it, labels, milestone, risk and each custom field on its own.
+  useLayoutEffect(() => {
+    const was = base.current, now: Partial<Task> = {};
+    if (!sheet.open || savingTask.current || task.id !== was.id || task.boardId !== was.boardId) return;
+    /** What the sheet holds is what the task was, or what it is now anyway: nothing of the person's is lost. */
+    const follows = (mine: string, had: string, has: string) => had !== has && (mine === had || mine === has);
+    if (follows(currentAssignee.current, assigneeValue(was), assigneeValue(task))) {
+      now.assignee = task.assignee; now.assigneeLabel = task.assigneeLabel; setAssignee(assigneeValue(task));
+    }
+    if (!composingTaskText.current.has("labels") && follows(parseLabels(currentLabels.current).join("\u0000"), was.labels.join("\u0000"), task.labels.join("\u0000"))) {
+      now.labels = task.labels; setLabels(task.labels.join(", "));
+    }
+    if (follows(currentMilestone.current, was.milestoneId ?? "", task.milestoneId ?? "")) { now.milestoneId = task.milestoneId ?? null; setMilestoneId(task.milestoneId ?? ""); }
+    if (follows(risk, was.risk ?? "", task.risk ?? "")) { now.risk = task.risk; setRisk(task.risk ?? ""); }
+    const said = (v: FieldValue | undefined) => JSON.stringify(v ?? null), had = was.fields ?? {}, has = task.fields ?? {};
+    const other = [...new Set([...Object.keys(had), ...Object.keys(has)])].filter((id) => follows(said(currentValues.current[id]), said(had[id]), said(has[id])));
+    if (other.length) {
+      const take = (from: FieldValues) => { const to = { ...from }; for (const id of other) { const v = has[id]; if (v === undefined) delete to[id]; else to[id] = v; } return to; };
+      now.fields = take(had);
+      currentValues.current = take(currentValues.current); paintValues(currentValues.current);
+    }
+    if (Object.keys(now).length) { base.current = { ...was, ...now }; paintSteps((n) => n + 1); }
+  }, [sheet, task, assignee, labels, milestoneId, risk, values, unfinishedTaskText, saving]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
+  // A teammate took away the status or the detail that is being changed here: it has no place to be saved, and the rest still has.
+  const hadBoard = useRef(data.board);
+  useLayoutEffect(() => {
+    const was = hadBoard.current, now = data.board;
+    if (was === now || !sheet.open || savingTask.current || was.id !== now.id) return;
+    hadBoard.current = now;
+    const lost: string[] = [], picked = currentColumn.current;
+    if (picked !== task.column && !now.columns.some((c) => c.id === picked)) {
+      columnReview.current = task.column; setColumn(task.column);
+      const name = was.columns.find((c) => c.id === picked)?.name;
+      lost.push(name ? `“${name}” is no longer a status on this board. Pick another one if you still want to move the task.` : "The status you picked is no longer on this board.");
+    }
+    for (const d of visibleFields(was.fields ?? [])) {
+      if ((now.fields ?? []).some((f) => f.id === d.id) || !Object.keys(fieldsPatch([d], base.current.fields, currentValues.current)).length) continue;
+      const words = currentValues.current[d.id];
+      lost.push(`“${d.name}” is no longer on this board, so it can’t be saved.${typeof words === "string" && words.trim() && (d.type === "text" || d.type === "longtext" || d.type === "url") ? ` What you wrote there: ${words}` : ""}`);
+    }
+    if (lost.length) setError(lost.join(" "));
+  }, [data.board, task.column]);
   const [deletion, setDeletion] = useState<{
     scope: string; generation: number; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
   }>();
@@ -424,12 +472,17 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         const unsentComment = !postingComment.current && comment.trim() ? comment : undefined;
         const unsavedNotes = canEdit && !savingTask.current && !reviewDraft && !showProposals &&
           !composingTaskText.current.has("notes") && notes.trim() && notes.trimEnd() !== notesReview.current.trimEnd() ? notes : undefined;
-        return unsentComment || unsavedNotes ? { comment: unsentComment, notes: unsavedNotes } : undefined;
+        const title = currentText.current.title.trim(), was = base.current.fields ?? {}, has = currentValues.current;
+        const other = !canEdit || savingTask.current ? "" : [
+          ...(title && title !== titleReview.current.value ? [title] : []),
+          ...visibleFields(data.board.fields ?? []).flatMap((d) => { const v = has[d.id]; return (d.type === "text" || d.type === "longtext" || d.type === "url") && typeof v === "string" && v.trim() && v !== was[d.id] ? [`${d.name}: ${v}`] : []; }),
+        ].join("\n");
+        return unsentComment || unsavedNotes || other ? { comment: unsentComment, notes: unsavedNotes, ...(other ? { other } : {}) } : undefined;
       },
     };
     openTaskDraft.current = read;
     return () => { if (openTaskDraft.current === read) openTaskDraft.current = undefined; };
-  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, canEdit, reviewDraft, showProposals]);
+  }, [openTaskDraft, api, sheet, task.boardId, task.id, data.board.personal, data.board.fields, canEdit, reviewDraft, showProposals]);
   const handWords = useRef((): string => "");
   const composingComment = useRef(false);
   const [unfinishedComment, setUnfinishedComment] = useState(false);
@@ -541,7 +594,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task, baseTask]);
   const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
@@ -664,8 +717,13 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
         // Portal merges disjoint edits before trimming. Confirm only the exact merge of notes already seen on this task.
         const merged = task.notes === sharedBase.notes ? null : mergeText(sharedBase.notes, patch.notes, task.notes);
         const expectedMerge = merged === null ? null : storedNotes(merged);
-        if (t?.id !== task.id || t.boardId !== task.boardId ||
-            (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
+        const known = t?.id === task.id && t.boardId === task.boardId &&
+          (t.notes === storedNotes(patch.notes) || (expectedMerge !== null && expectedMerge !== task.notes && t.notes === expectedMerge));
+        // A teammate can write elsewhere in the notes before this sheet hears of it. What was saved then holds these words and theirs: read again to be sure.
+        const joined = !known && t?.id === task.id && t.boardId === task.boardId && holdsEdit(sharedBase.notes ?? "", patch.notes, t.notes, storedNotes) &&
+          await api.task(task.id).then((now) => now?.task?.id === t.id && now.task.updatedAt >= t.updatedAt && holdsEdit(sharedBase.notes ?? "", patch.notes ?? "", now.task.notes, storedNotes), () => false);
+        if (!currentSave()) return;
+        if (!known && !joined) {
           throw new Error("Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }

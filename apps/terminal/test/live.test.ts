@@ -106,6 +106,9 @@ describe("find label", () => {
     expect(findLabel({ query: "x", index: -1, count: 0 })).toBe("No results");
     expect(findLabel({ query: "x", index: 2, count: 17 })).toBe("3 of 17");
     expect(findLabel({ query: "x", index: 0, count: 2000 })).toBe("1 of 2000+");
+    // The search begins at the newest match; past the first 2000 its place is not known, and neither is how many there are.
+    expect(findLabel({ query: "x", index: -1, count: 2000 })).toBe("2000+");
+    expect(findLabel({ query: "x", index: -1, count: 12 })).toBe("12");
   });
 });
 

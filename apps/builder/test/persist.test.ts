@@ -52,6 +52,28 @@ describe("drafts are kept", () => {
     await s.save({ ...d, name: "Kept in memory" });
     expect((await s.load("focus")).name).toBe("Kept in memory");
   });
+  it("puts a deleted app back as it was: when it was made and changed, its place, and what was still being made of it", async () => {
+    const kv = memoryKv();
+    const day = 86_400_000, now = Date.now();
+    const s = new Store(kv);
+    const old = await s.create("Old"), other = await s.create("Other");
+    const id = old.projectId as string;
+    kv.data.set("builder:projects:v2", (kv.data.get("builder:projects:v2") as { id: string }[]).map((p) => (p.id === id ? { ...p, createdAt: now - 40 * day, updatedAt: now - 30 * day } : p)));
+    const left = { ask: "add a note", at: now - 30 * day, plan: "A plan" };
+    await s.keepUnfinished(id, left);
+    const a = new Store(kv), kept = await a.project(id);
+    const had = await a.remove(id);
+    expect(await a.unfinished(id)).toBeNull();
+    expect((await a.projects()).map((p) => p.name)).toEqual(["Other"]);
+    await a.putBack({ ...kept, projectId: id }, had);
+    expect((await a.projects()).find((p) => p.id === id)).toMatchObject({ name: "Old", createdAt: now - 40 * day, updatedAt: now - 30 * day });
+    expect(await a.unfinished(id)).toEqual(left);
+    // Builder still opens on the app it would have opened on.
+    expect((await new Store(kv).open()).projectId).toBe(other.projectId);
+    const last = await a.remove(other.projectId as string);
+    await a.putBack({ ...other, projectId: other.projectId as string }, last);
+    expect((await new Store(kv).open()).projectId).toBe(other.projectId);
+  });
   it("tells when another view changed a project since this one read or saved it", async () => {
     const kv = memoryKv();
     const a = new Store(kv), b = new Store(kv);

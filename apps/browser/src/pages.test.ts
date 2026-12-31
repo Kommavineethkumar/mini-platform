@@ -1673,6 +1673,27 @@ describe("authoritative navigation", () => {
     expect(await first).toBe(words);
     expect(P.pages.value.a).toMatchObject({ loading: true, failed: undefined });
   });
+  it("reloads a page that crashed by making it again, and has nowhere to go back to until then", async () => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]);
+    emit({ id: P.pages.value.a?.wvId, event: "navigated", url: "https://a.example/", canGoBack: true, canGoForward: true });
+    emit({ id: P.pages.value.a?.wvId, event: "closed", reason: "crashed" });
+    expect(P.pages.value.a).toMatchObject({ failed: "crashed", canBack: false, canForward: false });
+    await expect(P.control("a", "back")).rejects.toThrow("This page isn’t open, so there is nothing to go back to.");
+    const made = wv.create.mock.calls.length;
+    await P.control("a", "reload");
+    expect(wv.create).toHaveBeenCalledTimes(made + 1);
+    expect(P.pages.value.a).toMatchObject({ failed: undefined, wvId: expect.any(String) });
+  });
+  it.each(["reload", "retry"] as const)("asks for an address that did not open again on %s, and says so when it is stopped", async (how) => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]);
+    const id = P.pages.value.a.wvId;
+    emit({ id, event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+    if (how === "reload") await P.control("a", "reload"); else await P.retryPage("a");
+    expect(wv.navigate).toHaveBeenLastCalledWith(id, "https://a.example/");
+    expect(P.pages.value.a).toMatchObject({ loading: true, failed: undefined, unanswered: true });
+    await P.control("a", "stop");
+    expect(P.pages.value.a).toMatchObject({ loading: false, stopped: true, failed: "You stopped it before the site answered." });
+  });
   it("surfaces a crashed page with its engine for recovery", async () => {
     await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]);
     emit({ id: P.pages.value.a?.wvId, event: "closed", reason: "Renderer crashed" });

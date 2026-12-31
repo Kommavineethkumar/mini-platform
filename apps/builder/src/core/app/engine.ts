@@ -399,6 +399,12 @@ type Interpreted =
 
 const NOTHING_LEFT: ReadonlySet<string> = new Set();
 
+/** A reply that says a change and makes none. Told to the model as it is, and to the person by failedWords.ts. */
+const SAME: RepairProblem[] = [{ code: "format.same", message: "Your edits leave the file exactly as it was." }];
+/** Whether a reply leaves the app as it is: its page, its name, icon and description, and nothing to draw or restyle. */
+const changesNothing = (c: Candidate, app: Pick<AppDraft, "html" | "header">): boolean =>
+  c.html === app.html && !c.draws?.length && !c.look && c.symbol === undefined && JSON.stringify(c.header) === JSON.stringify(app.header);
+
 /** What the person said themselves about a new app: the ask with what they typed, and the notes they keep for it. */
 const saidAbout = (request: TurnRequest, ask: string): string => [ask, ...(Array.isArray(request.appNotes) ? request.appNotes : ((request.appNotes as { notes?: readonly string[] } | undefined)?.notes ?? []))].join("\n");
 
@@ -547,7 +553,11 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       request.onDone?.(app ? DONE.wroteChange : DONE.wrote);
     }
     // To a question, words alone may be the right answer: asked again, the model would make a change that nobody wanted.
-    if (!read.ok && read.retry?.repair.kind === "unread" && read.problems[0]?.code === "format.no-html" && reply.trim() && /^(what|why|how|when|where|who|which|is|are|do|does|did)\b.*\?$/is.test(request.ask.trim())) read = { ok: false, problems: read.problems };
+    const question = /^(what|why|how|when|where|who|which|is|are|do|does|did)\b.*\?$/is.test(request.ask.trim());
+    if (!read.ok && read.retry?.repair.kind === "unread" && read.problems[0]?.code === "format.no-html" && reply.trim() && question) read = { ok: false, problems: read.problems };
+    // Edits that put back the very words they found: said to be done, it would stand in the chat as a version with nothing new in it.
+    const nothing = (now: Interpreted): boolean => Boolean(app && !question && !from?.version && now.ok && changesNothing(now.candidate, app));
+    if (app && nothing(read)) read = { ok: false, problems: SAME, retry: { repair: { kind: "unread", why: SAME[0].message, change: true }, base: app } };
     if (!read.ok && read.retry) {
       const { kind } = read.retry.repair;
       if (kind === "edit-miss" || kind === "unread") request.emit(kind === "unread" ? PROGRESS.askingAgain : PROGRESS.editMiss);
@@ -556,6 +566,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       fixes += 1;
       read = interpret(reply, read.retry.base, leave(), leftOut, strip);
       if (!read.ok && read.allLeft) return unchanged("stopped");
+      if (nothing(read)) read = { ok: false, problems: SAME };
     }
     if (!read.ok) return unchanged("failed", read.problems);
 

@@ -56,6 +56,21 @@ export function fuzzy(query: string, path: string): Match | null {
   return inPath ? { path, score: inPath.score - path.length * 0.02, positions: inPath.positions } : null;
 }
 
+const WORD_THERE = 40;
+/** As `fuzzy`; and when the letters are not there in that order, with the space among them, each word by itself: "test search" finds "search.test.ts". */
+function byWords(query: string, path: string): Match | null {
+  const whole = fuzzy(query, path), words = query.split(/\s+/);
+  if (whole || words.length < 2) return whole;
+  // A word that stands there as it was typed says more than its letters here and there: "src" is the folder, not three letters of "search".
+  const low = path.toLowerCase();
+  const each = words.map((w) => {
+    const m = fuzzy(w, path), at = low.length === path.length ? low.lastIndexOf(w.toLowerCase()) : -1;
+    return m && at >= 0 ? { ...m, score: m.score + WORD_THERE, positions: Array.from(w, (_, i) => at + i) } : m;
+  });
+  if (!each.every((m) => m !== null)) return null;
+  return { path, score: each.reduce((sum, m) => sum + m.score, 0) / each.length, positions: [...new Set(each.flatMap((m) => m.positions))].sort((a, b) => a - b) };
+}
+
 /**
  * What being in the project shown is worth. More than a long path costs, so of two files that match alike the project's comes first;
  * less than one more letter in a row or at the start of a word, so a better match elsewhere still wins.
@@ -65,7 +80,7 @@ export const PROJECT_BOOST = 6;
 /** `mine`: the files of the project shown (./desk/finding.ts), which come first among equals. */
 export function rankFiles(paths: string[], query: string, limit = 50, mine?: (path: string) => boolean): Match[] {
   const out: Match[] = [];
-  for (const p of paths) { const m = fuzzy(query.trim(), p); if (m) out.push(mine?.(p) ? { ...m, score: m.score + PROJECT_BOOST } : m); }
+  for (const p of paths) { const m = byWords(query.trim(), p); if (m) out.push(mine?.(p) ? { ...m, score: m.score + PROJECT_BOOST } : m); }
   out.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
   return out.slice(0, limit);
 }

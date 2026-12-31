@@ -305,6 +305,79 @@ fn scheduling_an_offboarding_closes_the_invites_already_out_to_that_person() {
     assert_eq!(status_of(&p, &w.op, &w.org, &ana_id), "active");
 }
 
+/// The workspace somebody was invited to can be deleted before they accept. They still join, by both ways in.
+#[test]
+fn an_invite_to_a_workspace_that_was_deleted_still_lets_the_person_in() {
+    let p = start();
+    let w = world(&p);
+    let (kim, _) = p.register("kim@acme.test", "Kim", None);
+    let gone = p.ok(p.post(&format!("/orgs/{}/workspaces", w.org), &w.op, json!({"name": "Gone"})))["workspace"]["id"].as_str().unwrap().to_string();
+    let invite = |email: &str, places: serde_json::Value| p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": email, "workspaceIds": places})))["token"].clone();
+    let (new, both) = (invite("zed@acme.test", json!([gone])), invite("kim@acme.test", json!([gone, w.eng])));
+    p.ok(p.call("DELETE", &format!("/workspaces/{gone}"), Some(&w.op), None));
+
+    let zed = p.ok(p.call("POST", "/auth/register", None, Some(json!({"email": "zed@acme.test", "name": "Zed", "password": "correct horse", "inviteToken": new}))));
+    let me = p.ok(p.get("/me", zed["token"].as_str().unwrap()));
+    assert_eq!((&me["orgs"][0]["id"], &me["orgs"][0]["workspaces"]), (&json!(w.org), &json!([])));
+    let joined = p.ok(p.post("/invites/accept", &kim, json!({"token": both})));
+    assert_eq!(joined["workspaces"].as_array().unwrap().iter().map(|x| &x["id"]).collect::<Vec<_>>(), [&json!(w.eng)], "the place that is still there");
+}
+
+/// Whoever was to take the work over can leave before the day comes. The work then goes the way it does with nobody named.
+#[test]
+fn work_is_not_handed_to_somebody_who_left_before_the_day() {
+    let p = start();
+    let w = world(&p);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    let (_, bo) = p.join(&w.op, &w.org, "bo@acme.test", "member", &[&w.eng]);
+    let at = mini_portal::mini_contract::now_ms() + DAY;
+    p.ok(p.post(&format!("/orgs/{}/members/{ana}/offboard", w.org), &w.op, json!({"at": at, "transferTo": bo})));
+    p.ok(remove(&p, &w.op, &w.org, &bo));
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let n = p.rt.block_on(state.store.write(move |tx| mini_portal::service::orgs::process_due_offboarding(tx, at + 1))).unwrap();
+    assert_eq!(n, 1);
+    let rows = p.ok(p.get(&format!("/orgs/{}/audit?action=member.remove&limit=20", w.org), &w.op));
+    let row = rows["audit"].as_array().unwrap().iter().find(|r| r["targetId"] == ana.as_str()).unwrap().clone();
+    assert!(row["detail"]["transferTo"].is_null(), "{row}");
+}
+
+/// A removal scheduled for later can be called off: the person is back where they were, with their places and sign-ins.
+#[test]
+fn a_scheduled_offboarding_is_called_off_by_whoever_may_schedule_it() {
+    let p = start();
+    let w = world(&p);
+    let (admin, _) = p.join(&w.op, &w.org, "adam@acme.test", "admin", &[]);
+    let (ana, ana_id) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    let (_, olga_id) = p.join(&w.op, &w.org, "olga@acme.test", "owner", &[]);
+    let path = |id: &str| format!("/orgs/{}/members/{id}/offboard", w.org);
+    let keep = |by: &str, id: &str| p.call("DELETE", &path(id), Some(by), None);
+    let later = mini_portal::mini_contract::now_ms() + DAY;
+    let opens = || p.get(&format!("/workspaces/{}", w.eng), &ana).0;
+
+    p.ok(p.post(&path(&ana_id), &admin, json!({"at": later})));
+    p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "ana@acme.test"})));
+    assert_eq!(opens(), 404, "their access ends when it is scheduled");
+    assert_ne!(keep(&ana, &ana_id).0, 200, "not by the person themself");
+    let back = p.ok(keep(&admin, &ana_id));
+    assert_eq!((&back["member"]["status"], &back["member"]["offboardAt"], &back["member"]["role"]), (&json!("active"), &json!(null), &json!("member")));
+    assert_eq!(opens(), 200, "the same sign-in and the same workspace");
+    assert_eq!(invite_statuses(&p, &w.op, &w.org).into_iter().filter(|(e, s)| e == "ana@acme.test" && s == "pending").count(), 0, "nothing is left to accept");
+    // Two admins at once: the second changes nothing.
+    p.ok(keep(&w.op, &ana_id));
+    assert_eq!(restore_rows(&p, &w.op, &w.org), 1);
+
+    // An owner is kept by an owner.
+    p.ok(p.post(&path(&olga_id), &w.op, json!({"at": later})));
+    assert_eq!(keep(&admin, &olga_id).0, 403);
+    p.ok(keep(&w.op, &olga_id));
+
+    // Too late: they were removed meanwhile.
+    p.ok(remove(&p, &w.op, &w.org, &ana_id));
+    let r = keep(&admin, &ana_id);
+    assert_eq!((r.0, &r.1["error"]["detail"]["code"]), (409, &json!("already_removed")), "{}", r.1);
+    assert_eq!(keep(&admin, "usr_nobody").0, 404);
+}
+
 #[test]
 fn an_open_invite_stands_while_whoever_sent_it_may_send_one() {
     let p = start();

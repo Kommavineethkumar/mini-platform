@@ -89,6 +89,24 @@ it("refreshes bookmarks in an already open peer pane only for matching storage e
   await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
 });
 
+it("saving one bookmark among two thousand changes that one, and its own write read back changes nothing", async () => {
+  const a = await frame("a");
+  await a.boot({ wipePrivate: false });
+  const at = (i: number) => ({ id: `b${i}`, title: `Page ${i}`, url: `https://site${i}.example/`, folder: "f", addedAt: i });
+  await a.mutateBookmarks(() => ({ folders: [{ id: "f", name: "Work" }], items: Array.from({ length: 2000 }, (_, i) => at(i)) }));
+  const before = a.bookmarks.value;
+  let shown = 0;
+  const stop = a.bookmarks.subscribe(() => { shown++; });
+  await a.mutateBookmarks(s => a.bm.rename(s, "b7", "New name"));
+  const after = a.bookmarks.value;
+  expect(after.items.filter((b, i) => b !== before.items[i]).map((b) => b.title)).toEqual(["New name"]);
+  expect(after.folders).toBe(before.folders);
+  listeners.get("a:storage.changed")?.({ appId: "dev.mini.browser", workspace: "desk", key: KV.bookmarks });
+  await vi.waitFor(() => expect(a.bookmarksRead.value).toBeUndefined());
+  stop();
+  expect(shown).toBe(2); // the list as it was, and the rename
+});
+
 it.each(["refresh", "title save"])("releases a tab snoozed by another pane on %s without taking its selection", async path => {
   const a = await frame("a"), b = await frame("b");
   await open(a, "later", 1);
@@ -119,6 +137,25 @@ it.each([false, true])("keeps Peek local through refresh until promotion (privat
   await b.refreshTabs();
   expect(ids(b)).toEqual(["other", "peek", "source"]);
   expect(b.tabs.value.tabs.find(t => t.id === "peek")).toMatchObject({ title: "Preview", private: privateTab });
+});
+
+it("a title that changed in another window is one changed tab here, not two hundred", async () => {
+  const a = await frame("a"), b = await frame("b");
+  await a.dispatch({ type: "createGroup", id: "g", name: "Work", color: "#3b82f6" }, ...Array.from({ length: 200 }, (_, i) => ({ type: "open" as const, id: `t${i}`, url: `https://site${i}.example/`, title: `Page ${i}`, now: i })));
+  await b.refreshTabs();
+  const before = a.tabs.value;
+  await b.dispatch({ type: "update", id: "t7", patch: { title: "New title" } });
+  await a.refreshTabs();
+  // The tab strip, the sidebar and the address bar do their work again for each tab that is a new object.
+  const changed = a.tabs.value.tabs.filter((t, i) => t !== before.tabs[i]);
+  expect(changed.map((t) => t.title)).toEqual(["New title"]);
+  expect(a.tabs.value.groups).toBe(before.groups);
+  // A change of the group alone leaves every tab as it was.
+  await b.dispatch({ type: "renameGroup", id: "g", name: "Home" });
+  const list = a.tabs.value.tabs;
+  await a.refreshTabs();
+  expect(a.tabs.value.groups[0]?.name).toBe("Home");
+  expect(a.tabs.value.tabs).toBe(list);
 });
 
 it("keeps both opens when two views write from the same snapshot", async () => {
@@ -264,6 +301,32 @@ describe("while storage does not answer for a moment", () => {
     await a.refreshTabs();
     expect(a.tabs.value.groups).toEqual([expect.objectContaining({ id: "g", name: "Trip", collapsed: true })]);
     expect(stored().groups).toEqual([expect.objectContaining({ id: "g", collapsed: true })]);
+  });
+
+  it("says it once when storage goes on failing, and again when the tabs are saved, but nothing about a short hiccup", async () => {
+    const a = await frame("a"), said = () => live.toasts.value.map((t) => t.text), live = await import("./live");
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    down();
+    await open(a, "one", 1);
+    beforeWrite = undefined;
+    await a.refreshTabs();
+    expect(said()).toEqual([]);
+    down("internal");
+    await open(a, "two", 2);
+    now += 60_000;
+    await a.refreshTabs();
+    await open(a, "three", 3);
+    expect(said()).toEqual([expect.stringContaining("aren’t saved yet")]);
+    beforeWrite = undefined;
+    await a.refreshTabs();
+    expect(said()).toEqual([expect.stringContaining("aren’t saved yet"), "Your tabs are saved again."]);
+    expect(stored().tabs.map(t => t.id)).toEqual(["one", "two", "three"]);
+    beforeWrite = async () => { throw new Error("kv: database or disk is full"); };
+    await open(a, "four", 4);
+    now += 60_000;
+    await a.refreshTabs();
+    expect(said().at(-1)).toContain("disk is full");
   });
 
   it("does not send a change again that the host refused, so later ones are still saved", async () => {

@@ -37,6 +37,10 @@ describe("a pattern", () => {
     ]);
     expect(["\\d+px", "a\\-b", "\\p{L}+", "(?<name>x)"].map(patternProblem)).toEqual([null, null, null, null]);
   });
+  it("says that a line break is never found, where one would have to be", () => {
+    expect(["a\\nb", "\\{\\n"].map((p) => patternProblem(p)?.split(".")[0])).toEqual(Array(2).fill("A pattern looks at one line at a time here, so \\n finds nothing"));
+    expect(["[^\\n]+", "a\\n?", "a|\\n", "a\\\\new", "(?!\\n)a"].map(patternProblem)).toEqual([null, null, null, null, null]);
+  });
   it("finds lines with whole letters of any script, as whole words when asked, and never a place with nothing in it", () => {
     const at = (text: string, source: string, wholeWord = false) => patternIn("f", text, compile(source, false), { wholeWord, groups: false }, 50).lines.map((l) => [l.line, ...l.places.map((p) => text.split("\n")[l.line - 1]?.slice(p.from, p.to))]);
     expect(at("Größe 12\nno\n😀😀", "\\p{L}+|.(?=😀)")).toEqual([[1, "Größe"], [2, "no"], [3, "😀"]]);

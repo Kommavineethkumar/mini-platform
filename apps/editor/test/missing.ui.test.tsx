@@ -111,3 +111,23 @@ it("offers the same for a draft kept from last time whose file is gone", async (
   expect(host.disk["notes.txt"]).toBe("one\nmine");
   expect(root.textContent).not.toContain("Recovered your draft");
 });
+
+it("does not call a deleted file saved, and Save on it says that it is gone and puts it back", async () => {
+  await open("notes.txt");
+  expect(root.querySelector(".sb.saved")).toBeTruthy();
+  delete host.disk["notes.txt"]; await back();
+  expect(root.querySelector(".sb.saved")).toBeNull();
+  expect(root.querySelector(".status")?.textContent).toContain("Not in the folder any more");
+  expect(root.textContent).not.toContain(GONE);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  expect(root.textContent).toContain(GONE);
+  await press("Put the file back");
+  expect(host.disk["notes.txt"]).toBe("one\n");
+  expect(root.querySelector(".sb.saved")).toBeTruthy();
+  // Gone again, and back with other words: with no edits here those are simply read in.
+  delete host.disk["notes.txt"]; await back();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  outside("notes.txt", "theirs\n"); await back();
+  expect(root.textContent).not.toContain(GONE); expect(root.textContent).not.toContain("changed on disk");
+  expect(editor().state.doc.toString()).toBe("theirs\n");
+});

@@ -15,8 +15,8 @@ const SETTLE_MS = 120;
 export const lookInAllFiles = Facet.define<(text: string, pattern?: { caseSensitive: boolean }) => void>();
 /** What to look for in all files: nothing for less than Find in files takes. */
 export function lookFor(state: EditorState): string {
-  const q = getSearchQuery(state), text = q.regexp ? q.search : q.search.trim();
-  return q.valid && text.length > 1 && state.facet(lookInAllFiles).length ? text : "";
+  const q = getSearchQuery(state), text = q.search;
+  return q.valid && text.trim().length > 1 && state.facet(lookInAllFiles).length ? text : "";
 }
 
 export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): string {
@@ -36,8 +36,14 @@ export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): stri
 
 export const matchCount = ViewPlugin.fromClass(class {
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Said once after Replace all, in place of "No matches", which reads as if nothing had been there. */
+  private replaced = 0;
   constructor(private view: EditorView) {}
   update(u: ViewUpdate) {
+    if (u.docChanged || getSearchQuery(u.state).search !== getSearchQuery(u.startState).search) {
+      this.replaced = 0;
+      if (u.transactions.some((tr) => tr.isUserEvent("input.replace.all"))) u.changes.iterChanges(() => { this.replaced++; }, true);
+    }
     if (!searchPanelOpen(u.state)) { clearTimeout(this.timer); return; }
     const opened = !searchPanelOpen(u.startState), asked = getSearchQuery(u.state) !== getSearchQuery(u.startState);
     if (!opened && !asked && !u.docChanged && !u.selectionSet) return;
@@ -53,9 +59,9 @@ export const matchCount = ViewPlugin.fromClass(class {
       el.className = "cm-match-count";
       bar.querySelector("[name=search]")?.after(el);
     }
-    const said = matchCountLabel(this.view.state);
-    el.textContent = said;
-    this.offer(el, said === NONE && !!lookFor(this.view.state));
+    const said = matchCountLabel(this.view.state), n = said === NONE || !said ? this.replaced : 0;
+    el.textContent = n ? `Replaced ${n.toLocaleString("en-US")}` : said;
+    this.offer(el, !n && said === NONE && !!lookFor(this.view.state));
   }
   private offer(count: HTMLElement, on: boolean) {
     const had = count.parentElement?.querySelector<HTMLElement>(".cm-look-all");

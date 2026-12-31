@@ -36,6 +36,7 @@ import { findApp, MAX_CHANGE } from "./appChange";
 import { agentSetupOf } from "./app/agentSetup";
 import { reachedActions } from "./app/crossApp";
 import { runTurn } from "./app/engine";
+import { versionNow } from "./app/history";
 import { jobsOf } from "./app/jobs";
 import type { HostModel } from "./app/model";
 import { packDraft } from "./app/pack";
@@ -223,7 +224,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
     const nowTurn = turns[head];
     const unpublishedChanges = Boolean(live && nowTurn && (live.sha ? live.sha !== nowTurn.sha : live.turn !== nowTurn.id));
     const recentTurns = turns.slice(Math.max(0, head - 4), head + 1).map((t, idx) => ({
-      version: Math.max(0, head - 4) + idx + 1,
+      version: t.n ?? Math.max(0, head - 4) + idx + 1,
       ask: oneLine(t.ask, 160),
       status: t.status,
     }));
@@ -234,7 +235,7 @@ export async function getBuilderApp(kv: KvLike, input: { app?: unknown } | null 
       name: d.name.trim() || d.app.header.name || row.name,
       about: oneLine(d.app.header.description || d.description, 200),
       kind: setup ? "agentsetup" : "app",
-      version: head + 1,
+      version: versionNow(d.app),
       published,
       unpublishedChanges,
       ...(waiting ? { waitingChange: waiting } : {}),
@@ -728,7 +729,7 @@ export async function buildBuilderApp(
       draftId: row.id,
       name: draft.name,
       built: false,
-      version: draft.app ? draft.app.head + 1 : 0,
+      version: draft.app ? versionNow(draft.app) : 0,
       needsApproval: true,
       requested,
       next: `Building "${draft.name}" would need new access (${requested.join(", ")}), which only the person can allow. The request is kept in Builder — open "${draft.name}" there to review and allow it.`,
@@ -741,7 +742,7 @@ export async function buildBuilderApp(
       draftId: row.id,
       name: draft.name,
       built: false,
-      version: draft.app ? draft.app.head + 1 : 0,
+      version: draft.app ? versionNow(draft.app) : 0,
       needsApproval: true,
       next: `Other people use "${draft.name}", and this change would take away some of what they put in. ${said.records} Nothing was changed. The request is kept in Builder: open "${draft.name}" there to go ahead.`,
     };
@@ -753,7 +754,7 @@ export async function buildBuilderApp(
       draftId: row.id,
       name: draft.name,
       built: false,
-      version: draft.app ? draft.app.head + 1 : 0,
+      version: draft.app ? versionNow(draft.app) : 0,
       problems: result.problems.slice(0, 5).map((p) => p.message),
       next: `Builder could not finish building "${draft.name}" automatically. Open it in Builder to see the details and try again.`,
     };
@@ -769,7 +770,7 @@ export async function buildBuilderApp(
       draftId: row.id,
       name: there.name,
       built: false,
-      version: there.app ? there.app.head + 1 : 0,
+      version: there.app ? versionNow(there.app) : 0,
       next: `"${there.name}" was changed in Builder while this was made, so this was not put over it.${explicit || waiting ? ` The request is kept: open "${there.name}" in Builder to send it, or ask for it again.` : ""}`,
     };
   }
@@ -787,8 +788,8 @@ export async function buildBuilderApp(
     draftId: row.id,
     name: nextDraft.name,
     built: true,
-    version: head + 1,
+    version: versionNow(builtApp),
     ...(turn?.say ? { summary: oneLine(turn.say, 240) } : {}),
-    next: `${turn?.said ? `Tell the person what this means for the people using the app. ${[...turn.said.people, turn.said.records].join(" ")} They keep the version they have until it is shared again. ` : ""}${only}Built version ${head + 1} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
+    next: `${turn?.said ? `Tell the person what this means for the people using the app. ${[...turn.said.people, turn.said.records].join(" ")} They keep the version they have until it is shared again. ` : ""}${only}Built version ${versionNow(builtApp)} of "${nextDraft.name}" in Builder. Nothing is installed, shared, or published yet — open "${nextDraft.name}" in Builder to try it and press Publish when ready.`,
   };
 }

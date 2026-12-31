@@ -40,7 +40,7 @@ export interface StoryNeeds {
 export interface Story {
   rows: (path: string) => MoreRow[];
   /** One change here (undoLast.ts), or that it was taken back. */
-  heard: (change: Change, undone?: { from: string; to: string }) => void;
+  heard: (change: Exclude<Change, { kind: "job" }>, undone?: { from: string; to: string }) => void;
   /** An item a job moved, and that the job is over. */
   follow: (from: string, to: string | null) => void;
   settled: () => void;

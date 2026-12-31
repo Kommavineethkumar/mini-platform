@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { InviteDialog } from "./sections/Members";
 import { InviteChecks } from "./InviteChecks";
+import { signedInAgain, signInEnded } from "./typedKept";
 import manifest from "../manifest.json";
 import type { InviteInput } from "./portal";
 
@@ -1228,4 +1229,116 @@ it("keeps the end date and the message under More options, and says the end date
   await fill("new@acme.test");
   await click("Create invite");
   await vi.waitFor(() => expect(posts()[0]?.[3]).toMatchObject({ expiresInDays: 30 }));
+});
+
+it("lets go of a ticked workspace that a teammate deletes meanwhile, and says so", async () => {
+  fx.workspaces = [{ id: "ws1", name: "Design", projects: [] }, { id: "ws2", name: "Sales", projects: [] }];
+  let there = fx.workspaces;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (route === "/me") return me();
+    if (method !== "POST") return { workspaces: there };
+    if (body?.workspaceIds?.includes("ws2")) throw new PortalError("invalid_input", "Workspace ws2 is not in this organisation.", 400);
+    return { invite: { ...invite("made", String(body?.email)), workspaceIds: body?.workspaceIds }, token: "fixture-only" };
+  });
+  const tick = async (name: string) => { await act(async () => need([...root.querySelectorAll("label")].find((l) => l.textContent === name)?.querySelector("input"), name).click()); };
+  await act(() => render(el(), root));
+  await text("Sales");
+  await tick("Design");
+  await tick("Sales");
+  await fill("one@acme.test");
+  there = there.slice(0, 1);
+  clearPortalGetCache();
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); });
+  await text("A workspace you ticked was deleted, so it is not part of this invitation.");
+  await click("Create invite");
+  await text("Invitation ready");
+  expect(posts().map((c) => c[3].workspaceIds)).toEqual([["ws1"]]);
+});
+
+it("names no id when a place was deleted at the very moment", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new PortalError("invalid_input", "Workspace ws_1f0c is not in this organisation.", 400);
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  await text("Not invited. A workspace this invitation is for was deleted. Invite them again without it.");
+  expect(root.textContent).not.toContain("ws_1f0c");
+});
+
+it("says who already has an open invitation before a second link is made", async () => {
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => fallback(route));
+  const by = (id: string, name: string) => ({ createdBy: { id, name } });
+  const open = [{ ...invite("a", "Ada@acme.test"), state: "pending", ...by("ben", "Ben"), expiresAt: Date.UTC(2100, 0, 5, 12) },
+    { ...invite("b", "bo@acme.test"), state: "pending", ...by(fx.user, "Me") }, { ...invite("c", "cy@acme.test"), state: "expired", ...by(fx.user, "Me") }];
+  await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, open }), root));
+  await fill("cy@acme.test ");
+  expect(root.textContent).not.toContain("open invitation");
+  await fill("ada@acme.test ");
+  expect(root.textContent).toContain("Ada@acme.test already has an open invitation from Ben, until ");
+  await fill("bo@acme.test ");
+  expect(root.textContent).toContain("2 of them already have an open invitation.");
+  expect(need(button("Create 3 invites"), "it is only said").disabled).toBe(false);
+});
+
+it("gives back what was typed when the sign-in ended meanwhile, once, and never after Cancel", async () => {
+  fx.workspaces = [{ id: "ws1", name: "Design", projects: [] }];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => route === "/me" ? me() : { workspaces: fx.workspaces });
+  const emails = () => [...root.querySelectorAll(".chip")].map((c) => c.textContent);
+  const show = () => act(() => render(el(), root)), hide = () => act(() => render(null, root));
+  await show();
+  await fill("one@acme.test two@acme.test ");
+  await act(async () => need([...root.querySelectorAll<HTMLButtonElement>(".portal-cardbtn")].find((b) => b.textContent?.startsWith("Developer")), "role").click());
+  // Another page was opened: it was left, not taken away.
+  await hide();
+  await show();
+  expect(emails()).toEqual([]);
+  await fill("one@acme.test two@acme.test ");
+  await act(async () => need([...root.querySelectorAll<HTMLButtonElement>(".portal-cardbtn")].find((b) => b.textContent?.startsWith("Developer")), "role").click());
+  signInEnded(fx.account);
+  await hide();
+  // Somebody else on this computer sees none of it.
+  fx.user = "somebody-else";
+  await show();
+  expect(emails()).toEqual([]);
+  await hide();
+  fx.user = "issuer";
+  signedInAgain(fx.account);
+  await show();
+  expect(emails()).toEqual(["one@acme.test", "two@acme.test"]);
+  expect(root.querySelector('.portal-cardbtn[aria-pressed="true"]')?.textContent).toContain("Developer");
+  await hide();
+  await show();
+  expect(emails()).toEqual([]);
+});
+
+it("puts somebody who is in the organisation already in the places that were picked, with one press", async () => {
+  fx.workspaces = [{ id: "ws1", name: "Design", projects: [{ id: "p1", name: "Site" }] }, { id: "ws2", name: "Sales", projects: [] }];
+  let gone = true;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (route === "/me") return me();
+    if (method === "POST" && route === path()) throw new PortalError("conflict", "here@acme.test is already a member.", 409);
+    // In Design already, with a role somebody gave them there.
+    if (method === "POST" && route === "/workspaces/ws1/members") throw Object.assign(new PortalError("conflict", "It changed.", 409), { detail: { code: "access_changed", role: "admin" } });
+    if (method === "POST") return { members: [] };
+    if (route.startsWith("/orgs/org/members")) return { members: gone ? [] : [{ userId: "u7", name: "Hedy", email: "here@acme.test", status: "active" }], nextCursor: null };
+    return { workspaces: fx.workspaces };
+  });
+  await act(() => render(el(), root));
+  await text("Sales");
+  for (const name of ["Design", "Sales", "Site"]) await act(async () => need([...root.querySelectorAll("label")].find((l) => l.textContent?.startsWith(name))?.querySelector("input"), name).click());
+  await fill("here@acme.test");
+  await click("Create invite");
+  await text("Not invited. here@acme.test is already a member.");
+  await vi.waitFor(() => expect(button("Add them to Design, Sales and 1 project")?.disabled).toBe(false));
+  await click("Add them to Design, Sales and 1 project");
+  await text("Not added. They are not here any more. Invite them again.");
+  gone = false;
+  await vi.waitFor(() => expect(button("Add them to Design, Sales and 1 project")?.disabled).toBe(false));
+  await click("Add them to Design, Sales and 1 project");
+  await text("Hedy is in Design, Sales and 1 project now.");
+  expect(posts().slice(1).map(([, , route, body]) => [route, body])).toEqual([
+    ["/workspaces/ws1/members", { userId: "u7", role: "member", from: null }], ["/workspaces/ws2/members", { userId: "u7", role: "member", from: null }], ["/projects/p1/members", { userId: "u7", role: "member", from: null }]]);
+  expect(button("Add them to Design, Sales and 1 project")).toBeUndefined();
 });

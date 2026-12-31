@@ -90,6 +90,17 @@ describe("a tab whose panes type together", () => {
   });
 });
 
+describe("a command put at the prompt from the history", () => {
+  it("brings no control characters: a program can report a command that would run itself, or get out of the paste", async () => {
+    const { ws, s } = await setup("$ ");
+    s.insert("git status\x0f"); // Ctrl+O starts the line in bash, as Enter does
+    expect(ws.input()).toBe("git status");
+    ws.recv("\x1b[?2004h"); await flush();
+    s.insert("ls\x1b[201~\x0f");
+    expect(ws.input()).toBe("git status\x1b[200~ls[201~\x1b[201~");
+  });
+});
+
 describe("links", () => {
   it("a link with other words over it opens with the same key as any link, through Mini, and says where it goes", async () => {
     const asked = vi.fn(() => true), opened = vi.fn();
@@ -146,5 +157,27 @@ describe("links", () => {
     expect(files).toEqual([["src/a.ts", 1, "/w/api"], ["src/a.ts", 2, "/w"]]);
     s.term.selectLines(1, 1);
     expect([s.cwdOfSelection, s.cwd]).toEqual(["/w/api", "/w/web"]);
+  });
+
+  it("a web address keeps the brackets that are part of it, and no others", async () => {
+    const all: ILinkProvider[] = [];
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { all.push(p); return was.call(this, p); });
+    const { ws, s } = await setup("");
+    s.term.resize(200, 10);
+    const found = async (text: string) => {
+      ws.recv(`\x1b[2J\x1b[H${text}`); await flush();
+      const lists = await Promise.all(all.map((p) => new Promise<ILink[] | undefined>((done) => { p.provideLinks(1, done); })));
+      return lists.flatMap((l) => l ?? []).map((l) => l.text).filter((x) => x.startsWith("http"));
+    };
+    expect(await found("see https://en.wikipedia.org/wiki/Rust_(language).")).toEqual(["https://en.wikipedia.org/wiki/Rust_(language)"]);
+    expect(await found("(see https://a.test/x_(y)_z?q=(1)&r=2)")).toEqual(["https://a.test/x_(y)_z?q=(1)&r=2"]);
+    expect(await found("[docs](https://a.test/docs) <https://b.test/>, 'https://c.test/x'")).toEqual(["https://a.test/docs", "https://b.test/", "https://c.test/x"]);
+    expect(await found("https://a.test/pkg/*!/it's/x, https://b.test/a...")).toEqual(["https://a.test/pkg/", "https://b.test/a"]);
+    expect(await found("**https://a.test/x**")).toEqual(["https://a.test/x"]);
+    expect(await found("http://[::1]:5173/ http://localhost:3000: up")).toEqual(["http://[::1]:5173/", "http://localhost:3000"]);
+    const t = performance.now();
+    await found(`https://a.test/${"(".repeat(3000)}`); await found(`https://a.test/${"(a".repeat(3000)}`); await found(`https://a.test/${"a.".repeat(3000)}`);
+    expect(performance.now() - t).toBeLessThan(2000);
   });
 });

@@ -395,7 +395,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
-  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline"; dismiss(): void }[];
+  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" | "access"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
   /** The name of a board (BoardName.tsx); absent on the first shared board. */
@@ -406,6 +406,8 @@ export interface BoardViewProps {
   newTeamBoard?: () => void;
   /** Give the team a copy of this board of the person's own. */
   shareBoard?: () => void;
+  /** The team's boards that were removed; absent when there are none. */
+  removedBoards?: () => void;
   /** Take this board to another workspace, in Mini's own window; absent where there is none to take it to. */
   moveBoard?: () => void;
   /** This team board was taken off the team's list while it is open here. */
@@ -872,6 +874,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
       <p role="alert">{copy.reason === "removed"
         ? "Someone removed this shape while you were editing. Your text was not added to the board."
+        : copy.reason === "access" ? "You can no longer open this board, so your text was not added. Your copy is kept here."
         : copy.reason === "offline" ? "You wrote this without a connection, and it could not be added to the board. Your copy is kept here."
         : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
         : copy.reason === "long" ? `A shape holds at most ${MAX_TEXT} characters, so this text was not added to the board. Your copy is kept here.`
@@ -955,6 +958,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
   if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "share", run: p.shareBoard });
+  if (p.removedBoards) moreDaily.push({ label: "Removed team boards", icon: "undo", run: p.removedBoards });
   if (p.moveBoard) moreDaily.push({ label: MOVE_WORK_LABEL, icon: "move", run: p.moveBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
@@ -1191,7 +1195,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {!unavailable && boardHint && <span id={BOARD_HINT_ID} hidden>{boardHint}</span>}
           {!unavailable && pour}
-          {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
+          {unavailable ? <p class="hint" role="status">{rs.status === "access-removed" ? "You are no longer on this board. To see it again, ask somebody on the team to add you." : "This board is no longer available."}</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)

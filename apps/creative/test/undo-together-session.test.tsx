@@ -179,4 +179,67 @@ describe("Undo together in a session", () => {
     expect(text(answer.id)).toBe("In March, I think");
     expect(room.list.find((r) => r.id === sticker.id)?.value).toEqual(sticker.value);
   });
+
+  const changes = async () => {
+    await openMore();
+    if (!menuItem("Changes")) await act(() => { menuItem("More for this session")?.click(); });
+    await act(() => { menuItem("Changes")?.click(); });
+    expect(document.querySelector(".history")).not.toBeNull();
+    return () => document.querySelector(".history")?.textContent ?? "";
+  };
+  const wrote = (words: string, by: unknown, at = Date.now()) => ({ ...card(words, "ideas", by), at });
+
+  it("names nobody for a card without a name, not even who removed it", async () => {
+    const room = await open({ labsUndoTogether: true });
+    const anon = { t: "card", text: "Pay is unfair", lane: "ideas", anon: true, at: 20 };
+    await act(async () => { room.theirs([{ op: "set", id: "n1", value: anon }], undefined); });
+    // The words of a card are changed by who wrote it, most likely, and so are its notes.
+    await act(async () => { room.theirs([{ op: "set", id: "n1", value: { ...anon, text: "Pay is not fair" } }], asha); });
+    await act(async () => { room.theirs([{ op: "set", id: "cd:n:n1", value: { t: "detail", part: "notes", card: "n1", text: "Look at last year", by: null, at: 30 } }], asha); });
+    const read = await changes();
+    expect(read()).toContain("Pay is not fair");
+    expect(read()).toContain("Someone");
+    expect(read()).not.toContain("Asha");
+    // Mine, removed: everyone would read on the shelf who did it.
+    await act(async () => { room.mine([{ op: "set", id: "n2", value: { ...anon, text: "I want to leave" } }]); });
+    await act(async () => { room.mine([{ op: "del", id: "n2" }]); });
+    await act(async () => { await Promise.resolve(); });
+    expect(room.list.some((r) => r.id === "sh:n2")).toBe(false);
+    // One that an older Mini kept says that it was removed, and not by whom.
+    await act(async () => { room.theirs([{ op: "del", id: "n1" }, { op: "set", id: "sh:n1", value: { t: "shelf", card: "n1", items: [{ id: "n1", value: anon }], by: { id: "asha", name: "Asha" }, at: Date.now() } }], asha); });
+    expect(document.querySelector(".history-shelf")?.textContent).toContain("Removed just now");
+    expect(read()).not.toContain("Asha");
+  });
+
+  it("does not read out in Changes what lies face down in a writing round", async () => {
+    const room = await open({ labsUndoTogether: true, labsRound: true });
+    const now = Date.now();
+    await act(async () => { room.theirs([{ op: "set", id: "round", value: { t: "round", starts: now - 1000, ends: now + 60_000, by: { id: "asha", name: "Asha" }, at: now - 1000 } }], asha); });
+    const secret = wrote("Close the shop", { id: "asha", name: "Asha" });
+    await act(async () => { room.theirs([{ op: "set", id: "s1", value: secret }], asha); });
+    await act(async () => { room.theirs([{ op: "del", id: "s1" }, { op: "set", id: "sh:s1", value: { t: "shelf", card: "s1", items: [{ id: "s1", value: secret }], by: { id: "asha", name: "Asha" }, at: now } }], asha); });
+    // Mine, taken away again before anyone could read it, stays unread.
+    await act(async () => { room.mine([{ op: "set", id: "s2", value: wrote("Sell the van", me) }]); });
+    await act(async () => { room.mine([{ op: "del", id: "s2" }]); });
+    await act(async () => { await Promise.resolve(); });
+    expect(room.list.some((r) => r.id === "sh:s2")).toBe(false);
+    const read = await changes();
+    expect(read()).not.toContain("Close the shop");
+  });
+
+  it("lists what another breakout table did only once everyone is back", async () => {
+    const room = await open({ labsUndoTogether: true, labsBreakout: true });
+    const read = await changes();
+    const now = Date.now(), who = { id: "asha", name: "Asha" };
+    const tables = { t: "breakout", groups: [{ id: "g0", name: "Ember", hue: 0, people: [me] }, { id: "g1", name: "Fern", hue: 2, people: [who] }], starts: now - 1000, ends: now + 60_000, by: who, at: now - 1000 };
+    await act(async () => { room.theirs([{ op: "set", id: "breakout", value: tables }], asha); });
+    await act(async () => { room.theirs([{ op: "set", id: "t1", value: wrote("Fern's plan", who) }], asha); });
+    const gone = wrote("Fern's first try", who);
+    await act(async () => { room.theirs([{ op: "set", id: "t2", value: gone }], asha); });
+    await act(async () => { room.theirs([{ op: "del", id: "t2" }, { op: "set", id: "sh:t2", value: { t: "shelf", card: "t2", items: [{ id: "t2", value: gone }], by: who, at: now } }], asha); });
+    expect(read()).not.toContain("Fern's");
+    await act(async () => { room.theirs([{ op: "set", id: "breakout", value: { ...tables, ends: Date.now() - 1 } }], asha); });
+    expect(read()).toContain("Fern's plan");
+    expect(document.querySelector(".history-shelf")?.textContent).toContain("Fern's first try");
+  });
 });

@@ -2,7 +2,7 @@
 // it was left and as it was left, that its old place is free, and that nothing done since stands on it. When not, the reason is said and
 // nothing is changed. Then the way back that the action itself gave is taken, by that same action and its own checks.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { CHECKPOINT_PREFIX, contentHash, MAX_CHECKPOINTS, TRASH_PREFIX } from "../core";
+import { CHECKPOINT_PREFIX, contentHash, MAX_CHECKPOINTS, TRASH_PREFIX, type TrashItem } from "../core";
 import { PUT_BACK_PREFIX } from "../keepfolder/putBack";
 import { parentPath } from "../policy";
 import { TIDY_PREFIX } from "../tidyActions";
@@ -110,12 +110,13 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
       if (stop) { left.push({ path, why: stop }); continue; }
       if (input.check) { back++; continue; }
       try {
-        if (item.from !== undefined && item.undo?.action !== "files.trash.v1") await host.known(ctx, item.from).catch(() => undefined);
+        const home = item.undo?.action === "files.trash.restore.v1" ? (await host.kv.get<TrashItem>(ctx, TRASH_PREFIX + String(item.undo.input.id)))?.home ?? item.from : item.from;
+        if (home !== undefined && item.undo?.action !== "files.trash.v1") await host.known(ctx, home).catch(() => undefined);
         const out = await run[item.undo?.action ?? ""]?.(item.undo?.input, ctx) as { path?: string } | undefined, to: string | undefined = item.undo?.action === "files.trash.v1" ? undefined : out?.path;
         back++;
         moved.push({ from: item.to ?? item.from ?? "", ...(to === undefined ? {} : { to }) });
         const mark: Back = { at: Date.now(), by, ...(to !== undefined && to !== item.from ? { path: to } : {}) };
-        if (to !== undefined && item.from !== undefined && to !== item.from) renamed.push(leaf(to));
+        if (to !== undefined && item.from !== undefined && leaf(to) !== leaf(item.from)) renamed.push(leaf(to));
         // Kept after each, so that one that fails does not lose what the ones before it did.
         row = { ...row, items: row.items.map((i, at) => at === n ? { ...i, back: mark } : i) };
         await saveRow(ctx, host, row).catch(() => undefined);

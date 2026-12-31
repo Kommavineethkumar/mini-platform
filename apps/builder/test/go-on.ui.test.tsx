@@ -49,8 +49,9 @@ function world(steps: Step[], kv = new Map<string, unknown>()) {
     yield { type: "done" };
   };
   const store = () => new Store({ get: async (k: string) => structuredClone(kv.get(k) ?? null), set: async (k: string, v: unknown) => { if (v === null) kv.delete(k); else kv.set(k, structuredClone(v)); } } as never);
+  const typed = { get: async () => structuredClone(kv.get("typed")), set: async (b: unknown) => { kv.set("typed", structuredClone(b)); } };
   const host = (): Host => ({
-    store: store(), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+    typedWords: typed as never, store: store(), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
     model: { complete: complete as never, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
   });
   const show = async (initial: Draft) => { await act(async () => { render(h(App, { initial, host: host() }), root); }); await settle(); };
@@ -179,5 +180,51 @@ describe("the chat", () => {
     const d = await made();
     await show({ turns: d.app?.turns ?? [], head: 0, cutShort: true });
     expect(root.textContent).toContain("Your AI model stopped answering during the last checks, so they were left out. The app starts, and it is kept.");
+  });
+});
+
+describe("the words of a change that came to nothing", () => {
+  const ask = async (words: string) => {
+    const b = root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea") as HTMLTextAreaElement;
+    await act(async () => { b.value = words; b.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { b.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await settle();
+  };
+  const close = async () => { await act(async () => { render(null, root); }); await settle(); };
+
+  it("are in the box again when Mini was closed before the model wrote anything", async () => {
+    const w = world([{ text: "", end: "wait" }]);
+    await w.show(await made());
+    await ask("Add who has the bike");
+    await vi.waitFor(async () => { await settle(); expect(w.asked.length).toBeGreaterThan(0); });
+    expect(box()).toBe("");
+    await close();
+    await w.show(await made());
+    await vi.waitFor(async () => { await settle(); expect(box()).toBe("Add who has the bike"); });
+  });
+
+  it("are in the box again after another app, or Mini closed, when it failed, and go once a change is made", async () => {
+    const w = world([{ text: "", end: gone() }]), kept = w.store(), app = await made();
+    await kept.save(app);
+    const other = await kept.create("Van keys");
+    await kept.save({ ...app, id: other.id, projectId: other.projectId, name: "Van keys" });
+    await w.show(app);
+    await ask("Add who has the bike");
+    await vi.waitFor(async () => { await settle(); expect(root.textContent).toContain("That change didn't go through."); });
+    const open = (name: string) => act(async () => { [...root.querySelectorAll<HTMLElement>(".bd-app-open")].find((b) => b.textContent?.includes(name))?.click(); });
+    await press("Apps");
+    await open("Van keys");
+    await vi.waitFor(async () => { await settle(); expect(box()).toBe(""); });
+    await press("Apps");
+    await open("Bikes");
+    await vi.waitFor(async () => { await settle(); expect(box()).toBe("Add who has the bike"); });
+    await close();
+    await w.show(app);
+    await vi.waitFor(async () => { await settle(); expect(box()).toBe("Add who has the bike"); });
+    w.more(`@@SAY Added it.\n<<<<<<< SEARCH\n<h1>Bikes</h1>\n=======\n<h1>Bikes and who has them</h1>\n>>>>>>> REPLACE\n`, "@@OK", "@@OK");
+    await ask("Add who has the bike");
+    await vi.waitFor(async () => { await settle(); expect(root.textContent).toContain("Added it."); });
+    await close();
+    expect(JSON.stringify(w.kv.get("typed"))).not.toContain("who has the bike");
   });
 });

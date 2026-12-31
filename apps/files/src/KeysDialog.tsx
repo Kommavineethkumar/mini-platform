@@ -14,6 +14,8 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Go out to the folder this one is in", ["Backspace", mac ? "Mod+ArrowUp" : "Alt+ArrowUp"], "parent up back leave"],
     ["Rename", ["F2"], "name"],
     ["Move to Trash", [mac ? "Mod+Backspace" : "Delete"], "delete remove"],
+    ["Copy, or cut to move", ["Mod+C", "Mod+X"], "duplicate clipboard file move"],
+    ["Paste into this folder", ["Mod+V"], "clipboard file move copy add"],
     ["Everything else for a row", ["Shift+F10"], "menu right click actions copy move"],
   ]],
   ["Anywhere in Files", [

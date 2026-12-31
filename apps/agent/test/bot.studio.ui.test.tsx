@@ -1364,7 +1364,7 @@ describe("Bot · header", () => {
     it("runs one explicit chat deletion for two confirm clicks in the same tick", async () => {
       const { c } = await setup();
       const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
-      const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+      const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
       const close = vi.fn();
       await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, env.root));
       await settle();
@@ -1378,7 +1378,7 @@ describe("Bot · header", () => {
       const { c } = await setup();
       const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
       vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [{ title: "Synthetic file", app: "fixture" }], kept: [] });
-      const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+      const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
       await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, env.root));
       await settle();
       const checkbox = env.root.querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -1399,7 +1399,7 @@ describe("Bot · header", () => {
       const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
       let fail!: (error: Error) => void;
       vi.spyOn(c, "deletePreview").mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
-      const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+      const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
       await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, env.root));
       expect(button("Delete chat")?.disabled).toBe(true);
       expect(remove).not.toHaveBeenCalled();
@@ -1410,11 +1410,11 @@ describe("Bot · header", () => {
       expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory:false, deleteFiles:false });
     });
 
-    it("says a run is stopped first while one is going", async () => {
+    it("says a run is stopped, and not started again by Undo, while one is going", async () => {
       const { c } = await setup();
       const cv: ConversationSummary = { id: "conv_plain", title: "Notes", updatedAt: 1 };
       await act(() => render(<DeleteConfirm c={c} cv={cv} running onClose={() => {}} />, env.root));
-      expect(env.root.textContent).toContain("The run going in it stops first.");
+      expect(env.root.textContent).toContain("The run going in it stops, and Undo does not start it again.");
     });
   });
 
@@ -1422,7 +1422,7 @@ describe("Bot · header", () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id: "conv_fixture", title: "Synthetic chat", updatedAt: 1 };
     vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [], kept: [] });
-    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+    const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
     const close = vi.fn();
     const draw = (key: string) => render(<DeleteConfirm key={key} bare={bare} c={c} cv={cv} running={false} onClose={close} />, env.root);
     await act(() => draw("old-review"));
@@ -1448,7 +1448,7 @@ describe("Bot · header", () => {
     const second: ConversationSummary = { id: "fixture-second", title: "Second synthetic chat", updatedAt: 1 };
     const close = vi.fn();
     vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [], kept: [] });
-    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+    const remove = vi.spyOn(c, "deleteChat").mockResolvedValue(undefined);
     const draw = (cv: ConversationSummary) => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, env.root);
     await act(() => draw(first));
     await settle();

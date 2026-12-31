@@ -78,20 +78,24 @@ export interface Agreement {
 export function agreementOf(entries: Iterable<Entry<Item>>): Agreement {
   const cards = new Map<string, Card>();
   const sealed = new Map<string, Sealed>();
-  const agrees: Agree[] = [];
-  let call: Call | null = null;
+  const agrees: { value: Agree; at?: number }[] = [];
+  let call: Call | null = null, since: number | undefined;
   for (const e of entries) {
     const v = e.value;
     if (v.t === "card") cards.set(e.id, v);
-    else if (v.t === "call" && e.id === CALL_ID) call = v;
-    else if (v.t === "agree") agrees.push(v);
+    else if (v.t === "call" && e.id === CALL_ID) { call = v; since = e.at; }
+    // One on its way counts at once: it has only this computer's time until the portal took it.
+    else if (v.t === "agree") agrees.push({ value: v, ...((e as { pending?: true }).pending ? {} : { at: e.at }) });
     else if (v.t === "sealed" && e.id === sealedId(v.card)) sealed.set(v.card, v);
   }
   for (const id of [...sealed.keys()]) if (!cards.has(id)) sealed.delete(id);
   const card = call ? cards.get(call.card) : undefined;
   if (!call || !card || sealed.has(call.card)) return { call: null, agreed: [], sealed };
   const on = call.card;
-  const agreed = agrees.filter((a) => a.card === on).sort((a, b) => a.at - b.at || (a.by.id < b.by.id ? -1 : 1)).map((a) => a.by);
+  // Someone who agreed as the card was taken off, or without a connection, left theirs behind. Put on the table again, the card starts
+  // with nobody: by the portal's own order, since people's clocks differ.
+  const now = agrees.filter((a) => since === undefined || a.at === undefined || a.at >= since).map((a) => a.value);
+  const agreed = now.filter((a) => a.card === on).sort((a, b) => a.at - b.at || (a.by.id < b.by.id ? -1 : 1)).map((a) => a.by);
   return { call: { id: on, card, by: call.by, at: call.at }, agreed: unique(agreed), sealed };
 }
 

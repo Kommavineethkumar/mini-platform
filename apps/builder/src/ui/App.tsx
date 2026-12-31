@@ -13,7 +13,7 @@ import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { givenVersion, keptAfter, lossesIn, liveLine, livePage, liveVersion, markedOut, peopleUse, putBack } from "../core/published";
 import { keepAsk } from "../core/app/keeps";
-import { History, newProject, type KvLike, type ProjectInfo, type Store } from "../core/persist";
+import { History, newProject, type KvLike, type ProjectInfo, type Removed, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -101,7 +101,7 @@ import { useAskSession } from "./AskSession";
 import { outlineNow } from "../core/inStep";
 import { changeRequest, type HomeNote } from "../core/feedback";
 import { movedTo, renameInPage } from "../core/naming";
-import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
+import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, numberAt, redo, undo, versionNow, withApp } from "../core/app/history";
 import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
@@ -126,7 +126,7 @@ import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, givenBefore, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
-import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
+import { cutWords, keepable, type KeptWork, type Unfinished } from "../core/app/unfinished";
 import { useUnfinished } from "./useUnfinished";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, changeWordsParam, suggestParam, teamAppParam, handoffId, fixVibeParam, nameAppParam, thenShareParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
@@ -445,6 +445,7 @@ const COPIES_LOOKED_AT = 30;
 /** The longest a build waits to hear what website data the person has. */
 const WEB_LIST_MS = 4000;
 /** Someone else's app, or one's own from somewhere else. */
+const NOT_LOADED = "Builder could not load the part that makes this. Nothing was changed. Try again; if it stays like this, close Builder and open it again.";
 const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team" | "seed"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[];
   /** Make an app from this (core/seed.ts): what came, and the app Mini says it came from. Only with `from` "seed". */
@@ -508,7 +509,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // What Start just deleted or cleared, kept in memory for a few seconds so its toast's Undo can put it back.
-  const [deleted, setDeleted] = useState<{ drafts: Draft[]; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ drafts: Draft[]; had: Record<string, Removed>; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
   // The copy Start's Duplicate just made, for its toast's Open.
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
@@ -1198,7 +1199,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
+    const ready = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]).catch(() => null);
+    if (!live()) return;
+    if (!ready) {
+      // A part of Builder did not load: Mini was updated or lost touch while Builder was open. Without this the line would go on for ever.
+      if (tg.current?.ctl === ctl) endTogether(tg.current, "failed");
+      outcome.current = "unsent";
+      runCtl.current = null;
+      setRunning(undefined);
+      setUnsent({ ask, message: NOT_LOADED });
+      return;
+    }
+    const [engine, web, calls, sharedSets] = ready;
     const catalog = readCatalog(loadedActions, base.id), changes = changeCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1214,6 +1226,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!tgRun) endTogether(tg.current, "stopped");
     // A session's turn belongs to its group, which asks again itself: nothing of it waits here.
     const keeps = tgRun ? undefined : unfinished.begin(base, ask, { ...(answered?.question ? { answered: answered.question } : {}), ...(from ? { from } : {}) });
+    // Until the change is made, or what there is of it can be gone on with, its words are kept as those in the box are: with Mini closed,
+    // or another app opened, they are in the box again.
+    const place = base.app && !tgRun ? base.projectId : undefined, said = splitPointed(ask).said.trim();
+    const holdWords = () => { if (place && said && !keptWords.of(place)) keptWords.put(place, said); };
+    const letGoWords = () => { if (place && said && keptWords.of(place)?.trim() === said) keptWords.put(place, ""); };
+    holdWords();
     let tgEnd: TogetherEnd = "stopped";
     if (tgRun) {
       tgRun.fresh = !base.app;
@@ -1270,7 +1288,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // The finished app is read once against the plan's "done when" list.
         review: true,
         ...(from ? { resume: from } : {}),
-        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) keeps.onKeep(work); } } : {}),
+        ...(keeps ? { onKeep: (work: KeptWork) => { if (live()) { keeps.onKeep(work); if (keepable(work)) letGoWords(); } } } : {}),
         onDone: (line) => { if (live()) setRunning((r) => r && { ...r, done: [...(r.done ?? []), line] }); },
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
         // Other people use the app, also when it was shared from the Builder of a teammate it is built with: what the change means for
@@ -1374,6 +1392,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
+        letGoWords();
         if (material && base.projectId) origins.built(base.projectId);
         if (base.projectId) backgrounds.current.delete(base.projectId);
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
@@ -1414,6 +1433,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         if (tgRun) { tgRun.screen = next.app ? screenFor(next.app.html) : tgRun.screen; tgEnd = result.status === "failed" ? "failed" : "done"; }
       } else if (result.status === "failed") {
         setUnsent({ ask, message: failedWords(result.problems[0], Boolean(currentDraft.current?.app)) });
+        holdWords();
         outcome.current = declined.current ? "declined" : "unsent";
         tgEnd = "failed";
       } else {
@@ -1426,7 +1446,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       // The model may not be used: Builder says so at the top, and what there is waits until it may.
       const refused = e instanceof engine.ModelAccessError, message = noAnswerWords(e);
       if (refused) setModelStatus({ access: "denied", message: e.message });
-      if (!keeps?.end("failed", refused ? undefined : message) && !refused) setUnsent({ ask, message });
+      if (!keeps?.end("failed", refused ? undefined : message)) {
+        if (!refused) setUnsent({ ask, message });
+        holdWords();
+      }
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -2064,6 +2087,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;
       if (switchSeq.current !== seq) return;
       stored.current = next;
+      // A change that did not go through, or waits in the box: its words are there again.
+      const waits = next.app && next.projectId && !runCtl.current ? keptWords.of(next.projectId) : undefined;
+      if (waits && next.projectId && !typed.current.get(next.projectId)) typed.current.set(next.projectId, waits);
       setNewChat((c) => (c?.project ? c : null));
       update(next);
       setProblem(undefined);
@@ -2106,14 +2132,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const d = currentDraft.current;
     if (!team || !d?.app || !d.projectId) throw new Error("There is no app to show yet.");
     const { header, html, head } = d.app, of = suggest ? baseOf(d, teamUi.card) : undefined;
-    const second = beside === undefined ? undefined : beside > head ? goForwardTo(d.app, beside) : goTo(d.app, beside), other = second && second.head === beside ? { number: beside + 1, page: { header: second.header, html: second.html } } : undefined;
-    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), ...(other ? { other } : {}), page: { header, html } });
+    const second = beside === undefined ? undefined : beside > head ? goForwardTo(d.app, beside) : goTo(d.app, beside), other = second && second.head === beside ? { number: numberAt(d.app, beside), page: { header: second.header, html: second.html } } : undefined;
+    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: versionNow(d.app), mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), ...(other ? { other } : {}), page: { header, html } });
     const has = suggest && answered.length ? team.list().find((a) => a.key === team.keyOf(d.projectId ?? "")) : undefined;
     if (has) try { await team.madeWork(doing.filter((c) => answered.includes(c.id)), has); } catch { return "Your version is suggested, but which comments it answers did not go along. Say it in a reply."; }
     // A version that the maker used and undid since is one to try and use again: what the team has now is without it.
     if (!suggest) for (const a of team.suggested(team.keyOf(d.projectId))) if (a.used && takenOut(d.app, a.used)) void team.dropUsed(a).catch(() => { /* said as before, until the next version is shown */ });
     // Said once the team has the version, so nobody reads of one that did not go. The version is there, whatever happens to these.
-    if (!suggest) try { for (const id of answered) await team.setDone(id, true, head + 1); } catch { return `Version ${head + 1} is shown, but not every comment it answers could be marked as done. Mark them below.`; }
+    if (!suggest) try { for (const id of answered) await team.setDone(id, true, versionNow(d.app)); } catch { return `Version ${versionNow(d.app)} is shown, but not every comment it answers could be marked as done. Mark them below.`; }
     return undefined;
   };
   const copyTeamApp = async (from: TeamApp, page: TeamPage, carry?: { records?: string }) => {
@@ -2764,19 +2790,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (open?.projectId === id) { stop(); cancelPendingSave(); kept = open; }
     else try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
     try {
-      await host.store.remove(id);
+      const had = await host.store.remove(id);
       deletedOrigin.current = origins.drop(id);
       const rows = await keptRows.drop(id);
       const trial = host.rows ? await trialStore(host.rows.kv).remove(id) : [];
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
-      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
+      setDeleted(kept && { drafts: [kept], had: { [id]: had }, ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
   };
   /** Start › Clear: every kept row with no app behind it goes at once. One that is being made, here or in another view, stays. */
   const clearNeverMade = async () => {
     setAppsNotice(undefined);
-    const gone: Draft[] = [];
+    const gone: Draft[] = [], had: Record<string, Removed> = {};
     try {
       const busy = buildingIn(await host.side?.api.list().catch(() => []) ?? [], Date.now());
       const rows = (await host.store.projects()).filter((p) => neverMade(p) && !busy.has(p.id)).sort((a, b) => a.updatedAt - b.updatedAt);
@@ -2785,12 +2811,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const open = currentDraft.current, here = open?.projectId === id;
         if (!kept || !neverBuilt(kept) || (here && (runCtl.current || !neverBuilt(open)))) continue;
         if (here) cancelPendingSave();
-        await host.store.remove(id);
+        had[id] = await host.store.remove(id);
         gone.push(kept);
         if (here) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setArrival(null); }
       }
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "These could not be cleared."); }
-    if (gone.length) setDeleted({ drafts: gone, text: gone.length === 1 ? `Cleared ${appName({ name: "", ask: askTitle(gone[0]?.wanted ?? "") })}` : `Cleared ${gone.length} that were never made` });
+    if (gone.length) setDeleted({ drafts: gone, had, text: gone.length === 1 ? `Cleared ${appName({ name: "", ask: askTitle(gone[0]?.wanted ?? "") })}` : `Cleared ${gone.length} that were never made` });
     refreshApps();
   };
   const undoDelete = async () => {
@@ -2798,7 +2824,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     deletedOrigin.current = null;
     setDeleted(null);
     if (!back) return;
-    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
+    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.putBack({ ...d, projectId: d.projectId as string }, back.had[d.projectId as string] ?? {}); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
@@ -3497,7 +3523,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {tools.everyday.map(toolRow)}
         <div class="bd-side-cap">For developers</div>
         {tools.dev.map(toolRow)}
-        <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? draft.app.head + 1 : draft.version}</small></span></div>
+        <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? versionNow(draft.app) : draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
@@ -3615,7 +3641,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.app ? `Version ${draft.app.head + 1}` : draft.version} · draft</span></div>
+                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.app ? `Version ${versionNow(draft.app)}` : draft.version} · draft</span></div>
                       {previewMod
                         ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                         : <Loading what="Loading preview…" />}

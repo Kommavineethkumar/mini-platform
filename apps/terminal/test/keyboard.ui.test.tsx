@@ -227,6 +227,28 @@ it("a divider made by a split comes before the terminals in the Tab order, since
   expect(after).not.toContain(false);
 });
 
+it("a pane opened while a divider is dragged stays when the drag ends", async () => {
+  fixture.layout = { active: "t1", tabs: [{ key: "t1", name: "", focus: "one", layout: { kind: "split", dir: "row", ratio: 0.5, a: { kind: "pane", id: "one" }, b: { kind: "pane", id: "two" } } }] };
+  await startApp();
+  const dividers = () => [...root.querySelectorAll<HTMLElement>('[role="separator"]')];
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1000, height: 1000 } as DOMRect);
+  const drag = (type: string, x: number, on: EventTarget = window) => act(async () => { on.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 10, bubbles: true, cancelable: true })); });
+  // As before: a drag alone moves it.
+  await drag("pointerdown", 500, dividers()[0]);
+  await drag("pointermove", 700);
+  await drag("pointerup", 700);
+  expect(dividers()[0]?.getAttribute("aria-valuenow")).toBe("70");
+  await drag("pointerdown", 700, dividers()[0]);
+  await drag("pointermove", 600);
+  await act(async () => { fixture.panes.get("one")?.onShortcut?.("splitRight"); });
+  await settle();
+  expect(dividers()).toHaveLength(2);
+  await drag("pointermove", 400);
+  await drag("pointerup", 400);
+  box.mockRestore();
+  expect(dividers()).toHaveLength(2);
+});
+
 describe("the pickers over the terminal", () => {
   const three = ["a", "b", "c"].map((id) => ({ id, name: `Snippet ${id}`, text: `echo ${id}`, run: false }));
 

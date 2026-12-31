@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sentLine } from "../src/sent";
+import { sentCountdown, sentLine } from "../src/sent";
 
 const line = (text: unknown, title = "Course guide") => sentLine({ intent: "share.text", data: { text, title } }, "2027-01-11");
 
@@ -17,4 +17,14 @@ it("opens the form with the name alone where no day is named, and is not asked a
   expect(line("The mitochondrion makes energy.", "Biology")).toBe("Biology");
   expect(line(`${"long ".repeat(60)} 5 March`)?.length).toBeLessThan(100);
   for (const p of [null, {}, { countdown: "x" }, { intent: "share.text", data: {} }, { intent: "share.url", data: { text: "Exam 5 March" } }]) expect(sentLine(p, "2027-01-11")).toBeNull();
+});
+
+it("takes a name and a day in their own fields, cut to size, and never a day that has been unless it is yearly", () => {
+  const given = (data: unknown, intent = "create.countdown") => sentCountdown({ intent, data }, "2027-01-11");
+  expect(given({ title: "  Rome\n2027 ", date: "2027-02-03", places: "Rome" })).toEqual({ name: "Rome 2027", date: "2027-02-03", yearly: false });
+  expect(given({ title: "Today", date: "2027-01-11" })?.date).toBe("2027-01-11");
+  expect([given({ title: "Rome", date: "2027-01-10" }), given({ title: "Rome", date: "3 May" }), given({ title: "Rome" })].map((g) => g?.date)).toEqual(["", "", ""]);
+  expect(given({ title: "Ravi's birthday", date: "1986-03-14", yearly: true })).toEqual({ name: "Ravi's birthday", date: "1986-03-14", yearly: true });
+  expect(given({ title: "x".repeat(500), date: "2027-02-03" })?.name).toHaveLength(120);
+  expect([given(null), given({}), given({ title: 7, date: 7 }), given({ title: "Rome", date: "2027-02-03" }, "share.text"), sentCountdown(undefined, "2027-01-11")]).toEqual([null, null, null, null, null]);
 });

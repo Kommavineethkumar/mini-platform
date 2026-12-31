@@ -90,3 +90,11 @@ describe("plain wording of transport failures", () => {
     expect(plainText("  ")).toBe("Something went wrong. Try again.");
   });
 });
+
+it("never shows the id of somebody who left while they were being picked", async () => {
+  const { toPortalError } = await import("./host");
+  const says = (message: string) => toPortalError({ code: "invalid_input", status: 400, message }).message;
+  expect(says("usr_01a2cc6f8d3170 is not an active member of the organisation.")).toBe("They are not in the organisation any more.");
+  expect(says("transferTo must be an active member of this organisation.")).toBe("Whoever was to take over is not in the organisation any more. Choose somebody else.");
+  expect(says("The requester is no longer an active member of the organisation.")).toBe("The requester is no longer an active member of the organisation.");
+});

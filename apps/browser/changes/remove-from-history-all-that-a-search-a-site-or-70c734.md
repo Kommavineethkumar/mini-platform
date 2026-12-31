@@ -1,0 +1,1 @@
+minor: Remove from History all that a search, a site or a day found. Two windows keep each other's history and page previews, a removed page is gone everywhere, a tab's menu lists the groups you have, and Browser says so when your tabs can't be saved.

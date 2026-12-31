@@ -878,6 +878,13 @@ export function App() {
       agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
       startedIn(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
+      // The pane it was for was closed while it started: nobody waits for it, and it would come back as a tab of its own.
+      if (opts.into !== undefined && !tabOf(tabsRef.current, opts.into) && !ptyTaken()) {
+        closedIds.current.add(id);
+        s.dispose();
+        void mini.pty.kill(id).catch(() => {}).then(() => refresh());
+        return null;
+      }
       s.bind(id, link(id), recover(id), true);
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
       if (ptyTaken()) s.hold(true);
@@ -972,9 +979,9 @@ export function App() {
       if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
       else if (ptyTaken()) { setHeld("close"); return false; } // the shell can't be hung up, so its pane and scrollback stay
       else {
-        // One that ended while Mini was away is gone from the host already.
+        // One that ended while Mini was away, or that another Terminal closed, is gone from the host already.
         const over = live.current.get(id);
-        if (!(over?.away && over.ended)) try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+        if (!(over?.away && over.ended)) try { await mini.pty.kill(id); } catch (e) { if ((e as { code?: unknown } | null)?.code !== "not_found") { setError(explain(e)); return false; } }
         closedIds.current.add(id);
       }
       live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);
@@ -1039,10 +1046,10 @@ export function App() {
     setTabs([...tabsRef.current.slice(0, at), back.tab, ...tabsRef.current.slice(at)], back.tab.key);
     await startEnded(ids);
   };
-  /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it. */
+  /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it; one that was closed meanwhile holds up none of the others. */
   const startEnded = async (ids: readonly string[]) => {
     for (const id of ids) {
-      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, ...places.current[id] }))) return;
+      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, ...places.current[id] })) && endedRef.current.has(id)) return;
     }
   };
   const endedHere = shownIds.filter((id) => ended.has(id));
@@ -1052,8 +1059,15 @@ export function App() {
     for (const id of ids) await close(id);
     return Math.min(MAX_CLOSED, was.filter((k) => !tabsRef.current.some((t) => t.key === k)).length);
   };
+  const restarting = useRef(new Map<string, Promise<void>>());
   /** A new shell where this one was, in its folder and by its name. It is closed first, so its pane waits as a stopped one until the new shell is there. */
-  const restart = async (id: string) => {
+  const restart = (id: string): Promise<void> => {
+    // Pressed twice before the host has answered: it is one new shell.
+    const work = restarting.current.get(id) ?? restartNow(id).finally(() => { restarting.current.delete(id); });
+    restarting.current.set(id, work);
+    return work;
+  };
+  const restartNow = async (id: string) => {
     if (ptyTaken()) { setHeld("start"); return; }
     if (!endedRef.current.has(id)) {
       const at = startOf(id);
@@ -1065,6 +1079,14 @@ export function App() {
       setEnded(new Set([...endedRef.current, id]));
     }
     await startEnded([id]);
+  };
+  /** A name for a pane whose shell is gone: the host has nothing to name, so it waits here for the shell that starts there. */
+  const nameStopped = (id: string, name: string): boolean => {
+    const at = places.current[id];
+    if (!at || !endedRef.current.has(id)) return false;
+    const { name: _was, ...kept } = at;
+    places.current = { ...places.current, [id]: { ...kept, ...(name ? { name } : {}) } };
+    return true;
   };
   const renameSession = async (id: string, name: string) => {
     if (ptyTaken()) { setHeld("rename"); return; }
@@ -1345,9 +1367,14 @@ export function App() {
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      if (ptyTaken()) { setHeld("rename"); return; }
-      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
-      setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
+      let own = "";
+      if (!nameStopped(ids[0]!, name)) {
+        if (ptyTaken()) { setHeld("rename"); return; }
+        try { await mini.pty.rename(ids[0]!, name || null); }
+        // The host let go of a shell that ended: its tab keeps the name.
+        catch (e) { if ((e as { code?: unknown } | null)?.code !== "not_found") { mini.ui.toastError(explain(e)); return; } own = name; }
+      }
+      setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: own } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
   };
@@ -1458,10 +1485,13 @@ export function App() {
     const key = t.key;
     const focus = t.focus;
     const startLayout = t.layout;
+    const was = panes(startLayout).join("\n");
     let latestLayout = startLayout;
     let raf = 0;
     const applyDom = () => {
       raf = 0;
+      const now = activeTabObj();
+      if (now?.key !== key || panes(now.layout).join("\n") !== was) return;
       const where = rects(latestLayout);
       for (const [id, r] of where) {
         live.current.get(id)?.place(r, id === focus, GAP);
@@ -1501,7 +1531,8 @@ export function App() {
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (latestLayout !== startLayout) {
-        setTabs(tabsRef.current.map((x) => (x.key === key ? { ...x, layout: latestLayout } : x)));
+        // A pane opened or closed meanwhile: that stays, and the drag moved a divider of a split that is no more.
+        setTabs(tabsRef.current.map((x) => (x.key === key && panes(x.layout).join("\n") === was ? { ...x, layout: latestLayout } : x)));
       }
     };
     window.addEventListener("pointermove", move);

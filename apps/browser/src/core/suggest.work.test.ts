@@ -69,6 +69,17 @@ describe("address bar work", () => {
     },
   );
 
+  it("finds the tabs of a group by the group's name, and says which group a tab is in", () => {
+    const here = { id: "here", url: "https://home.example/", title: "Home", group: null, pinned: false, private: false, agent: false, lastActive: NOW };
+    const tabs = [here, { ...here, id: "bed", url: "https://beds.example/", title: "Hotel Mira", group: "g", lastActive: NOW - 2 }, { ...here, id: "train", url: "https://rail.example/", title: "Timetable", group: "g", lastActive: NOW - 1 },
+      { ...here, id: "post", url: "https://blog.example/", title: "A trip to Lisbon", lastActive: NOW - 9 }, { ...here, id: "bare", url: "https://bare.example/", title: "Bare", group: "nameless" }];
+    const source = { ...input([]), tabs, groups: [{ id: "g", name: " Trip ", color: "#3b82f6", collapsed: false }, { id: "nameless", name: "", color: "#3b82f6", collapsed: false }] };
+    // A page that says the word itself comes first, then the group's tabs, the last used first.
+    expect(addressSuggestions("@tabs trip", here, source).map(r => [r.tabId, r.sub])).toEqual([["post", "blog.example"], ["train", "Trip · rail.example"], ["bed", "Trip · beds.example"]]);
+    expect(addressSuggestions("@tabs trip hotel", here, source).map(r => r.tabId)).toEqual(["bed"]);
+    expect(addressSuggestions("@tabs bare", here, source)[0]?.sub).toBe("bare.example");
+  });
+
   it("keeps case-sensitive paths and queries visible when focusing an existing page", () => {
     const current = { id: "here", url: "https://docs.example/Plan?id=A", title: "Plan", pinned: false, private: false, agent: false, lastActive: NOW };
     const visits = ["plan?id=A", "Plan?id=a", "Plan?id=A#summary"].map(path => ({
@@ -158,4 +169,22 @@ describe("address bar work", () => {
     expect(second.at(-1)?.url).toBe("https://new.example/a");
     expect(parses).toBeLessThanOrEqual(2);
   });
+});
+
+it("Return opens a page typed or completed without its www. at the address it was visited at", () => {
+  const visits: HistoryEntry[] = [
+    { url: "https://www.uni.example/courses/", title: "Courses", visitedAt: NOW - 3, by: "you" },
+    { url: "https://www.uni.example/other#part", title: "Other", visitedAt: NOW - 2, by: "you" },
+    { url: "http://www.old.example/", title: "Old", visitedAt: NOW - 1, by: "you" },
+  ];
+  const opens = (text: string) => {
+    const c = resolveCommit(text, enterPick(text, addressSuggestions(text, null, input(visits)), 0, false, "duckduckgo"), {}, "duckduckgo");
+    return c?.kind === "open" ? c.url : c?.kind;
+  };
+  expect(opens("uni.example/courses")).toBe("https://www.uni.example/courses/");
+  // Said in full, or not that very page, or only seen without a secure connection: the address as typed.
+  expect(opens("https://uni.example/courses")).toBe("https://uni.example/courses");
+  expect(opens("uni.example")).toBe("https://uni.example/");
+  expect(opens("uni.example/other")).toBe("https://uni.example/other");
+  expect(opens("old.example")).toBe("https://old.example/");
 });
