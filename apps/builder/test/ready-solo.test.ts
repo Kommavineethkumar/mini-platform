@@ -8,6 +8,7 @@ import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
 import samples from "../src/core/ready/pages/samples";
 import shifts from "../src/core/ready/pages/shifts";
+import sitelog from "../src/core/ready/pages/sitelog";
 import starters from "../src/core/ready/pages/starters";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
@@ -124,5 +125,16 @@ it("A page that stays open overnight says the new day's words by itself, but not
     await drawn();
     await drawn();
     expect(by.text("#one-day")).toBe("First day today");
+  });
+});
+it("Site diary: quarter hours are not rounded away", async () => {
+  on("2026-12-30T10:00:00");
+  await use(sitelog, async (by) => {
+    const s = by.kept.sites!.add({ site: "Mill Lane" });
+    for (const crew of ["Roofers", "Joiners"]) by.kept.entries!.add({ site: s.id, day: "2026-12-29", crew, people: 3, hours: 7.25 });
+    await drawn();
+    by.every('[data-view="hours"]')[0]?.click();
+    await drawn();
+    expect(by.every("#sheet .sum").map((el) => el.textContent)).toEqual(["21.75", "21.75", "43.5"]);
   });
 });
