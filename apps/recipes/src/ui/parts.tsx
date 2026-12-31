@@ -241,12 +241,12 @@ export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; 
 );
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share, next, after, fix }: { /** Where the step that puts it right is offered: the recipe and its answers as they are now, and how to go to one. */ fix?: { recipe: Recipe; inputs: Readonly<Record<string, string>>; installed: ReadonlySet<string>; edit: (input: string, was: string) => void }; /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, next, after, fix, noModel = false }: { /** The Agent has no model, so what it was handed is not being done. */ noModel?: boolean; /** Where the step that puts it right is offered: the recipe and its answers as they are now, and how to go to one. */ fix?: { recipe: Recipe; inputs: Readonly<Record<string, string>>; installed: ReadonlySet<string>; edit: (input: string, was: string) => void }; /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   // Why it stopped is the line itself, and the step's own words are under it. Running it again is the sheet's own button.
   const why = run.fail, stopped = why?.step ? run.steps[why.step - 1] : undefined;
   const step = why && fix ? fixStep({ reason: "", fail: why }, fix.recipe, fix) : null;
-  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
+  const tone = run.status === "handoff" && noModel ? "" : run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div class="rc-result-h">
@@ -263,7 +263,7 @@ export function RunResult({ run, actions = [], onUndone, share, next, after, fix
       {(run.text?.trim() || share) && <div class="rs-acts">{run.text?.trim() && <Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button>}{share}</div>}
       {run.status === "handoff" && run.prompt && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-          <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
+          <span class="rc-sub" style={{ flex: 1 }}>{noModel ? "The Agent has no model yet, so its part is not done. Connect a model above, then run this again." : "The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent."}</span>
           <Button size="sm" icon="copy" onClick={() => copyText(run.prompt!)}>Copy prompt</Button>
         </div>
       )}
