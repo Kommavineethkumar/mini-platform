@@ -54,10 +54,13 @@ function hourIn(h: number, m: number, digits: string, part: Part | null): number
 }
 /** "9-11am", "1:30 to 3pm", "14:00-15:30". */
 const STRETCH = /(?<![\d:./$€£₹#-])(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\.?)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\b)?(?![\d:/])/gi;
+const AFTER_MONTH = new RegExp(`\\b${MONTH}\\s+$`, "i");
 /** Where a stretch of hours starts. An "am" or "pm" at its end is meant for both, unless the start would then come after the end. */
 function startIn(s: string, part: Part | null): number | null {
-  for (const [, h = "", m, a, h2, m2, b] of s.matchAll(STRETCH)) {
-    if (!(a || b || (m && m2))) continue;
+  for (const found of s.matchAll(STRETCH)) {
+    const [all, h = "", m, a, h2, m2, b] = found;
+    // "10-11:30" is a stretch, "Jan 5-10:30" and "Room 5 - 10:30" are not.
+    if (!(a || b || (m2 && (m || !(/\s[-–—]\s/.test(all) || AFTER_MONTH.test(s.slice(0, found.index))))))) continue;
     const from = Number(h), to = Number(h2), min = Number(m ?? 0), min2 = Number(m2 ?? 0), at = (hour: number, x: string) => (hour % 12) * 60 + (x.toLowerCase() === "p" ? 720 : 0);
     if (from > 23 || to > 23 || min > 59 || min2 > 59 || (a && (from < 1 || from > 12)) || (b && (to < 1 || to > 12))) continue;
     if (a) return at(from, a) + min;

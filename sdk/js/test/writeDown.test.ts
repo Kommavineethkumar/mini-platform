@@ -27,6 +27,12 @@ describe("suggest", () => {
 
 describe("whenIn", () => {
   const start = (s: string) => whenIn(s, now)?.start;
+  it("takes where a stretch starts also when only its end has minutes", () => {
+    expect(["Review tomorrow 10-11:30", "Review tomorrow 3 to 4:30", "Review tomorrow 9 until 10:15"].map(start)).toEqual(["2026-12-25T10:00", "2026-12-25T15:00", "2026-12-25T09:00"]);
+    // The day of a month before a dash is no hour.
+    expect(start("Dentist Jan 5-10:30")).toBe("2027-01-05T10:30");
+    expect(start("Dentist Jan 5 - 10:30")).toBe("2027-01-05T10:30");
+  });
   it("takes where a stretch of hours starts, not where it ends", () => {
     expect(["Review tomorrow 9-11am", "Review tomorrow 9 - 11 am", "Review tomorrow 1:30 to 3pm", "Review tomorrow 11-1 pm", "Review tomorrow 9am - 5pm", "Review tomorrow 14:00-15:30", "Review tomorrow 2:00-3:30"].map(start))
       .toEqual(["09:00", "09:00", "13:30", "11:00", "09:00", "14:00", "14:00"].map((t) => `2026-12-25T${t}`));
