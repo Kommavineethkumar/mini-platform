@@ -12,6 +12,7 @@ import worker, { type Actions } from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), said: [] as string[],
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, handoff: undefined as unknown, title: [] as unknown[],
+  sent: [] as unknown[], reply: { ok: true } as unknown, arrive: undefined as ((p: Record<string, unknown>, h?: unknown) => void) | undefined,
   linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -20,13 +21,15 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
+      intents: { send: (m: unknown) => { shell.sent.push(m); return Promise.resolve(shell.reply); } },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
-      onViewParams: (f: (p: Record<string, unknown>, h?: unknown) => void) => { f(shell.params, shell.handoff); return () => {}; },
+      onViewParams: (f: (p: Record<string, unknown>, h?: unknown) => void) => { shell.arrive = f; f(shell.params, shell.handoff); return () => {}; },
     },
   };
 });
 import { App } from "../src/App";
+import { eventOf } from "../src/toSchedule";
 
 /** Where the person is, for the first day of their week. */
 const livesIn = (country: string) => { Object.assign(globalThis, { miniHome: homeOf({ country }) }); };
@@ -65,7 +68,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 23, 10), kv: { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, JSON.parse(JSON.stringify(input)) as never); host.clock.advance(5); return out; };
-  shell.heard.clear(); shell.linkable.length = 0;
+  shell.heard.clear(); shell.linkable.length = 0; shell.sent.length = 0; shell.reply = { ok: true };
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -692,6 +695,70 @@ it("opens a workout or a plan from what it is linked to, tells Mini which one is
   await press("Back without saving"); await press("Discard changes");
   expect(shell.linkable.at(-1)).toBeNull();
   expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
+});
+
+describe("a plan in Schedule", () => {
+  let id: string;
+  const underWay = async () => (await run("workouts.current.get.v1", {})).current;
+  const arrive = async (plan: string, handoff?: unknown): Promise<void> => { await act(async () => { shell.arrive?.({ plan }, handoff); }); await settle(); };
+  const put = async (): Promise<void> => { await press("More for Legs"); await press("Put it in Schedule", "[role=menuitem]"); };
+  beforeEach(async () => { id = (await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat", sets: 3, each: { reps: 5 } }] })).plan.id; });
+
+  it("hands over the name, an hour and the way back, and says only what went wrong", async () => {
+    await open({ plans: true });
+    await put();
+    expect(shell.sent).toEqual([{ intent: "create.event", data: { title: "Legs", start: "2026-12-23T11:00", end: "2026-12-23T12:00", back: { view: "main", params: { plan: id } } } }]);
+    expect(told()).toBe("");
+    shell.reply = { ok: false, status: "cancelled" }; await put();
+    expect(told()).toBe("");
+    shell.reply = { ok: false, status: "none" }; await put();
+    expect(told()).toContain("Schedule is not here. Add it from the Library, then try again.");
+    shell.reply = { ok: false, status: "failed", error: { message: "Schedule is busy." } }; await put();
+    expect(told()).toContain("Schedule is busy.");
+  });
+  it("offers tomorrow morning when it is late", () => {
+    const hours = (h: number) => { const { start, end } = eventOf({ id: "p", name: "Legs" }, new Date(2026, 11, 31, h, 30)); return [start, end]; };
+    expect(hours(20)).toEqual(["2026-12-31T21:00", "2026-12-31T22:00"]);
+    for (const h of [21, 23]) expect(hours(h)).toEqual(["2027-01-01T09:00", "2027-01-01T10:00"]);
+  });
+  it("opens from the event, ready to start, also when the app is open already", async () => {
+    await open({ plan: id });
+    expect(value("Name")).toBe("Legs");
+    await press("Back without saving");
+    expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
+    await press("Exercises", "[role=tab]"); await arrive(id);
+    expect(value("Name")).toBe("Legs");
+    // With something typed there is something to save first.
+    await type("Name", "Legs and back");
+    expect(all("button").map(nameOf)).not.toContain("Start Legs");
+    await arrive(id);
+    expect(told()).toContain("Finish or close what is open in Workouts first."); expect(value("Name")).toBe("Legs and back");
+    await press("Back without saving"); await press("Discard changes"); await arrive(id);
+    await press("Start Legs");
+    expect(all("h2").map((h) => h.textContent)).toEqual(["Squat"]);
+    expect((await underWay())?.name).toBe("Legs");
+  });
+  it("says so when the plan was deleted since, and not again when its pane is drawn again", async () => {
+    await run("workouts.plan.delete.v1", { id });
+    await open({ plan: id });
+    expect(told()).toContain("That plan is not there any more.");
+    expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
+    await press("Workouts", "[role=tab]"); await arrive(id, { initial: true, resume: true, redelivered: false });
+    expect(told()).toBe("");
+  });
+  it.each([["as the app opens", false], ["while it is open", true]])("keeps a workout under way, %s", async (_when, later) => {
+    await run("workouts.start.v1", {});
+    const before = await underWay();
+    await open(later ? {} : { plan: id });
+    if (later) await arrive(id);
+    expect(value("Name")).toBe("Legs"); expect(all("button").map(nameOf)).not.toContain("Start Legs");
+    expect(await underWay()).toEqual(before);
+    await press("Back without saving");
+    expect(control("Finish")).toBeTruthy(); expect(await underWay()).toEqual(before);
+    await arrive("gone");
+    expect(told()).toContain("That plan is not there any more."); expect(control("Finish")).toBeTruthy();
+    expect(await underWay()).toEqual(before);
+  });
 });
 
 /** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
