@@ -21,7 +21,7 @@ export function Coach({ services: { session, store }, running, ranOwn = false, o
 
   useEffect(() => {
     let live = true;
-    store.get<{ dismissed: boolean }>("coach").then((c) => live && setDismissed(!!c?.dismissed));
+    store.get<{ dismissed: boolean }>("coach").then((c) => live && setDismissed(!!c?.dismissed)).catch(() => { /* not known: it stays away */ });
     return () => { live = false; };
   }, [store]);
   useEffect(() => session.onToolsChange(() => setStep(coachStep(session.listTools()))), [session]);
