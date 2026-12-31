@@ -441,6 +441,8 @@ it("finds one in a long list, also among those that are over", async () => {
   await settle();
   expect(group("Cancelled")).toContain("Old forum");
   expect(group("Running")).toBe("");
+  const told = () => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).filter((t) => t?.includes("found"));
+  expect(told()).toEqual(["1 found"]);
   await type("Search what Studio pays for", "tool 9");
   await settle();
   expect(text()).toContain("Nothing fits");
