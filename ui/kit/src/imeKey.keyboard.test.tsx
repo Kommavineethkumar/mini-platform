@@ -27,6 +27,16 @@ describe("a key that belongs to a word still being written", () => {
     expect(saved).toBe(1);
     f.remove();
   });
+  it("Escape takes back the word and closes nothing around the box", () => {
+    let closed = 0;
+    act(() => { render(<form onKeyDown={(e) => { if (e.key === "Escape") closed++; }}><input id="words" /></form>, root); });
+    const f = document.getElementById("words") as HTMLInputElement;
+    press(f, "Escape", { isComposing: true });
+    press(f, "Escape", { keyCode: 229 });
+    expect(closed).toBe(0);
+    press(f, "Escape", { keyCode: 27 });
+    expect(closed).toBe(1);
+  });
   it("leaves dead keys and chords as they are: they may be shortcuts", () => {
     const f = field();
     expect(press(f, "Dead", { keyCode: 229, altKey: true }).isComposing).toBe(false);

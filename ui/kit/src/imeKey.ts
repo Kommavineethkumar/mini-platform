@@ -10,6 +10,11 @@ const OF_THE_WORD = /^(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageD
 /** Marks such a key in `win`. Returns the function that stops. */
 export function markComposingKeys(win: Window = window): () => void {
   const mark = (e: KeyboardEvent) => {
+    name(e);
+    // Escape takes back the half-written word in a box, and nothing else in the window: no panel around the box hears it and closes.
+    if (e.key === "Escape" && e.isComposing && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.stopImmediatePropagation();
+  };
+  const name = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode !== 229 || e.ctrlKey || e.metaKey || e.altKey || !OF_THE_WORD.test(e.key)) return;
     Object.defineProperty(e, "isComposing", { value: true, configurable: true });
   };
