@@ -171,6 +171,21 @@ describe("local check-in history", () => {
     expect(d.store.get(`${key}-past:2026`)).toContainEqual({ id: "newer", kind: "something else" });
   });
 
+  // The Mini of 26 December knows of the first value only: docs/dev/TESTING.md, "Old and new Minis together".
+  it.skipIf(!process.env.MINI_E2E_OLDER)("goes on where an older Mini wrote and deleted a few long ones meanwhile, with none lost or there twice", async () => {
+    const was = await import(/* @vite-ignore */ `${process.env.MINI_E2E_OLDER}/apps/checkin/src/service.ts`) as { post: typeof post; updates: typeof updates };
+    const words = (n: number) => `${n} ${"आज का काम पूरा हुआ। ".repeat(130)}`, all = old(145).map((u, i): Update => ({ ...u, body: words(i) })), d = device(all.slice());
+    const say = async (how: typeof post, n: number) => { all.unshift(await how(d.client, ctx, { done: words(n), next: "", blockers: "", health: "on_track" })); };
+    await say(post, 1); // It puts away what no longer fits.
+    const client = { ...d.client, get: async (k: string) => structuredClone(d.store.get(k)) } as unknown as Client, there = d.ids().length;
+    expect(there).toBeLessThan(all.length);
+    expect((await was.updates(client, ctx)).map(u => u.id)).toEqual(all.slice(0, there).map(u => u.id));
+    for (let n = 2; n < 5; n++) await say(was.post, n);
+    await say(post, 5);
+    const kept = d.store.get(key) as Update[];
+    expect([...kept, ...await pastOwn(d.client, ctx, kept.at(-1) as Update)].map(u => u.id)).toEqual(all.map(u => u.id));
+  });
+
   it("fills a full list up again from there when one is deleted", async () => {
     const all = old(205), d = device(all.slice(0, 200));
     d.store.set(`${key}-past:2026`, all.slice(200));
