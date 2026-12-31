@@ -1551,7 +1551,39 @@ describe("Canvas in a team workspace", () => {
     await tick();
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 300 });
     expect(button("Undo")?.disabled).toBe(true);
-    expect(host.querySelector(".toast-wrap")?.textContent).toContain("Their change was kept");
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("It was not deleted, and their change was kept.");
+  });
+
+  it("two people who delete the same shape at the same moment are told nothing: it is gone, as both wanted", async () => {
+    const asha = await teammate();
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    net.hold("usr_me");
+    await asha.remove("asha1:1");
+    await key("Delete");
+    net.release("usr_me");
+    await tick();
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 0 shapes");
+    expect(host.querySelector(".toast-wrap")?.textContent ?? "").not.toContain("Asha");
+    expect(host.querySelector(".cap-note")?.textContent ?? "").toBe("");
+  });
+
+  it("says that a teammate deleted the shape that was moved at the same moment", async () => {
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    await asha.update("asha1:1", rect());
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    await tick(300);
+    net.hold("usr_me");
+    await asha.remove("asha1:1");
+    await key("ArrowRight");
+    net.release("usr_me");
+    await waitFor(() => expect(host.querySelector(".toast-wrap")?.textContent).toContain("Asha deleted this shape at the same time, so your change to it was not kept."));
+    expect(asha.get("asha1:1")).toBeUndefined();
   });
 
   it("undo of a delete cannot overwrite a new version already restored by someone else", async () => {
