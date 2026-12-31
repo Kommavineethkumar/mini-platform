@@ -2,7 +2,7 @@
 // draws a bar as long as its number. Every rule also shows without its colour: bold words, a mark, five steps, or the bar's length.
 // Pure. A cell is judged by itself when it is drawn, so typing in a long table costs nothing here; only the two ends of a scale are
 // looked up in the whole column, and the grid does that when there is a quiet moment (`endsIn`).
-import { keysOf, NUMBER, once, showDate, showNumber } from "../ask";
+import { fold, keysOf, NUMBER, once, showDate, showNumber } from "../ask";
 import type { Column, Sheet } from "../types";
 
 export type When =
@@ -24,7 +24,7 @@ export type Rule =
   | (Base & { by: "bars" });
 export const MOST_RULES = 20;
 
-const DAY = 86_400_000, fold = (s: string): string => s.trim().toLowerCase();
+const DAY = 86_400_000;
 
 /** Whether a cell is as a rule says. */
 export function holds(sheet: Sheet, row: number, col: number, when: When): boolean {

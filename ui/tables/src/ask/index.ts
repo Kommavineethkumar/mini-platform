@@ -2,7 +2,7 @@
 // Pure: nothing here draws, stores, or asks a model anything (model.ts only writes the letter and checks the reply).
 export { answer, figure, leftOf, type Total, total } from "./answer";
 export { type By, canPart, cross, type Cross, type CrossAsk, type CrossCell, type CrossFigure, type CrossLine, MOST_ACROSS, type PartOf, runsOn } from "./cross";
-export { codeOf, compareWords, EMPTY, type Keys, keysOf, NUMBER, once, OTHER, type Words, wordsOf } from "./cells";
+export { codeOf, compareWords, EMPTY, fold, type Keys, keysOf, NUMBER, once, OTHER, type Words, wordsOf } from "./cells";
 export { canCompare, canLimit, canMean, canMeasure, canShare, fits, mended } from "./fits";
 export { canBeLatest, everyFor, split } from "./groups";
 export { modelAnswer, modelRequest } from "./model";

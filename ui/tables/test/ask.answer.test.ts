@@ -1,6 +1,6 @@
 // The figures: exact, honest about what was left out, and always made of the rows they say they are made of.
 import { describe, expect, it } from "vitest";
-import { answer, find, fits, keep, order, showDate, showNumber, values } from "../src/ask";
+import { answer, find, fits, keep, order, read, showDate, showNumber, values } from "../src/ask";
 import type { Column, Measure, Question, Sheet } from "../src/types";
 import { attendance, bank, budget, contacts, date, type Head, id, money, number, orders, sheetOf, survey, yesno } from "./askSheet";
 
@@ -113,6 +113,15 @@ describe("groups", () => {
   });
   it("does not lay out thousands of quiet days for one mistyped year", () => {
     expect(answer(one(date("D"), ["0206-01-01", "2026-01-01"]), { measure: { of: "rows" }, by: { column: 0, every: "day" }, only: [] }).groups).toHaveLength(2);
+  });
+  it("takes a letter and the mark on it, kept apart as a Mac keeps them, for the one letter they are", () => {
+    const sheet = sheetOf(["City", number("N")], [["Málaga", "1"], ["Ma\u0301laga", "2"], ["Oslo", "3"]]), rows = [0, 1, 2];
+    expect(labels(sheet, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [], order: "own" })).toEqual([["Málaga", 3], ["Oslo", 3]]);
+    for (const typed of ["málaga", "ma\u0301laga"]) {
+      expect([find(sheet, typed), keep(sheet, [{ column: 0, is: "has", text: typed }]), keep(sheet, [{ column: 0, is: "none", values: [typed] }])]).toEqual([[0, 1], [0, 1], [2]]);
+      expect(read(sheet, `total n in ${typed}`, 0)).toMatchObject({ sure: true, question: { only: [{ column: 0, is: "any", values: ["Málaga"] }] } });
+    }
+    expect(order(sheet, rows, { column: 0, down: true })).toEqual([2, 0, 1]);
   });
   it("gives a few numbers a group each, and many a few round ranges", () => {
     expect(labels(one(number("Stars"), ["5", "4", "5", "1"]), { measure: { of: "rows" }, by: { column: 0 }, only: [] })).toEqual([["1", 1], ["4", 1], ["5", 2]]);
