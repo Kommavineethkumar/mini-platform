@@ -179,6 +179,20 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("finds a file by name in a folder of thousands, and past the text it may read", async () => {
+    const many = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`Photos/IMG_${i}.jpg`, ""]));
+    const { ctx } = fakeCtx({ ...many, "z/big1.txt": "x".repeat(600), "z/big2.txt": "x".repeat(600), "z/later/lease.txt": "x" });
+    expect(await worker["files.search.v1"]({ query: "IMG_4711", path: "Photos" }, ctx)).toMatchObject({ results: [{ path: "Photos/IMG_4711.jpg" }], stopped: false });
+    // The text to read is used up; the names are still looked at.
+    expect(await worker["files.search.v1"]({ query: "lease", byteBudget: 700 }, ctx)).toMatchObject({ results: [{ path: "z/later/lease.txt", match: "name" }], stopped: true });
+  });
+  it("looks in the nearest folders first, and in installed packages last", async () => {
+    const parts = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`node_modules/pkg/budget-${i}.txt`, "x"]));
+    const { ctx } = fakeCtx({ ...parts, "a/budget.txt": "x", "z/deep/er/budget.txt": "x", "docs/plan.txt": "the budget" });
+    const found = await worker["files.search.v1"]({ query: "budget" }, ctx);
+    expect(found.results.slice(0, 4).map((r) => r.path)).toEqual(["a/budget.txt", "docs/plan.txt", "z/deep/er/budget.txt", "node_modules/pkg/budget-0.txt"]);
+    expect(found).toMatchObject({ stopped: true }); expect(found.results).toHaveLength(200);
+  });
   it("looks only at names when asked to, and opens no file", async () => {
     const { ctx } = fakeCtx({ "a/Invoices/x.txt": "Invoices", "b/list.txt": "Invoices" });
     const cap = vi.spyOn(ctx, "cap");
