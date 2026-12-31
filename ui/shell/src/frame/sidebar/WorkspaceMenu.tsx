@@ -3,7 +3,7 @@
 // Sidebar.tsx: it reaches Panes, which imports the frame registry. The environments and joining an organisation live in the
 // account menu (AccountMenu.tsx). The open workspace can be renamed or removed here when it is a personal one: a team's is managed
 // by its organisation, and in its place the menu has the team's shelf (docs/design/collaboration-framework.md, "Team shelf"). A long
-// list shows the open workspace and the next few, and the rest wait behind More….
+// list shows the open workspace and the few used last, and the rest wait behind More….
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, navigate, newWorkspaceOpen, switchContext } from "../../state/store";
@@ -19,11 +19,11 @@ import { canSplitWorkspaces, openOtherWorkspace, otherWorkspaces } from "../../s
 import { accountStatus } from "../../pages/settings/accountsLogic";
 import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
+import { nearWorkspaces, recentWorkspaces } from "../../state/workspaceRecent";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 import { MenuRoom } from "./MenuRoom";
 
-/** How many workspaces besides the open one show before More…. Mini keeps no record of when a workspace was last used, so
- *  these are the ones that follow it in the menu's own order. */
+/** How many workspaces besides the open one show before More…: the ones used last, then the ones that follow it in the menu's own order. */
 export const WORKSPACE_ROWS = 5;
 
 /** A command's key as the shortcuts sheet writes it, or nothing when the person removed it. */
@@ -62,8 +62,9 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const order = orderedWorkspaces(t).map((w) => w.context.workspace);
   // A More… row in place of one workspace saves nothing (menuFold.ts): it only folds when two or more would wait.
   const fold = !all && order.length - (WORKSPACE_ROWS + 1) > 1;
-  const onAt = Math.max(0, order.indexOf(act?.workspace ?? ""));
-  const near = new Set(fold ? Array.from({ length: WORKSPACE_ROWS + 1 }, (_, i) => order[(onAt + i) % order.length]) : order);
+  const here = act?.workspace ?? "";
+  const near = new Set(fold ? nearWorkspaces(order, here, recentWorkspaces.value, WORKSPACE_ROWS + (order.includes(here) ? 0 : 1)) : order);
+  if (fold && order.includes(here)) near.add(here);
   const shows = (id: string) => near.has(id);
   const local = t?.local.filter((w) => shows(w.id)) ?? [];
   const mine = t?.local.find((w) => w.id === act?.workspace);
