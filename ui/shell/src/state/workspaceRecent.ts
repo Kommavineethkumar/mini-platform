@@ -26,6 +26,3 @@ export function nearWorkspaces(order: readonly string[], here: string, recent: r
   const after = [...order.slice(at + 1), ...order.slice(0, at)];
   return [...new Set([...recent.filter((id) => order.includes(id)), ...after])].filter((id) => id !== here).slice(0, n);
 }
-
-/** Tests: read the list again from storage. */
-export function reloadRecentForTests(): void { recentWorkspaces.value = load(); }
