@@ -46,12 +46,14 @@ const unsupported = () => Object.assign(new Error("This version of Mini cannot g
 function ask(type: string, id: string, payload: Record<string, unknown>, ackMs: number, doneMs: number, final: string[]): Promise<Msg> {
   ensureListener();
   return new Promise<Msg>((resolve, reject) => {
-    const ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
+    // Nobody waits for it any more. A microphone that opens later, once the person has answered the system's question, would stay on for nobody.
+    const giveUp = (e: Error) => { waiters.delete(id); if (type === "mic.start") post("mic.cancel", { id }); reject(e); };
+    const ackTimer = window.setTimeout(() => giveUp(unsupported()), ackMs);
     let doneTimer = 0;
     waiters.set(id, (m) => {
       if (m.type === "mic.pending") {
         window.clearTimeout(ackTimer);
-        doneTimer = window.setTimeout(() => { waiters.delete(id); reject(Object.assign(new Error("The microphone did not answer in time."), { name: "AbortError" })); }, doneMs);
+        doneTimer = window.setTimeout(() => giveUp(Object.assign(new Error("The microphone did not answer in time."), { name: "AbortError" })), doneMs);
       } else if (m.type === "mic.error") { window.clearTimeout(ackTimer); window.clearTimeout(doneTimer); waiters.delete(id); reject(micError(m)); }
       else if (final.includes(m.type)) { window.clearTimeout(ackTimer); window.clearTimeout(doneTimer); waiters.delete(id); resolve(m); }
     });
