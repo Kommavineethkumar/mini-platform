@@ -1,8 +1,8 @@
 // Taking back the last delete, move or resize. What was there before is kept only in this view's memory, with the room it was
 // in and the version the change left behind: an undo writes only over exactly that version, so it never undoes someone else's
 // change, and an event that is already back is left alone.
-import { clock, dayKey, rangeLabel, type ScheduleEvent, type Span } from "./model";
-import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
+import { clock, dayKey, type ScheduleEvent, type Span } from "./model";
+import { daysOf, fromTo, isWholeDays, lastDayOf } from "./wholeDays";
 
 interface Written { seq: number; pending?: boolean }
 /** The part of a room an undo uses. */
@@ -132,7 +132,7 @@ export const leftSaid = (n: number, of: number, noun = "block"): string =>
  *  only this one of its weekdays did. No title: it is on screen. */
 export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean, oneDay = false): string {
   if (isWholeDays(to) && !series) return daysOf(to) === 1 ? `Moved to ${dayWords(to.start, now)}, all day` : `Moved to ${dayWords(to.start, now)} to ${dayWords(lastDayOf(to), now)}`;
-  const times = isWholeDays(to) ? "all day" : rangeLabel(to.start, to.end, hour12);
+  const times = isWholeDays(to) ? "all day" : fromTo(to, hour12);
   if (series && oneDay) {
     const day = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "long" });
     return `Changed every ${day(from.start)}${day(from.start) === day(to.start) ? "" : ` to ${day(to.start)}`}: ${times}`;
@@ -151,7 +151,7 @@ export function savedSaid(from: ScheduleEvent, to: ScheduleEvent, now: number, h
 /** The message after a new event was saved on a day that is not on screen. */
 export const addedSaid = (at: Span, now: number, hour12: boolean): string => (isWholeDays(at) && daysOf(at) > 1
   ? `Added from ${dayWords(at.start, now)} to ${dayWords(lastDayOf(at), now)}, all day`
-  : `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`);
+  : `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : fromTo(at, hour12)}`);
 
 /** The message after one date of a series was changed by itself. */
 export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;

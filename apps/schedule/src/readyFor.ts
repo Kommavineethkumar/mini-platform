@@ -1,8 +1,9 @@
 // "Have it ready there" (Labs, `labsBring`): something another app sent goes to a meeting the person already has, instead of into a
 // new event. Pure: which thing it is, which meetings are offered and how they are found; ReadyForDialog.tsx draws the choice.
 import { readThing, titleOf, type Thing } from "./bring";
-import { DAY_MINUTES, MINUTE, addDays, expandEvents, rangeLabel, startOfDay, type Occurrence, type Stored } from "./model";
+import { DAY_MINUTES, MINUTE, addDays, expandEvents, startOfDay, type Occurrence, type Stored } from "./model";
 import type { Origin } from "./origin";
+import { fromTo } from "./wholeDays";
 
 /** How far ahead a meeting is offered, and how many at once. */
 export const READY_DAYS = 28;
@@ -47,7 +48,7 @@ export function readyChoices(events: readonly Stored[], now: number, mine: (o: O
 /** "Now, until 11:00", "Today, 10:00 – 11:00", "Tomorrow, …", "Tue, Feb 6, …". */
 export function readyWhen(o: Occurrence, now: number, hour12: boolean): string {
   const { start, end } = o.value, today = startOfDay(now), day = startOfDay(start);
-  const times = rangeLabel(start, end, hour12);
+  const times = fromTo(o.value, hour12);
   if (start <= now) return `On now, ${times}`;
   if (day === today) return `Today, ${times}`;
   if (day === startOfDay(addDays(today, 1))) return `Tomorrow, ${times}`;

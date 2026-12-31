@@ -16,7 +16,7 @@ import {
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
-import { isWholeDays, wholeSaid } from "./wholeDays";
+import { fromTo, isWholeDays, wholeSaid } from "./wholeDays";
 import { usualOf, type WorkHours } from "./workHours";
 
 /** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
@@ -357,11 +357,11 @@ export function River({ day, entries, today, layout = "vertical", onLayout, says
                       type="button"
                       class={`river-stone ${v.kind} ${status}${small ? " xs" : ""}`}
                       style={{ ...along(from, to, 14), ...lane }}
-                      title={`${v.title}, ${rangeLabel(v.start, v.end, hour12)}`}
+                      title={`${v.title}, ${fromTo(v, hour12)}`}
                       onClick={() => onOpen(o)}
                     >
                       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span></span>
-                      <span class="river-stone-when">{rangeLabel(v.start, v.end, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
+                      <span class="river-stone-when">{fromTo(v, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
                     </button>
                   );
                 })}
@@ -443,7 +443,7 @@ export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[
   const isle = (o: Occurrence) => (
     <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
       <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={12} /><span class="t">{o.value.title}</span></span>
-      <span class="river-stone-when">{o.private && "Only me · "}{rangeLabel(o.value.start, o.value.end, hour12)}</span>
+      <span class="river-stone-when">{o.private && "Only me · "}{fromTo(o.value, hour12)}</span>
     </button>
   );
   return (

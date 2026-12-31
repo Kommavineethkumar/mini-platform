@@ -2,7 +2,7 @@
 // on each day, and when. No notes, no links and nobody's name but what a title holds. Pure: WeekTextDialog.tsx ticks and copies.
 import { addDays, rangeLabel, type Occurrence } from "./model";
 import { weekWords } from "./repeatWeek";
-import { isWholeDays, lastDayOf } from "./wholeDays";
+import { fromTo, isWholeDays, lastDayOf } from "./wholeDays";
 
 /** One thing to tick: an event, or a repeating one with every time it is on that week. */
 export interface WeekLine { key: string; title: string; onlyMe: boolean; /** A whole day that comes back every year: a birthday keeps nobody busy. */ birthday: boolean; times: Occurrence[] }
@@ -31,7 +31,7 @@ export function lineWhen({ times }: WeekLine, hour12: boolean): string {
     return `${last > v.start ? `${weekday.format(v.start)} – ${weekday.format(last)}` : weekday.format(v.start)}, all day`;
   }
   const days = times.length === 7 ? "Every day" : times.map((o) => weekday.format(o.value.start)).join(", ");
-  return `${days}, ${rangeLabel(v.start, v.end, hour12)}`;
+  return `${days}, ${fromTo(v, hour12)}`;
 }
 
 /** The text. `busyOnly`: when, and not what. Overlapping times are then one, so that nothing is told by how many there are. */
