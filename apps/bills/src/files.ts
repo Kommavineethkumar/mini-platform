@@ -12,7 +12,7 @@ import {
   type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, type Payment, readBill, TELL_DAYS_MAX, type Term, termNow,
 } from "./core";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
-import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
+import { addDays, compareDays, dayOfMonth, daysBetween, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { KINDS } from "./kinds";
 import { type Cash, readMoney, toDecimal } from "@mini/sdk/money";
 import { billOut } from "./outlook";
@@ -171,9 +171,12 @@ function readLoose(cell: string, unit: Unit, today: string): Due | null {
   const w = readWeekday(cell);
   if (w !== null) return unit === "week" ? { next: addDays(today, (w - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7) } : null;
   if (cell.length > 30) return null;
-  const year = Number(today.slice(0, 4));
+  const year = Number(today.slice(0, 4)), inYear = (y: number) => readDays([`${cell.trim()} ${y}`]).days[0];
+  // What comes round within the year and was paid a few weeks ago goes on from there: "20 Dec" on the 24th is the 20th of January next.
+  const last = unit === "year" ? undefined : [inYear(year), inYear(year - 1)].find((d) => d && d < today), coming = [inYear(year), inYear(year + 1)].find((d) => d && d >= today);
+  if (last && (!coming || daysBetween(last, today) < daysBetween(today, coming))) return { next: last };
   for (const y of [year, year + 1, year + 2, year + 3]) {
-    const [day] = readDays([`${cell.trim()} ${y}`]).days;
+    const day = inYear(y);
     if (day && day >= today) return { next: day };
   }
   return null;
@@ -193,6 +196,9 @@ function currencyIn(table: CsvTable, currency: number, amount: number): string |
   return only && said.size === 1 ? only : null;
 }
 
+/** "12.99/mo", "$14 per year": how often it is paid stands beside the amount. */
+const BESIDE = /\s*(?:\/|per |an? )\s*(day|wk|week|mo|mth|month|quarter|yr|year|annum)\.?$/i;
+const oftenBeside = (cell: string): string => BESIDE.exec(oneLine(cell).slice(0, 60))?.[1]?.replace(/annum/i, "year") ?? "";
 function readAmount(cell: string, cash: Cash, plain = false): number | "amount" | "zero" | "currency" {
   // In a file Bills wrote a point is always the decimals: 1.234 is not a thousand.
   if (plain && /^\d{1,11}\.\d{1,3}$/.test(cell)) {
@@ -200,7 +206,7 @@ function readAmount(cell: string, cash: Cash, plain = false): number | "amount" 
     if (n > 0) return Math.abs(n - Math.round(n)) < 1e-4 ? Math.round(n) : "amount";
   }
   // A bank writes money that goes out with a minus or in brackets; a list may say "12.99/mo".
-  const text = oneLine(cell).slice(0, 60).replace(/\s*(?:\/|per |a )\s*(?:mo|mth|month|yr|year|wk|week)\.?$/i, "").replace(/^\((.+)\)$/, "$1").replace(/^[-−+]\s*/, "").replace(/^(\p{Sc})\s*[-−]/u, "$1");
+  const text = oneLine(cell).slice(0, 60).replace(BESIDE, "").replace(/^\((.+)\)$/, "$1").replace(/^[-−+]\s*/, "").replace(/^(\p{Sc})\s*[-−]/u, "$1");
   if (/^[^1-9]*0[^1-9]*$/.test(text)) return "zero";
   const r = readMoney(text, cash);
   if ("minor" in r) return r.minor;
@@ -266,7 +272,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (isCurrency(code) ? code !== cash.code : otherHead) { leave("currency"); continue; }
     const amount = readAmount(at(cells, used.amount), cash, extra.kept >= 0);
     if (typeof amount !== "number") { leave(amount); continue; }
-    const often = at(cells, used.often), rhythm = often ? rhythmOf(often) : { every: 1, unit: "month" as const };
+    const often = at(cells, used.often) || oftenBeside(at(cells, used.amount)), rhythm = often ? rhythmOf(often) : { every: 1, unit: "month" as const };
     if (rhythm === null) { leave("often"); continue; }
     const stopped = at(cells, extra.cancelled), status = low(at(cells, extra.status));
     if (!stopped && /^(?:cancell?ed|inactive|ended|stopped|expired|no|false)$/.test(status)) { leave("over"); continue; }
