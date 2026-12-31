@@ -53,15 +53,17 @@ const REASONS: Record<string, Trouble> = {
 /** What went wrong, from the host's `detail.reason` where it gives one, else from its code, else from its words. */
 export function troubleOf(e: unknown): { text: string; code?: string; kind: Trouble } {
   const x = e as { message?: unknown; code?: unknown; detail?: { reason?: unknown } | null } | null, text = typeof x?.message === "string" ? x.message : "No answer came.", code = typeof x?.code === "string" ? x.code : undefined, reason = x?.detail?.reason;
+  // What the site is called says nothing about what went wrong: the host writes it in backquotes ("could not reach `ssl.shop.test`: …").
+  const words = text.replace(/`[^`]*`/g, "");
   const kind: Trouble = typeof reason === "string" && Object.hasOwn(REASONS, reason) ? REASONS[reason] ?? "other"
     : code === "request_denied" ? "saidNo" : code === "request_expired" ? "noReply" : code === "denied_by_rule" ? "rule"
     : code === "not_found" && /vault/i.test(text) ? "keyGone" : code === "invalid_input" && /saved (?:login|keys)/i.test(text) ? "keyKind"
     : code === "forbidden" || code === "capability_not_granted" || code === "capability_not_declared" ? "notAllowed"
-    : code === "timeout" || /timed? ?out|did not answer within/i.test(text) ? "timeout"
-    : /larger than 10 MB/.test(text) ? "tooLarge"
-    : /certificate|UnknownIssuer|self.?signed|tls|ssl/i.test(text) ? "certificate"
-    : /refused|ECONNREFUSED/i.test(text) ? "refused"
-    : /resolve|lookup|dns|name or service|nodename|ENOTFOUND|HostNotFound|host not found/i.test(text) ? "unknownSite" : "other";
+    : code === "timeout" || /timed? ?out|did not answer within/i.test(words) ? "timeout"
+    : /larger than 10 MB/.test(words) ? "tooLarge"
+    : /certificate|UnknownIssuer|self.?signed|tls|ssl/i.test(words) ? "certificate"
+    : /refused|ECONNREFUSED/i.test(words) ? "refused"
+    : /resolve|lookup|dns|name or service|nodename|ENOTFOUND|HostNotFound|host not found|no such address/i.test(words) ? "unknownSite" : "other";
   return { text, ...(code ? { code } : {}), kind };
 }
 /** Kinds where the request never went out, and nothing is wrong with the server. */
