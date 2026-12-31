@@ -503,6 +503,7 @@ function RenameField({ room, done }: { room: Room; done: (byKey: boolean) => voi
       onClick={(ev) => ev.stopPropagation()}
       onKeyDown={(ev) => {
         ev.stopPropagation();
+        if (ev.isComposing) return;
         if (ev.key === "Enter") finish(ev.currentTarget.value);
         else if (ev.key === "Escape") finish(null);
       }}

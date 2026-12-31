@@ -73,9 +73,12 @@ it("draws every window as a card with a thumbnail of its panes", async () => {
 
 it("Go to it brings a window forward and says what to do when the system refuses", async () => {
   await open();
+  // There before its words, or a screen reader does not read them.
+  const said = document.querySelector('[role="status"]')!;
+  expect(said.textContent).toBe("");
   act(() => button("Go to it", rows()[1])!.click());
   expect(focus).toHaveBeenCalledWith("win_2");
-  expect(document.querySelector('.rsw-note[role="status"]')!.textContent).toContain("Agent");
+  expect(said.querySelector(".rsw-note")!.textContent).toContain("Agent");
   expect(dialog()).not.toBeNull();
 });
 

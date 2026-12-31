@@ -6,6 +6,7 @@
   "type": "module",
   "sideEffects": [
     "src/index.ts",
+    "src/imeKey.ts",
     "src/cutTip.ts",
     "src/pageFocus.ts",
     "src/fieldFocus.ts",

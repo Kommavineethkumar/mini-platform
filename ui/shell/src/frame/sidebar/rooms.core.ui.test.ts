@@ -84,6 +84,9 @@ describe("Rooms · rooms list", () => {
       const field = env.root.querySelector<HTMLInputElement>(".rm-rename")!;
       expect(field).not.toBeNull();
       expect(document.activeElement).toBe(field);
+      // The Return that ends a word written with an input method is the word's: the name goes on.
+      act(() => { field.value = "Wri"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })); });
+      expect(env.root.querySelector(".rm-rename")).toBe(field);
       act(() => { field.value = "Writing"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       expect(rooms.value[0].name).toBe("Writing");
       expect(env.root.querySelector(".rm-rename")).toBeNull();

@@ -86,6 +86,19 @@ describe("Rename in the layout picker (SHL-15)", () => {
     expect(document.activeElement).toBe(picker().querySelector('[aria-label="Rename Launch desk"]'));
   });
 
+  it("a Return that ends a word written with an input method does not end the name", () => {
+    mount();
+    act(() => { layout.value = { mode: 2, items: [term, notes] }; });
+    act(() => { saveCurrentLayout({ name: "Writing desk" }); });
+    openPicker();
+    click(picker().querySelector('[aria-label="Rename Writing desk"]'));
+    type("Launch");
+    act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })); });
+    expect(field().value).toBe("Launch");
+    key("Enter");
+    expect(picker().querySelector(".lp-rename")).toBeNull();
+  });
+
   it("refuses an empty name or one already taken, in words under the field, and changes nothing", () => {
     mount();
     act(() => { saveCurrentLayout({ name: "Writing desk", includeApps: false }); saveCurrentLayout({ name: "Review bench", includeApps: false }); });

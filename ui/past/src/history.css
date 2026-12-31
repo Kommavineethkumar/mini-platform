@@ -43,6 +43,7 @@
 .hist-was [data-differs]:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
 .hist-was [data-differs]:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
 .hist-now { display: block; margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--warn-ink); }
+.hist-said, .hist-foot { display: contents; }
 .hist-done { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); }
 .hist-done > span:nth-child(2) { flex: 1; min-width: 0; }
 .hist-sure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }

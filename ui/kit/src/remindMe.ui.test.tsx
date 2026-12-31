@@ -51,3 +51,22 @@ it("Enter on a time sets the reminder for it, and the arrows move between times"
   await settle();
   expect([invoke.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1]);
 });
+
+it("a day that has passed is said at its own boxes, until one of them is another", async () => {
+  const invoke = vi.fn(async () => ({ status: "ok", output: { id: "r1", nextAt: 0 } }));
+  act(() => { render(h(RemindMeDialog, { what: { text: "Dune", about }, invoke, onClose: vi.fn() }), root); });
+  act(() => { button("Another time").click(); });
+  const day = document.querySelector('.mini-remind-own [aria-label="Day"]') as HTMLInputElement, time = document.querySelector('[aria-label="Time"]') as HTMLInputElement;
+  const put = (value: string) => act(() => { day.value = value; day.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(day.hasAttribute("aria-invalid")).toBe(false);
+  put("2001-01-01");
+  act(() => { button("Set reminder").click(); });
+  await settle();
+  expect(invoke).not.toHaveBeenCalled();
+  for (const box of [day, time]) {
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Choose a day and a time that are still ahead.");
+  }
+  put("2101-01-01");
+  expect(day.hasAttribute("aria-invalid")).toBe(false);
+});

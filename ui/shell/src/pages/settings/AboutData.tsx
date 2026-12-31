@@ -66,7 +66,7 @@ export function DataFolder({ deps = realDeps }: { deps?: DataLocationDeps }) {
   if (!profile) return <Setting id="data-location" title="Where your data lives" sub={NO_PATH} />;
   return (
     <Setting id="data-location" title="Where your data lives" help={profileSource(profile, os)}
-      sub={<>Everything is in one folder on {deviceName(os, remote)}.<br /><span class="mono" style={pathStyle} data-path="profile">{profile}</span>{said && <span role="status" style={{ display: "block" }}>{said}</span>}</>}
+      sub={<>Everything is in one folder on {deviceName(os, remote)}.<br /><span class="mono" style={pathStyle} data-path="profile">{profile}</span><span role="status" style={{ display: "block" }}>{said}</span></>}
       control={<Button icon="copy" onClick={() => void copy(profile, "profile folder")}>Copy path</Button>} />
   );
 }
@@ -90,7 +90,7 @@ export function DataDetails({ deps = realDeps }: { deps?: DataLocationDeps }) {
       {logs && (
         <SettingGroup id="data-logs-group">
           <Setting id="data-logs" title="Log files"
-            sub={<><span class="mono" style={pathStyle} data-path="logs">{logs}</span><br />Mini's log files, kept in a folder of their own.{said && <span role="status" style={{ display: "block" }}>{said}</span>}</>}
+            sub={<><span class="mono" style={pathStyle} data-path="logs">{logs}</span><br />Mini's log files, kept in a folder of their own.<span role="status" style={{ display: "block" }}>{said}</span></>}
             control={<span style={{ display: "flex", gap: "var(--sp-2)" }}>
               <Button icon="copy" onClick={() => void copy(logs, "log folder")}>Copy path</Button>
               {!remote && <Button icon="folder" onClick={() => void reveal()}>Show in folder</Button>}

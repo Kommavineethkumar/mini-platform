@@ -104,6 +104,7 @@ function StoneRow({ s, now }: { s: Stone; now: number }) {
         <input ref={input} class="lp-input cn-edit" aria-label="What you were about to do" value={text} maxLength={200}
           onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
           onKeyDown={(e) => {
+            if (e.isComposing) return;
             if (e.key === "Enter") { e.preventDefault(); save(); }
             else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setText(s.about); setEditing(false); }
           }} onBlur={save} />

@@ -48,7 +48,7 @@ export function TotalChoices({ sheet, rows, column, layout, onLayout, onDone }: 
     onLayout({ totals: next.some((x) => x) ? next : undefined });
   };
   return <>
-    {able.map((t) => <MenuItem key={t} icon={now === t ? "check" : undefined} sub={shown?.get(t)} onClick={set(t)}>{totalName(t, col?.kind)}</MenuItem>)}
+    {able.map((t) => <MenuItem key={t} check={now === t} sub={shown?.get(t)} onClick={set(t)}>{totalName(t, col?.kind)}</MenuItem>)}
     {now && <><MenuSep /><MenuItem icon="x" onClick={set(undefined)}>No figure here</MenuItem></>}
   </>;
 }
@@ -95,9 +95,9 @@ export function TableMenu({ sheet, page: first, anchor, layout, onLayout, groups
   // Of very many closed groups the app keeps the last ones (gridLook.ts), so the outer ones, which hide all the others, come last.
   return (
     <Popover key="menu" {...place} width={Math.min(width, 268)} label="Layout of the table">
-      <MenuItem icon={layout.height === "compact" ? "check" : undefined} onClick={set({ height: "compact" })}>Low rows</MenuItem>
-      <MenuItem icon={layout.height ? undefined : "check"} onClick={set({ height: undefined })}>Usual rows</MenuItem>
-      <MenuItem icon={layout.height === "tall" ? "check" : undefined} onClick={set({ height: "tall" })}>Tall rows, long text wraps</MenuItem>
+      <MenuItem check={layout.height === "compact"} onClick={set({ height: "compact" })}>Low rows</MenuItem>
+      <MenuItem check={!layout.height} onClick={set({ height: undefined })}>Usual rows</MenuItem>
+      <MenuItem check={layout.height === "tall"} onClick={set({ height: "tall" })}>Tall rows, long text wraps</MenuItem>
       <MenuSep />
       <MenuItem icon="columns" sub={hidden ? `${hidden} hidden` : undefined} onClick={() => setPage("columns")}>Columns…</MenuItem>
       <MenuItem icon="fit" onClick={then(onFit)}>Fit every column</MenuItem>

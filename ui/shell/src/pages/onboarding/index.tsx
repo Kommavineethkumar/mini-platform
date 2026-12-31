@@ -883,7 +883,7 @@ function PasteInvite({ version, onPaste }: { version: () => number; onPaste: (te
       if (current()) setNote("Mini could not read the clipboard. Paste the link into the field instead.");
     }
   };
-  return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
+  return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button><span role="status" class="muted">{note}</span></div>;
 }
 
 /** What each way of connecting asks for, said in the step's heading. */

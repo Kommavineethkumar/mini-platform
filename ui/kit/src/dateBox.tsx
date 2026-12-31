@@ -154,7 +154,7 @@ export function DateTimeInput({ id, value, onInput, min, max, disabled, required
   return (
     <span class="mini-daytime">
       <DateInput id={id} class="inp mini-datetime" value={now.day} min={min?.slice(0, 10)} max={max?.slice(0, 10)} disabled={disabled} required={required} aria-label={labelled ? undefined : `${name}, day`} aria-invalid={invalid} aria-describedby={describedBy} onInput={(d) => put({ day: d })} />
-      <input class="inp mini-datetime" data-empty={now.time ? undefined : ""} type="time" value={now.time} disabled={disabled} required={required} aria-label={`${name}, time`} aria-invalid={invalid} onInput={(e) => put({ time: e.currentTarget.value })} />
+      <input class="inp mini-datetime" data-empty={now.time ? undefined : ""} type="time" value={now.time} disabled={disabled} required={required} aria-label={`${name}, time`} aria-invalid={invalid} aria-describedby={describedBy} onInput={(e) => put({ time: e.currentTarget.value })} />
     </span>
   );
 }

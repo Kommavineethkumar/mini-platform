@@ -206,7 +206,7 @@ function LaneNameField({ lane, done }: { lane: Lane; done: (value: string | null
   return (
     <input class="rm-rename rm-lane-rename" aria-label={`Rename ${lane.name}`} defaultValue={lane.name} maxLength={30}
       ref={(el) => { if (el && !settled.current && document.activeElement !== el) { el.focus(); el.select(); } }}
-      onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter") finish(ev.currentTarget.value); else if (ev.key === "Escape") finish(null); }}
+      onKeyDown={(ev) => { ev.stopPropagation(); if (ev.isComposing) return; if (ev.key === "Enter") finish(ev.currentTarget.value); else if (ev.key === "Escape") finish(null); }}
       onBlur={(ev) => finish(ev.currentTarget.value)} />
   );
 }

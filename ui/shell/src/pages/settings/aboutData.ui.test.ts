@@ -60,10 +60,13 @@ it("copies exactly the reported path and says so", async () => {
   setStatus("/Users/ana/Library/Application Support/Mini");
   act(() => render(h("div", null, h(DataFolder, { deps }), h(DataDetails, { deps })), root));
   await settle();
+  const said = root.querySelector('[role="status"]');
+  expect(said?.textContent).toBe("");
   await act(async () => { click('[data-setting="data-location"] button:not(.set-help-btn)'); });
   await settle();
   expect(deps.copied).toEqual(["/Users/ana/Library/Application Support/Mini"]);
   expect(text('[role="status"]')).toBe("Copied the profile folder path.");
+  expect(root.querySelector('[role="status"]')).toBe(said); // there before its words, or they are not read out
   // A Mac path gets Mac words, whatever the shell said.
   expect(text('[data-setting="data-location"]')).toContain("this Mac");
   expect(text("[data-steps]")).toContain("Go to Folder");
@@ -100,7 +103,7 @@ it("shows the host's message when the folder cannot be opened", async () => {
   await settle();
   await act(async () => { button("Show in folder")?.click(); });
   await settle();
-  expect(text('[role="status"]')).toContain("cannot open a folder window");
+  expect(text('[data-setting="data-logs"] [role="status"]')).toContain("cannot open a folder window");
 });
 
 it("leaves the log row out when the host reports no log folder, and the steps do not mention one", async () => {

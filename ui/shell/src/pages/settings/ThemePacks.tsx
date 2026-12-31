@@ -109,7 +109,7 @@ export function ThemePackSetting() {
         <BackdropEditor pack={pack} onClose={() => setEditing(false)}
           onSaved={(m) => setNote(packsKept() ? m : `${m}, but only until this window closes: Mini couldn't keep it on this device.`)} />
       )}
-      {note && <div role="status" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}
+      <div role="status">{note && <div style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}</div>
       {errors.length > 0 && (
         <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>
           The theme file was not added:

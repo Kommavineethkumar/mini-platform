@@ -248,6 +248,8 @@ describe("with the lab on", () => {
     press(name, "F2");
     const field = must(root.querySelector<HTMLInputElement>(".rm-lane-rename"));
     expect(document.activeElement).toBe(field);
+    act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })); });
+    expect(root.querySelector(".rm-lane-rename")).toBe(field);
     act(() => { field.value = "Making"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(must(lanes()[1])[0]).toBe("Making");
     act(() => must(root.querySelector<HTMLButtonElement>(".rm-lane-add")).click());

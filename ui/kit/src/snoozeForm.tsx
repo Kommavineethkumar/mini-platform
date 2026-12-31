@@ -6,7 +6,7 @@
 // day, which is on to begin with, so that a page that never changes is not forgotten.
 import { useState } from "preact/hooks";
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
-import { Button, Checkbox, Segmented, Select } from "./components";
+import { Button, Checkbox, Segmented, Select, useFieldId } from "./components";
 import { DateField, TimeField } from "./controls";
 import { changeDraftOf, checkChange, checkDraft, dateValue, draftOf, pickSaid, pickWords, repeatOptions, type ChangeDraft, type RepeatKind, type SnoozeDraft } from "./snoozePick";
 import { textScaleNow } from "./textScale";
@@ -28,6 +28,7 @@ export function WhenFields({ draft, onChange, now, tried, canRepeat, always, sti
   /** What is wrong is said only once the person has tried to go on. */ tried?: boolean; canRepeat?: boolean; always?: boolean;
   /** The caller says the next time itself, so it is not said here a second time. */ still?: boolean;
 }) {
+  const why = useFieldId("snz");
   const check = checkDraft(draft, now);
   const err = tried && !check.ok ? check : undefined;
   const toggle = (day: number) => onChange({ days: draft.days.includes(day) ? draft.days.filter((d) => d !== day) : [...draft.days, day] });
@@ -37,20 +38,20 @@ export function WhenFields({ draft, onChange, now, tried, canRepeat, always, sti
     <>
       <div class="snz-fields">
         {/* A date the person picks sets the day of the month again. */}
-        <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(now)} onInput={(date) => onChange({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} />
-        <TimeField label="Time" value={draft.time} step={60} onInput={(time) => onChange({ time })} required invalid={!!err && err.why !== "days"} />
+        <DateField label={repeats ? "Starts" : "Date"} value={draft.date} min={dateValue(now)} onInput={(date) => onChange({ date, monthDay: undefined })} required invalid={!!err && err.why !== "days"} describedBy={why} />
+        <TimeField label="Time" value={draft.time} step={60} onInput={(time) => onChange({ time })} required invalid={!!err && err.why !== "days"} describedBy={why} />
       </div>
       {/* The kit's own list: the system's takes the window's focus on Linux, and the picker would close under it. */}
       {(canRepeat || always) && <Select<RepeatKind> popup label="Repeat" value={draft.kind} options={kinds} onChange={(kind) => onChange({ kind, ...(kind === "month" ? {} : { monthDay: undefined }) })} />}
       {draft.kind === "days" && (
-        <div class="snz-days" role="group" aria-label="Days">
+        <div class="snz-days" role="group" aria-label="Days" aria-describedby={err?.why === "days" ? why : undefined}>
           {WEEK.map(([day, name]) => (
             <Button key={day} size="sm" pressed={draft.days.includes(day)} label={name} onClick={() => toggle(day)}>{name.slice(0, 3)}</Button>
           ))}
         </div>
       )}
       {err
-        ? <div class="snz-line err" role="alert">{err.line}</div>
+        ? <div class="snz-line err" id={why} role="alert">{err.line}</div>
         : check.ok && !still && <div class="snz-line" aria-live="polite">{check.repeat && "First: "}{pickSaid(check.until, now)}</div>}
     </>
   );
@@ -80,6 +81,7 @@ export function SnoozeForm(p: SnoozeFormProps) {
 function ChangeForm({ from, now, onChange, onClose, onBack }: SnoozeFormProps & { onChange: (latest: number | null) => void }) {
   const [draft, setDraft] = useState<ChangeDraft>(() => changeDraftOf(Date.now(), from));
   const [tried, setTried] = useState(false);
+  const why = useFieldId("snz");
   const t = Math.max(now ?? 0, Date.now());
   const check = checkChange(draft, t), err = tried && !check.ok ? check : undefined;
   const change = (d: Partial<ChangeDraft>) => { setDraft((was) => ({ ...was, ...d })); setTried(false); };
@@ -89,12 +91,12 @@ function ChangeForm({ from, now, onChange, onClose, onBack }: SnoozeFormProps & 
       <Checkbox size="sm" checked={draft.dated} onChange={(dated) => change({ dated })} label="Come back by a date, even if nothing changes" />
       {draft.dated && (
         <div class="snz-fields">
-          <DateField label="Date" value={draft.date} min={dateValue(t)} onInput={(date) => change({ date })} required invalid={!!err} />
-          <TimeField label="Time" value={draft.time} step={60} onInput={(time) => change({ time })} required invalid={!!err} />
+          <DateField label="Date" value={draft.date} min={dateValue(t)} onInput={(date) => change({ date })} required invalid={!!err} describedBy={why} />
+          <TimeField label="Time" value={draft.time} step={60} onInput={(time) => change({ time })} required invalid={!!err} describedBy={why} />
         </div>
       )}
       {err
-        ? <div class="snz-line err" role="alert">{err.line}</div>
+        ? <div class="snz-line err" id={why} role="alert">{err.line}</div>
         : check.ok && <div class="snz-line" aria-live="polite">{check.until === null ? "Back when the page changes." : <>Back when the page changes, or {pickWords(check.until)} at the latest.</>}</div>}
       <div class="snz-note">Mini looks about once an hour, as a visitor who isn’t signed in.</div>
       <Acts onClose={onClose} onBack={onBack} />

@@ -86,12 +86,19 @@ describe("NumberField", () => {
     expect(stepNumber(null, 1, 1, 2, 9)).toBe(2);
     expect(stepNumber(null, -1, 1, 0, 9)).toBe(0);
   });
+  it("tells the unit with the number, for somebody who cannot see it at the end of the box", () => {
+    mount(<NumberField label="Due after" value={7} unit="days" hint="From the day it is sent" />);
+    const said = q("input").getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(said).toEqual(["days", "From the day it is sent"]);
+    mount(<NumberField label="Count" value={7} />);
+    expect(q("input").hasAttribute("aria-describedby")).toBe(false);
+  });
   it("shows a unit and an error with role alert", () => {
     mount(<NumberField label="Wait" value={5} unit="min" error="Too long" />);
     expect(q(".mini-num-unit").textContent).toBe("min");
     expect(q('[role="alert"]').textContent).toBe("Too long");
     expect(q("input").getAttribute("aria-invalid")).toBe("true");
-    expect(q("input").getAttribute("aria-describedby")).toBe(q('[role="alert"]').id);
+    expect(q("input").getAttribute("aria-describedby")?.split(" ")).toContain(q('[role="alert"]').id);
   });
 });
 
@@ -141,6 +148,14 @@ describe("FilePicker", () => {
     mount(<FilePicker ariaLabel="Files" multiple fileNames={["a.txt", "b.txt"]} />);
     expect(q("button").textContent).toBe("Choose files");
     expect(q(".mini-file-n").textContent).toBe("2 files");
+  });
+  it("says on its button what the file is for: a form can hold two of them", () => {
+    mount(<FilePicker label="Logo" buttonLabel="Choose a picture" />);
+    expect(q("button").getAttribute("aria-label")).toBe("Choose a picture, Logo");
+    mount(<FilePicker ariaLabel="Backup file" />);
+    expect(q("button").getAttribute("aria-label")).toBe("Choose file, Backup file");
+    mount(<FilePicker buttonLabel="Add photos" />);
+    expect(q("button").hasAttribute("aria-label")).toBe(false);
   });
   it("hands over the chosen files", () => {
     const got: File[][] = [];
