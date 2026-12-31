@@ -34,12 +34,19 @@ describe("open-tabs memory", () => {
     expect(toSession(["draft:1"], "draft:1")).toBeNull();
     expect(toSession([], null)).toBeNull();
   });
+  it("remembers the file in front also when it is among the oldest of too many", () => {
+    const paths = Array.from({ length: MAX_SESSION_TABS + 5 }, (_, i) => `f${i}.ts`);
+    const s = toSession(paths, "f0.ts", { line: 7, column: 3 });
+    expect(s).toEqual({ paths: ["f0.ts", ...paths.slice(6)], active: "f0.ts", line: 7, column: 3 });
+    expect(s?.paths).toHaveLength(MAX_SESSION_TABS);
+    expect(readSession(s)).toEqual(s);
+  });
   it("remembers at most MAX_SESSION_TABS, dropping the oldest", () => {
     const paths = Array.from({ length: MAX_SESSION_TABS + 5 }, (_, i) => `f${i}.ts`);
-    const s = toSession(paths, "f0.ts")!;
+    const s = toSession(paths, "f9.ts")!;
     expect(s.paths).toHaveLength(MAX_SESSION_TABS);
     expect(s.paths[0]).toBe("f5.ts");
-    expect(s.active).toBeNull();
+    expect(toSession(paths, "draft:1")).toEqual({ paths: paths.slice(5), active: null });
   });
   it("reads stored values defensively", () => {
     expect(readSession(null)).toBeNull();

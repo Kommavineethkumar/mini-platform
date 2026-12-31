@@ -1,6 +1,7 @@
 // Data files as other programs really write them: other encodings, decimal commas, rows longer than the first ones.
 import { describe, expect, it } from "vitest";
-import { parseCsv, textOf } from "../src/core/dataFile";
+import { parseCsv, pastedTable, textOf } from "../src/core/dataFile";
+import { Session } from "../src/core/session";
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 const latin = (s: string) => bytes(...[...s].map((c) => (c === "€" ? 0x80 : c.charCodeAt(0))));
@@ -36,4 +37,24 @@ describe("a CSV", () => {
     expect(parseCsv("v;w\n1,5;a\n1.5;b").map((r) => r.v)).toEqual(["1,5", 1.5]);
     expect(parseCsv("d;e\n1.234;1,5\n2.345;2,5").map((r) => r.d)).toEqual([1.234, 2.345]);
   });
+});
+
+describe("cells copied from a sheet", () => {
+  it("with decimal commas are numbers, unless a decimal point says that the commas mean something else", () => {
+    expect(pastedTable("Artikel\tPreis\nTee\t12,50\nKaffee\t1.234,50")?.map((r) => r.Preis)).toEqual([12.5, 1234.5]);
+    expect(pastedTable("Item\tRooms\tPrice\nA\t1,2\t4.50\nB\t3,4\t5.25")?.map((r) => r.Rooms)).toEqual(["1,2", "3,4"]);
+  });
+  it("with years over their columns keep them as names", () => {
+    expect(pastedTable("Region\t2024\t2025\nNorth\t10\t12\nSouth\t7\t9")).toEqual([{ Region: "North", 2024: 10, 2025: 12 }, { Region: "South", 2024: 7, 2025: 9 }]);
+    expect(pastedTable("Region,2024,2025\nNorth,10,12\nSouth,7,9")?.[1]).toEqual({ Region: "South", 2024: 7, 2025: 9 });
+    expect(pastedTable("Rent\t2024\t1500\nFood\t1990\t800")?.[0]).toEqual({ "Column 1": "Rent", "Column 2": 2024, "Column 3": 1500 });
+  });
+  it("shows the years behind the names, as in the sheet", async () => {
+    const spec = await new Session().views.viewsFor([{}]).find((v) => v.title === "Table")?.build(parseCsv("Region,2024,2025\nNorth,10,12"));
+    expect(spec?.kind === "table" && [spec.columns, spec.rows[0]?.cells]).toEqual([["Region", "2024", "2025"], ["North", "10", "12"]]);
+  });
+});
+
+it("a CSV that names its separator in a line of its own, as Excel writes it, begins after that line", () => {
+  expect(parseCsv("\uFEFFsep=;\r\nName;Preis\r\nA;1,5\r\nB;2,25")).toEqual([{ Name: "A", Preis: 1.5 }, { Name: "B", Preis: 2.25 }]);
 });

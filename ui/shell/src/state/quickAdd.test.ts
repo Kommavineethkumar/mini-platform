@@ -276,7 +276,7 @@ describe("times that are none, and the clock written other ways", () => {
   });
   it("repeats every other day, says what it cannot keep, and never asks for more than a week apart", () => {
     expect(rem("remind me every other day to water the plants")).toMatchObject({ title: "Water the plants", repeat: { every: "2d" }, notes: [] });
-    expect(rem("remind me every 2 days at 9 to water the plants")).toMatchObject({ repeat: { every: "2d" }, notes: ["It counts from now, so the time of day is not kept."] });
+    expect(rem("remind me every 2 days at 9 to water the plants")).toMatchObject({ repeat: { every: "2d" }, notes: ["A reminder every few days counts from when you set it, so the time was not used."] });
     expect(rem("remind me every 7 days to water the plants")?.repeat).toEqual({ every: "7d" });
     expect(rem("remind me every 10 days to water the plants")).toMatchObject({ repeat: null });
   });

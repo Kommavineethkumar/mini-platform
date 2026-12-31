@@ -20,7 +20,7 @@ import { insightsOf, isPeriod, type Period, PERIODS, type Range, rangeFrom } fro
 import { insightsOut, type InsightsOut, labelOf, moneyOf } from "./insightsOut";
 import { totalsLines } from "./insightsWords";
 import { mineIn, type MineOut, whyNot } from "./mine";
-import { comingUp, nextOf } from "./monthly";
+import { comingUp, leftOf, leftWords, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, teamHere, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
@@ -183,9 +183,9 @@ function asked(d: Draft, id: string): { e: Cost; me: string } {
 }
 
 function personAs({ hasLeft: had, ...p }: Person, name: string, hasLeft = !!had): Person { return { ...p, name, ...(hasLeft ? { hasLeft: true as const } : {}) }; }
-/** A cost that comes every month is added like the last one, so with whoever has left. */
+/** A cost that comes every month is added like the last one, so with whoever has left where it would have to guess who takes over. */
 function stillMonthly(d: Draft, id: string, name: string): string {
-  const next = comingUp(d.entries), its = [...new Set(d.entries.flatMap((e) => (!isPayment(e) && next.has(e.id) && [...e.paid, ...e.of].some(([p]) => p === id) ? [e.what] : [])))];
+  const next = comingUp(d.entries), its = [...new Set(d.entries.flatMap((e) => (!isPayment(e) && next.has(e.id) && leftOf(e, d.group.people).still.includes(id) ? [e.what] : [])))];
   return its.length ? `${andWords(its)} still ${its.length === 1 ? "comes" : "come"} every month with ${name} in it: change that too.` : "";
 }
 
@@ -308,12 +308,14 @@ export default defineWorker<Actions>({
     const id = input?.id, at = Date.now();
     return withSpending(ctx, await change(ctx, groupOfEntry(id), (d) => {
       inUse(d);
-      const was = d.entry(id), next = isPayment(was) ? null : nextOf(was);
+      const was = d.entry(id), next = isPayment(was) ? null : nextOf(was, d.group.people);
       if (!next) throw refuse("That does not come every month.");
       if (d.entries.some((e) => e.id === next.id)) throw refuse(`${next.what} is there already for that month.`, "conflict");
       const cost: Cost = { ...next, at };
       d.put(cost);
-      return saved(d, cost, "Added", deleting(cost, cost.what));
+      const { out, still } = leftOf(was as Cost, d.group.people), names = (ids: string[]): string[] => ids.map((p) => d.group.people.find((x) => x.id === p)?.name ?? ""), left = leftWords({ out: names(out), still: names(still) });
+      const done = saved(d, cost, "Added", deleting(cost, cost.what));
+      return () => { const r = done(); return left ? { ...r, message: `${r.message} ${left}` } : r; };
     }));
   },
 

@@ -85,6 +85,10 @@ describe("reading curl", () => {
     expect(readCurl("curl -s")).toEqual({ ok: false, error: "There is no address in that command." });
     expect(readCurl("wget a.test").ok).toBe(false);
   });
+  it("keeps the whole of a form with a # in it", () => {
+    const { body } = read("curl a.test -d 'color=#ff0000&size=2'").req;
+    expect(body.fields.map((f) => [f.name, f.value])).toEqual([["color", "#ff0000"], ["size", "2"]]);
+  });
   it("never throws on noise", () => {
     for (const s of ["curl", "curl -", "curl --", "curl -X", "curl -H", "curl \\", "curl $'", 'curl "', "curl ${", "curl -d", "curl \u0000 a", "curl 'http://[::1'"]) expect(() => readCurl(s)).not.toThrow();
   });

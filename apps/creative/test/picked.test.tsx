@@ -9,7 +9,7 @@ import { HOLD_PICK_MS } from "../src/holdPick";
 import { boardOf, RULES_ID, voteId, type Item } from "../src/model";
 import { nextFold } from "../src/PickedBar";
 import { NO_PICKS, pickedCards, pickedStay, pickedText, pickNext, pickRange, togglePick, tooFewVotes } from "../src/picked";
-import { Session } from "../src/Session";
+import { Session, VOTES_SPENT } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async original => ({
@@ -222,6 +222,44 @@ describe("several cards on the board", () => {
     expect(undoText()).toContain("Votes taken back from 2 cards");
     await undo();
     expect(count()).toEqual(["1", "2", "1", "0"]);
+  });
+
+  it("never goes over the vote limit by Undo: a vote given to another card since stays there", async () => {
+    const v = (c: string, who = by): Row => ({ id: voteId(c, who.id), value: { t: "vote", card: c, by: who, at: 9 } });
+    const limit: Row = { id: RULES_ID, value: { t: "rules", votes: 2, hidden: false, by, at: 1 } as Item };
+    const count = () => ["a", "b", "c", "d"].map((id) => el(id).querySelector(".vote-n")?.textContent);
+    // Both votes taken back, one given to another card, then Undo: only one can come back.
+    await open([...rows(), v("a"), v("b"), limit]);
+    await key("a", "x"); await key("b", "x"); await key("b", "v"); await flush();
+    expect(count()).toEqual(["0", "0", "0", "0"]);
+    await key("a", "Escape");
+    await key("c", "v"); await flush();
+    await undo();
+    expect(count()).toEqual(["1", "0", "1", "0"]);
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(VOTES_SPENT);
+    // A deleted card comes back with Amy's vote, and without mine, which is on another card now.
+    await act(() => render(null, root));
+    const room = await open([...rows(), v("a"), v("b"), v("a", amy), limit]);
+    await key("a", "Delete"); await flush();
+    expect(room.get("a")).toBeUndefined();
+    await key("c", "v"); await flush();
+    await undo();
+    expect(count()).toEqual(["1", "1", "1", "0"]);
+    expect(room.get(voteId("a", "me"))).toBeUndefined();
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(VOTES_SPENT);
+    // Several deleted at once, the same.
+    await act(() => render(null, root));
+    await open([...rows(), v("a"), v("b"), v("a", amy), limit]);
+    await key("a", "x"); await key("b", "x"); await inBar("Delete");
+    await key("c", "v"); await flush();
+    await undo();
+    expect(count()).toEqual(["2", "0", "1", "0"]);
+    // Someone over a lowered limit gets back every vote they had when nothing else changed.
+    await act(() => render(null, root));
+    await open([...rows(), v("a"), v("b"), v("c"), limit]);
+    await key("a", "Delete"); await flush();
+    await undo();
+    expect(count()).toEqual(["1", "1", "1", "0"]);
   });
 
   it("undoes with Ctrl+Z while the notice shows, never from a field", async () => {

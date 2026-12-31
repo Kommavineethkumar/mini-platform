@@ -137,6 +137,18 @@
             "type": "string",
             "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
           },
+          "hidden": {
+            "type": "boolean",
+            "description": "For wifi: true when the network does not show its name"
+          },
+          "job": {
+            "type": "string",
+            "description": "For contact: the job title"
+          },
+          "address": {
+            "type": "string",
+            "description": "For contact: the postal address, on one line"
+          },
           "allDay": {
             "type": "boolean",
             "description": "For event: true when it takes whole days; it has no times then"
@@ -437,6 +449,18 @@
             "type": "string",
             "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
           },
+          "hidden": {
+            "type": "boolean",
+            "description": "For wifi: true when the network does not show its name"
+          },
+          "job": {
+            "type": "string",
+            "description": "For contact: the job title"
+          },
+          "address": {
+            "type": "string",
+            "description": "For contact: the postal address, on one line"
+          },
           "allDay": {
             "type": "boolean",
             "description": "For event: true when it takes whole days; it has no times then"
@@ -702,6 +726,18 @@
           "ends": {
             "type": "string",
             "description": "For event: when it ends, as HH:MM; earlier than the start, it ends on the next day. Leave it out when there is no set end"
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "For wifi: true when the network does not show its name"
+          },
+          "job": {
+            "type": "string",
+            "description": "For contact: the job title"
+          },
+          "address": {
+            "type": "string",
+            "description": "For contact: the postal address, on one line"
           },
           "allDay": {
             "type": "boolean",

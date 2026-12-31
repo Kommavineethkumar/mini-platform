@@ -15,6 +15,14 @@ describe("times", () => {
 });
 
 describe("hourAt", () => {
+  it("counts an hour that goes on past midnight, on either side of it", () => {
+    const eve = [{ id: "late", date: "2026-12-31", startTime: "23:30", status: "planned" }];
+    expect(hourAt(eve, "2027-01-01", "00:00")?.id).toBe("late");
+    expect(hourAt(eve, "2027-01-01", "00:30")).toBeNull();
+    expect(hourAt(eve, "2027-01-01", "00:00", "late")).toBeNull();
+    expect(hourAt([{ id: "early", date: "2027-01-01", startTime: "00:00", status: "planned" }], "2026-12-31", "23:30")?.id).toBe("early");
+    expect(hourAt([{ id: "early", date: "2027-01-01", startTime: "00:00", status: "planned" }], "2026-12-31", "23:00")).toBeNull();
+  });
   const hours = [hour("a", "14:00"), hour("b", "15:30"), hour("other", "14:00", { date: "2026-12-25" })];
   it("names the hour a time lies on, exactly or in part", () => {
     expect(hourAt(hours, day, "14:00")?.id).toBe("a");

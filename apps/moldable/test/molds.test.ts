@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChanges, cellBar, cleanChanges, clauses, dayOf, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold, type Still } from "../src/core/molds";
+import { applyChanges, cellBar, cleanChanges, clauses, compareCells, dayOf, formatCell, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold, type Still } from "../src/core/molds";
 import { Session } from "../src/core/session";
 import { bars, list, table, tree, type TreeNode, type ViewSpec } from "../src/core/views";
 
@@ -32,6 +32,9 @@ describe("reading cells", () => {
     expect(dayOf("120")).toBeUndefined();
     expect(dayOf("open")).toBeUndefined();
     expect(numberOf("$1,200.50")).toBe(1200.5);
+    expect(["₹1,45,000.50", "-₹900", "₹ -900", "Rs. 1,200"].map(numberOf)).toEqual([145000.5, -900, -900, 1200]);
+    expect(["₹1,200", "₹900", "₹10,500"].sort(compareCells)).toEqual(["₹900", "₹1,200", "₹10,500"]);
+    expect(formatCell("₹1,200.5", { places: 2 })).toBe("₹1,200.50");
     expect(numberOf("12 days")).toBeUndefined();
   });
 

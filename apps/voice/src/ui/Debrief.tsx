@@ -110,10 +110,13 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   useEffect(() => setSent(""), [d]);
   /** The draft as it was when it went to another app: finished, unless it is changed after that. */
   const [gone, setGone] = useState<DebriefState["draft"]>(null);
+  /** The words that were here were finished or discarded in another window. */
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => { if (d || pasted) setElsewhere(false); }, [!!d, !!pasted]);
   const unfinished = useUnfinished<DebriefWords>("debrief", stillToDo(st, pasted, gone, kept), {
     read: readDebrief,
     restore: (w) => { if ("text" in w) setPasted(w.text); else { setKept(madeOf(w)); s.restore(w.draft); } },
-    leave: () => { setPasted(""); setKept(null); setGone(null); s.leave(); },
+    leave: (there) => { setPasted(""); setKept(null); setGone(null); s.leave(); setElsewhere(!!there); },
   });
   const written = unfinished.from === null ? "" : dayOf(unfinished.from, Date.now());
   const fromBefore = unfinished.from !== null && <p class="sub">From {written === "Today" ? "" : `${written}, `}<span class="num">{new Date(unfinished.from).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>. Kept on this device until you finish it.</p>;
@@ -218,7 +221,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) [...draftEl.current?.querySelectorAll<HTMLElement>(`[data-group="${to}"] textarea`) ?? []].at(-1)?.focus(); });
   };
   const row = (group: LineGroup, l: Line) => (
-    <LineRow key={l.id} group={group} due={group === "tasks" && d && apps && !canShare ? dueIn(d, l, Date.now())?.said ?? "" : ""} onMove={(to) => move(group, l.id, to)} text={l.text} included={l.included && !(d && leftOut(d, l))} note={d && leftOut(d, l) ? leftOutNote(d, l) : null}
+    <LineRow key={l.id} group={group} due={group === "tasks" && d && (d.project ? !d.project.team : apps && !canShare) ? dueIn(d, l, Date.now())?.said ?? "" : ""} onMove={(to) => move(group, l.id, to)} text={l.text} included={l.included && !(d && leftOut(d, l))} note={d && leftOut(d, l) ? leftOutNote(d, l) : null}
       onText={(t) => s.editLine(group, l.id, { text: t })}
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );
@@ -300,7 +303,8 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
         <>
           {st.phase === "published" && published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(published, waits)} The recording and draft are gone.</Banner>}
           {st.phase === "cancelled" && <p class="deb-said deb-undo muted">{discarded(went)}{st.canUndo && <> <LinkButton size="inline" onClick={() => { s.undoCancel(); setLeft(null); requestAnimationFrame(() => draftEl.current?.focus()); }}>Undo</LinkButton></>}</p>}
-          {sentDraft && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
+          {elsewhere && <p class="deb-said muted" role="status">That debrief was finished or discarded in another window.</p>}
+          {sentDraft && !elsewhere && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
           <section class="vcard deb-step" tabIndex={-1} aria-label="Write a debrief" onKeyDown={(e) => { if (isGo(e) && !speaking && pasted.trim() && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); toDraft(); } }}>
             <div>
               <h2 class="title">Write a debrief</h2>
@@ -422,7 +426,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
           </div>
           <ol class="deb-items">{st.preview.items.map((i) => (
             <li key={i.key}>
-              <div class="deb-item-h"><Pill kind={i.kind === "handoff" ? "progress" : "neutral"}>{i.kind === "handoff" ? "Handoff" : "Task"}</Pill><strong>{i.title}</strong>{i.assignee && <span class="muted">for {i.assignee.name}</span>}</div>
+              <div class="deb-item-h"><Pill kind={i.kind === "handoff" ? "progress" : "neutral"}>{i.kind === "handoff" ? "Handoff" : "Task"}</Pill><strong>{i.title}</strong>{i.assignee && <span class="muted">for {i.assignee.name}</span>}{i.due && <span class="muted">due {i.due.said}</span>}</div>
               {i.notes && <div class="deb-notes">{i.notes}</div>}
             </li>
           ))}</ol>

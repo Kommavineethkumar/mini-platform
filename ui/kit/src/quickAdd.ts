@@ -63,6 +63,8 @@ export const addDays = (t: number, n: number): number => { const d = new Date(t)
 const addMonths = (t: number, n: number): number => { const d = new Date(t), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
 /** That clock time on that day. One that a clock change skips is the time the clock shows instead. */
 export const atMinute = (day: number, minute: number): number => { const d = new Date(day); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute).getTime(); };
+/** The next full hour as the clock there shows it, at least a minute away: in India half past the hour of UTC. */
+export const nextHour = (now: number): number => { const t = now + MINUTE, hour = 60 * MINUTE, apart = (new Date(t).getTimezoneOffset() * MINUTE) % hour; return Math.ceil((t - apart) / hour) * hour + apart; };
 const realDay = (y: number, month: number, date: number): number | null => {
   const d = new Date(y, month, date);
   return d.getMonth() === month && d.getDate() === date ? d.getTime() : null;
@@ -574,10 +576,8 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   }
   if (w.repeat && w.repeat !== "other") {
     if ("repeats" in w.repeat) return null;
-    if ("every" in w.repeat) {
-      if (w.clocks.length) notes.push("It counts from now, so the time of day is not kept.");
-      return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
-    }
+    if ("every" in w.repeat && (w.clocks.length || w.day || w.part)) notes.push(`A reminder every few ${w.repeat.every.endsWith("d") ? "days" : w.repeat.every.endsWith("h") ? "hours" : "minutes"} counts from when you set it, so the ${w.clocks.length || w.part ? "time" : "day"} was not used.`);
+    if ("every" in w.repeat) return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
     const minute = w.clocks[0] ?? partAt(w.part);
     const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, days = readDays(w.repeat.days);
     let day = startOfDay(r.now);
@@ -586,7 +586,7 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   }
   if (w.repeat === "other") notes.push("Mini can repeat a reminder every few hours, every day or on days of the week, every month or every year, so this one is once.");
   const when = momentOf(w, r.now, notes, { guess: true, soonest: true });
-  if (!when) return { kind: "reminder", title, at: Math.ceil((r.now + MINUTE) / (60 * MINUTE)) * 60 * MINUTE, needsTime: true, repeat: null, notes };
+  if (!when) return { kind: "reminder", title, at: nextHour(r.now), needsTime: true, repeat: null, notes };
   return { kind: "reminder", title, ...when, needsTime: when.needsTime || !!none, repeat: null, notes };
 }
 

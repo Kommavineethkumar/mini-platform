@@ -8,15 +8,16 @@ import type { CollabScope } from "@mini/types";
 import type { DebriefPlatform } from "../src/session/debrief";
 import { scopeOf } from "./teamRoom";
 
-const frame = vi.hoisted(() => ({ workspace: "local:mine", scope: {} as unknown, on: new Set<() => void>(), kv: new Map<string, unknown>(), broken: false, sends: true }));
+const frame = vi.hoisted(() => ({ workspace: "local:mine", scope: {} as unknown, on: new Set<() => void>(), stored: new Set<(e: { key: string; workspace: string }) => void>(), kv: new Map<string, unknown>(), broken: false, sends: true }));
 vi.mock("@mini/sdk", async (original) => {
   const real = await original<typeof import("@mini/sdk")>();
+  const told = (key: string) => { for (const f of [...frame.stored]) f({ key, workspace: frame.workspace }); };
   const kv = {
     get: async (k: string) => { if (frame.broken) throw new Error("unreadable"); return frame.kv.get(k); },
-    set: async (k: string, v: unknown) => { frame.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { frame.kv.delete(k); },
+    set: async (k: string, v: unknown) => { frame.kv.set(k, structuredClone(v)); told(k); }, delete: async (k: string) => { frame.kv.delete(k); told(k); },
   };
   const own: Record<string, unknown> = {
-    kv, get context() { return { workspace: frame.workspace }; }, on: () => () => {},
+    kv, get context() { return { workspace: frame.workspace }; }, on: (type: string, f: () => void) => { if (type === "storage.changed") frame.stored.add(f); return () => frame.stored.delete(f); },
     collab: { scope: () => frame.scope, onScope: (f: () => void) => { frame.on.add(f); return () => frame.on.delete(f); } },
     ui: { toastError: () => {} }, intents: { send: async () => ({ ok: frame.sends }) },
   };
@@ -113,4 +114,34 @@ it("words that cannot be read are not written over, and Voice works as before", 
   await open(); await write("New words"); await rest();
   expect(frame.kv.get("voice.unfinished.debrief")).toMatchObject({ value: { text: "Old words" } });
   expect(box()).toBe("New words");
+});
+
+it("a draft that is open in two windows goes from the other one once it is finished, so nothing is made twice", async () => {
+  await open(); await write(TEXT); await press("Make a draft"); await rest();
+  const first = root, second = document.createElement("div");
+  document.body.append(second); root = second;
+  await open();
+  expect(root.querySelector(".deb-draft")).not.toBeNull();
+  root = first; await press("Keep a note and one task");
+  expect(made).toHaveLength(2); expect(first.textContent).toContain("Kept as a note and one task.");
+  expect(second.querySelector(".deb-draft")).toBeNull();
+  expect(second.textContent).toContain("That debrief was finished or discarded in another window.");
+  // It is not in the way of the next one, and is not said for ever.
+  root = second; await write("Another one. Kim will call the bank.");
+  expect(second.textContent).not.toContain("in another window");
+  await press("Make a draft"); await rest();
+  expect(frame.kv.size).toBe(1);
+  await close(); second.remove(); root = first;
+});
+
+it("words that were changed here stay, whatever another window does, and so do old words that the sweep may have taken", async () => {
+  await open(); await write(TEXT); await press("Make a draft"); await rest();
+  const line = () => must(root.querySelector<HTMLTextAreaElement>(".deb-draft .line-grow textarea"));
+  await write("Changed here", line());
+  await act(async () => { const { mini } = await import("@mini/sdk"); await mini.kv.delete("voice.unfinished.debrief"); }); await settled();
+  expect(line().value).toBe("Changed here");
+  await rest(); expect(frame.kv.size).toBe(1);
+  vi.setSystemTime(new Date(2026, 11, 31, 18, 0));
+  await act(async () => { const { mini } = await import("@mini/sdk"); await mini.kv.delete("voice.unfinished.debrief"); }); await settled();
+  expect(line().value).toBe("Changed here");
 });

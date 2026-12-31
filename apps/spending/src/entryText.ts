@@ -3,7 +3,7 @@
 // then stay in the text, or the person is told what to type. Pure.
 import { currencyOf, isCurrency, isSmallUnit } from "@mini/types/currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
-import { amountHelp, type AmountProblem, type Cash, example, readDigits } from "./money";
+import { amountHelp, type AmountProblem, type Cash, decimalsOf, example, readDigits } from "./money";
 
 export const WHAT_MAX = 120;
 
@@ -20,11 +20,13 @@ export type Reading =
 const DOUBT = new Set("for of until till since before after by from to not no like than between and or vs the every each next last".split(" "));
 /** A date without a year may be from the end of last year ("28 dec" typed in January), but not from long ago. */
 const LAST_YEAR_DAYS = 60;
+/** "On the 30th" is one of last month while it is no longer ago than a weekday can be. */
+const LAST_MONTH_DAYS = 6;
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const FEW = ["", "", "two", "three", "four", "five", "six"];
 
-/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
+/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025, 2026-12-03 or 31/12/2026. Null when none is certain. */
 export function takeDay(text: string, today: string): { rest: string; date: string } | null {
   const found = (at: number, date: string | null): { rest: string; date: string } | null => {
     if (!date) return null;
@@ -50,11 +52,21 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   }
   const ofMonth = /(?:^|\s)on (?:the )?(\d{1,2})(?:st|nd|rd|th)$/i.exec(text);
   if (ofMonth) {
-    const date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(ofMonth[1]));
-    return found(ofMonth.index, date && date <= today ? date : null);
+    const day = Number(ofMonth[1]), date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), day);
+    if (date && date <= today) return found(ofMonth.index, date);
+    // "on the 31st" on the 2nd of January: the one of the month before, when it was only a few days ago.
+    const before = addDays(`${today.slice(0, 8)}01`, -1), last = makeDay(Number(before.slice(0, 4)), Number(before.slice(5, 7)), day);
+    return found(ofMonth.index, last && last >= addDays(today, -LAST_MONTH_DAYS) ? last : null);
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);
+
+  // "31/12/2026" is one day however it is written. "03/12/2026" can be two, so it stays in the words.
+  const figures = /(?:^|\s)(\d{1,2})([./-])(\d{1,2})\2(20\d\d)$/.exec(text);
+  if (figures) {
+    const [a, b, year] = [Number(figures[1]), Number(figures[3]), Number(figures[4])];
+    return a > 12 ? found(figures.index, makeDay(year, b, a)) : b > 12 && figures[2] !== "." ? found(figures.index, makeDay(year, a, b)) : null;
+  }
 
   // "3 dec 25" could be the 3rd or the 25th.
   const unclear = /(?:^|\s)\d{1,2}(?:st|nd|rd|th)?\s+(\p{L}+)\.?\s+\d{1,2}$/u.exec(text);
@@ -95,7 +107,13 @@ function dayFrom(text: string): number {
   return text.length;
 }
 /** "3 dec coffee 4": the 3 is a day, or the amount for something of December. Either way a number at the end is another. */
-const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text); return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31; };
+const dayFirst = (text: string): boolean => {
+  // "24.12. lunch 12", as days are written in German: 24.12 is no amount with a point behind it and another number to come.
+  const [, day = "", month = ""] = /^(\d{1,2})\.(\d{1,2})\.\s.*\s\d[\d.,'’]*$/u.exec(text) ?? [];
+  if (makeDay(2000, Number(month), Number(day))) return true;
+  const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text);
+  return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31;
+};
 
 // ------------------------------------------------------------------ the amount
 
@@ -186,9 +204,10 @@ function candidates(text: string, cash: Cash, until: number): Found[] {
   return out;
 }
 
-const looksLikeMoney = (f: Found): boolean => /[.,]\d\d$/.test(f.digits);
-/** "2 coffees 340" in rupees or yen: nothing costs 2, so that is how many. */
-const isCount = (first: Found, last: Found, cash: Cash): boolean => isSmallUnit(cash.code) && /^[1-9]$/.test(first.digits) && Number(last.digits.replace(/\D/g, "")) >= 10;
+/** Written like a price: 8.40, and in dinars 1.250 as well. */
+const looksLikeMoney = (f: Found, cash: Cash): boolean => /[.,]\d\d$/.test(f.digits) || (decimalsOf(cash) === 3 && /[.,]\d{3}$/.test(f.digits));
+/** "2 coffees 340" in rupees, yen or Chilean pesos: nothing costs 2, so that is how many. */
+const isCount = (first: Found, last: Found, cash: Cash): boolean => (isSmallUnit(cash.code) || decimalsOf(cash) === 0) && /^[1-9]$/.test(first.digits) && Number(last.digits.replace(/\D/g, "")) >= 10;
 
 /** Which number is the amount: one with the currency beside it, else the one at the start, unless only the last has decimals ("2 coffees 8.40") or the first can only be a count. */
 function pick(found: Found[], cash: Cash): Found | undefined {
@@ -199,7 +218,7 @@ function pick(found: Found[], cash: Cash): Found | undefined {
   if (foreign) return foreign;
   const [first] = own;
   const last = own[own.length - 1];
-  return first && last && first !== last && !looksLikeMoney(first) && (looksLikeMoney(last) || isCount(first, last, cash)) ? last : first;
+  return first && last && first !== last && !looksLikeMoney(first, cash) && (looksLikeMoney(last, cash) || isCount(first, last, cash)) ? last : first;
 }
 
 /** Reads an amount typed in a field of its own: "12.50", "₹120", "120 rs". */

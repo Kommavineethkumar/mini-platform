@@ -128,23 +128,24 @@ export function setDecl(text: string, rule: Rule, prop: string, value: string | 
   if (d && value !== null) return text.slice(0, d.start) + value + text.slice(d.end);
   if (d) {
     // The whole line when it stands on one of its own.
-    let from = text.lastIndexOf(d.prop, d.start), to = d.end;
+    // The name in front of the value, which may begin with that name too ("color: color-mix(…)").
+    let from = rule.from + text.slice(rule.from, d.start).search(/[\w-]+\s*:\s*$/), to = d.end;
     const rest = /^\s*(?:!\s*important\s*)?;?/i.exec(text.slice(to)); to += rest?.[0].length ?? 0;
     const lead = /(?:^|\n)[ \t]*$/.exec(text.slice(0, from)), tail = /^[ \t]*\r?\n/.exec(text.slice(to));
     if (lead && tail) { from -= lead[0].replace(/^\n/, "").length; to += tail[0].length; } else if (/^[ \t]/.test(text.slice(to))) to += 1;
     return text.slice(0, from) + text.slice(to);
   }
   if (value === null) return text;
-  const last = rule.decls.at(-1), body = text.slice(rule.from, rule.to);
+  const last = rule.decls.at(-1), body = text.slice(rule.from, rule.to), nl = text.includes("\r\n") ? "\r\n" : "\n";
   if (!last) {
     const own = /\n([ \t]*)[^\n]*$/.exec(text.slice(0, rule.from))?.[1] ?? "", many = body.includes("\n") || !body.trim();
-    return many ? `${text.slice(0, rule.from)}\n${own}  ${prop}: ${value};${body.startsWith("\n") || body.startsWith("\r\n") ? body : `\n${own}${body.trimStart()}`}${text.slice(rule.to)}` : `${text.slice(0, rule.from)} ${prop}: ${value};${body}${text.slice(rule.to)}`;
+    return many ? `${text.slice(0, rule.from)}${nl}${own}  ${prop}: ${value};${body.startsWith("\n") || body.startsWith("\r\n") ? body : `${nl}${own}${body.trimStart()}`}${text.slice(rule.to)}` : `${text.slice(0, rule.from)} ${prop}: ${value};${body}${text.slice(rule.to)}`;
   }
   // After the last one, in its way: on a line of its own, or beside it.
   let end = last.end;
   end += /^\s*!\s*important/i.exec(text.slice(end, rule.to))?.[0].length ?? 0;
   const semi = /^\s*;/.exec(text.slice(end, rule.to)), before = text.slice(0, last.start), indent = /\n([ \t]*)[^\n]*$/.exec(before), alone = !!indent && indent.index >= rule.from - 1;
-  const at = semi ? end + semi[0].length : end, nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const at = semi ? end + semi[0].length : end;
   // A remark behind the last one stays on its line.
   const remark = alone ? /^[ \t]*(?:\/\*[^\n]*?\*\/|\/\/[^\n]*)/.exec(text.slice(at, rule.to))?.[0].length ?? 0 : 0;
   return `${text.slice(0, end)};${text.slice(at, at + remark)}${alone ? `${nl}${indent?.[1] ?? ""}` : " "}${prop}: ${value}${semi || alone ? ";" : ""}${text.slice(at + remark)}`;

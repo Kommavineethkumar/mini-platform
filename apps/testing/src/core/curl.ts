@@ -1,6 +1,6 @@
 // `curl …`, read into a request and written back. This is how developers hand each other a request: from a browser's
 // "Copy as cURL", from API docs, from a terminal. What cannot be carried over is said in plain words, never dropped in silence.
-import { encode, readQuery, takeSignIn, withScheme, writeQuery } from "./address";
+import { encode, readPairs, readQuery, takeSignIn, withScheme, writeQuery } from "./address";
 import { NO_SIGN_IN, OPTIONS, build, newReq } from "./request";
 import { carriesSecret, scrubText, scrubUrl, secretValue } from "./secrets";
 import { type BodyKind, METHODS, type Method, type Pair, type Req, type SignIn, type Wire, newId } from "./types";
@@ -182,7 +182,7 @@ export function readCurl(text: string): CurlRead {
     const type = find("content-type")?.value.toLowerCase() ?? "";
     const looks = /^\s*[[{]/.test(whole);
     const kind: BodyKind = type.includes("json") ? "json" : type.includes("form-urlencoded") || !type ? (looks ? "json" : "form") : looks && type.includes("+json") ? "json" : "text";
-    if (kind === "form") { body.kind = "form"; body.fields = readQuery(`?${whole}`).map((f) => ({ ...f, id: newId("p") })); }
+    if (kind === "form") { body.kind = "form"; body.fields = readPairs(whole).map((f) => ({ ...f, id: newId("p") })); }
     else { body.kind = kind; body.text = whole; }
     if (kind === "json" && !type) note("curl would call this body a form. It looks like JSON, so it is sent as JSON.");
     // The header Tests adds by itself need not stand in the list.

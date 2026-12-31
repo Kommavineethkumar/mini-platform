@@ -26,10 +26,12 @@ export function readDeleted(answer: { locked?: boolean; items?: unknown[] } | nu
     ? [{ item: { id: i.id, name: String(i.name ?? "Untitled"), kind: String(i.kind ?? "note"), site: i.site as string | undefined, username: i.username as string | undefined, hasTotp: i.hasTotp === true }, deletedAt: i.deletedAt as number, goesAt: i.goesAt as number }] : []);
 }
 
-export function Bin({ waitingOn, onRestored, onClose, onSaid }: {
+export function Bin({ waitingOn, onRestored, onMoved, onClose, onSaid }: {
   waitingOn: <T>(work: Promise<T>) => Promise<T>;
   /** The item is back in the vault. */
   onRestored: (id: string) => Promise<void>;
+  /** An item is not where this list had it: brought back or taken away somewhere else. */
+  onMoved: () => Promise<void>;
   onClose: () => void;
   onSaid: (text: string) => void;
 }) {
@@ -58,17 +60,23 @@ export function Bin({ waitingOn, onRestored, onClose, onSaid }: {
     (card.current?.querySelector<HTMLElement>(".bin-keep") ?? rows[Math.min(at.current, rows.length - 1)]?.querySelector<HTMLElement>(".btn") ?? card.current)?.focus({ preventScroll: true });
   }, [shape]);
 
-  async function act(what: string, work: () => Promise<unknown>, said: string, failed: string) {
+  async function act(what: string, work: () => Promise<unknown>, said: string, failed: string, name = "") {
     if (busy) return;
     setBusy(what); setProblem("");
     try {
       await waitingOn(work());
       onSaid(said);
       if (alive.current) { setAsking(null); await load(); }
-    } catch (error) { if (alive.current) setProblem(refusalMessage(error, failed)); } finally { if (alive.current) setBusy(""); }
+    } catch (error) {
+      if (name && (error as { code?: unknown } | null)?.code === "not_found") {
+        await onMoved();
+        if (alive.current) { setAsking(null); await load(); }
+        if (alive.current) setProblem(`${name} is not in Recently deleted any more. It was brought back or deleted for good somewhere else.`);
+      } else if (alive.current) setProblem(refusalMessage(error, failed));
+    } finally { if (alive.current) setBusy(""); }
   }
-  const restore = (d: Deleted) => act(d.item.id, async () => { await mini.vault.restore(d.item.id); await onRestored(d.item.id); }, `${d.item.name} is back in your vault.`, `${d.item.name} could not be brought back. Check that the vault is unlocked and try again.`);
-  const purge = (d: Deleted) => act(d.item.id, () => mini.vault.purge({ id: d.item.id }), `${d.item.name} is gone for good.`, `${d.item.name} is still here. Check that the vault is unlocked and try again.`);
+  const restore = (d: Deleted) => act(d.item.id, async () => { await mini.vault.restore(d.item.id); await onRestored(d.item.id); }, `${d.item.name} is back in your vault.`, `${d.item.name} could not be brought back. Check that the vault is unlocked and try again.`, d.item.name);
+  const purge = (d: Deleted) => act(d.item.id, () => mini.vault.purge({ id: d.item.id }), `${d.item.name} is gone for good.`, `${d.item.name} is still here. Check that the vault is unlocked and try again.`, d.item.name);
   const purgeAll = () => act("all", () => mini.vault.purge({ all: true }), "Recently deleted is empty.", "Nothing was taken away. Check that the vault is unlocked and try again.");
 
   return <section ref={card} tabIndex={-1} class="create-card transfer-card bin-card" aria-labelledby="bin-title"

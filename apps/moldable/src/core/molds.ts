@@ -95,7 +95,7 @@ const daysBefore = (today: Date, n: number): string => localDay(new Date(today.g
 
 /** A cell's number, when the cell is a number (currency signs and thousands commas allowed). */
 export function numberOf(cell: string): number | undefined {
-  const s = cell.trim().replace(/^(-?)[$€£¥]/, "$1").replace(/,/g, "");
+  const s = cell.trim().replace(/^(-?)\s*(?:\p{Sc}|Rs\.?)\s*(-?)/u, "$1$2").replace(/,/g, "");
   if (!/^-?\d+(\.\d+)?$/.test(s)) return undefined;
   return Number(s);
 }
@@ -118,7 +118,8 @@ export function passes(test: CellTest, cell: string | undefined, today: Date): b
 /** Two cells in order: dates as dates, numbers as numbers (however they are written), then text. */
 export function compareCells(a: string, b: string): number {
   const da = dayOf(a), db = dayOf(b);
-  if (da && db) return da < db ? -1 : da > db ? 1 : 0;
+  // Two times of one day, as in a log: by the clock, where both are written so that the later one reads higher.
+  if (da && db) { const [x, y] = da === db && a.trim().startsWith(da) && b.trim().startsWith(da) ? [a.trim(), b.trim()] : [da, db]; return x < y ? -1 : x > y ? 1 : 0; }
   const na = numberOf(a), nb = numberOf(b);
   if (na !== undefined && nb !== undefined) return na - nb;
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
@@ -192,7 +193,7 @@ export const groupName = (key: string): string => (key === "" ? "(empty)" : key)
 export function formatCell(cell: string, f: Pick<Extract<Mold, { op: "format" }>, "symbol" | "places" | "commas">): string {
   const n = numberOf(cell);
   if (n === undefined) return cell;
-  const symbol = f.symbol ?? /^-?([$€£¥])/.exec(cell.trim())?.[1] ?? "";
+  const symbol = f.symbol ?? /^-?\s*(\p{Sc}|Rs\.?)/u.exec(cell.trim())?.[1] ?? "";
   const places = f.places ?? (f.symbol ? (f.symbol === "¥" ? 0 : 2) : /\.(\d+)$/.exec(cell.trim())?.[1].length ?? 0);
   const [whole, part] = Math.abs(n).toFixed(places).split(".");
   const commas = f.commas || !!f.symbol || cell.includes(",");
@@ -627,7 +628,7 @@ function tailOf(text: string, length: number): string {
   return raw;
 }
 
-const AMOUNT = "[$€£¥]?(-?\\d[\\d,]*(?:\\.\\d+)?)";
+const AMOUNT = "[$€£¥₹]?(-?\\d[\\d,]*(?:\\.\\d+)?)";
 const COMPARE = new RegExp(`(?:\\b(no more than|no less than|at least|at most|up to|over|above|more than|greater than|bigger than|under|below|less than|smaller than)\\s+|(>=|<=|>|<)\\s*)${AMOUNT}(?![\\w%])`);
 const OR_MORE = new RegExp(`${AMOUNT}\\s+or\\s+(more|over|above|less|fewer|under|below)\\b`);
 const COMPARE_WORDS = { gt: "Over", lt: "Under", gte: "At least", lte: "At most" } as const;

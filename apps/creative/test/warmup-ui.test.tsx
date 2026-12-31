@@ -209,6 +209,32 @@ describe("warm-ups", () => {
     expect(document.activeElement).toBe(box);
   });
 
+  it("keeps the idea someone is still writing when the sprint's time is up, until it is added", async () => {
+    const now = Date.now();
+    const sprint = warmRow({ game: "sprint", ask: "Names for this project", goal: 10, starts: now - 5000, ends: now + 300 });
+    delete (sprint.value as { options?: unknown }).options;
+    const list = [sprint, cardRow("i1", "Nimbus", now - 3000, ben)];
+    const room = await open({ labsWarmups: true }, list);
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="An idea"]');
+    box?.focus();
+    await act(() => { if (box) { box.value = "Quarr"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(root.querySelector(".warm")?.classList.contains("over")).toBe(true);
+    expect(box?.isConnected).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(root.querySelector(".warm")?.textContent).toContain("Time is up. You can still add this idea.");
+    // The result landing does not fold the panel over the words.
+    sprint.value = { ...(sprint.value as object), landed: true };
+    await act(() => { room.change(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 1700)); });
+    expect(root.querySelector(".warm")?.classList.contains("folded")).toBe(false);
+    await act(() => { root.querySelector<HTMLFormElement>(".warm-say")?.requestSubmit(); });
+    expect(JSON.stringify([...room.update.mock.calls, ...room.batch.mock.calls])).toContain('"text":"Quarr"');
+    expect(root.querySelector(".warm-say")).toBeNull();
+    expect(root.querySelector(".warm")?.classList.contains("folded")).toBe(true);
+    expect(document.activeElement).toBe(root.querySelector("section.warm"));
+  });
+
   it("hands the pen to whoever's turn it is, and everyone else sees them writing", async () => {
     const now = Date.now();
     const pen = (turns: { id: string; name: string }[]) => {
@@ -350,6 +376,23 @@ describe("warm-ups", () => {
     expect(again).toBeDefined();
     await act(() => { again?.click(); });
     expect(root.querySelector<HTMLInputElement>('input[aria-label="What the warm-up asks"]')?.value).toBe("Many ideas or a few good ones?");
+  });
+
+  it("puts away the warm-up you were about to start when somebody else starts one, for good", async () => {
+    const list = [cardRow("c1", "Hack week", 10)];
+    const room = await open({ labsWarmups: true }, list);
+    await menu("Warm up");
+    await act(() => { items().find((i) => i.textContent?.includes("This or that"))?.click(); });
+    expect(root.querySelector(".warm-deal")).not.toBeNull();
+    const theirs = warmRow({ by: ben, ends: Date.now() + 300 });
+    list.push(theirs);
+    await act(() => { room.change(); });
+    await settle();
+    expect(root.querySelector(".warm-deal")).toBeNull();
+    // Theirs is over: nothing comes up over the board and takes the keyboard.
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(root.querySelector(".warm.over")).not.toBeNull();
+    expect(root.querySelector(".warm-deal")).toBeNull();
   });
 
   it("shows no Play again while the warm-up is still going", async () => {

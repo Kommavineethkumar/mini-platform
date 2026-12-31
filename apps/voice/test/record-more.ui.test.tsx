@@ -25,7 +25,7 @@ document.body.append(host);
 afterEach(async () => { await act(async () => { render(null, host); }); h.errors.length = 0; });
 
 /** The page as Voice draws it, with a session that answers `start` as service.ts does. */
-async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>; answers?: boolean; refuses?: string } = {}) {
+async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>; answers?: boolean; refuses?: string; /** What the session answers to Finish. */ stops?: Partial<RecState> } = {}) {
   const asked: unknown[][] = [];
   const Page = () => {
     const [open, setOpen] = useState<Open | null>(o.open ?? null), [now, setNow] = useState<RecState>({ ...IDLE, ...o.now });
@@ -33,6 +33,7 @@ async function page(list: Recording[], o: { open?: Open; now?: Partial<RecState>
       asked.push(a);
       if (o.answers === false) return false;
       if (a[0] === "start") setNow(o.refuses ? { ...IDLE, problem: o.refuses } : { ...IDLE, phase: "recording", id: a[1] ?? "", ms: 20_000, more: !!a[1] });
+      if (a[0] === "stop") { const s = { ...IDLE, ...o.stops }; setNow(s); return s; }
       return true;
     } } as unknown as Recordings;
     return <RecordingsPage v={{ status: { state: "up" }, recording: { current: undefined } } as unknown as VoiceView} host={{ speech: async () => ({ listeners: [], speakers: [] }) } as never} cfg={DEFAULTS} rec={r} open={open} onOpen={setOpen} />;
@@ -97,4 +98,21 @@ it("keeps what is wrong under the button of the first recording, not beside it p
   const rule = (of: string) => css.split("\n").find((l) => l.startsWith(`${of} {`)) ?? "";
   expect(rule(".voice .rc-record[data-first-one]")).toContain("flex-flow: column;");
   expect(rule(".voice .rc-record[data-first-one] .rc-wide")).toContain("flex: none;");
+});
+
+it("Finish opens the recording, and stays in the list to say so when some of it was lost or nothing was recorded", async () => {
+  const press = async () => click([...host.querySelectorAll("button")].find((b) => b.textContent === "Finish"));
+  await page([rec()], { now: { phase: "recording", id: "standup1" }, stops: {} });
+  await press();
+  expect(host.querySelector(".rc-one")).not.toBeNull();
+  await act(async () => { render(null, host); });
+  await page([rec()], { now: { phase: "recording", id: "standup1" }, stops: { why: "store", problem: "Mini could not keep the end of this recording." } });
+  await press();
+  expect(host.querySelector(".rc-one")).toBeNull();
+  expect(host.textContent).toContain("Mini could not keep the end of this recording.");
+  await act(async () => { render(null, host); });
+  await page([], { now: { phase: "recording", id: "nothing1" }, stops: { why: "mic", problem: "Nothing was recorded." } });
+  await press();
+  expect(host.textContent).toContain("Nothing was recorded.");
+  expect(host.textContent).not.toContain("no longer kept");
 });

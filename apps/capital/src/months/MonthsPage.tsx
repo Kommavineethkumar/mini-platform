@@ -9,6 +9,7 @@ import { download } from "../BackupView";
 import { type ActAll, categoryName, type Row } from "../core";
 import { focusSoon } from "../focusSoon";
 import { hoursToCsv } from "../hoursCsv";
+import { useProjects } from "../projects/useProjects";
 import { MoreMenu } from "../MoreMenu";
 import { addDays, dayWord } from "../planTimes";
 import { earlierOf, weekStart } from "../review/reviewModel";
@@ -121,13 +122,13 @@ function Months({ period, setPeriod, hours: held, limit, call, now, onBack, onRe
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const { of } = useProjects(), [copied, setCopied] = useState<"" | "yes" | "no">("");
   useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(""), copied === "yes" ? COPIED_MS : 6000); return () => clearTimeout(t); }, [copied]);
   const copy = () => {
     if (!navigator.clipboard?.writeText) { setCopied("no"); return; }
     navigator.clipboard.writeText(lookText(l, today, category, off)).then(() => setCopied("yes"), () => setCopied("no"));
   };
-  const save = () => download(`capital-${period}${category ? `-${categoryName(category).toLowerCase().replace(/[^a-z]+/g, "-")}` : ""}.csv`, hoursToCsv(between(days, from, to, category)), "text/csv;charset=utf-8");
+  const save = () => download(`capital-${period}${category ? `-${categoryName(category).toLowerCase().replace(/[^a-z]+/g, "-")}` : ""}.csv`, hoursToCsv(between(days, from, to, category), (h) => of(h)?.name), "text/csv;charset=utf-8");
 
   if (!begin && !older.reading) return <section><Empty icon="cal" title="Your months fill up as you close hours" sub="Each closed hour shows here on its day, with what it was for and the value you gave it." action={<button type="button" class="primary" onClick={onToday}>Go to Today</button>}/></section>;
 

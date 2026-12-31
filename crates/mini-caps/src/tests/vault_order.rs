@@ -163,6 +163,11 @@ async fn what_is_not_a_tag_or_not_the_persons_is_refused_and_nothing_changes() {
         !m.favourite && m.tags.is_empty(),
         "one that fails changes none of them"
     );
+    // Not only in the list: the item itself is as it was, or the next save would write the change after all.
+    let change = Organise { favourite: Some(true), add: vec!["Work".into()], remove: vec![] };
+    assert!(vault.organise(&[mine.clone(), "vit_none".into()], &change).is_err());
+    let kept = vault.reveal(&mine).unwrap();
+    assert!(!kept.favourite && kept.tags.is_empty());
     let agent_env: std::sync::Arc<dyn HostEnv> = env.clone();
     for op in ["organise", "renameTag"] {
         for actor in [

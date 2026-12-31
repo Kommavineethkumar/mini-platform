@@ -21,6 +21,7 @@
 //   "i:<uuid>:<person id>"     { t: "in", ask: "a:<uuid>", by, at }        (one per helper; removed to step back)
 // Pure: the screen (Asks.tsx) and the tests share these functions.
 import { KIND_LABEL, LANES, LIMITS, newSessionId, oneLine, SESSION_ID, type Card, type Kind, type Person, type SessionInfo } from "./model";
+import { cut } from "./cut";
 
 /** The room of a workspace or project that holds its open asks. */
 export const ASKS_ROOM = "asks";
@@ -227,7 +228,7 @@ export function startPlan(ask: Ask, by: Person, now: number, random: number): St
   return {
     session,
     info: { title, kind, by, at: now },
-    card: { t: "card", text: ask.text.slice(0, LIMITS.text), lane: askLane(kind), by, at: now, label: "question" },
+    card: { t: "card", text: cut(ask.text, LIMITS.text), lane: askLane(kind), by, at: now, label: "question" },
     ask: { ...ask, session, title, started: now, sorted: null },
   };
 }

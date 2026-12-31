@@ -12,7 +12,7 @@ import { kindRefusal } from "../core/team/shared";
 import type { ConversationSummary } from "../core/types";
 import { botActivity, type BotStanding, botStanding, botStateLine } from "./bot";
 import { BotFace } from "./BotFace";
-import { chatDays, EARLIER, TODAY, YESTERDAY } from "./chatDays";
+import { chatDays, EARLIER, TODAY } from "./chatDays";
 import "./chatList.css";
 import { pinChat } from "./chatPlace";
 import { shownRunStatus } from "./childRequests";
@@ -171,12 +171,12 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
 
 /** When a chat was last used, as short as it can be said. */
 function ShortAgo({ at }: { at: number }) {
-  // `ago` counts hours: the night before last is still "Yesterday" to it. By the calendar, as the list's headings are, it is a weekday.
+  // The night before last goes by its weekday here, as the days in the Agent's other lists do, not by a date.
   const said = ago(at);
   const day = new Date(at), old = day.getFullYear() !== new Date().getFullYear() && daysBetween(at, Date.now()) > 180;
   // "Nov 19" for a chat of the year before would read as last month's.
   if (old) return <span title={day.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}>{day.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>;
-  const full = said === YESTERDAY && daysBetween(at, Date.now()) > 1 ? dayLabel(at) : said;
+  const full = daysBetween(at, Date.now()) === 2 ? dayLabel(at) : said;
   // "20m" and "2h": the name beside it needs the room more. A screen reader hears it whole.
   const short = full === "Just now" ? "now" : full.replace(/^(\d+) (m|h)\w* ago$/, "$1$2").replace(/ ago$/, "");
   return short === full ? <span>{full}</span> : <span title={full}><span aria-hidden="true">{short}</span><span class="visually-hidden">{full}</span></span>;

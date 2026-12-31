@@ -325,6 +325,19 @@ describe("reading a code from a picture", () => {
     expect([field("What it is for").value, field("Network name").value, field("Password").value]).toEqual(["wifi", "Home", "hush hush"]); expect(code()).toBeTruthy(); expect(host.kv.size).toBe(0);
     await press("Undo"); expect(field("Link or text").value).toBe("my draft");
   });
+  it("makes a code again as the text it is when the form cannot say all of it", async () => {
+    const card = "BEGIN:VCARD\nVERSION:3.0\nFN:Asha Rao\nTEL:112\nTEL:113\nEND:VCARD";
+    await mount(); await press("Read a code…"); await give([card]); expect(text()).toContain("Contact: Asha Rao");
+    await press("Make this code again"); await settle(30);
+    expect([field("What it is for").value, field("Link or text").value]).toEqual(["text", card]);
+  });
+  it("keeps that a network is hidden, in sight in the form", async () => {
+    await mount(); await press("Read a code…"); await give(["WIFI:T:WPA;S:Home;P:12345678;H:true;;"]); await press("Make this code again"); await settle(30);
+    expect(field("The network is hidden").checked).toBe(true); await press("Save"); await press("Save", top() ?? document);
+    const { codes } = await host.run<{ codes: { id: string }[] }>(worker, "qrcodes.list.v1", {}), id = codes[0]?.id;
+    expect((await host.run<{ text: string }>(worker, "qrcodes.make.v1", { id })).text).toBe("WIFI:T:WPA;S:Home;P:12345678;H:true;;");
+    await host.run(worker, "qrcodes.change.v1", { id, hidden: false }); expect((await host.run<{ text: string }>(worker, "qrcodes.make.v1", { id })).text).toBe("WIFI:T:WPA;S:Home;P:12345678;;");
+  });
   it("shows every code of one picture, and says when there is none or it is no picture", async () => {
     await mount(); await press("Read a code…"); await give([]); expect(text()).toContain("No code was found in this picture.");
     await give(["x"], "broken.png"); expect(text()).toContain("That file is not a picture this window can open.");

@@ -1675,10 +1675,11 @@ export const pastDay = (ms: number, now: number): string => {
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 45) return "Just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 172800) return "Yesterday";
-  return pastDay(ms, now);
+  const min = Math.round(s / 60), h = Math.round(s / 3600), n = new Date(now);
+  if (min < 60) return `${min} min ago`;
+  if (h < 24) return `${h} h ago`;
+  // The calendar day before today, as `wgAgo` has it: Monday evening is no yesterday on Wednesday morning.
+  return new Date(ms).toDateString() === new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).toDateString() ? "Yesterday" : pastDay(ms, now);
 }
 /** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
 export function agoInline(ms: number, now = Date.now()): string {

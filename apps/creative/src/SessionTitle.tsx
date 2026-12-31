@@ -1,6 +1,7 @@
 // The session's title at the top of the screen: renamed in place by people who can write, with a quiet word beside it
 // while a change is being saved or could not be saved. Nothing shows beside the title when all is saved.
 import type { ComponentChildren } from "preact";
+import { cut } from "./cut";
 import type { MutableRef } from "preact/hooks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
@@ -81,7 +82,7 @@ export function TitleForm({ draft, title, input, locked = false, onInput, onSave
       {children}
       <input
         ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
-        onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title))}
+        onInput={(e) => onInput(cut((e.currentTarget as HTMLInputElement).value, LIMITS.title))}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       />
       <Button size="sm" kind="primary" type="submit" disabled={locked || changed || draft.text.trim() === ""}>Save</Button>

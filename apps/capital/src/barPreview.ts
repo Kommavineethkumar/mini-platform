@@ -42,7 +42,7 @@ export type CapitalDryRun =
   | { kind: "update"; item: Row; changes: string[]; undo: boolean }
   | { kind: "deleteItem"; item: Row; undo: boolean }
   | { kind: "queue"; title: string; instructions: boolean }
-  | { kind: "task"; task: Row; from: string; to: string }
+  | { kind: "task"; task: Row; from: string; to: string; /** What it says would change. */ words: boolean }
   | { kind: "gone"; action: CapitalDryAction; what: "hour" | "backlog item" }
   | { kind: "unknown"; action: CapitalDryAction; why: string }
   | { kind: "refused"; action: CapitalDryAction; problem: string };
@@ -79,7 +79,7 @@ const REQUIRED: Record<CapitalDryAction, readonly string[]> = {
   plan: ["intention", "category", "workMode", "date", "startTime"],
   close: ["id", "actualActivity", "score", "focus", "energy", "interruptions"],
   deleteHour: ["id"], add: ["title", "category", "energy", "minutes"], complete: ["id"], update: ["id"], deleteItem: ["id"],
-  queue: ["title"], task: ["id", "status"],
+  queue: ["title"], task: ["id"],
 };
 /** The fields of a backlog item an update can change, as the strip names them. */
 const UPDATE_FIELDS: readonly [string, string][] = [["title", "title"], ["category", "category"], ["energy", "energy"], ["minutes", "minutes"], ["expectedOutput", "expected output"], ["status", "status"]];
@@ -269,14 +269,15 @@ function queueRun(input: DryAsk["input"]): DryResult {
 function taskRun(input: DryAsk["input"], ctx: CapitalDryContext): DryResult {
   const needs = stillNeeds("task", input);
   if (needs) return needs;
-  const to = str(input.status).trim();
-  if (!TASK_STATUS[to]) return refused("task", "That is not a status an agent task can have.");
+  const words = filled(input.title) || input.instructions !== undefined, asked = str(input.status).trim();
+  if (!asked && !words) return refused("task", "Say what to change about the task: where it stands, its title or its instructions.");
+  if (asked && !TASK_STATUS[asked]) return refused("task", "That is not a status an agent task can have.");
   if (!ctx.loaded) return notRead("task");
   const found = find("task", ctx.tasks, str(input.id).trim(), "agent task", false);
   if (isResult(found)) return found;
   const from = str(found.status);
-  const run: CapitalDryRun = { kind: "task", task: found, from, to };
-  return { run, label: fitLabel(from === to ? `The agent task would stay ${TASK_STATUS[to]}` : `Would mark the agent task ${TASK_STATUS[to]}; the Agent is not told`) };
+  const to = asked || from, run: CapitalDryRun = { kind: "task", task: found, from, to, words };
+  return { run, label: fitLabel(from === to && words ? "Would change what the agent task says; the Agent is not told" : from === to ? `The agent task would stay ${TASK_STATUS[to]}` : `Would mark the agent task ${TASK_STATUS[to]}; the Agent is not told`) };
 }
 
 /**
@@ -316,7 +317,7 @@ export function dryCaption(run: CapitalDryRun): string {
     case "update": return run.changes.length ? `${itemName(run.item)} would change` : `${itemName(run.item)} would stay as it is`;
     case "deleteItem": return `${itemName(run.item)} would leave the backlog`;
     case "queue": return `${quoted(run.title, "A task")} would join the Agent queue`;
-    case "task": return run.from === run.to ? `${quoted(run.task.title, "The agent task")} would stay as it is` : `${quoted(run.task.title, "The agent task")} would be marked ${TASK_STATUS[run.to] ?? run.to}`;
+    case "task": return run.from === run.to ? `${quoted(run.task.title, "The agent task")} would ${run.words ? "change" : "stay as it is"}` : `${quoted(run.task.title, "The agent task")} would be marked ${TASK_STATUS[run.to] ?? run.to}`;
     case "gone": return `That ${run.what} is already gone`;
     case "unknown": return "Capital can't tell yet";
     case "refused": return "Capital would refuse this";
@@ -343,7 +344,7 @@ export function dryDetail(run: CapitalDryRun, today: string): string[] {
     case "update": return run.changes.length ? [`Its ${listed(run.changes)} would change; the rest stays.`] : ["What you typed is what it already has."];
     case "deleteItem": return [`${plural(Number(run.item.minutes) || 0, "minute", "minutes")}, ${str(run.item.status) === "completed" ? "completed" : "open"}.`];
     case "queue": return [run.instructions ? "With your instructions, in the inbox." : "In the inbox, with no instructions.", "Nothing goes to the Agent until you press Hand to Agent."];
-    case "task": return run.from === run.to ? ["It already has that status."] : [`From ${TASK_STATUS[run.from] ?? (run.from || "no status")} to ${TASK_STATUS[run.to] ?? run.to}. Only the status in Capital changes; the Agent is not told.`];
+    case "task": return run.from === run.to ? [run.words ? "Only what Capital keeps changes; the Agent is not told." : "It already has that status."] : [`From ${TASK_STATUS[run.from] ?? (run.from || "no status")} to ${TASK_STATUS[run.to] ?? run.to}. Only the status in Capital changes; the Agent is not told.`];
     case "gone": return ["Nothing would change."];
     case "unknown": return [run.why];
     case "refused": return [run.problem];
@@ -365,7 +366,8 @@ export function dryUndo(run: CapitalDryRun): string | null {
     case "complete": if (run.already) return null; return run.undo ? can("put it back as it was") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "update": if (!run.changes.length) return null; return run.undo ? can("put it back as it was") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "deleteItem": return run.undo ? "For 10 minutes, Undo in the bar can put it back on the backlog." : "Undo in the bar can't take this back: it is too large to keep a way back.";
-    case "queue": case "task": return "Undo in the bar can't take this back: Capital keeps no way back for agent tasks.";
+    case "queue": return "Undo in the bar can't take this back: Capital keeps no way back for a new agent task.";
+    case "task": return run.from === run.to && !run.words ? null : can("put it back as it was");
     default: return null;
   }
 }

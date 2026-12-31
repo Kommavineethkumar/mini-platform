@@ -141,6 +141,23 @@ describe("errors", () => {
     await vi.waitFor(() => expect(must(current).q("article")?.getAttribute("aria-label")).toBe("Sum"));
   });
 
+  it("lists all the scripts it keeps, the older ones after one more press", async () => {
+    const { store } = await open("// Now\n0");
+    current?.unmount();
+    await store.set("play:history", Array.from({ length: 9 }, (_, i) => `// Script ${i}\n${i}`));
+    current = mount(<App services={{ ...fakeServices().services, store }} />);
+    await settle();
+    click(must(must(current).q('.mo-toolbar button[aria-label="More"]')));
+    expect(menuItem("Script 5")).not.toBeUndefined();
+    expect(menuItem("Script 8")).toBeUndefined();
+    click(menuItem("3 more…"));
+    await settle();
+    expect(document.activeElement?.textContent).toContain("Script 6");
+    click(menuItem("Script 8"));
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toBe("// Script 8\n8");
+  });
+
   it("opens a data file as an object, and says the name scripts can use", async () => {
     await open("1");
     const pick = async (name: string, text: string) => {

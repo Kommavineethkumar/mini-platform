@@ -6,6 +6,7 @@ import { Button, Icon, LIVE_REACTION_MARKS, MenuItem, Popover, peerHue, useLiveS
 import { mini, type LiveSession } from "@mini/sdk";
 import { firstName, floorHolder, floorLab, floorSaid, floorText, giving, handedBack, heldFor, savedKinds, savedText, type Floor } from "./floor";
 import type { Person } from "./model";
+import { roomNow } from "./roomClock";
 import "./SessionFloor.css";
 
 /** Creative's `labsGiveFloor` setting, followed live; off when Creative is not hosted. */
@@ -23,11 +24,11 @@ const WAVE_MS = 4200;
 
 /** The time now, once a second while `on`. */
 function useSecond(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   useEffect(() => {
     if (!on) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    setNow(roomNow());
+    const t = setInterval(() => setNow(roomNow()), 1000);
     return () => clearInterval(t);
   }, [on]);
   return now;
@@ -112,8 +113,8 @@ export function FloorControls({ live, floor, me, write }: FloorControlsProps): J
 
   if (!running) return null;
   const people = (snap?.people ?? []).filter((p) => !p.host);
-  const give = (p: Person) => { setMenu(null); write(giving(p, quietNext, me, Date.now())); };
-  const back = () => write(handedBack(floor, me, Date.now()));
+  const give = (p: Person) => { setMenu(null); write(giving(p, quietNext, me, roomNow())); };
+  const back = () => write(handedBack(floor, me, roomNow()));
   const openMenu = () => {
     const r = anchor.current?.getBoundingClientRect();
     setMenu(menu ? null : { x: r?.left ?? 8, y: (r?.bottom ?? 8) + 4 });

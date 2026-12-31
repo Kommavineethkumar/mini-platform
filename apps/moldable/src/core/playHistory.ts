@@ -4,20 +4,22 @@ import type { Page } from "./notebook";
 import { newPage, newSnippet } from "./notebook";
 
 export const HISTORY_KEPT = 20;
-/** How many Play's menu lists. */
+/** How many Play's menu lists at first. */
 export const HISTORY_SHOWN = 6;
-/** A longer script is not kept: the list is read whole each time Play opens. */
-const LONGEST = 20_000;
+/** The letters all of them may have together, the newest first: the list is one stored value, read whole each time Play opens. */
+const ROOM = 250_000;
 
-export const readHistory = (v: unknown): string[] =>
-  (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= LONGEST).slice(0, HISTORY_KEPT);
+export function readHistory(v: unknown): string[] {
+  let room = ROOM;
+  return (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= room && ((room -= x.length), true)).slice(0, HISTORY_KEPT);
+}
 
 /** `source` moves to the front; the same script is listed once. */
 export const remember = (list: readonly string[], source: string): string[] =>
   readHistory([source, ...list.filter((x) => x.trim() !== source.trim())]);
 
 /** The earlier scripts to offer beside the one in the editor. */
-export const earlier = (list: readonly string[], now: string): string[] => list.filter((x) => x.trim() !== now.trim()).slice(0, HISTORY_SHOWN);
+export const earlier = (list: readonly string[], now: string): string[] => list.filter((x) => x.trim() !== now.trim());
 
 /** What a script is called in a list: its first line that says something, without the comment marks. */
 export function scriptTitle(source: string): string {

@@ -1,7 +1,9 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
+import { cut } from "./cut";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { OpenFailed } from "./OpenFailed";
+import { Banner, Button, CollabStatusPill, Empty, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
@@ -43,7 +45,7 @@ import { LaunchShelf } from "./LaunchShelf";
 import { useLaunchCardLab } from "./LaunchSheet";
 import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
-import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
+import { NOT_PLANTED, startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 import { SessionDaysLine } from "./OverDaysStrip";
 import { ArchiveFold, GroupDot, GroupHead, GroupRows, GroupSheet, ListTools } from "./ShelfParts";
 import { SessionPicture } from "./SessionPicture";
@@ -421,9 +423,11 @@ export interface HomeProps {
   room: Room<SessionInfo> | null;
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
+  /** Opens the list again after it could not be opened. */
+  onRetry?: () => void;
   now: number;
-  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. */
-  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed) => void;
+  /** `via` "form": started from the form's title field. `seed`: a template's cards to place once the session opens. `note`: said once in the session. */
+  onOpen: (o: Opening, via?: "form", seed?: TemplateSeed, note?: string) => void;
   /**
    * Welcome home: how many people are inside each session right now (from presence on the sessions list), so a session
    * people are in joins the live tiles even when its time is not now. Left out, only times and fresh starts count.
@@ -457,7 +461,7 @@ export interface HomeProps {
   shelf?: ShelfHere;
 }
 
-export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false, shelf }: HomeProps) {
+export function Home({ room, state: rs, error, onRetry, now, onOpen, inside, tileHere, refused, problem, onDismissProblem, back, backTo, revealCappedReturn, ahead, aheadSessions, unfinished, begin, onBegun, live = false, shelf }: HomeProps) {
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
@@ -486,7 +490,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   // The kind follows the title as it is typed ("Retro" is a review), and goes back to the person's usual one when the words
   // no longer name a kind (kindFromWords.ts). What the words picked is not remembered: only a choice is.
   const nameSession = (v: string) => {
-    const words = v.slice(0, LIMITS.title);
+    const words = cut(v, LIMITS.title);
     setTitle(words); setFailed(false);
     const chosen = kindChosen && words.trim() !== "";
     setKindChosen(chosen);
@@ -771,10 +775,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     if (!room || tplBlocked || tplBusy) return;
     setTplBusy(true); setTplFailed(null);
     try {
-      const { opening } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
+      const { opening, planted } = await startTemplate(room, mini.collab, c, room.scope.self ?? ME, Date.now(), Math.random(), () => crypto.randomUUID());
       reveal.current = opening.session;
       setGallery(false);
-      onOpen(opening);
+      if (planted) onOpen(opening); else onOpen(opening, undefined, undefined, NOT_PLANTED);
     } catch (e) {
       setTplFailed(`The session could not be started: ${explain(e)}`);
     } finally {
@@ -828,7 +832,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         await room.remove(session);
         return true;
       } });
-      if (!copied) setNotice("The session was duplicated, but its voting rules could not be read. Set them in the new session under More, Voting.");
+      if (!copied) setNotice("The session was duplicated, but its own lanes and voting rules could not be copied. Set them in the new session. Voting is under More.");
     }).catch((e: unknown) => setNotice(`The session could not be duplicated: ${explain(e)}`)).finally(() => { duplicating.current = false; });
   };
   // Pins, groups and the archive (shelf.ts). What is shared can be taken back for a few seconds, as a removal can.
@@ -1090,7 +1094,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
 
       {/* One message at a time, the most pressing first. */}
-      {error ? <ErrorNote error={error} />
+      {error ? <OpenFailed error={error} retry={onRetry} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
         : told ? <Banner class="creative-notice" tone={told.problem ? "danger" : "info"} toneLabel={told.problem ? undefined : ""} role={told.problem ? "alert" : "status"} onDismiss={() => setTold(null)}>{told.text}</Banner>
         : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
@@ -1131,7 +1135,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           onPick={(t, from) => { const typed = title.trim(); void start(typed || templateTitle(t, Date.now()), t.kind, typed !== "", from, seedOf(t)); }} />
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
-      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
+      {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o, note) => { if (note) onOpen(o, undefined, undefined, note); else onOpen(o); }} />}
       {room && rs.status !== "loading" && count > 0 && <LibraryDoor onOpen={library.show} />}
       {searchable && (
         <search ref={searchBox} class="session-search"

@@ -147,6 +147,19 @@ describe("keep the room calm", () => {
     expect(room.remove).toHaveBeenCalledWith(calmCardId("c1"));
   });
 
+  it("says which card is which in the host's list of hidden cards, so the right one is shown again", async () => {
+    const at = Date.now();
+    const hid = (id: string): Row => ({ id: calmCardId(id), value: { t: "calmc", card: id, writer: "ben", by: { id: "me", name: "Rico" }, at } });
+    const room = await open({ labsCalmRoom: true }, [card("c1", "Picnic"), card("c2", "Something rude"), hid("c1"), hid("c2")]);
+    expect(texts()).toEqual([]);
+    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    await act(() => { items().find((i) => i.textContent?.includes("Keep the room calm"))?.click(); });
+    const rows = [...document.body.querySelectorAll<HTMLElement>(".calm-cards li")];
+    expect(rows.map((r) => r.querySelector(".calm-name")?.textContent)).toEqual(["Picnic", "Something rude"]);
+    await act(() => { button("Show again: Picnic")?.click(); });
+    expect(room.remove).toHaveBeenCalledWith(calmCardId("c1"));
+  });
+
   it("sends someone the host asked to leave to the calm screen, and only while the session runs", async () => {
     fx.host = "ann";
     const away = vi.fn();

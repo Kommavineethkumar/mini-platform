@@ -653,6 +653,18 @@ describe("linked to something in another app", () => {
   });
 });
 
+describe("a next payment with an amount of its own", () => {
+  it("shows the usual price with the rhythm, and what the next payment comes to", async () => {
+    const { bill: { id } } = await add("Internet", 1000, { payMyself: true });
+    await run("bills.paid.v1", { id, date: "2026-12-27", amount: 750, paid: false });
+    await mount();
+    await press("Internet");
+    const top = document.querySelector(".bi-top")?.textContent?.replace(/\u00a0/g, " ");
+    expect(top).toMatch(/^\D*1,000 every month/);
+    expect(top).toMatch(/27 Dec, \D*750 this time$/);
+  });
+});
+
 describe("a bill that counts as paid by itself", () => {
   it("says so on its page, and is the person's to pay from one press, with a way back", async () => {
     await add("Music", 119, { next: "2026-12-24" });
