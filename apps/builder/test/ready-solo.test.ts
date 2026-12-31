@@ -6,6 +6,7 @@ import price from "../src/core/ready/pages/price";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
 import samples from "../src/core/ready/pages/samples";
+import sitelog from "../src/core/ready/pages/sitelog";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
 import workout from "../src/core/ready/pages/workout";
@@ -65,6 +66,24 @@ it("Lab samples: a value of a thousand and more is held against what is normal, 
   }
   expect(says).toEqual(["above", "above", "above", "above", "fine", "fine", "fine", "fine"]);
 }));
+
+it("Site diary: materials that the form says are here keep the day they came", async () => {
+  on("2026-12-30T10:00:00");
+  await use(sitelog, async (by) => {
+    const s = by.kept.sites!.add({ site: "Mill Lane" }), n = by.kept.needs!.add({ site: s.id, what: "Bricks", state: "Ordered" });
+    await drawn();
+    await by.press("Materials (1)");
+    await by.press("Change Bricks");
+    await by.fill({ state: "Arrived" });
+    vi.setSystemTime(new Date("2027-01-02T10:00:00"));
+    await by.press("Change Bricks");
+    await by.fill({ note: "Two are broken" });
+    expect(by.kept.needs!.get(n.id)).toMatchObject({ state: "Arrived", came: "2026-12-30" });
+    await by.press("Change Bricks");
+    await by.fill({ state: "Ordered" });
+    expect(by.kept.needs!.get(n.id)?.came || "").toBe("");
+  });
+});
 
 it("Notices: one that is over can be corrected", async () => {
   on("2026-12-31T10:00:00");

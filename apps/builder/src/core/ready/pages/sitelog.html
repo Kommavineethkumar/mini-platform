@@ -195,11 +195,13 @@ function drawDiary() {
 
 // ---- Materials ----
 const stateOf = (n) => (STATES.includes(n.state) ? n.state : STATES[0]);
+/** The form can say that it is here too, or not after all. The day it came is kept, so that a later change does not move it. */
+const cameNow = (n) => { const came = stateOf(n) === "Arrived" ? n.came || today() : ""; if (came !== (n.came || "")) TABLES.needs.update(n.id, { came }); };
 function step(n) {
   const to = STATES[STATES.indexOf(stateOf(n)) + 1];
   return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "Arrived" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
 }
-const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
+const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount), cameNow), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
   make("span", `state ${stateOf(n) === "Arrived" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
 function drawNeeds() {
   drawWhose($("whose"));
@@ -242,7 +244,7 @@ function drawHours() {
 // ---- Pressing and opening ----
 const startSite = (then) => edit("sites", { title: "First, which site is it?", why: "Add the site and who runs it.", then });
 $("new").addEventListener("click", () => withOwn("sites", startSite, (first) => { const all = open(), s = TABLES.sites.get(first || load("site", "")) || all.find((x) => isMe(x.lead)) || all[0]; write((s && !s.done ? s : all[0])?.id); }));
-$("add-need").addEventListener("click", () => withOwn("sites", startSite, (first) => { const s = here(); edit("needs", { given: { site: first || (s && !s.done ? s.id : open()[0]?.id), state: STATES[0] }, title: "Ask for materials", why: "It shows for whoever orders, and on the site's page until it is here." }); }));
+$("add-need").addEventListener("click", () => withOwn("sites", startSite, (first) => { const s = here(); edit("needs", { given: { site: first || (s && !s.done ? s.id : open()[0]?.id), state: STATES[0] }, title: "Ask for materials", why: "It shows for whoever orders, and on the site's page until it is here.", then: cameNow }); }));
 for (const id of ["first", "add-site"]) $(id).addEventListener("click", () => edit("sites", { given: { lead: me() } }));
 $("site").addEventListener("change", () => { save("site", $("site").value); redraw(); });
 $("where").addEventListener("change", () => { where = $("where").value; redraw(); });
