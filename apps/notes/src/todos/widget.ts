@@ -2,7 +2,7 @@
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint, wrongInput } from "../core";
 import { addDays, dateOf, findTodo, openParam, setTodo, standsAt, withoutDate, type Todo } from "./model";
-import { TODO_CHANGED, laterDays, movedWords, todoChanged, type TodoWords } from "./move";
+import { TODO_CHANGED, laterWords, todoChanged, type TodoWords } from "./move";
 
 /**
  * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
@@ -64,13 +64,8 @@ export function byUrgency(todos: readonly Todo[], today: string): Todo[] {
  * so a press changes the line that was shown or, when the note says something else by now, nothing. The answer has the way back.
  */
 function moves(t: Todo, today: string): NonNullable<TodosWidget["items"]>[number]["more"] {
-  if (t.due === null || t.text.length > MOVE_MOST) return undefined;
-  const { tomorrow, monday } = laterDays(today), due = t.due;
-  const to = (day: string, name: string) => {
-    const words = due < day ? movedWords(t.text, today, day) : null;
-    return words === null ? [] : [{ id: "notes.todo.reword.v1", label: `Move to ${name}`, hint: weekdayLabel(day), icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }];
-  };
-  const out = [...to(tomorrow, "tomorrow"), ...(monday === tomorrow ? [] : to(monday, "next week"))];
+  if (t.text.length > MOVE_MOST) return undefined;
+  const out = laterWords(t, today).map(({ day, name, words }) => ({ id: "notes.todo.reword.v1", label: `Move to ${name}`, hint: weekdayLabel(day), icon: "cal", input: { id: t.noteId, line: t.line, text: t.text, words }, done: `Moved to ${name}` }));
   return out.length ? out : undefined;
 }
 

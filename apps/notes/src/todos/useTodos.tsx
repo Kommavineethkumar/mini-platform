@@ -7,18 +7,16 @@ import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import { api, explain } from "../api";
 import type { NotesRoom } from "../collab";
-import { CHANGED_SINCE, LISTED, view, type Note, type NoteView } from "../core";
+import { CHANGED_SINCE, LISTED, LISTED_MOST, view, type Note, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import type { NotesRefs, Ref, Sel } from "../ui/types";
 import { countTodos, setTodo, type Todo } from "./model";
+import { rewordIn } from "./move";
 import { showTodo } from "./showTodo";
 import { TodoPage } from "../later";
 import "./todos.css";
 
 export const TODOS_LAB = "labsTodos";
-/** The notes list holds the newest 200; a larger library is read once more, up to the most the action gives. */
-const MOST = 500;
-
 /** `make` is asked with the note's words as they are stored now, again when somebody was quicker. */
 export interface Rewrite { id: string; title: string; make: (text: string) => { text: string } | { why: string } }
 export type Rewritten = { before: string; after: string } | { why: string };
@@ -72,8 +70,8 @@ export function useTodos(
     if (!wide) { setOlder(null); return; }
     let live = true;
     const ws = workspace.current, listed = new Set(notes?.map((n) => n.id));
-    api.list(undefined, MOST).then((all) => {
-      if (live && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setOlder({ ws, notes: all.filter((n) => !listed.has(n.id)), more: all.length >= MOST });
+    api.list(undefined, LISTED_MOST).then((all) => {
+      if (live && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setOlder({ ws, notes: all.filter((n) => !listed.has(n.id)), more: all.length >= LISTED_MOST });
     }, () => { /* the listed notes are still shown */ });
     return () => { live = false; };
   }, [wide, shown, workspace.current]);
@@ -139,6 +137,23 @@ export function useTodos(
     }));
     return "why" in out ? out.why : null;
   };
+  /** Put a to-do off to another day: its `words` in the note become `next`, which name that day. */
+  const reword = async (todo: Todo, next: string): Promise<string | null> => {
+    const out = await inTurn(() => write({
+      id: todo.noteId, title: todo.note, readOnlyWords: "View only: to-dos can't be changed here.",
+      make: (text) => { try { return { text: rewordIn(text, { id: todo.noteId, line: todo.line, text: todo.text, words: next }) }; } catch { return { why: `That line in “${todo.note}” is different now, so nothing was changed. The list now shows the note as it is.` }; } },
+    }));
+    return "why" in out ? out.why : null;
+  };
+  /** One more to-do in this person's To-dos note, the one the widget writes in too. */
+  const add = async (words: string): Promise<string | null> => {
+    const ws = workspace.current, source = store.current;
+    try {
+      const note = await api.addTodo(words, ws);
+      if (ws === workspace.current && source === store.current) upsert(note, true);
+      return null;
+    } catch (e) { return explain(e); }
+  };
   const rewrite = (change: Rewrite): Promise<Rewritten> => inTurn(() => write({ ...change, readOnlyWords: "View only: notes can't be changed here." }));
 
   const openTodo = async (todo: Todo) => {
@@ -167,7 +182,7 @@ export function useTodos(
     ),
     page: shown && (
       <TodoPage key={where} notes={all} readOnly={readOnly} compact={compact} query={query} setQuery={setQuery} landing={open?.todo} more={!!older?.more}
-        tick={tick} openTodo={(t) => void openTodo(t)} onBack={() => { setOpen(null); setTimeout(() => row.current?.focus(), 0); }} />
+        tick={tick} reword={reword} add={roomRef.current || readOnly ? undefined : add} openTodo={(t) => void openTodo(t)} onBack={() => { setOpen(null); setTimeout(() => row.current?.focus(), 0); }} />
     ),
   };
 }
