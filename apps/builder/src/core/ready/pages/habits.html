@@ -168,7 +168,7 @@ const doneIn = (h, week) => Array.from({ length: 7 }, (_, i) => move(week, i)).f
 const pauseIn = (week) => breaks.some((b) => b.from <= move(week, 6) && (!b.to || b.to >= week));
 /** How long it has gone on: days for an every-day habit, weeks that reached their number for the others. Today and this week only count once they are done, and a break is passed over. */
 function run(h) {
-  const first = Object.keys(h.days).reduce((a, d) => (d < a ? d : a), "9");
+  const first = Object.keys(h.days).sort()[0] || "9";
   let n = 0;
   if (h.times === 7) {
     for (let d = today(); d >= first; d = move(d, -1)) if (h.days[d]) n++; else if (d !== today() && !pauseOn(d)) break;

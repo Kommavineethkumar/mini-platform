@@ -112,7 +112,7 @@ function handOver(s) {
   $("editor-remove").hidden = true;
 }
 function addShifts(who, atOnce) {
-  const start = atOnce ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+  const start = atOnce ? now() : [now(), ...shifts().map((s) => s.end)].filter(Boolean).sort().at(-1), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
   edit("shifts", { given: { who, start, end: timeOf(new Date(ms(start) + 8 * 3600000)), days: 1 }, title: "New shifts", why: "The same hours on each of the days, on your own clock.", then: (s) => { for (let n = 1; n < s.days; n += 1) add("shifts", { who: s.who, start: on(s.start, n), end: on(s.end, n) }); } });
 }
 const changeShift = (s) => {
@@ -190,7 +190,7 @@ function turnOf(all) {
 }
 /** The last seven days of the plan once more, as it was planned, each a week later. A plan that is over goes on from now. */
 $("week").addEventListener("click", () => {
-  const all = shifts().map((s) => ({ who: s.who, start: s.planStart || s.start, end: s.planEnd || s.end })), last = all.reduce((at, s) => (s.start > at ? s.start : at), ""), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+  const all = shifts().map((s) => ({ who: s.who, start: s.planStart || s.start, end: s.planEnd || s.end })), last = all.map((s) => s.start).filter(Boolean).sort().at(-1) || "", on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
   const later = (s) => { let n = 7; while (on(s.end, n) <= now()) n += 7; return { who: s.who, start: on(s.start, n), end: on(s.end, n) }; };
   const again = all.filter((s) => s.start > on(last, -7)), added = again.map((s) => add("shifts", { ...later(s), ...(again.length < 2 && { who: turnOf(all) }) }));
   undoToast(`${count(added.length, "shift")} added`, () => { for (const s of added) TABLES.shifts.remove(s.id); });

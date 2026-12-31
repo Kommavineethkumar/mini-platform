@@ -100,7 +100,7 @@ const dayOfBranch = (b, date) => entered.get(`${b.id} ${date}`);
 const isMissing = (b, date) => !dayOfBranch(b, date) && daysTo(date) <= 0 && !isShut(b, date) && date >= startOf(b);
 /** Nobody misses the days before a branch had its first entry. */
 const starts = new Map();
-const startOf = (b) => { if (!starts.has(b.id)) starts.set(b.id, partsOf("days", "branch", b.id).reduce((x, d) => (d.day < x ? d.day : x), today())); return starts.get(b.id); };
+const startOf = (b) => { if (!starts.has(b.id)) starts.set(b.id, [today(), ...partsOf("days", "branch", b.id).map((d) => d.day)].sort()[0]); return starts.get(b.id); };
 const sum = (some) => some.reduce((n, x) => n + x, 0);
 let shown = monday(today());
 const week = (from) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(from, n));
