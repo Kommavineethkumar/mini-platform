@@ -1,0 +1,5 @@
+{
+  "tasks": {
+    "papers every quarter, then an hour earlier": { "passed": true, "modelCalls": 6, "toolCalls": 6, "usd": 0.061 }
+  }
+}

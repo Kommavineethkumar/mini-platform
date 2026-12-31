@@ -23,7 +23,7 @@ Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with 
 | [Save a recipe](#save-a-recipe) | Saves a recipe: a new one, or over one of the person's own with the same id. | Changes |
 | [Put back a recipe](#put-back-a-recipe) | Puts back a recipe deleted in the last 30 days, or the version a save replaced, as it was. | Changes |
 | [Create a routine](#create-a-routine) | Makes a routine: something that runs by itself. | Changes |
-| [Change a routine](#change-a-routine) | Changes a routine's time, name, notices or what it is given, in place: it keeps its id and history, and what you leave out stays. | Changes |
+| [Change a routine](#change-a-routine) | Changes a routine's time, name, notices, whether it waits for Focus to end or what it is given, in place: it keeps its id and history, and what you leave out stays. | Changes |
 | [Pause a routine](#pause-a-routine) | Stops a routine running on its schedule until it is resumed. | Changes |
 | [Skip a routine's next run](#skip-a-routines-next-run) | Leaves out the next run of a routine that is on, or every run due before a time you give; it then goes on by itself. | Changes |
 | [Resume a routine](#resume-a-routine) | Turns a paused routine back on and clears its failure count. | Changes |
@@ -651,7 +651,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 
 `recipes.routine.update.v1`
 
-Changes a routine's time, name, notices or what it is given, in place: it keeps its id and history, and what you leave out stays. Use this when the person wants a routine at another time or under another name, in place of making a new one. inputs and prompt of a routine you did not make are refused, because it runs with what the person allowed. A paused one stays paused (recipes.routine.resume.v1); to leave out only the next run use recipes.routine.skip.v1.
+Changes a routine's time, name, notices, whether it waits for Focus to end or what it is given, in place: it keeps its id and history, and what you leave out stays. Use this when the person wants a routine at another time or under another name, in place of making a new one. inputs and prompt of a routine you did not make are refused, because it runs with what the person allowed. A paused one stays paused (recipes.routine.resume.v1); to leave out only the next run use recipes.routine.skip.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -679,6 +679,7 @@ const out = await ctx.invoke("recipes.routine.update.v1", { id: "<its id>" });
 | `timeZone` | string | IANA time zone for its time of day, like Europe/Berlin. The one it has when left out. |
 | `tzOffsetMinutes` | number | Minutes east of UTC (India +330), where no timeZone is known. |
 | `catchUp` | boolean | Run once after waking if a scheduled run was missed. |
+| `respectFocus` | boolean | Hold its scheduled runs while a Focus session is on and try again after it ends. Run now always runs. |
 | `notify` | "none", "toast", "island", "when-needed" | What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). |
 | `cooldownSec` | number | Seconds to leave between two runs an app's event starts. At least 0. |
 | `inputs` | object | New input values by input name; the others stay. Only for a routine you made, or as the person. |
