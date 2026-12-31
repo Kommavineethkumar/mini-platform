@@ -41,7 +41,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { useFileList, useListSlides } from "./fileList";
 import { Leaves, useFileShown, useSavedTick } from "./motion";
-import { type RecentFile, RecentStore } from "./recent";
+import { lastFirst, type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
@@ -87,7 +87,8 @@ import { frontNow, useFrontLink } from "./frontLink";
 import { CameInPane, MissingSettings, useCameIn } from "./camein/useCameIn";
 import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
-import { moveKeys, renameProblem } from "./rename";
+import { foldersOf, moveKeys, renameProblem } from "./rename";
+import { MoveDialog } from "./MoveDialog";
 import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
@@ -365,6 +366,9 @@ export function App() {
   /** The file that could not be saved because it is read-only, and what was said: the line then offers to save a copy. */
   const [readOnly, setReadOnly] = useState<{ path: string; text: string } | null>(null);
   const [quick, setQuick] = useState(false);
+  /** The files that were in front, the latest first, for Quick open: open it and press Enter to go back to the last one. */
+  const visits = useRef<string[]>([]);
+  useEffect(() => { if (active !== null) visits.current = [active, ...visits.current.filter((p) => p !== active)].slice(0, 50); }, [active]);
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
   const [findTurn, setFindTurn] = useState(0);
@@ -480,7 +484,7 @@ export function App() {
   const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   /** The file or folder being renamed (RenameDialog.tsx), whether Files is still at it, and the last rename, for Undo. */
-  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean } | null>(null);
+  const [renaming, setRenaming] = useState<{ path: string; folder: boolean; fromList: boolean; /** Another folder, and not another name. */ move?: true } | null>(null);
   const renameBusy = useRef(false), lastRename = useRef<{ from: string; to: string } | null>(null), rowAfter = useRef<string | null>(null);
   /** Files closed here, to bring back (closed.ts), and the one whose edits the last "closed without saving" line offers. */
   const closed = useRef(new ClosedFiles()), dropped = useRef<number | null>(null);
@@ -1799,11 +1803,12 @@ export function App() {
     }
   };
 
-  /** Start renaming a file (open or not) or a folder. A snippet with no file yet is named by saving it. */
-  const openRename = (path: string, folder = false, fromList = false) => {
+  /** Start renaming a file (open or not) or a folder, or moving it (`move`). A snippet with no file yet is named by saving it. */
+  const openRename = (path: string, folder = false, fromList = false, move = false) => {
     if (renameBusy.current || path.startsWith("draft:") || desks.tab(path)?.unavailable) return;
-    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be renamed until access comes back`); return; }
-    setRenaming({ path, folder, fromList });
+    if (folderTaken()) { mini.ui.toast(`${basename(path)} can't be ${move ? "moved" : "renamed"} until access comes back`); return; }
+    if (move) void loadIndex(); // its folders are the ones to choose from
+    setRenaming({ path, folder, fromList, ...(move ? { move } : {}) });
   };
 
   /** Everything the Editor holds for `from`, or for the files in it, goes to the same place under `to`: tabs, edits not saved, Undo, the tree. */
@@ -1865,10 +1870,24 @@ export function App() {
 
   /** Rename through Files, then follow. Answers why it did not work, or null. */
   const renameTo = async (from: string, typed: string): Promise<string | null> => {
-    const name = typed.trim(), to = join(dirname(from), name), seq = contextSeq.current;
+    const name = typed.trim(), to = join(dirname(from), name);
     const refused = name === basename(from) ? null : renameProblem(typed) ?? nameRefused(to);
     if (refused) return refused;
-    if (to === from) return null;
+    return to === from ? null : carry(from, to, "files.rename.v1", { path: from, name });
+  };
+  /** Move through Files into `folder`, then follow. `make`: the folder may have to be made. */
+  const moveTo = async (from: string, folder: string, make: boolean): Promise<string | null> => {
+    const name = basename(from), to = join(folder, name), seq = contextSeq.current, refused = nameRefused(to);
+    if (refused) return refused;
+    // Files gives a taken name a number. Here the person is told, as the name is what they know the file by.
+    const taken = await fsx.stat(to).then((s) => s.exists !== false, () => false);
+    if (!live(seq)) return null;
+    if (taken) return `There is already ${name} in ${folder || "the workspace folder"}. Rename one of them first.`;
+    return carry(from, to, "files.move.v1", { path: from, to: folder, ...(make ? { makeFolder: true } : {}) });
+  };
+  /** Have Files bring `from` to `to`, and everything open there with it. */
+  const carry = async (from: string, to: string, action: "files.rename.v1" | "files.move.v1", input: Record<string, unknown>): Promise<string | null> => {
+    const seq = contextSeq.current, name = basename(to), moving = action === "files.move.v1";
     gridLink.commit();
     const within = desks.every().filter((t) => movedPath(t.path, from, to) !== null);
     if (renameBusy.current || savingCopy.current || within.some((t) => saves.current.has(t.path))) return "The Editor is still saving. Try again in a moment.";
@@ -1877,18 +1896,20 @@ export function App() {
     renameBusy.current = true;
     for (const t of within) autosaver.cancel(t.path);
     try {
-      const out = await mini.call<{ path?: unknown; from?: unknown }>("files.rename.v1", { path: from, name });
+      const out = await mini.call<{ path?: unknown; from?: unknown }>(action, input);
       if (!live(seq)) return null;
-      if (out?.from !== from || out.path !== to) return "The rename could not be confirmed. Refresh the files before you try again.";
+      if (out?.from !== from || out.path !== to) return `The ${moving ? "move" : "rename"} could not be confirmed. Refresh the files before you try again.`;
     } catch (e) {
       if (!live(seq)) return null;
       // Files does the renaming (its bookmarks and history follow the name), and somebody can take it out of Mini.
-      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return "Renaming needs the Files app, and it isn't in Mini here. You can add it from the Library.";
-      return `Could not rename ${basename(from)}: ${explain(e)}`;
+      if (/^No installed app provides files\./.test((e as { message?: string } | null)?.message ?? "")) return `${moving ? "Moving" : "Renaming"} needs the Files app, and it isn't in Mini here. You can add it from the Library.`;
+      return `Could not ${moving ? "move" : "rename"} ${basename(from)}: ${explain(e)}`;
     } finally {
       renameBusy.current = false;
       if (live(seq) && autosaveOn()) for (const t of within) if (isEdited(t.path)) autosaver.touch(t.path);
     }
+    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
+    if (renaming?.fromList) rowAfter.current = to;
     moveOpen(from, to);
     return null;
   };
@@ -1898,27 +1919,39 @@ export function App() {
     if (why || !live(seq)) return why;
     setRenaming(null);
     if (to === from) return null;
-    // The row it was asked from goes away with the old name: the keyboard goes to the new one.
-    if (renaming?.fromList) rowAfter.current = to;
     lastRename.current = { from, to };
     mini.ui.toast(`Renamed to ${basename(to)}`, UNDO_RENAME);
+    return null;
+  };
+  const finishMove = async (from: string, typed: string, make: boolean): Promise<string | null> => {
+    const seq = contextSeq.current;
+    let folder: string;
+    try { folder = relPath(typed); } catch { return "This folder is outside your workspace folder."; }
+    const why = await moveTo(from, folder, make);
+    if (why || !live(seq)) return why;
+    const to = join(folder, basename(from));
+    setRenaming(null);
+    lastRename.current = { from, to };
+    mini.ui.toast(`Moved to ${folder || "the workspace folder"}`, UNDO_RENAME);
     return null;
   };
   const undoRename = async (): Promise<void> => {
     const last = lastRename.current;
     lastRename.current = null;
     if (!last) return;
-    const why = await renameTo(last.to, basename(last.from));
-    if (why) setError(why); else mini.ui.toast(`Renamed back to ${basename(last.from)}`);
+    const moved = dirname(last.from) !== dirname(last.to);
+    const why = moved ? await moveTo(last.to, dirname(last.from), false) : await renameTo(last.to, basename(last.from));
+    if (why) setError(why); else mini.ui.toast(moved ? `${basename(last.from)} is back in ${dirname(last.from) || "the workspace folder"}` : `Renamed back to ${basename(last.from)}`);
   };
   useEffect(() => {
+    if (renaming) return; // once its dialog is closed
     const row = rowAfter.current && rootRef.current?.querySelector<HTMLElement>(`.trow[data-path="${CSS.escape(rowAfter.current)}"]`);
     if (!row) return;
     rowAfter.current = null;
     // Closing the dialog may have left the keyboard on the page or on a row next to the old one; anywhere else it stays.
     const at = document.activeElement;
     if (!at || at === document.body || at.closest(".tree")) row.focus();
-  }, [dirs]);
+  }, [dirs, renaming]);
 
   /** Move to Trash, from a row's menu, and back again (./trash). */
   const lastTrashed = useRef<Trashed | null>(null);
@@ -3074,6 +3107,12 @@ export function App() {
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
       else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
+      // With the keyboard in the file list or on a tab too. A page has no find bar of its own, so its text comes back with one.
+      else if (!e.shiftKey && k === "f" && view.current && (modeRef.current === "edit" || modeRef.current === "preview") && !document.querySelector('[aria-modal="true"], .qo')) {
+        e.preventDefault();
+        const open = () => { const v = view.current; if (v && modeRef.current === "edit") loadedEditorCore()?.openSearchPanel(v); };
+        if (modeRef.current === "edit") open(); else { setMode("edit"); requestAnimationFrame(open); }
+      }
       else if (e.shiftKey && k === "o") { if (act.current.openParts()) e.preventDefault(); }
       else if (e.shiftKey && k === "t" && closed.current.last(tabsRef.current.map((t) => t.path))) { e.preventDefault(); void act.current.reopenClosed(); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
@@ -3754,7 +3793,7 @@ export function App() {
           {say.panels}
           {dryRun && <BarDryRunView run={dryRun} />}
           {!commits.open && asks}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={lastFirst(tabs.map((t) => t.path), visits.current, active)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onNew={(name) => { setQuick(false); openNewFile("", name); }} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} desk={finding} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} desk={finding} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {taskCode.desk && <LazyTaskViews desk={taskCode.desk} />}
           {codeTodos.desk && <LazyTodosViews desk={codeTodos.desk} />}
@@ -3811,7 +3850,7 @@ export function App() {
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
         </Popover>
       )}
-      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} onDraw={codeMap.on && neighbours.canvas ? codeMap.draw : undefined} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
+      {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} onDraw={codeMap.on && neighbours.canvas ? codeMap.draw : undefined} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onMove={neighbours.files && !folderGone ? (path, folder) => openRename(path, folder, !fileMenu.at?.tab, true) : undefined} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
         onNear={folderGone ? undefined : near.go} onNew={openNewFile} onFind={folderGone ? undefined : (folder) => openFind(undefined, folder)} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={288} label="More" onClose={() => setMoreMenu(null)}>
@@ -3901,7 +3940,8 @@ export function App() {
         </Dialog>
       )}
       <span class="sr-only" role="status">{tabMoves.said}</span>
-      {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
+      {renaming?.move && <MoveDialog key={renaming.path} path={renaming.path} folders={foldersOf(index.files, Object.entries(dirs).flatMap(([at, d]) => (d.entries ?? []).filter((e) => e.kind === "dir").map((e) => join(at, e.name))))} onMove={(folder, make) => finishMove(renaming.path, folder, make)} onClose={() => setRenaming(null)} />}
+      {renaming && !renaming.move && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
         <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
           footer={<><Button disabled={creatingFile} onClick={closeNewFile}>Cancel</Button><Button kind="primary" onClick={() => void createFile()} disabled={creatingFile || !newFile.name.trim()}>{creatingFile ? "Creating…" : "Create"}</Button></>}>

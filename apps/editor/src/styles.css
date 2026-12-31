@@ -508,6 +508,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-host:has(:is(.cm-search, .cm-goto-line) :focus) ~ .sel-actions { display: none; }
 .ed .sel-actions .what { color: var(--muted); margin: 0 var(--sp-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .there { margin-top: var(--sp-2); }
+.ed .move-to { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--sp-2); }
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 
 /* Preview and Diff take the editor's place */

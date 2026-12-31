@@ -1,7 +1,7 @@
 // Every CodeMirror value the Editor uses, as one module, so it can sit behind a single dynamic import (editorCoreLazy.ts).
 // Nothing else in the entry may import a value from @codemirror/* or ./cm: types only.
 export { isolateHistory, redo, undo } from "@codemirror/commands";
-export { openSearchPanel } from "@codemirror/search";
+export { openFind as openSearchPanel } from "./findNear";
 export { EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
 export { EditorView } from "@codemirror/view";
 export { baseExtensions, goToLine as gotoLine, langCompartment, readExtensions, replaceDocOnce, tabLeaves, toggleTabOut, wrapCompartment, wrapExtension } from "./cm";

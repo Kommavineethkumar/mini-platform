@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { openSearchPanel, search, SearchQuery, setSearchQuery } from "@codemirror/search";
+import { openSearchPanel, replaceAll, search, SearchQuery, setSearchQuery } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, expect, test, vi } from "vitest";
@@ -45,6 +45,19 @@ test("the count stands in the open bar and follows an edit", () => {
   view.destroy();
 });
 
+test("after Replace all it says how many were replaced, until the text or the words change", () => {
+  vi.useFakeTimers();
+  const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: "sum sumsum", extensions: [search({ top: true }), matchCount, lookInAllFiles.of(() => {})] }) });
+  const said = () => { vi.runAllTimers(); return [...view.dom.querySelectorAll(".cm-match-count, .cm-look-all")].map((e) => e.textContent); };
+  openSearchPanel(view);
+  view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: "sum", replace: "total" })) });
+  replaceAll(view);
+  expect(said()).toEqual(["Replaced 3"]);
+  view.dispatch({ changes: { from: 0, insert: "x" } });
+  expect(said()).toEqual(["No matches", "Look in all files"]);
+  view.destroy();
+});
+
 test("with none in this file, a button looks for the same words in all of them", () => {
   vi.useFakeTimers();
   const look = vi.fn();
@@ -57,7 +70,7 @@ test("with none in this file, a button looks for the same words in all of them",
   ask("total ");
   expect(button()?.textContent).toBe("Look in all files");
   button()?.click();
-  expect(look).toHaveBeenCalledExactlyOnceWith("total");
+  expect(look).toHaveBeenCalledExactlyOnceWith("total ");
   // A pattern goes on as one, just as it was written.
   ask(" t.tal", true);
   button()?.click();
