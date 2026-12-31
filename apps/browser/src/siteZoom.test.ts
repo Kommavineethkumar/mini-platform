@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 const stored = new Set<(e: unknown) => void>();
+const switched = new Set<() => void>();
 let afterZoomRead: (() => void) | undefined;
 const get = async (k: string) => {
   const snapshot = store.get(k);
@@ -27,7 +28,11 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     handle: () => {}, app: { id: "dev.mini.browser" }, context: { workspace: "w" },
-    on: (event: string, fn: (e: unknown) => void) => { if (event === "storage.changed") stored.add(fn); return () => { stored.delete(fn); }; },
+    on: (event: string, fn: (e: unknown) => void) => {
+      if (event === "storage.changed") stored.add(fn);
+      if (event === "context") switched.add(fn as () => void);
+      return () => { stored.delete(fn); switched.delete(fn as () => void); };
+    },
     kv: {
       get, compareExchange,
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
@@ -144,6 +149,21 @@ describe("zoom per site", () => {
     await vi.waitFor(() => expect(zoomOf("a")).toBe(1));
     await open("n", "https://docs.example/new");
     await vi.waitFor(() => expect(zoomOf("n")).toBe(1.5));
+  });
+
+  it("another workspace's tabs open at the zoom kept there, not at the one of the workspace before", async () => {
+    store.set(KEY, { "docs.example": 1.5 });
+    await start();
+    store.set(KEY, { "news.example": 1.25 });
+    try {
+      mini.context.workspace = "w2";
+      for (const fn of [...switched]) fn();
+      await new Promise((r) => setTimeout(r, 0));
+      await open("a", "https://docs.example/guide");
+      await open("b", "https://news.example/today");
+      await vi.waitFor(() => expect(zoomOf("b")).toBe(1.25));
+      expect(zoomOf("a")).toBe(1);
+    } finally { mini.context.workspace = "w"; }
   });
 
   it("Reset forgets the site and brings its tabs back to 100%", async () => {
