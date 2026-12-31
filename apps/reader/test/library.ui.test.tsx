@@ -309,6 +309,17 @@ describe("the log", () => {
     await undo();
     expect(readMonth(fx.kv.get(key7)).days[today.slice(8)]).toHaveLength(1);
   });
+  it("goes on with the keyboard at the first row that Show all brought, in both lists", async () => {
+    const names = Array.from({ length: 9 }, (_, i) => `book-${i}.pdf`);
+    fx.kv.set(key7, { v: 1, days: { [today.slice(8)]: names.map((p, i) => ({ p, t: p, n: 10, ms: 900_000 - i * 60_000, r: [1, 3] })) }, done: names.map((p, i) => ({ p, t: p, n: 10, at: NOW - i * 1000 })) });
+    await log();
+    for (const list of [".log-done", ".log-times"]) {
+      const rows = () => all(`${list} .log-open`), before = rows().length;
+      const more = must(document.querySelector<HTMLElement>(list)?.parentElement?.querySelector<HTMLElement>(":scope > button"));
+      more.focus(); await press(more);
+      expect([rows().length, rows().indexOf(document.activeElement as HTMLElement)]).toEqual([9, before]);
+    }
+  });
   it("is turned off and on, and says that it is off", async () => {
     await log();
     await press("More for your reading log");

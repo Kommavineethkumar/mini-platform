@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, IconButton, LinkButton, MenuItem, MenuSep, NumberField, Popover, Segmented } from "@mini/kit";
 import { addDays, dayOfMonth, localDay, weekdayOf } from "@mini/sdk/days";
 import { homeWeek } from "@mini/types/region";
+import { useGoOn } from "../keepFocus";
 import { Cover } from "../library/Cover";
 import { Head } from "../library/Library";
 import type { LibraryApi } from "../library/useLibrary";
@@ -25,6 +26,7 @@ export function LogScreen({ lib, onOpen }: { lib: LibraryApi; onOpen(path: strin
   const [start, setStart] = useState(now), [on, setOn] = useState(today);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [goalOpen, setGoalOpen] = useState(false);
   const [all, setAll] = useState(false), [allDone, setAllDone] = useState(false);
+  const root = useRef<HTMLElement>(null), goOn = useGoOn(root, ".log-open");
   const week = useMemo(() => weekRead(log, start, resolve), [log, start, resolve]);
   const day = week.find((d) => d.day === on) ?? dayRead(log, on, resolve), t = dayRead(log, today, resolve);
   const began = useMemo(() => firstDay(log), [log]), { goal } = settings;
@@ -37,7 +39,7 @@ export function LogScreen({ lib, onOpen }: { lib: LibraryApi; onOpen(path: strin
   const acts = <IconButton icon="more" label="More for your reading log" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />;
   const wait = !lib.ready;
   return (
-    <section class="lib log" aria-label="Reading log">
+    <section ref={root} class="lib log" aria-label="Reading log">
       <Head lib={lib} title="Reading log" acts={!wait && acts} />
       {wait ? lib.failed ? <EmptyPanel kind="error" title="Couldn’t read your log" body="Nothing is lost." action={{ label: "Try again", onClick: lib.again }} /> : <div class="log-wait" role="status" aria-label="Reading your log" />
         : <>
@@ -80,7 +82,7 @@ export function LogScreen({ lib, onOpen }: { lib: LibraryApi; onOpen(path: strin
                       <span class="log-gone"><IconButton icon="x" size={14} label={`Remove ${title} from what you finished`} title="Remove from this list" onClick={() => lib.forgetDone(d)} /></span></div>
                   </li>;
                 })}</ul>
-                {!allDone && lib.done.length > FIRST && <LinkButton expanded={false} onClick={() => setAllDone(true)}>Show all {lib.done.length}</LinkButton>}
+                {!allDone && lib.done.length > FIRST && <LinkButton expanded={false} onClick={() => { goOn(); setAllDone(true); }}>Show all {lib.done.length}</LinkButton>}
               </section>}
 
               {lib.spent.length > 0 && <section class="log-part" aria-label="Time on each PDF">
@@ -91,7 +93,7 @@ export function LogScreen({ lib, onOpen }: { lib: LibraryApi; onOpen(path: strin
                     <span class="book-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round((d.ms / (lib.spent[0]?.ms || 1)) * 100))}%` }} /></span></span>
                   <span class="log-time num">{spentWords(d.ms)}</span>
                 </button></li>)}</ul>
-                {!all && lib.spent.length > FIRST && <LinkButton expanded={false} onClick={() => setAll(true)}>Show all {lib.spent.length}</LinkButton>}
+                {!all && lib.spent.length > FIRST && <LinkButton expanded={false} onClick={() => { goOn(); setAll(true); }}>Show all {lib.spent.length}</LinkButton>}
               </section>}
             </>}
           <p class="log-note">Kept only on this device. Leafing through and time away do not count.</p>

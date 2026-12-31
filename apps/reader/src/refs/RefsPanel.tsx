@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, MenuItem, Select } from "@mini/kit";
 import { CITE_STYLES, CITE_STYLE_NAMES, type CiteStyle } from "@mini/sdk/cite";
-import { focusLost } from "../keepFocus";
+import { focusLost, useGoOn } from "../keepFocus";
 import { onRowKey, PanelShell } from "../labs/PanelShell";
 import { SearchField } from "../SearchField";
 import { MoreMenu } from "../study/MoreMenu";
@@ -26,6 +26,7 @@ const count = (n: number): string => `${n} ${n === 1 ? "reference" : "references
 export function RefsPanel({ api, style, onStyle, label, narrow }: { api: RefsApi; style: CiteStyle; onStyle(s: CiteStyle): void; /** The number printed on a page. */ label(page: number): string; narrow: boolean }) {
   const all = api.list?.refs ?? [], found = searchRefs(all, api.query), asked = api.query.trim();
   const [rows, setRows] = useState(ROWS), [folded, setFolded] = useState(false);
+  const list = useRef<HTMLOListElement>(null), goOn = useGoOn(list, "[data-row]");
   const here = all.find((r) => r.id === api.at?.id), small = folded && narrow && !!here;
   const go = (r: Ref, where: "cited" | "list") => { api.go(r, where); if (narrow) setFolded(true); };
   const next = (r: Ref) => (
@@ -39,7 +40,7 @@ export function RefsPanel({ api, style, onStyle, label, narrow }: { api: RefsApi
       status={small && here ? <><b>{nameOf(here)}</b> <span class="labs-sub">{whereOf(here, api, label)}</span></> : asked ? (found.length ? `${found.length} of ${count(all.length)}` : `No reference has “${asked}”.`) : count(all.length)}
       top={all.length >= SEARCH_FROM ? <SearchField label="Search the references" placeholder="Search references" value={api.query} onInput={api.setQuery} /> : undefined}
       foot={small && here ? next(here) : <Foot api={api} found={found} style={style} onStyle={onStyle} />}>
-      <ol class="labs-list" aria-label="References" onKeyDown={onRowKey}>
+      <ol ref={list} class="labs-list" aria-label="References" onKeyDown={onRowKey}>
         {found.slice(0, rows).map((r) => (
           <Row key={r.id} r={r} current={here === r} picked={api.picked.has(r.id)} owned={!!api.copyOf(r)} onPick={(on) => api.pick([r.id], on)} onGo={() => go(r, "cited")}>
             {here === r && <div class="ref-open">
@@ -50,7 +51,7 @@ export function RefsPanel({ api, style, onStyle, label, narrow }: { api: RefsApi
           </Row>
         ))}
       </ol>
-      {found.length > rows && <Button size="sm" onClick={() => setRows(rows + ROWS)}>Show {Math.min(ROWS, found.length - rows)} more</Button>}
+      {found.length > rows && <Button size="sm" onClick={() => { goOn(); setRows(rows + ROWS); }}>Show {Math.min(ROWS, found.length - rows)} more</Button>}
     </PanelShell>
   );
 }
