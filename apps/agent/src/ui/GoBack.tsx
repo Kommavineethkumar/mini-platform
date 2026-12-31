@@ -41,12 +41,12 @@ export function planWords(s: Pick<RewindPlanStep, "op" | "action" | "between" | 
 }
 
 /** A step its app takes back: the app's own words for what its undo does, and where. */
-const appWords = (a: AppTakeBack) => ({
+export const appWords = (a: AppTakeBack) => ({
   name: a.scope.hint.line ?? `Undo “${a.title}”`,
   sub: `In ${a.scope.appName}${a.scope.hint.line ? `, undoing “${a.title}”` : ""}`,
 });
 
-function Rows({ label, children }: { label: string; children: ComponentChildren[] }) {
+export function Rows({ label, children }: { label: string; children: ComponentChildren[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? children : children.slice(0, ROWS);
   return (

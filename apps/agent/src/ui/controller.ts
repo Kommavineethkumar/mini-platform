@@ -53,6 +53,9 @@ import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompa
 import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
 import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
 import { NOTE_LINES, noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { findCheckpointForItem } from "../core/branch";
+import { replyAppSteps, replyStays, turnOf } from "../core/reply-undo";
+import type { Stay } from "../core/going-back";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -427,6 +430,11 @@ function skillSaveError(e: unknown, name: string): string {
   if (r.kind === "limit_reached") return "Your skills folder is full (100 skills). Remove one to save another.";
   return r.message;
 }
+
+/** What Undo under a reply would do (`Controller.checkReplyUndo`). */
+export interface ReplyUndoCheck { apps: AppTakeBackCheck; files?: RestoreFilesResult; stays: Stay[] }
+/** What it did: the apps where changes went back, what stayed and why, and the files and notes. */
+export interface ReplyUndone { apps: string[]; left: { title: string; reason: string }[]; files?: RestoreFilesResult; errors: string[] }
 
 /** A move to a worktree, or a new worktree thread, stopped before its folder was made: another workspace came into view (rounds one hundred and fifty-four and one hundred and fifty-seven). */
 class MovedAway extends Error {}
@@ -8558,6 +8566,47 @@ export class Controller {
       said = true;
       try { this.mini.ui.toast?.(words); } catch { /* outside the shell */ }
     };
+  }
+
+  /** What Undo under a reply would do, checked without changing anything: its files and notes, its changes in apps, and what stays. */
+  async checkReplyUndo(runId: string): Promise<ReplyUndoCheck> {
+    const conv = this.state.conv, run = this.state.runs[runId];
+    if (!conv || !run) throw new Error("This is no longer kept.");
+    const cp = findCheckpointForItem(conv, runId);
+    const apps = await checkAppTakeBacks(this.platform, conv, { [runId]: run }, { inverseIds: replyAppSteps(conv, run).map((s) => s.id) }, [turnOf(run)]);
+    const files = cp?.files.length ? await this.putFilesBack(cp.id, { dryRun: true }, conv) : undefined;
+    return { apps, ...(files ? { files } : {}), stays: replyStays(conv, this.state.runs, run, new Set([...apps.ready, ...apps.refused].map((a) => a.id))) };
+  }
+
+  /**
+   * Undo what a reply changed: the ticked changes in apps, newest first, each once through its app's own action, then the ticked
+   * files and notes. What an app or the check refuses stays and is said. The steps are marked, so none is undone twice.
+   */
+  undoReply(runId: string, pick: { apps: readonly string[]; files: readonly Pick<RewindPlanStep, "path" | "action">[] }): Promise<ReplyUndone> {
+    const none = (error: string): ReplyUndone => ({ apps: [], left: [], errors: [error] });
+    return this.oneUndo(async () => {
+      const conv = this.state.conv, run = this.state.runs[runId];
+      if (!conv || !run) return none("This is no longer kept.");
+      if (this.state.sessions[conv.id]?.running) return none("Wait for the agent to finish first.");
+      const want = new Set(pick.apps);
+      // Read again here: a step taken back meanwhile is not in it any more.
+      const ids = replyAppSteps(conv, run).map((s) => s.id).filter((id) => want.has(id));
+      const { ready, refused } = await checkAppTakeBacks(this.platform, conv, { [runId]: run }, { inverseIds: ids }, [turnOf(run)]);
+      const ran = await runAppTakeBacks(this.byPress(), conv, ready, () => (this.state.sessions[conv.id]?.running ? "Wait for the agent to finish first." : undefined), true);
+      if (ran.done.length) {
+        const back = new Set(ran.done.map((d) => d.scope.step.stepId));
+        const next = structuredClone(this.state.runs[runId] ?? run);
+        for (const s of next.steps) if (back.has(s.id)) s.takenBack = true;
+        this.set({ runs: { ...this.state.runs, [runId]: next } });
+        await this.store.saveRun(next);
+        await this.replayTell(conv, { how: "back", steps: toldSteps(ran.done) });
+      }
+      const stopped = [...refused, ...(ran.refused ?? []), ...(ran.stopped ? [ran.stopped] : [])];
+      const left = [...stopped.map(({ title, reason }) => ({ title, reason })), ...ran.left.map(({ title }) => ({ title, reason: "Left as it is, because what it goes with stayed." }))];
+      const cp = findCheckpointForItem(this.state.conv?.id === conv.id ? this.state.conv : conv, runId);
+      const files = cp && pick.files.length ? await this.putFilesBack(cp.id, { targets: pick.files }, this.state.conv?.id === conv.id ? this.state.conv : conv) : undefined;
+      return { apps: [...new Set(ran.done.map((d) => d.scope.appName))], left, ...(files ? { files } : {}), errors: [] };
+    }, none).catch((e: unknown) => none(errMessage(e)));
   }
 
   /** Undo a group of changes the agent made together (core/together.ts), newest first; what changed since, and what can't go back, stays and is said. */

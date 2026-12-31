@@ -7,7 +7,7 @@ import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { PageAfter } from "./pageafter/PageAfter";
 import { AutoChunkSentinel, Button, Chip, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Segmented, Skeleton, ZoomControl, ZoomRegion, useScrollEdges, Waiting, } from "@mini/kit";
 import { memo } from "preact/compat";
-import type { ComponentChild } from "preact";
+import type { ComponentChild, ComponentChildren } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
 import { runMayShare, runWasPrivate } from "../core/run-card";
@@ -72,11 +72,12 @@ import { replayLocked } from "./replayModel";
 import { replayLaterProps } from "./ReplayScrubber";
 import { RunAnnouncer } from "./RunAnnouncer";
 import { RunSummaryCard } from "./RunSummaryCard";
-import { Rewind } from "./RunReceipt";
+import { ReplyUndo } from "./ReplyUndo";
+import { replyAppSteps, takenBackIn } from "../core/reply-undo";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { AgentViewContext } from "./agents/view";
 import { shownRunStatus } from "./childRequests";
-import { Composer, LiveRunBody, NoModels, PRIVATE_CHIP, StatusPill, attIcon, chipIcon, chipLock, openRun, useCtl } from "./parts";
+import { type RunHooks, Composer, LiveRunBody, NoModels, PRIVATE_CHIP, StatusPill, attIcon, chipIcon, chipLock, openRun, useCtl } from "./parts";
 import { directionName, turnBranches, type TurnBranches } from "./run/branches";
 import { BranchBar, DirectionEnd, TryAfter, TurnVersions, canTryIn, tryFrom } from "./map/Directions";
 import { useDirectionPlace } from "./map/place";
@@ -265,6 +266,13 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
 
 /** The checkpoint of a run that changed files, if one is kept. */
 const rewindable = (conv: Conversation, runId: string) => conv.checkpoints?.find((cp) => cp.runId === runId && cp.files.length > 0);
+/** Undo under a reply: for the files and notes it changed, and for what it changed through apps. Not for a list of changes, whose card has its own. */
+function undoUnder(c: Controller, s: UiState, conv: Conversation, runId: string, more: { see?: ComponentChildren; after?: ComponentChildren }): Pick<RunHooks, "undo"> {
+  const run = s.runs[runId], kept = rewindable(conv, runId);
+  const cp = kept && !onlyInGroups(run?.steps ?? [], kept.files) ? kept : undefined;
+  if (!cp && !(run && (replyAppSteps(conv, run).length || takenBackIn(run).length))) return {};
+  return { undo: (listed: boolean) => <ReplyUndo key={runId} c={c} conv={conv} {...(run ? { run } : {})} {...(cp ? { cp } : {})} listed={listed} locked={!!s.sessions[conv.id]?.running} {...more} /> };
+}
 
 /** Why "Fork from here" waits: a fork copies the chat as it stands, so not while a run is adding to it. */
 const forkBlock = (s: UiState, conv: Conversation): string | undefined =>
@@ -970,8 +978,7 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <>{canTryIn(conv) && typeof c.branchChatFromItem === "function" && <TryAfter c={c} itemId={it.id} blocked={s.sessions[conv.id]?.running ? BRANCH_REASONS.busy : undefined} />}<MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       /></> } : {})}
-                    {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
-                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
+                    {...(v2 ? undoUnder(c, s, conv, it.runId, change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {}) : {})} />
                     {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
                     {s.workPanel?.w.outcome?.run === it.runId && !s.sessions[conv.id]?.running && !scrubbing && <LazyWorkDone key={`done-${it.runId}`} c={c} s={s} runId={it.runId} onCanvas={() => setSide("canvas")} />}
                     {!scrubbing && <AnswersLine c={c} s={s} conv={conv} runId={it.runId} last={i === conv.items.length - 1} />}

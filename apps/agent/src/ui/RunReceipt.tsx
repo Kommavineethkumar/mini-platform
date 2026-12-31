@@ -116,7 +116,7 @@ const redoNote = (r: ReapplyResult, noun: (m: number) => string): string =>
   [r.changed.length ? `Changed ${r.changed.length} ${noun(r.changed.length)} again.` : r.errors.length ? "" : "Nothing was changed again.", ...r.skipped.map((x) => `${x.path}: ${x.reason}`), ...r.errors].filter(Boolean).join(" ");
 
 /** Keep confirmed restores and left-alone items visible even when another restore or the chat record fails. */
-const undoNote = (r: RestoreFilesResult, noun: (m: number) => string, alreadyLeft: readonly RewindConflict[] = []): string => {
+export const undoNote = (r: RestoreFilesResult, noun: (m: number) => string, alreadyLeft: readonly RewindConflict[] = []): string => {
   const left = new Map<string, RewindConflict["reason"]>();
   for (const { path, action, reason } of [...alreadyLeft, ...(r.conflicts ?? [])]) left.set(JSON.stringify([path, action]), reason);
   const edited = [...left.values()].filter((reason) => reason === "modified_since_run").length;

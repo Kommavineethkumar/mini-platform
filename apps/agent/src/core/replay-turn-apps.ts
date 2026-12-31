@@ -15,7 +15,7 @@ import { worldSteps, type WorldStep } from "./replay-world";
 import type { AgentPlatform, Conversation, Run } from "./types";
 
 /** A step its app may take back: changed something in Mini with no kept copy, and its app named a way back. */
-const appTakeBackable = (s: WorldStep) => s.undo === "uncopied" && !!s.inverse && !s.outside && !s.simulated && !s.files.length;
+export const appTakeBackable = (s: WorldStep) => s.undo === "uncopied" && !!s.inverse && !s.outside && !s.simulated && !s.files.length;
 
 /**
  * The steps of the turns a rewind to just before message `itemId` sets aside (that message's turn and every later one)
