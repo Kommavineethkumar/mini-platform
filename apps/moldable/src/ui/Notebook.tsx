@@ -39,7 +39,7 @@ export function Notebook(p: SurfaceProps) {
   const focusAfter = useFocusAfter();
   const asked = useRef<HTMLElement | null>(null);
   const titleField = () => root.current?.querySelector<HTMLElement>(".sf-page .sf-toolbar input");
-  const [book] = useState(() => new PageBook(store, setPages, setUnsaved));
+  const [book] = useState(() => new PageBook(store, setPages, setUnsaved, (kept) => setProblem(`“${kept.title.trim() || "Untitled"}” could not be deleted, so it is still in your pages. Try again in a moment.`)));
   const loaded = useRef<Promise<void>>();
   /** Words of the person's own that a shared page could not take go into a page of their own, told once. */
   const [saved, setSaved] = useState<{ id: string; title: string }>();
