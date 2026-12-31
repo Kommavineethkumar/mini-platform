@@ -199,6 +199,15 @@ describe("the sheet", () => {
     expect(button("Start session")?.disabled).toBe(true);
   });
 
+  it("says that the list could not be opened, not that it is still opening", async () => {
+    await act(async () => { render(<App />, root); });
+    await settle();
+    await send(fromBoard());
+    expect(text()).toContain("The sessions here could not be opened, so nothing can be added. Close Creative, then try again.");
+    expect(text()).not.toContain("still opening");
+    expect(button("Start session")?.disabled).toBe(true);
+  });
+
   it("offers the lanes a running session has now", async () => {
     await mount([info("a")], { a: sharedRoom([], "k", live(null, "review")) });
     await send(fromBoard());

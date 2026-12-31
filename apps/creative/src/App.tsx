@@ -475,7 +475,7 @@ export function App() {
     if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
-  const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const offerBlocked = index.error ? "The sessions here could not be opened, so a new one cannot be started. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
   const startOffered = async (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => {
     const room = index.room, h = offer;
@@ -633,7 +633,7 @@ export function App() {
   );
 
   // Add to a session (AddToSession.tsx): a new session is listed first, then its board, or that of the session chosen, takes them in.
-  const addBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const addBlocked = index.error ? "The sessions here could not be opened, so nothing can be added. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so cards cannot be added. Ask for edit access." : null;
   const addCards = async (o: AddTo) => {
     const room = index.room, a = adding;
