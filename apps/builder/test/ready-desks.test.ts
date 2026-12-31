@@ -1,10 +1,23 @@
 // @vitest-environment happy-dom
 // Apps a team shares at a desk (Front desk, Access desk, Field jobs, Guest rooms): what was written down before is not lost by the next step.
 import { expect, it } from "vitest";
+import frontdesk from "../src/core/ready/pages/frontdesk";
 import hotel from "../src/core/ready/pages/hotel";
 import jobs from "../src/core/ready/pages/jobs";
 import { day } from "./readyDesk";
 import { drawn, type Kept, use } from "./readyHands";
+
+it("Front desk: a tick taken off by mistake comes back with who did it and when", { timeout: 30_000 }, () => use(frontdesk, async (by) => {
+  const job = by.kept.jobs?.add({ job: "Unlock the door", part: "Opening", days: "Every day" });
+  const tick = by.kept.ticks?.add({ job: job?.id, who: "Ana Costa", month: day(0).slice(0, 7), days: `${day(0).slice(8)} 00:01` });
+  await drawn();
+  await by.press("Done: Unlock the door");
+  expect(by.text("#day-done")).toBe("0 of 1 done");
+  expect(by.text("[data-mini-toast]")).toContain("Not done: Unlock the door");
+  await by.press("Undo");
+  expect(by.text("#day-done")).toBe("All done");
+  expect(by.kept.ticks?.get(tick?.id ?? "")).toMatchObject({ who: "Ana Costa", days: `${day(0).slice(8)} 00:01` });
+}));
 
 it("Field jobs: two jobs that have no day yet are not at the same time", { timeout: 30_000 }, () => use(jobs, async (by) => {
   const add = (what: string, v: object) => by.kept.jobs?.add({ what, at: "09:00", who: "Ben Hall", ...v });
