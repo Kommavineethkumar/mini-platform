@@ -39,7 +39,7 @@ import { comparisonShown } from "./comparisonShown";
 import { DiffLines } from "./DiffLines";
 import { numberColumns } from "./csvLook";
 import { checkpointNameShown } from "./checkpointName";
-import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
+import { inGroups, MoreMenu, roomFor, under, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
 import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu, type RowMenuHost } from "./handoff/useRowMenu";
@@ -145,6 +145,9 @@ type NameMode = "create" | "folder" | "rename" | "copy";
 type Filter = "all" | "files" | "folders" | "changed" | "pictures" | "recent" | "blocked";
 
 export const APP_NAME = "Files";
+/** What the rows of the folder's More wait under when there are many (MoreMenu.tsx). */
+const ABOUT_IT = "About this folder", TIDY_UP = "Tidy up", MAKE_KEEP = "Make or keep", THE_FOLDER = "Copy, move or mark it", BOOKMARKED = "Bookmarks";
+const FOLDER_MENU_ICONS = { [ABOUT_IT]: "info", [TIDY_UP]: "layers", [MAKE_KEEP]: "plus", [THE_FOLDER]: "folder", [BOOKMARKED]: "bookmark" };
 /** Saved folders shown in the bar's More before "More…": with the sort and Trash rows the menu stays at about ten rows. */
 const BOOKMARKS_SHOWN = 2;
 /** A table cell that is a number, an amount, a date or a time: kept on one line, its digits in columns. */
@@ -2575,18 +2578,19 @@ export function App() {
   // menu has it.
   const sortRows: MoreRow[] = inChanged || covered || views.on ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...overTime.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const freshRows = under(ABOUT_IT, fresh.rows);
+  const tools = [...(fresh.any ? freshRows : []), ...photos.rows, ...finder.rows, ...under(MAKE_KEEP, [...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows]), ...under(ABOUT_IT, ask.rows), ...under(TIDY_UP, [...names.rows, ...copies.rows]), ...under(ABOUT_IT, [...space.rows, ...overTime.rows]), ...under(MAKE_KEEP, [...zips.folderRows, ...keeping.rows]), ...(fresh.any ? [] : freshRows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...done.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
-  const folderItemRows: MoreRow[] = path ? [
-    ...flags.rows(path, "dir", "button"), ...collections.rows(path, "dir"), ...done.rows(path, "dir"),
+  const folderItemRows: MoreRow[] = path ? under(THE_FOLDER, [
+    ...flags.rows(path, "dir", "button"), ...collections.rows(path, "dir"), ...done.rows(path, "dir").map((row) => ({ ...row, label: "History of this folder…" })), // "History" above is of all folders
     { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
     { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
     ...toProject([{ path, kind: "dir" }]), ...across([{ path, kind: "dir" }]),
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
-  ] : [];
+  ]) : [];
   const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
   // Two bookmarks show, or one where a second would make the menu longer than its budget.
   const treeRows = inChanged || start.open || views.look !== "list" || views.grouped ? [] : tree.menu, changedRows = inChanged ? changed.rows : [];
@@ -2594,11 +2598,14 @@ export function App() {
   const bookmarksShown = bookmarkRows.length > BOOKMARKS_SHOWN && fixedRows + BOOKMARKS_SHOWN + 1 > MENU_ROWS ? 1 : BOOKMARKS_SHOWN;
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
   // Tidying is for every folder, so it waits behind "More…" and takes no room from what is used every day.
-  const folderExtra = [{ key: "add-folder", label: "Add a folder…", icon: "upload", disabled: itemBusy, onSelect: adding.chooseFolder } satisfies MoreRow, ...two.rows, ...(inChanged ? [] : changed.rows), ...(start.open ? [] : look.folderRows), ...tidy.rows, ...rules.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  const folderExtra = [{ key: "add-folder", label: "Add a folder…", icon: "upload", disabled: itemBusy, onSelect: adding.chooseFolder } satisfies MoreRow, ...two.rows, ...under(ABOUT_IT, [...(inChanged ? [] : changed.rows), ...(start.open ? [] : look.folderRows)]), ...under(TIDY_UP, [...tidy.rows, ...rules.rows, ...belongs.rows]), ...tools.slice(2),
+    ...under(MAKE_KEEP, [...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost))]), ...folderItemRows];
+  const restOfBookmarks = bookmarkRows.slice(bookmarksShown);
+  folderExtra.push(...(inGroups(folderExtra) ? under(BOOKMARKED, restOfBookmarks) : restOfBookmarks));
   folderExtra.push(...start.rows, { key: "keys", label: "Keyboard shortcuts", icon: "keyboard", onSelect: () => setKeysOpen(true) });
   // The terminal is for few people: it comes last.
   if (folderConfirmed) folderExtra.push(terminalRow(path, "dir"));
-  const folderActions = <>{two.back}{!start.open && !panelUp && views.bar(usualOrder)}{layouts.plus ?? <IconButton icon="plus" label="New file" shortcut={formatShortcut("Mod+N")} onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={folderGroups} extra={folderExtra} news={shelf.news} /></>;
+  const folderActions = <>{two.back}{!start.open && !panelUp && views.bar(usualOrder)}{layouts.plus ?? <IconButton icon="plus" label="New file" shortcut={formatShortcut("Mod+N")} onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={folderGroups} extra={folderExtra} icons={FOLDER_MENU_ICONS} news={shelf.news} /></>;
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const past = changed.history(file); // History of this file (Labs: changed/)
     if (changed.gone) return { groups: [past], extra: [] };
