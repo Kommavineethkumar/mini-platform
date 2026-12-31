@@ -4,11 +4,12 @@ import { askedOn, pageAnswers, usedBy, type Asked, type Used } from "../core/que
 import { isCode, pageMark, type PageRun, type Stopped } from "../core/pageRuns";
 import type { Session } from "../core/session";
 import type { Snippet } from "../core/notebook";
-import { useSignals } from "./hooks";
+import { useSignals, type Signal } from "./hooks";
 
 /** `source`: what ran, to tell when the snippet has changed since. `used`: the answers on the page that its result comes from. */
 export type SnippetRun = { source: string; used: Used } & (
   | { state: "running" }
+  | { state: "stopped"; printed: string[] }
   | { state: "done"; ms: number; printed: string[]; value: unknown }
   | { state: "error"; message: string; line: number; printed: string[] });
 
@@ -20,14 +21,17 @@ export function useSnippetRuns(session: Session) {
   const [runs, setRuns] = useState<Record<string, SnippetRun>>({});
   const signal = useSignals();
   const last = useRef(runs);
+  /** What stops each snippet that is running, or waits for its turn. */
+  const going = useRef(new Map<string, Signal>());
   const put = (id: string, run: SnippetRun) => { last.current = { ...last.current, [id]: run }; setRuns(last.current); };
 
   // `origin` is the snippet id, so running a snippet again replaces only its own examples.
   async function exec(s: Snippet, snippets: Snippet[], asked: Asked, stop = signal()): Promise<SnippetRun> {
     const used = usedBy(s, snippets, asked, (id) => last.current[id]?.used), of = { source: s.source, used };
     put(s.id, { ...of, state: "running" });
+    going.current.set(s.id, stop);
     const o = await session.run(s.source, { origin: s.id, signal: stop, given: asked.values });
-    const run: SnippetRun = o.result.ok
+    const run: SnippetRun = stop.aborted ? { ...of, state: "stopped", printed: o.printed } : o.result.ok
       ? { ...of, state: "done", ms: o.ms, printed: o.printed, value: o.result.value }
       : { ...of, state: "error", message: o.result.error.message, line: o.result.error.line, printed: o.printed };
     put(s.id, run);
@@ -59,5 +63,8 @@ export function useSnippetRuns(session: Session) {
     return { mark: pageMark(snippets), ...(given && { given }), scripts: snippets.filter(isCode).length, failed, stopped: failed.length, examples: examples.length, passed: examples.filter((e) => e.status === "pass").length };
   }
 
-  return { runs, run, runPage };
+  /** Of a page that is being run, the scripts after it do not run either. */
+  const stop = (id: string) => { const now = going.current.get(id); if (now) now.aborted = true; };
+
+  return { runs, run, runPage, stop };
 }

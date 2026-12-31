@@ -12,6 +12,7 @@ interface Props {
   older?: string;
   /** What it had no answer for, in words. */
   missing?: string;
+  onStop(): void;
   session: Session;
   onInspect: Inspect;
   /** One more run with a result of the same kind: it takes the last one's place without moving. */
@@ -20,10 +21,11 @@ interface Props {
   pin?: { again: boolean; onPress(): void };
 }
 
-export function SnippetResult({ run, changed, older, missing, session, onInspect, again, pin }: Props) {
+export function SnippetResult({ run, changed, older, missing, onStop, session, onInspect, again, pin }: Props) {
   const old = (changed || older || missing) && <p class="sf-muted" dir="auto">{(changed || older) && <Icon name="refresh" size={14} />} {changed ? "Changed since you ran it. This result is from before." : older || missing}</p>;
-  if (run.state === "running") return <p role="status" class="sf-muted"><Spinner /> Running…</p>;
+  if (run.state === "running") return <p class="sf-muted"><Spinner /> <span role="status">Running…</span> <Button size="sm" icon="stop" onClick={onStop}>Stop</Button></p>;
   const printed = run.printed.length > 0 && <pre class="sf-printed" aria-label="Printed">{run.printed.join("\n")}</pre>;
+  if (run.state === "stopped") return <div class="sf-result"><p role="status" class="sf-muted">Stopped.</p>{printed}</div>;
   if (run.state === "error") {
     return (
       <div class="sf-result">

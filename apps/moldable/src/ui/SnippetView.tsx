@@ -28,6 +28,7 @@ interface Props {
   /** What the person may do to it. Left out where the page may only be read. */
   edits?: { write(source: string, from: string): void; move(by: -1 | 1): void; duplicate(): void; remove(): void; /** What its question asks. */ changeQuestion(): void };
   onRun(): void;
+  onStop(): void;
   session: Session;
   onInspect: Inspect;
   onOpenTitle(title: string): void;
@@ -97,7 +98,7 @@ export function SnippetView(p: Props) {
         : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}
-      <Room shows={room.shows}>{p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} older={p.answers?.older} missing={p.answers?.missing} session={p.session} onInspect={p.onInspect} again={room.again}
+      <Room shows={room.shows}>{p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} older={p.answers?.older} missing={p.answers?.missing} onStop={p.onStop} session={p.session} onInspect={p.onInspect} again={room.again}
         pin={shared?.onPin && { again: shared.pins.some((x) => x.mine), onPress: shared.onPin }} />}</Room>
       {s.kind === "example" && p.examples.length > 0 && (
         <ul class="sf-ex-list" aria-label="Examples in this snippet">
