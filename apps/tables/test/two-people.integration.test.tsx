@@ -89,6 +89,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one table, two people in it and one who
     await until("nothing left to bring back", () => document.querySelector("[role=dialog]")?.textContent?.includes("Nothing was deleted"));
     await inDialog("Close");
 
+    // After very many rows put in at one spot there is no key left there. Ben puts one in while Asha writes in the row beside it.
+    const again = await vic.mini.collab.room("tables", { presenceMs: 0 }), room = `table-${again.entries()[0]?.id.slice(2)}`, full = await ben.mini.collab.room<Record<string, string>>(room, { presenceMs: 0 });
+    const [first, second] = ["Train", "Tent"].map((name) => full.entries().find((e) => e.value.c0 === name)), low = first?.value.o ?? "", long = `${low}${"0".repeat(198 - low.length)}11`;
+    if (!second) throw new Error("no row");
+    await full.update(second.id, { ...second.value, o: long }, { base: second.value });
+    await until("the long key at Ben's", () => ben.desk && full.entries().some((e) => e.value.o === long));
+    await new Promise((r) => setTimeout(r, 300));
+    ben.root.querySelectorAll(".tb-row")[0]?.querySelector(".tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await Promise.all([inMenu("Duplicate row"), full.update(second.id, { ...second.value, o: long, c2: "99" }, { base: { ...second.value, o: long } })]);
+    for (const p of [asha, ben, vic]) await p.showing(["Train||120", "Train||120", "Tent|Asha|99", "Food and drinks||"]);
+    expect(full.entries().every((e) => e.value.o.length < 61)).toBe(true);
+    await ben.press("More"); await inMenu("Undo");
+    for (const p of [asha, ben, vic]) await p.showing(["Train||120", "Tent|Asha|99", "Food and drinks||"]);
+    again.close(); full.close();
+
     // Ben did not share it, so he cannot take it off. Asha does.
     await ben.press("More");
     await until("Ben's menu", () => document.querySelector("[role=menuitem]"));
