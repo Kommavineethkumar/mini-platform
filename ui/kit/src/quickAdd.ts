@@ -503,7 +503,8 @@ function timerFrom(line: string, r: Reading): QuickReminder | null {
   const first = NAMED_TIMER.exec(line), last = first ? null : NAMED_LAST.exec(line), name = first?.[1] ?? last?.[DURATION_GROUPS + 2];
   if (name) return timerFrom(`timer ${line.match(new RegExp(DURATION, "i"))?.[0] ?? ""} ${name}`, r);
   // "Timer 10" is ten minutes.
-  const m = TIMER.exec(line = line.replace(/(\btimer\s+(?:for\s+)?[1-9]\d{0,2})$/i, "$1 min"));
+  if (/\btimer\s+(?:for\s+)?[1-9]\d{0,2}$/i.test(line)) return timerFrom(`${line} min`, r);
+  const m = TIMER.exec(line);
   if (!m) return null;
   let minutes = minutesOf(m.slice(1, DURATION_GROUPS + 2)), rest = line.slice(m[0].length);
   if (minutes === null) {
