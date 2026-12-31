@@ -122,6 +122,7 @@ const REASONS: Record<LeftReason, [one: string, many: string]> = {
   start: ["is what an account began with", "are what an account began with"],
   excluded: ["was marked as not counted", "were marked as not counted"],
   kind: ["does not say whether it was spent", "do not say whether they were spent"],
+  failed: ["did not go through", "did not go through"],
 };
 
 /** "43 entries to add, from 1 March to 30 April, ₹32,400 in all." */

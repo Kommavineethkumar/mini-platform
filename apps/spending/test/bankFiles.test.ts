@@ -95,6 +95,17 @@ describe("a bank's file", () => {
     expect(read(file("Expense", "Income", "2026-12-03,To savings,Transfer,300.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"]], left: ["in", "move"] });
     expect(read(file("Debit", "Credit", "2026-12-03,Card,Fee,3.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"], ["2026-12-03", 300, "Card"]], left: ["in"] });
   });
+  it("leaves out a payment that its status says did not go through", () => {
+    const text = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,Current,2026-12-01 10:00:00,2026-12-02 10:00:00,Shop,-12.50,0.00,EUR,COMPLETED,87.50\nCARD_PAYMENT,Current,2026-12-01 11:00:00,,Hotel,-200.00,0.00,EUR,REVERTED,\nCARD_PAYMENT,Current,2026-12-03 11:00:00,,Cafe,-3.00,0.00,EUR,PENDING,\n";
+    expect(read(text, EUR)).toEqual({ rows: [["2026-12-02", 1250, "Shop"]], left: ["failed", "date"] });
+    const upi = "Date,Paid to,Amount,Transaction Status\n01/12/2026,Tea stall,20,SUCCESS\n01/12/2026,Tea stall,20,Failed\n02/12/2026,Auto,90,Cancelled\n";
+    expect(read(upi, INR)).toMatchObject({ rows: [["2026-12-01", 2000, "Tea stall"]], left: ["failed", "failed"] });
+  });
+  it("knows the two columns of amounts of banks in Spain, Italy and Portugal, whichever comes first", () => {
+    for (const head of ["Fecha;Concepto;Abono;Cargo", "Data;Descrizione;Entrate;Uscite", "Data;Descrição;Entrada;Saída"]) {
+      expect(read(`${head}\n30/12/2026;Sueldo;2.000,00;\n31/12/2026;Tienda;;12,50\n`, EUR), head).toEqual({ rows: [["2026-12-31", 1250, "Tienda"]], left: ["in"] });
+    }
+  });
   it("finds the separator when the words are full of commas", () => {
     const text = "Datum;Verwendungszweck;Betrag\n01.02.2026;Laden, Berlin, Mitte, DE, EC, Karte;-12,50\n02.02.2026;A, B, C, D;-1.234,56\n";
     expect(read(text, EUR).rows).toEqual([["2026-02-01", 1250, "Laden, Berlin, Mitte, DE, EC, Karte"], ["2026-02-02", 123_456, "A, B, C, D"]]);
@@ -123,6 +134,11 @@ describe("a bank's file", () => {
 });
 
 describe("the app's own file", () => {
+  it("is read again after a spreadsheet wrote its amounts with a comma, and never takes one for thousands", () => {
+    const own = (amount: string) => read(`Date;Description;Category;Amount spent;Currency;Note\n31.12.2026;Lunch;Food;${amount};EUR;\n`, EUR);
+    expect([own("12,5").rows[0]?.[1], own("-1200,05").rows[0]?.[1], own("1200").rows[0]?.[1]]).toEqual([1250, 120_005, 120_000]);
+    expect(own("1,000").left).toEqual(["amount"]);
+  });
   const words = ["=SUM(A1:A9)", "+1 pizza", "-2 beers", "@home", "'quoted'", "'=not a formula", "Tea, \"green\"; milk", "चाय और समोसा ☕🎉", "a|b", "", "31/12/99"];
   it("comes back with the same amounts, days and words, and adds nothing the second time", () => {
     for (const [cash, amounts] of [[USD, [1, 999_999_999_999, 105, 50]], [{ code: "JPY", scale: 0 }, [1, 9_999_999_999, 1200]], [{ code: "KWD", scale: 3 }, [1, 9_999_999_999_999, 1234, 500]], [{ code: "USD", scale: 3 }, [1, 1234, 12_500]]] as [Cash, number[]][]) {

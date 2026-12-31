@@ -3,7 +3,7 @@
 
 export type Way = "debit" | "credit";
 
-export type LeftReason = "date" | "amount" | "in" | "zero" | "currency" | "move" | "start" | "excluded" | "kind";
+export type LeftReason = "date" | "amount" | "in" | "zero" | "currency" | "move" | "start" | "excluded" | "kind" | "failed";
 
 export interface RawRow {
   line: number;

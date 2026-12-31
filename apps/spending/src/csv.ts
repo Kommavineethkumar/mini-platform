@@ -92,19 +92,22 @@ function readCells(text: string, between: string): Line[] {
 
 // ------------------------------------------------------------------ in: columns
 
-type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note";
+type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note" | "status";
 /** Column names, the best first. A name also counts when the header starts with it ("Amount (INR)"). */
 const NAMES: Record<Column, readonly string[]> = {
   date: ["transaction date", "txn date", "tran date", "trans. date", "trans date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "buchungsdatum", "buchung", "datum", "fecha", "data contabile", "data operazione", "data", "dato", "dateop", "bokforingsdag", "value date"],
   what: ["description", "transaction description", "details", "transaction details", "narration", "narrative", "particulars", "transaction remarks", "payee", "merchant", "partner name", "name", "what", "title", "memo", "text", "reference", "verwendungszweck", "vorgang/verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle", "descrizione", "descricao", "naam/omschrijving", "naam tegenpartij", "omschrijving", "tekst"],
   amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "importo", "valor", "bedrag", "belopp", "beløb", "umsatz", "sum", "value"],
-  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito"],
-  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito"],
+  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito", "cargo", "cargos", "uscite", "saida", "saidas"],
+  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito", "abono", "abonos", "entrate", "entrada", "entradas"],
   kind: ["cr/dr", "dr/cr", "debit/credit", "credit/debit", "soll/haben", "af bij", "af/bij", "type", "transaction type"],
   category: ["category", "kategorie", "categoria", "categorie"],
   currency: ["currency", "ccy", "wahrung", "moneda", "devise"],
   note: ["note", "notes"],
+  status: ["status", "state", "transaction status", "payment status"],
 };
+/** What a status says of a payment that took no money in the end. One that is pending did, or will. */
+const NOT_PAID = /^(?:(?:payment|transaction) )?(?:failed|failure|declined|rejected|reverted|reversed|cancell?ed|voided|expired|unsuccessful)$/i;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -113,7 +116,7 @@ function columnsOf(header: readonly string[]): Partial<Record<Column, number>> {
   const out: Partial<Record<Column, number>> = {};
   const taken = new Set<number>();
   // "Debit/Credit" is one column that says which way the money went, so it is looked for before "Debit".
-  for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note"] as const) {
+  for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note", "status"] as const) {
     const exact = NAMES[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
     const starts = NAMES[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b(?! card)`).test(c))).find((i) => i >= 0);
     const at = exact ?? starts;
@@ -230,9 +233,9 @@ function inOtherMoney(cell: string, cash: Cash): boolean {
   return (sign !== undefined && !symbol.includes(sign)) || (isCurrency(code) && code !== cash.code) || (dollars !== undefined && dollars !== symbol && !cash.code.startsWith(dollars.slice(0, -1)));
 }
 
-/** The amounts of a file this app made: always a point for the decimals, never a separator for thousands. */
+/** The amounts of a file this app made: a point for the decimals, never a separator for thousands. A spreadsheet that saved it again may have made the point a comma: "12,5". */
 function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
-  const m = /^(-?)(\d{1,10})(?:\.(\d{1,3}))?$/.exec(cell);
+  const m = /^(-?)(\d{1,10})(?:\.(\d{1,3}))?$/.exec(cell.replace(/,(?=\d{1,2}$)/, "."));
   if (!m || /[1-9]/.test((m[3] ?? "").slice(cash.scale))) return null;
   return { minor: Number(m[2]) * 10 ** cash.scale + Number((m[3] ?? "").slice(0, cash.scale).padEnd(cash.scale, "0") || "0"), minus: m[1] === "-" };
 }
@@ -320,7 +323,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   // "Amount (USD)" says it for every row.
   const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
   const rows = data.map((l) => ({
-    ...(otherHead ? { skip: "currency" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    ...(otherHead ? { skip: "currency" as const } : !own && NOT_PAID.test(cell(l, "status")) ? { skip: "failed" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));
