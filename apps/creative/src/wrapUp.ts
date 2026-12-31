@@ -22,6 +22,7 @@ import {
 } from "./model";
 import { recapParts, type RecapPart, type StillOpen } from "./recapOrder";
 import type { ActionView } from "./actionItems";
+import { ME } from "./rooms";
 import { dayMonth } from "./whoWhen";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -152,8 +153,10 @@ export function creditsOf(
   const writer = (c: CardView | undefined) => (c ? (c.card.by?.id ?? (c.card.fromApp ? `app:${c.card.fromApp.app}` : undefined)) : undefined);
   const roles = new Map<string, string[]>();
   const give = (id: string | undefined, role: string) => { if (id && people.has(id)) roles.set(id, [...(roles.get(id) ?? []), role]); };
-  if (opts.host && people.has(opts.host.id)) give(opts.host.id, ROLE.host);
-  else if (opts.host) { get(opts.host.id, opts.host.name, Number.MAX_SAFE_INTEGER); give(opts.host.id, ROLE.host); }
+  // In a personal space the session's host has the SDK's own id and no name, and the cards are by `ME`: one and the same person.
+  const host = opts.host?.id === "local" ? ME : opts.host;
+  if (host && !people.has(host.id)) get(host.id, host.name, Number.MAX_SAFE_INTEGER);
+  give(host?.id, ROLE.host);
   give(writer(cards[0]), ROLE.first);
   if (!opts.veiled) {
     const top = [...cards].sort(byVotes);

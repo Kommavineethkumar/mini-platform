@@ -29,6 +29,17 @@ const entries: Entry<Item>[] = [
 ];
 const board = boardOf(entries, "brainstorm", "a");
 
+describe("a session of one", () => {
+  it("credits the one person once: who hosts on this device alone is who wrote the cards", () => {
+    const me = { id: "me", name: "You" };
+    const mine = [card("1", me, "ideas", 0)];
+    const all = creditsOf(mine, boardOf(mine, "brainstorm", "me"), { veiled: false, host: { id: "local", name: "" } });
+    expect(all.map((c) => [c.id, c.name])).toEqual([["me", "You"]]);
+    expect(all[0]?.roles).toContain(ROLE.host);
+    expect(madeByText(all)).toBe("Made by You");
+  });
+});
+
 describe("the switch", () => {
   it("is on only when the setting is exactly true", () => {
     expect(wrapUpLab({ labsWrapUp: true })).toBe(true);
