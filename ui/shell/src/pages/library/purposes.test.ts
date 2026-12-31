@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isEnginePack } from "./logic";
-import { matchesPurpose, purposeChips, purposesOf, PURPOSES_FROM } from "./purposes";
+import { matchesPurpose, purposeChips, purposesOf, purposeWords, PURPOSES_FROM } from "./purposes";
 
 const app = (packageId: string, o: Partial<Parameters<typeof purposesOf>[0]> = {}) => ({ packageId, category: "productivity", description: "", ...o });
 
@@ -18,6 +18,13 @@ describe("purposesOf", () => {
       return m.kind === "pack" || isEnginePack({ manifest: m }) || purposesOf({ packageId: m.id, category: m.category ?? "other", description: m.description ?? "", kind: m.kind }).length ? [] : [m.id];
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names the category on an app's page in the words of the chips", () => {
+    expect(purposeWords(app("dev.mini.workouts"))).toBe("Home and life");
+    expect(purposeWords(app("dev.mini.bills"))).toBe("Home and life, Money");
+    expect(purposeWords(app("com.acme.thing", { category: "other" }))).toBe("Other");
+    expect(purposeWords(app("com.acme.dark", { kind: "pack", category: "appearance" }))).toBe("Appearance");
   });
 
   it("reads another maker's app by its category and its own words", () => {
