@@ -20,14 +20,14 @@ it("previews the chord on each platform and saves only on Save", async () => {
   const onSave = vi.fn(async () => true);
   act(() => render(h(ShortcutField, { value: "Shift+Super+Space", onSave, onReset: () => {} }), root));
   act(() => { button("Change").click(); });
-  press({ key: "M", code: "KeyM", ctrlKey: true, altKey: true });
+  press({ key: "U", code: "KeyU", ctrlKey: true, altKey: true });
   expect(onSave).not.toHaveBeenCalled();
-  expect(preview()?.textContent).toContain("macOS⌃⌥M");
-  expect(preview()?.textContent).toContain("WindowsCtrl+Alt+M");
-  expect(preview()?.textContent).toContain("LinuxCtrl+Alt+M");
+  expect(preview()?.textContent).toContain("macOS⌃⌥U");
+  expect(preview()?.textContent).toContain("WindowsCtrl+Alt+U");
+  expect(preview()?.textContent).toContain("LinuxCtrl+Alt+U");
   await act(async () => { button("Save").click(); });
   await settle();
-  expect(onSave).toHaveBeenCalledWith("Ctrl+Alt+KeyM");
+  expect(onSave).toHaveBeenCalledWith("Ctrl+Alt+KeyU");
   expect(preview()).toBeNull();
   expect(findButton("Change")).toBeDefined();
 });
@@ -83,4 +83,18 @@ it("stops when the person leaves it, by Tab or by a press somewhere else, and ta
   const letter = new KeyboardEvent("keydown", { key: "a", code: "KeyA", cancelable: true });
   act(() => { window.dispatchEvent(letter); });
   expect(letter.defaultPrevented).toBe(false);
+});
+
+it("does not take a key that something else has, and says what has it", async () => {
+  act(() => render(h(ShortcutField, { value: "F9", onSave: async () => true, onReset: () => {} }), root));
+  await settle();
+  act(() => { button("Change").click(); });
+  press({ key: "k", code: "KeyK", ctrlKey: true }); // the command bar
+  expect(root.textContent).toMatch(/Ctrl\+K is the key for .+\. Press another\./);
+  press({ key: "c", code: "KeyC", ctrlKey: true });
+  expect(root.textContent).toContain("Ctrl+C belongs to ");
+  expect(findButton("Save")).toBeUndefined();
+  // The one it came with is always there to go back to.
+  press({ key: " ", code: "Space", ctrlKey: true, shiftKey: true });
+  expect(findButton("Save")).toBeDefined();
 });
