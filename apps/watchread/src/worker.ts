@@ -4,12 +4,12 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { addDays, dateText, isDay, localDay, yearOf } from "./days";
 import { findScreen, goalWidget, placeKey, underwayWidget } from "./glances";
-import { GOAL_KINDS, type GoalKind, goalName, type Goals, type GoalStand, goalWords, readGoals, standsOf, withGoals } from "./goals";
+import { GOAL_KINDS, type GoalKind, goalName, type Goals, goalsOver, type GoalStand, goalWords, readGoals, standsOf, withGoals } from "./goals";
 import type { Given } from "./listFile";
 import { asWritten, compareRows, KIND_WORD, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, upNextOf, type Year, yearsOf } from "./rows";
 import {
-  asGiven, fieldsBack, findByName, fold, KINDS, LENGTHS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
-import { holds, latestFirst, readThoughts, type Thought, thoughtsGiven, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
+  asGiven, fieldsBack, findByName, fold, KINDS, LENGTHS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, titleOver, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
+import { holds, latestFirst, readThoughts, type Thought, thoughtsGiven, type ThoughtFields, thoughtFields, THOUGHTS_MAX, thoughtsOver, withThought } from "./thoughts";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
 
@@ -119,7 +119,7 @@ async function change(ctx: WorkerCtx, id: string, make: (t: Title) => Title): Pr
     if (made === now.title) return { before: made, after: made };
     // Changed by the person: it stays when the import that brought it is taken back.
     const { in: _in, ...after } = made, key = keyOf(after);
-    if (await swap(ctx, { [now.key]: now.value }, { [key]: after }, key === now.key ? [] : [now.key])) return { before: now.title, after };
+    if (await swap(ctx, { [now.key]: now.value }, { [key]: titleOver(now.value, now.title, after) }, key === now.key ? [] : [now.key])) return { before: now.title, after };
   }
   throw problem("This title is being changed somewhere else. Try again in a moment.", "conflict");
 }
@@ -139,7 +139,7 @@ async function changeEach(ctx: WorkerCtx, ids: readonly string[], make: (t: Titl
   for (const some of chunks(ids, SWAP)) {
     for (let i = 0; ; i++) {
       const there = (await stored(ctx, some)).map((s) => ({ ...s, made: make(s.title) })).filter((s) => s.made !== s.title);
-      if (!there.length || await swap(ctx, Object.fromEntries(there.map((s) => [s.key, s.value])), Object.fromEntries(there.map((s) => [s.key, s.made])))) { done.push(...there.map((s) => s.title.id)); break; }
+      if (!there.length || await swap(ctx, Object.fromEntries(there.map((s) => [s.key, s.value])), Object.fromEntries(there.map((s) => [s.key, titleOver(s.value, s.title, s.made)])))) { done.push(...there.map((s) => s.title.id)); break; }
       if (i >= TRIES) throw problem("Your titles are being changed somewhere else. Try again in a moment.", "conflict");
     }
   }
@@ -170,11 +170,11 @@ const standsIn = (t: Title, day: string): string => (t.state === "finished" ? `f
 
 // ---------------------------------------------------------------- deleted titles wait 30 days
 
-interface Bin { on: string; title: Title }
+interface Bin { on: string; title: Title; /** As it is stored, with what cannot be read here. */ stored: object }
 async function readBin(ctx: WorkerCtx): Promise<{ key: string; bin: Bin }[]> {
   return (await readUnder(ctx, BIN)).flatMap(({ key, value }) => {
     const v = value as { on?: unknown; title?: { state?: unknown } } | null, state = STATES.find((s) => s === v?.title?.state), title = state && readTitle(v?.title, state);
-    return title && isDay(v?.on) ? [{ key, bin: { on: v.on, title } }] : [];
+    return title && isDay(v?.on) ? [{ key, bin: { on: v.on, title, stored: v.title as object } }] : [];
   });
 }
 
@@ -187,7 +187,7 @@ async function remove(ctx: WorkerCtx, ids: readonly string[]): Promise<Title[]> 
   for (const some of chunks(ids, SWAP)) {
     const there = await stored(ctx, some);
     // In one step: a title is never in neither place.
-    if (there.length && !await swap(ctx, Object.fromEntries(there.map((t) => [t.key, t.value])), Object.fromEntries(there.map(({ title }) => [BIN + title.id, { v: 1, on: day, title }])), there.map((t) => t.key))) throw problem("One of these is being changed somewhere else. Try again in a moment.", "conflict");
+    if (there.length && !await swap(ctx, Object.fromEntries(there.map((t) => [t.key, t.value])), Object.fromEntries(there.map(({ title, value }) => [BIN + title.id, { v: 1, on: day, title: { ...value as object, state: title.state } }])), there.map((t) => t.key))) throw problem("One of these is being changed somewhere else. Try again in a moment.", "conflict");
     gone.push(...there.map((t) => t.title));
   }
   if (!gone.length) throw notThere();
@@ -200,8 +200,8 @@ async function changeThoughts<T>(ctx: WorkerCtx, id: string, make: (all: Thought
   const key = SAID + id;
   for (let i = 0; i < TRIES; i++) {
     const value = await get(ctx, key), { all, made } = make(readThoughts(value));
-    const checks = { [key]: value === null || value === undefined ? { present: false } : { present: true, value } };
-    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: all.length ? { [key]: { v: 1, items: all } } : {}, deleteKeys: all.length ? [] : [key] })).swapped) return made;
+    const checks = { [key]: value === null || value === undefined ? { present: false } : { present: true, value } }, items = thoughtsOver(value, all);
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: items.length ? { [key]: { v: 1, items } } : {}, deleteKeys: items.length ? [] : [key] })).swapped) return made;
   }
   throw problem("This is being changed somewhere else. Try again in a moment.", "conflict");
 }
@@ -290,7 +290,7 @@ export default defineWorker<Actions>({
   async "watchread.restore.v1"(input, ctx) {
     const ids = new Set(Array.isArray(input?.ids) ? input.ids.map(String) : []), back = (await readBin(ctx)).filter(({ bin }) => ids.has(bin.title.id));
     if (!back.length) throw problem("That was deleted for good, or is already back.", "not_found");
-    for (const some of chunks(back, SWAP)) await swap(ctx, {}, Object.fromEntries(some.map(({ bin }) => [keyOf(bin.title), bin.title])), some.map(({ key }) => key));
+    for (const some of chunks(back, SWAP)) await swap(ctx, {}, Object.fromEntries(some.map(({ bin }) => [keyOf(bin.title), bin.stored])), some.map(({ key }) => key));
     return { names: back.map(({ bin }) => bin.title.name) };
   },
 
@@ -329,7 +329,7 @@ export default defineWorker<Actions>({
       const stored = await get(ctx, GOALS), all = readGoals(stored), was = Object.fromEntries(touched.map((k) => [k, all[year]?.[k] ?? 0]));
       if (!isStill(expected, was)) throw problem(`Your goals for ${year} were changed again since, so they were left as they are.`, "conflict");
       const next = withGoals(all, year, given), now = Object.fromEntries(touched.map((k) => [k, next[year]?.[k] ?? 0]));
-      const value = { v: 1, years: next }, same = JSON.stringify(was) === JSON.stringify(now);
+      const value = goalsOver(stored, next, year, touched), same = JSON.stringify(was) === JSON.stringify(now);
       if (!same) {
         const checks = { [GOALS]: stored === null || stored === undefined ? { present: false } : { present: true, value: stored } };
         if (!(await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { [GOALS]: value }, deleteKeys: [] })).swapped) continue;
