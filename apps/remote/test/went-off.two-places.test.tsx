@@ -1,6 +1,7 @@
 /** @vitest-environment happy-dom */
 // A reminder that came is on the phone and on the computer at once, and is answered on either. The computer here keeps reminders by the
 // real rules (apps/platform/src/reminders.ts) on a small stand-in for the host's timer and storage.
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -20,6 +21,12 @@ function computer() {
     if (capability === "notify") return {};
     if (capability === "storage.kv") {
       if (op === "get") return { value: structuredClone(kv.get(String(a.key)) ?? null) };
+      if (op === "compareExchange") {
+        const key = String(a.key), was = a.expected as { present: boolean; value?: unknown }, next = a.replacement as { present: boolean; value?: unknown };
+        const swapped = was.present ? kv.has(key) && isDeepStrictEqual(kv.get(key), was.value) : !kv.has(key);
+        if (swapped) { if (next.present) kv.set(key, structuredClone(next.value)); else kv.delete(key); }
+        return { swapped };
+      }
       if (op === "set") kv.set(String(a.key), structuredClone(a.value)); else kv.delete(String(a.key));
       return {};
     }
