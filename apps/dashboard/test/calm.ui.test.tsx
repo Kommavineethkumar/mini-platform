@@ -28,7 +28,7 @@ afterEach(() => { render(null, root); store?.dispose(); store = undefined; aud =
 
 const app = (id: string, widget: string): Instance => ({ id, ref: { t: "app", app: "dev.mini.notes", widget }, size: "m" });
 const DECLS = [decl("dev.mini.notes", "one"), decl("dev.mini.notes", "two")];
-const say = (title: string): WidgetData => ({ kind: "list", title: "Notes", updatedAt: Date.now(), items: [{ title }] });
+const say = (title: string): WidgetData => ({ kind: "list", title: "Notes", updatedAt: Date.now(), items: [{ title }, { title: "Milk" }, { title: "Bread" }] });
 const ITEMS: Instance[] = [app("a", "one"), app("b", "two"), { id: "c", ref: { t: "builtin", id: "clock" }, size: "s" }, { id: "n", ref: { t: "builtin", id: "needs-you" }, size: "m" }];
 const calm = (id: string) => root.querySelector(`section.w[data-id="${id}"]`)?.getAttribute("data-calm") ?? null;
 const line = () => root.querySelector(".calm-line")?.textContent ?? "";

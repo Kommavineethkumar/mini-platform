@@ -51,6 +51,14 @@ describe("what is worked out", () => {
     expect(canLook({ t: "action", app: "x", action: "y", label: "z" }, {}, "full")).toBe(false);
   });
 
+  it("does not offer it where the card shows all there is", () => {
+    const ref = ITEMS[0].ref, look = (d: Partial<WidgetData>, size: "s" | "m" | "l" = "m") => canLook(ref, d, "full", size);
+    const list = (n: number, title = "Milk"): Partial<WidgetData> => ({ kind: "list", items: Array.from({ length: n }, () => ({ title })) });
+    expect([look({ kind: "metric", value: 4 }), look({ kind: "progress", progress: { value: 1, max: 3 } }), look({ kind: "chart", series: [] }), look({ kind: "markdown", markdown: "All quiet." })]).toEqual([false, false, false, false]);
+    expect([look(list(2)), look(list(3)), look(list(2), "s"), look(list(6), "l"), look(list(7), "l"), look(list(1, "A title so long that no card has the room to show the whole of it on one line"))]).toEqual([false, true, true, false, true, true]);
+    expect([look(CHART), look({ kind: "table", rows: [["a", 1], ["b", 2], ["c", 3]] }), look({ kind: "progress", progress: { value: 1, max: 9 }, items: (list(8).items) })]).toEqual([true, true, true]);
+  });
+
   it("lists every point of a chart, with gaps, and tells moments of one day apart", () => {
     expect(chartValues(CHART.series ?? [])).toEqual({ columns: ["Written", "Cut"], rows: [{ key: "Mon", x: "Mon", values: [1200, null] }, { key: "Tue", x: "Tue", values: [900, 40] }] });
     const t = new Date(2026, 0, 5, 9).getTime();

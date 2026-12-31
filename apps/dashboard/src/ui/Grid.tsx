@@ -114,7 +114,7 @@ const Card = pure(function Card({ inst, ctl, index, total, why, auto = inst.id, 
   const pin = isPin(inst.ref);
   const title = chosenTitle(store, inst, (pin ? pinHeading(store, inst) : inst.title) ?? (inst.ref.t === "builtin" ? spec?.title : undefined) ?? (data && inst.ref.t !== "builtin" ? data.title : undefined) ?? store.titleOf(inst), data);
   const sizes = store.sizesOf(inst);
-  const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
+  const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level, inst.size);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
   const part = editing && store.dayParts.on ? store.dayParts.partOf(inst) : undefined; // A dashboard for each part of the day (Labs)
   const kept = store.projectTiles.keptOf(inst); // Only in one project: marked while editing, where every project's tiles show

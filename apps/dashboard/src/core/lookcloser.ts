@@ -1,18 +1,35 @@
 // Look closer (Labs, `labsLookcloser`). Pure: which tiles have more to see, how wide the big view is, and the values behind a chart.
 import { fmtX } from "./format";
-import type { WidgetData, WidgetRef } from "./types";
+import type { Size, WidgetData, WidgetRef } from "./types";
 
 /** The built-ins with rows of their own. The greeting, links, clock and summary already show all they have. */
 const BUILTINS: ReadonlySet<string> = new Set(["needs-you", "activity", "today"]);
 
+/** Rows a card of this size is sure to have room for, at the text size Mini starts with. */
+const ROOM: Record<Size, number> = { s: 1, m: 2, l: 6, xl: 6 };
+/** Words up to this long are not cut on a row, nor a text of so many on a card. */
+const SHORT = 60, SHORT_TEXT: Record<Size, number> = { s: 60, m: 120, l: 400, xl: 400 };
+
+/** Whether there is more in it than a card of `size` shows. A figure or a ring alone would only be drawn larger. */
+function holdsMore(d: Partial<WidgetData>, size: Size): boolean {
+  const items = d.items ?? [];
+  switch (d.kind) {
+    case "chart": return (d.series ?? []).some((s) => s.points.length > 0);
+    case "table": return (d.rows?.length ?? 0) > (size === "s" ? 0 : ROOM[size]);
+    case "markdown": return (d.markdown?.length ?? 0) > SHORT_TEXT[size];
+    case "metric": return false;
+    default: return items.length > ROOM[size] || items.some((i) => `${i.title}${i.subtitle ?? ""}`.length > SHORT);
+  }
+}
+
 /**
- * Whether a tile has something to look closer at: it has read something, and that is more than one line. `level` is what the
+ * Whether a tile has something to look closer at: it has read something, and that is more than it shows. `level` is what the
  * audience may see of it (Redacted.tsx): while parts are hidden, a larger copy of the bars says nothing more.
  */
-export function canLook(ref: WidgetRef, data: unknown, level: string): boolean {
+export function canLook(ref: WidgetRef, data: unknown, level: string, size: Size = "m"): boolean {
   if (data === undefined || data === null || ref.t === "action") return false;
   if (ref.t === "builtin") return BUILTINS.has(ref.id);
-  return level === "full" && (data as Partial<WidgetData>).kind !== "empty";
+  return level === "full" && (data as Partial<WidgetData>).kind !== "empty" && holdsMore(data as Partial<WidgetData>, size);
 }
 
 /** Width of the big view, in px: room for columns and charts, a readable line for the rest. */
