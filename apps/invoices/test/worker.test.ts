@@ -291,6 +291,17 @@ describe("sent, paid, corrected, cancelled", () => {
     await run("invoices.payment.remove.v1", { id: o.id, payment: paid.invoice.payments[0]?.id ?? "" });
     expect((await run("invoices.sent.v1", { id: copy.id })).invoice).toMatchObject({ total: 350, paid: 0, left: 350 });
   });
+  it("never loses sight of money when the corrected copy comes to less than was paid", async () => {
+    const o = await sent();
+    await run("invoices.paid.v1", { id: o.id, amount: 90 });
+    const copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice, less = (price: number) => run("invoices.update.v1", { id: copy.id, set: { lines: [{ what: "Poster", price }] } });
+    await less(60);
+    const said = "€90 is paid on 2026-001, and 2026-002 comes to only €60. Delete 2026-002 and make a credit note for 2026-001 instead: it says what is to be given back.";
+    expect(await refusal("invoices.sent.v1", { id: copy.id })).toBe(said);
+    expect(await refusal("invoices.paid.v1", { id: copy.id })).toBe(said);
+    await less(90);
+    expect((await run("invoices.sent.v1", { id: copy.id })).invoice).toMatchObject({ state: "paid", paid: 90, left: 0 });
+  });
   it("puts the old one back when its corrected copy is deleted", async () => {
     const o = await sent(), copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice;
     await run("invoices.sent.v1", { id: copy.id });
@@ -330,6 +341,9 @@ describe("finding and adding up", () => {
     const y = await run("invoices.year.v1", { file: true });
     expect(y).toMatchObject({ year: 2026, count: 1, totals: [{ currency: "EUR", beforeTax: 100, tax: 25, total: 125 }], file: { name: "invoices-2026.csv" } });
     expect((await run("invoices.year.v1", { by: "paid", file: true })).file?.name).toBe("invoices-2026-paid.csv");
+    expect(await run("invoices.year.v1", { quarter: 4, file: true })).toMatchObject({ quarter: 4, count: 1, totals: [{ total: 125 }], file: { name: "invoices-2026-q4.csv" } });
+    expect(await run("invoices.year.v1", { quarter: 3 })).toMatchObject({ quarter: 3, count: 0, totals: [], years: [2026] });
+    for (const quarter of [0, 5, 1.5, "1"]) expect(await refusal("invoices.year.v1", { quarter })).toBe("quarter must be 1, 2, 3 or 4. Leave it out for the whole year.");
     expect(await refusal("invoices.year.v1", { year: 1.5 })).toBe("year must be a number like 2026.");
   });
   it("stays quick with ten years of invoices", async () => {
@@ -412,6 +426,28 @@ it("makes the same draft once when an assistant asks twice, and twice when a per
   expect(await ask()).not.toHaveProperty("already");
   await run("invoices.create.v1", input);
   expect(await numbers()).toHaveLength(3);
+});
+
+it("gives an invoice of the old year a number of that year when it is written in the new one", async () => {
+  const on = async (y: number, m: number, d: number): Promise<void> => { restore(); host = createTestHost({ manifest, now: new Date(y, m - 1, d, 10), kv: Object.fromEntries(host.kv) }); restore = host.clock.install(); };
+  const next = async (date?: string): Promise<string> => (await run("invoices.setup.v1", date ? { date } : {})).nextNumber;
+  await create(); await create();
+  await on(2027, 1, 2);
+  await create();
+  expect([await next(), await next("2026-12-31")]).toEqual(["2027-002", "2026-003"]);
+  const late = await run("invoices.create.v1", { client: "Lindgren", lines: LINE, date: "2026-12-31" });
+  expect([late.invoice.number, (await create()).number, (await create("Tern", { date: "2026-12-30" })).number, await next()]).toEqual(["2026-003", "2027-002", "2026-004", "2027-003"]);
+  await undo(late);
+  expect([await next(), await next("2026-12-31"), await next("2025-12-31")]).toEqual(["2027-003", "2026-005", "2027-003"]);
+  expect(await refusal("invoices.setup.v1", { date: "2026-02-30" })).toContain("date must be a real day");
+});
+
+it("never writes two currencies with one sign alike", async () => {
+  await run("invoices.setup.save.v1", { currency: "CAD" });
+  await sent("Lindgren", { currency: "CAD" }); await sent("Tern Films", { currency: "USD", lines: [{ what: "Film", price: 700 }] }); await sent("Alder", { currency: "EUR" });
+  const w = await run("invoices.widget.waiting.v1", {}), s = await run("invoices.launcher.find.v1", {}) as unknown as { items: { tags: { text: string }[] }[] };
+  expect(w.footer?.text).toBe("$100, €100 and USD 700 in all");
+  expect(s.items.map((i) => i.tags[0]?.text).sort()).toEqual(["$100", "USD 700", "€100"]);
 });
 
 it("takes several changes to one invoice back, the last one first", async () => {

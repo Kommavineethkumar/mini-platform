@@ -1,8 +1,9 @@
 // Numbers, days, where an invoice stands, years, the text and the paper.
+import { readAmount, readQuantity, readRate } from "../src/money";
 import { describe, expect, it } from "vitest";
 import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
-import { after, freeFrom, inYear, nextAfter, onDay } from "../src/numbers";
+import { after, freeFrom, inYear, nextAfter, onDay, upcomingFor } from "../src/numbers";
 import { breakRows, paperHtml, paperName, paperPage } from "../src/paper";
 import { invoiceText, overdueSum, plainWriter, reminderText, type Sheet, standsText, waitingText } from "../src/words";
 import { entriesOf, yearCsv, yearsOf, yearSums } from "../src/year";
@@ -21,6 +22,11 @@ describe("numbers", () => {
     expect([["2026-27/009", "2027-03-31"], ["2026-27/009", "2027-04-01"], ["2026/2027-09", "2027-06-30"], ["2026–2027 7", "2027-05-01"], ["2099-00/7", "2100-04-02"], ["2026-27", "2027-05-01"], ["2026-12/7", "2027-01-05"]].map(([n = "", day = ""]) => onDay(n, day, "INR")))
       .toEqual(["2026-27/009", "2027-28/001", "2027/2028-01", "2027–2028 1", "2100-01/1", "2027-01", "2027-12/1"]);
     expect([onDay("2026-27/009", "2027-05-01", "AUD"), onDay("2026-27/009", "2027-07-01", "AUD")]).toEqual(["2026-27/009", "2027-28/001"]);
+  });
+  it("go by the day of the invoice, and never back before where they began", () => {
+    const got = (next: string, day: string, currency = "INR", used: string[] = []): string => upcomingFor(next, day, "2027-04-02", currency, new Set(used));
+    expect([got("2026-27/041", "2027-03-31"), got("2026-27/041", "2027-04-01"), got("2026-27/041", "2027-03-31", "INR", ["2026-27/041"])]).toEqual(["2026-27/041", "2027-28/001", "2026-27/042"]);
+    expect([got("041/2026", "2026-12-31"), got("INV-041", "2026-12-31"), got("2027-003", "2026-12-31"), got("2027-28/003", "2027-03-31")]).toEqual(["041/2026", "INV-041", "2027-003", "2027-28/003"]);
   });
   it("counts the number before a year at the end, and starts again with the year", () => {
     expect(["7/2026", "FV 09-2026", "INV/012/2026-27", "2026-2030", "2026/7", "5-2026-26", "5-2026-27", "R2/2019"].map(after)).toEqual(["8/2026", "FV 10-2026", "INV/013/2026-27", "2026-2031", "2026/8", "5-2026-27", "5-2026-28", "R2/2020"]);
@@ -79,6 +85,11 @@ describe("a year", () => {
   it("counts by the day of the invoice, without drafts and cancelled ones", () => {
     expect(yearSums(entriesOf(rows, 2026, "invoiced"))).toEqual([{ currency: "EUR", count: 1, beforeTax: 1000, taxes: vat(250), tax: 250, total: 1250 }, { currency: "JPY", count: 1, beforeTax: 5000, taxes: [], tax: 0, total: 5000 }]);
     expect(yearsOf(rows, "2027-01-02")).toEqual([2027, 2026, 2025]);
+  });
+  it("is its four quarters together, each day in one of them", () => {
+    for (const by of ["invoiced", "paid"] as const) for (const year of [2025, 2026]) expect([1, 2, 3, 4].flatMap((q) => entriesOf(rows, year, by, q))).toEqual(entriesOf(rows, year, by));
+    const on = (date: string): number[] => [1, 2, 3, 4].filter((q) => entriesOf([row({ date })], 2026, "invoiced", q).length);
+    expect(["2026-01-01", "2026-03-31", "2026-04-01", "2026-06-30", "2026-07-01", "2026-09-30", "2026-10-01", "2026-12-31"].map(on)).toEqual([[1], [1], [2], [2], [3], [3], [4], [4]]);
   });
   it("counts by the day of payment, and the tax in the parts adds up to the tax of the invoice", () => {
     const [before] = yearSums(entriesOf(rows, 2025, "paid")), [now] = yearSums(entriesOf(rows, 2026, "paid"));
@@ -144,5 +155,13 @@ describe("getting it out", () => {
     expect(breakRows({ ...h, rows: Array(14).fill(10) })).toEqual([5, 8, 1]);
     expect(breakRows({ ...h, rows: [200, 10] })).toEqual([0, 1, 1]);
     expect(breakRows({ page: 0, top: 0, head: 0, again: 0, rows: [0, 0], end: 0 })).toEqual([2]);
+  });
+});
+
+describe("amounts as they are written in India and typed in Japan", () => {
+  it("reads 500/- and wide digits, and nothing that only looks like them", () => {
+    expect([readAmount("500/-", "INR"), readAmount("₹1,23,456/-", "INR"), readAmount("Rs. 500 /-", "INR"), readAmount("500/=", "KES")]).toEqual([{ value: 50_000 }, { value: 12_345_600 }, { value: 50_000 }, { value: 50_000 }]);
+    expect([readAmount("￥１，２００", "JPY"), readQuantity("１．５"), readRate("１０％")]).toEqual([{ value: 1200 }, { value: 1500 }, { value: 10_000 }]);
+    for (const odd of ["500/", "-500/-", "5²", "500/-/-", "/-"]) expect(readAmount(odd, "INR"), odd).toHaveProperty("help");
   });
 });

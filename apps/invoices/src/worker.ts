@@ -10,20 +10,20 @@ import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCr
 import { Credits, creditsBack } from "./creditStore";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
-import { dayOf, daysBetween, shortDay, yearOf } from "./days";
+import { dayOf, daysBetween, isDay, shortDay, yearOf } from "./days";
 import { earlierLines, type EarlierOut, fitting } from "./earlier";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, monthEndIn, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { STATE_NAME } from "./words";
 import { plainMoney, toDecimal } from "./money";
-import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "./numbers";
+import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcomingFor } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
 import { undoRepeats } from "./repeatStore";
 import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type QuoteSetup, setupOfQuotes } from "./quoteActions";
 import type { Quote } from "./quote";
 import { manyQuotes, Quotes, readBack, readQuotes } from "./quoteStore";
 import { change, clients, type Draft, invoice, keepLogo, logo, manyInvoices, read, refuse } from "./store";
-import type { Tax } from "./sums";
+import { sumsOf, type Tax } from "./sums";
 import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
 
 /** This app's own action that takes a change back, for the launcher's and the widget's Undo. */
@@ -50,7 +50,7 @@ export interface SetupOut {
 }
 export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; dueEndOfNextMonth?: boolean; currency?: string; nextNumber?: string; nextQuoteNumber?: string; nextCreditNumber?: string; logo?: string | null }
 export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
-export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
+export interface YearOut { year: number; quarter?: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
 export type Filter = "open" | "overdue" | "draft" | "paid" | "credited" | "cancelled";
 
 export type Actions = QuoteActions & CreditActions & {
@@ -66,12 +66,12 @@ export type Actions = QuoteActions & CreditActions & {
   "invoices.delete.v1": { input: Which; output: Did };
   "invoices.undo.v1": { input: { change?: string; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
   "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
-  "invoices.setup.v1": { input: Record<string, never>; output: SetupOut };
+  "invoices.setup.v1": { input: { /** The day of an invoice, for the number it would get. */ date?: string }; output: SetupOut };
   "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
   "invoices.lines.v1": { input: { query?: string; currency?: string; limit?: number }; output: EarlierOut };
   "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
   "invoices.client.forget.v1": { input: { client: string }; output: Did };
-  "invoices.year.v1": { input: { year?: number; by?: YearBy; file?: boolean }; output: YearOut };
+  "invoices.year.v1": { input: { year?: number; /** 1 to 4; the whole year without it. */ quarter?: number; by?: YearBy; file?: boolean }; output: YearOut };
   "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
@@ -140,11 +140,11 @@ function keepClient(d: Draft, inv: Pick<Invoice, "client" | "currency" | "taxes"
 /** Puts the number in use: the next one goes on from it. */
 function count(d: Draft, inv: Invoice): void { d.book.next = nextAfter(inv.number, d.book.next, d.rows().every((r) => r.id === inv.id)); }
 
-/** A new draft with its number, before anything is put on it. */
-function blank(d: Draft, now: string): Invoice {
+/** A new draft with its number, which goes by the day of the invoice, before anything is put on it. */
+function blank(d: Draft, now: string, day = now): Invoice {
   const { book } = d;
   return {
-    v: 1, id: newId("i"), number: d.upcoming(), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
+    v: 1, id: newId("i"), number: d.upcoming(day), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
     date: now, due: now, note: "", payments: [], rev: 0,
   };
 }
@@ -156,12 +156,14 @@ async function unreplace(d: Draft, by: Invoice): Promise<void> {
   if (old?.over?.by?.id === by.id) { const { over: _over, ...rest } = old; d.put(rest); }
 }
 
-/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency. */
+/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency and come to no less. */
 async function replacedBy(d: Draft, inv: Invoice): Promise<Invoice | null> {
   const old = inv.corrects && !inv.sent ? await d.get(inv.corrects.id) : null;
   if (!old || old.over) return null;
   uncredited(old);
   if (old.payments.length && old.currency !== inv.currency) throw refuse(`${plainMoney(paidOf(old), old.currency)} is paid on ${old.number}, and ${inv.number} is in another currency. Remove what was paid from ${old.number}, then write it down on ${inv.number} in ${currencyOf(inv.currency).name}.`, "conflict");
+  const paid = paidOf(old), total = sumsOf(inv).total;
+  if (paid > total) throw refuse(`${plainMoney(paid, old.currency)} is paid on ${old.number}, and ${inv.number} comes to only ${plainMoney(total, inv.currency)}. Delete ${inv.number} and make a credit note for ${old.number} instead: it says what is to be given back.`, "conflict");
   return old;
 }
 function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
@@ -193,7 +195,7 @@ export default defineWorker<Actions>({
   async "invoices.create.v1"(input, ctx) {
     const now = today();
     return change<Added>(ctx, now, async (d) => {
-      const content: Content = { date: now, ...input }, start = blank(d, now), made = withContent(start, content, around(d, start.id));
+      const content: Content = { date: now, ...input }, start = blank(d, now, isDay(content.date) ? content.date : now), made = withContent(start, content, around(d, start.id));
       const there = assists(ctx) && content.number === undefined ? await draftAs(d, made) : undefined;
       if (there) return { invoice: invoiceOut(there, d.book.details, now), message: `${there.number}${forWhom(there)} is there already, as a draft.`, already: true, undo: null };
       const inv = d.put(made);
@@ -387,9 +389,9 @@ export default defineWorker<Actions>({
     return { ok: true };
   },
 
-  async "invoices.setup.v1"(_input, ctx) {
-    const now = today(), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
-    return setupOut({ book, clients: list }, upcoming(book.next, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes, await setupOfCredits(ctx, rows, now, book.currency));
+  async "invoices.setup.v1"(input, ctx) {
+    const now = today(), day = input?.date === undefined ? now : dayFrom(input.date, "date"), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
+    return setupOut({ book, clients: list }, upcomingFor(book.next, day, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes, await setupOfCredits(ctx, rows, now, book.currency));
   },
 
   async "invoices.setup.save.v1"(input, ctx) {
@@ -465,14 +467,15 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.year.v1"(input, ctx) {
-    const now = today(), { rows } = await read(ctx, now), year = input?.year ?? yearOf(now), by = input?.by ?? "invoiced";
+    const now = today(), { rows } = await read(ctx, now), year = input?.year ?? yearOf(now), by = input?.by ?? "invoiced", quarter = input?.quarter;
     if (!Number.isInteger(year)) throw refuse("year must be a number like 2026.");
     if (by !== "invoiced" && by !== "paid") throw refuse("by must be invoiced or paid.");
-    const entries = entriesOf(rows, year, by);
+    if (quarter !== undefined && ![1, 2, 3, 4].includes(quarter)) throw refuse("quarter must be 1, 2, 3 or 4. Leave it out for the whole year.");
+    const entries = entriesOf(rows, year, by, quarter);
     return {
-      year, by, years: yearsOf(rows, now), count: entries.length,
+      year, ...(quarter ? { quarter } : {}), by, years: yearsOf(rows, now), count: entries.length,
       totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, ...(s.notes ? { takenBack: s.notes } : {}), beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
-      ...(input?.file === true ? { file: { name: `invoices-${year}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
+      ...(input?.file === true ? { file: { name: `invoices-${year}${quarter ? `-q${quarter}` : ""}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
     };
   },
 
@@ -484,13 +487,13 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.launcher.find.v1"(input, ctx) {
-    const now = today(), { rows } = await read(ctx, now);
-    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now);
+    const now = today(), { book, rows } = await read(ctx, now);
+    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now, book.currency);
   },
 
   async "invoices.widget.waiting.v1"(_input, ctx) {
-    const now = today(), { rows } = await read(ctx, now);
-    return waitingWidget(rows, now);
+    const now = today(), { book, rows } = await read(ctx, now);
+    return waitingWidget(rows, now, book.currency);
   },
 });
 
