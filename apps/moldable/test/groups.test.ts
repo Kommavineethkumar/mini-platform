@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupsOf } from "../src/core/groups";
+import { compareCells } from "../src/core/molds";
 import { Session } from "../src/core/session";
 
 const isWhen = (x: unknown) => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x);
@@ -24,6 +25,17 @@ describe("groups", () => {
       ["paid", "false", "1", "17%", "20", "20"],
     ]);
     expect(g.rows[0].value).toEqual([ORDERS[1], ORDERS[4]]);
+  });
+
+  it("says what is added up in full, so that the largest is on top when the column is sorted", () => {
+    const g = groupsOf([[1_200_000, 0.0012], [950_000, 0.0034], [1_234_567.25, 0.5]].flatMap(([amount, rate], i) => [0, 1].map((x) => ({ city: ["Oslo", "Rome", "Lima"][i], amount: x * (amount as number), rate }))), isWhen)!;
+    expect(g.rows.map((r) => r.cells)).toEqual([
+      ["Lima", "2", "33%", "1,234,567.25", "617,283.63", "1", "0.5"],
+      ["Oslo", "2", "33%", "1,200,000", "600,000", "0.0024", "0.0012"],
+      ["Rome", "2", "33%", "950,000", "475,000", "0.0068", "0.0034"],
+    ]);
+    const sums = g.rows.map((r) => r.cells[3] ?? "").sort(compareCells);
+    expect(sums).toEqual(["950,000", "1,200,000", "1,234,567.25"]);
   });
 
   it("puts the column with the fewest kinds first", () => {

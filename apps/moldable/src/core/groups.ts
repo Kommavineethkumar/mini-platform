@@ -1,6 +1,6 @@
 // A list of records summed up by its repeating columns: for each customer, status or yes-or-no, how many rows it has and what its
 // numbers come to. What a pivot table is opened for, with nothing to set. Pure; `views.ts` draws it as the "Groups" view.
-import { numberSaid } from "./lineScale";
+import { averageSaid, numberInFull } from "./lineScale";
 
 /** With fewer rows than this the table itself says it all. */
 export const GROUPS_FROM = 6;
@@ -37,13 +37,14 @@ export function groupsOf(records: readonly Rec[], isWhen: (x: unknown) => boolea
   const numbers = names.filter((k) => !isId(k) && records.some((r) => typeof r[k] === "number") && records.every((r) => empty(r[k]) || (typeof r[k] === "number" && Number.isFinite(r[k])))).slice(0, NUMBERS_MAX);
   // An average beside each total, while the table stays narrow enough to read.
   const averages = numbers.length < NUMBERS_MAX;
+  // In full, as "1.2M" would be sorted as a word, below 950,000.
   const columns = ["Value", "Rows", "Share", ...numbers.flatMap((k) => [`Sum of ${k}`, ...(averages ? [`Average ${k}`] : [])])];
   const rows = by.flatMap((k) => {
     const groups = new Map<string, Rec[]>();
     for (const r of records) { const label = empty(r[k]) ? "(empty)" : String(r[k]), had = groups.get(label); if (had) had.push(r); else groups.set(label, [r]); }
     return [...groups].map(([label, value]) => {
       const sums = numbers.map((n) => { const held = value.flatMap((r) => (typeof r[n] === "number" ? [r[n] as number] : [])); return { n: held.length, sum: held.reduce((a, b) => a + b, 0) }; });
-      return { group: k, value, first: sums[0]?.sum ?? 0, cells: [label, value.length.toLocaleString("en-US"), share(value.length, records.length), ...sums.flatMap((s) => [numberSaid(s.sum), ...(averages ? [s.n ? numberSaid(Math.round((s.sum / s.n) * 100) / 100) : ""] : [])])] };
+      return { group: k, value, first: sums[0]?.sum ?? 0, cells: [label, value.length.toLocaleString("en-US"), share(value.length, records.length), ...sums.flatMap((s) => [numberInFull(s.sum), ...(averages ? [s.n ? averageSaid(s.sum / s.n) : ""] : [])])] };
     }).sort((a, b) => b.first - a.first || b.value.length - a.value.length || a.cells[0].localeCompare(b.cells[0]))
       .map(({ first: _f, ...row }): GroupRow => row);
   });

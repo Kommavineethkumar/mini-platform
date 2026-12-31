@@ -24,6 +24,10 @@ describe("the Columns view", () => {
     });
   });
 
+  it("says a total in full, to the last digit", () => {
+    expect(rowsOf([1_000_000, 234_567.5, 2, 3, 4].map((n) => ({ n })))?.n).toEqual(["Numbers", "All", "2", "4", "1,000,000", "1,234,576.5"]);
+  });
+
   it("is offered beside the table for a list worth summing up, and for nothing shorter or of another kind", () => {
     const titles = new Session().views.viewsFor(ORDERS).map((d) => d.title);
     expect(titles[0]).toBe("Table");

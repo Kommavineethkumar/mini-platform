@@ -1,6 +1,6 @@
 // What each column of a list of records holds, a row each: how full it is, its range, its usual value, its total. The first thing
 // to know about a file someone sent. Pure; `views.ts` draws it as the "Columns" view.
-import { numberSaid } from "./lineScale";
+import { numberInFull } from "./lineScale";
 
 /** With fewer rows than this the table itself says it all. */
 export const COLUMNS_FROM = 5;
@@ -35,7 +35,7 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
     const total = sorted.reduce((a, b) => a + b, 0);
     // An id is a name written in digits: its middle and its sum mean nothing.
     return isId(name) ? ["Ids", String(sorted[0]), "", String(sorted[sorted.length - 1]), ""]
-      : ["Numbers", numberSaid(sorted[0]), numberSaid(median(sorted)), numberSaid(sorted[sorted.length - 1]), numberSaid(total)];
+      : ["Numbers", ...[sorted[0], median(sorted), sorted[sorted.length - 1], total].map(numberInFull)];
   }
   if (held.every((x) => w.isWhen(x))) {
     const said = held.map((x) => w.whenSaid(x)).sort();
