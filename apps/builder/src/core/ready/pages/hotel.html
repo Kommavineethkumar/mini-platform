@@ -204,7 +204,7 @@ const spread = (text) => names(text).flatMap((x) => { const m = /^(\d+)\s*(?:-|\
 /** The ids of the rooms that are named, and the words that are none. "101 104" is two rooms when no room is called so. */
 function roomsIn(text) {
   const all = rows("rooms"), at = (x) => all.find((r) => same(r.room, x) || same(roomName(r), x)), found = [], wrong = [];
-  for (const x of names(text)) for (const y of at(x) ? [x] : spread(x).length > 1 ? spread(x).filter(at) : x.split(/\s+/)) { const r = at(y); if (r) found.push(r.id); else wrong.push(y); }
+  for (const x of names(text)) for (const y of at(x) ? [x] : spread(x).length > 1 ? (spread(x).some(at) ? spread(x).filter(at) : [x]) : x.split(/\s+/)) { const r = at(y); if (r) found.push(r.id); else wrong.push(y); }
   return [found, wrong];
 }
 function planDay() {
