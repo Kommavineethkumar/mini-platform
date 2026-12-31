@@ -348,17 +348,19 @@ const CASES = {
     async create({ frame, host }) {
       const title = token("Persisted event");
       const d = new Date(), two = (n) => String(n).padStart(2, "0");
+      const day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
       const dialog = frame.getByRole("dialog");
       await frame.getByRole("button", { name: "New event" }).click();
       await dialog.waitFor();
       await dialog.getByLabel("Title").fill(title);
-      await dialog.getByLabel("Date").fill(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`);
+      await dialog.getByLabel("Date").fill(day);
       await dialog.getByLabel("Starts").fill("23:00");
       await dialog.getByLabel("Ends").fill("23:30");
       await dialog.getByRole("button", { name: "Create event" }).click();
       await dialog.waitFor({ state: "detached" });
       await frame.locator(`.ev-body[aria-label^="${title},"]`).waitFor();
-      await until("schedule.widget.next.v1 to show the event", async () => JSON.stringify(await invoke(host, "schedule.widget.next.v1")).includes(title));
+      // The list of the day and not the widget of what is next: run late in the evening, the event is over already.
+      await until("schedule.events.list.v1 to show the event", async () => JSON.stringify(await invoke(host, "schedule.events.list.v1", { from: day, to: day })).includes(title));
       return { title };
     },
     async check({ frame }, { title }) {

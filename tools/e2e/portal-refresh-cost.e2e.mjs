@@ -29,9 +29,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The after-fix counts on the real binary (docs/release/wave-2-log.md, Task 7): one change 4, 4, 4; 10 changes 13, 16, 13.
-// The burst bound is the highest of those runs, since where the 400 ms coalescer splits a 2 s burst varies.
 const MAX_ONE = 4;
-const MAX_BURST = 16;
+// The Portal gathers what comes within 400 ms (apps/portal/src/live.ts) and reads once for it. Ten changes over 1.8 s can so be
+// split in five at most, each costing what one change does; how many it is on a run depends on where the first one falls.
+const GATHER_MS = 400;
+const MAX_BURST = MAX_ONE * (Math.floor(((10 - 1) * 200) / GATHER_MS) + 1);
 // The shell reads the person's notifications once for what comes together, and at least every 2 s while changes keep coming.
 const MAX_SHELL_ONE = 1;
 const MAX_SHELL_BURST = 2;

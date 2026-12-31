@@ -187,6 +187,8 @@ const watchRefusals = (pg) => pg.on("response", async (r) => {
 try {
   await host.install(AGENT);
   await call("POST", "/api/v1/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
+  // Mini makes the person's own account in its first seconds; until then the Agent's question of who they are is refused, and asked again later.
+  await waitFor("the person's own account", () => call("GET", "/api/v1/messages/me").catch(() => null), 60000);
   a = await open(AGENT, { h: 860, onPage: watchRefusals });
   await a.frame.locator("#ag-input").waitFor();
 
