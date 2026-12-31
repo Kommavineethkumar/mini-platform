@@ -627,6 +627,13 @@ function back() {
 }
 setInterval(() => { if (back()) draw(); if (run && run.going && Date.now() - seen > 10000) keepRun(); drawClock(); }, 500);
 back();
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:meetings") meetings = kept("meetings", []);
+  else if (e.key === "app:agendas") agendas = kept("agendas", STARTERS);
+  else return;
+  draw();
+});
 show(view);
 </script>
 </body>

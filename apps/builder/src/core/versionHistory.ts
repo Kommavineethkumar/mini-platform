@@ -4,7 +4,7 @@
 // of its own on top of the newest version, as putting a published version back is (core/published.ts): nothing after it goes, and
 // Undo returns to what was on screen. Pure apart from `commit`, which hashes. No DOM, no Preact.
 import { changeLines, summaryOf } from "./app/changes";
-import { calledOf, commit, goForwardTo, goTo, withApp } from "./app/history";
+import { calledOf, commit, goForwardTo, goTo, numberAt, withApp } from "./app/history";
 import { lossesBetween } from "./app/keeps";
 import { lookOf, movedTo, namingOf, withNaming } from "./naming";
 import { onOneLine, splitPointed } from "./point";
@@ -67,12 +67,12 @@ export function timelineOf(d: Pick<Draft, "app" | "sent">): TimelineVersion[] {
     // The same app under the same name and icon is the same version. A change that failed left what was there.
     if (prev && !t.naming && prev.sha === t.sha) {
       prev.ids = [...prev.ids, t.id];
-      prev.number = i + 1;
+      prev.number = numberAt(app, i);
       if (t.called) prev.called = t.called;
       if (state === "current") prev.state = state;
       return;
     }
-    const made = entry(t, i + 1, state);
+    const made = entry(t, numberAt(app, i), state);
     const back = RESTORED.exec(made.ask);
     if (back) made.restored = Number(back[1]);
     else if (prev && t.parent && t.parent !== prev.sha) {

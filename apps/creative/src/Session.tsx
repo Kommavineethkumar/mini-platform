@@ -15,7 +15,7 @@ import {
   useMenuGroups,
 } from "@mini/kit";
 import {
-  appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
+  hangsOn, appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
   overLimitText, spentText, STARTERS, storedCard, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesGiven, votesThatFit, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
@@ -114,7 +114,7 @@ import { SessionMark, useMarksLab } from "./SessionMark";
 import { AloneLine } from "./AloneLine";
 import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { RemixLine, useRemixLab, type RemixHooks } from "./RemixLine";
-import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
+import { downOf, finished, isFaceDown, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
 import { goTo, PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
@@ -123,10 +123,10 @@ import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
 import { FLOOR_ID, floorOf, handedBack, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
-import { breakoutOf, BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
+import { breakoutOf, BREAKOUT_ID, bringBack as bringTablesBack, cardTables, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
-import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON, wroteIt } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
@@ -154,6 +154,7 @@ import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
 import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
 import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
 import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
+import { goneText, putBackGone, useMineGone } from "./mineGone";
 import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
 import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
@@ -304,6 +305,8 @@ const EDIT_FAILED = "The card was not changed";
 const EDIT_UNDO_FAILED = "The card was not put back as it was";
 /** Undo of an edit, when someone has changed the words or deleted the card meanwhile: their change stays. */
 export const EDIT_PASSED = "Someone changed this card after your edit, so it stays as it is.";
+/** A delete that met a change somebody made to the card in the same moment, or while this person was offline: their change stays, and the card with it. */
+export const DELETE_PASSED = "Someone changed a card while you were deleting it, so it is still here. Look at it again before you delete it.";
 const PUT_BACK_FAILED = "The cards could not be put back";
 const LABEL_FAILED = "The label was not changed";
 const LABEL_UNDO_FAILED = "The label was not put back";
@@ -397,6 +400,8 @@ interface Notice {
   text: string; tone: "ok" | "error"; what?: string; of?: string;
   /** Makes the same change once more (tryAgain.ts): the line then has a Try again button. */
   again?: () => void;
+  /** Something this person can do about it, on a button of its own. */
+  offer?: { label: string; run: () => void };
 }
 
 /** How long a card that moved to another lane stays marked, so the eye can find where it went. */
@@ -3404,6 +3409,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Card words written offline that the room only queued: if someone else's change or a delete reaches the portal first,
   // the room reports a conflict after reconnecting, and the words come back as a draft to copy instead of vanishing.
   const heldEdits = useRef(new Map<string, string>());
+  /** Cards deleted here whose delete may still meet a teammate's change of the card, with what hung on each (votes, answers, notes), which stays with it then. */
+  const heldDeletes = useRef(new Map<string, { hung: { id: string; value: Item }[]; offered?: () => boolean }>());
+  /** Deletes cards, each only as this person saw it: what somebody wrote on one meanwhile is not lost with it. `gone`: all that goes, the
+   *  cards among it. `offered`: whether an Undo that is about this one card alone still shows. */
+  const deleteCards = useCallback((r: Room<Item>, ids: readonly string[], gone: readonly { id: string; value: Item }[], offered?: () => boolean): Promise<void> => {
+    const going = new Set(ids);
+    for (const id of ids) heldDeletes.current.set(id, { hung: gone.filter((e) => !going.has(e.id) && hangsOn(e.value, id)), ...(offered ? { offered } : {}) });
+    return track(r.batch([...ids.map((id) => ({ op: "del" as const, id, seen: true as const })), ...gone.filter((e) => !going.has(e.id)).map((e) => ({ op: "del" as const, id: e.id }))]))
+      // Another person deleting the same card in the same moment is what this one wanted too. One that stays was told of as the conflict came in.
+      .catch((e: unknown) => { if (!(e instanceof CollabConflictError) || (going.has(e.current?.id) && e.current.value !== undefined)) throw e; });
+  }, [track]);
   /** The edit whose Undo was offered last: nothing is left to take back once the portal refused that edit. */
   const editOffer = useRef<{ id: string; offered: () => boolean } | null>(null);
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string, again?: () => void) => {
@@ -3479,8 +3495,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => { try { return mini.on("settings", (s) => setUndoTogether(undoTogetherLab(s))); } catch { return undefined; } }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
   const undoLaneTitle = useCallback((lane: string) => laneOptions.find((o) => o.value === lane)?.label ?? lane, [laneOptions]);
+  // The same rules as the board's own (`unparked`), for one card: Changes tells no more than the board shows, also of a card that is gone.
+  const boView = bo.view, boPlan = bo.b, boJoins = bo.joins;
+  const cardAway = useCallback((id: string, card: Card) => {
+    const one: { id: string; value: Item }[] = [{ id, value: card }], open = roundLive ? withoutDown(one, downOf(one, round, me.id, roomNow(), mineAnon)) : one;
+    return withoutOtherTables([...calm.filter(open)], cardTables(open, boPlan, boJoins), boView).length === 0;
+  }, [roundLive, round, me.id, mineAnon, calm.filter, boPlan, boJoins, boView]);
+  const cardUnread = useCallback((_id: string, card: Card) => roundLive && round !== null && isFaceDown(card, round, ""), [roundLive, round]);
   const history = useHistory({
-    room, on: undoTogether, me, entries: rs.entries, quiet: roundLive, laneTitle: undoLaneTitle,
+    room, on: undoTogether, me, entries: rs.entries, quiet: roundLive, away: cardAway, unread: cardUnread, laneTitle: undoLaneTitle,
     onSay: (text) => { setSaid(""); setTimeout(() => setSaid(text), 0); }, onUndone: dropUndo,
   });
   const laneTitles = useRef(laneOptions);
@@ -3906,7 +3929,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
       setPicks(NO_PICKS);
       setNotice((n) => (n?.tone === "ok" || n?.what === DELETE_FAILED ? null : n));
-      track(r.batch([...ids].map((id) => ({ op: "del" as const, id })))).catch((e: unknown) => { if (offered()) dropUndo(); failed(DELETE_FAILED)(e); });
+      deleteCards(r, picked.map((c) => c.id), gone).catch((e: unknown) => {
+        // The others are gone, and their Undo stays.
+        if (e instanceof CollabConflictError) { setNotice({ tone: "error", text: DELETE_PASSED }); return; }
+        if (offered()) dropUndo();
+        failed(DELETE_FAILED)(e);
+      });
     },
     app(c) { void handoffNow.current.makeApp(c); },
     send(c) { void handoffNow.current.sendCard(c); },
@@ -3979,7 +4007,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       } }) : null;
       // Deleting a card again after its delete did not go through puts that line away, so the Undo of this one shows.
       if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === DELETE_FAILED && n.of === c.id) ? null : n));
-      track(r.batch(ops)).catch((e: unknown) => { if (offered?.()) dropUndo(); failed(DELETE_FAILED, c.id)(e); });
+      deleteCards(r, [c.id], gone, offered ?? undefined).catch((e: unknown) => {
+        if (offered?.()) dropUndo();
+        if (e instanceof CollabConflictError) setNotice({ tone: "error", text: DELETE_PASSED }); else failed(DELETE_FAILED, c.id)(e);
+      });
     },
     canPark: () => parkNow.current,
     canCall: () => callNow.current,
@@ -4043,7 +4074,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.delete(id);
       if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
     },
-  }), [failed, retried, onceMore, host, patchCard, changeMany, putAfter, sortedIn, track, offerUndo, dropUndo, keepUnsaved, keptEdits, opening.session, linksOn]);
+  }), [failed, retried, onceMore, host, patchCard, changeMany, putAfter, sortedIn, track, deleteCards, offerUndo, dropUndo, keepUnsaved, keptEdits, opening.session, linksOn]);
   // The host's "Hide from everyone" joins a card's menu only while the host has the tools (Keep the room calm).
   actNow.current = act;
   const cardAct = useMemo<CardActions>(() => (calm.hide ? { ...act, hide: calm.hide } : act), [act, calm.hide]);
@@ -4128,7 +4159,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addEpoch = useRef(0);
   const [drafts, setDrafts] = useState<{ id: string; text: string; reason: string }[]>([]);
   useLayoutEffect(() => {
-    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); heldEdits.current.clear(); };
+    const retire = () => { addEpoch.current++; setDrafts([]); edits.current.clear(); heldEdits.current.clear(); heldDeletes.current.clear(); };
     // The room says these edits can no longer be saved: the app lets go of them too. Only leaving the session keeps them.
     const forget = () => { for (const [id] of leftHere()) keepUnsaved(id, null); retire(); };
     const held = heldEdits.current;
@@ -4144,6 +4175,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         // A lane changed while offline: nothing else says that it did not count.
         const lane = mine && laneOvertaken(mine, theirs.value);
         if (lane) setNotice({ tone: "error", text: lane });
+        // A card deleted here that somebody changed first: it stays, with the votes and all that went along with the delete.
+        const deleted = heldDeletes.current.get(id);
+        if (deleted !== undefined && mine === undefined) {
+          heldDeletes.current.delete(id);
+          if (theirs.value !== undefined) {
+            if (deleted.offered?.()) dropUndo();
+            setNotice({ tone: "error", text: DELETE_PASSED });
+            // Once the rest of the same delete has been answered.
+            setTimeout(() => {
+              const missing = deleted.hung.filter((e) => room.get(e.id) === undefined);
+              if (missing.length > 0 && !room.readOnly) room.batch(missing.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 }))).catch(() => { /* somebody put one there first */ });
+            }, 0);
+          }
+          return;
+        }
         const text = held.get(id);
         if (text === undefined) return;
         held.delete(id);
@@ -4266,6 +4312,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (text !== "" && text !== d.base.text) setDrafts((previous) => [...previous, { id: `edit-${id}`, text, reason: EDIT_GONE }]);
     }
   }, [cards, ready, rs.room, room]);
+  // A card of this person's that somebody else deleted (mineGone.ts). One being edited has its own line, with the words that were written.
+  useMineGone(ready ? room : null, rs.entries, me.id, (id, card) => !edits.current.has(id) && !card.last && wroteIt(id, card, me.id, mineAnonRef.current), (gone, who) => {
+    const texts = gone.flatMap(([card]) => (card?.value.t === "card" ? [card.value.text] : [])), r = room;
+    if (!r) return;
+    const offer = { label: texts.length === 1 ? "Put it back" : "Put them back", run: () => {
+      setNotice(null);
+      track(putBackGone(r, gone)).then((did) => { if (did) setSaid(`${cardsText(texts.length)} put back`); }, (e: unknown) => setNotice({ tone: "error", text: `${PUT_BACK_FAILED}: ${explain(e)}` }));
+    } };
+    setNotice((n) => (n?.tone === "error" ? n : { text: goneText(texts, who), tone: "ok", offer, of: gone[0]?.[0]?.id ?? "" }));
+  });
+  // Put back meanwhile, by whoever deleted it: nothing is left to say.
+  useEffect(() => { setNotice((n) => (n?.offer && n.of !== undefined && cards.has(n.of) ? null : n)); }, [cards]);
   // Cards of another project, put here in one step (Labs, carry.ts, bring.ts): offered back in one step too.
   const offerBack = useCallback((r: Room<Item>, { made, at, forget }: Omit<Carried, "id">): (() => boolean) => {
     const words = cardsText(made.length);
@@ -6080,7 +6138,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             <Banner key="offline" class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner>
           ) : (above === "failed" || above === "notice") && notice ? (
             <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}
-              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : undefined}>{notice.text}</Banner>
+              action={startLine && notice.text === START_FAILED ? <Button size="sm" busy={startingAgain} disabled={startingAgain} onClick={startAgain}>Start session</Button> : notice.again ? <Button size="sm" onClick={notice.again}>Try again</Button> : notice.offer && !rs.readOnly ? <Button size="sm" onClick={notice.offer.run}>{notice.offer.label}</Button> : undefined}>{notice.text}</Banner>
           ) : above === "unlisted" ? (
             <Banner key="unlisted" class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setUnlistedAway(true)}
               action={rs.readOnly ? undefined : <Button size="sm" busy={relisting} disabled={relisting} onClick={relist}>Put it back</Button>}>{OFF_LIST}</Banner>

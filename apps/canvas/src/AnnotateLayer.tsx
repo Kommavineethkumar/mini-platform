@@ -107,6 +107,24 @@ async function editAnnotation(storage: AnnotateStorage, reviewed: Annotation, ed
   throw new Error(edit.kind === "remove" ? "Mini couldn’t confirm this annotation was removed." : "Mini couldn’t confirm this checkbox was saved.");
 }
 
+/** What was sent leaves the queue as it is stored now: another pane may have queued more since this one read it. Answers what is left. */
+async function dropSent(storage: AnnotateStorage, ids: readonly string[]): Promise<Annotation[]> {
+  const { kv, key, workspace } = storage;
+  let legacy = typeof mini.cap !== "function" && !kv.compareExchange;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const raw = await kv.get<unknown>(key, workspace), queue = readQueue(raw), stored = raw as { v?: unknown; items?: unknown } | null | undefined;
+    if (stored != null && (stored.v !== 1 || !Array.isArray(stored.items) || stored.items.length !== queue.length)) break;
+    const next = removeIds(queue, ids);
+    if (next.length === queue.length) return queue;
+    if (legacy) { await kv.set(key, storedQueue(next), workspace); return next; }
+    const saved = await compareAnnotation(storage, raw, storedQueue(next));
+    if (saved === true) return next;
+    if (saved === UNSUPPORTED_COMPARE) legacy = true;
+    else if (saved !== false) break;
+  }
+  throw new Error("Mini couldn’t confirm that the sent comments left the queue.");
+}
+
 type QueueAppend = { item: Annotation; text: string; composerRevision: number };
 
 
@@ -234,17 +252,19 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     return () => { live = false; };
   }, [queueReadAttempt]);
 
-  const setQueue = (next: Annotation[], persist = true) => {
+  const setQueue = (next: Annotation[], persist = true, write?: (s: AnnotateStorage) => Promise<Annotation[]>) => {
     queueRef.current = next;
     setQueueState(next);
     if (!persist || !storage || !loaded.current) return;
     const { kv, key, workspace } = storage;
     const revision = ++writeRevision.current;
     setQueueWrite("pending");
-    const attempt = writes.current.then(() => kv.set(key, storedQueue(next), workspace));
-    writes.current = attempt.catch(() => onError("This device could not keep your queued comments."));
-    void attempt.then(() => {
-      if (writeRevision.current === revision) setQueueWrite(undefined);
+    const attempt = writes.current.then((): Promise<Annotation[] | void> => (write ? write(storage) : kv.set(key, storedQueue(next), workspace)));
+    writes.current = attempt.then(() => {}, () => onError("This device could not keep your queued comments."));
+    void attempt.then((now) => {
+      if (writeRevision.current !== revision) return;
+      setQueueWrite(undefined);
+      if (now) setQueue(now, false);
     }, () => {
       if (writeRevision.current === revision) setQueueWrite("unconfirmed");
     });
@@ -433,7 +453,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const launch = launchQueued(items, image);
     handOffChecked(launch, `Sent ${n} ${n === 1 ? "comment" : "comments"} to the Agent`, onError, (ok) => {
       if (!ok) return;
-      setQueue(removeIds(queueRef.current, picked.map((a) => a.id)));
+      const ids = picked.map((a) => a.id);
+      setQueue(removeIds(queueRef.current, ids), true, (s) => dropSent(s, ids));
       if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
     });
   };

@@ -2,7 +2,7 @@
 // front of the person, lists what is already kept about it (Notes' own sections at once, then other apps' sections as
 // those apps answer: `kept.items`, kept/), and takes a jotted note that links back to it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Empty, ErrorNote, Field, Icon, Skeleton, TextArea, useDelayed } from "@mini/kit";
+import { BusyButton, Button, Empty, ErrorNote, Field, Icon, Skeleton, TextArea, useDelayed, useUnsaved } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "../api";
 import { NoteRow } from "../NoteRow";
@@ -60,6 +60,7 @@ export function AboutPanel() {
   const [draft, setDraft] = useState("");
   const draftEdit = useRef(0);
   const draftNow = useRef("");
+  useUnsaved(!!draft.trim());
   const composingJot = useRef(false);
   const [jotComposing, setJotComposing] = useState(false);
   const [saving, setSaving] = useState(false);

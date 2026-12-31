@@ -177,7 +177,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
   it("skips what it cannot keep, with the event's name and the reason", () => {
     const out = read(calendar(
       ...vevent("UID:ok", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:Fine"),
-      ...vevent("UID:second-tuesday", "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", "SUMMARY:Second Tuesday"),
+      ...vevent("UID:second-tuesday", "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9,15", "SUMMARY:Second Tuesday"),
       ...vevent("UID:two-days", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE", "SUMMARY:Twice a week"),
       ...vevent("UID:hourly", "DTSTART:20240205T090000Z", "DTEND:20240205T093000Z", "RRULE:FREQ=HOURLY", "SUMMARY:Every hour"),
       ...vevent("UID:ok", "RECURRENCE-ID:20240212T090000Z", "DTSTART:20240212T110000Z", "DTEND:20240212T120000Z", "SUMMARY:Moved once"),

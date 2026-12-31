@@ -32,13 +32,18 @@ export function useRecordings(v: VoiceView): Recordings {
   const [who, setWho] = useState(() => ownRecordings(mini));
   const library = useMemo(() => (who === null ? null : new Library(kvOf(mini), who)), [who]);
   const [shelf, setShelf] = useState<Shelf>(EMPTY_SHELF), [read, setRead] = useState<Recordings["read"]>("loading"), [now, setNow] = useState<RecState>(IDLE), [gone, setGone] = useState<Recording | null>(null);
-  const latest = useRef(0);
-  const load = useCallback(async (only?: ReadonlySet<string>) => {
+  const latest = useRef(0), whole = useRef(false);
+  const load = useCallback(async (changed?: ReadonlySet<string>) => {
     if (!library) return;
-    const mine = ++latest.current;
+    // A part of a recording that is going on may arrive while the library is first being read. That reading is let go for the newer one,
+    // which then has to bring every recording's words itself: with only the changed ones the others would stand there without theirs.
+    const only = whole.current ? changed : undefined, mine = ++latest.current;
+    if (!only) whole.current = false;
     try {
       const s = await library.read(only);
-      if (mine === latest.current) { setShelf(s); setRead("ready"); }
+      if (mine !== latest.current) return;
+      whole.current = true;
+      setShelf(s); setRead("ready");
     } catch { if (mine === latest.current && !only) setRead("failed"); }
   }, [library]);
 

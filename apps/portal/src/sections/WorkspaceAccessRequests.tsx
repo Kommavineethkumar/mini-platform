@@ -1,6 +1,6 @@
 // Pending requests to join a workspace, for the people who run it. Shown in Approvals beside the other things an admin
-// decides; nothing is rendered when nothing is waiting.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+// decides, and on Home for somebody who runs a workspace and has no Approvals page; nothing is rendered when nothing is waiting.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, LinkButton, ListRow, Section, agoInline } from "@mini/kit";
 import { confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -9,15 +9,16 @@ import { toPortalError } from "../host";
 import { decideWorkspaceAccess, workspaceAccess, type AccessRequest } from "../workspaceAccess";
 import { Rows } from "../moves";
 
-export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDecided?: () => void }) {
+type Around = { onDecided?: () => void; /** How many wait. */ onCount?: (n: number) => void; /** Says nothing until somebody asks: not that it is looking, nor that it could not. */ quiet?: boolean };
+export function WorkspaceAccessRequests({ org, ...around }: { org: string } & Around) {
   const s = useSession();
-  return <AccessQueue key={JSON.stringify([s.account, s.me.user.id, org, s.role])} account={s.account} org={org} onDecided={onDecided} />;
+  return <AccessQueue key={JSON.stringify([s.account, s.me.user.id, org, s.role])} account={s.account} org={org} {...around} />;
 }
 
 type DecisionCheck = "sending" | "check";
 const UNCONFIRMED = "Portal did not confirm this decision. Check whether the request is still pending before deciding again.";
 
-function AccessQueue({ account, org, onDecided }: { account: string; org: string; onDecided?: () => void }) {
+function AccessQueue({ account, org, onDecided, onCount, quiet }: { account: string; org: string } & Around) {
   const res = useResource(() => workspaceAccess(account, org), [account, org], false, ["members"]);
   // Keep a confirmed decision out of stale queue reads, but leave other requests visible.
   const [settled, setSettled] = useState(() => new Set<string>());
@@ -46,10 +47,12 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
     try { await res.reload(); }
     finally { retrying.current = false; }
   };
-  if (res.error?.status === 404) return null; // Older Portals lack this route.
   const waiting = (res.data?.toDecide ?? []).filter(r => !settled.has(requestKey(r)));
+  const count = res.error ? 0 : waiting.length;
+  useEffect(() => { onCount?.(count); return () => onCount?.(0); }, [count]);
+  if (res.error?.status === 404) return null; // Older Portals lack this route.
   const confirmed = receiptUnavailable ? undefined : receipt;
-  if (!waiting.length && !res.loading && !res.error && !confirmed) return null;
+  if (!confirmed && (quiet ? res.error || !waiting.length : !waiting.length && !res.loading && !res.error)) return null;
   return (
     <Section title="Workspace access">
       {confirmed && <p class="muted" role="note" aria-label="Last confirmed workspace decision" tabIndex={-1} ref={receiptLine}>{confirmed.message}</p>}

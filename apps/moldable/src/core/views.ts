@@ -121,7 +121,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? plainList(columns).map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : fieldsOf(all.filter(isPlain)).map((c) => [c, (r: any) => r?.[c]]);
+    : fieldsOf(all.filter(isPlain)).map((c) => [c, (r) => (!isPlain(r) ? (r as any)?.[c] : Object.hasOwn(r, c) ? r[c] : "")]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 

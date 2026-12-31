@@ -10,11 +10,11 @@ import { keepPinsHere, launcher, launcherApps, pinnedNow, pinRowsWanted, pinSave
 import { PREVIEW } from "./packPreview";
 import {
   activeSpace, addFolder, addSpace, appsOf, bringApp, cleanName, editFolder, editSpace, firstSpace, folderNameFor, foldersOf, folderWith, freeColor, goTo, inUse, isFolder, itemId, moveSpace, newFolderId,
-  newSpaceId, nextSpace, parseSpaces, placeFolder, removeSpace, sendApp, sendFolder, setItems, stepItem, stepSpace, ungroup, withPins, MAX_SPACES,
+  newSpaceId, nextSpace, parseSpaces, placeFolder, removeSpace, sendApp, sendFolder, setItems, stepItem, stepSpace, takeBack, ungroup, withPins, MAX_SPACES,
   type Folder, type Space, type SpaceItem, type SpacesState, type Target,
 } from "./spacesModel";
 import { spaceCount } from "./spaceCount";
-import { appById, eventTaps, readSetting, toast } from "./store";
+import { appById, eventTaps, failToast, readSetting, toast } from "./store";
 
 const SETTING = "sidebar.spaces";
 const KEY = "mini.sidebar.spaces";
@@ -62,7 +62,7 @@ export const switchedTo = signal<{ id: string; dir: 1 | -1 } | null>(null);
 let saving = 0;
 function save(patch: Record<string, unknown>): void {
   saving++;
-  void api.saveCoreSettings(patch).catch((e) => console.warn("[mini] could not save sidebar.spaces", e)).finally(() => { saving--; });
+  void api.saveCoreSettings(patch).catch((e) => { failToast(e, { lead: "Your spaces could not be saved. " }); }).finally(() => { saving--; });
 }
 function commit(next: SpacesState): void {
   const pins = appsOf(activeSpace(next).items);
@@ -82,7 +82,11 @@ const inHere = (f: (items: SpaceItem[]) => SpaceItem[]) => (s: SpacesState): Spa
 
 /** Say what was done, with the way back. */
 function done(words: string, before: SpacesState): void {
-  toast(words, { icon: "check", action: "Undo", undo: true, onAction: () => commit(before) });
+  const after = spacesNow();
+  toast(words, { icon: "check", action: "Undo", undo: true, onAction: () => {
+    const next = takeBack(spacesNow(), before, after);
+    if (next) commit(next); else toast("Your spaces were changed since, so this was left as it is.", { icon: "info" });
+  } });
 }
 const appName = (id: string): string => appById.peek().get(id)?.manifest.name ?? "The app";
 

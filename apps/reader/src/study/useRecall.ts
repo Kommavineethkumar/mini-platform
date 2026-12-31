@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import type { Excerpt } from "./model";
 import {
-  EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecallOver,
+  EMPTY_RECALL, backWords, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, writeRecallOver,
   type Grade, type Recall, type Strength,
 } from "./recall";
 import { isUnread, onTop, UNREAD } from "../stored";
@@ -139,7 +139,7 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
   const finish = useCallback((reviewed: number) => {
     setRound(null);
     const t = Date.now(), soon = nextDue(studyRef.current.study, recallRef.current, t);
-    const after = soon ? ` The next one comes back in ${waitWords(soon - t)}.` : "";
+    const after = soon ? ` The next one comes back ${backWords(soon, t)}.` : "";
     depsRef.current.say(`${reviewed === 1 ? "1 excerpt" : `${reviewed} excerpts`} reviewed.${after}`);
     if (reviewed) depsRef.current.tell(`Review done: ${reviewed === 1 ? "1 excerpt" : `${reviewed} excerpts`}.${after}`);
   }, []);
@@ -158,7 +158,7 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     setNow(t);
     if (!list.length) {
       const soon = nextDue(studyRef.current.study, recallRef.current, t);
-      depsRef.current.tell(soon ? `Nothing to review now. The next excerpt comes back in ${waitWords(soon - t)}.` : "Excerpt a passage first, then review it here.");
+      depsRef.current.tell(soon ? `Nothing to review now. The next excerpt comes back ${backWords(soon, t)}.` : "Excerpt a passage first, then review it here.");
       return;
     }
     studyRef.current.setOpen(false);

@@ -46,6 +46,12 @@ describe("taking one back", () => {
     expect(at).toBe("docs/a 2.md");
     expect(undoneWords(change, at)).toBe("Put back as docs/a 2.md, because docs/a.md is in use now");
   });
+  it("says where an item from Trash is when its folder has another name now", () => {
+    const change = { kind: "trash" as const, id: "t_1", from: "docs/a.md", wasOpen: false };
+    expect(undoneWords(change, "papers/a.md")).toBe("Put back papers/a.md");
+    expect(undoneWords(change, "docs/a.md")).toBe("Put back docs/a.md");
+    expect(undoneWords(change, "docs/a 2.md")).toBe("Put back as docs/a 2.md, because docs/a.md is in use now");
+  });
   it("fails, rather than guesses, when Files does not confirm the step or refuses it", async () => {
     const odd = { path: "z", from: "z" };
     await expect(takeBack({ kind: "trash", id: "t_1", from: "a.md", wasOpen: false }, steps({ restore: async () => odd }), () => {})).rejects.toThrow("could not confirm the undo");

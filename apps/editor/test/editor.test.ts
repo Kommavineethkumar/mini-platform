@@ -60,6 +60,13 @@ describe("fuzzy quick open", () => {
     expect(m?.positions.map((i) => path[i]).join("")).toBe("notes");
     expect(fuzzy("md", "İ.md")?.positions).toEqual([2, 3]);
   });
+  it("words with a space between them are each looked for, in any order; a name that holds the space still comes first", () => {
+    const list = ["test/search.test.ts", "lib/search.ts", "src/search.ts", "docs/test search.md"];
+    expect(rankFiles(list, "test search").map((m) => m.path)).toEqual(["docs/test search.md", "test/search.test.ts"]);
+    expect(rankFiles(list, "search src")[0]?.path).toBe("src/search.ts");
+    expect(rankFiles(list, "search src")[0]?.positions.map((i) => "src/search.ts"[i]).join("")).toBe("srcsearch");
+    expect(rankFiles(list, "search zzz")).toEqual([]);
+  });
   it("is case-insensitive and honours the limit", () => {
     expect(rankFiles(files, "APP", 1)).toHaveLength(1);
     expect(rankFiles(files, "READ")[0].path).toBe("README.md");

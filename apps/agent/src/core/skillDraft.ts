@@ -290,7 +290,7 @@ export function templateDraft(prompts: string[], title: string, taken: string[])
 
 // ---------------------------------------------------------------- the host's refusal
 
-export type SaveRefusalKind = "name_taken" | "limit_reached" | "invalid" | "forbidden" | "not_found" | "other";
+export type SaveRefusalKind = "name_taken" | "limit_reached" | "invalid" | "forbidden" | "not_found" | "changed" | "other";
 
 /**
  * What `skills.write` `save` refused and why, from the error the call threw (the SDK's `code` and `detail.reason`, the
@@ -304,6 +304,7 @@ export function saveRefusal(e: unknown): { kind: SaveRefusalKind; message: strin
   const raw = (e as { message?: unknown }).message;
   const message = typeof raw === "string" && raw ? raw : "The skill could not be saved.";
   if (code === "conflict" && reason === "name_taken") return { kind: "name_taken", message };
+  if (code === "conflict" && reason === "changed") return { kind: "changed", message };
   if (code === "conflict" && reason === "limit_reached") return { kind: "limit_reached", message };
   if (code === "invalid_input") return { kind: "invalid", message };
   if (code === "not_found") return { kind: "not_found", message };

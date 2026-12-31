@@ -2,7 +2,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
-import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
+import { cellBar, compareCells, groupName, groupRuns, groupSize, inOrder } from "../core/molds";
 import { columnFoot } from "../core/columnFoot";
 import { writtenDays } from "../core/writtenDays";
 import { shownDate } from "../core/shownDate";
@@ -102,7 +102,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const of = (r: Spec<"table">["rows"][number]) => r.cells[sort.col] ?? "", days = writtenDays(every.map(of).filter(Boolean));
-    const byCell = [...rows].sort((a, b) => sort.dir * (days ? compareCells(of(a) && days(of(a)), of(b) && days(of(b))) : compareCells(of(a), of(b))));
+    const byCell = days ? [...rows].sort((a, b) => sort.dir * compareCells(of(a) && days(of(a)), of(b) && days(of(b)))) : inOrder(rows, of, sort.dir);
     if (groupBy === undefined) return byCell;
     // A grouped table sorts within each group: the groups keep their order.
     const order = new Map<string, number>();

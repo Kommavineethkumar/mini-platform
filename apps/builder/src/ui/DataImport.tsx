@@ -73,7 +73,7 @@ export function DataImport({ tables, t, rows, where, onBring, onClose }: {
   const title = step.at === "file" ? `Import ${t.many}` : step.at === "match" ? "Match the columns" : "Check before you import";
   return (
     <Dialog title={title} width={680} onClose={busy === "Saving" ? undefined : onClose} class="bd-dv-import"
-      sub={step.at === "file" ? `They are added to ${where}. Nothing there is replaced.` : job ? `${job.from ? `${job.from}: ` : ""}${num(job.read.rows.length)} ${are(job.read.rows.length, "row", "rows")}` : undefined}
+      sub={step.at === "file" ? `They are added to ${where}. Nothing there is replaced.` : job ? `${job.from ? `${job.from}: ` : ""}${num(job.read.rows.length)} ${are(job.read.rows.length, "row", "rows")}${job.read.total === undefined ? "" : `. Row ${num(job.read.total)} only adds up the others, so it is left out.`}` : undefined}
       footer={step.at === "file" ? <Button onClick={onClose}>Cancel</Button> : step.at === "match" ? (
         <>
           <Button onClick={() => { setWrong(""); setStep({ at: "file" }); }}>Back</Button>

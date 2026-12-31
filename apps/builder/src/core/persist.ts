@@ -4,6 +4,7 @@ import { type AppMark, markOf, sameMark } from "./appIcon";
 import { packDraft } from "./app/pack";
 import { bothSides, oneOrder } from "./bothSides";
 import { revive } from "./edit";
+import { cannotRead } from "./keptValue";
 import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -11,6 +12,8 @@ import type { Draft } from "./types";
 export interface KvLike {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
+  /** Writes `next` only while `expected` is what is stored (undefined: nothing). Undefined, or no such call, on a host too old for it. */
+  compareExchange?(key: string, expected: unknown, next: unknown): Promise<boolean | undefined>;
 }
 
 export interface ProjectInfo {
@@ -62,7 +65,6 @@ function isProjectInfo(value: unknown): value is ProjectInfo {
 const parseProjects = (raw: unknown): ProjectInfo[] =>
   Array.isArray(raw) ? raw.filter(isProjectInfo) : [];
 
-const cannotRead = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Builder, or a backup, may bring it back.`), { code: "conflict" });
 /** The list for a change. An app is found by its row alone, so a list that cannot be read is not written over, and a row that cannot stays in it (`rest`). */
 function projectsToChange(raw: unknown): { list: ProjectInfo[]; rest: ProjectInfo[] } {
   if (raw !== undefined && raw !== null && !Array.isArray(raw)) throw cannotRead("The list of your apps");
@@ -96,6 +98,15 @@ function errorMessage(error: unknown): string {
 export const newProject = (name: string, bp: string, projectId: string): Draft & { projectId: string } => ({
   ...draftOf(bp), projectId, id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`, name,
 });
+
+/** What an app had beside its draft when it was deleted, for Undo (`Store.putBack`). */
+export interface Removed {
+  row?: ProjectInfo;
+  /** What was left of a turn that was cut off (core/app/unfinished.ts). */
+  unfinished?: unknown;
+  /** Builder would have opened on it. */
+  current?: true;
+}
 
 export class Store {
   private saves: Promise<void> = Promise.resolve();
@@ -299,7 +310,18 @@ export class Store {
     }
   }
 
-  private async saveDraft(d: Draft): Promise<void> {
+  /** A deleted app as it was: when it was made and last changed, and what was still being made of it, with it. */
+  putBack(d: Draft & { projectId: string }, had: Removed): Promise<void> {
+    return this.enqueue(async () => {
+      await this.saveDraft(d, had);
+      const key = unfinishedKey(d.projectId);
+      if (!had.unfinished) return;
+      if (!this.kv) this.memory.set(key, had.unfinished);
+      else try { await this.kv.set(key, had.unfinished); } catch { /* the app is back; only going on from there is lost */ }
+    });
+  }
+
+  private async saveDraft(d: Draft, back?: Removed): Promise<void> {
     const id = d.projectId ?? `legacy:${d.blueprint}`;
     const projectKey = `project:${id}`;
     const legacyKey = d.projectId ? null : draftKey(d.blueprint);
@@ -309,7 +331,10 @@ export class Store {
     const known = this.knownProject(id);
     const mark = d.app ? markOf(d) : undefined;
     const ask = (!d.app && !d.visual && d.wanted && askTitle(d.wanted)) || undefined;
-    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || known.ask !== ask || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+    if (back?.row) {
+      this.pendingProjects.set(id, back.row);
+      this.goneProjects.delete(id);
+    } else if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || known.ask !== ask || now - known.updatedAt >= PROJECT_TOUCH_MS) {
       this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}), ...(ask ? { ask } : {}) });
     }
 
@@ -326,6 +351,7 @@ export class Store {
 
     await this.flushDirtyPayloads();
     await this.commitProjects();
+    if (back && !back.current) { this.notify(); return; }
     // CURRENT is in memory only once this Store wrote it; not dirty means the write landed.
     if (this.memory.get(CURRENT) !== projectKey || this.dirty.has(CURRENT)) await this.writeKey(CURRENT, projectKey);
     this.notify();
@@ -432,22 +458,25 @@ export class Store {
 
   /**
    * Delete a kept project: its payload (and an old blueprint draft it came from) and its row in the list. When Builder would open
-   * on it next time, it opens on the first blueprint instead.
+   * on it next time, it opens on the first blueprint instead. Answers with what was kept beside it.
    */
-  remove(id: string): Promise<void> {
+  remove(id: string): Promise<Removed> {
     return this.enqueue(async () => {
-      const key = `project:${id}`;
+      const key = `project:${id}`, had: Removed = {};
+      const row = (await this.readProjects()).find((p) => p.id === id);
+      if (row) had.row = row;
       this.pendingProjects.delete(id);
       await this.writeKey(key, null);
       // Written only where there is something, so a delete stays the few writes it is.
-      if (this.kv) { try { if (await this.kv.get(unfinishedKey(id))) await this.kv.set(unfinishedKey(id), null); } catch { /* it is found by its app alone, which is gone */ } } else this.memory.delete(unfinishedKey(id));
+      if (this.kv) { try { had.unfinished = (await this.kv.get(unfinishedKey(id))) ?? undefined; if (had.unfinished) await this.kv.set(unfinishedKey(id), null); } catch { /* it is found by its app alone, which is gone */ } } else { had.unfinished = this.memory.get(unfinishedKey(id)); this.memory.delete(unfinishedKey(id)); }
       if (id.startsWith("legacy:")) await this.writeKey(draftKey(id.slice("legacy:".length)), null);
       if (this.kv) {
         this.goneProjects.add(id);
         await this.commitProjects();
       } else this.memory.set(PROJECTS, parseProjects(this.memory.get(PROJECTS)).filter((p) => p.id !== id));
-      if ((await this.readRaw(CURRENT)) === key) await this.writeKey(CURRENT, DEFAULT_BLUEPRINT);
+      if ((await this.readRaw(CURRENT)) === key) { had.current = true; await this.writeKey(CURRENT, DEFAULT_BLUEPRINT); }
       this.notify();
+      return had;
     });
   }
 

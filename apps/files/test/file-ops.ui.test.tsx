@@ -34,9 +34,11 @@ vi.mock("../src/api", () => {
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
       trashItem: (path: string) => { calls.trashItem++; return worker["files.trash.v1"]({ path }, ctx()); },
+      trashIf: (path: string, as: object) => worker["files.trash.v1"]({ path, ...as }, ctx()),
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
-      emptyTrash: () => { calls.emptyTrash++; return worker["files.trash.empty.v1"](undefined, ctx()); },
+      lookInTrash: (id: string) => worker["files.trash.look.v1"]({ id }, ctx()),
+      emptyTrash: (ids: string[]) => { calls.emptyTrash++; return worker["files.trash.empty.v1"]({ ids }, ctx()); },
       copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
       move: (path: string, to: string) => worker["files.move.v1"]({ path, to }, ctx()),
     },
@@ -61,6 +63,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
+  document.getSelection()?.removeAllRanges();
   sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
   calls.emptyTrash = 0; calls.trashItem = 0;
 });
@@ -160,6 +163,38 @@ it("empties Trash only after asking", async () => {
   expect(disk.fake.files.get("keep.md")?.content).toBe("k");
   expect(document.body.textContent).toContain("Trash is empty");
   expect(buttonIn(document.body, "Empty Trash…")).toBeNull();
+});
+
+it("empties Trash of what it showed, and leaves what came there meanwhile", async () => {
+  await mount({ "old.md": "old", "new.md": "new", "keep.md": "k" });
+  await worker["files.trash.v1"]({ path: "old.md" }, disk.fake.ctx);
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  await press(buttonIn(document.body, "Empty Trash…"));
+  // Another window, or an agent, moves something there while the question is on screen.
+  const { item } = await worker["files.trash.v1"]({ path: "new.md" }, disk.fake.ctx);
+  await press(buttonIn(modal("Empty Trash?"), "Empty Trash"));
+  await settle();
+  expect(disk.fake.files.get(`${TRASH_DIR}/${item.id}/new.md`)?.content).toBe("new");
+  expect([...disk.fake.files.keys()].some((k) => k.endsWith("/old.md"))).toBe(false);
+  expect(buttonIn(document.body, "Put back new.md")).not.toBeNull();
+});
+
+it("deletes one item of Trash for good after asking, and leaves the rest", async () => {
+  await mount({ "a.md": "a", "b.md": "b", "keep.md": "k" });
+  const a = (await worker["files.trash.v1"]({ path: "a.md" }, disk.fake.ctx)).item, b = (await worker["files.trash.v1"]({ path: "b.md" }, disk.fake.ctx)).item;
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  const row = [...document.body.querySelectorAll<HTMLButtonElement>(".trash-card .checkpoint-main")].find((button) => button.textContent?.includes("a.md")) ?? null;
+  await press(row);
+  await settle();
+  await press(buttonIn(document.body, "Delete a.md for good"));
+  expect(disk.fake.files.has(`${TRASH_DIR}/${a.id}/a.md`)).toBe(true);
+  await press(buttonIn(modal("Delete “a.md” for good?"), "Delete for good"));
+  await settle();
+  expect(disk.fake.files.has(`${TRASH_DIR}/${a.id}/a.md`)).toBe(false);
+  expect(disk.fake.files.get(`${TRASH_DIR}/${b.id}/b.md`)?.content).toBe("b");
+  expect((await worker["files.trash.list.v1"](undefined, disk.fake.ctx)).items.map((item) => item.id)).toEqual([b.id]);
 });
 
 it("asks before moving a file with unsaved edits to Trash", async () => {
@@ -436,6 +471,41 @@ const pressUndo = async () => {
   await settle();
 };
 const undoKey = async (target: EventTarget = document.body) => { await key(target, { key: "z", ctrlKey: true }); await settle(); };
+
+it("Undo takes back a duplicate and a new folder, newest first, and leaves one that was written in", async () => {
+  await mount({ "README.md": "# Hello", "old.md": "o" });
+  const z = async () => { await key(root.querySelector('[role="listbox"]'), { key: "z", ctrlKey: true }); await settle(); };
+  await enter("old.md");
+  await opened("old.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  expect(sdk.toast).toHaveBeenLastCalledWith("Duplicated as README 2.md.", "Undo");
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  await z();
+  expect(rows()).toEqual(["README 2.md", "README.md"]);
+  await pressUndo();
+  expect(rows()).toEqual(["README.md"]);
+  await z();
+  expect(rows()).toEqual(["old.md", "README.md"]);
+
+  await enter("old.md");
+  await opened("old.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  const copy = disk.fake.files.get("old 2.md");
+  if (!copy) throw new Error("no copy");
+  copy.content = "much more"; copy.mtime = 999;
+  await pressUndo();
+  expect(disk.fake.files.get("old 2.md")?.content).toBe("much more");
+  expect(root.textContent).toContain("“old 2.md” changed since, so it was left as it is.");
+});
 
 it("Undo on the Trash line puts the file back and opens it again", async () => {
   await mount({ "README.md": "# Hello", "notes/a.md": "a" });
@@ -864,4 +934,73 @@ it.each(["ideas.md", "groceries"])("opens the new file %s ready to write in", as
   await press(buttonIn(root, "Cancel"));
   expect(root.querySelector(".preview-column")?.textContent).toContain("This file is empty");
   expect(buttonIn(root, "Write in it")).not.toBeNull();
+});
+
+/** Ctrl+V, as the browser tells of it: with what the clipboard holds. */
+const paste = async (text: string, files: File[] = [], html = "") => {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { files, getData: (type: string) => type === "text/plain" ? text : type === "text/html" ? html : "" } });
+  await act(() => { (document.activeElement ?? document.body).dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const onList = async (letter: string) => { await key(root.querySelector('[role="listbox"]'), { key: letter, ctrlKey: true }); await settle(); };
+const intoFolder = async (name: string) => { await enter(name); await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(name)); await settle(); };
+
+it("copies a file with Ctrl+C and pastes it with Ctrl+V, here and in another folder, and Undo takes the last one away", async () => {
+  await mount({ "README.md": "# Hello", "archive/k.md": "k" });
+  const wrote = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await enter("README.md");
+  await opened("README.md");
+  await onList("c");
+  expect(wrote).toHaveBeenCalledWith("README.md");
+  await paste("README.md");
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("# Hello");
+  await intoFolder("archive");
+  await paste("README.md");
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("# Hello");
+  expect(root.textContent).toContain("Copied 1 item to “archive”.");
+  await onList("z");
+  expect(disk.fake.files.has("archive/README.md")).toBe(false);
+  expect(disk.fake.files.has("README 2.md")).toBe(true);
+  // Something else was copied since: that is what a paste is about now.
+  expect((await paste("some words")).defaultPrevented).toBe(false);
+  expect(disk.fake.files.has("archive/README.md")).toBe(false);
+  wrote.mockRestore();
+});
+
+it("cuts a file, which stays until it is pasted in another folder, and then moves once", async () => {
+  await mount({ "README.md": "mine", "archive/README.md": "theirs" });
+  const wrote = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await enter("README.md");
+  await opened("README.md");
+  // Words selected on the page are what Ctrl+C is about.
+  const name = root.querySelector(".preview-title h2");
+  if (name) document.getSelection()?.selectAllChildren(name);
+  await onList("c");
+  expect(wrote).not.toHaveBeenCalled();
+  document.getSelection()?.removeAllRanges();
+  await onList("x");
+  expect(disk.fake.files.has("README.md")).toBe(true);
+  await paste("README.md");
+  expect(toasts()).toContain("It is already in this folder. Go to another one to paste there.");
+  await intoFolder("archive");
+  await paste("README.md");
+  expect(disk.fake.files.has("README.md")).toBe(false);
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("theirs");
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  expect((await paste("README.md")).defaultPrevented).toBe(false);
+  wrote.mockRestore();
+});
+
+it("adds files that were copied outside Mini, and leaves a paste into a field alone", async () => {
+  await mount({ "README.md": "# Hello" });
+  const photo = new File(["pixels"], "README.md");
+  root.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+  expect((await paste("a\tb", [photo], "<table></table>")).defaultPrevented).toBe(false);
+  expect((await paste("", [photo])).defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(disk.fake.files.has("README 2.md")).toBe(true));
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  root.querySelector<HTMLInputElement>(".search-row input")?.focus();
+  expect((await paste("", [photo])).defaultPrevented).toBe(false);
 });

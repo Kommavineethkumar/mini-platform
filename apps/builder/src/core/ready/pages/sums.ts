@@ -26,7 +26,7 @@ STATES:
 - Practise: opens on the choice, with a sum of that kind on the paper.
 - Times tables: Nothing here yet. The squares fill as you practise the times tables.
 - Past rounds: No rounds yet. A round is ten sums and takes a few minutes.
-MINI: the choice, the open round, what is known and finished rounds are in localStorage "app:plan", "app:round", "app:facts" and "app:rounds". The widget (rounds today, the last round, table sums known well) is saved in tellMini(), only once a round is finished.
+MINI: the choice, the open round, what is known and finished rounds are in localStorage "app:plan", "app:round", "app:facts" and "app:rounds". The widget (rounds on the last day with one, the last round, table sums known well) is saved in tellMini(), only once a round is finished.
 DONE WHEN:
 1. Choose the table of 7 alone and start: ten sums, each with a 7. Type an answer and press Enter: the next one comes.
 2. Give a wrong answer: the right one shows with a way to get there, and the same sum comes again after the tenth.

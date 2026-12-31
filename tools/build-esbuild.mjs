@@ -170,6 +170,8 @@ async function renderShellBootPacks(shellDir) {
       {
         name: "mini-boot-packs-ignore-assets",
         setup(build) {
+          // Only drawing the packs runs here. What the file loads later (the store, to show a notice) stays out, with all of the shell behind it.
+          build.onResolve({ filter: /.*/ }, (args) => (args.kind === "dynamic-import" ? { path: args.path, external: true } : undefined));
           build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif|svg\?raw)$/ }, (args) => ({
             path: args.path,
             namespace: "empty-asset",

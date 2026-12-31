@@ -770,7 +770,7 @@ it("shows an item's site by its name and an API key's provider as one", async ()
   expect(host.querySelector(".fields .field-text")?.getAttribute("title")).toBe("https://www.bank.example/personal/sign-in");
   expect(host.querySelector(".changed-note")?.textContent).toBe("Last changed today");
   await act(async () => { host.querySelectorAll<HTMLButtonElement>(".item")[1]?.click(); });
-  expect(host.querySelector(".fields dt")?.textContent).toBe("Provider");
+  expect(host.querySelector(".fields dt")?.textContent).toBe("Service");
 });
 
 it("takes a site without https:// and says so in the form when it is no address, keeping what was typed", async () => {

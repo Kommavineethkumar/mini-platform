@@ -367,7 +367,9 @@ export interface BoardBotsDeps {
   get(id: string): Note | undefined;
   /** Whether the comment was written on this device. The person's other computer has it too, and the bots there would answer it a second time. */
   here?(id: string): boolean;
-  kv?: { get<T = unknown>(key: string): Promise<T | null | undefined>; set(key: string, value: unknown): Promise<unknown> } | undefined;
+  kv?: { get<T = unknown>(key: string): Promise<T | null | undefined>; set(key: string, value: unknown): Promise<unknown>;
+    /** Undefined, or no such call, on a host too old for it. */
+    compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined> } | undefined;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -385,8 +387,7 @@ export class BoardBotsEngine {
   private fired = new Set<string>();
   private replyWrites = new Map<string, { note: Reply; label: string; at: (s: NewStatus) => void }>();
   private loaded = false;
-  /** The roster as it was stored when loaded, or false when it could not be loaded: nothing may be written over it then. */
-  private stored: unknown;
+  private saving: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   private closed = false;
 
@@ -400,7 +401,6 @@ export class BoardBotsEngine {
     const kv = this.deps.kv;
     if (kv) {
       const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => false), kv.get(this.keys.fired).catch(() => null)]);
-      this.stored = b;
       this.bots = readBoardBots(b);
       if (Array.isArray(f)) for (const k of f) if (typeof k === "string") this.fired.add(k);
     }
@@ -408,14 +408,28 @@ export class BoardBotsEngine {
     this.changed();
   }
 
-  async setBots(next: BoardBot[]): Promise<void> {
-    const saved = readBoardBots(next), kv = this.deps.kv;
-    const odd = kv ? leftOut(this.stored, (row) => readBoardBots([row]).length > 0, "The bots on this board") : [];
-    // Keep the saved roster, including mention choices, until the device accepts the change.
-    await kv?.set(this.keys.bots, [...saved, ...odd]);
-    if (this.closed) return;
-    this.bots = saved;
-    this.changed();
+  setBots(next: BoardBot[]): Promise<void> { return this.changeBots(() => next); }
+
+  /** Changes the roster as it is stored now, one change after another: another window may have put a bot on it since this one read it. */
+  changeBots(change: (now: BoardBot[]) => BoardBot[]): Promise<void> {
+    const work = this.saving.then(async () => {
+      const kv = this.deps.kv, WHAT = "The bots on this board";
+      let saved = kv ? undefined : readBoardBots(change(this.bots));
+      for (let i = 0; kv && !saved; i++) {
+        if (i > 5) throw new Error("Another Canvas pane kept changing the bots on this board. Try again.");
+        const raw = await kv.get(this.keys.bots).catch(() => false), odd = leftOut(raw, (row) => readBoardBots([row]).length > 0, WHAT);
+        const next = readBoardBots(change(readBoardBots(raw))), swapped = await kv.compareExchange?.(this.keys.bots, raw ?? undefined, [...next, ...odd]);
+        if (swapped === false) continue;
+        // The bots on screen, including mention choices, stay until the device accepts the change.
+        if (swapped === undefined) await kv.set(this.keys.bots, [...next, ...odd]);
+        saved = next;
+      }
+      if (this.closed || !saved) return;
+      this.bots = saved;
+      this.changed();
+    });
+    this.saving = work.catch(() => {});
+    return work;
   }
 
   /** Comments to fire for, as they are now. Exposed for tests. */

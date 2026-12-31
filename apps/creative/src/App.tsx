@@ -234,7 +234,7 @@ export function App() {
     });
     openCards(scope);
     const leaving = () => { if (document.visibilityState === "hidden") cards.flush(); };
-    const flush = () => cards.flush();
+    const flush = () => cards.flush(true);
     document.addEventListener("visibilitychange", leaving);
     window.addEventListener("pagehide", flush);
     const handedIn = new Set<string>();

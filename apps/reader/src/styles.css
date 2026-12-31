@@ -807,6 +807,7 @@ button.reader-at:hover { background: var(--hover); }
 .study-undo-btn:hover { background: var(--hover); }
 .study-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .study-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
+.study-menu-for { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .study-room { color: var(--muted); font-size: var(--fs-meta); }
 .study-scope { padding: var(--sp-1) var(--sp-2) var(--sp-15); }
 .study-found { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

@@ -200,7 +200,7 @@ function useRowMarks(key: string) {
 const FAR_ICON = { width: 16, height: 16 };
 
 /** News an app says of something that is not open (the Browser's watched pages that changed) goes once it is looked at: there is nothing to put away. */
-const maySnooze = (e: SbEntry): boolean => !(e.kind === "item" && e.state?.unread);
+const maySnooze = (e: SbEntry): boolean => !(e.kind === "item" && e.state?.unread) && !(e.appId === BROWSER_APP && e.private);
 /** A row that waits under Later: its moon and its menu change when it comes back, with the time it has filled in, and it goes on waiting. */
 export const waits = (e: SbEntry): boolean => !!e.snoozedUntil && e.snoozedUntil > now.value;
 export const CHANGE_TIME = "Change when it comes back";
@@ -544,7 +544,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // Round two hundred and fifty-two: a tab, note, file or shell an Agent run found, made or started opens the chat it came from
   // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
   const fromChat = labKin.value ? foundChatOf(e) : null;
-  const canSnooze = (!!snooze && maySnooze(e)) || e.kind === "tab";
+  const canSnooze = (!!snooze || e.kind === "tab") && maySnooze(e);
   const canClose = canCloseRow(e);
   // Live cards for websites: make or change what resting on this site's tab shows.
   const liveCard = labSiteCards.value && mayHaveLiveCard(e, BROWSER_APP);

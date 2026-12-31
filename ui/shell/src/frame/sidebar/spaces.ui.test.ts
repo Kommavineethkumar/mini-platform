@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { Sidebar } from "../Sidebar";
 import { apps, layout, toasts, winH } from "../../state/store";
 import { launcher, togglePin } from "../../state/launcher";
-import { goToSpace, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceAsk, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
+import { deleteSpace, goToSpace, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceAsk, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
 import { MAX_SPACE_NAME, appsOf, type SpaceItem, type SpacesState } from "../../state/spacesModel";
 import { activeBindings } from "../../state/shortcuts";
 import { NEXT_SPACE } from "../../state/shortcutsModel";
@@ -116,6 +116,35 @@ describe("arranging", () => {
     dropTile(carry("t"), { on: "tile", id: "n", side: "with" });
     expect(spacesNow().spaces.map((s) => shape(s.items))).toEqual(["n [b c]", "[n t]"]);
     expect(naming.value).not.toBeNull();
+  });
+  const undo = (words: string) => act(() => { toasts.value.find((t) => t.text.startsWith(words))!.onAction!(); });
+  it("Undo of a deleted space keeps the space made since", () => {
+    start();
+    act(() => deleteSpace("b"));
+    act(() => makeSpace({ name: "Study", icon: "book", color: "teal", apps: ["x"] }));
+    undo("Home is removed");
+    expect(spacesNow().spaces.map((s) => s.name)).toEqual(["Work", "Home", "Study"]);
+    expect(spaceHere().name).toBe("Study");
+  });
+  it("Undo of a folder keeps what was arranged in another space, and its own space when that was arranged again", () => {
+    start();
+    act(() => putApp("n", { kind: "make", with: "t" }));
+    act(() => { goToSpace("b"); putApp("x", { kind: "place", before: null }); });
+    undo("T and N are in a folder");
+    expect(spacesNow().spaces.map((s) => shape(s.items))).toEqual(["n [b c] t", "n x"]);
+    act(() => { goToSpace("a"); putApp("n", { kind: "make", with: "t" }); });
+    act(() => putApp("x", { kind: "place", before: null }));
+    const now = shape();
+    undo("T and N are in a folder");
+    expect([shape(), toasts.value.at(-1)?.text]).toEqual([now, "Your spaces were changed since, so this was left as it is."]);
+  });
+  it("says when a change to the spaces or the pins could not be saved", async () => {
+    start();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { code: "internal", message: "The disk is full." } }), { status: 500, headers: { "content-type": "application/json" } })));
+    act(() => makeSpace({ name: "Study", icon: "book", color: "teal", apps: ["x"] }));
+    await vi.waitFor(() => expect(toasts.value.some((t) => t.text.startsWith("Your spaces could not be saved."))).toBe(true));
+    act(() => { togglePin(apps.value[3]); });
+    await vi.waitFor(() => expect(toasts.value.some((t) => t.text.startsWith("Your pinned apps could not be saved."))).toBe(true));
   });
   it("makes the first folder from the plain row, and Undo takes it back", () => {
     draw();

@@ -389,19 +389,23 @@ fn collect(s: &S, vault: Option<Vec<Value>>, with_pictures: bool) -> MiniResult<
         })?;
         Ok(())
     })?;
+    let ((activity, requests, history, settings), passed_over) = mini_store::counting_passed_over(|| {
+        (page_activity(s), s.store.request_list(None, MAX_REQUESTS), page_history(s), carried::settings(s))
+    });
+    let unreadable = unreadable + passed_over;
     if unreadable > 0 {
         tracing::warn!(unreadable, "rows that could not be read are not in the backup");
     }
     let mut left_out = LeftOut { older: vec![], pictures: 0, unreadable };
-    let (activity, activity_cut) = page_activity(s)?;
+    let (activity, activity_cut) = activity?;
     w.list("activity", activity)?;
-    let requests = s.store.request_list(None, MAX_REQUESTS)?;
+    let requests = requests?;
     let requests_cut = requests.len() >= MAX_REQUESTS;
     w.list("requests", requests.into_iter().filter(|r| r.status != mini_contract::RequestStatus::Pending).map(|r| serde_json::to_value(&r).unwrap_or(Value::Null)))?;
-    let (history, history_cut) = page_history(s)?;
+    let (history, history_cut) = history?;
     w.list("history", history)?;
     left_out.older = [(activity_cut, "activity"), (requests_cut, "requests"), (history_cut, "history")].into_iter().filter(|(cut, _)| *cut).map(|(_, name)| name).collect();
-    w.list("settings", carried::settings(s)?)?;
+    w.list("settings", settings?)?;
     w.list("installed", carried::installed(s)?)?;
     w.list("skills", carried::skills(s))?;
     if with_pictures {

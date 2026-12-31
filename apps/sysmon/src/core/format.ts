@@ -48,6 +48,12 @@ export function clock(t: number, seconds = true): string {
   return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) }).replace(/[\u2009\u202f\u00a0]/g, " ");
 }
 
+/** When a reading was taken: `2:02:09 PM`, or with the day when that is over (`Dec 30, 2:02:09 PM`), as on a page that was paused or got no answer overnight. */
+export function readAt(t: number, now: number): string {
+  const d = new Date(t);
+  return d.toDateString() === new Date(now).toDateString() ? clock(t) : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clock(t)}`;
+}
+
 /** `just now`, `40 s ago`, `5 min ago`. */
 export function ago(t: number, now: number): string {
   const s = Math.max(0, Math.round((now - t) / 1000));

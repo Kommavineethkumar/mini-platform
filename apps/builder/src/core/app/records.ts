@@ -584,6 +584,8 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? `${m[1]}-${m[2]}-${m[3]}` : null;
   };
 
+  /** A box for a date takes "26" for the year 26: nobody means that one. */
+  const century = (v: unknown): string => String(v).trim().replace(/^00(\d\d)(?=-)/, (_, y: string) => `${Number(y) < 70 ? 20 : 19}${y}`);
   /** `whole`: words that do not fit are refused rather than cut. */
   const value = (tables: TableSpec[], f: TableField, v: unknown, rowsOf: Rows, whole = false): unknown => {
     const name = say(f);
@@ -592,7 +594,11 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       return words.slice(0, max);
     };
     if (f.type === "number") {
-      const n = typeof v === "number" ? v : Number(String(v).replace(/[\s,$€£₹]/g, ""));
+      let s = typeof v === "number" ? String(v) : String(v).replace(/[\s$€£₹]/g, "").replace(/^−/, "-");
+      const comma = s.lastIndexOf(",");
+      // "12,50" and "1.234,50" are written with a decimal comma. One comma before three digits parts thousands, as in "1,234", and so do several.
+      if (comma >= 0) s = comma > s.lastIndexOf(".") && s.indexOf(",") === comma && (s.includes(".") || !/^[-+]?[1-9]\d{0,2},\d{3}$/.test(s)) ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+      const n = s ? Number(s) : Number.NaN;
       if (!Number.isFinite(n)) throw new Error(`The ${name} must be a number.`);
       return n;
     }
@@ -604,12 +610,12 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       throw new Error(`The ${name} must be yes or no.`);
     }
     if (f.type === "date") {
-      const d = v instanceof Date && !Number.isNaN(v.getTime()) ? `${v.getFullYear()}-${two(v.getMonth() + 1)}-${two(v.getDate())}` : day(v);
+      const d = v instanceof Date && !Number.isNaN(v.getTime()) ? `${v.getFullYear()}-${two(v.getMonth() + 1)}-${two(v.getDate())}` : day(century(v));
       if (!d) throw new Error(`The ${name} must be a date like 2026-03-31.`);
       return d;
     }
     if (f.type === "datetime") {
-      const s = v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString() : typeof v === "number" ? new Date(v).toISOString() : String(v).trim();
+      const s = v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString() : typeof v === "number" ? new Date(v).toISOString() : century(v);
       const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::[\d.]+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(s);
       if (!m || !day(m[1])) throw new Error(`The ${name} must be a date and time like 2026-03-31T14:30.`);
       if (!m[4]) return `${m[1]}T${m[2]}:${m[3]}`;

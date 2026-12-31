@@ -132,7 +132,8 @@ export function recordSums(tools: Tools, groups: number) {
     if (f?.type === "yesno") return [v === true ? "Yes" : "No"];
     if (tools.blank(v)) return [""];
     if (f?.type === "link") return [linked(f, String(v))];
-    if (Array.isArray(v)) return Array.from(new Set(v.map((x) => tools.text(x, 200, false))));
+    // One that says the same twice, "Red" and "red", is in that group once.
+    if (Array.isArray(v)) return Array.from(new Map(v.map((x) => tools.text(x, 200, false)).reverse().map((x) => [x.toLowerCase(), x])).values()).reverse();
     return [tools.text(v && typeof v === "object" ? ((v as { name?: unknown }).name ?? "") : v, 200, false)];
   };
   return {

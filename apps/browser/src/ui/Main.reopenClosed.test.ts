@@ -160,6 +160,23 @@ it("restores the custom tab name separately from the navigated page title", asyn
   expect(reopened).toMatchObject({ url, title: "Updated page title", name: "Team checklist" });
 });
 
+it("says the name the person gave the tab when it comes back", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  const id = "t_named_reopen";
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    await act(async () => {
+      await dispatch({ type: "open", id, url: "https://named.example/", title: "Page title", now: Date.now() });
+      await dispatch({ type: "rename", id, name: "Team checklist" });
+      await closeTab(id); await wait();
+    });
+    await key({ key: "T", shiftKey: true, ctrlKey: true });
+    await vi.waitFor(() => expect(tabs.peek().activeId).toBe(id));
+    await vi.waitFor(() => expect(toasts.peek().map((t) => t.text)).toContain("Reopened Team checklist"));
+  } finally { render(null, root); root.remove(); if (tabs.peek().tabs.some((t) => t.id === id)) await dispatch({ type: "close", id }); }
+});
+
 it.each([["Reopen", "system"], ["Undo", "cef"], ["Reopen", null]] as const)(
   "%s keeps the saved tab engine preference %s without inventing a default", async (method, engine) => {
     await init(); await boot({ wipePrivate: false });

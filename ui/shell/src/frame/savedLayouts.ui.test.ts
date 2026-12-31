@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { apps, contexts, islandOpen, layout, hideSidebarOnCollapse, sidebarCollapsed, winW } from "../state/store";
+import { apps, contexts, islandOpen, layout, hideSidebarOnCollapse, sidebarCollapsed, toasts, winW } from "../state/store";
 import { columns, dockOf, emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
-import { SAVED_LAYOUTS_KEY, pinnedLayouts, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { MAX_SAVED_LAYOUTS, SAVED_LAYOUTS_KEY, pinnedLayouts, recipeNameProblem, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { paletteCommands, runCommand } from "./commands";
 import { layoutsOpen } from "./sidebar/PinnedLayouts";
 
@@ -163,6 +163,22 @@ describe("the band's arrange picker", () => {
     expect(savedLayouts.value).toHaveLength(1);
     expect(savedLayouts.value[0]).toMatchObject({ name: "Shell work", kind: "bundle", pinned: true });
     expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!)[0].name).toBe("Shell work");
+  });
+
+  it("with the list full, a new layout is refused with the reason and none of the kept ones goes", () => {
+    show({ mode: 1, items: [term] });
+    const one = saveCurrentLayout({ name: "Oldest" });
+    act(() => { savedLayouts.value = [...Array.from({ length: MAX_SAVED_LAYOUTS - 1 }, (_, i) => ({ ...one, id: `lay_${i}`, name: `Kept ${i}` })), one]; });
+    openPicker();
+    row("Save this layout…");
+    const input = picker()!.querySelector<HTMLInputElement>('input[aria-label="Layout name"]')!;
+    act(() => { input.value = "One more"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { picker()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(savedLayouts.value.at(-1)?.name).toBe("Oldest");
+    expect(toasts.value.at(-1)?.text).toBe("You have 40 saved layouts, the most Mini keeps. Delete one to save this one.");
+    // The name typed is still there, for when one was deleted.
+    expect(picker()!.querySelector<HTMLInputElement>('input[aria-label="Layout name"]')!.value).toBe("One more");
+    expect(recipeNameProblem(savedLayouts.value, "Morning")).toBe("You have 40 saved layouts, the most Mini keeps. Delete one to save this one.");
   });
 
   it("retains the saved-layout rename draft when typing and tabbing in both directions", async () => {

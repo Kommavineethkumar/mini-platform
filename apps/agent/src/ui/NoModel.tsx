@@ -19,7 +19,7 @@ export const connectModel = (c: Controller, first: "found" | "key" = "found") =>
 export function NoModels({ c }: { c: Controller }) {
   const ways = [
     { id: "found", icon: "cpu", title: "Use what is on this computer", sub: "Mini looks for Claude Code, Codex, Ollama and others.", label: "Look now", onClick: () => connectModel(c, "found") },
-    { id: "key", icon: "key", title: "Use an API key", sub: "It stays in Mini's vault. The agent never sees it.", label: "Add a key", onClick: () => connectModel(c, "key") },
+    { id: "key", icon: "key", title: "Use an API key", sub: "A code you copy from an AI service you have an account with. It stays in Mini's vault.", label: "Add a key", onClick: () => connectModel(c, "key") },
     { id: "free", icon: "download", title: "Get a free one", sub: "Ollama is a free app that runs models on your own computer.", label: "Get Ollama", onClick: () => openView(c, { app: "dev.mini.browser", view: "main", params: { url: OLLAMA_URL } }) },
   ];
   return (

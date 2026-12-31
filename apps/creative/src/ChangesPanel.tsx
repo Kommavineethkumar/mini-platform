@@ -7,6 +7,7 @@ import { Button, Icon, peerHue, Sheet } from "@mini/kit";
 import { agoText, listed, sayStep, type Shelf, type Step } from "./history";
 import type { Change } from "./useHistory";
 import { oneLine } from "./model";
+import { isAnonCard } from "./namesOff";
 import "./history.css";
 
 export const HISTORY_TITLE = "Changes";
@@ -62,7 +63,7 @@ export function HistoryPanel({ changes, shelf, undone, steps, canUndo, canRedo, 
                   <li key={s.card} class="shelf-card" style={{ "--tilt": `${((i % 3) - 1) * 1.2}deg` } as JSX.CSSProperties}>
                     <span class="shelf-text">{text}</span>
                     <span class="shelf-meta muted">
-                      {s.by.name} removed it {agoText(s.at, now)}
+                      {card?.t === "card" && isAnonCard(card) ? "Removed" : `${s.by.name} removed it`} {agoText(s.at, now)}
                       {card?.t === "card" ? ` · from ${laneTitle(card.lane)}` : ""}
                     </span>
                     {!readonly && <Button size="sm" onClick={() => onPutBack(s)} label={`Put back ${text}`}>Put back</Button>}

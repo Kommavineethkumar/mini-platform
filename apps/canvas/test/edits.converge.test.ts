@@ -61,6 +61,9 @@ describe("three people changing the same things", () => {
     for (const p of people) expect(plain(p.doc()), `${p.name}\n${story.join("\n")}`).toEqual(plain(kept));
     // Nothing sits in a frame that is not there: it would stand somewhere else than where it was put.
     expect([...kept].filter(([, s]) => s.parent.id !== "root" && !kept.has(s.parent.id)).map(([id]) => id), story.join("\n")).toEqual([]);
+    // No frame sits in itself, by way of others: none of them would be on the board.
+    const inItself = (id: ShapeId) => { let p = kept.get(id)?.parent.id; for (let n = 0; p && p !== "root" && n < kept.size; n++) { if (p === id) return true; p = kept.get(p)?.parent.id; } return false; };
+    expect([...kept.keys()].filter(inItself), story.join("\n")).toEqual([]);
     // And no line is left that joins nothing: it would be there and never be seen.
     expect([...kept].filter(([, s]) => isConnector(s) && [s.from, s.to].some((e) => attached(e) && !kept.has(e.shape))).map(([id]) => id), story.join("\n")).toEqual([]);
   });

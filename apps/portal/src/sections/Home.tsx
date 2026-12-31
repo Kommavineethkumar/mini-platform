@@ -30,6 +30,7 @@ import { ProjectOffers } from "./ProjectShares";
 import { List } from "../moves";
 import { WithYourTeams } from "./TeamItems";
 import { WaitingForOthers } from "./WaitingForOthers";
+import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
 export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
@@ -233,6 +234,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
         today, approvals: canApprove && waiting.data ? waitingTotal(waiting.data) : undefined,
         approvalLines: canApprove && waiting.data ? waitingLines(waiting.data, s.nameOf) : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
+      {/* Who asks to join a workspace is told that its admins decide. One without an Approvals page decides here. */}
+      {!canApprove && wsList.some((w) => w.role === "admin") && <WorkspaceAccessRequests org={org} quiet />}
       <ProjectOffers />
       <HomeAway />
       <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />

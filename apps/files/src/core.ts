@@ -23,11 +23,11 @@ export const MAX_COPY_TOTAL_BYTES = 100 * 1024 * 1024;
 export const MAX_COPY_ITEMS = 2000;
 
 /** One item in Trash: where it came from, so it can go back there. */
-export type TrashItem = { id: string; name: string; from: string; kind: string; size: number; trashedAt: number; /** It is in the Trash folder and nothing says where it was: it goes back into the workspace folder. */ placeUnknown?: true };
+export type TrashItem = { id: string; name: string; from: string; kind: string; size: number; trashedAt: number; /** It is in the Trash folder and nothing says where it was: it goes back into the workspace folder. */ placeUnknown?: true; /** Where it goes back to, when the folder it was in was renamed or moved since. */ home?: string };
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
-export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. Any other text file has it when `files.read.v1` was asked for `source`. */ source?: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. Any other text file has it when `files.read.v1` was asked for `source`. */ source?: string; /** Text in an older form than UTF-8 (oldText.ts): it is shown, and not edited here. */ older?: true };
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
@@ -224,7 +224,12 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
 /** A file over the preview's limit, in words: how large it is, not the limit. */
 export const tooLarge = (size: number) => `At ${formatBytes(size)}, it is too large to show here.`;
-export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  let n = bytes / 1024, unit = 0;
+  while (n >= 1023.95 && unit < 3) { n /= 1024; unit++; }
+  return `${n.toFixed(1)} ${["KB", "MB", "GB", "TB"][unit]}`;
+}
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
 const dataExt = new Set(["json", "jsonc", "csv", "tsv", "yaml", "yml", "toml", "xml", "ini", "env", "lock"]);
@@ -340,9 +345,20 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
 export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy, back = false): T[] =>
   by === "name" && !back && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by, back);
 
-/** What a search found, in the order of the list: names before words, or the newest or largest first. */
-export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false): T[] {
-  if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
+/** Sooner for a name that begins with `words`, then one with a word that does, then one that only has them inside, then the words in a file. */
+function nearness(row: { path: string; snippet?: string }, words: string): number {
+  if (row.snippet !== undefined) return 3;
+  const name = (row.path.split("/").at(-1) ?? "").normalize("NFC").toLowerCase(), at = name.indexOf(words);
+  if (at <= 0) return at ? 2 : 0;
+  for (let i = at; i > 0; i = name.indexOf(words, i + 1)) if (!/[\p{L}\p{N}]/u.test(name[i - 1] ?? "")) return 1;
+  return 2;
+}
+/** What a search for `words` found, in the order of the list: the names nearest to it first and words in files last, or the newest or largest first. */
+export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false, words = ""): T[] {
+  if (by === "name") {
+    const wanted = words.trim().normalize("NFC").toLowerCase();
+    return rows.map((row) => ({ row, near: nearness(row, wanted) })).sort((a, b) => a.near - b.near).map(({ row }) => row);
+  }
   return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by, back).map(({ row }) => row);
 }
 /** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */

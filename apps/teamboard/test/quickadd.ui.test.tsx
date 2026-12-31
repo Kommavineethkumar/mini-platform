@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
 import { Board } from "../src/Board";
 import type { Task } from "../src/core";
 
@@ -21,7 +22,7 @@ const mk = (id: string, title: string, column: string): Task => ({
   id, title, order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column, notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
   createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 });
-const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+let columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
 const customer = { id: "customer", name: "Customer", type: "text", required: true };
 const root = document.createElement("div");
 document.body.append(root);
@@ -179,4 +180,29 @@ it("opens a small box over the view with Q, adds to the column chosen there, and
   await act(async () => { (document.activeElement as HTMLElement | null)?.blur(); });
   await key("q");
   expect([to().value, box("Doing").value]).toEqual(["doing", "Thank Theo"]);
+});
+
+it("goes on in the first column, with the words, when a teammate takes away the column that a task is written in", async () => {
+  const all = columns, refresh = async () => { await press("More"); await press("Refresh board"); };
+  try {
+    await mount();
+    await press("Add a task to Doing");
+    await type(must(line("Doing")), "Call the printer");
+    columns = all.filter((c) => c.id !== "doing");
+    await refresh();
+    expect(line("Doing")).toBeNull();
+    expect(line("To do")?.value).toBe("Call the printer");
+    expect(vi.mocked(mini.ui.toast).mock.calls.at(-1)?.[0]).toBe("The column you were adding to is gone. What you typed is in To do now.");
+    await act(async () => { line("To do")?.focus(); });
+    await key("Enter");
+    expect(posts("/tasks")).toMatchObject([{ title: "Call the printer", column: "todo" }]);
+    // With nothing typed the form just goes.
+    columns = all;
+    await key("Escape");
+    await refresh();
+    await press("Add a task to Doing");
+    columns = all.filter((c) => c.id !== "doing");
+    await refresh();
+    expect(root.querySelector(".quick")).toBeNull();
+  } finally { columns = all; }
 });

@@ -61,3 +61,17 @@ it("the bots a person put on a board are not written over when they could not be
   await expect(e.setBots([])).rejects.toThrow("Nothing was changed");
   expect(busy.m.get("bots")).toEqual([bot]);
 });
+
+it("two windows that put bots on a board, or take them off, keep each other's, and one pressed before the list was read takes none away", async () => {
+  const bot = (key: string) => ({ key, botId: `bot_${key}`, title: key, added: 1 }), me = { id: "u1", name: "Lena" }, kv = memory({ bots: [bot("old")] });
+  const engine = () => new BoardBotsEngine({ kv } as never, { bots: "bots", fired: "fired" }, me as never, 0), here = engine(), there = engine();
+  await Promise.all([here.load(), there.load()]);
+  await there.changeBots((now) => [...now, bot("theirs")]);
+  await here.changeBots((now) => [...now, bot("mine")]);
+  expect(kv.m.get("bots")).toEqual([bot("old"), bot("theirs"), bot("mine")]);
+  expect(here.bots.map((b) => b.key)).toEqual(["old", "theirs", "mine"]);
+  await there.changeBots((now) => now.filter((b) => b.key !== "old"));
+  expect(kv.m.get("bots")).toEqual([bot("theirs"), bot("mine")]);
+  await engine().changeBots((now) => [...now, bot("early")]);
+  expect(kv.m.get("bots")).toEqual([bot("theirs"), bot("mine"), bot("early")]);
+});

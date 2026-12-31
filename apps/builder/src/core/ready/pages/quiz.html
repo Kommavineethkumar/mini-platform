@@ -593,6 +593,17 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
     document.querySelector(`[data-view="${view}"]`).focus();
   });
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:quizzes") quizzes = load("quizzes", []);
+  else if (e.key === "app:results") results = load("results", []);
+  else return;
+  if (writing && !written()) closeWriting();
+  drawWriting();
+  drawQuizzes();
+  drawResults();
+  openView(view);
+});
 drawQuizzes();
 drawResults();
 openView(view);

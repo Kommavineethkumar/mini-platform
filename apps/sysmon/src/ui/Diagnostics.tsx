@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { tidyAppId } from "@mini/types/appNames";
 import type { MetricsDisk, MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
-import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from "../core/format";
+import { appName, ago, bytes, clock, cpu as pct, duration, plural, readAt, share } from "../core/format";
 import { groupName, recent, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
@@ -418,7 +418,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
           {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. While Mini does not answer, nobody knows. */}
           {!taken && !live.error && (!busyNote.note || busyNote.note.over) && <Answer busy={answer.busy} why={answer.why} />}
-          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.{live.paused && !taken && <>{" "}<LinkButton onClick={() => { live.setPaused(false); toMore(); }}>Resume</LinkButton></>}</p>
+          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {readAt(snap.t, Date.now())}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.{live.paused && !taken && <>{" "}<LinkButton onClick={() => { live.setPaused(false); toMore(); }}>Resume</LinkButton></>}</p>
         </div>
         <div ref={headActs} class="row-gap" data-two={pond ? "" : undefined}>
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}

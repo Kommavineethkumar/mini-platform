@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { numberSaid, scaleOf } from "../src/core/lineScale";
+import { marksSaid, numberInFull, numberSaid, scaleOf } from "../src/core/lineScale";
 import { buildPeek, peekView } from "../src/core/peek";
 import { specToText } from "../src/core/render";
 import { Views, isSpec, line, overTime, preview, type ViewSpec } from "../src/core/views";
@@ -53,6 +53,13 @@ describe("the scale", () => {
   });
   it("holds up with one number, none, or all the same", () => {
     for (const v of [[5, 5], [0, 0], [-2], [], [null]]) { const s = scaleOf(v); expect(s.max).toBeGreaterThan(s.min); expect(s.ticks.length).toBeLessThan(8); }
+  });
+  it("says a figure with every digit it has, and without a computer's own", () => {
+    expect([1_767_225_600_123, 9_007_199_254_740_991, 245.60000000000002, 0.1 + 0.2, -1234567.5, 25_017_884.690000013].map(numberInFull)).toEqual(["1,767,225,600,123", "9,007,199,254,740,991", "245.6", "0.3", "-1,234,567.5", "25,017,884.69"]);
+  });
+  it("tells marks apart that lie close together, however large or small", () => {
+    expect(marksSaid([0, 500_000, 1_000_000])).toEqual(["0", "500,000", "1M"]);
+    for (const close of [[1.7e12, 1.7e12 + 5e5], [0, 1e-9], [100_000.1, 100_000.4], [1e15, 1e15 + 40]]) { const { ticks } = scaleOf(close); expect(new Set(marksSaid(ticks)).size).toBe(ticks.length); }
   });
   it("says numbers short", () => { expect([1200, 1_234_567, 0.1 + 0.2, 2e9, -5].map(numberSaid)).toEqual(["1,200", "1.235M", "0.3", "2B", "-5"]); });
 });

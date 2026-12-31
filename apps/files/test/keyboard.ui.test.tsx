@@ -265,3 +265,19 @@ it("lists numbered files in the order a person counts", async () => {
   await mount({ "photo 10.md": "x", "photo 2.md": "x", "photo 1.md": "x", "Week 10/a.md": "x", "Week 9/a.md": "x" });
   expect([...list().querySelectorAll<HTMLElement>('[role="option"]')].map((row) => row.getAttribute("title"))).toEqual(["Week 9", "Week 10", "photo 1.md", "photo 2.md", "photo 10.md"]);
 });
+
+it("goes a screenful down and up with Page Down and Page Up, with the cursor along", async () => {
+  await mount(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`n${String(i).padStart(2, "0")}.txt`, "x"])));
+  const list = root.querySelector<HTMLElement>('[role="listbox"][aria-label="Files and folders"]') as HTMLElement;
+  Object.defineProperty(list, "clientHeight", { configurable: true, value: 330 });
+  list.focus();
+  const press = async (key: string) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); await act(() => { list.dispatchEvent(e); }); return e; };
+  const at = () => root.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("title");
+  await press("Home");
+  expect((await press("PageDown")).defaultPrevented).toBe(true);
+  expect(at()).toBe("n09.txt");
+  await press("PageDown"); await press("PageUp"); await press("ArrowDown");
+  expect(at()).toBe("n10.txt");
+  for (let i = 0; i < 5; i++) await press("PageDown");
+  expect(at()).toBe("n39.txt");
+});

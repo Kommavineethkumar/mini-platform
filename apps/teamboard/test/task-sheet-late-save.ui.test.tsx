@@ -280,3 +280,30 @@ it.each(["comment", "notes", "both"] as const)("keeps the exact private %s draft
   expect(fx.portal.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
   expect(fx.fresh.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
 });
+
+it("keeps a new name and a detail that were being written copyable when a teammate deletes the task", async () => {
+  const customer = { id:"customer", name:"Customer", type:"text" } as BoardData["board"]["fields"][number];
+  const first = { ...original, fields:{ customer:"Acme" } };
+  let tasks: Task[] = [first, replacement];
+  const board = (): BoardData => ({
+    board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
+      workspace:{ id:"ws", name:"Workspace" }, project:{ id:"prj", name:"Project" }, columns:[{ id:"todo", name:"To do" }], fields:[customer], cardFields:[] },
+    tasks, people:[], can:{ write:true, delete:false, columns:false },
+  });
+  fx.portal.mockImplementation(async (_account: string, _method: string, path: string) => path === "projects/prj/board" ? board() : path === "me" ? { user:{ id:"a", name:"A" } }
+    : { milestones:[], comments:[], members:[], decisions:[], references:[] });
+  fx.fresh.mockImplementation(async (_method: string, path: string) => path.endsWith("/comments") ? { comments:[] } : board());
+  document.body.append(root);
+  await act(() => render(<Board ctx={fx.context} />, root));
+  await vi.waitFor(() => expect(row(first)).not.toBeNull());
+  await act(() => must(row(first)).click());
+  const write = (input: HTMLInputElement | null | undefined, value: string) => act(() => { const el = must(input); el.value = value; el.dispatchEvent(new Event("input", { bubbles:true })); });
+  await vi.waitFor(() => expect(notes()).not.toBeNull());
+  await write(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "Release on Friday");
+  await write([...root.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === "Acme"), "Acme North, ask Eva");
+  tasks = [replacement];
+  await act(() => fx.poll());
+  await vi.waitFor(() => expect(row(first)).toBeNull());
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Other words to copy"]')?.value).toBe("Release on Friday\nCustomer: Acme North, ask Eva");
+  expect(root.textContent).toContain("That task is no longer on this board.");
+});

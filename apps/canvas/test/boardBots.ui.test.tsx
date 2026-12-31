@@ -206,10 +206,10 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
   } else await vi.waitFor(() => expect(listed()).toBe(true));
   const action = attaching ? "Add bot" : "Remove Reviewer from this board";
   await act(() => named(action).click());
-  expect(set).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(1)); // the roster is read again first
   const during = listed();
   await act(async () => { refuse(new Error("Could not save board bot settings")); await pending.catch(() => {}); });
-  expect(el.textContent).toContain("Could not save board bot settings");
+  await vi.waitFor(() => expect(el.textContent).toContain("Could not save board bot settings"));
   expect(listed(), "the confirmed roster must survive the refusal").toBe(!attaching);
   expect(during, "the unconfirmed roster must not become visible").toBe(!attaching);
   expect(saved).toEqual(attaching ? [] : [reviewer]);
@@ -218,8 +218,8 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
   expect(Boolean(el.querySelector('[aria-label="Bots to tag"]'))).toBe(!attaching);
 
   await act(async () => named(action).click());
-  expect(set).toHaveBeenCalledTimes(2);
-  expect(listed()).toBe(attaching);
+  await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(listed()).toBe(attaching));
   expect(saved).toEqual(attaching ? [expect.objectContaining({ botId: reviewer.botId, purpose: "Layout review" })] : []);
   expect(set.mock.calls.every(([writtenKey]) => writtenKey === key)).toBe(true);
   expect(mini.call.mock.calls).toEqual(attaching ? [[BOTS_LIST, { limit: 100 }]] : []);

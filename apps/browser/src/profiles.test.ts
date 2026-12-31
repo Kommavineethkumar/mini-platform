@@ -11,7 +11,7 @@ const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }
 const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
 const closePage = vi.fn(async () => {});
 vi.mock("./webview", () => ({ wv: { clearStore } }));
-vi.mock("./pages", () => ({ closePage, ensurePage: vi.fn(async () => {}), hidePageNow: vi.fn(), preconnectUrl: vi.fn(), navigate: vi.fn(), restoreScrollOnLoad: vi.fn(), scrollOf: vi.fn(async () => undefined), sleepTab: vi.fn() }));
+vi.mock("./pages", async () => ({ owners: (await import("@preact/signals")).signal({}), closePage, ensurePage: vi.fn(async () => {}), hidePageNow: vi.fn(), preconnectUrl: vi.fn(), navigate: vi.fn(), restoreScrollOnLoad: vi.fn(), scrollOf: vi.fn(async () => undefined), sleepTab: vi.fn() }));
 vi.mock("./shell", () => ({ occlude: vi.fn() }));
 vi.mock("./mini", () => ({
   standalone: false,
@@ -35,6 +35,7 @@ vi.mock("./mini", () => ({
 }));
 
 const S = await import("./state");
+const { owners: pageOwners } = await import("./pages");
 const PS = await import("./profileState");
 const P = await import("./profiles");
 const { openTab } = await import("./tabActions");
@@ -155,6 +156,19 @@ describe("clearing one project profile", () => {
     // Look again: the page text kept in each cleared profile goes with its history (and only that profile's).
     expect(forgetProfile.mock.calls.map((c) => c[0])).toEqual([`project-${acme.key}`, `project-${beta.key}`]);
     expect(store.get(KV.profiles)).toEqual([acme]);
+  });
+
+  it("does not bring a page in front that another window shows", async () => {
+    const elsewhere = await openTab("https://elsewhere.test/", { profile: null });
+    const mine = [await openTab("https://site.test/a", { profile: `project-${acme.key}` }), await openTab("https://site.test/b", { profile: `project-${acme.key}` })];
+    pageOwners.value = { [elsewhere]: { instance: "i2", at: Date.now() } };
+    try {
+      await P.clearProfile(acme.key);
+      const { tabs: left, activeId } = S.tabs.value;
+      expect(left.some((t) => mine.includes(t.id))).toBe(false);
+      expect(left.find((t) => t.id === activeId)).toMatchObject({ url: "mini://newtab" });
+      expect(left.find((t) => t.id === activeId)?.profile).toBeUndefined();
+    } finally { pageOwners.value = {}; }
   });
 
   it("refuses anything that is not a project key", async () => {

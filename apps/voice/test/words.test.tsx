@@ -7,7 +7,7 @@ import type { Mini } from "@mini/sdk";
 import { DEFAULT_STYLES } from "@mini/sdk/dictation";
 import { FIXES_KEY } from "../src/core/wordFixes";
 import { ChangedLine } from "../src/words/ChangedLine";
-import { merged, readList, toCsv } from "../src/words/file";
+import { fileOf, fileProblem, merged, readList, toCsv } from "../src/words/file";
 import { speechHint } from "../src/words/host";
 import { changeWords, NOTHING, readTaught, SNIPPETS_MAX, snippetProblem, WORDS_KEY, withSnippet, withTerm } from "../src/words/lexicon";
 import { make, readMade, UNTAUGHT } from "../src/words/made";
@@ -53,6 +53,14 @@ describe("the list as a file", () => {
     const all = { fixes: [{ from: "a, b", to: 'say "hi"' }], terms: ["=SUM", "GitHub"], snippets: [HOME] };
     expect(toCsv(all)).toContain("'=SUM");
     expect(readList(toCsv(all))).toEqual({ ...all, odd: 0 });
+    // As it is saved a spreadsheet knows that it is UTF-8, and it comes back the same.
+    expect(fileOf(all).charCodeAt(0)).toBe(0xfeff);
+    expect(readList(fileOf(all))).toEqual({ ...all, odd: 0 });
+  });
+  it("does not teach letters that a spreadsheet saved in another alphabet", async () => {
+    const read = await new Blob([new Uint8Array([0x4a, 0x6f, 0x73, 0xe9])]).text();
+    expect(fileProblem(read)).toContain("Save it again as “CSV UTF-8”");
+    expect([fileProblem("José"), fileProblem("a\u0000b")]).toEqual(["", "That is not a text or CSV file."]);
   });
   it("reads a pasted list, and adds without taking anything out", () => {
     const file = readList("Priya Sharma\nmini max -> MiniMax\n\nPria → Preeya\n");

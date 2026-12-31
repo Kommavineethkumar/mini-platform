@@ -1,8 +1,8 @@
 // Keep a folder as it is now (Labs): the pure comparison, and the worker's actions on a fake disk.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { contentHash, TRASH_DIR, TRASH_PREFIX } from "../src/core";
-import { changesSince, changeWords, KEPT_DIR, KEPT_PREFIX, MOST_KEPT, putBackLabel, putBackWords, readIndex, type KeptIndex, type Scan } from "../src/keepfolder/keep";
+import { changesSince, changeWords, inOrder, KEPT_DIR, KEPT_PREFIX, MOST_KEPT, putBackLabel, putBackWords, readIndex, type KeptIndex, type Scan } from "../src/keepfolder/keep";
 import type { PutBack } from "../src/keepfolder/putBack";
 import { shareProblem } from "../src/shelf/shelf";
 import worker from "../src/worker";
@@ -251,4 +251,13 @@ it("the manifest says honestly what each action does, and asks for no new permis
   const effect = (name: string) => manifest.actions.find((a) => a.id === `files.folder.checkpoint.${name}.v1`)?.sideEffect;
   expect(["create", "restore", "undo", "list", "compare", "delete"].map(effect)).toEqual(["local", "local", "local", "none", "none", "destructive"]);
   expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "host.git", "storage.kv", "actions.invoke", "shell.sidebar"]);
+});
+
+it("lists what changed by its kind and then by number, and asks no language anew for every two paths", () => {
+  const item = (path: string, change: "new" | "changed") => ({ path, change, kind: "file" as const, size: 1, state: "" }) as unknown as Parameters<typeof inOrder>[0][number];
+  const asked = vi.spyOn(String.prototype, "localeCompare");
+  try {
+    expect(inOrder([item("p 10", "new"), item("P 2", "new"), item("z", "changed")]).map((i) => i.path)).toEqual(["z", "P 2", "p 10"]);
+    expect(asked).not.toHaveBeenCalled();
+  } finally { asked.mockRestore(); }
 });

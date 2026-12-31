@@ -44,8 +44,9 @@ export function boardNet() {
     entries,
     /** The board as the portal holds it. */
     doc: () => new Map([...entries].flatMap(([id, e]): [ShapeId, Shape][] => (e.tomb ? [] : [[id as ShapeId, e.value as Shape]]))),
-    async join(name: string) {
-      const self = { id: `usr_${name}`, name }, scope = teamScope("member", self), kv = fakeKv();
+    /** `kv`: what is kept on their computer, for somebody who closed Canvas and opens it again. */
+    async join(name: string, kv = fakeKv()) {
+      const self = { id: `usr_${name}`, name }, scope = teamScope("member", self);
       const events = new Map<string, Set<(e: MiniEvent) => void>>();
       const emit = (type: string, e: object) => { for (const cb of events.get(type) ?? []) cb({ type, at: 1, ...e } as MiniEvent); };
       let online = true, held: (() => void)[] | null = null;
@@ -72,15 +73,17 @@ export function boardNet() {
       });
       // As the board on screen follows its room (App.tsx).
       let layout = new Layout(doc());
-      const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops) });
-      room.subscribe("change", (e) => { strays.leaving(e.removed); layout = new Layout(doc()); strays.changed(); });
+      const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops), kept: { get: () => kv.get("held"), set: (v) => (v ? kv.set("held", v) : kv.delete("held")) } });
+      room.subscribe("change", (e) => { strays.leaving(e.removed, e.entries); layout = new Layout(doc()); strays.changed(); });
       return {
-        name, room, edits, doc, failed, incomplete, steps,
+        name, kv, room, edits, doc, failed, incomplete, steps,
         async offline() { online = false; emit("portal.resync", { data: { orgId: scope.orgId } }); await vi.waitFor(() => { if (room.status !== "offline") throw new Error(room.status); }); },
         async back() {
           online = true; held = null; emit("portal.resync", { data: { orgId: scope.orgId } });
           await vi.waitFor(() => { if (room.status !== "live" || room.entries().some((e) => e.pending) || room.waiting?.().length) throw new Error("still sending"); }, { timeout: 5000 });
         },
+        /** They close Canvas. */
+        close() { strays.stop(); room.close(); },
         hold() { held ??= []; },
         release() { const list = held ?? []; held = null; for (const go of list) go(); },
       };

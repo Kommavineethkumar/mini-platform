@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ago, appName, bytes, cpu, duration, plural, share, clock } from "../src/core/format";
+import { ago, appName, bytes, cpu, duration, plural, readAt, share, clock } from "../src/core/format";
 
 describe("formatting", () => {
   it("writes a time on the reader's clock", () => {
     const t = new Date(2026, 11, 24, 14, 2, 9).getTime();
     expect(clock(t)).toBe("2:02:09 PM");
     expect(clock(t, false)).toBe("2:02 PM");
+  });
+
+  it("a reading that is not from today says its day", () => {
+    const t = new Date(2026, 11, 31, 23, 50, 0).getTime();
+    expect(readAt(t, new Date(2026, 11, 31, 23, 59).getTime())).toBe("11:50:00 PM");
+    expect(readAt(t, new Date(2027, 0, 1, 9).getTime())).toBe("Dec 31, 11:50:00 PM");
   });
 
   it("writes sizes with three significant figures", () => {

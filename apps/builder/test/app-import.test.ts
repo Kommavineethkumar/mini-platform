@@ -3,6 +3,7 @@
 // spreadsheet an app saves, and the copy of everything. docs/design/builder-app-import.md
 import { describe, expect, it } from "vitest";
 import { cellReader, COPY_KIND, type TakeOptions, recordWriter, rowTaker } from "../src/core/app/bring";
+import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
 import { sheetWriter } from "../src/core/app/takeOut";
 import { type AppRecord, RECORD_LIMITS, recordTools, type TableField, type TableSpec, tablesOf } from "../src/core/app/records";
 import { makeReady } from "../src/core/ready";
@@ -184,6 +185,16 @@ describe("a copy of everything", () => {
     const back = writer.read(text, tables, 5000);
     expect(back).toMatchObject({ app: "Pipeline", odd: 0, strange: 0, files: { f1234567: "data:image/png;base64,AAAA" } });
     expect(back.tables.map((t) => t.records)).toEqual([PEOPLE, here]);
+  });
+  it("still knows which spreadsheet a record came from, so that can be taken back", () => {
+    const book = importBook(tools, tables, BROUGHT_IN), mine = lead("a", "Acme", { value: 1 });
+    const came = book.stamp([{ table: "leads", from: null, to: lead("b", "Birch") }, { table: "leads", from: mine, to: { ...mine, value: 2 } }]).map((m) => m.to as AppRecord);
+    const back = writer.read(writer.copy("Pipeline", tables, (n) => (n === "leads" ? came : []), {}), tables, 5000).tables;
+    const of = (n: string) => back.find((x) => x.table.name === n)?.records ?? [];
+    expect(book.back(book.list(of)[0]?.id ?? "", of, () => true)).toMatchObject({ removed: 1, restored: 1, later: [] });
+    // Too long to be kept beside it: the record itself still comes back.
+    const long = { ...came[1], broughtIn: { i: "x", t: 1, w: { notes: ["n".repeat(65_000), "1"] } } } as unknown as AppRecord;
+    expect(writer.read(writer.copy("Pipeline", tables, (n) => (n === "leads" ? [long] : []), {}), tables, 5000)).toMatchObject({ odd: 0, tables: [{}, { records: [{ id: "a", value: 2 }] }] });
   });
   it("is checked: another file, a newer one, and records that do harm", () => {
     for (const bad of ["{", "[]", '{"kind":"x","tables":{}}', "null", `{"kind":"${COPY_KIND}","version":1,"tables":{"leads":5}}`]) expect(() => writer.read(bad, tables, 5000)).toThrow("not a copy of an app's records");

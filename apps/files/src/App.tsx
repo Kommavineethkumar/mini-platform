@@ -55,7 +55,7 @@ import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces"
 import { asPick, type ChangedRow } from "./changed/model";
 import { useChanged } from "./changed/useChanged";
 import { GIT_KEY, useFilesGit } from "./changed/useFilesGit";
-import { jsonNode } from "./previews/jsonTree";
+import { jsonTree } from "./previews/jsonTree";
 import { kindOf } from "./kinds/kind";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
@@ -107,6 +107,9 @@ import { useTidy } from "./tidy/useTidy";
 import { useBelongs } from "./belongs/useBelongs";
 import { useTree } from "./tree/useTree";
 import { useTwoFolders } from "./twofolders/useTwoFolders";
+import type { FilesUndo } from "./undo";
+import { useClip } from "./clip/useClip";
+import { asMade } from "./undoLast";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useZip } from "./zip/useZip";
 import { useLayouts } from "./layouts/useLayouts";
@@ -205,10 +208,10 @@ async function quietly<T>(run: () => Promise<T> | undefined): Promise<T | undefi
 }
 
 /** Kind, size and language of a preview, in words. */
-const previewFacts = (p: Preview): string => [kindWord(p.kind), formatBytes(p.size), p.language].filter(Boolean).join(" · ");
+const previewFacts = (p: Preview): string => [kindWord(p.kind), formatBytes(p.size), p.language, p.older && "Older kind of text, only to read here"].filter(Boolean).join(" · ");
 
 /** What the editor holds: the file's own bytes. JSON and HTML previews are renderings of it, so they carry it separately. */
-const rawText = (p: Preview | null): string | undefined => p ? p.source ?? p.content : undefined;
+const rawText = (p: Preview | null): string | undefined => p && !p.older ? p.source ?? p.content : undefined;
 
 /**
  * Says what the list shows after it changed at the person's own doing: once per folder opened or search made, when it has
@@ -569,6 +572,13 @@ export function App() {
       if (!current()) return [];
       const reason = noFolderReason(e);
       if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e), ...(isGone(e) ? { gone: true } : {}) });
+      else if (folder && folder === pathRef.current && isGone(e) && !itemFlight.current && !renamingFile.current) {
+        // The folder on screen was deleted, moved or renamed by something else: its rows are of files that are not there.
+        setEntries([]);
+        const open = selectionRef.current;
+        if (open?.startsWith(`${folder}/`)) setOpenGone(open);
+        setFolderFailure({ folder, workspace, message: `The folder “${basename(folder)}” is not here any more. It was moved, renamed or deleted.`, gone: true });
+      }
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
@@ -1084,7 +1094,7 @@ export function App() {
   // Opening a file adds it to Recent: only that filter's list is made again for it, or each arrow key sorted a long folder anew.
   const recentShown = filter === "recent" ? recentSet : null;
   const listed = useMemo(() => {
-    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back);
+    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back, query);
     const source = entries.filter((e) => !e.hidden || e.blocked);
     const sorted = (rows: FileEntry[]) => sortListing(rows, order.by, order.back);
     switch (filter) {
@@ -1206,8 +1216,9 @@ export function App() {
     draft: () => edit && dirtyRef.current ? currentDraft.current : undefined, facts: preview ? previewFacts(preview) : undefined,
     library: () => mini.ui.openView(libraryTarget()),
   });
+  const asTable = tablesLab && !!selection && !!preview && isTableFile(selection, preview);
   const find = useFindInFile({
-    file: selection, readable: !!preview && !edit && (kinds.words || ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind)) && !changed.covers, shown: !narrow || showPreview, text: preview, body: previewBody, parts: kinds.parts,
+    file: selection, readable: !!preview && !edit && (kinds.words || asTable || ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind)) && !changed.covers, shown: !narrow || showPreview, text: preview, body: previewBody, parts: kinds.parts, cut: preview?.kind === "csv" && !!preview.summary, own: asTable ? ".tv-find input" : undefined,
     back: () => (previewBody.current?.querySelector<HTMLElement>('[tabindex="0"]') ?? previewPane.current)?.focus({ preventScroll: true }),
   });
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }, focusPreview = false) => {
@@ -1423,6 +1434,11 @@ export function App() {
     if (file !== null && !holdsDraft(file) && within(file, back)) void openFile(file, true);
     refreshShownFolder(); searchAgain();
   };
+  /** One new item, made here: said with an Undo, which leaves it alone once it was written in. */
+  const madeHere = (out: { path: string; undo?: FilesUndo }, words: string) => {
+    const as = asMade(out.undo);
+    if (as) undoLast.did({ kind: "add", paths: [out.path], as }, words); else mini.ui.toast(words);
+  };
   const duplicateItem = (target: string) => {
     if (!itemsAvailable()) return;
     const draft = holdsDraft(target);
@@ -1430,7 +1446,7 @@ export function App() {
       const out = await api.copy(target);
       if (!current()) return;
       if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this duplicate. Check the folder before trying again.");
-      mini.ui.toast(`Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+      madeHere(out, `Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
       refreshShownFolder();
     });
   };
@@ -1480,7 +1496,7 @@ export function App() {
         if (!current()) return;
         if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this copy. Check the destination before trying again.");
         setPicker(null);
-        mini.ui.toast(`Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+        madeHere(out, `Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
         refreshShownFolder();
         return;
       }
@@ -1540,7 +1556,9 @@ export function App() {
     open: (file, words) => guard(() => { showItem(file, "file"); if (words) find.at(file, words); }),
     versions: () => openCheckpoints(), wrote: (files) => diskChanged(files, []), undo: () => undoLast.pressed(), back: () => previewPane.current?.focus({ preventScroll: true }),
   });
+  const undoJob = useRef<(id: number) => void>(() => {});
   const undoLast = useUndoLast({
+    job: (id) => undoJob.current(id),
     workspace: itemWorkspace, available: itemsAvailable, run: runItem, heard: story.heard,
     moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
     gone: (item) => followItem(item, null), holdsDraft, changed: (back, gone) => diskChanged(back, gone),
@@ -1716,7 +1734,7 @@ export function App() {
         setNameDialog(null);
         if (workspace === mini.context?.workspace) {
           // The exact creation is confirmed before the optional folder and preview reads.
-          try { mini.ui.toast(`Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
+          try { madeHere(created, `Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
         }
         if (folder !== path || !sameFolder(originalFolder) || !samePreview()) return;
         const refresh = loadFolder(folder, true);
@@ -1739,7 +1757,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!sameWorkspace()) return;
-        mini.ui.toast(`Created the folder ${name}`);
+        madeHere(made, `Created the folder ${name}`);
         if (pathRef.current !== folder) return;
         // The open file, and an edit in it, stay as they are. The list shows the new folder, whatever it was filtered to.
         setQuery(""); setFilter("all");
@@ -1786,9 +1804,10 @@ export function App() {
             setNameError("Files could not confirm this copy. Your draft is still open. Check the destination before trying again.");
           } else if (mounted.current && activeNameDialog.current === nameDialog) setNameDialog(null);
         };
+        let saved: Awaited<ReturnType<typeof api.create>>;
         try {
-          const created = await api.create(destination, text);
-          if (created?.path !== destination || created.bytes !== bytes) { unconfirmed(); return; }
+          saved = await api.create(destination, text);
+          if (saved?.path !== destination || saved.bytes !== bytes) { unconfirmed(); return; }
         } catch (error) {
           const code = (error as { code?: unknown } | null)?.code;
           if (code !== "timeout" && code !== "network_error" && code !== "not_ready") throw error;
@@ -1797,7 +1816,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!mounted.current || workspace !== mini.context?.workspace) return;
-        mini.ui.toast(`Saved a copy as ${name}`);
+        madeHere(saved, `Saved a copy as ${name}`);
         // With the file itself gone the edits live in the copy now, so the copy opens in its place. Newer typing stays where it is.
         if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === typed) { void loadFolder(folder, true); void openFile(destination, true); return; }
         if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);
@@ -2185,6 +2204,25 @@ export function App() {
   const pointed = pointedPath(keyboardRow);
   const selectedRow = pointed === undefined ? selection : pointed;
   const selectedIndex = shown.findIndex(item => item.path === selectedRow);
+  // The row the keys were on, and the rows around it: when it goes (another program deleted it), they go on from its place.
+  const listView = [mini.context?.workspace, path, filter, query].join("\u0003");
+  const keysAt = useRef<{ view: string; rows: typeof shown; index: number }>();
+  useLayoutEffect(() => {
+    if (selectedIndex >= 0) keysAt.current = { view: listView, rows: shown, index: selectedIndex };
+    else if (keysAt.current?.view !== listView) keysAt.current = undefined;
+  }, [listView, shown, selectedIndex]);
+  /** Where the row that went would stand now, or -1. */
+  const goneAt = (): number => {
+    const was = keysAt.current;
+    if (!was || was.view !== listView) return -1;
+    const here = new Map(shown.map((item, index) => [item.path, index]));
+    if (here.has(was.rows[was.index]?.path ?? "")) return -1;
+    for (const next of was.rows.slice(was.index + 1)) { const at = here.get(next.path); if (at !== undefined) return at; }
+    return shown.length;
+  };
+  // A row that had the keyboard and is gone leaves it to the list. Read before this render takes the row away.
+  const keyRow = listRef.current?.contains(document.activeElement) && document.activeElement !== listRef.current ? document.activeElement : null;
+  useLayoutEffect(() => { if (keyRow && !keyRow.isConnected && focusFell()) listRef.current?.focus({ preventScroll: true }); }, [shown]);
   const closePreview = () => guard(() => { previewRequest.current++; closeDiskReview(); setEdit(false); setAutoFile(null); setSelection(null); setPreview(null); setPreviewError(undefined); setSaveError(""); });
   const viewList = useViewList({
     views, folder: path, shown: shown as FileEntry[], drawn: !listLoading && (filter !== "pictures" || searching), list: listRef, at: selectedIndex, narrow, open: selection === autoFile ? null : selection, searching,
@@ -2227,8 +2265,10 @@ export function App() {
     follow: (from, to) => { story.follow(from, to); followItem(from, to, true); },
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { story.settled(); void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
+    did: (id) => undoLast.did({ kind: "job", id }), undone: undoLast.jobGone,
     focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: (items) => [...look.pickRows(items), ...toProject(items), ...across(items)], pages: pdfPages.fromPicks, table: filesTable.fromPicks, smaller: smallPdf.fromPicks, mark: flags.many, collect: collections.many, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
+  undoJob.current = picking.undoJob;
   const two = useTwoFolders({ // Two folders side by side (twofolders/)
     folder: path, workspace: itemWorkspace, narrow, jobs: picking.jobs, available: itemsAvailable, guard, show: (target, kind) => { start.leave(); showItem(target, kind); }, compareTwo: comparing.pair, keys: () => setKeysOpen(true),
   });
@@ -2287,9 +2327,20 @@ export function App() {
   const toName = useToName();
   // Among icons the preview opens on a press or Enter, and follows the arrows from then on.
   const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
+  const clip = useClip({ // Copy, cut and paste files (clip/)
+    folder: path, workspace: itemWorkspace, open: !noFolder && !folderGone && !two.view && !start.open && !panelUp,
+    begin: picking.begin, add: adding.paste, focusList: () => listRef.current?.focus({ preventScroll: true }),
+  });
+  /** Rows that fit in the list, less the one that stays in sight. */
+  const rowsInSight = () => Math.max(1, Math.floor((listRef.current?.clientHeight || 11 * ROW_SIZE.pitch) / ((listRef.current?.querySelector<HTMLElement>(".file-row")?.offsetHeight || ROW_SIZE.pitch - ROW_SIZE.gap) + ROW_SIZE.gap)) - 1);
   const onListKey = (event: KeyboardEvent) => {
     if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
+    if (clip.key(event, () => {
+      if (picking.active) return picking.chosen;
+      const at = listKeyRow(event), entry = shown.find((item) => item.path === at);
+      return entry && !("gone" in entry) && !("blocked" in entry && entry.blocked) ? [entry.path] : [];
+    })) return;
     // The row menu's own Rename and Move to Trash, on the row the keys are on. Not from the filter, and not while several are picked.
     const doing = event.key === "F2" ? "rename" : event.key === "Delete" || (event.metaKey && event.key === "Backspace") ? "trash" : "";
     if (doing && event.target !== filterRef.current && !picking.active && !event.ctrlKey && !event.altKey && !event.shiftKey && (!event.metaKey || event.key === "Backspace")) {
@@ -2332,10 +2383,12 @@ export function App() {
       showRow(named);
       return;
     }
-    if (hop || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
+    // A screenful at a time, with the cursor along: scrolling alone left it behind, and the next arrow went back to it.
+    const page = !typing && views.look !== "icons" && (event.key === "PageDown" || event.key === "PageUp") ? event.key === "PageDown" ? 1 : -1 : 0;
+    if (hop || (page && (!event.shiftKey || picking.on)) || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
       event.preventDefault();
-      const at = shown.findIndex(item => item.path === current);
-      const index = hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
+      const at = shown.findIndex(item => item.path === current), gone = at < 0 && !hop && event.key.startsWith("Arrow") ? goneAt() : -1;
+      const index = gone >= 0 ? Math.max(0, Math.min(shown.length - 1, event.key === "ArrowUp" ? gone - 1 : gone)) : page ? Math.max(0, Math.min(shown.length - 1, Math.max(0, at) + page * rowsInSight())) : hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
       const row = shown[index];
       if (!row) return;
       pointAtRow({ rows: shown, path: row.path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
@@ -2452,7 +2505,7 @@ export function App() {
   const saveAnyway = selection && saveError === tooBigToKeep(basename(selection)) && <Button size="sm" disabled={savingFile} onClick={() => void saveEdit(renderedEditEpoch, false)}>Save anyway</Button>;
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const memoJsonTree = useMemo(
-    () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
+    () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonTree(preview.tree) : null),
     [preview?.kind, preview?.tree, edit],
   );
   /** The open file as it looks (previews/): a picture, or a page of Markdown. It draws its own line of facts; nothing while it is being edited. */
@@ -2487,7 +2540,7 @@ export function App() {
       return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }} secondary={pdfPages.button(selection)} />;
     }
-    if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} />;
+    if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} find={find.begin} />;
     if (preview.kind === "binary" || preview.kind === "oversize") return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]} />;
     if (!edit && preview.size === 0 && !preview.content && !preview.rows?.length) {
       const writable = rawText(preview) !== undefined && !noPage(selection);
@@ -2500,7 +2553,7 @@ export function App() {
       return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{rows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col" class={figures.has(ci) ? "num" : undefined}>{cell}</th> : <td key={ci} class={figures.has(ci) ? "fig num" : FIGURE.test(cell) ? "fig" : undefined}>{cell}</td>)}</tr>)}</tbody></table></section>;
     }
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
-    if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
+    if (memoJsonTree) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
     return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{edit && preview.kind === "markdown" ? <WriteOutline text={draft} go={(line) => { const field = editText.current; if (field) { field.focus({ preventScroll: true }); writeAtLine(field, line); } }} /> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
         aria-keyshortcuts="Control+S Meta+S Escape"

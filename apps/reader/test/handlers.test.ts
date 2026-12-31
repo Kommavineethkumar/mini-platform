@@ -126,6 +126,15 @@ describe("agent actions on a real PDF", async () => {
     expect(await h["reader.open.v1"]({ path, page: 1 })).toMatchObject({ path, page: 1 });
   });
 
+  it("says with a code whether the input was wrong or is not there, and never answers about another PDF than was meant", async () => {
+    const { h, calls } = fake(model), code = (p: Promise<unknown>) => p.then(() => "none", (e: { code?: string }) => e.code);
+    expect(await Promise.all([
+      code(h["reader.search.v1"]({ query: " " })), code(h["reader.goto.v1"]({})), code(h["reader.cite.v1"]({} as never)), code(h["reader.text.v1"]({ path: 7 as never })),
+      code(h["reader.goto.v1"]({ page: 1.5 })), code(h["reader.goto.v1"]({ page: 999 })), code(h["reader.goto.v1"]({ blockId: "nope" })),
+    ])).toEqual(["invalid_input", "invalid_input", "invalid_input", "invalid_input", "invalid_input", "not_found", "not_found"]);
+    expect(calls).toEqual([]);
+  });
+
   it("opens the named PDF first when it is not the open one, and rejects non-PDF or escaping paths", async () => {
     const { h, calls } = fake(structured);
     await h["reader.info.v1"]({ path: "other/y.pdf" });

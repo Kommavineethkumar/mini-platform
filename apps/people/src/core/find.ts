@@ -5,18 +5,32 @@ import { byName, fold, nameWords, phoneKey, plainDigits } from "./keys";
 /** Lower is better. A word takes the best place it is found in; places outside the name come after all of the name's. */
 const RANK = { nameStart: 0, nameWord: 1, name: 2, nickname: 3, other: 5, about: 9 } as const;
 
-/** What is searched, folded once per person and search. */
+/** What is searched, folded once per person. */
 interface Row { name: string; nameWords: string[]; nickname: string; others: string[]; digits: string[]; phones: string[]; about: string }
 
-const rowOf = (c: Contact, named = ""): Row => ({
+const folded = (c: Contact): Row => ({
   name: fold(c.name).trim(),
   nameWords: nameWords(c.name),
   nickname: fold(c.nickname ?? ""),
   others: [c.company ?? "", c.role ?? "", ...c.tags, ...c.emails.map((d) => d.value), ...c.addresses.map((d) => d.value)].map(fold),
   digits: c.phones.map((d) => plainDigits(d.value).replace(/\D/g, "")),
   phones: c.phones.map((d) => d.value),
-  about: fold(named ? `${c.about ?? ""}\n${named}` : c.about ?? ""),
+  about: fold(c.about ?? ""),
 });
+
+// Every key typed looks through everyone again. A card is a new object when it changes, so what was worked out from one, and the
+// order of a list of them, holds until then.
+const rows = new WeakMap<Contact, Row>(), sorted = new WeakMap<readonly Contact[], Contact[]>();
+function rowOf(c: Contact, named = ""): Row {
+  let row = rows.get(c);
+  if (!row) { row = folded(c); rows.set(c, row); }
+  return named ? { ...row, about: `${row.about}\n${fold(named)}` } : row;
+}
+function inOrder(people: readonly Contact[]): Contact[] {
+  let all = sorted.get(people);
+  if (!all) { all = byName(people); sorted.set(people, all); }
+  return all;
+}
 
 /** Where a word is found, or -1. A starting match beats one inside by one. */
 function rankOf(row: Row, word: string): number {
@@ -64,9 +78,9 @@ function unitsOf(words: string[]): (string | string[])[] {
  * `named`: for people connected to someone who has no card, those names. They are found like what is written about them.
  */
 export function findPeople(people: readonly Contact[], query: string, named?: ReadonlyMap<string, string>): Contact[] {
-  const all = byName(people);
+  const all = inOrder(people);
   const words = wordsOf(query);
-  if (!words.length) return all;
+  if (!words.length) return [...all];
   const units = unitsOf(words);
   const found: { person: Contact; score: number }[] = [];
   for (const person of all) {

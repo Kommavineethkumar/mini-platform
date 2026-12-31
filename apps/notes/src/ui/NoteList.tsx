@@ -3,7 +3,7 @@
 // Four pieces rather than one component: test/pointParts.test.ts reads App.tsx for the regions the part map names
 // (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
 // these are what goes inside and between them. Every piece takes the same `NoteListProps`.
-import type { ComponentChildren } from "preact";
+import { Component, type ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
@@ -308,9 +308,8 @@ export function NoteListItems({ inTrash, trash, trashFull, olderTrash, trashQuer
             onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id) on(id); }}>
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
-              {s.items.map((n) => (
-                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} now={now} picked={pick?.has(n.id)} query={inTrash ? trashQuery : query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} asked={inTrash ? undefined : askedToRead?.get(n.id)} back={inTrash ? undefined : backDays?.get(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
-              ))}
+              <Rows items={s.items} now={now} pick={pick} query={inTrash ? trashQuery : query} openId={openId} inTrash={inTrash} stop={ids[stopAt]}
+                peers={inTrash ? undefined : peerByNote} changed={inTrash ? undefined : changedSince} asked={inTrash ? undefined : askedToRead} back={inTrash ? undefined : backDays} onPick={pickRow} />
             </ul>
           </div>
         ))
@@ -319,6 +318,28 @@ export function NoteListItems({ inTrash, trash, trashFull, olderTrash, trashQuer
       {inTrash && trashFull && trash && <OlderTrash here={trash.length} older={olderTrash} />}
     </>
   );
+}
+
+interface RowsProps {
+  items: readonly (NoteView & { snippet?: string })[]; now: number; pick?: Picking; query: string; openId?: string; inTrash: boolean; /** The row that is the list's one Tab stop. */ stop?: string;
+  peers?: ReadonlyMap<string, Peer>; changed?: ReadonlySet<string>; asked?: ReadonlyMap<string, string>; back?: ReadonlyMap<string, string>; onPick: NoteListProps["pickRow"];
+}
+/** Nothing in either is as good as the same one. */
+const alike = (a?: { size: number }, b?: { size: number }): boolean => a === b || (!a?.size && !b?.size);
+/** The rows of one part of the list. A list can hold thousands, and a letter typed in the open note changes none of them, so then they are not gone through at all. */
+export class Rows extends Component<RowsProps> {
+  /** Every prop must be compared here: a prop left out would leave the rows stale. */
+  shouldComponentUpdate(next: RowsProps) {
+    const p = this.props;
+    return next.now !== p.now || next.pick !== p.pick || next.query !== p.query || next.openId !== p.openId || next.inTrash !== p.inTrash || next.stop !== p.stop || next.onPick !== p.onPick
+      || !alike(next.peers, p.peers) || !alike(next.changed, p.changed) || !alike(next.asked, p.asked) || !alike(next.back, p.back)
+      || (next.items !== p.items && (next.items.length !== p.items.length || next.items.some((n, i) => n !== p.items[i])));
+  }
+  render({ items, now, pick, query, openId, inTrash, stop, peers, changed, asked, back, onPick }: RowsProps) {
+    return <>{items.map((n) => (
+      <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} now={now} picked={pick?.has(n.id)} query={query} selected={openId === n.id} inTrash={inTrash} tabStop={n.id === stop} peer={peers?.get(n.id)} changed={!!changed?.has(n.id)} asked={asked?.get(n.id)} back={back?.get(n.id)} onPick={onPick} />{pick?.box(n)}</li>
+    ))}</>;
+  }
 }
 
 /** Under the last row of Trash when it may hold more: the notes deleted long ago can be reached too. */

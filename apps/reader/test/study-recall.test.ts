@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addExcerpt, type NewExcerpt, type Study } from "../src/study/model";
 import {
-  AGAIN_MS, EASE, dueCount, dueNow, nextDue, nextWords, prune, rate, readRecall, recallKey, strength, waitWords, writeRecall, type Recall,
+  AGAIN_MS, EASE, backWords, dueCount, dueNow, nextDue, nextWords, prune, rate, readRecall, recallKey, strength, waitWords, writeRecall, type Recall,
 } from "../src/study/recall";
 import { recallCue, recallMarks, recallOn } from "../src/study/useRecall";
 import type { ScrollerStudy } from "../src/view/PageScroller";
@@ -50,13 +50,36 @@ describe("recall", () => {
   });
 
   it("says how each passage is held, and when the next comes back", () => {
-    const m = rate(undefined, 3, NOW);
+    // Read at nine in the morning, so it is back at midnight, fifteen hours on.
+    const NOW = new Date(2027, 0, 15, 9).getTime(), HOUR = DAY / 24, m = rate(undefined, 3, NOW);
     expect(strength(undefined, NOW)).toBe("new");
-    expect(strength(m, NOW + 0.1 * DAY)).toBe("held");
-    expect(strength(m, NOW + 0.6 * DAY)).toBe("fading");
-    expect(strength(m, NOW + DAY)).toBe("due");
-    expect(nextDue(study, { [ids[0]]: m }, NOW)).toBe(NOW + DAY);
+    expect(strength(m, NOW + 2 * HOUR)).toBe("held");
+    expect(strength(m, NOW + 8 * HOUR)).toBe("fading");
+    expect(strength(m, NOW + 15 * HOUR)).toBe("due");
+    expect(nextDue(study, { [ids[0]]: m }, NOW)).toBe(NOW + 15 * HOUR);
     expect(nextDue(study, {}, NOW)).toBeNull();
+  });
+
+  it("says a wait of days by the calendar, as the button that was pressed says it", () => {
+    const eve = new Date(2026, 11, 31, 21).getTime();
+    expect(backWords(new Date(2027, 0, 1).getTime() + 3 * 3_600_000, eve)).toBe("tomorrow");
+    expect(backWords(new Date(2027, 0, 3).getTime(), eve)).toBe("in 3 days");
+    expect(backWords(eve + AGAIN_MS, eve)).toBe("in 10 min");
+    expect(backWords(new Date(2027, 0, 1, 0, 5).getTime(), new Date(2026, 11, 31, 23, 55).getTime())).toBe("in 10 min");
+  });
+  it("what comes back in a day is there from that morning, over the year's end and a change of the clocks too", () => {
+    for (const [zone, evening, morning] of [["Asia/Kolkata", "2026-12-31T21:00+05:30", "2027-01-01T07:00+05:30"], ["America/New_York", "2027-03-13T21:00-05:00", "2027-03-14T07:00-04:00"]] as const) {
+      const was = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        const at = Date.parse(evening), r: Recall = { [ids[0]]: rate(undefined, 3, at), [ids[1]]: rate(undefined, 1, at), [ids[2]]: rate(undefined, 4, at) };
+        expect(dueNow(study, r, at + 5 * 60_000), zone).toEqual([]);
+        expect(dueNow(study, r, Date.parse(morning)).map((e) => e.id), zone).toEqual([ids[1], ids[0]]);
+      } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+    }
+    // Late at night: not a few minutes later, as the next day begins.
+    const late = new Date(2027, 0, 15, 23, 50).getTime(), r: Recall = { [ids[0]]: rate(undefined, 3, late) };
+    expect(nextDue(study, r, late)).toBe(late + 6 * 3_600_000);
   });
 
   it("words each wait plainly", () => {

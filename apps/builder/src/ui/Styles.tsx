@@ -100,6 +100,7 @@ export function StylesDialog({ now, names, onSave, bots, onClose }: StylesDialog
       sub="How the apps made here look and read. What somebody asks for in their own words comes first.">
       {error && <Banner tone="warn" role="alert" title={error} onDismiss={() => setError(undefined)} />}
       {now.stale && <Banner tone="info" role="status" title="The team's Portal can't be reached, so nothing can be changed now." />}
+      {now.unread && <Banner tone="info" role="status" title="Your styles could not be read just now, so nothing can be changed. Close this and open it again." />}
       {mine.length > 1 && level && <Segmented kind="choice" label="Set for" value={level.level} onChange={(l) => { setAt(l); setGone(undefined); }} items={mine.map((l) => ({ value: l.level, label: nameOf(l.level) }))} />}
       {!level ? <Readable now={now} starts={starts} nameOf={nameOf} /> : (
         <>
@@ -143,7 +144,7 @@ function Readable({ now, starts, nameOf }: { now: PlaceNow; starts: readonly Hou
         ))}
       </ul>
       {now.place.check.mode !== "off" && <p class="small">Before an app is shared: {ruleWords(now.place.check)}.</p>}
-      {!now.stale && <p class="muted small">An admin of this place can change these.</p>}
+      {!now.stale && !now.unread && <p class="muted small">An admin of this place can change these.</p>}
     </>
   );
 }

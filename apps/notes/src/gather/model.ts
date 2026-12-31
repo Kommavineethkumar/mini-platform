@@ -8,6 +8,7 @@
 // in full (Agent memory): a skill or a document's title is nothing to quote.
 import { parseSource, sourceKey, sourceView, type SourceRef } from "@mini/sdk";
 import type { KeptItem, KeptOpen, KeptProvider } from "@mini/sdk/kept";
+import { folded } from "../accents";
 import { isTrashed, titleOf, type NoteView } from "../core";
 import { digestOf, type Digest } from "../related/model";
 import { bookKey, bookName } from "../sources/books";
@@ -167,14 +168,14 @@ export function kindsOf(rows: readonly Gathered[]): { kind: GatherKind; label: s
 }
 
 /** What a search looks in: the words, the title, where it is, and the note it stands in. */
-const hayOf = (g: Gathered): string => `${g.words} ${g.match ?? ""} ${whereOf(g)} ${g.title} ${g.place?.kind === "page" ? g.place.url : g.place?.kind === "document" ? g.place.path : ""}`.toLowerCase();
+const hayOf = (g: Gathered): string => folded(`${g.words} ${g.match ?? ""} ${whereOf(g)} ${g.title} ${g.place?.kind === "page" ? g.place.url : g.place?.kind === "document" ? g.place.path : ""}`);
 
 /** The rows of a search: each word somewhere in it, or its own app found it (`found`). Rows whose words hold them all lead. */
 export function searchRows(rows: readonly Gathered[], query: string, found: ReadonlySet<string> = new Set()): Gathered[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = folded(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [...rows];
   const rank = (g: Gathered): number => {
-    const said = `${g.words} ${g.match ?? ""}`.toLowerCase();
+    const said = folded(`${g.words} ${g.match ?? ""}`);
     if (g.words && words.every((w) => said.includes(w))) return 0;
     const hay = hayOf(g);
     return words.every((w) => hay.includes(w)) ? 1 : found.has(g.key) ? 2 : 9;

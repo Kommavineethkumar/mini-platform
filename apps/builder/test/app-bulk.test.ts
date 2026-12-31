@@ -260,6 +260,24 @@ describe("the same one twice", () => {
   });
 });
 
+describe("a number typed into the table", () => {
+  it("is what the person means by it, with a decimal comma or a decimal point", () => {
+    const start = { deals: [rec("deals", "a", { name: "A", value: 1234.5 })] }, value = field("deals", "value");
+    const said = (bulk: ReturnType<typeof kept>["bulk"], v: string) => bulk.change(spec("deals"), ["a"], value, v).moves[0]?.to?.value;
+    const here = kept(start).bulk;
+    expect([here.box(1.234), said(here, "12,50"), said(here, "1,234"), said(here, "0,125"), said(here, "₹1,200")]).toEqual(["1.234", 12.5, 1234, 0.125, 1200]);
+    const was = Intl.NumberFormat;
+    vi.stubGlobal("Intl", { ...Object.fromEntries(Object.getOwnPropertyNames(Intl).map((k) => [k, Intl[k as "NumberFormat"]])), NumberFormat: function (_: unknown, o: object) { return new was("de-DE", o); } });
+    try {
+      const { bulk } = kept(start);
+      expect([bulk.show(value, 1234.5), bulk.box(1.234), bulk.box(-0.5), bulk.box("x")]).toEqual(["1.234,5", "1,234", "-0,5", "x"]);
+      expect(["1.234,5 ", "1.234", "1,234", "12,50 €", "1234,75"].map((v) => said(bulk, v))).toEqual([undefined, 1234, 1.234, 12.5, 1234.75]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("a table as large as it may be", () => {
   it("is searched, sorted, changed and looked through for doubles without a noticeable wait", () => {
     const deals = Array.from({ length: 20_000 }, (_, i) => rec("deals", `d${i}`, { name: `Company ${i % 19_000}`, stage: "New", value: i, due: "2026-03-01", who: `p${i % 50}`, notes: "Called and left a message." }, i + 1));

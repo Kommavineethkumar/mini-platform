@@ -7,7 +7,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Offboarding } from "./sections/Offboarding";
 
-const world = vi.hoisted(() => ({ calls: [] as string[], offboardWrites: [] as unknown[], peopleFails: false }));
+const world = vi.hoisted(() => ({ calls: [] as string[], offboardWrites: [] as unknown[], peopleFails: false, leaving: false, refuse: null as unknown }));
 const member = (userId: string, name: string, extra: Record<string, unknown> = {}) => ({ userId, name, email: `${userId}@x.test`, role: "member", status: "active", ...extra });
 vi.mock("./session", () => ({ useSession: () => ({
   account: "acct", me: { user: { id: "lena" } }, org: { id: "org", name: "Halcyon" }, role: "admin", people: [], reloadPeople: async () => {},
@@ -16,13 +16,19 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string, body?: unknown) => {
   world.calls.push(`${method} ${path.split("?")[0]}`);
   const p = path.split("?")[0];
-  if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya" }), member("priya", "Priya Nair"), member("olga", "Olga Berg", { role: "owner" })] };
+  if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya", ...(world.leaving ? { status: "offboarding", offboardAt: Date.UTC(2100, 0, 1), transferTo: "priya" } : {}) }), member("priya", "Priya Nair"), member("olga", "Olga Berg", { role: "owner" })] };
   if (p === "/orgs/org/people") {
     if (world.peopleFails) throw { status: 503, message: "down" };
     return { people: [{ userId: "ines", name: "Ines Ferreira", managerUserId: "priya", teams: [{ workspaceId: "w1", name: "Finance", role: "member", lead: false }] }, { userId: "kofi", name: "Kofi", managerUserId: "ines" }] };
   }
   if (p === "/orgs/org/devices") return { devices: [{ id: "d1", userId: "ines", name: "Mac", os: "macOS", miniVersion: "1", status: "approved" }] };
   if (p === "/orgs/org/listings") return { listings: [] };
+  if (p === "/orgs/org/tasks") return { tasks: path.includes("assignee=user%3Aines") ? [{ id: "t1", title: "Print" }] : [] };
+  if (method === "DELETE" && p === "/orgs/org/members/ines/offboard") {
+    if (world.refuse) throw world.refuse;
+    world.leaving = false;
+    return { member: member("ines", "Ines Ferreira") };
+  }
   if (method === "POST") {
     world.offboardWrites.push(body);
     return { member: member("ines", "Ines Ferreira", { status: "removed" }) };
@@ -31,7 +37,7 @@ vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), m
 } } } }));
 
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null, root); world.calls.length = 0; world.offboardWrites.length = 0; world.peopleFails = false; });
+afterEach(() => { render(null, root); world.calls.length = 0; world.offboardWrites.length = 0; world.peopleFails = false; world.leaving = false; world.refuse = null; });
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
 const preview = () => document.body.querySelector('section[aria-label="What moves"]')?.textContent ?? "";
 
@@ -54,6 +60,7 @@ async function openSheet() {
 it("previews what moves before the confirm, and keeps a done note after", async () => {
   await openSheet();
   await vi.waitFor(() => expect(preview()).toContain("1 workspace"));
+  expect(preview()).toContain("1 open taskIt stays on the board in their name. Give it to somebody else there.");
   expect(preview()).toContain("1 device");
   expect(preview()).toContain("1 report");
   expect(preview()).toContain("Move to their manager, Priya Nair.");
@@ -122,7 +129,7 @@ it("reviews and submits the latest recipient and deadline changed before repaint
     startReview.click();
   });
   const review = () => [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.startsWith("Offboard Ines Ferreira?"));
-  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now, and their work moves to Priya Nair."));
+  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now, and their apps move to Priya Nair."));
   expect(world.offboardWrites).toEqual([]);
   const confirm = [...(review()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Offboard now");
   if (!confirm) throw new Error("Missing reviewed offboarding confirmation");
@@ -156,4 +163,30 @@ it("rechecks an incomplete offboarding preview without losing the choices or sen
   expect(world.calls.filter(c => c === "GET /orgs/org/people")).toHaveLength(2);
   expect(world.calls.every(c => c.startsWith("GET "))).toBe(true);
   expect(world.offboardWrites).toEqual([]);
+});
+
+// The portal ends their access when the removal is scheduled, not on the day (crates/mini-portal/tests/integration/api.rs).
+it("says that access ends at once, also when the removal is scheduled for later", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("Their access ends as soon as you confirm."));
+  await act(async () => { button("Schedule offboarding").click(); });
+  const review = () => [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.startsWith("Offboard Ines Ferreira?"));
+  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now. On "));
+  expect(review()?.textContent).toContain("Until then you can keep them.");
+  expect(document.body.textContent).not.toContain("keeps access");
+});
+
+it("keeps somebody whose removal was scheduled, and says why when it is too late", async () => {
+  world.leaving = true;
+  setAccount("acct");
+  await act(async () => { render(<><ConfirmHost /><ToastHost /><Offboarding /></>, root); });
+  await vi.waitFor(() => expect(button("Keep them")).toBeTruthy());
+  expect(button("Keep them").getAttribute("aria-label")).toBe("Keep Ines Ferreira");
+  world.refuse = { code: "conflict", status: 409, message: "", detail: { code: "already_removed" } };
+  await act(async () => { button("Keep them").click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("They were already removed. Restore them from Removed people on Members."));
+  world.refuse = null;
+  await act(async () => { button("Keep them").click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Ines Ferreira stays, and can open Halcyon again"));
+  expect(root.textContent).toContain("Nobody is being offboarded.");
 });

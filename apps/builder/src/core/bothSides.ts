@@ -1,7 +1,7 @@
 // One app, changed from two places since either of them last read it: two views of Builder, or a view and Mini's Agent. What each of
 // them did stays: a field that only one side changed is taken from that side, and versions made on the other side go to History
 // (core/app/history.ts `past`), where they can be looked at and put back. Pure.
-import { prune } from "./app/history";
+import { numberAt, prune } from "./app/history";
 import type { AppDraft, Draft, PastTurn } from "./types";
 
 /** The value as one line that says the same whatever order its keys are in: Mini's storage puts them in an order of its own. */
@@ -14,7 +14,7 @@ export function withVersionsOf(mine: AppDraft, theirs: AppDraft | undefined, was
   if (!theirs || theirs === was || theirs === mine) return mine;
   const known = new Set([mine, was].flatMap((a) => [...(a?.turns ?? []), ...(a?.past ?? [])].map((t) => t.id)));
   const pages = new Set([...mine.turns, ...(mine.past ?? [])].map((t) => t.sha));
-  const more = [...theirs.turns.map((t, i): PastTurn => ({ ...t, n: i + 1 })), ...(theirs.past ?? [])]
+  const more = [...theirs.turns.map((t, i): PastTurn => ({ ...t, n: numberAt(theirs, i) })), ...(theirs.past ?? [])]
     .filter((t) => !known.has(t.id) && theirs.snapshots[t.sha] !== undefined && (t.called || !pages.has(t.sha)));
   // The page of a version that was published there: the draft now says that it went out (core/published.ts).
   const sent = (theirs.kept ?? []).filter((sha) => !mine.kept?.includes(sha) && !was?.kept?.includes(sha));

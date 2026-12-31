@@ -2,6 +2,8 @@
 // Portal, one set for the organisation, one for the workspace and one for the project, each changed by that place's admins. Somebody
 // in a workspace of their own keeps theirs with Builder on this device. Pure over what the host gives (main.tsx).
 import type { VibeRule } from "@mini/types/vibe";
+import { cannotRead, changeKept } from "../keptValue";
+import type { KvLike } from "../persist";
 import { isRecord, line } from "../teamText";
 import { type HouseStyle, type Level, NO_PLACE, type Place, readPlace } from "./styles";
 
@@ -13,12 +15,12 @@ export interface PlaceHost {
   /** The place on screen: its organisation, and its workspace and project by the ids that the Portal has. Null: the person's own. */
   where(): { account: string; org: string; workspace?: string; project?: string } | null;
   request(method: string, path: string, body?: unknown): Promise<unknown>;
-  kv: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> };
+  kv: KvLike;
 }
 
 /** One set of settings: whose it is, and whether the person may change it. */
 export interface PlaceLevel { level: Level | "own"; can: boolean; place: Place; /** What it has of its own; anything else is taken from above. */ has: { first: boolean; check: boolean } }
-export interface PlaceNow { place: Place; /** From the nearest place outwards. One set, with no level, for somebody alone. */ levels: PlaceLevel[]; /** Where the check that counts was set. */ checkFrom?: Level; /** Read from this device: the Portal could not be reached. */ stale?: true }
+export interface PlaceNow { place: Place; /** From the nearest place outwards. One set, with no level, for somebody alone. */ levels: PlaceLevel[]; /** Where the check that counts was set. */ checkFrom?: Level; /** Read from this device: the Portal could not be reached. */ stale?: true; /** The person's own could not be read just now. Nobody changes them then: the list would be saved without them. */ unread?: true }
 export interface MyBot { address: string; name: string }
 
 export const ALONE: PlaceNow = { place: NO_PLACE, levels: [{ level: "own", can: true, place: NO_PLACE, has: { first: false, check: false } }] };
@@ -30,7 +32,12 @@ const levelOf = (level: PlaceLevel["level"], can: boolean, values: unknown): Pla
 
 export async function readHere(host: PlaceHost): Promise<PlaceNow> {
   const at = host.where();
-  if (!at) { const kept = await host.kv.get(OWN_KEY).catch(() => null), own = levelOf("own", true, kept); return { place: { ...own.place, check: { mode: "off" } }, levels: [own] }; }
+  if (!at) {
+    let kept: unknown;
+    try { kept = await host.kv.get(OWN_KEY); } catch { return { ...ALONE, levels: [], unread: true }; }
+    const own = levelOf("own", true, kept);
+    return { place: { ...own.place, check: { mode: "off" } }, levels: [own] };
+  }
   const q = new URLSearchParams({ ...(at.workspace ? { workspace: at.workspace } : {}), ...(at.project ? { project: at.project } : {}) }).toString();
   try {
     const c = await host.request("GET", `/api/v1/portal/${enc(at.account)}/orgs/${enc(at.org)}/apps/${APP}/config${q ? `?${q}` : ""}`);
@@ -60,8 +67,10 @@ export async function saveHere(host: PlaceHost, level: PlaceLevel["level"], chan
     ...(change.check !== undefined ? { vibeCheck: change.check } : {}),
   };
   if (level === "own") {
-    const now = await host.kv.get(OWN_KEY).catch(() => null);
-    await host.kv.set(OWN_KEY, Object.fromEntries(Object.entries({ ...(isRecord(now) ? now : {}), ...values }).filter(([, v]) => v !== null)));
+    await changeKept(host.kv, OWN_KEY, (now) => {
+      if (now !== undefined && !isRecord(now)) throw cannotRead("Your styles");
+      return Object.fromEntries(Object.entries({ ...now, ...values }).filter(([, v]) => v !== null));
+    });
     return;
   }
   const at = host.where(), id = level === "org" ? at?.org : level === "workspace" ? at?.workspace : at?.project;

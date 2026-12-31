@@ -1,7 +1,7 @@
 // What is put into a frame that somebody deletes at that moment, or while its writer has no connection, stays where it was seen
 // (strays.ts); and Undo of a frame a teammate has put something in keeps the frame, and does not stand in the way of earlier steps.
 import { describe, expect, it, vi } from "vitest";
-import { removeOps, type BoxShape, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { moveOps, removeOps, type BoxShape, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { boardNet, settle, type BoardPerson } from "./boardNet";
 import { connector, rect } from "./fixtures/boards";
@@ -42,6 +42,44 @@ describe("a shape in a frame that has gone", () => {
     await ben.back();
     await vi.waitFor(() => expect(net.doc().get(T)).toMatchObject({ parent: { id: "root" }, x: 1005, y: 506, rot: 0.5 }));
     expect(net.doc().get(L)).toMatchObject({ parent: { id: "root" }, from: { x: 1001, y: 502 }, to: { shape: T } });
+  });
+});
+
+describe("two frames put into each other at the same moment", () => {
+  const G = "seed1:5" as ShapeId;
+  const put = (p: BoardPerson, id: ShapeId, dx: number) => p.edits.commit(moveOps(new Layout(p.doc()), [id], dx, 20, true));
+  const at = (p: BoardPerson, id: ShapeId) => { const m = new Layout(p.doc()).transform(id); return m && [m[4], m[5]]; };
+  /** F at 1000, 500 with a shape in it, and G as large at 2000, 500. */
+  const frames = async () => {
+    const t = await two();
+    t.asha.edits.commit([create(G, { ...FRAME, x: 2000 }), create(T, rect({ parent: { id: F, pos: "V" }, x: 5, y: 6 }))]); await settle();
+    return t;
+  };
+
+  it("stay on the board: the one put away last is where it was dropped, with the other in it", async () => {
+    const { net, asha, ben } = await frames();
+    asha.hold(); ben.hold();
+    put(asha, F, 1050); await settle();
+    put(ben, G, -950); await settle();
+    asha.release(); ben.release();
+    await vi.waitFor(() => expect(net.doc().get(G)).toMatchObject({ parent: { id: "root" }, x: 1050, y: 520 }));
+    await settle(30);
+    expect(net.doc().get(F)).toMatchObject({ parent: { id: G }, x: 50, y: 20 });
+    for (const p of [asha, ben]) { expect(p.doc()).toEqual(net.doc()); expect(at(p, T)).toEqual([1105, 546]); }
+    // Ben's Undo still takes back what he did.
+    ben.edits.travel("undo"); await settle();
+    expect(net.doc().get(G)).toMatchObject({ parent: { id: "root" }, x: 2000, y: 500 });
+  });
+
+  it("also when one was put there without a connection", async () => {
+    const { net, asha, ben } = await frames();
+    await ben.offline();
+    put(ben, G, -950); await settle();
+    put(asha, F, 1050); await settle();
+    await ben.back();
+    await vi.waitFor(() => expect(net.doc().get(G)).toMatchObject({ parent: { id: "root" }, x: 1050, y: 520 }));
+    await settle(30);
+    expect(asha.doc()).toEqual(net.doc()); expect(ben.doc()).toEqual(net.doc());
   });
 });
 
@@ -105,5 +143,30 @@ describe("Undo of a frame that is in use", () => {
     asha.edits.travel("undo"); await settle();
     expect(ben.doc().get(S)?.text).toBeUndefined();
     expect(asha.failed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("somebody who closed Canvas without a connection", () => {
+  it("finds what they put into a frame where they put it, though the frame was deleted and nobody else is there", async () => {
+    const { net, asha, ben } = await two();
+    await ben.offline();
+    ben.edits.commit([create(T, rect({ parent: { id: F, pos: "V" }, x: 5, y: 6 }))]); await settle();
+    ben.edits.commit([create(L, connector({ from: { shape: S, side: "auto" }, to: { x: 50, y: 60 } }))]); await settle();
+    ben.close();
+    take(asha, F); take(asha, S); await settle();
+    asha.close();
+    const again = await net.join("ben", ben.kv);
+    await vi.waitFor(() => expect(net.doc().get(T)).toMatchObject({ parent: { id: "root" }, x: 1005, y: 506 }), { timeout: 5000 });
+    // The line has nothing to join any more, and would be there and never be seen.
+    await vi.waitFor(() => expect([...net.doc().keys()]).toEqual([T]), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await ben.kv.get("held")).toBeUndefined(), { timeout: 5000 });
+    expect(again.doc()).toEqual(net.doc());
+  });
+
+  it("keeps nothing of it on the computer when their changes lean on nothing", async () => {
+    const { ben } = await two();
+    await ben.offline();
+    ben.edits.commit([create(T)]); await settle();
+    expect(await ben.kv.get("held")).toBeUndefined();
   });
 });

@@ -13,6 +13,8 @@
 //     engine can open gets no button at all.
 // The raw words stay behind Details. Pure: no preact, no SDK.
 
+import { unicodeHost } from "./url";
+
 export type PageFailureKind =
   | "dns" | "youStopped" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
   | "crash" | "stopped" | "closed" | "engine" | "grant" | "app" | "other";
@@ -55,15 +57,18 @@ export interface PageFailureInput {
   online?: boolean;
 }
 
-/** The site's host, for the words ("docs.example"); undefined for an address that is not a web page. */
+/** The site's host as a person reads it, for the words ("docs.example", "bücher.de", "localhost:3000"); undefined for an address that is not a web page. */
 export function hostOf(url?: string): string | undefined {
   if (!url) return undefined;
   try {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
-    return u.hostname.replace(/^www\./, "") || undefined;
+    return unicodeHost(u.host.replace(/^www\./, "")) || undefined;
   } catch { return undefined; }
 }
+
+/** A server on this computer itself: it needs no network, and only a program that is running answers for it. */
+const THIS_COMPUTER = /^(?:(?:.+\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])(?::\d+)?$/i;
 
 // The engines' own words. Chromium says "net::ERR_…" (CDP's errorText, wrapped by the host as "Could not open <url>: …");
 // WebKit (macOS) and WebKitGTK say a sentence, matched only by these fixed starts.
@@ -195,7 +200,8 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (OFFLINE.test(raw) || (input.online === false && (DNS.test(raw) || REFUSED.test(raw) || TIMEOUT.test(raw)))) {
+  const here = !!host && THIS_COMPUTER.test(host);
+  if (OFFLINE.test(raw) || (input.online === false && !here && (DNS.test(raw) || REFUSED.test(raw) || TIMEOUT.test(raw)))) {
     return {
       kind: "offline", tone: "warn", title: "This computer is offline",
       happened: `This computer has no network, so Mini could not reach ${site}.`,
@@ -237,6 +243,15 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       happened: `This computer sends web pages through a proxy, and Mini could not get through it to ${site}.`,
       safe: nothingSent,
       todo: "Check the proxy in this computer’s network settings, or ask whoever runs your network.",
+      action: retry, details: withCode(details),
+    };
+  }
+  if (here && REFUSED.test(raw)) {
+    return {
+      kind: "refused", tone: "error", title: `${Site} didn’t answer`,
+      happened: `No program on this computer is answering at ${site}.`,
+      safe: nothingSent,
+      todo: "Start the app or server this address belongs to, then try again.",
       action: retry, details: withCode(details),
     };
   }

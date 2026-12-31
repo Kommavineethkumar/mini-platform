@@ -25,3 +25,13 @@ describe("several bookmarks at once", () => {
     expect(fileBookmarks(s, new Set(["a"]), "gone")).toEqual({ state: s, filed: [] });
   });
 });
+
+it("puts thousands back at once, each in its place, without a long wait", () => {
+  const items = Array.from({ length: 6000 }, (_, i) => ({ id: `b${i}`, url: `https://s${i}.example/p`, title: `${i}`, folder: null, addedAt: i }));
+  const s = { folders: [], items };
+  const { state, taken } = takeBookmarks(s, new Set(items.filter((_, i) => i % 5).map((b) => b.id)));
+  const before = performance.now();
+  expect(putBookmarksBack(state, taken)).toEqual(s);
+  // One bookmark at a time took more than five seconds here; in one pass it is a few milliseconds.
+  expect(performance.now() - before).toBeLessThan(1500);
+});

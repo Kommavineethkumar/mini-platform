@@ -535,6 +535,13 @@ function newDay() {
   draw();
 }
 document.addEventListener("visibilitychange", newDay);
+// A day that was filled in in another window is taken in, so that the next one here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:days") days = load("days", {}) || {};
+  else if (e.key === "app:tags") tags = load("tags", FIRST_TAGS);
+  else return;
+  draw();
+});
 setInterval(newDay, 60000);
 
 show(view);

@@ -210,7 +210,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
     if (site) return siteSuggestions(q, site, hist);
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value, linked, jobs: !!onJob });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, groups: tabs.value.groups, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value, linked, jobs: !!onJob });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);

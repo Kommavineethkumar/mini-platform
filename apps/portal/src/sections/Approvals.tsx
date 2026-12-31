@@ -49,6 +49,8 @@ export function Approvals() {
     try { await project.reload(); } finally { projectRetry.current = false; }
   };
   const [find, setFind] = useState("");
+  /** People who ask to join a workspace: their section stands above the panel, and the line under the title counts them. */
+  const [joining, setJoining] = useState(0);
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
   const [listingSel, setListingSel] = useState("");
   const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
@@ -160,7 +162,7 @@ export function Approvals() {
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
             {/* The empty list below says it when nothing waits. */}
-            {(totalWaiting(counts) > 0 || !projectRows) && <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>}
+            {(totalWaiting(counts) + joining > 0 || !projectRows) && <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined, joining)}</p>}
             {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
               <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
@@ -207,7 +209,7 @@ export function Approvals() {
       </div>
       <div class="adm-queue-main">
         {/* Shown while there is one: "Nothing is waiting on a decision" above a request that is waiting for one reads as a contradiction. */}
-        <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
+        <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} onDecided={() => void s.refreshBadges()} onCount={setJoining} /><BlockedEscalation org={org} hideEmpty /></div>
         <div ref={setSide} />
         {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={after(res, cur.id)}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : list.length > 0 && (

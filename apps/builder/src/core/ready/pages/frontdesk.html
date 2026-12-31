@@ -177,15 +177,18 @@ function haveRead() {
   else if (rows("notes").every((n) => n.demo)) TABLES.reads.examples([...rows("reads"), { id: "me", who: me(), notes: list }]);
   else TABLES.reads.add({ who: me(), notes: list });
 }
+/** One that was opened from Mini's search stands here, however long ago it was done. */
+let looked = "";
 function drawNotes() {
   drawWhose($("whose"));
-  const all = notes(), open = all.filter((n) => !n.done), some = open.filter((n) => !mine || !n.who || isMe(n.who)), fresh = all.filter(isFresh), past = all.filter((n) => n.done && Date.now() - n.updatedAt < 7 * 86400000).reverse();
+  const all = notes(), open = all.filter((n) => !n.done), some = open.filter((n) => !mine || !n.who || isMe(n.who)), fresh = all.filter(isFresh), past = all.filter((n) => n.done && (n.id === looked || Date.now() - n.updatedAt < 7 * 86400000)).reverse();
   document.querySelector('[data-view="notes"]').textContent = open.length ? `Messages (${open.length})` : "Messages";
   $("notes-name").textContent = open.length ? `${count(open.length, "message")} open` : "No messages";
   $("notes").replaceChildren(...upTo("notes", some, (n) => noteRow(n, "all")));
   $("notes-none").hidden = some.length > 0;
   $("notes-none").textContent = open.length ? "None of these is for you." : "What somebody rang about, what to give to whom, or what the next one should know. It stays here until it is done.";
   $("past-box").hidden = !past.length;
+  $("past-box").firstChild.textContent = past.some((n) => Date.now() - n.updatedAt >= 7 * 86400000) ? "Done" : "Done in the last 7 days";
   $("past").replaceChildren(...upTo("past", past, (n) => noteRow(n, "past")));
   $("fresh").hidden = !fresh.length;
   $("fresh-name").textContent = `${count(fresh.length, "message")} for you to read`;
@@ -225,7 +228,17 @@ $("usual").addEventListener("click", () => { const added = USUAL.map(([job, part
 $("before").addEventListener("click", () => { day = addDays(day, -1); redraw(); });
 $("after").addEventListener("click", () => { day = addDays(day, 1); redraw(); });
 $("read").addEventListener("click", haveRead);
-function openRecord(table) { if (table === "jobs" || table === "ticks") day = today(); show(table === "notes" ? "notes" : "day"); }
+/** A colleague's is not in the list while "Only mine" is on. */
+const everybody = () => { if (mine) save("mine", mine = false); };
+function openRecord(table, r) {
+  if (table === "notes") { looked = r.id; if (r.who && !isMe(r.who)) everybody(); return show("notes"); }
+  if (table === "reads") return show("notes");
+  // A job that is not for today: the last day it was for, or else the job itself.
+  const j = table === "jobs" ? r : TABLES.jobs.get(r.job), on = j && [0, -1, -2, -3, -4, -5, -6].map(inDays).find((d) => isFor(j, d));
+  day = on || today();
+  show("day");
+  if (j && !on) edit("jobs", { id: j.id });
+}
 let minute = timeOf(new Date());
 setInterval(() => {
   const now = timeOf(new Date());

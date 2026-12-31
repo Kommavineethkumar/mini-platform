@@ -8,6 +8,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { asksFirstStep, Badge, Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, pickReceipt, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack, RollingFigures, useKeepFocus } from "@mini/kit";
+import { LeftForm } from "@mini/kit/src/keptForm";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -439,6 +440,8 @@ export function App() {
       {!list ? (error ? <EmptyPanel fill kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
+          <LeftForm key={mini.context.workspace} host={mini} what="a bill" busy={!!dialog} nameOf={(id) => all.find((b) => b.id === id)?.name}
+            onGoOn={(id) => { const bill = all.find((b) => b.id === id); setDialog(bill ? { kind: "edit", bill } : { kind: "add" }); }} />
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
           {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onMore={openMore} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Type a bill the way you would say it. You see what is next and what it all costs in a year. Bills never pays anything itself.">

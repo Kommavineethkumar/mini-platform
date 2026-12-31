@@ -43,8 +43,8 @@ export async function renderBootPacks(server: Pick<ViteDevServer, "ssrLoadModule
  * Fast production loader: bundles `src/state/themePack.ts` with esbuild (~80ms) instead of spinning up
  * a full second ViteDevServer (~420ms). Produces byte-for-byte identical output to `renderBootPacks`.
  */
-async function renderBootPacksFast(shellRoot: string): Promise<Record<string, Boot>> {
-  const req = createRequire(import.meta.url);
+export async function renderBootPacksFast(shellRoot: string): Promise<Record<string, Boot>> {
+  const req = createRequire(join(shellRoot, "package.json"));
   const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
   const built = await esbuild.build({
     entryPoints: [join(shellRoot, "src/state/themePack.ts")],
@@ -57,9 +57,11 @@ async function renderBootPacksFast(shellRoot: string): Promise<Record<string, Bo
       {
         name: "mini-boot-packs-ignore-assets",
         setup(build: {
-          onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string; namespace: string }) => void;
+          onResolve: (opts: { filter: RegExp }, cb: (args: { path: string; kind: string }) => { path: string; namespace?: string; external?: boolean } | undefined) => void;
           onLoad: (opts: { filter: RegExp; namespace: string }, cb: () => { contents: string; loader: string }) => void;
         }) {
+          // What is loaded only later never runs here: `keepDamaged` loads the store that way, and with it the whole window.
+          build.onResolve({ filter: /.*/ }, (args: { path: string; kind: string }) => (args.kind === "dynamic-import" ? { path: args.path, external: true } : undefined));
           build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif|svg\?raw)$/ }, (args: { path: string }) => ({
             path: args.path,
             namespace: "empty-asset",

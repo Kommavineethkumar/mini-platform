@@ -4,7 +4,7 @@
 // Pure; worker.ts reads the notes.
 //
 // The answer holds the words of to-dos and the titles of their notes, so only Schedule and the person get it.
-import { clampLimit, withoutPictures, type Note } from "../core";
+import { clampLimit, withoutPictures, type Note, wrongInput } from "../core";
 import { aName, personOf } from "../followup/model";
 import { meetingBook, meetingDay } from "../meeting/record";
 import { dayOf, openParam, plainWords, todosIn } from "./model";
@@ -37,7 +37,7 @@ const fold = (s: string): string => s.normalize("NFC").replace(/\s+/g, " ").trim
 export function aboutAsk(input: AboutInput | undefined): { people: string[]; limit: number } {
   const people = input?.people;
   if (!Array.isArray(people) || !people.length || people.length > PEOPLE_MOST || people.some((p) => typeof p !== "string" || !p.trim() || p.length > NAME_MOST))
-    throw new Error(`"people" must be 1 to ${PEOPLE_MOST} names`);
+    throw wrongInput(`"people" must be 1 to ${PEOPLE_MOST} names`);
   return { people, limit: clampLimit(input?.limit, TODOS, TODOS_MOST) };
 }
 

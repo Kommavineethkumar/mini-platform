@@ -43,7 +43,7 @@ describe("a trip", () => {
     expect(when(trip(), "2027-05-22")).toEqual(["past", "Ended yesterday"]);
     expect(when(trip({ to: "2027-05-14" }), "2027-05-14")).toEqual(["now", "Today"]);
     expect(when(trip({ from: undefined, to: undefined, when: "Some time in May" }), TODAY)).toEqual(["open", "Some time in May"]);
-    expect(when(trip({ from: undefined, to: undefined }), TODAY)).toEqual(["open", "Dates open"]);
+    expect(when(trip({ from: undefined, to: undefined }), TODAY)).toEqual(["open", "No dates yet"]);
   });
   it("is listed with the one that is on first, then by date, without dates, past ones the latest first", () => {
     const rows = [trip({ id: "past", from: "2027-01-01", to: "2027-01-02" }), trip({ id: "older", from: "2026-01-01", to: "2026-01-02" }), trip({ id: "open", from: undefined, to: undefined }), trip({ id: "next" }), trip({ id: "later", from: "2027-08-01", to: "2027-08-02" }), trip({ id: "on", from: "2027-05-01", to: "2027-05-09" })];

@@ -442,7 +442,7 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
       area.dispatchEvent(new Event("compositionend", { bubbles: true }));
       create.click(); create.click();
     });
-    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt", "Undo"));
     expect(wired.create.mock.calls).toEqual([
       ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "latest draft at copy"],
     ]);
@@ -488,7 +488,7 @@ it("does not offer to copy an older Files draft into a new workspace", async () 
       name.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await press("Create copy");
-    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt", "Undo"));
     expect(wired.create.mock.calls).toEqual([["copy.txt", "Private to original workspace"]]);
     expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("Private to original workspace");
   } finally { await cleanup(); }

@@ -51,7 +51,7 @@ import {
   cleanBotRef,
   dedupeKey,
   describeBotResult,
-  hasTimeOfDay,
+  hasClock,
   hostOn,
   hostSchedule,
   isDurable,
@@ -278,6 +278,7 @@ interface HostEntry { id: string; enabled: boolean; nextAt: number | null; lastA
  * re-registered after every firing (`afterScheduledFire`) and whenever the routines are listed (`reconciledRoutines`).
  * The slot the host was given is kept on the routine as `nextSlot`.
  */
+const withSlot = ({ nextSlot: _was, ...r }: Routine, at: number | undefined): Routine => ({ ...r, ...(at === undefined ? {} : { nextSlot: at }) });
 async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promise<HostEntry | undefined> {
   if (r.when) return waiting.register(ctx, r); // no clock time (whenHost.ts)
   const plan = hostSchedule(r.schedule, r.tzOffsetMinutes, Math.max(Date.now(), previousSlot ?? 0));
@@ -303,7 +304,8 @@ async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promi
   if (at !== r.nextSlot) {
     if (at === undefined) delete r.nextSlot;
     else r.nextSlot = at;
-    await saveRoutine(ctx, r);
+    // Only that, on the routine as it is now: the host was asked meanwhile, and the person may have changed or deleted it.
+    await changeKv<Routine>(ctx, KEY.routine + r.id, (now) => (now ? withSlot(now, at) : undefined));
   }
   return res.schedule;
 }
@@ -1147,7 +1149,7 @@ async function countEventRun(ctx: WorkerCtx, id: string, rec: RunRecord): Promis
       await pauseWithReason(ctx, { ...cur, failures: 0 }, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
       return true;
     }
-    if (failures !== (cur.failures ?? 0)) await saveRoutine(ctx, { ...cur, failures });
+    if (failures !== (cur.failures ?? 0)) await changeKv<Routine>(ctx, KEY.routine + id, (now) => (now ? { ...now, failures } : undefined));
   } catch {
     // the run is recorded either way
   }
@@ -1165,25 +1167,30 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
     const cur = await kv.get<Routine>(ctx, KEY.routine + id);
     if (!cur) return false;
     const zoned = isZoned(cur.schedule);
-    let next: Routine = cur;
-    if (cur.skipUntil !== undefined && cur.skipUntil <= Date.now()) {
-      const { skipUntil: _over, ...rest } = cur;
-      next = rest;
+    const failures = zoned && !o.held && rec.status !== "skipped" ? (runFailed(rec) ? (cur.failures ?? 0) + 1 : 0) : undefined;
+    /** What the run changes, on the routine as it is then: whatever the person changed meanwhile stays. */
+    const after = (r: Routine): Routine => {
+      const { skipUntil, ...rest } = r, over = skipUntil !== undefined && skipUntil <= Date.now();
+      return over || failures !== undefined ? { ...(over ? rest : r), ...(failures === undefined ? {} : { failures }) } : r;
+    };
+    let next = after(cur), there = false;
+    if (failures !== undefined && failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
+      await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
+      return true;
     }
-    if (zoned && !o.held && rec.status !== "skipped") {
-      const failures = runFailed(rec) ? (cur.failures ?? 0) + 1 : 0;
-      next = { ...next, failures };
-      if (failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
-        await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
-        return true;
-      }
-    }
-    if (zoned && o.reregister && next.enabled) {
+    const at = zoned && o.reregister && next.enabled ? undefined : (await hostEntries(ctx)).get(id)?.nextAt ?? undefined;
+    await changeKv<Routine>(ctx, KEY.routine + id, (now) => {
+      there = !!now;
+      if (!now) return undefined;
+      next = after(now);
+      if (at !== undefined && at !== next.nextSlot) next = { ...next, nextSlot: at };
+      return next === now ? undefined : next;
+    });
+    if (there && zoned && o.reregister && next.enabled) {
       await hostSet(ctx, next, o.slot);
-    } else {
-      const at = (await hostEntries(ctx)).get(id)?.nextAt ?? undefined;
-      if (at !== next.nextSlot && at !== undefined) next = { ...next, nextSlot: at };
-      if (next !== cur) await saveRoutine(ctx, next);
+      // Changed while the host was told: it has to have the newer one.
+      const now = await kv.get<Routine>(ctx, KEY.routine + id);
+      if (now && now.updatedAt !== next.updatedAt) await hostSet(ctx, now);
     }
   } catch {
     // the run is recorded either way; the next listing re-registers a zone routine
@@ -1223,11 +1230,27 @@ async function tidyCutOff(ctx: WorkerCtx): Promise<void> {
   } catch (e) { ctx.log("runs cut off not kept", errText(e)); }
 }
 
+/**
+ * A custom schedule made before it could have a time zone was kept by the offset of its day, and ran an hour off once the clocks
+ * changed. One made by this device's clock gets the device's zone; its next run then registers the right dates (`afterScheduledFire`).
+ */
+async function clockedCrons<T extends Routine & { history: RunRecord[] }>(ctx: WorkerCtx, routines: T[]): Promise<T[]> {
+  const bare = (r: Routine) => r.schedule.kind === "cron" && !r.schedule.timeZone;
+  if (!routines.some(bare)) return routines;
+  const { zone } = await deviceClock(ctx);
+  return Promise.all(routines.map(async (r) => {
+    if (!zone || !bare(r) || r.tzOffsetMinutes !== zoneOffsetAt(zone, r.updatedAt ?? r.createdAt)) return r;
+    const next = { ...r, schedule: { ...r.schedule, timeZone: zone } }, { history: _h, ...plain } = next;
+    await saveRoutine(ctx, plain);
+    return next;
+  }));
+}
+
 /** The routines with the host's view merged in: a routine the host switched off (repeated failures) shows as paused with why. */
 async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine & { history: RunRecord[]; host?: HostEntry; held?: { until?: number } })[]; pause: PauseAll | null }> {
   const [{ rows: listed, pause }, host] = await Promise.all([listRoutines(ctx), hostEntries(ctx)]);
   const held = heldOf(pause, Date.now());
-  const routines = await namedFirsts(ctx, listed);
+  const routines = await namedFirsts(ctx, await clockedCrons(ctx, listed));
   const out: (Routine & { history: RunRecord[]; host?: HostEntry })[] = [];
   for (const r of routines) {
     const h = host.get(r.id);
@@ -2631,7 +2654,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
     const own = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await clockOf(ctx) : null;
     const ianaZone = validZone(input.timeZone) ? input.timeZone : own?.timeZone;
-    const calendar = hasTimeOfDay(form);
+    const calendar = hasClock(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;
     const over = overProblem(form, tz, now);

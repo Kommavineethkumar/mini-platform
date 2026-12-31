@@ -2,6 +2,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { explain } from "../api";
 import { parseDelimited, separatorOf, type Preview } from "../core";
+import { oldText } from "../oldText";
 import { pathSafety, WORKSPACE } from "../policy";
 import { makeTable, MAX_ROWS, type Table } from "./table";
 
@@ -30,7 +31,8 @@ async function readTable(path: string, workspace: string | undefined): Promise<{
   here();
   const bin = atob(read.data), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const text = new TextDecoder().decode(bytes);
+  // A table from Excel on Windows is often no UTF-8. A letter cut at the end of a part leaves one mark, not several.
+  const utf8 = new TextDecoder().decode(bytes), text = (utf8.match(/\ufffd/g)?.length ?? 0) > (read.eof === false ? 1 : 0) ? oldText(bytes) ?? utf8 : utf8;
   if (text.includes("\0")) throw new Error("This file is not a table of text.");
   const rows = parseDelimited(text, separatorOf(path, text), MAX_ROWS + 1);
   // The parser goes one row past what it is asked for when there is one.

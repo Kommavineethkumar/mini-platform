@@ -52,7 +52,9 @@ const textOf = (d: Words, health: Health) => blank(d) ? null : JSON.stringify([d
  * and are kept instead. `from` is when the draft put back in the form was written, until it is posted, emptied or let go.
  * `unread` is there while a draft is stored that cannot be read: nothing is written over it until the person lets it go with this.
  */
-export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean }): { from: number | null; unread: (() => Promise<void>) | null; /** What was kept here is back in the form, or there was none: only then may something else write in it. */ settled: boolean } {
+export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean;
+  /** Told each time a stored value of this app may have changed, by this window or another one. */ heard?: (look: (key?: string) => void) => () => void;
+  /** Puts what another window kept in the form, or empties it for null: posted or let go there. False while it cannot. */ follow?: (draft: KeptDraft | null) => boolean }): { from: number | null; unread: (() => Promise<void>) | null; /** What was kept here is back in the form, or there was none: only then may something else write in it. */ settled: boolean } {
   const { ctx, form, health } = o;
   const kv = o.owner === null ? undefined : o.kv, at = o.owner === null ? "" : draftKey(ctx, o.owner), workspace = ctx.workspace;
   const [from, setFrom] = useState<number | null>(null);
@@ -83,6 +85,28 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
   }, [kv, at, workspace, flush]);
 
   const text = textOf(form, health);
+  // Two windows have one draft. A form that holds just what was kept follows the other window, so that a check-in posted there does
+  // not wait here to be posted twice, and nothing typed there is written over by an older form. Words of its own stay, and are kept next.
+  const latest = useRef({ text, heard: o.heard, follow: o.follow }), writes = useRef(0);
+  latest.current = { text, heard: o.heard, follow: o.follow };
+  useEffect(() => {
+    if (!kv || read !== at) return;
+    let live = true;
+    const off = latest.current.heard?.((changed) => {
+      if (changed !== undefined && changed !== at) return;
+      const before = writes.current;
+      void kv.get<unknown>(at, workspace).then((value) => {
+        // A write of this window's went out meanwhile: what was read is older, and that write is heard of as well.
+        if (!live || before !== writes.current || isUnread(value)) return;
+        const draft = readDraft(value), there = draft && textOf(draft, draft.health), was = stored.current;
+        if (there === was) return;
+        if (latest.current.text !== was) { stored.current = there; return; }
+        stored.current = there;
+        if (!latest.current.follow?.(draft)) stored.current = was;
+      }, () => { /* the next change is heard of again */ });
+    });
+    return () => { live = false; off?.(); };
+  }, [kv, at, workspace, read]);
   useEffect(() => { if (text === null) setFrom(null); }, [text]);
   useEffect(() => {
     if (!kv || read !== at) return;
@@ -91,6 +115,7 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
     const write = () => {
       const before = stored.current;
       stored.current = text;
+      writes.current++;
       const done = text === null ? kv.delete(at, workspace) : kv.set(at, { done: form.done, next: form.next, blockers: form.blockers, health, at: Date.now(), ...(form.answers?.some(saysSomething) ? { answers: form.answers } : {}), ...(form.asking?.length ? { asking: form.asking } : {}), ...(form.goals?.length ? { goals: form.goals } : {}) } satisfies KeptDraft, workspace);
       // Not kept this time: the next change tries again.
       void done.catch(() => { if (stored.current === text) stored.current = before; });

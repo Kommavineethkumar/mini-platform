@@ -452,7 +452,7 @@ function lastWeek() {
 function tellWidget() {
   if (!sessions.length) return save("widget", null);
   const days = lastWeek();
-  save("widget", { points: days.map((d) => [d.label, d.min]), chart: "bar", value: `${days.reduce((n, d) => n + d.min, 0)} min`, label: "Exercise, last 7 days", caption: `Last: ${sessions[0].name}` });
+  save("widget", { points: days.map((d) => [d.label, d.min]), chart: "bar", value: `${days.reduce((n, d) => n + d.min, 0)} min`, label: `Exercise, 7 days to ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" }).format(Date.now())}`, caption: `Last: ${sessions[0].name}` });
 }
 
 // ---- Drawing --------------------------------------------------------------------------------
@@ -735,6 +735,13 @@ document.addEventListener("visibilitychange", () => {
   if (run && run.going) stayOn(true);
 });
 setInterval(() => { if (run && run.going) tick(); else if (!over) drawClock(); }, 200);
+// What was finished or made in another window is taken in, so that the next session here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:sessions") sessions = list("sessions", []);
+  else if (e.key === "app:routines") routines = list("routines", STARTERS);
+  else return;
+  draw();
+});
 
 show(view);
 </script>

@@ -191,6 +191,12 @@ const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}|xn
 const OTHER_ENDINGS = new Set(("рф рус дети москва онлайн сайт орг ком укр бел мкд срб қаз мон бг ею ελ ευ გე հայ ישראל "
   + "中国 中國 香港 台湾 台灣 新加坡 公司 网络 網絡 网址 在线 中文网 政务 公益 한국 닷컴 닷넷 みんな コム ไทย भारत বাংলা ভারত இந்தியா இலங்கை ලංකා "
   + "السعودية امارات مصر الاردن عمان قطر تونس المغرب الجزائر فلسطين سورية العراق البحرين موقع شبكة ایران پاکستان بھارت").split(" "));
+/** Endings that no site has and files and code have: "package.json", "report.pdf" and "node.js" are searched for, not opened as sites. */
+const FILE_ENDINGS = new Set("bmp cfg conf cpp css csv dll doc docx env exe gif heic html ini ipynb jpeg jpg js json jsx kt lock log mjs odt pdf php png ppt pptx rtf scss sql svg tsx txt vue wav webp xls xlsx xml yaml yml".split(" "));
+/** An email address on its own: its words, not a site to sign in to under that name. */
+const EMAIL_RE = /^[^\s@/?#:]+@[^\s@/?#:]+$/;
+/** What some apps put around an address they copy (zero-width marks, text-direction marks): it can't be seen, and it is no part of the address. */
+const UNSEEN_ENDS = /^[\s\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]+|[\s\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]+$/g;
 const LOCAL_SUFFIX_RE = /\.(?:local|localhost|test|internal|lan|home)$/i;
 
 export function searchUrl(query: string, engine: SearchChoice = "duckduckgo"): string {
@@ -240,9 +246,23 @@ function bareHost(authority: string): string {
 /** The `host` that `vault/fill` needs to answer an HTTP-auth prompt (CONTRACT § 3): the prompt's host without the port. */
 export const authHost = (authority: string): string => bareHost(authority).toLowerCase();
 
+/** An IPv4 address on this computer or a private network (10., 172.16–31., 192.168., 169.254., and 100.64–127. of a VPN), not one out on the internet. */
+function isPrivateIPv4(h: string): boolean {
+  const [a = 0, b = 0] = h.split(".").map(Number);
+  return a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+}
+
+/** Whether a host is one of the person's own network, as far as its name says. Every IP address counts: `onOwnNetwork` leaves the public ones out. */
 export function isLocalHost(host: string): boolean {
   const h = host.toLowerCase();
   return h === "localhost" || h === "[::1]" || IPV4_RE.test(h) || LOCAL_SUFFIX_RE.test(h) || !h.includes(".");
+}
+
+/** `isLocalHost` without the IP addresses out on the internet: what is sent there over http can be read on its way. */
+function onOwnNetwork(host: string): boolean {
+  if (IPV4_RE.test(host)) return isPrivateIPv4(host);
+  // 2000::/3 is the public part of IPv6; the rest is this computer, its network or a private one.
+  return isLocalHost(host) && !/^\[[23][0-9a-f]{3}:/i.test(host);
 }
 
 /**
@@ -261,7 +281,8 @@ function looksLikeOtherHost(host: string, said: boolean): boolean {
 
 /** `said`: the person wrote http:// or https:// before it. */
 function looksLikeHost(authority: string, said = false): boolean {
-  const h = bareHost(authority);
+  // "example.com." is the same site, written with the dot that ends every full name (or a sentence).
+  const h = bareHost(authority).replace(/(?<=[^.])\.$/, "");
   if (!h) return false;
   // "devbox:8080": a single label is a host only when the person gave a port
   if (!h.includes(".") && /^[a-z0-9-]+$/i.test(h) && /:\d{1,5}$/.test(authority.replace(/^[^@]*@/, ""))) return true;
@@ -278,22 +299,31 @@ export function internalPage(url: string): InternalPage | null {
 }
 export const isInternal = (url: string) => internalPage(url) !== null;
 
+/** "localhost/…", "devbox:8080/…", "nas.local/…": a server's name, or any with a port, and then a path. */
+function ownServerPath(text: string): boolean {
+  const authority = /^([^\s/?#@]+)\//.exec(text)?.[1] ?? "";
+  const host = bareHost(authority);
+  return looksLikeHost(authority) && (host !== authority || host.toLowerCase() === "localhost" || LOCAL_SUFFIX_RE.test(host));
+}
+
 /**
  * Decide what the person meant by what they typed.
  * - "localhost:3000", "192.168.0.1:8080/x", "example.com", "https://x.dev" -> url
  * - "mini://history" -> internal
- * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
+ * - explicit HTTP(S) URLs, and paths on a local server or a port, allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
+ * - an email address or a file's name on its own ("ada@example.com", "package.json") -> search
  */
 export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Parsed {
-  const query = raw.trim();
+  const query = raw.replace(UNSEEN_ENDS, "");
   if (!query) return { kind: "empty" };
   const search = (): Parsed => ({ kind: "search", url: searchUrl(query, engine), query });
   let text = query;
 
   if (/\s/.test(text)) {
     // An explicit HTTP(S) address can contain pasted spaces after the host. Keep it out of search.
-    if (!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) || /[^\S ]/.test(text)) return search();
+    // So can one of the person's own server ("localhost:8000/My notes.html"): no words are written like that.
+    if ((!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) && !ownServerPath(text)) || /[^\S ]/.test(text)) return search();
     text = text.replaceAll(" ", "%20");
   }
 
@@ -318,8 +348,10 @@ export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Pa
   }
 
   const authority = text.replace(/^\/\//, "").replace(/[/?#].*$/, "");
-  if (!looksLikeHost(authority)) return search();
-  const proto = isLocalHost(bareHost(authority)) ? "http://" : "https://";
+  if (!looksLikeHost(authority) || EMAIL_RE.test(text)) return search();
+  const host = bareHost(authority);
+  if (host === text && FILE_ENDINGS.has(text.slice(text.lastIndexOf(".") + 1).toLowerCase())) return search();
+  const proto = isLocalHost(host) ? "http://" : "https://";
   const u = parseUrl(proto + text.replace(/^\/\//, ""));
   return u ? { kind: "url", url: u.href } : search();
 }
@@ -469,6 +501,21 @@ export function displayUrl(url: string): string {
   return host + (rest.endsWith("/") ? rest.slice(0, -1) : rest);
 }
 
+/**
+ * `displayUrl` as a person reads and types it: "bücher.de/straße", not "xn--bcher-kva.de/stra%C3%9Fe". Only letters, marks and digits are
+ * written out, so nothing unseen gets in and it can be typed back. For the address bar's list; never for matching or navigating.
+ */
+export const readableUrl = (url: string): string => readableAddress(displayUrl(url));
+/** The same for "host/path" text that is already without its scheme. */
+export function readableAddress(shown: string): string {
+  if (!/xn--|%[c-f]/i.test(shown)) return shown;
+  const cut = shown.search(/[/?#]/), host = cut < 0 ? shown : shown.slice(0, cut), rest = cut < 0 ? "" : shown.slice(cut);
+  const words = rest.replace(/(?:%[89a-f][0-9a-f])+/gi, (run) => {
+    try { const text = decodeURIComponent(run); return idnTable().plain.test(text) ? text : run; } catch { return run; }
+  });
+  return unicodeHost(host) + words;
+}
+
 /** Key used to compare URLs for de-duplication: no scheme, www, fragment or trailing slash. */
 export function urlKey(url: string): string {
   const u = parseUrl(url);
@@ -508,7 +555,7 @@ export function securityOf(url: string): Security {
   if (url.startsWith("https://")) return "secure";
   if (isInternal(url)) return "internal";
   if (/^https:\/\//i.test(url)) return "secure";
-  if (url.startsWith("http://") || /^http:\/\//i.test(url)) return isLocalHost(hostOf(url).replace(/:\d+$/, "")) ? "local" : "insecure";
+  if (url.startsWith("http://") || /^http:\/\//i.test(url)) return onOwnNetwork(hostOf(url).replace(/:\d+$/, "")) ? "local" : "insecure";
   return "none";
 }
 

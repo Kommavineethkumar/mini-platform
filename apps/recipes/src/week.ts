@@ -6,6 +6,7 @@ import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { saidAt } from "./saidClock";
 import { afterWords } from "./chainWords";
 import { recordWhen } from "./recordStart";
+import { MOST_DATED, readCron } from "./cron";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 import { ended } from "./skip";
 import { whenWords } from "./when";
@@ -84,7 +85,7 @@ function firstOf(r: WeekRoutine, step: number, now: number): number | undefined 
 
 /** "09:00 in New York", when the routine keeps another place's clock and that clock reads differently. */
 function ownClock(f: ScheduleForm, at: number, c: Clock): string | undefined {
-  if (f.kind === "minutes" || f.kind === "hours" || f.kind === "cron") return undefined;
+  if (f.kind === "minutes" || f.kind === "hours") return undefined;
   const zone = effectiveZone(f);
   if (!zone || zone === c.zone) return undefined;
   const p = zonedParts(at, zone);
@@ -128,7 +129,9 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       continue;
     }
     for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" || h.event ? {} : { byHand: true }) });
-    if (r.schedule.kind === "cron") {
+    const cron = r.schedule.kind === "cron" ? readCron(r.schedule.cron) : "";
+    // A custom schedule that runs a few times a day has them all in the week; of one that runs more often only the next is shown.
+    if (r.schedule.kind === "cron" && (typeof cron === "string" || cron.times.length > MOST_DATED)) {
       patterns.push(base);
       const at = r.host?.nextAt;
       if (typeof at === "number" && at > runsFrom(r, now) && at < until) put(at, base);
@@ -138,7 +141,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
     if (step !== undefined) {
       times = [];
       for (let t = firstOf(r, step, now) ?? last; t < last; t += step) times.push(t);
-    } else times = nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 9); // a week holds at most eight of a once-a-day time
+    } else times = nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), typeof cron === "string" ? 9 : 8 * MOST_DATED + 1); // a week holds at most eight of a once-a-day time
     for (const at of times) {
       if (at >= until) continue;
       const own = ownClock(r.schedule, at, c);

@@ -169,6 +169,21 @@ describe("bringing records in", () => {
     expect(h.stored()).toMatchObject([{ id: "a", name: "Acme", value: 1 }]);
   });
 
+  it("leaves out the last row where it only adds up the others, and says so", async () => {
+    const { h, p } = await alone();
+    await h.open();
+    await h.title("Bring in from a spreadsheet");
+    const e = new p.win.Event("paste", { bubbles: true, cancelable: true }) as unknown as { clipboardData: unknown };
+    e.clipboardData = { files: [], getData: () => "Name\tValue\nAcme\t1,200\nBirch\t6.5\nTotal\t1,206.5" };
+    h.dialog().dispatchEvent(e as never);
+    await h.title("Match the columns");
+    expect(h.text()).toContain("2 rows. Row 4 only adds up the others, so it is left out.");
+    await h.press("Next");
+    await h.press("Bring in 2 deals");
+    await h.title("Done");
+    expect(h.stored().map((r) => [r.name, r.value])).toEqual([["Acme", 1200], ["Birch", 6.5]]);
+  });
+
   it("says what is wrong with a file and asks for another", async () => {
     const { h } = await alone();
     await h.open();

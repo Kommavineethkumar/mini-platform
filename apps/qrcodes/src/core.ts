@@ -238,6 +238,16 @@ export function readCode(value: unknown): Code | null {
   try { text = contentOf(kind, v.fields); } catch { return null; }
   return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0, ...lookOf(v.design, text) };
 }
+const KNOWN = new Set<string>([...Object.values(USED).flat(), "security", "allDay"]);
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** A changed code as it goes into storage: what the change left alone stays as it is stored, also what cannot be read here, like a look of a newer version. */
+export function codeOver(stored: unknown, was: Code, now: Code): Code {
+  const raw = stored as Record<string, unknown> & { fields: object }, fields = { ...now.fields } as Record<string, unknown>, before = was.fields as Record<string, unknown>;
+  if (was.kind === now.kind) for (const [k, v] of Object.entries(raw.fields)) if (same(before[k], fields[k]) && (k in fields || !KNOWN.has(k))) fields[k] = v;
+  const { design, ...rest } = now, look = raw.design !== undefined && same(was.design, design) ? raw.design as Design : design;
+  const { design: _look, ...left } = raw;
+  return { ...left, ...rest, fields, ...(look ? { design: look } : {}) };
+}
 /** A look that cannot be drawn any more is let go of; what the code says is worth more. Without one there is nothing to try: what is not too long can be drawn. */
 function lookOf(stored: unknown, text: string): { design?: Design } {
   try { const design = designOf(stored); if (!design) return {}; styledQr(text, design); return { design }; } catch { return {}; }

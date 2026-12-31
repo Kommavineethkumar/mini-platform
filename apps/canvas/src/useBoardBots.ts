@@ -110,11 +110,10 @@ export function useBoardBots(o: {
       );
     },
     async add(bot, purpose) {
-      const why = addProblem(engine.bots, bot, purpose);
-      if (why) return why;
-      await engine.setBots(addBoardBot(engine.bots, bot, purpose, Date.now()));
-      return null;
+      let why: string | null = null;
+      await engine.changeBots((now) => { why = addProblem(now, bot, purpose); return why ? now : addBoardBot(now, bot, purpose, Date.now()); });
+      return why;
     },
-    async remove(key) { await engine.setBots(engine.bots.filter((b) => b.key !== key)); },
+    async remove(key) { await engine.changeBots((now) => now.filter((b) => b.key !== key)); },
   };
 }

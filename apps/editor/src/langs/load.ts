@@ -2,9 +2,10 @@
 // this list itself comes with the text editor (editorCore.ts), so an Editor with no file open has none of it.
 // Colours, comments, how far in a new line goes and what folds: nothing here knows what a program means (docs/DECISIONS.md D1).
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, type StreamParser, syntaxHighlighting } from "@codemirror/language";
-import { type Extension, Prec } from "@codemirror/state";
+import { EditorState, type Extension, Prec } from "@codemirror/state";
 import { Decoration, MatchDecorator, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { jsxComments } from "./jsxComments";
 import { linesFold, linesIndent, type Shape } from "./lines";
 import { type Lang, LANG_LABEL, langNamed } from "./names";
 
@@ -38,6 +39,7 @@ function stream<S>(mode: StreamParser<S>, o: { shape?: Shape; names?: Names; dat
   return new LanguageSupport(language, [o.also ?? [], linesFold, ...(o.shape ? [linesIndent(o.shape)] : []), more]);
 }
 const tree = (s: LanguageSupport, also: Extension = []): LanguageSupport => new LanguageSupport(s.language, [also, s.support, more]);
+const react = (s: LanguageSupport): LanguageSupport => new LanguageSupport(s.language, [jsxComments, s.support]);
 
 const BRACES: Shape = { opens: /[{([]$/, closes: /^[})\]]/ };
 const hash = { commentTokens: { line: "#" } };
@@ -55,12 +57,20 @@ const jsonComments = (): Extension => {
   }, { decorations: (p) => p.deco });
 };
 
+/** Settings files have two signs for a comment, and some programs know only one (php.ini only ";"), so a file goes on with the one it uses. */
+const settingsComments = Prec.high(EditorState.languageData.of((state) => {
+  let hashes = 0, semis = 0;
+  for (let n = 1; n <= Math.min(state.doc.lines, 500); n++) { const first = state.doc.line(n).text.trimStart()[0]; if (first === "#") hashes++; else if (first === ";") semis++; }
+  return semis > hashes ? [{ commentTokens: { line: ";" } }] : [];
+}));
+
 type Loader = () => Promise<LanguageSupport>;
 const LOADERS: Record<Exclude<Lang, null>, Loader> = {
-  javascript: async () => (await import("@codemirror/lang-javascript")).javascript(),
-  jsx: async () => (await import("@codemirror/lang-javascript")).javascript({ jsx: true }),
+  // With JSX too: many React projects keep their markup in .js files, and plain code reads the same.
+  javascript: async () => react((await import("@codemirror/lang-javascript")).javascript({ jsx: true })),
+  jsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ jsx: true })),
   typescript: async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true }),
-  tsx: async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true }),
+  tsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true })),
   rust: async () => (await import("@codemirror/lang-rust")).rust(),
   // GitHub's Markdown, as Preview reads it: with plain Markdown a done task's `[x]` was drawn as a link.
   markdown: async () => { const md = await import("@codemirror/lang-markdown"); return md.markdown({ base: md.markdownLanguage, codeLanguages: blockLanguage }); },
@@ -100,7 +110,7 @@ const LOADERS: Record<Exclude<Lang, null>, Loader> = {
   powershell: async () => stream((await import("@codemirror/legacy-modes/mode/powershell")).powerShell, { shape: BRACES, data: { indentOnInput: /^\s*\}$/ } }),
   haskell: async () => stream((await import("@codemirror/legacy-modes/mode/haskell")).haskell, { shape: { opens: /(?:\b(?:where|do|of|let)|=|\{)$/ } }),
   toml: async () => stream((await import("@codemirror/legacy-modes/mode/toml")).toml, { also: keys }),
-  ini: async () => stream((await import("@codemirror/legacy-modes/mode/properties")).properties, { names: { def: "propertyName", quote: "string" }, data: hash, also: keys }),
+  ini: async () => stream((await import("@codemirror/legacy-modes/mode/properties")).properties, { names: { def: "propertyName", quote: "string" }, data: hash, also: [keys, settingsComments] }),
   dockerfile: async () => stream((await import("@codemirror/legacy-modes/mode/dockerfile")).dockerFile),
   cmake: async () => stream((await import("@codemirror/legacy-modes/mode/cmake")).cmake, { names: FUNCTIONS, shape: BRACES, data: hash }),
   protobuf: async () => stream((await import("@codemirror/legacy-modes/mode/protobuf")).protobuf, { shape: BRACES, data: { commentTokens: { line: "//", block: { open: "/*", close: "*/" } }, indentOnInput: /^\s*\}$/ } }),

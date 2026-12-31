@@ -111,7 +111,7 @@ export function RefusedNote({ refused, data, milestones, defs, busy, onMine, onD
                 </> : <p class="gate-p muted">{r.say ? `Your comment. ${r.why}` : r.why}</p>}
               </div>
               <span class="offline-acts">
-                {(r.field || r.add || there) && <Button size="sm" disabled={busy !== null} label={`${r.field ? "Use yours" : "Try again"}: ${title}`} onClick={() => onMine(r)}>{r.field ? "Use yours" : "Try again"}</Button>}
+                {!r.out && (r.field || r.add || there) && <Button size="sm" disabled={busy !== null} label={`${r.field ? "Use yours" : "Try again"}: ${title}`} onClick={() => onMine(r)}>{r.field ? "Use yours" : "Try again"}</Button>}
                 {long && <Button size="sm" kind="ghost" label={`Copy your words: ${title}`} onClick={() => copy(r)}>{copied === r.id ? "Copied" : "Copy yours"}</Button>}
                 <Button size="sm" kind="ghost" disabled={busy !== null} label={`${r.field ? "Keep what is there" : "Forget it"}: ${title}`} onClick={() => onDismiss(r)}>{r.field ? "Keep what is there" : "Forget it"}</Button>
               </span>

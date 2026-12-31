@@ -355,7 +355,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const from = map.flatMap((name, i) => (name === field.name ? [i] : []));
       return from.length > 0 ? [{ field, columns: from }] : [];
     });
-  const cellOf = (g: Goes, row: readonly string[]) => g.columns.map((c) => row[c] ?? "").filter((c) => c.trim()).join(" ");
+  /** Without what `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it. */
+  const own = (s: string) => (/^'+[=+\-@]/.test(s) ? s.slice(1) : s);
+  /** What a row says for a field. The word of a choice or the name of a record is looked for as it is; `value` reads the others. */
+  const cellOf = (g: Goes, row: readonly string[]) => g.columns.map((c) => row[c] ?? "").filter((c) => c.trim()).map((c) => (g.field.type === "choice" || g.field.type === "link" ? own(c) : c)).join(" ");
   const wordOf = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
   /** The words of a choice or link column that mean nothing to the app yet, most used first, with the closest option. */
@@ -396,14 +399,17 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       return b;
     }
     if (f.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`${short} is not an email address.`);
-    if (f.type === "list") return s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean);
+    if (f.type === "list") {
+      // "a;b" in quotation marks is one word with a semicolon, as `sheetWriter` (takeOut.ts) writes it.
+      const words = own(s), all: string[] = /[;\n]/.test(words) ? (words.match(/\s*"(?:[^"]|"")*"\s*(?=[;\n]|$)|[^;\n]+/g) ?? []) : words.split(",");
+      return all.map((x) => x.trim()).map((x) => (/^".*;.*"$/.test(x) ? x.slice(1, -1).replace(/""/g, '"') : x)).filter(Boolean);
+    }
     // A column of dates in a field of words: written the one way that everybody and every app reads the same.
     if (how.dates && f.type === "text") {
       const d = columns.date(s, how.order);
       if (d) return `${d.day}${d.time ? ` ${d.time}` : ""}`;
     }
-    // What `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it.
-    return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
+    return own(s);
   };
 
   /** What is still missing before the rows can come in, as words for the person. */
@@ -483,8 +489,11 @@ export function recordWriter(tools: Tools, kind: string) {
         // What stands beside the fields is the record too: its number, that it is archived, its steps, its place, what was joined into it,
         // and a field that was taken away. Not the clock of whoever wrote a time in a shared one: here it is this person's.
         const plain = (v: unknown) => !v || typeof v !== "object" || Array.isArray(v) || typeof (v as { id?: unknown }).id === "string" || typeof (v as { ref?: unknown }).ref === "string";
-        const fits = (k: string, v: unknown) => v !== undefined && (k === "_auto" ? Array.isArray((v as { did?: unknown } | null)?.did) : k.startsWith("~:") || (!k.startsWith("~at:") && plain(v)));
-        const beside = Object.fromEntries([...tools.aside(r, t), ...(t.hidden ?? []).map((f) => f.name)].filter((k) => fits(k, r[k])).map((k) => [k, r[k]]));
+        // Which spreadsheet it came from (broughtIn.ts), so that an import can still be taken back once the copy is put back.
+        const came = t.fields.some((f) => f.name === "broughtIn") ? [] : ["broughtIn"];
+        const fits = (k: string, v: unknown) => v !== undefined && (came.includes(k) ? typeof (v as { i?: unknown } | null)?.i === "string" : k === "_auto" ? Array.isArray((v as { did?: unknown } | null)?.did) : k.startsWith("~:") || (!k.startsWith("~at:") && plain(v)));
+        const beside = Object.fromEntries([...tools.aside(r, t), ...came, ...(t.hidden ?? []).map((f) => f.name)].filter((k) => fits(k, r[k])).map((k) => [k, r[k]]));
+        if (JSON.stringify(beside).length > 64_000) for (const k of came) delete beside[k];
         if (JSON.stringify(beside).length > 64_000) {
           odd++;
           continue;

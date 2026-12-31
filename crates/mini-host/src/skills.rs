@@ -599,8 +599,9 @@ fn no_saved_skill() -> MiniError {
 }
 
 /// Change the description and steps of the person's own skill, in place. A bundled skill with no personal copy gets one
-/// (the copy wins the name, see the resolution order above); `copied` says which happened.
-pub(crate) fn update(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+/// (the copy wins the name, see the resolution order above); `copied` says which happened. `was` is the hash of the words the
+/// change was made from: when the person's own skill says something else by now, it stays as it is.
+pub(crate) fn update(state: &S, ctx: &Context, name: &str, description: &str, body: &str, was: Option<&str>) -> MiniResult<Value> {
     let prepared = prepare(name, description, body)?;
     let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let own = match skills_root(state, false)? {
@@ -610,6 +611,10 @@ pub(crate) fn update(state: &S, ctx: &Context, name: &str, description: &str, bo
     let saved = match own {
         Own::Editable(file) => {
             let root = file.parent().and_then(Path::parent).ok_or_else(|| MiniError::internal("Could not find the skills folder."))?;
+            if was.is_some_and(|was| !scan_root(root, root, "profile").iter().any(|s| s.name == name && s.hash() == was)) {
+                return Err(MiniError::new(ErrorCode::Conflict, "This skill was changed somewhere else after you opened it, so it was left as it is.")
+                    .with_detail(json!({ "reason": "changed" })));
+            }
             let old = std::fs::read(&file).map_err(|e| MiniError::internal(format!("Could not read the skill: {e}")))?;
             let written = write_and_verify(state, ctx, root, &file, name, &prepared);
             if written.is_err() {

@@ -35,9 +35,9 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
       if (f.type === "link") return nameOf(f.table, v);
       if (f.type === "file" && Array.isArray(v)) return v.map((k) => String((k as { name?: unknown } | null)?.name ?? "")).join("; ");
       if (Array.isArray(v)) {
-        const comma = v.some((x) => String(x).includes(","));
-        // The mark at the end says that the comma in the only one does not part it.
-        return `${v.join(comma ? "; " : ", ")}${comma && v.length === 1 ? ";" : ""}`;
+        const comma = v.some((x) => /[,;]/.test(String(x)));
+        // The mark at the end says that the comma in the only one does not part it. Quotation marks say so of a semicolon.
+        return `${v.map((x) => (String(x).includes(";") ? `"${String(x).replace(/"/g, '""')}"` : x)).join(comma ? "; " : ", ")}${comma && v.length === 1 ? ";" : ""}`;
       }
       if (typeof v === "boolean") return v ? "Yes" : "No";
       if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
@@ -53,7 +53,7 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     const cell = (given: string, number = false): string => {
       let s = given;
       // It would run as a formula. A phone number starts with a plus and is none.
-      if (!number && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
+      if (!number && /^'*[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
       return (mark === "\t" ? /["\n\r\t]/ : /[",;\n\r\t]|^\s|\s$/).test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [part.fields.map((f) => cell(capital(tools.say(f)))).join(mark)];

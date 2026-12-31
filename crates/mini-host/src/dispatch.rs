@@ -17,6 +17,10 @@ use std::time::Duration;
 pub const REQUEST_TTL_MS: i64 = 10 * 60 * 1000;
 pub const UI_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long an action that a view answers waits for a window to be there at all: one that is just opening, or whose connection
+/// dropped for a moment.
+const WINDOW_WAIT: Duration = Duration::from_secs(3);
+
 /// How long an open view may take over an action: what the action itself says it can need (`timeoutMs`, as for a worker), and
 /// [`UI_TIMEOUT`] for the rest. A wait for a page that was given two minutes was cut off after half of one.
 fn ui_timeout(declared_ms: Option<u64>) -> Duration {
@@ -2769,7 +2773,8 @@ async fn execute(
             // `_open` lives as long as this call: a worker that keeps its `env` keeps nothing that was lent.
             let (lend, _open) = lend.unzip();
             let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env_with(state, lend, only_to)); // AK7: under a surface claim, narrowed
-            match tokio::time::timeout(timeout, worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env)).await {
+            let call = worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env);
+            match tokio::time::timeout(timeout, unless_removed(state, app, call)).await {
                 Ok(r) => r.map(|(v, stats)| {
                     crate::bgwork::record_stats(stats); // AK11: a background run is measured against its budget
                     v
@@ -2778,7 +2783,22 @@ async fn execute(
             }
         }
         Handler::Ui => {
-            let (waiting, rx) = UiWait::register(state, invocation, &app.id);
+            let (waiting, mut rx) = UiWait::register(state, invocation, &app.id);
+            crate::apps::refuse_removed(state, app)?;
+            // Nobody hears a `mini serve` that no browser has opened: said at once, not after the whole time an open view has.
+            let heard = tokio::select! {
+                // The app was stopped meanwhile.
+                biased;
+                r = &mut rx => return r.unwrap_or_else(|_| Err(MiniError::internal("The app view closed before answering."))),
+                heard = state.listeners.hears(&app.id, WINDOW_WAIT) => heard,
+            };
+            if !heard {
+                return Err(MiniError::new(
+                    ErrorCode::Timeout,
+                    format!("{} did not answer within {} s. Is its view open? No Mini window is open now: open Mini and try again.", app.manifest.name, WINDOW_WAIT.as_secs()),
+                )
+                .with_detail(json!({ "reason": "no_window" })));
+            }
             state.emit(
                 Event::new(
                     "action.ui_invoke",
@@ -2799,6 +2819,17 @@ async fn execute(
             }
         }
     }
+}
+
+/// Run a worker call unless its app is being removed or is gone: the call was checked before it came here. The worker knows of a
+/// call from its first step, so a removal that begins after the second look finds it and stops it.
+async fn unless_removed<T>(state: &S, app: &InstalledApp, mut call: mini_contract::BoxFuture<'static, MiniResult<T>>) -> MiniResult<T> {
+    crate::apps::refuse_removed(state, app)?;
+    if let std::task::Poll::Ready(out) = std::future::poll_fn(|cx| std::task::Poll::Ready(call.as_mut().poll(cx))).await {
+        return out;
+    }
+    crate::apps::refuse_removing(state, &app.id, &app.manifest.name)?;
+    call.await
 }
 
 /// A `handler: "ui"` invocation waiting in `ui_pending`. Dropping it removes the entry, so a caller that gives up mid-wait
@@ -3190,6 +3221,30 @@ mod tests {
         let apps = st.cached_apps().unwrap();
         let g = st.caches.action_index.read().unwrap();
         g.iter().find(|ix| Arc::ptr_eq(&ix.apps, &apps) && ix.workspace == ctx.workspace && ix.project == ctx.project && ix.org == ctx.org).cloned()
+    }
+
+    /// A call is checked before it reaches its app. When the app went in between, or is going, the worker never runs it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_let_in_before_its_app_was_removed_does_not_run() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let a = app("com.acme.notes", &["notes.list.v1"], user(), "file", true);
+        let run = || async { unless_removed(st, &a, Box::pin(async { Ok(1) })).await };
+        assert_eq!(run().await.unwrap_err().detail.unwrap()["reason"], "removed", "it was never there, or went");
+        st.store.app_upsert(&a).unwrap();
+        assert_eq!(run().await.unwrap(), 1);
+        st.removing.lock().unwrap().insert(a.id.clone());
+        assert_eq!(run().await.unwrap_err().detail.unwrap()["reason"], "removing");
+        st.removing.lock().unwrap().clear();
+
+        // The removal began between the look and the worker hearing of the call: it is given up, not left to outlive its app.
+        let (st2, id) = (st.clone(), a.id.clone());
+        let starting = Box::pin(async move {
+            st2.removing.lock().unwrap().insert(id);
+            std::future::pending::<MiniResult<()>>().await
+        });
+        let e = tokio::time::timeout(Duration::from_secs(5), unless_removed(st, &a, starting)).await.expect("the call outlived its app").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
     }
 
     #[test]

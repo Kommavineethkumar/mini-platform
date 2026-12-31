@@ -272,6 +272,13 @@ describe("keeping the text", () => {
     await press("More"); await press("Keep my text here");
     expect(h.host.kv.size).toBe(0);
   });
+  it("keeps the last words typed when the window closes at once", async () => {
+    await open(); await press("More"); await press("Keep my text here");
+    await write("Your text", "the last words"); window.dispatchEvent(new Event("pagehide")); await settle();
+    expect(h.host.kv.get("kept")).toMatchObject({ text: "the last words" });
+    await write("Your text", "the very last words"); await close(); await settle();
+    expect(h.host.kv.get("kept")).toMatchObject({ text: "the very last words" });
+  });
   it("gives way to a text that was sent here, and can be brought back", async () => {
     h.host.kv.set("kept", { v: 1, text: "old", steps: [{ do: "upper" }] });
     await open({ text: "new" });

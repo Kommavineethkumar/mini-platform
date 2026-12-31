@@ -358,7 +358,15 @@ function openRecord(table, r) {
   $("find").value = "";
   if (table === "branches") save("branch", r.id);
   if (table === "items") $("find").value = r.item;
+  const m = table === "arrivals" ? TABLES.moves.get(r.move) : table === "moves" && r;
+  if (m) {
+    // An entry further back than the list goes, among those of its item.
+    $("find").value = TABLES.items.get(m.item)?.item || "";
+    if (here() && !ours(m)) save("branch", "");
+    most = Math.max(most, rows("moves").filter((x) => x.item === m.item && x.createdAt >= m.createdAt).length);
+  }
   show(table === "moves" || table === "arrivals" ? "past" : "stock");
+  if (m) document.querySelector(`[data-key="change ${CSS.escape(m.id)}"]`)?.focus();
 }
 
 const widget = (own) => {

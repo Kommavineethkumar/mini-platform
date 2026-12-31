@@ -32,7 +32,8 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotes, setAllNotes] = useState(false);
-  const startedAt = useRef<number>();
+  // When this page first saw the download that runs, and how much of it had come by then.
+  const startedAt = useRef<{ at: number; received: number }>();
   const [copied, setCopied] = useState<"yes" | "no">();
   // A start check that passed says so for a few seconds; otherwise nothing on screen would change.
   const [checked, setChecked] = useState(false);
@@ -134,11 +135,12 @@ export function App() {
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
-  // When this download started, to guess the time left from its rate so far.
+  // The speed and the time left are guessed from what came since: a page opened midway did not see the first part arrive.
   if (!active) startedAt.current = undefined;
-  else if (startedAt.current === undefined) startedAt.current = Date.now();
-  const elapsed = active && d?.phase === "downloading" && startedAt.current !== undefined ? Date.now() - startedAt.current : undefined;
-  const left = elapsed !== undefined && d ? [rate(d.received, elapsed), timeLeft(d.received, d.total, elapsed)].filter(Boolean).join(" · ") : undefined;
+  else if (startedAt.current === undefined || (d?.received ?? 0) < startedAt.current.received) startedAt.current = { at: Date.now(), received: d?.received ?? 0 };
+  const since = active && d?.phase === "downloading" ? startedAt.current : undefined;
+  const elapsed = since ? Date.now() - since.at : 0;
+  const left = since && d ? [rate(d.received - since.received, elapsed), timeLeft(d.received - since.received, d.total - since.received, elapsed)].filter(Boolean).join(" · ") : undefined;
   const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);

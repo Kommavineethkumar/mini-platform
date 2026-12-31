@@ -98,6 +98,11 @@ const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Record<string, u
 const kvOf = (ctx: WorkerCtx): KvLike => ({
   get: (key) => get(ctx, key),
   set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
+  compareExchange: async (key, expected, next) => {
+    const wrap = (value: unknown) => (value === undefined ? { present: false } : { present: true, value });
+    try { return (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(next) }))?.swapped; }
+    catch (e) { if (/has no operation.*compareExchange|unknown capability op/i.test((e as Error).message)) return undefined; throw e; }
+  },
 });
 
 /** The same, and several values at once: all of them are kept, or none. */

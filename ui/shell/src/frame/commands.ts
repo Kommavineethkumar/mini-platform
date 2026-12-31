@@ -85,7 +85,7 @@ import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
-import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, layoutRoom, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { sidebarLayoutEntries, toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -197,6 +197,7 @@ function saveRecipeCommand() {
 function saveLayoutCommand() {
   const btn = document.querySelector<HTMLButtonElement>('.tb-layouts [aria-label="Arrange and saved layouts"]');
   if (btn && btn.offsetParent !== null) { btn.click(); return; }
+  if (!layoutRoom()) return;
   const s = saveCurrentLayout();
   toast(`Saved layout “${s.name}”.`, { icon: "check" });
 }

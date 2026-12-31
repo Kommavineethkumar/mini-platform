@@ -1,5 +1,5 @@
 // Make a table from these files (Labs): the rules, on papers laid out here. A bigger set of real PDFs was measured by hand (docs, LABS-BUILT).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { csvBytes, openTable, xlsxBytes } from "@mini/tables/file";
 import { cellAt, partFor, readGiven, requestFor } from "../src/filestable/agent";
 import { amountsIn, plainAmount, readDigits, styleOf, typedAmount } from "../src/filestable/amounts";
@@ -305,4 +305,12 @@ describe("a cell in words", () => {
     expect(whyWords(undefined, total, "amount")).toContain("Not found");
     expect(typed("€", { id: "currency", name: "Currency" }, "text", false)).toEqual({ v: "EUR" });
   });
+});
+
+it("puts a full folder in order by number, and asks no language anew for every two names", () => {
+  const items = Array.from({ length: 40 }, (_, i): Item => ({ path: `/a/invoice ${40 - i}.pdf`, name: `invoice ${40 - i}.pdf`, kind: "file", size: 9 })), asked = vi.spyOn(String.prototype, "localeCompare");
+  try {
+    expect(sortOut(items, false).read.slice(0, 3).map((i) => i.name)).toEqual(["invoice 1.pdf", "invoice 2.pdf", "invoice 3.pdf"]);
+    expect(asked).not.toHaveBeenCalled();
+  } finally { asked.mockRestore(); }
 });

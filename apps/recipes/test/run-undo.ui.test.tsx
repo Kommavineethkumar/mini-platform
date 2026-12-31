@@ -183,3 +183,12 @@ it("with What this run found on, it is at the top of the opened run", async () =
   expect(root.querySelector(".rd-body")?.firstElementChild).toBe(did());
   expect(root.querySelectorAll(".rdid-fold")).toHaveLength(0);
 });
+
+it("does not call a recipe under way when the Agent it went to has no model", async () => {
+  const handed = { ...run(), status: "handoff" as const, prompt: "Read the page", steps: [] };
+  await act(() => render(<RunResult run={handed} noModel />, root));
+  expect(root.textContent).toContain("The Agent has no model yet, so its part is not done.");
+  expect(root.querySelector(".rc-result.good")).toBeNull();
+  await act(() => render(<RunResult run={handed} />, root));
+  expect(root.textContent).toContain("The prompt went to the Agent panel.");
+});

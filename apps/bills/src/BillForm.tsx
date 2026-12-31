@@ -1,6 +1,8 @@
 // Adding a bill, and changing one. A name chooses the kind; what few people need waits under "More details", open when something is
 // filled in there. Only what was changed is sent, so a price or a date nobody touched keeps its history.
 import { Banner, BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
@@ -56,6 +58,11 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
   const [from, setFrom] = useState(wasNext);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Problem | null>(null);
+  // Kept while it is typed, so that Mini closing loses none of it. What a page said is not: the page says it again.
+  const kept = useKeptForm(mini, bill ? `edit:${bill.id}` : page ? undefined : "add", name.trim(), { name, amount, varies, often, every, unit, next, lastDay, mine, kind: chosenKind, paidWith, trial, days, tell: chosenTell, ends, into, address, note, price, from }, (v) => {
+    setName(v.name); setAmount(v.amount); setVaries(v.varies); setOften(v.often); setEvery(v.every); setUnit(v.unit); setNext(v.next); setLastDay(v.lastDay); setMine(v.mine); setKind(v.kind); setPaidWith(v.paidWith);
+    setTrial(v.trial); setDays(v.days); setTell(v.tell); setEnds(v.ends); setInto(v.into); setAddress(v.address); setNote(v.note); setPrice(v.price); setFrom(v.from);
+  }, !bill && day ? { next: "" } : undefined);
 
   const kind = chosenKind ?? guessKind(name), rhythm = often === "other" ? (every === null ? "" : `${every} ${unit}`) : often, once = rhythm === "once";
   const monthly = /month|year/.test(rhythm);
@@ -134,6 +141,7 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
       typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, chosenTell, ends, into, address, note, price, from, plan]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <TypedBack kept={kept} />
         {page && had && <Banner role="note" action={onOpen && <Button size="sm" onClick={() => onOpen(had)}>Open it</Button>}>{hadText}</Banner>}
         {prices.length > 1 && <Select label="Your plan" value={plan} onChange={choose} options={[{ value: "", label: "Choose the price you pay" }, ...prices.map((p, i) => ({ value: String(i), label: planText(p) }))]} />}
         <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus
@@ -171,7 +179,7 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
         {free && !once && <Checkbox checked={trial} onChange={(v) => { put(setTrial)(v); if (v && !next) setNext(free.until); }} label="I am on the free trial" sub={`The page offers ${free.text} free. Nothing is paid before the first payment.`} />}
         {follows && <Checkbox checked={address === watch} onChange={(v) => put(setAddress)(v ? watch : "")} label="Tell me when this price changes" sub={`Bills looks at the page on ${page.site} once a day.`} />}
         <Checkbox checked={mine} onChange={put(setMine)} label="I pay this myself" sub="It stays in sight until you press Paid. Otherwise it counts as paid on its day." />
-        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined || bill.tellAhead !== undefined)}>
+        <Disclosure key={String(kept.back)} title="More details" defaultOpen={kept.back || !!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined || bill.tellAhead !== undefined)}>
           <div class="bi-form">
             <div class="bi-pair">
               <Select label="Kind" value={kind} onChange={put(setKind)} options={KINDS.map((k) => ({ value: k, label: k }))} />

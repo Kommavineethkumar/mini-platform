@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, Spinner } from "@mini/kit";
+import { whenBack } from "@mini/kit/src/whenBack";
 import { copyPage, findPage, freeTitle, newPage, newSnippet, untitled, type Page } from "../core/notebook";
 import { isTeamId } from "../core/teamPages";
 import { PageBook } from "../pageBook";
@@ -65,9 +66,11 @@ export function Notebook(p: SurfaceProps) {
   };
   useEffect(() => {
     const unfollow = onStored?.((key) => book.changed(key));
-    loaded.current = load();
+    // Mini gave no answer: the pages are read again until they are there.
+    let gone = false, stop: (() => void) | undefined;
+    loaded.current = load().catch(() => new Promise<void>((there) => { if (!gone) stop = whenBack(load, () => { stop?.(); there(); }); }));
     const detach = openPages?.attach("page", { flush: () => book.flush(), close: (id) => { if (shown.current === id) setPick({ id: null, chosen: false }); } });
-    return () => { unfollow?.(); detach?.(); void book.flush(); };
+    return () => { gone = true; stop?.(); unfollow?.(); detach?.(); void book.flush(); };
   }, []);
   useNav("notebook", (r) => {
     setPick({ id: r.pageId, chosen: true, linked: r.linked });

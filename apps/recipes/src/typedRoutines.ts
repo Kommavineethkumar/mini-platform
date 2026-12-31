@@ -47,7 +47,7 @@ export function routineRows(ask: RoutineAsk, o: RoutinesNow): LauncherItem[] {
   // Two routines of the same name: the person looks which one it is before it runs.
   const twice = (r: Routine) => o.routines.some((x) => x !== r && named(x) === named(r));
   return found.map((r) => {
-    const when = r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule);
+    const when = r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule);
     const run = { do: "run" as const, title: "Run now", icon: "play", action: "recipes.routine.run.v1", input: { id: r.id, wait: true } };
     const open = { do: "open" as const, title: "Open routine", icon: "clock", view: "main", params: { tab: "routines", routineId: r.id } };
     return { id: `run:${r.id}`, title: `Run “${named(r)}” now`, subtitle: line(`Routine · ${when}${r.enabled ? "" : " · Paused"}`, 300), icon: "clock", actions: twice(r) ? [open, run] : [run, open] };

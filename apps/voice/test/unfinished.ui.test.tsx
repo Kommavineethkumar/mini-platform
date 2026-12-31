@@ -67,6 +67,21 @@ it("a debrief that was being written, and then its draft, are back when Voice op
   expect(root.textContent).toContain("From Yesterday, ");
 });
 
+it("what was written last night and made into a draft this morning means the days it meant then", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 23, 50));
+  await open(); await write("It went well. Kim will call the bank tomorrow."); await rest(); await close();
+  vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
+  await open(); await press("Make a draft");
+  const said = () => must([...frame.kv.values()].map((v) => (v as { value: { draft?: { said?: number; title: string } } }).value.draft)[0]);
+  await rest();
+  expect([said().title, new Date(must(said().said)).getDate()]).toEqual([expect.stringMatching(/^Debrief .*2026/), 31]);
+  await press("Discard draft");
+  // The same with the page left open.
+  await write("Kim will call the bank tomorrow."); vi.setSystemTime(new Date(2027, 0, 2, 0, 10));
+  await press("Make a draft"); await rest();
+  expect(new Date(must(said().said)).getDate()).toBe(1);
+});
+
 it("nothing is left behind once it is discarded, and Undo keeps it again", async () => {
   await open(); await write(TEXT); await press("Make a draft"); await rest();
   expect(frame.kv.size).toBe(1);

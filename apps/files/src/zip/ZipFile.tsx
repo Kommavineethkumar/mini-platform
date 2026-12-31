@@ -2,8 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton } from "@mini/kit";
 import { explain } from "../api";
-import { formatBytes, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
-import { jsonNode } from "../previews/jsonTree";
+import { formatBytes, holdsNoWords, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
+import { oldText } from "../oldText";
+import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { MAX_PICTURE_BYTES, pictureMime, svgSaysSize } from "../previews/pictures";
 import { PictureView } from "../previews/PictureView";
@@ -32,8 +33,9 @@ async function look(open: OpenZip, item: Item): Promise<Shown> {
     if (!bytes.length) return { kind: "closed", title: "This picture is empty", body: "The file holds nothing." };
     return { kind: "picture", held: { blob: new Blob([bytes], { type: mime }), measured: mime !== "image/svg+xml" || svgSaysSize(new TextDecoder().decode(bytes.subarray(0, 4096))) } };
   }
-  let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE }; }
+  let text: string | null;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = holdsNoWords(path) ? null : oldText(bytes); }
+  if (text === null) return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE };
   const preview = previewOf(path, text, size, most);
   if (preview.kind === "binary") return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE };
   if (preview.kind !== "csv") return { kind: "text", preview };
@@ -45,8 +47,9 @@ async function look(open: OpenZip, item: Item): Promise<Shown> {
 function Text({ preview }: { preview: Preview }) {
   const content = preview.content ?? "";
   const numbers = useMemo(() => content.split("\n").map((_, i) => i + 1).join("\n"), [content]);
+  const tree = useMemo(() => preview.kind === "json" && preview.tree !== undefined ? jsonTree(preview.tree) : null, [preview]);
   if (!content.trim() && preview.kind !== "json") return <EmptyPanel fill icon="file" title="This file is empty" />;
-  if (preview.kind === "json" && preview.tree !== undefined) return <section class="json-tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</section>;
+  if (tree) return <section class="json-tree" aria-label="JSON preview">{tree}</section>;
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
   return <section class="text-preview" aria-label="File text" tabIndex={0}><div class="numbered-code"><pre class="line-numbers" aria-hidden="true">{numbers}</pre><pre class="code">{content}</pre></div></section>;
 }

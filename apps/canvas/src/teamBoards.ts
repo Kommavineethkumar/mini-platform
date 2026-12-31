@@ -60,6 +60,9 @@ export const readTeamBoards = (entries: readonly Pick<CollabEntry<TeamBoardEntry
   entries.filter((e) => !teamBoardProblem(e.id, e.value)).map((e) => ({ ...e.value, id: e.id })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 export const onList = (boards: readonly TeamBoard[]): TeamBoard[] => boards.filter((b) => !b.gone);
 
+/** The boards taken off the list that can be put back, the last one first. One that moved to another workspace is there, with Undo of its own. */
+export const offList = (boards: readonly TeamBoard[]): TeamBoard[] => boards.filter((b) => b.gone && !b.gone.moved).sort((a, b) => (b.gone?.at ?? 0) - (a.gone?.at ?? 0));
+
 /** What someone who has a removed board open is told. */
 export const goneWords = (gone: TeamPerson & { moved?: string }, me: string | undefined): string => {
   const who = gone.id === me ? "You" : gone.name.trim() || "Someone";

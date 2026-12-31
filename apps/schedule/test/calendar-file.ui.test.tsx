@@ -259,7 +259,7 @@ it("says what it skipped and why before importing the rest", async () => {
   useRooms(shared, fakeRoom("private", "personal"));
   await start();
   const text = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:Fine", "END:VEVENT",
-    "BEGIN:VEVENT", "UID:b", "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", "SUMMARY:Second Tuesday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    "BEGIN:VEVENT", "UID:b", "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9,15", "SUMMARY:Second Tuesday", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   await choose(file("work.ics", text));
   await vi.waitFor(() => expect(dialog()).toBeTruthy());
   expect(said()).toContain("1 event can be added");
@@ -274,7 +274,7 @@ it("lets the keyboard scroll a long list of what was skipped", async () => {
   mock.kind = "personal";
   useRooms(fakeRoom("first", "personal"), fakeRoom("private", "personal"));
   await start();
-  const odd = Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", `SUMMARY:Second Tuesday ${n}`, "END:VEVENT"]).flat();
+  const odd = Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9,15", `SUMMARY:Second Tuesday ${n}`, "END:VEVENT"]).flat();
   await choose(file("work.ics", ["BEGIN:VCALENDAR", ...odd, "END:VCALENDAR"].join("\r\n")));
   await vi.waitFor(() => expect(dialog()).toBeTruthy());
   await vi.waitFor(() => expect(anyButton("What was skipped")).toBeTruthy());

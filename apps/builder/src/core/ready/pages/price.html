@@ -220,6 +220,8 @@ function setCurrency(code) {
 const money = (n) => moneyFormat.format(Math.abs(n) < 0.5 / 10 ** digits ? 0 : n);
 const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const per = (n) => `${plain.format(n)}%`;
+/** What was typed, as it was typed: a tax of 8.875 is not 8.9. */
+const given = (n) => `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(n)}%`;
 /** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
 const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
 /** A typed number, with a point or a comma; null for what is not one. */
@@ -442,21 +444,21 @@ function figures() {
   const p = now(), w = work(p), ready = w.cost > 0;
   $("what").textContent = p.name.trim() || "Your price";
   $("amount").textContent = money(w.price);
-  $("amount-more").textContent = !ready ? "Add what it costs you, and the price shows here." : [`for one${p.tax ? `, with ${per(p.tax)} tax` : ""}`, p.batch > 1 && `${money(w.price * p.batch)} for ${plain.format(p.batch)}`].filter(Boolean).join(" \u00b7 ");
+  $("amount-more").textContent = !ready ? "Add what it costs you, and the price shows here." : [`for one${p.tax ? `, with ${given(p.tax)} tax` : ""}`, p.batch > 1 && `${money(w.price * p.batch)} for ${plain.format(p.batch)}`].filter(Boolean).join(" \u00b7 ");
   $("cost-sum").textContent = p.makes > 1 ? `${money(w.cost)} each` : money(w.cost);
   $("makes-word").textContent = p.makes === 1 ? "piece" : "pieces";
   p.others.forEach((o, i) => { const s = $("others").querySelector(`[data-other="${i}"]`); if (s) s.textContent = money((w.stuff + w.time) * (p.makes || 1) * (o.pct || 0) / 100); });
   const example = ready ? w.cost : 10, sold = p.mode === "margin" ? example / (1 - Math.min(p.pct, 95) / 100) : example * (1 + p.pct / 100);
   $("pct-words").textContent = p.mode === "margin"
-    ? `This is a margin: of every price before tax, ${per(p.pct)} is yours. Something that costs ${money(example)} sells for ${money(sold)}.`
-    : `This is a markup: you add ${per(p.pct)} to the cost. Something that costs ${money(example)} sells for ${money(sold)}, a margin of ${per(p.pct / (100 + p.pct) * 100)}.`;
+    ? `This is a margin: of every price before tax, ${given(p.pct)} is yours. Something that costs ${money(example)} sells for ${money(sold)}.`
+    : `This is a markup: you add ${given(p.pct)} to the cost. Something that costs ${money(example)} sells for ${money(sold)}, a margin of ${per(p.pct / (100 + p.pct) * 100)}.`;
   $("bar").innerHTML = ready ? barOf(w, w.price, 12) : "";
   $("key").replaceChildren(...(ready ? PARTS.filter(([k]) => w[k] > 0.004 || k === "mine").map(([k, word]) => el("div", { class: k === "mine" ? "mine" : "" }, el("i", { style: `background:var(--${k})`, "aria-hidden": "true" }), el("span", null, word), el("span", null, money(w[k])), el("span", null, per(w[k] / w.price * 100)))) : [el("p", { class: "sub" }, "Materials, time and what is left for you show here as one bar.")]));
   if (ready && p.batch > 1) $("key").append(el("p", { class: "sub" }, `On ${plain.format(p.batch)} that is ${money(w.mine * p.batch)} for you${w.time > 0 ? `, and ${money(w.time * p.batch)} for your time` : ""}.`));
   $("off-panel").hidden = !ready;
   if (!ready) return;
   const d = work(p, p.off), loss = d.mine < -0.004, most = Math.max(0, (1 - w.cost / w.before) * 100);
-  $("off-now").textContent = per(p.off);
+  $("off-now").textContent = given(p.off);
   $("off-words").toggleAttribute("data-loss", loss);
   $("off-words").replaceChildren(...(p.off === 0 ? [`At the full price, ${money(w.mine)} is left for you on each.`] : [`The customer pays ${money(d.price)}. `, el("strong", null, loss ? `You lose ${money(-d.mine)} on each.` : `${money(d.mine)} is left for you on each`), loss ? "" : `, ${money(w.mine - d.mine)} less.`]));
   const again = Math.ceil(10 * w.mine / d.mine - 1e-9);
@@ -534,6 +536,15 @@ function draw() {
   drawLines();
   drawShelf();
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:products") return;
+  const mine = now();
+  products = load("products", []);
+  // The one that is open here stays, also when it was removed there or is not kept yet.
+  if (!now()) products.push(mine);
+  draw();
+});
 setCurrency(currency);
 draw();
 openView(view);

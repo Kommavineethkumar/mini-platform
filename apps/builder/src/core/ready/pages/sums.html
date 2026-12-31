@@ -269,8 +269,9 @@ if (!Array.isArray(rounds)) rounds = [];
 const about = (p) => (p.facts ? p.label : p.mode === "tables" ? (p.tables.length === 12 ? "All the times tables" : `Table${p.tables.length > 1 ? "s" : ""} of ${list.format(p.tables.map(String))}`) + (p.also ? ", with divide" : "") : `${list.format(p.ops.map((o) => OPS.find((x) => x[0] === o)[1])).replace(/(?!^)[A-Z]/g, (c) => c.toLowerCase())}, ${LEVELS[p.level][0].toLowerCase()}`);
 function tellMini() {
   if (!rounds.length) { save("widget", null); return; }
-  const last = rounds[rounds.length - 1], well = Object.keys(facts).filter((k) => known(k) === "well").length, now = rounds.filter((r) => dayOf(new Date(r.at)) === today()).length;
-  save("widget", { label: "Sums practice", value: now ? count(now, "round") : dayWords(dayOf(new Date(last.at))), caption: now ? "today" : "was the last round", items: [{ title: last.what, badge: `${last.right} of ${last.of}` }, { title: "Table sums known well", badge: `${well} of 78` }] });
+  const last = rounds[rounds.length - 1], well = Object.keys(facts).filter((k) => known(k) === "well").length, on = dayOf(new Date(last.at)), n = rounds.filter((r) => dayOf(new Date(r.at)) === on).length;
+  // Home shows this also on the days after, so it says which day it is about.
+  save("widget", { label: "Sums practice", value: count(n, "round"), caption: `on ${new Date(`${on}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`, items: [{ title: last.what, badge: `${last.right} of ${last.of}` }, { title: "Table sums known well", badge: `${well} of 78` }] });
 }
 function keep() { save("facts", facts); save("rounds", rounds); save("round", round); tellMini(); }
 function begin(p) {
@@ -494,6 +495,13 @@ function draw() {
   drawTables();
   drawRounds();
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:rounds") rounds = load("rounds", []);
+  else if (e.key === "app:facts") facts = load("facts", {});
+  else return;
+  draw();
+});
 draw();
 openView(view);
 </script>

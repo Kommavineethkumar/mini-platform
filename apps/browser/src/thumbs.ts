@@ -24,7 +24,7 @@ function writeThumbs(write: () => Promise<unknown>) {
 }
 
 export const captureSupported = () => supported;
-export const resetThumbs = () => { supported = null; failures = 0; lastAt.clear(); lastAny = 0; thumbs.value = {}; };
+export const resetThumbs = () => { supported = null; failures = 0; lastAt.clear(); lastAny = 0; thumbs.value = {}; fresh.clear(); };
 export const throttledTabsForTests = () => lastAt.size;
 
 /** Width and quality, tried in order until the JPEG fits the budget. */
@@ -185,16 +185,26 @@ function thumbsForStorage(cache: Record<string, string>) {
   return Object.fromEntries(kept.reverse());
 }
 
+/** Pictures this view took since its last save. Only these are written: the rest of storage is what other panes and windows took. */
+const fresh = new Set<string>();
 export function setThumb(tabId: string, dataUrl: string) {
   const cur = thumbs.value;
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
   thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]])), [tabId]: dataUrl };
+  fresh.add(tabId);
   const workspace = mini.context?.workspace;
   if (!saveTimer) saveTimer = setTimeout(() => {
     saveTimer = null;
+    const taken = [...fresh];
+    fresh.clear();
     writeThumbs(async () => {
-      if (mini.context?.workspace === workspace) await mini.kv.set(KV.thumbs, thumbsForStorage(thumbs.peek()), workspace);
+      if (mini.context?.workspace !== workspace) return;
+      const stored = await mini.kv.get<Record<string, string>>(KV.thumbs, workspace);
+      if (mini.context?.workspace !== workspace) return;
+      const now = thumbs.peek(), mine = taken.filter((id) => Object.hasOwn(now, id));
+      const others = Object.entries(stored && typeof stored === "object" ? stored : {}).filter(([id, u]) => typeof u === "string" && !mine.includes(id));
+      await mini.kv.set(KV.thumbs, thumbsForStorage(Object.fromEntries([...others, ...mine.map((id) => [id, now[id] ?? ""] as const)].slice(-KEEP))), workspace);
     });
   }, 3000);
 }

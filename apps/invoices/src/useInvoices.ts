@@ -37,7 +37,7 @@ export function useInvoices(query: string, limit: number): { shown: Shown | null
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
     const offs = [
-      mini.on("storage.changed", (e) => { const c = e as { appId?: string; workspace?: string }; if (c.appId === mini.app.id && c.workspace === mini.context.workspace) soon(); }),
+      mini.on("storage.changed", (e) => { const c = e as { appId?: string; workspace?: string; key?: string }; if (c.appId === mini.app.id && c.workspace === mini.context.workspace && !c.key?.startsWith("typed.")) soon(); }),
       mini.on("events.lagged", soon), mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("context", () => { asked.current++; setShown(null); soon(); }),
       mini.activeInterval(() => { if (day.current && dayOf(new Date()) !== day.current) void reload(); }, DAY_CHECK_MS, { resume: "always" }),

@@ -65,7 +65,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
-type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
+type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; pausedAt?: string; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
  *  title leads with them ("12:04 · Write spec"), so the time stays in sight from any other window. */
@@ -137,9 +137,13 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
 }
 
 /** During an interruption: when the block would end if the person went on now. It moves with the clock. */
-function EndsIfResumed({ seconds }: { seconds: number }) {
-  const now = useMinute(true);
-  return <p class="ends">Resume now to end at {timeOfDay(Math.max(now, Date.now()) + seconds * 1000)}</p>;
+function EndsIfResumed({ seconds, since }: { seconds: number; since: string | undefined }) {
+  const now = Math.max(useMinute(true), Date.now()), days = since && Number.isFinite(Date.parse(since)) ? whenShort(since, now) : "Today";
+  return <>
+    <p class="ends">Resume now to end at {timeOfDay(now + seconds * 1000)}</p>
+    {/* Left on pause since another day: when, and that finishing it does not count it for today (the worker keeps that day). */}
+    {!days.startsWith("Today") && <p class="ends ends-since">On pause since {days.replace(/^Yesterday/, "yesterday")}. Finish early counts it for that day.</p>}
+  </>;
 }
 
 function TimerDial(props: {
@@ -191,7 +195,7 @@ function TimerDial(props: {
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
-      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} />}
+      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} since={props.state?.session?.pausedAt} />}
       {props.more}
     </div>
     {props.timer && <FaceChoice timer={props.timer} />}
@@ -562,7 +566,9 @@ export function App() {
   // Read when the timer has been read, and again when a block starts or ends.
   const day = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
   const events = withoutOwnTime(planned.events(day.events), state?.status === "active" || state?.status === "paused" ? state.session?.linkedTaskId && state.session.title : until?.title === title.trim() ? until.title : undefined);
-  const goal = useWeekGoal(goalLab, draftWorkspace, recent.map(d => d.id).join());
+  // What was put right in a block (its end, its name) changes the week, the goal and the hours it is counted in, not only another block.
+  const blocksRead = recent.map(d => [d.id, d.completedAt, d.focusedMin, d.title].join(" ")).join();
+  const goal = useWeekGoal(goalLab, draftWorkspace, blocksRead);
   /** The end a block had before it was ended sooner for an event, for as long as the timer still has the new one. */
   const [cut, setCut] = useState<{ before: string; after: string }>();
   /** A task another app handed over while a block ran: it waits in the intention, and the timer says so. */
@@ -1150,9 +1156,9 @@ export function App() {
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
           {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
-      {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
+      {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={blocksRead} say={minutesShort} />}
     </section>}
-    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} ready={!checkingDigest} say={minutesShort} />}
+    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={blocksRead} ready={!checkingDigest} say={minutesShort} />}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
   </main>;
 }

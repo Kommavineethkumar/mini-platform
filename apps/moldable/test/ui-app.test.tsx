@@ -62,6 +62,19 @@ describe("Play", () => {
     expect(panes()).toHaveLength(1);
   });
 
+  it("shows the kept script once Mini answers, when it could not be read at first", async () => {
+    const f = fakeServices();
+    await f.store.set("play:source", "6 * 7");
+    const get = f.store.get.bind(f.store);
+    let away = true;
+    f.store.get = (async (name: string) => { if (away) throw Object.assign(new Error("Mini is not answering."), { code: "network_error" }); return get(name); }) as typeof f.store.get;
+    current = mount(<App services={f.services} />);
+    await settle();
+    expect(current.q("textarea")).toBeNull();
+    away = false;
+    await vi.waitFor(() => expect((current!.q("textarea") as HTMLTextAreaElement | null)?.value).toBe("6 * 7"), { timeout: 5000 });
+  });
+
   it("keeps the text across a visit to another surface", async () => {
     await open("1");
     const area = editor() as HTMLTextAreaElement;

@@ -90,6 +90,19 @@ describe("the switch", () => {
   });
 });
 
+describe("the arrows of a long library, which lists only its newest notes", () => {
+  it("pass over a day whose note is in Trash, and still reach an older one that is not listed", async () => {
+    const older = add("n_first", "The day before\nx", 4);
+    mocks.db = [add("n_day", `${T}x`, 9000), ...Array.from({ length: 199 }, (_, i) => add(`n_${i}`, `Note ${i}`, 8000 - i))];
+    mocks.kv.set(DAY_KEY, { notes: { [TODAY]: "n_day", [YESTERDAY]: "n_old", [BEFORE]: "n_first" } });
+    mocks.api.get.mockImplementation(async (id: string) => { const n = [...mocks.db, older].find((x) => x.id === id); if (!n) throw new Error("That note is in Trash, so it can't be read. Restore it first."); return n; });
+    await start();
+    await press(host.querySelector(".item"));
+    expect(button("Previous day")?.title).toContain(dayTitle(BEFORE));
+    expect(button("Previous day")?.disabled).toBe(false);
+  });
+});
+
 describe("Today", () => {
   it("turns at midnight while Notes is open, on the row and on the note", async () => {
     vi.useFakeTimers();

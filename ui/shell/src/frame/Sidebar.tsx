@@ -13,7 +13,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { MORE_LABEL, useMoreFold } from "./menuFold";
 import { wireUpdates } from "../state/updates";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, RollingNumber, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useRovingGrid, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { CORE, sidePanelOf } from "../state/layout";
@@ -374,7 +374,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     setSearchOrigin(undefined);
     searchButton.current?.focus();
   };
-  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOrigin({ pane: view?.id, tab: activeTab() }), close: closeSearch } : undefined;
+  // The same object while it says the same, so the list below is not drawn again with the sidebar.
+  const tabSearch = useMemo(() => (tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOrigin({ pane: view?.id, tab: activeTab() }), close: closeSearch } : undefined), [tabScope, searchOpen, view?.id]);
   useLayoutEffect(() => { if (searchOrigin && !searchOpen) setSearchOrigin(undefined); }, [searchOrigin, searchOpen]);
   useLayoutEffect(() => {
     if (!tabScope || sheet || peek) return;
@@ -438,7 +439,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const upAt = (e: MouseEvent, w: number) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), y: r.top - 6 }; };
   const acctLabel = t?.accounts.find((a) => a.id === t.active?.account)?.orgs.find((o) => o.id === t.active?.org)?.name ?? "Personal";
   const userName = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
-  const onMenu = (m: MenuAt) => setEntryMenu(m);
+  const onMenu = useCallback((m: MenuAt) => setEntryMenu(m), []);
   // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
   // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
   const stored = launcher.pinned.value;

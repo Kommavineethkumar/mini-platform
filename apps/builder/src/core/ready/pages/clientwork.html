@@ -248,13 +248,13 @@ const jobRow = (j, whose) => make("li", "item row", make("div", "grow", button(w
 // ---- The lists ----
 function drawLists() {
   const clients = view === "clients", all = clients ? allClients() : openJobs(), any = rows(clients ? "clients" : "jobs").some((r) => clients || !isSent(r)), days = view === "days";
-  const at = clients ? all.find((c) => c.id === load("client", "")) || all[0] : TABLES.jobs.get(load("job", "")) || all[0];
-  // One that is sent in, or somebody else's, stays open until another is pressed.
+  const at = clients ? TABLES.clients.get(load("client", "")) || all[0] : TABLES.jobs.get(load("job", "")) || all[0];
+  // One that is sent in, a client who left, or somebody else's stays open until another is pressed.
   $("list-name").textContent = clients ? count(all.filter((c) => !c.left).length, "client") : all.length ? `${count(all.length, "job")} under way` : "Nothing to do";
   $("find").hidden = !any;
   $("new").textContent = clients ? "New client" : "New job";
   $("none").hidden = all.length > 0;
-  $("both").hidden = days || !(all.length || (at && !clients && !find));
+  $("both").hidden = days || !(all.length || (at && !find));
   $("days").hidden = !all.length;
   $("none-name").textContent = any ? "Nothing found" : clients ? "No clients yet" : "No job is under way";
   $("none-why").textContent = any ? (mine && !find ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "Try fewer words.") : clients ? "Press New client, then give them a job." : "Press New job. The first one asks who the client is.";

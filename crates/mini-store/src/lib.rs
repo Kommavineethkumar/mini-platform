@@ -24,7 +24,7 @@ pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
-pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreSetting, RestoredFile, RestoreTable, RowState, WayBackSize, VAULT_MARK};
+pub use restore::{counting_passed_over, RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreSetting, RestoredFile, RestoreTable, RowState, WayBackSize, VAULT_MARK};
 pub use restore_undo::{UndoDone, UndoOutside, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
@@ -741,6 +741,8 @@ pub struct Store {
     path: Option<PathBuf>,
     kept_copy: Option<PathBuf>,
     wal_shm: Option<wal_shm::WalShmProbe>,
+    /// The database file as [`Store::keep_if_damaged`] opened it. After the connections, so that it is closed after them.
+    held: Mutex<Vec<std::fs::File>>,
     protection: Protection,
     /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
     token_revision: AtomicU64,
@@ -818,6 +820,7 @@ impl Store {
             path,
             kept_copy: None,
             wal_shm: None,
+            held: Mutex::new(Vec::new()),
             protection: Protection::off(),
             token_revision: AtomicU64::new(0),
             app_revision: AtomicU64::new(0),
@@ -1227,6 +1230,21 @@ impl Store {
         let mut out = serde_json::Map::with_capacity(raw.len());
         for (k, v) in raw {
             out.insert(k, from_json(&v)?);
+        }
+        Ok(out)
+    }
+
+    /// Those of [`Store::settings_all`] that can be read, for a backup: one the disk damaged is passed over.
+    pub fn settings_readable(&self) -> MiniResult<serde_json::Map<String, Value>> {
+        let conn = self.reader();
+        let mut st = conn.prepare_cached("SELECT key, value FROM settings ORDER BY key").map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+        let mut out = serde_json::Map::new();
+        for row in rows {
+            let (key, text) = row.map_err(db_err)?;
+            if let Some(value) = self.passed_over(from_json(&text))? {
+                out.insert(key, value);
+            }
         }
         Ok(out)
     }
@@ -1838,6 +1856,15 @@ impl Store {
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
         };
         Ok(raw.into_iter().filter_map(Self::readable_app).collect())
+    }
+
+    /// Whether the install of `id` in `scope` (None: any install of it) is still there.
+    pub fn app_installed(&self, id: &str, scope: Option<&Scope>) -> MiniResult<bool> {
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT 1 FROM apps WHERE id = ?1 AND (?2 IS NULL OR (scope_kind = ?2 AND scope_id = ?3))")
+            .map_err(db_err)?;
+        st.exists(params![id, scope.map(|s| scope_kind_str(s.kind)), scope.and_then(|s| s.id.as_deref()).unwrap_or("")]).map_err(db_err)
     }
 
     pub fn app_get(&self, id: &str, scope: &Scope) -> MiniResult<Option<InstalledApp>> {
@@ -2523,7 +2550,7 @@ impl Store {
         drop(conn);
         let opener = self.protection.batch_opener("requests");
         rows.iter()
-            .map(|(id, s)| self.request_value_with(&opener, id, s))
+            .filter_map(|(id, s)| self.passed_over(self.request_value_with(&opener, id, s)).transpose())
             .collect()
     }
 
@@ -3010,6 +3037,7 @@ impl Store {
         let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
         let mut scanned = 0usize;
         loop {
+            let mut damaged = false;
             let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
             let l = page as i64;
             let full = if let Some((c_at, c_id)) = &cursor {
@@ -3106,7 +3134,10 @@ impl Store {
                     let Some(js) = js else { continue };
                     let keys = [id.as_str()];
                     let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
-                    let ev: ActivityEvent = opener.open_with_ref(aad, &js, from_json)?;
+                    let Some(ev) = self.passed_over(opener.open_with_ref(aad, &js, from_json))? else {
+                        damaged = true;
+                        continue;
+                    };
                     out.push(ev);
                     if out.len() >= limit {
                         return Ok(out);
@@ -3114,7 +3145,8 @@ impl Store {
                 }
             }
             scanned += n;
-            if needle.is_none() || sql_filtered || n < page || scanned > 50_000 {
+            // A page is short only when nothing comes after it: a damaged row in it is made up for from the next one.
+            if (needle.is_none() || sql_filtered) && !damaged || n < page || scanned > 50_000 {
                 return Ok(out);
             }
         }

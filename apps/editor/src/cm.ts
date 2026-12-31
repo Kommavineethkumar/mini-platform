@@ -15,6 +15,7 @@ import { editKeys } from "./keys/editKeys";
 import { findBar } from "./findNear";
 import { lookInAllFiles, matchCount } from "./matchCount";
 import { namesSlot } from "./names/namesField";
+import { orderMark } from "./orderMark";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
@@ -235,6 +236,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled, tooltips({ tooltipSpace: roomForCards }),
     EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
+    orderMark,
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),

@@ -103,6 +103,21 @@ export function readTitle(v: unknown, state: State): Title | null {
   return tidy(t);
 }
 
+/** A changed record as it goes into storage: what the change left alone stays as it is stored, also what cannot be read here. */
+export function over<T extends object>(stored: unknown, was: T | undefined, now: T, leave: (key: string) => boolean = () => false): T {
+  const before = { ...was } as Record<string, unknown>, out = { ...now } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(isObj(stored) ? stored : {})) if (before[k] === out[k] && !leave(k)) out[k] = v;
+  return out as T;
+}
+/** What only a title of one kind, or in one list, has: with another kind or list nothing of it may come up again. */
+const OF_PLACE: readonly string[] = [...COUNTS.map(([k]) => k), "next", "began", "ended", "stopped", "verdict"];
+export const titleOver = (stored: unknown, was: Title, now: Title): Title => {
+  const stands = was.state === now.state && was.kind === now.kind;
+  return over(stored, was, now, (k) => k === "in" || k === "state" || (!stands && now[k as keyof Title] === undefined && OF_PLACE.includes(k)));
+};
+/** Nothing is written over what could not be read. */
+export const unreadable = (what: string): Error => problem(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Watch and read, or a backup, may bring it back.`, "conflict");
+
 // ---------------------------------------------------------------- what a person or the Agent gives
 
 export interface TitleFields {

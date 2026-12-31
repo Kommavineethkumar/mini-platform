@@ -182,9 +182,9 @@ describe("international hosts in rows", () => {
   const only = { tabs: [] as Tab[], bookmarks: [] as Bookmark[], history: [] as HistoryEntry[], engine: "duckduckgo" as const, now: NOW };
 
   it("shows the Unicode host under a history, bookmark or tab row and keeps the address", () => {
-    const history = suggest("bcher", { ...only, history: [hist(idn, "Books")] }).find((r) => r.kind === "history");
-    const bookmark = suggest("bcher", { ...only, bookmarks: [bm("b", idn, "Books")] }).find((r) => r.kind === "bookmark");
-    const open = suggest("bcher", { ...only, tabs: [tab("t", idn, "Books")] }).find((r) => r.kind === "tab");
+    const history = suggest("bücher", { ...only, history: [hist(idn, "Books")] }).find((r) => r.kind === "history");
+    const bookmark = suggest("bücher", { ...only, bookmarks: [bm("b", idn, "Books")] }).find((r) => r.kind === "bookmark");
+    const open = suggest("bücher", { ...only, tabs: [tab("t", idn, "Books")] }).find((r) => r.kind === "tab");
     for (const row of [history, bookmark, open]) expect(row, String(row?.kind)).toMatchObject({ sub: "bücher.de", url: idn });
   });
 
@@ -206,12 +206,16 @@ describe("international hosts in rows", () => {
     expect(rows.some((r) => r.tabId === "t8")).toBe(true);
   });
 
-  // Known limit, pinned so a later change is deliberate: matching still uses the address as the engine reports it.
-  it("still matches the xn-- form, not the Unicode text", () => {
-    const input = { ...only, history: [hist(idn, "Books")] };
-    expect(suggest("bücher", input).some((r) => r.url === idn)).toBe(false);
-    expect(suggest("bcher", input).some((r) => r.url === idn)).toBe(true);
-    expect(suggest("xn--bcher", input).some((r) => r.url === idn)).toBe(true);
+  it("finds and names a page by its letters, as they are typed, not by the xn-- and % text the engine reports", () => {
+    const road = "https://xn--bcher-kva.example/stra%C3%9Fe/%E9%81%93";
+    const input = { ...only, history: [hist(idn, "Books"), hist(road, "")] };
+    expect(suggest("bücher", input).some((r) => r.url === idn)).toBe(true);
+    expect(suggest("straße", input)[0]).toMatchObject({ url: road, title: "bücher.example/straße/道" });
+    expect(completion("bücher.example/str", suggest("bücher.example/str", input)[0])).toBe("bücher.example/straße/道");
+    // An address nobody has been to is named as it was typed.
+    expect(suggest("例え.jp/道", { ...only, history: [] })[0]).toMatchObject({ kind: "url", title: "例え.jp/道", url: "https://xn--r8jz45g.jp/%E9%81%93" });
+    // A space, a slash or anything unseen in the address stays coded.
+    expect(suggest("example.com", { ...only, history: [hist("https://example.com/a%2Fb%E2%80%8Bc%20d", "")] }).map((r) => r.title)).toContain("example.com/a%2Fb%E2%80%8Bc%20d");
   });
 });
 

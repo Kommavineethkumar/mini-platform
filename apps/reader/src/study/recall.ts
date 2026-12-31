@@ -104,12 +104,22 @@ export function nextWords(m: Memory | undefined, now: number): Record<Grade, str
   return { 1: at(1), 2: at(2), 3: at(3), 4: at(4) };
 }
 
+/** What was reviewed late in the evening does not come back a few minutes after midnight. */
+const LEAST_MS = 6 * 60 * MIN;
+/**
+ * From when it is there to review. A wait of whole days ends as its day begins where the person is: what was read on Monday at 21:00
+ * for "1 day" is there on Tuesday morning, and not only from 21:00 again.
+ */
+export function backFrom(m: Memory): number {
+  return m.ivl < 1 ? m.due : Math.min(m.due, Math.max(new Date(m.due).setHours(0, 0, 0, 0), m.last + LEAST_MS));
+}
+
 /**
  * The excerpts to review now, in order: the ones whose time has come, most overdue first, then up to NEW_PER_REVIEW never
  * reviewed, in reading order (page, then down the page).
  */
 export function dueNow(s: Study, r: Recall, now: number, newMax = NEW_PER_REVIEW): Excerpt[] {
-  const due = s.excerpts.filter((e) => { const m = r[e.id]; return m !== undefined && m.due <= now; }).sort((a, b) => (r[a.id]?.due ?? 0) - (r[b.id]?.due ?? 0));
+  const due = s.excerpts.filter((e) => { const m = r[e.id]; return m !== undefined && backFrom(m) <= now; }).sort((a, b) => (r[a.id]?.due ?? 0) - (r[b.id]?.due ?? 0));
   const fresh = s.excerpts.filter((e) => r[e.id] === undefined)
     .sort((a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0) || a.at - b.at).slice(0, newMax);
   return [...due, ...fresh];
@@ -125,15 +135,22 @@ export const dueCount = (s: Study, r: Recall, now: number): number => dueNow(s, 
 export type Strength = "new" | "due" | "fading" | "held";
 export function strength(m: Memory | undefined, now: number): Strength {
   if (!m) return "new";
-  if (m.due <= now) return "due";
-  const span = m.due - m.last;
+  const from = backFrom(m), span = from - m.last;
+  if (from <= now) return "due";
   return span > 0 && now - m.last > span / 2 ? "fading" : "held";
+}
+
+/** "in 10 min", "tomorrow", "in 3 days": a wait of days is told by the calendar, as it ends in the morning (`backFrom`), not after so many hours. */
+export function backWords(at: number, now: number): string {
+  if (at - now < LEAST_MS) return `in ${waitWords(at - now)}`;
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY);
+  return days === 1 ? "tomorrow" : `in ${waitWords(days > 1 ? days * DAY : at - now)}`;
 }
 
 /** When the next one comes back, after a review: the soonest due time in the future, or null. */
 export function nextDue(s: Study, r: Recall, now: number): number | null {
   let soon: number | null = null;
-  for (const e of s.excerpts) { const m = r[e.id]; if (m && m.due > now && (soon === null || m.due < soon)) soon = m.due; }
+  for (const e of s.excerpts) { const m = r[e.id], from = m && backFrom(m); if (from !== undefined && from > now && (soon === null || from < soon)) soon = from; }
   return soon;
 }
 

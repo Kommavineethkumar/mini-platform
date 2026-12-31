@@ -5,7 +5,7 @@
 import { isStill, leftAs } from "@mini/sdk/undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { ASIDE } from "./aside";
-import { type Book, type Entry, newestFirst, OTHER, readMonth, sum, writeBook, writeMonth } from "./book";
+import { Beside, type Book, bookOver, type Entry, entriesOf, newestFirst, OTHER, readMonth, sum, writeBook, writeMonth } from "./book";
 import type { FileRead } from "./csv";
 import { addMonths, dayInWords, dayOf, isDay, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
@@ -59,8 +59,10 @@ class Work {
   readonly months = new Map<string, Entry[]>();
   readonly touched = new Set<string>();
   trash: Trashed[];
+  /** What a newer version wrote in them. */
+  private readonly beside = new Beside();
   constructor(readonly before: Record<string, unknown>, months: readonly string[], readonly book: Book, readonly now: number) {
-    for (const m of months) this.months.set(m, readMonth(before[keyOf(m)], m, book.cash));
+    for (const m of months) { const list = readMonth(before[keyOf(m)], m, book.cash); this.months.set(m, list); this.beside.noteAll(entriesOf(before[keyOf(m)]), list); }
     this.trash = trashIn(before[TRASH]).filter((t) => t.at > now - TRASH_MS);
   }
   private month(month: string): Entry[] {
@@ -85,24 +87,27 @@ class Work {
   fromBin(id: string): Entry | undefined {
     const t = this.trash.find((x) => x.entry.id === id);
     this.trash = this.trash.filter((x) => x !== t);
-    return t && readMonth({ scale: t.scale, entries: [t.entry] }, monthOf(String(t.entry.date)), this.book.cash)[0];
+    const e = t && readMonth({ scale: t.scale, entries: [t.entry] }, monthOf(String(t.entry.date)), this.book.cash)[0];
+    if (e) this.beside.note(t.entry, e);
+    return e;
   }
   batch(): Record<string, unknown> {
     const checks: Record<string, unknown> = {}, entries: Record<string, unknown> = {}, deleteKeys: string[] = [];
     for (const key of [BOOK, TRASH, ...[...this.months.keys()].map(keyOf)]) checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
     // From the first thing written down on, the currency is settled.
     if (!this.book.decided) {
-      entries[BOOK] = writeBook(this.book);
-      if (bookPartly(this.before[BOOK], this.book)) entries[`${ASIDE}${BOOK}:${this.now}`] = this.before[BOOK];
+      const lost = bookPartly(this.before[BOOK], this.book);
+      entries[BOOK] = lost ? writeBook(this.book) : bookOver(this.before[BOOK], this.book)(this.book);
+      if (lost) entries[`${ASIDE}${BOOK}:${this.now}`] = this.before[BOOK];
     }
-    const trash = this.trash.length ? { v: 1, items: this.trash } : undefined;
+    const trash = this.trash.length ? { v: 1, items: this.trash.map((t) => ({ ...t, entry: this.beside.whole(t.entry) })) } : undefined;
     if (trash && JSON.stringify(trash) !== JSON.stringify(this.before[TRASH])) entries[TRASH] = trash;
     if (!trash && Object.hasOwn(this.before, TRASH)) deleteKeys.push(TRASH);
     for (const m of this.touched) {
       const key = keyOf(m), list = this.months.get(m) ?? [], was = this.before[key];
       // What could not be read whole is put aside as it was, as store.ts does.
       if (partly(was, "entries", readMonth(was, m, this.book.cash).length)) entries[`${ASIDE}${key}:${this.now}`] = was;
-      if (list.length) entries[key] = writeMonth(list.sort(newestFirst), this.book.cash); else if (Object.hasOwn(this.before, key)) deleteKeys.push(key);
+      if (list.length) entries[key] = writeMonth(list.sort(newestFirst).map((e) => this.beside.whole(e)), this.book.cash); else if (Object.hasOwn(this.before, key)) deleteKeys.push(key);
     }
     return { checks, entries, deleteKeys };
   }

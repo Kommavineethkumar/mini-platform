@@ -32,6 +32,7 @@ vi.mock("../src/api", () => {
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
       trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
+      trashIf: (path: string, as: object) => worker["files.trash.v1"]({ path, ...as }, ctx()),
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       emptyTrash: () => worker["files.trash.empty.v1"](undefined, ctx()),
@@ -190,6 +191,47 @@ it("moves several files, says what happened, and one Undo puts them all back", a
   expect(buttonIn(line(), "Undo")).toBeNull();
   await press(buttonIn(line(), "Dismiss"));
   expect(line()).toBeNull();
+});
+
+it("Ctrl+Z takes back what was done last: a job over several items, the one before it, then the single change before them", async () => {
+  await mount({ ...FILES, "extra.md": "e" });
+  const z = () => key("z", { ctrlKey: true });
+  await click("extra.md");
+  await key("Delete");
+  expect(on("extra.md")).toBe(false);
+  for (const names of [["agenda.md", "budget.csv"], ["notes.md", "plan.md"]]) {
+    for (const name of names) await click(name, { ctrlKey: true });
+    await press(buttonIn(bar(), "Move to Trash"));
+    await settle();
+  }
+  expect(rows()).toEqual(["Reports"]);
+  await z();
+  expect(line()?.textContent).toContain("Put back 2 items.");
+  expect(rows()).toEqual(["Reports", "notes.md", "plan.md"]);
+  await z();
+  expect(rows()).toEqual(["Reports", "agenda.md", "budget.csv", "notes.md", "plan.md"]);
+  await z();
+  expect(on("extra.md")).toBe(true);
+  expect((await z()).defaultPrevented).toBe(false);
+});
+
+it("Undo of several copies leaves the one that was written in since", async () => {
+  await mount(FILES);
+  for (const name of ["agenda.md", "plan.md"]) await click(name, { metaKey: true });
+  await press(buttonIn(bar(), "Copy to…"));
+  await settle();
+  await press(buttonIn(modal("Copy 2 items"), "Reports"));
+  await settle();
+  await press(buttonIn(modal("Copy 2 items"), "Copy here"));
+  await settle();
+  const copy = disk.fake.files.get("Reports/plan.md");
+  if (!copy) throw new Error("no copy");
+  copy.content = "an hour of work"; copy.mtime = 999;
+  await press(buttonIn(line(), "Undo"));
+  await settle();
+  expect(on("Reports/agenda.md")).toBe(false);
+  expect(disk.fake.files.get("Reports/plan.md")?.content).toBe("an hour of work");
+  expect(line()?.textContent).toContain("“plan.md” changed since, so it was left as it is.");
 });
 
 it("an Undo that could not take everything back can be asked for again, for what is left", async () => {

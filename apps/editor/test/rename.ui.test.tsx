@@ -68,9 +68,11 @@ beforeEach(async () => {
   mocks.read.mockImplementation(async (p: string) => disk[rel(p)] ?? "");
   mocks.write.mockImplementation(async (p: string, text: string) => { disk[rel(p)] = text; });
   // What the Files app does (apps/files/src/worker.ts `files.rename.v1`).
-  call.mockImplementation(async (id: string, input: { path: string; name: string }) => {
-    expect(id).toBe("files.rename.v1");
-    const to = [...input.path.split("/").slice(0, -1), input.name].join("/");
+  call.mockImplementation(async (id: string, input: { path: string; name: string; to: string; makeFolder?: boolean }) => {
+    expect(["files.rename.v1", "files.move.v1"]).toContain(id);
+    const move = id === "files.move.v1", name = input.path.split("/").at(-1) ?? "";
+    if (move && input.to && !input.makeFolder && !Object.keys(disk).some((f) => f.startsWith(`${input.to}/`))) throw new Error(`There is no folder ${input.to}.`);
+    const to = move ? [input.to, name].filter(Boolean).join("/") : [...input.path.split("/").slice(0, -1), input.name].join("/");
     if (Object.keys(disk).some((f) => f === to || f.startsWith(`${to}/`))) throw new Error(`"${input.name}" already exists in this folder.`);
     for (const [f, text] of Object.entries(disk)) if (f === input.path || f.startsWith(`${input.path}/`)) { delete disk[f]; disk[to + f.slice(input.path.length)] = text; }
     return { path: to, from: input.path };
@@ -155,6 +157,38 @@ it("Rename in a folder's own menu gives the keyboard to its new row", async () =
   await name("notes");
   await vi.waitFor(() => expect(root.querySelector('.trow[data-path="notes"]')).toBeTruthy());
   await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('.trow[data-path="notes"]')));
+});
+
+it("Move to folder takes a file and its unsaved edits to another folder, or a new one, and Undo brings it back", async () => {
+  await open("a.txt");
+  await act(async () => { view().dispatch({ changes: { from: 2, insert: "more" } }); }); await flush();
+  const type = async (value: string) => { await act(async () => { const f = field(); if (f) { f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); } }); };
+  const move = async (path: string) => {
+    await act(async () => { root.querySelector(`.trow[data-path="${path}"]`)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === "Move to folder"));
+  };
+  const offered = () => [...dialog()?.querySelectorAll('[aria-label="Folders"] button') ?? []].map((b) => b.textContent);
+  await move("a.txt");
+  expect(offered()).toEqual(["docs"]);
+  await type("do");
+  await key(field(), "Enter"); // half a name: the folder that fits, and nothing is made
+  expect([field()?.value, call.mock.calls.length]).toEqual(["docs", 0]);
+  await press(inDialog("Move"));
+  expect(call).toHaveBeenLastCalledWith("files.move.v1", { path: "a.txt", to: "docs" });
+  expect([dialog(), tabs(), view().state.doc.toString()]).toEqual([null, ["docs/a.txt"], "a\nmore"]);
+  expect(toast).toHaveBeenLastCalledWith("Moved to docs", "Undo");
+  await undo();
+  expect([tabs(), Object.keys(disk).sort()]).toEqual([["a.txt"], ["a.txt", "docs/b.md", "docs/c.md"]]);
+
+  disk["docs/a.txt"] = "other";
+  await move("a.txt");
+  await type("docs");
+  await press(inDialog("Move"));
+  expect(dialog()?.textContent).toContain("There is already a.txt in docs.");
+  await type("old/2026");
+  await press(inDialog("Make the folder and move"));
+  expect(tabs()).toEqual(["old/2026/a.txt"]);
+  expect(disk["old/2026/a.txt"]).toBe("a\n");
 });
 
 it("holds a save while the rename is under way, so no second file is made under the old name", async () => {

@@ -29,7 +29,7 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, refusedTexts, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, conflictWords, coordsOf, fullMessage, heard, isAbsolute, readRoom, refusedTexts, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
@@ -53,7 +53,7 @@ import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { clearSpot } from "./clearSpot";
 import { Layout } from "./spatial";
-import { keepStrays } from "./strays";
+import { heldOn, keepStrays } from "./strays";
 import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
 import { movedBy, movedOnly } from "./glideSignal";
@@ -69,6 +69,7 @@ import { useWorkBoard, workMemoKey } from "./useWorkBoard";
 import { memoKey } from "./projectBoard";
 import { BoardName } from "./BoardName";
 import { NewBoardDialog } from "./NewBoardDialog";
+import { RemovedBoards } from "./RemovedBoards";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
@@ -325,7 +326,7 @@ export function App() {
   /** The session board card whose fields are open (CardEditor.tsx). */
   const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" | "access" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -1627,7 +1628,7 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
-  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "long" | "unconfirmed" | "offline") => {
+  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" | "access") => {
     const id = ++conflictId.current;
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
@@ -1675,7 +1676,8 @@ export function App() {
     },
     keepConflictingText: (text, reason) => {
       const original = roomRef.current;
-      if (original) rememberLabel(original, boardEpoch.current, text, reason);
+      // Taken off the board, a person sees every shape of it go: nobody removed the one they were writing on.
+      if (original) rememberLabel(original, boardEpoch.current, text, reason === "removed" && original.status === "access-removed" ? "access" : reason);
     },
     commitText: (id, patch, extend) => commitWords([{ op: "update", id, patch }], patch.text, extend),
   });
@@ -1884,6 +1886,8 @@ export function App() {
   };
   // My dots belong to one vote: a new vote, or none, takes them down. The switch going off ends mine too.
   useEffect(() => { if (myPicksRef.current && myPicksRef.current.v !== running?.key) setBallot(null); }, [running?.key]);
+  // Two people who started one at the same moment have the first of the two; the other is taken down, or it would begin when that one ends.
+  useEffect(() => { if (running && !running.mine && myVoteRef.current) setVote(null); }, [running?.key]);
   useEffect(() => { if (!voteOn) { if (myVoteRef.current) setVote(null); if (myPicksRef.current) setBallot(null); } }, [voteOn]);
   // Once the votes are shown, a screen reader hears the leaders; once, for each vote.
   const voteSaid = useRef("");
@@ -2095,13 +2099,13 @@ export function App() {
   useEffect(() => {
     if (!room) return;
     let wasOffline = room.status === "offline";
-    const strays = keepStrays(room, { layout: () => store.current, idle: () => mode.current.kind === "idle" && !gesture.current, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false) });
+    const strays = keepStrays(room, { layout: () => store.current, idle: () => mode.current.kind === "idle" && !gesture.current, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false), ...(room.scope.kind === "personal" ? {} : heldOn(kvApi(), workspaceNow(), room)) });
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Doc;
         // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
         const was = store.current.doc;
-        strays.leaving(e.removed);
+        strays.leaving(e.removed, e.entries);
         if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
@@ -2135,7 +2139,7 @@ export function App() {
       room.subscribe("conflict", (e) => {
         if (converting.current.has(e.id)) return;
         const who = room.presence().find((p) => p.id === e.theirs.by)?.name;
-        setToast(`${who ?? "Someone"} changed this shape at the same time. Their change was kept.`);
+        setToast(conflictWords(who ?? "Someone", e));
       }),
       // What was done without a connection and can no longer be added: why, and the words a person wrote in it, which are nowhere else.
       room.subscribe("refused", ({ writes, message }) => {
@@ -3493,8 +3497,9 @@ export function App() {
     boardEpoch.current === queueEpoch && room.name === (copyBoard ?? CANVAS_ROOM) && queueComments.name === besideBoard(FEEDBACK_ROOM, room.name) &&
     room.status === "live" && queueComments.status === "live" && room.capabilities.canRead && queueComments.capabilities.canRead &&
     reviewIdentity(room.scope) === queueScope && reviewIdentity(queueComments.scope) === queueScope && reviewIdentity(collab.scope()) === queueScope;
-  const textConflicts = room && roomRef.current === room && room.capabilities.canRead &&
-    (rs.status === "live" || rs.status === "offline")
+  // These are the person's own words, which are nowhere else: they stay to be copied by somebody who was taken off the board.
+  const textConflicts = room && roomRef.current === room &&
+    (room.capabilities.canRead ? rs.status === "live" || rs.status === "offline" : rs.status === "access-removed")
     ? conflictingTexts.filter(copy => copy.room === room && copy.epoch === boardEpoch.current).map(copy => ({
       id: copy.id, text: copy.text, reason: copy.reason,
       dismiss: () => setConflictingTexts(current => current.filter(item => item !== copy)),
@@ -3754,7 +3759,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} fixed={!boards.canRename} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} {...(canMove && movable ? { moveBoard: () => void moveBoard(movable.key, movable.title, true) } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
+      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} {...(boards.showRemoved ? { removedBoards: boards.showRemoved } : {})} {...(canMove && movable ? { moveBoard: () => void moveBoard(movable.key, movable.title, true) } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard} viewOnly={readOnly}
@@ -3784,6 +3789,7 @@ export function App() {
     />
     {writing.node}
     {latePanel && <LateNote key={latePanel.what} {...latePanel} />}
+    {boards.removedBoards && <RemovedBoards {...boards.removedBoards} />}
     {boards.asking && <NewBoardDialog key={boards.asking.ask.kind} ask={boards.asking.ask} busy={boards.asking.busy} onMake={boards.asking.make} onClose={boards.asking.close} />}
     <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={boardArrival?.announce === true}
       rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />

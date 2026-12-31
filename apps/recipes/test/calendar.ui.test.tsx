@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN, type Routine, deviceTzOffset } from "../src/core";
 import { type RoutineRow, api } from "../src/ui/api";
+import { sayTimesWith } from "../src/saidClock";
 import { HeartbeatSheet } from "../src/ui/Heartbeat";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
 
@@ -172,4 +173,13 @@ it("offers the same in the sheet that continues a chat", async () => {
     await press(root, "Save");
     expect(saved[0]?.schedule).toMatchObject({ kind: "monthly", on: "1" });
   } finally { await act(() => render(null, root)); root.remove(); }
+});
+
+it("the next dates have the time by the person's own clock, and the one that run really has on the day the clocks go forward", async () => {
+  vi.setSystemTime(Date.UTC(2027, 2, 12, 12));
+  sayTimesWith((at) => `clock ${at}`);
+  const s = await sheet(row({ schedule: { kind: "weeks", every: 1, date: "2027-03-14", at: "02:30", timeZone: "America/New_York" } }));
+  try {
+    expect(nextDates(s.root).slice(0, 2)).toEqual(["Sunday 14 March 2027 at clock 03:00", "Sunday 21 March 2027 at clock 02:30"]);
+  } finally { sayTimesWith((at) => at); await s.close(); }
 });

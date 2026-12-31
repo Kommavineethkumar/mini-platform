@@ -679,6 +679,25 @@ async fn update_rewrites_my_own_skill_in_place() {
     assert_eq!(read["body"], "1. New step.\n2. Another.");
 }
 
+/// The same skill open in two windows, or changed by hand in the skills folder while the editor was open.
+#[tokio::test]
+async fn an_update_made_from_older_words_leaves_the_newer_ones() {
+    let fx = agent_fx();
+    let args = |body: &str, was: &Value| json!({ "name": "triage", "description": "Sorts the inbox", "body": body, "was": was });
+    let change = |body: &'static str, was: Value| call_as(&fx, window(AGENT), AGENT, here(), "update", args(body, &was));
+    save(&fx, "triage", "Sorts the inbox", "1. Old.").await.unwrap();
+    let opened = read_json(&fx.host.state, &here(), "profile:triage").unwrap()["hash"].clone();
+    let theirs = change("1. From the other window.", opened.clone()).await.unwrap();
+    let e = change("1. Mine.", opened).await.unwrap_err();
+    assert_eq!((e.code, e.detail.as_ref().unwrap()["reason"].as_str()), (ErrorCode::Conflict, Some("changed")));
+    let now = read_json(&fx.host.state, &here(), "profile:triage").unwrap();
+    assert_eq!((&now["body"], &now["hash"]), (&json!("1. From the other window."), &theirs["hash"]));
+    // With the words that are there now, or for a caller that names none, it goes through.
+    change("1. Both.", theirs["hash"].clone()).await.unwrap();
+    change("1. Last.", Value::Null).await.unwrap();
+    assert_eq!(read_json(&fx.host.state, &here(), "profile:triage").unwrap()["body"], "1. Last.");
+}
+
 #[tokio::test]
 async fn update_of_a_built_in_makes_my_copy_that_wins() {
     let fx = agent_with_builtin();

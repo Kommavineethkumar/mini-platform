@@ -1,7 +1,7 @@
 // "Add to a note" (`notes.append.v1`): where a piece of text goes in a running note. Pure: bundled into worker.js. The worker
 // finds or makes the note and saves it with `notes.update.v1`; this only works out the text the note would hold. Everything
 // already in the note stays as written: the only thing that changes is what is put in, and the blank lines around it.
-import { MAX_TEXT, scanLines, titleSpan } from "./core";
+import { MAX_TEXT, closeCode, scanLines, titleSpan } from "./core";
 import { plainTitle } from "./outline/headings";
 
 export type AppendAt = "end" | "top";
@@ -93,7 +93,9 @@ export function appendPut(markdown: string, ask: Pick<AppendAsk, "text" | "headi
   // Windows line ends stay when all are; in a mix, every line keeps its own.
   const nl = markdown.includes("\r\n") && !/(?:^|[^\r])\n/.test(markdown) ? "\r\n" : "\n";
   const lines = markdown.split(nl);
-  const added = ask.text.split(/\r\n|\r|\n/);
+  // Code that is added and never ended would take all under it with it.
+  const added = closeCode(ask.text).split(/\r\n|\r|\n/);
+  const end = closeCode(markdown).slice(markdown.length).trim();
   const titleAt = lines.findIndex((l) => !blank(l));
   const code = scanLines(markdown);
   const heads = lines.flatMap((l, line) => {
@@ -101,7 +103,9 @@ export function appendPut(markdown: string, ask: Pick<AppendAsk, "text" | "headi
     return m ? [{ line, level: m[1]?.length ?? 1, name: foldName(plainTitle(m[2] ?? "")) }] : [];
   });
   let put: AppendPut["added"];
-  const splitAt = (at: number, middle: string[], head = false) => {
+  const splitAt = (at: number, own: string[], made = false) => {
+    // The note ends in code that was never ended: its end goes in with the lines, and out with them again.
+    const ends = !!end && at === lines.length, middle = ends ? [end, "", ...own] : own, head = made && !ends;
     const upTo = join(lines.slice(0, at), middle), from = middle.findIndex((l) => !blank(l));
     put = { line: upTo.length - (middle.length - from), lines: join(middle.slice(from), []), head };
     return join(upTo, lines.slice(at));

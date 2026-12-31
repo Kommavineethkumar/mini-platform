@@ -456,3 +456,19 @@ it("a new bookmark shows its site and no address to edit", async () => {
   expect([...root.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Name", "Folder"]);
   expect(root.querySelector(".bm-site")?.textContent).toContain("docs.fixture.invalid");
 });
+
+it("makes a folder while saving: New folder… asks for its name, and an empty one is not saved", async () => {
+  const onSave = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", folders: [], onSave, onClose: vi.fn() }), root); });
+  const select = must(document.querySelector("select"));
+  await act(async () => { select.value = must([...select.options].find((o) => o.textContent === "New folder…")).value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  const field = must([...document.querySelectorAll("label, .field")].find((l) => l.textContent?.startsWith("New folder"))?.querySelector("input") ?? document.querySelectorAll("input")[1]);
+  expect(document.activeElement).toBe(field);
+  const save = must([...document.querySelectorAll("button")].find((b) => b.textContent === "Save"));
+  await act(async () => { save.click(); });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Give the new folder a name.");
+  await act(async () => { field.value = " Islands "; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { save.click(); });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Ferries", folder: null, newFolder: "Islands" });
+});

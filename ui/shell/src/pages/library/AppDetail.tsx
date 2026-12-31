@@ -25,6 +25,7 @@ import { AppWidgets } from "../widgets/Gallery";
 import { KeepBanner, KeeperValue } from "./KeepLine";
 import { keepPlace, useKeeping } from "./keepModel";
 import { helpsWith } from "./findApps";
+import { purposeWords } from "./purposes";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { addedLabel } from "./installSteps";
@@ -221,7 +222,7 @@ export function AppDetail(props: {
           {!blockedHere && (
             <div class="muted" data-testid="listing-touch-note" style={{ fontSize: "var(--fs-sm)" }}>
               {e.installed
-                ? `This is what version ${e.version} asks for. Settings shows what it can reach on this computer now, with Revoke.`
+                ? `This is what version ${e.version} asks for. Settings, below, shows what it can reach now and what you can take back.${e.availability === "required" ? "" : " Uninstall is there too."}`
                 : "Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic."}
             </div>
           )}
@@ -252,7 +253,7 @@ export function AppDetail(props: {
         <KV keyWidth={110} rows={[
           ["Version", versionLine],
           keptAt && keeping ? ["Looked after by", <KeeperValue at={keptAt} keeping={keeping} />] : ["Publisher", e.publisher],
-          ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
+          ["Category", purposeWords(e)],
           ["From", <span class="lib-cap1">{sourceText(e.source)}</span>],
           ["Available to", e.availability === "required" ? "Required here" : AVAILABLE_TO[e.scopeKind] ?? e.scopeKind],
           ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),

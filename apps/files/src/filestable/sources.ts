@@ -13,6 +13,8 @@ export const formOf = (name: string): Form | undefined => FORMS[ending(name)];
 export const isClosed = (name: string): boolean => CLOSED.has(ending(name));
 
 export interface Item { path: string; name: string; kind: string; size: number; mtime?: number | null; hidden?: boolean; blocked?: boolean }
+/** Made once: `localeCompare` with options makes one for every two names, a second or more in a full folder. */
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 /** Files read at one go. */
 export const MOST_FILES = 300;
 export interface Sorted { read: Item[]; pictures: Item[]; /** Left out, with why in words. */ out: { why: string; names: string[] }[]; more: number }
@@ -22,7 +24,7 @@ export interface Sorted { read: Item[]; pictures: Item[]; /** Left out, with why
  * the last time, so it goes in only when it was picked. Photos stand in the table only beside papers, or when picked.
  */
 export function sortOut(items: readonly Item[], picked: boolean): Sorted {
-  const files = items.filter((i) => i.kind === "file" && !i.hidden && !i.blocked).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  const files = items.filter((i) => i.kind === "file" && !i.hidden && !i.blocked).sort((a, b) => byName.compare(a.name, b.name));
   const read: Item[] = [], pictures: Item[] = [], sheets: string[] = [], closed: string[] = [], other: string[] = [];
   for (const item of files) {
     const form = formOf(item.name);

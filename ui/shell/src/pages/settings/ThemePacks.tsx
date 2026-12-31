@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useRowMotion } from "../common/hooks";
 import { Button, Select } from "@mini/kit";
-import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
+import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, packKept, themePackPref, userPacks } from "../../state/themePack";
 import { openCore } from "../../state/store";
 import { builderInstalled, openBuilderMaker } from "../../state/builderHook";
 import { switchPack } from "../../state/themeWipeShell";
@@ -56,7 +56,12 @@ export function ThemePackSetting() {
   const own = userPacks.value;
   const list = useRef<HTMLElement>(null);
   useRowMotion(list, own.map((p) => p.id));
-  const open = async (file: File | undefined) => { if (file) setErrors(await addPackFile(file)); };
+  const open = async (file: File | undefined) => {
+    if (!file) return;
+    const refused = await addPackFile(file), added = packById(themePackPref.peek());
+    setErrors(refused);
+    setNote(!refused.length && added && !packKept(added.id) ? `${added.name} is here, but only until this window closes: Mini couldn't keep it on this device.` : "");
+  };
   return (
     <>
       <Setting id="theme-pack" title="Theme pack" sub="Colours for Mini and its apps, and where the sidebar sits."

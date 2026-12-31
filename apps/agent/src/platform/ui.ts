@@ -107,7 +107,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       return { id: saved.id, name: saved.name };
     },
     async updateSkill(s) {
-      const saved = await mini.cap<{ id: string; name: string; copied?: unknown; hash?: string }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      const saved = await mini.cap<{ id: string; name: string; copied?: unknown; hash?: string }>("skills.write", "update", { name: s.name, description: s.description, body: s.body, ...(s.was ? { was: s.was } : {}) });
       await allowSkill(platform, saved).catch(() => undefined);
       return { id: saved.id, name: saved.name, copied: saved.copied === true };
     },

@@ -15,7 +15,7 @@ import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
-import { notReached, offlineBoard, onlyHere, type Refusal } from "./offlineBoard";
+import { notReached, offlineBoard, onlyHere, outOfIt, type Refusal } from "./offlineBoard";
 import type { TaskTalk } from "./TaskTalk";
 import { OfflineNote, RefusedNote, WaitingHere, WaitingMark, useOfflineNow } from "./OfflineNotes";
 import { tellRecipes } from "./tellRecipes";
@@ -344,6 +344,8 @@ const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
   return active?.account === ctx.account && active?.org === ctx.org && active?.workspace === ctx.workspace && active?.project === ctx.project;
 };
+/** What the changes that were not sent are said over when no board could be read. */
+const NO_BOARD: BoardData = { board: { id: "", columns: [], fields: [], cardFields: [], workspace: null, project: null }, tasks: [], people: [], can: { write: false, delete: false, columns: false } };
 
 export function Board({ ctx }: { ctx: Ctx }) {
   const mayMove = useCanMoveBoard(ctx), archived = useArchived(ctx, !inOrganisation(ctx));
@@ -605,6 +607,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
   const [boardReadError, setBoardReadError] = useState<string | null>(null);
+  /** That was the Portal's answer: this person may not open the board any more, or it is gone. */
+  const [takenOff, setTakenOff] = useState(false);
   /** The board on screen is the one this device kept: when it was read, and how many finished tasks it was too big for. */
   const [keptFrom, setKeptFrom] = useState<{ at: number; cut: number } | null>(null);
   useLayoutEffect(() => setKeptFrom(null), [api]);
@@ -687,6 +691,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setSyncedAt(Date.now());
       setKeptFrom(null);
       setBoardReadError(null);
+      setTakenOff(false);
       setError(null);
       // A task that was made here has the Portal's id now: the one that is open stays open.
       const sentId = openIdNow.current && kept?.sentAs(openIdNow.current);
@@ -699,8 +704,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // Keep displaying saved cards when a live refresh fails, but do not call them current.
       if (canPublish() && (!silent || (latest && !personal && latestBoard.current))) {
         publishedBoardRead.current = read;
-        const message = explain(e);
+        const message = explain(e), out = !personal && outOfIt(e);
         setBoardReadError(message);
+        setTakenOff(out);
+        if (out) {
+          // The board stays to look at, but nothing on it can be changed any more, and it is not a matter of the connection.
+          setKeptFrom(null);
+          if (latestBoard.current) { latestBoard.current = { ...latestBoard.current, can: { write: false, delete: false, columns: false } }; setData(latestBoard.current); }
+        }
         if (!silent) setError(message);
       }
       return false;
@@ -2587,6 +2598,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const dateBoard: DateBoard = { read: () => api.board().catch(() => null), save: changeOne, found: (t, saved) => { since.own(t, saved); replaceTask(saved, { keepNewer: true }); } };
   const datesEnd = (changed: number, failed: boolean) => { if (changed) void sync(true); if (failed) void load(true); else flush(); };
   /** In the week (Labs) a task is added to a day; the other views have its column. */
+  // A teammate took away the column that a task was being written in: the form goes on in the first one, with the words.
+  useLayoutEffect(() => {
+    if (adding === null || !data || addDayOf(adding) !== null || columns.some((c) => c.id === adding)) return;
+    const was = quickAddLeft.get(LAST_ADD), to = columns.find((c) => c.id === firstAddColumn), lane = addLane === null ? undefined : lanes?.find((l) => l.key === addLane);
+    quickAddLeft.delete(LAST_ADD);
+    if (!to || (!was && !quickAddDraft.current?.())) { setAdding(null); return; }
+    if (was) quickAddLeft.set(lane ? `${to.name}, ${lane.label}` : to.name, was);
+    setAdding(to.id);
+    mini.ui.toast(`The column you were adding to is gone. What you typed is in ${to.name} now.`);
+  }, [adding, columns]);
   const addingTo = addDayOf(adding) === null ? adding : firstAddColumn;
   /** Closes the form for a new task, unless something is written in it. */
   const leaveAdd = (): boolean => {
@@ -2669,17 +2690,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </section>
     </div>
   ) });
-  if (data && without.refused.length) notices.push({ key: "refused", node: <RefusedNote key="refused" refused={without.refused} data={data} milestones={milestones} defs={shownDefs} busy={settling}
-    onMine={(r) => void useMine(r)} onDismiss={(r) => void kept?.dismiss(r.id).catch((e) => mini.ui.toastError(explain(e)))} onOpen={setOpenId} /> });
   if (data && boardReadError) notices.push({ key: "read", node: (
     <div class="tb-pad" key="read">
-      <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      <ErrorNote error={takenOff ? `${boardReadError} This is the board as you last saw it.` : `Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
       <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div>
     </div>
   ) });
   if (error && !data) notices.push({ key: "load", node: (
   <div class="tb-pad" key="load"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
   ) });
+  if ((data || error) && without.refused.length) notices.push({ key: "refused", node: <RefusedNote key="refused" refused={without.refused} data={data ?? NO_BOARD} milestones={milestones} defs={shownDefs} busy={settling}
+    onMine={(r) => void useMine(r)} onDismiss={(r) => void kept?.dismiss(r.id).catch((e) => mini.ui.toastError(explain(e)))} onOpen={setOpenId} /> });
   if (data && timelineMilestoneError) notices.push({ key: "milestones", node: (
     <div class="tb-pad" key="milestones">
       <ErrorNote error={`${timelineMs.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${timelineMilestoneError}`} />
@@ -2867,8 +2888,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* Not one of the notices: it says what the whole page is, for as long as that is so. */}
       {data && keptFrom && <OfflineNote at={keptFrom.at} cut={keptFrom.cut} waiting={without.count} offline={without.offline} trying={tryingNow}
         onTry={() => { setTryingNow(true); void askAgain().finally(() => setTryingNow(false)); }} />}
-      {allNotices ? notices.map((n) => n.node) : notices[0]?.node}
-      {notices.length > 1 && <div class="tb-notice-more">
+      {allNotices || takenOff ? notices.map((n) => n.node) : notices[0]?.node}
+      {notices.length > 1 && !takenOff && <div class="tb-notice-more">
         <Button size="sm" kind="ghost" onClick={() => setAllNotices((v) => !v)}>{allNotices ? "Show fewer" : `Show ${notices.length - 1} more`}</Button>
       </div>}
 
@@ -3084,9 +3105,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <AddWork key={arrival.id} work={arrival.work} names={names} links={isPrivate(arrival.work) ? privateLinks : linked.links} canMake={can.write} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}
           people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => addLink(id, arrival.work)} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onOpen={(t) => { setArrival(null); if (!(sheetHeld() && openIdNow.current !== t.id)) setOpenId(t.id); }} onClose={() => setArrival(null)} />
       )}
-      {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
+      {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes || recoveredTaskDraft.draft.other ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
         <p>That task is no longer on this board. Copy your draft before leaving.</p>
+        {recoveredTaskDraft.draft.other && <label class="lbl">Other words that were not saved
+          <textarea class="inp notes" rows={2} readOnly aria-label="Other words to copy" value={recoveredTaskDraft.draft.other} />
+        </label>}
         {recoveredTaskDraft.draft.notes && <label class="lbl">Unsaved task notes
           <textarea class="inp notes" rows={4} readOnly aria-label="Notes draft to copy" value={recoveredTaskDraft.draft.notes} />
         </label>}
@@ -3401,6 +3425,8 @@ function ColumnView(p: {
 
 /** A task that was being written when its form was closed. */
 interface QuickAddLeft { title: string; values: FieldValues }
+/** Under this name: what the form that went last held, for when it went because a teammate took its column away. */
+const LAST_ADD = "\u0000last";
 
 function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClose, draftProbe, left, already, line, closer }: {
   already: Already | undefined; line: LineOf | undefined; /** Given this form's own Close, for a box around it that can be closed too. */ closer?: { current: (() => void) | undefined };
@@ -3412,7 +3438,10 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
   const [values, setValues] = useState<FieldValues>(before?.values ?? {});
   const currentTitle = useRef(before?.title ?? "");
   const currentValues = useRef<FieldValues>(before?.values ?? {});
-  useLayoutEffect(() => { left.delete(column); }, []);
+  useLayoutEffect(() => {
+    left.delete(column); left.delete(LAST_ADD);
+    return () => { if (currentTitle.current.trim()) left.set(LAST_ADD, { title: currentTitle.current, values: currentValues.current }); };
+  }, []);
   /** Enter was pressed while something that has to be filled in was not. */
   const [asked, setAsked] = useState(false);
   const [sending, setSending] = useState(false);
@@ -3569,6 +3598,8 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
   const targetDate = !week && completed && isDay(task.due) && !off("due") ? task.due : null;
   const who = assigneeName(task);
   const quietOwner = off("person") || (personal && !task.assignee && !task.assigneeLabel);
+  // Taken off the board, or only looking at it now: the task would wait for them unseen.
+  const holder = assignedUserId(task), needsPerson = canWrite && !personal && !completed && !!holder && people.length > 0 && !people.some((p) => p.id === holder);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
@@ -3610,7 +3641,8 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
         {isBotTask(task) ? /^(a )?bot$/i.test(who) ? <span class="who">{who}</span>
           : <span class="who words" title={`Bot · ${who}`}><span>Bot</span> {who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{i === 0 ? `· ${w}` : w}</span>)}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
-          : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
+          : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}
+          {needsPerson && <span class="t-work" title={`${who} can no longer work on this board`}><Pill kind="warn">Needs a new person</Pill></span>}</>}
         {task.work && <WorkPill work={task.work} />}
         {(targetDate || due || steps || comments > 0 || links > 0 || followed || request || waits) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>

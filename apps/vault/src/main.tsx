@@ -9,7 +9,7 @@ import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
 import { Bin } from "./Bin";
 import { History } from "./History";
 import { SORTS, passwordAt, changedAgo, changedAt, isOldLogin, byName, sortItems, type Sort } from "./age";
-import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
+import { changeFromParams, changedSince, isKept, keptFor, keptForEach, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { besideParams, loginFromParams } from "./beside";
 import { codeBegun, type CodeDraft } from "./codeDraft";
@@ -1277,8 +1277,9 @@ export function App() {
   const copiesHere = detail && vault.status === "unlocked" && !isChanging ? keptFor(detail, vault.items) : [];
   const unfinished = useMemo(() => {
     if (vault.status !== "unlocked" || !vault.items.some(isKept)) return undefined;
+    const each = keptForEach(vault.items);
     for (const login of vault.items) {
-      const copies = keptFor(login, vault.items).filter(copy => !quietCopies.has(copy.id) && !changedSince(login, copy));
+      const copies = each(login).filter(copy => !quietCopies.has(copy.id) && !changedSince(login, copy));
       if (copies.length) return { login, copies };
     }
   }, [vault, quietCopies]);
@@ -1467,7 +1468,7 @@ export function App() {
               </Disclosure>
             </>}
             {newKind === "api_key" && <>
-              <label class="field">Provider<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label>
+              <label class="field">Service<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label>
               <label class="field">API key<input required type="password" autoComplete="off" value={form.key} onInput={e => setForm(current => ({ ...current, key: e.currentTarget.value }))} /></label>
             </>}
             {newKind === "note" && <NoteFields form={noteStart} values={form.fields} text={form.text} name={form.name} items={vault.items} hideSignal={hideSignal}
@@ -1548,7 +1549,7 @@ export function App() {
             {copiesHere.length > 0 && <KeptNote login={detail} copies={copiesHere} openSettings={openVaultSettings} showCopy={showDetail} />}
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings › Privacy and security › Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
-              {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
+              {detail.site && <div><dt>{detail.kind === "api_key" ? "Service" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
                 {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title={detail.kind === "login" && inMainArea() ? "Open site, with Vault beside it" : "Open site"} onClick={() => openBeside(detail, detailUrl)} />}
               </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>

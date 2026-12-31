@@ -13,6 +13,7 @@ const el = h as unknown as (type: string, props: Record<string, unknown> | null,
 export type Inline =
   | string
   | { t: "code"; text: string }
+  | { t: "br" }
   | { t: "strong" | "em" | "del"; children: Inline[] }
   | { t: "link"; href: string; /** Stands in for a picture (`![…](…)`), which is not loaded. */ image?: true; children: Inline[] }
   | { t: "file"; /** To a file of the workspace, or a heading ("#dates"). */ href: string; children: Inline[] }
@@ -39,9 +40,49 @@ export function safeHref(href: string): string | null {
 
 const ALNUM = /[A-Za-z0-9]/;
 const SPACE = /\s/;
-const LINK = /^\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+/** What follows the words of a link: its address, which can hold spaces between < and >, and a title that is not shown. */
+const ADDRESS = /^\(\s*(?:<([^<>\n]*)>|([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+/** A line that gives an address its name ("[docs]: https://…"), for links written "[the guide][docs]" or "[docs]". Not a footnote. */
+const NAMED = /^ {0,3}\[(?!\^)((?:[^[\]\\]|\\.)+)\]:\s*<?(?=[^\s<>]*[/.#:])([^\s<>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*$/;
+/** The addresses a page names, by their names in lower case. */
+type Named = ReadonlyMap<string, string>;
+const NONE: Named = new Map();
+const nameKey = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** Where the emphasis opened at `i` with `marker` closes, or -1. */
+/** Where the "]" is that goes with the "[" at `i`, or -1. The words of a link can hold a picture, code or brackets of their own. */
+function bracketEnd(src: string, i: number): number {
+  let deep = 0;
+  for (let k = i; k < src.length && k < i + 2000; k++) {
+    const c = src[k];
+    if (c === "\\") k++;
+    else if (c === "`") { const end = src.indexOf("`", k + 1); if (end > 0) k = end; }
+    else if (c === "[") deep++;
+    else if (c === "]" && --deep === 0) return k;
+  }
+  return -1;
+}
+/** The words and the address of the link that begins with the "[" at `i`, and where it ends; null when it is not one. */
+function linkAt(src: string, i: number, named: Named): { words: string; to: string; end: number } | null {
+  const close = bracketEnd(src, i);
+  if (close < 0) return null;
+  const words = src.slice(i + 1, close), m = src[close + 1] === "(" ? ADDRESS.exec(src.slice(close + 1, close + 2000)) : null;
+  if (m) return { words, to: m[1] ?? m[2] ?? "", end: close + 1 + m[0].length };
+  if (!named.size) return null;
+  const ref = /^\[([^[\]]*)\]/.exec(src.slice(close + 1, close + 500)), to = named.get(nameKey(ref?.[1] || words));
+  return to === undefined ? null : { words, to, end: close + 1 + (ref?.[0].length ?? 0) };
+}
+
+const SIGNS: Record<string, string> = { nbsp: "\u00a0", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", copy: "©", reg: "®", trade: "™", mdash: "—", ndash: "–", hellip: "…", bull: "•", middot: "·", times: "×", deg: "°", larr: "←", rarr: "→", check: "✓" };
+/** The letter an "&…;" stands for, or undefined. */
+function signOf(name: string): string | undefined {
+  if (name[0] !== "#") return Object.hasOwn(SIGNS, name) ? SIGNS[name] : undefined;
+  const n = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+  return n > 31 && n < 0x110000 && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : undefined;
+}
+
+/** Nothing after it closes it, nor any later one like it. */
+const NEVER = -2;
+/** Where the emphasis opened at `i` with `marker` closes, or -1 when nothing is opened there. */
 function closeOf(src: string, i: number, marker: string): number {
   const c = marker[0], len = marker.length;
   const after = src[i + len];
@@ -55,7 +96,7 @@ function closeOf(src: string, i: number, marker: string): number {
     if (closes) return k;
     k = src.indexOf(marker, k + 1);
   }
-  return -1;
+  return NEVER;
 }
 
 /** Bare URLs often end beside prose punctuation. Keep matched delimiters that belong to the URL. */
@@ -78,14 +119,23 @@ function bareUrlOf(raw: string): string {
   return raw.slice(0, end);
 }
 
-export function parseInline(src: string): Inline[] {
+export function parseInline(src: string, named: Named = NONE): Inline[] {
   const out: Inline[] = [];
   let buf = "", i = 0;
+  /** Marks that nothing closes from here on: not looked for again at every one of them, which took minutes in a long text. */
+  const open = new Set<string>();
   const flush = () => { if (buf) { out.push(buf); buf = ""; } };
   const emit = (...nodes: Inline[]) => { flush(); out.push(...nodes); };
   while (i < src.length) {
     const c = src[i];
     if (c === "\\" && i + 1 < src.length && /[\\`*_{}[\]()#+\-.!~|<>]/.test(src[i + 1])) { buf += src[i + 1]; i += 2; continue; }
+    // A line break asked for: two spaces or a "\\" at the end of a line, or <br>.
+    const cut = c === "\\" && src[i + 1] === "\n" ? 2 : c === " " && src[i + 1] === " " ? /^ {2,}\n/.exec(src.slice(i))?.[0].length : c === "<" ? /^<br\s*\/?>\n?/i.exec(src.slice(i, i + 12))?.[0].length : undefined;
+    if (cut) { emit({ t: "br" }); i += cut; continue; }
+    if (c === "&") {
+      const m = /^&(#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-z]{2,6});/.exec(src.slice(i, i + 12)), sign = m?.[1] && signOf(m[1]);
+      if (m && sign) { buf += sign; i += m[0].length; continue; }
+    }
     if (c === "`") {
       let n = 1;
       while (src[i + n] === "`") n++;
@@ -101,29 +151,30 @@ export function parseInline(src: string): Inline[] {
     }
     if (c === "*" || c === "_" || (c === "~" && src[i + 1] === "~")) {
       const marker = src[i + 1] === c ? c + c : c;
-      const k = closeOf(src, i, marker);
+      const k = open.has(marker) ? -1 : closeOf(src, i, marker);
+      if (k === NEVER) open.add(marker);
       if (k < 0) { buf += marker; i += marker.length; continue; }
-      emit({ t: c === "~" ? "del" : marker.length === 2 ? "strong" : "em", children: parseInline(src.slice(i + marker.length, k)) });
+      emit({ t: c === "~" ? "del" : marker.length === 2 ? "strong" : "em", children: parseInline(src.slice(i + marker.length, k), named) });
       i = k + marker.length;
       continue;
     }
     if (c === "[" || (c === "!" && src[i + 1] === "[")) {
       const at = c === "!" ? i + 1 : i; // an image is shown as a link to it: the preview loads nothing from the network
-      const m = LINK.exec(src.slice(at, at + 2000));
-      if (m) {
-        const href = safeHref(m[2]);
+      const link = linkAt(src, at, named);
+      if (link) {
+        const { words, to, end } = link, href = safeHref(to);
+        i = end;
         if (c === "!") {
           // Named by its own words, or its file's name when it has none.
-          const children = parseInline(m[1].trim() || (/^data:/i.test(m[2]) ? "picture" : m[2].split(/[?#]/)[0].split("/").pop() || "picture"));
-          const src = href || /^data:/i.test(m[2]) ? null : localHref(m[2]);
+          const children = parseInline(words.trim() || (/^data:/i.test(to) ? "picture" : to.split(/[?#]/)[0]?.split("/").pop() || "picture"));
+          const src = href || /^data:/i.test(to) ? null : localHref(to);
           emit(href ? { t: "link", href, image: true, children } : { t: "image", ...(src ? { src } : {}), children });
-          i = at + m[0].length;
           continue;
         }
-        const children = parseInline(m[1]);
-        const file = href ? null : localHref(m[2] ?? "");
-        if (href) emit({ t: "link", href, children }); else if (file) emit({ t: "file", href: file, children }); else emit(...children);
-        i = at + m[0].length;
+        const inner = parseInline(words, named), file = href ? null : localHref(to);
+        // A picture that is itself a link (a badge) goes where the link goes; one link never stands in another.
+        const children = inner.flatMap((n) => (typeof n !== "string" && (n.t === "link" || n.t === "file") ? n.children : [n]));
+        if (href) emit({ t: "link", href, children }); else if (file) emit({ t: "file", href: file, children }); else emit(...inner);
         continue;
       }
     }
@@ -179,8 +230,34 @@ export function rowCells(line: string): string[] {
   return out;
 }
 
+/** A line of a paragraph. Two spaces at its end ask for a line break, so they stay. */
+const words = (l: string): string => l.trim() + (/\S {2,}$/.test(l) ? "  " : "");
+
+/** Tabs a line begins with, as spaces up to the next fourth column, so an item set in by Tabs is as far in as it looks. `most`: only up to this column (code keeps its own Tabs). */
+function untabbed(line: string, most = Infinity): string {
+  if (!/^ *\t/.test(line)) return line;
+  let at = 0, i = 0;
+  for (; i < line.length && at < most; i++) { if (line[i] === "\t") at += 4 - (at % 4); else if (line[i] === " ") at++; else break; }
+  return " ".repeat(at) + line.slice(i);
+}
+/** The lines of a page made ready to read, and the addresses it names. */
+function readyLines(src: string): { lines: string[]; named: Named } {
+  const named = new Map<string, string>();
+  let shut: RegExp | null = null, inset = 0;
+  const lines = src.replace(/\r\n?/g, "\n").split("\n").map((raw) => {
+    if (shut) { const line = untabbed(raw, inset); if (shut.test(line)) shut = null; return line; }
+    const line = untabbed(raw), fence = /^(?: *(?:[-*+]|\d{1,9}[.)]|>) )* *(`{3,}|~{3,})[^`]*$/.exec(line)?.[1];
+    if (fence) { shut = new RegExp(`^[ >]*${fence[0]}{${fence.length},}\\s*$`); inset = line.indexOf(fence); return line; }
+    const m = NAMED.exec(line), key = m?.[1] && nameKey(m[1]);
+    if (key && m[2] && !named.has(key)) named.set(key, m[2]); // the first one counts
+    return line;
+  });
+  return { lines, named };
+}
+
 /** `from`: the source line `lines[0]` is, to note on each block where it came from; 0 notes nothing. */
-function blocks(lines: string[], depth: number, from = 0): Block[] {
+function blocks(lines: string[], depth: number, from: number, named: Named): Block[] {
+  const inlineOf = (text: string) => parseInline(text, named);
   const out: Block[] = [];
   let i = 0, began = 0;
   /** The block that began at `began` and has just been read, up to line `i`. */
@@ -191,6 +268,15 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
     began = i;
     let m: RegExpExecArray | null;
 
+    if (NAMED.test(line)) { i++; continue; } // for the links alone; a page does not show it
+    // Code set in by four spaces.
+    if (indentOf(line) >= 4) {
+      const body: string[] = [];
+      for (; i < lines.length && (blank(lines[i]) || indentOf(lines[i]) >= 4); i++) body.push(lines[i].slice(4));
+      while (blank(body.at(-1))) { body.pop(); i--; }
+      add({ t: "code", lang: "", text: body.join("\n") });
+      continue;
+    }
     if (NOTE.test(line)) {
       let end = i;
       while (end < lines.length && !lines[end].includes("-->")) end++;
@@ -200,19 +286,19 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
     if ((m = FENCE.exec(line))) {
       const close = new RegExp(`^ {0,3}${m[1][0] === "`" ? "`" : "~"}{${m[1].length},}\\s*$`);
       const body: string[] = [];
-      for (i++; i < lines.length && !close.test(lines[i]); i++) body.push(lines[i]);
+      for (i++; i < lines.length && !close.test(lines[i]); i++) body.push(lines[i].slice(Math.min(indentOf(line), indentOf(lines[i])))); // set in as far as its fence is
       i++; // the closing fence (or the end of the text: an unclosed fence runs to the end)
       if (i > lines.length) i = lines.length;
       add({ t: "code", lang: m[2], text: body.join("\n") });
       continue;
     }
-    if ((m = HEADING.exec(line))) { i++; add({ t: "heading", level: m[1].length, children: parseInline(m[2] ?? "") }); continue; }
+    if ((m = HEADING.exec(line))) { i++; add({ t: "heading", level: m[1].length, children: inlineOf(m[2] ?? "") }); continue; }
     if (RULE.test(line)) { i++; add({ t: "rule" }); continue; }
 
     if (depth < MAX_DEPTH && QUOTE.test(line)) {
       const inner: string[] = [];
       for (; i < lines.length && (m = QUOTE.exec(lines[i])); i++) inner.push(m[1]);
-      add({ t: "quote", children: blocks(inner, depth + 1, from && from + began) });
+      add({ t: "quote", children: blocks(inner, depth + 1, from && from + began, named) });
       continue;
     }
 
@@ -235,12 +321,12 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
           if (ind >= content) { body.push(l.slice(content)); continue; }
           if (ITEM.test(l)) { if (ind > base) { body.push(l.slice(ind)); continue; } break; }
           if (startsBlock(l)) break;
-          body.push(l.trim()); // a paragraph line that was not indented
+          body.push(words(l)); // a paragraph line that was not indented
         }
         const item: ListItem = { children: [] };
         const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]);
         if (task) { item.checked = task[1] !== " "; body[0] = task[2]; }
-        item.children = blocks(body, depth + 1, from && from + at);
+        item.children = blocks(body, depth + 1, from && from + at, named);
         if (from) { item.line = from + at; item.end = from + i - 1; }
         list.items.push(item);
         let k = i;
@@ -255,27 +341,27 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
     }
 
     if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1]) && rowCells(lines[i + 1]).length === rowCells(line).length) {
-      const head = rowCells(line).map(parseInline);
+      const head = rowCells(line).map(inlineOf);
       const align = rowCells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
       const rows: Inline[][][] = [];
       for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) {
         const row = rowCells(lines[i]).slice(0, head.length);
         while (row.length < head.length) row.push("");
-        rows.push(row.map(parseInline));
+        rows.push(row.map(inlineOf));
       }
       add({ t: "table", head, rows, ...(align.some(Boolean) ? { align } : {}) });
       continue;
     }
 
-    const para: string[] = [line.trim()];
+    const para: string[] = [words(line)];
     let heading = 0;
     for (i++; i < lines.length && lines[i].trim(); i++) {
       const l = lines[i];
       if ((m = SETEXT.exec(l))) { heading = m[1][0] === "=" ? 1 : 2; i++; break; }
       if (startsBlock(l)) break;
-      para.push(l.trim());
+      para.push(words(l));
     }
-    const children = parseInline(para.join("\n"));
+    const children = inlineOf(para.join("\n").trimEnd());
     add(heading ? { t: "heading", level: heading, children } : { t: "para", children });
   }
   return out;
@@ -283,7 +369,8 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
 
 /** `lines`: also note on each block and list item the source lines it came from. */
 export function parseMarkdown(src: string, lines = false): Block[] {
-  return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0, lines ? 1 : 0);
+  const page = readyLines(src);
+  return blocks(page.lines, 0, lines ? 1 : 0, page.named);
 }
 
 export interface RenderOptions {
@@ -333,6 +420,7 @@ function marked(text: string, o: Inner): ComponentChildren {
 export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[] {
   return nodes.flatMap((n): ComponentChildren | ComponentChildren[] => {
     if (typeof n === "string") return marked(n, o);
+    if (n.t === "br") return el("br", null);
     if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
@@ -351,7 +439,7 @@ export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[
 }
 
 /** The words of `nodes` alone, for a name read out. */
-export const wordsOf = (nodes: Inline[]): string => nodes.map((n) => (typeof n === "string" ? n : n.t === "code" ? n.text : wordsOf(n.children))).join("");
+export const wordsOf = (nodes: Inline[]): string => nodes.map((n) => (typeof n === "string" ? n : n.t === "code" ? n.text : n.t === "br" ? " " : wordsOf(n.children))).join("");
 
 /** Where `b` came from, as attributes, or nothing when the lines were not asked for. */
 const cameFrom = (b: FromLines): Record<string, unknown> | null => (b.line === undefined ? null : { "data-line": b.line, "data-end": b.end });

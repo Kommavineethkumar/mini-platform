@@ -7,7 +7,7 @@ import { withApp } from "../src/core/app/history";
 import { type AppRecord, RECORD_LIMITS, recordTools, tablesOf } from "../src/core/app/records";
 import { sheetWriter } from "../src/core/app/takeOut";
 import { draftOf } from "../src/core/blueprints";
-import { openSheet, sheetTable } from "../src/core/sheet";
+import { openSheet, readSheetText, sheetTable } from "../src/core/sheet";
 import { columnReader } from "../src/core/sheet/columns";
 import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
@@ -47,6 +47,21 @@ describe("a spreadsheet of records", () => {
     const back = t.rows.map((row) => Object.fromEntries(cells.goes(leads, map).map((g) => [g.field.name, cells.value(g.field, cells.cellOf(g, row), { order: "day", comma: false })])));
     expect(back[0]).toMatchObject({ company: LEADS[0]?.company, stage: "Won", value: -5.25, followUp: "2026-03-31", call: "2026-03-31T09:30", hot: true, tags: ["x, y"] });
     expect(back[1]).toMatchObject({ company: "=1+1", value: 0, followUp: "1899-12-31", tags: ["a", "b, c"] });
+  });
+  it("keeps a word of a list with a semicolon in it as one, in a .csv, an .xlsx and on the clipboard", async () => {
+    const lists = [["a;b"], ["a;b", "c, d"], ["x, y", "z"], ["x, y"], ["one", "two"], ["-5% off"], ['say "a;b"', '"Big"']];
+    const records = lists.map((tags, i) => kept(`r${i}`, { company: "'=Co", tags })), p = { ...part(leads, records), fields: leads.fields.filter((f) => ["company", "tags"].includes(f.name)) };
+    const cells = cellReader(tools, columnReader("en-GB")), how = { order: "day" as const, comma: false };
+    const back = (rows: string[][]) => rows.slice(1).map((r) => cells.value(p.fields[1] as (typeof leads.fields)[0], r[1] ?? "", how));
+    expect(back((await (await openSheet(await writer.xlsx([p]))).sheet(0)).rows)).toEqual(lists);
+    const csv = readSheetText(writer.csv(p)).rows;
+    expect([back(csv), back(readSheetText(writer.tabbed(p)).rows)]).toEqual([lists, lists]);
+    // An apostrophe that somebody typed stays: the one that is taken off is the one that was put in front.
+    expect(cells.value(p.fields[0] as (typeof leads.fields)[0], csv[1]?.[0] ?? "", how)).toBe("'=Co");
+    const link = { ...p.fields[1], type: "link" } as (typeof leads.fields)[0];
+    expect(["'=Co", "'- none", "'Ann"].map((c) => cells.cellOf({ field: link, columns: [0] }, [c]))).toEqual(["=Co", "- none", "'Ann"]);
+    // As people write them by hand.
+    expect(cells.value(p.fields[1] as (typeof leads.fields)[0], 'red;blue\n"Big"; "dark, red";;', how)).toEqual(["red", "blue", '"Big"', '"dark, red"']);
   });
   it("keeps a long text as it was typed, with its headings in bold", async () => {
     const notes = "# Visit <1>\r\nAll well.\n## Next\n- [the menu](https://example.com/menu)\n\n@Jo Park #3";

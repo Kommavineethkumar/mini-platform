@@ -690,6 +690,12 @@ function draw() {
   } else if (setup) drawSetup();
   drawPast();
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:games") return;
+  games = load("games", []);
+  draw();
+});
 draw();
 openView(view);
 </script>

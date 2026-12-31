@@ -141,9 +141,10 @@ fn core_setting(key: &str, value: &Value) -> Option<Value> {
 
 /// The settings section: `{key, value}` for Mini's own, `{app, key, value}` for an app's.
 pub(crate) fn settings(s: &S) -> MiniResult<Vec<Value>> {
-    let mut out: Vec<Value> = s.store.settings_all()?.iter().filter_map(|(k, v)| core_setting(k, v).map(|v| json!({ "key": k, "value": v }))).collect();
+    let mut out: Vec<Value> = s.store.settings_readable()?.iter().filter_map(|(k, v)| core_setting(k, v).map(|v| json!({ "key": k, "value": v }))).collect();
     for app in one_each(s.store.app_list()?) {
-        let Some(stored) = s.store.kv_get("core:app-settings", &app.id)? else { continue };
+        // Damaged settings of one app are left out and never stop the backup.
+        let Some(stored) = s.store.passed_over(s.store.kv_get("core:app-settings", &app.id))?.flatten() else { continue };
         for (key, value) in stored.as_object().into_iter().flatten() {
             if app_setting(&app.id, Some(&app), key, value) {
                 out.push(json!({ "app": app.id, "key": key, "value": value }));

@@ -64,11 +64,12 @@ export function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["boa
 }
 /** A board as it was read. `name`: what the project, else the workspace, is called. */
 export type NamedBoard = BoardTasks & { name?: string };
-/** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out. */
+/** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out, and the samples a new board starts with (`starter`), which are not work. */
 export async function board(client: Client, c: Context, mine = false): Promise<NamedBoard> {
   if (personal(c)) {
     const r = await client.invoke<BoardAnswer>("teamboard.tasks.list.v1", { limit: 500 });
-    return { tasks: mine ? r.tasks.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
+    const own = r.tasks.filter(t => (t as { starter?: unknown } | null)?.starter !== true);
+    return { tasks: mine ? own.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : own, columns: r.board.columns, doneColumn: doneOf(r.board) };
   }
   const r = await client.request<BoardAnswer>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
   if (!Array.isArray(r?.board?.columns) || !r.board.columns.every(column => typeof column?.id === "string")
@@ -157,11 +158,17 @@ export async function earlierThan(client: Client, c: Context, u: Pick<Update, "i
   const list = savedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
   return list.some(x => x.id === u.id || x.createdAt > u.createdAt) ? null : list;
 }
-export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health; answers?: readonly Answered[] }): Promise<Update> {
+/** A list, newest first, with one more where its time puts it. */
+export const inPlace = (list: readonly Update[], u: Update): Update[] => {
+  const at = list.findIndex(x => x.createdAt <= u.createdAt);
+  return at < 0 ? [...list, u] : [...list.slice(0, at), u, ...list.slice(at)];
+};
+/** `at`: when it was written, for one of a person's own that counts for an earlier day than the one it is posted on. */
+export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health; answers?: readonly Answered[] }, at = Date.now()): Promise<Update> {
   if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);
   if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
-  const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Date.now(), author: { name: "You" } };
+  const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Math.min(at, Date.now()), author: { name: "You" } };
   if (bytesOf(u) > VALUE_BYTES / 2) throw new Error("This check-in is too long to keep. Shorten it, then post again. Nothing was posted.");
   const k = key(c, "updates"), expectedWorkspace = c.workspace;
   if (!client.history || !expectedWorkspace) throw new Error("Could not open check-in history in this workspace.");
@@ -171,7 +178,7 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
     const values = read?.values;
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Could not read check-in history. Check the workspace and try again.");
     const present = Object.hasOwn(values, k);
-    const previous = present ? savedHistory(values[k]) : [], all = [u, ...previous], stay = atHand(all), over = all.slice(stay.length);
+    const previous = present ? savedHistory(values[k]) : [], all = inPlace(previous, u), stay = atHand(all), over = all.slice(stay.length);
     // The oldest make room, once they are kept elsewhere. Until then the list is a little longer, and the next one tries again.
     const away = !over.length || await putAway(client, c, over).then(() => true, () => false);
     const result = await client.history("compareExchange", {

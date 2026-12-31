@@ -459,6 +459,8 @@ export interface SkillEditState {
   steps: string;
   /** The most characters Save takes, for a skill that was already longer than one written here may be. */
   max?: number;
+  /** The hash of the words the editor opened with: Save does not write over newer ones without saying so first. */
+  was?: string;
   error?: string;
 }
 

@@ -2,13 +2,14 @@
 // workouts (`month:2026-12`), `used` (for each month, the last day of each exercise in it: what "last time" and an exercise's
 // page read, so they open only the months they need), `trash` (deleted lately, for undo) and `imports` (the last files, for undo). Every change reads what it touches
 // and is written in one step only if nothing else changed it meanwhile; otherwise it starts again. What could not be read whole is
-// put aside as it was (`aside:<key>:<time>`) in the same step that writes over it.
+// put aside as it was (`aside:<key>:<time>`) in the same step that writes over it. A record that did not change is written back as it was
+// stored, with what a newer version put in it.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { ASIDE } from "./aside";
 import { isDay, isMonth, monthOf } from "./days";
 import { type Exercise, EXERCISES_MAX, readExercises, REST_MAX } from "./exercises";
 import { guessUnits, type SetVals, type Units } from "./sets";
-import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan, type PlanItem, readMonth, readPlans, readUnderWay, type UnderWay, type Workout } from "./workout";
+import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan, type PlanItem, readMonth, readPlans, readUnderWay, readWorkout, type UnderWay, type Workout } from "./workout";
 
 const MONTH = "month:";
 const SMALL = ["setup", "exercises", "plans", "current", "used", "trash", "imports"] as const;
@@ -72,6 +73,18 @@ function bytesOf(v: unknown): number {
 
 /** Something is kept here, and not all of the list in it was read. */
 const partly = (v: unknown, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v.items) && v.items.length === read);
+/** Whether all that is stored is in what this version keeps of it. */
+const holds = (kept: unknown, stored: unknown): boolean => (Array.isArray(stored) ? Array.isArray(kept) && kept.length === stored.length && stored.every((x, i) => holds(kept[i], x))
+  : isObj(stored) ? isObj(kept) && Object.entries(stored).every(([k, x]) => x === undefined || holds(kept[k], x)) : kept === stored || (typeof kept === "number" && typeof stored === "number"));
+/** A list to write: a record that did not change stays as it is stored. `lost`: one that changed or went had something in it that is not known here. */
+function listOver<T extends { id: string }>(stored: unknown, now: readonly T[], readOne: (v: unknown) => T | null | undefined, keep: (t: T) => unknown): { items: unknown[]; lost: boolean } {
+  const there = new Map((isObj(stored) && Array.isArray(stored.items) ? stored.items : []).flatMap((raw) => { const t = readOne(raw), kept = t && keep(t); return t ? [[t.id, { raw, kept, as: JSON.stringify(kept) }] as const] : []; }));
+  const items = now.map((t) => { const kept = keep(t), was = there.get(t.id); if (!was || was.as !== JSON.stringify(kept)) return kept; there.delete(t.id); return was.raw; });
+  return { items, lost: [...there.values()].some((x) => !holds(x.kept, x.raw)) };
+}
+/** The workout under way would lose something when it is written over. */
+const cutShort = (stored: unknown): boolean => { const u = readUnderWay(stored); return !!stored && !(u && holds(keepUnderWay(u), stored)); };
+const SETUP = ["v", "weight", "distance", "guess", "rest", "week"];
 const asideKey = (key: string, now: number): string => `${ASIDE}${key}:${now}`;
 
 export const IMPORTS_MAX = 5;
@@ -126,7 +139,6 @@ export class Draft {
     for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m));
     if (partly(before.exercises, this.exercises.length)) this.unread.add("exercises");
     if (partly(before.plans, this.plans.length)) this.unread.add("plans");
-    if (before.current && !this.current) this.unread.add("current");
     for (const [m, workouts] of this.months) if (partly(before[MONTH + m], workouts.length)) this.unread.add(MONTH + m);
   }
 
@@ -175,16 +187,24 @@ export class Draft {
     };
     for (const key of [...SMALL, ...[...this.months.keys()].map((m) => MONTH + m)]) checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
     const { units, rest, decided, week } = this.setup, place = placeUnits(), plain = !decided && units.weight === place.weight && units.distance === place.distance;
-    set("setup", { v: 1, ...(plain ? {} : units), ...(plain || decided ? {} : { guess: true }), rest, ...(week === 1 ? {} : { week }) }, plain && !rest && week === 1);
-    set("exercises", { v: 1, items: this.exercises }, !this.exercises.length);
-    set("plans", { v: 1, items: this.plans.map(keepPlan) }, !this.plans.length);
-    set("current", this.current && keepUnderWay(this.current), !this.current);
+    const newer = Object.fromEntries(Object.entries(isObj(this.before.setup) ? this.before.setup : {}).filter(([k]) => !SETUP.includes(k)));
+    set("setup", { v: 1, ...(plain ? {} : units), ...(plain || decided ? {} : { guess: true }), rest, ...(week === 1 ? {} : { week }), ...newer }, plain && !rest && week === 1 && !Object.keys(newer).length);
+    const list = <T extends { id: string }>(key: string, now: readonly T[], readOne: (v: unknown) => T | null | undefined, keep: (t: T) => unknown): void => {
+      const { items, lost } = listOver(this.before[key], now, readOne, keep);
+      if (lost) this.unread.add(key);
+      set(key, { v: 1, items }, !now.length);
+    };
+    list("exercises", this.exercises, (v) => readExercises({ items: [v] })[0], (e) => e);
+    list("plans", this.plans, (v) => readPlans({ items: [v] })[0], keepPlan);
+    const current = this.current && keepUnderWay(this.current), was = readUnderWay(this.before.current);
+    if (cutShort(this.before.current)) this.unread.add("current");
+    set("current", was && JSON.stringify(keepUnderWay(was)) === JSON.stringify(current) ? this.before.current : current, !current);
     set("trash", { v: 1, items: this.trash }, !this.trash.length);
     set("imports", { v: 1, files: this.imports }, !this.imports.length);
     const used: Used = { ...this.used };
     for (const m of this.touched) {
       const workouts = (this.months.get(m) ?? []).sort(newestFirst);
-      set(MONTH + m, { v: 1, items: workouts.map(keepWorkout) }, !workouts.length);
+      list(MONTH + m, workouts, readWorkout, keepWorkout);
       if (workouts.length) used[m] = daysUsed(workouts); else delete used[m];
     }
     set("used", { v: 1, months: used }, !Object.keys(used).length);
@@ -216,7 +236,7 @@ export async function changeCurrent(ctx: WorkerCtx, work: (now: UnderWay | null,
   for (let i = 0; i < TRIES; i++) {
     const before = await getMany(ctx, ["current", "exercises"]), was = readUnderWay(before.current), next = work(was, readExercises(before.exercises));
     const checks = { current: Object.hasOwn(before, "current") ? { present: true, value: before.current } : { present: false } };
-    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { current: keepUnderWay(next), ...(before.current && !was ? { [asideKey("current", Date.now())]: before.current } : {}) }, deleteKeys: [] })).swapped) return next;
+    if ((await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries: { current: keepUnderWay(next), ...(cutShort(before.current) ? { [asideKey("current", Date.now())]: before.current } : {}) }, deleteKeys: [] })).swapped) return next;
   }
   throw refuse("This workout was changed from another place at the same moment. Try again.", "conflict");
 }

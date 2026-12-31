@@ -177,6 +177,7 @@ function shots(files, what) {
 const found = (id, ...words) => { const q = $(id).value.trim().toLowerCase().split(/\s+/); return q.every((w) => words.join(" ").toLowerCase().includes(w)); };
 /** Draws the list on the left with its parts, and says which one is open. */
 function index(kind, all, partOf, words, none) {
+  listed[kind] = new Set(all.map((r) => r.id));
   const now = all.find((r) => r.id === load(`open ${kind}`, "")) || all[0], empty = $(`${kind}-none`);
   empty.hidden = all.length > 0;
   $(`${kind}-panes`).hidden = !all.length;
@@ -193,7 +194,14 @@ function index(kind, all, partOf, words, none) {
   if (view === kind) mini.viewing?.(kind, now.id);
   return now;
 }
-function openOne(kind, id) { save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0); }
+/** What each list shows now. One that is opened from elsewhere may be hidden by the search or by "Only mine": then the search is cleared and it stands in the list all the same. */
+const listed = {};
+let anyway = "";
+function openOne(kind, id) {
+  anyway = listed[kind]?.has(id) ? "" : id;
+  if (anyway && $(`find-${kind}`)) $(`find-${kind}`).value = "";
+  save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0);
+}
 const back = (kind, id) => { const el = button("Back", "quiet", () => { delete $(`${kind}-panes`).dataset.view; document.querySelector(`[data-key="open ${id}"]`)?.focus(); }, "back"); el.classList.add("back"); return el; };
 const stack = (title, sub, bad) => make("span", "grow", make("strong", "", title), sub && make("span", bad ? "bad" : "sub", sub));
 const facts = (all) => { const some = all.filter(([, v]) => v); return some.length > 0 && make("dl", "facts", some.flatMap(([k, v]) => [make("dt", "", k), make("dd", "", v)])); };
@@ -202,7 +210,7 @@ const go = (words, kind, id) => button(words, "press", () => openOne(kind, id), 
 // ---- Requests ----
 function drawRequests() {
   drawWhose($("whose"));
-  const every = rows("requests").filter((r) => homeOf(r)), all = inOrder(every.filter((r) => forMe(r.who) && found("find-requests", r.what, r.details, homeName(r), askedBy(r), r.who, r.comes))), left = all.filter(isOpen), late = left.filter((r) => rank(r) < 5).length;
+  const every = rows("requests").filter((r) => homeOf(r)), all = inOrder(every.filter((r) => (forMe(r.who) || r.id === anyway) && found("find-requests", r.what, r.details, homeName(r), askedBy(r), r.who, r.comes))), left = all.filter(isOpen), late = left.filter((r) => rank(r) < 5).length;
   $("requests-sum").textContent = left.length ? line(`${left.length} open`, late && `${late} need${late === 1 ? "s" : ""} something now`) : "Nothing open";
   const r = index("requests", all, stageOf, (x) => { const urgent = x.how === "Urgent" && isOpen(x); return [stack(x.what, line(urgent && "Urgent", homeName(x), stageOf(x) === "Visit agreed" ? line(nearWords(x.visit), x.between) : stageOf(x) === "Done" ? dateWords(x.closedOn) : x.told && `since ${nearly(x.told)}`), urgent), face(x.who)]; },
     () => (every.length ? ["Nothing found", mine && !$("find-requests").value ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Try other words.", ""] : ["Nothing was asked for yet", "When a tenant calls, write down what is wrong and in which home.", adder("New request", "primary", "requests", () => newRequest(), "first request")]));
@@ -231,6 +239,16 @@ function drawRequest(r) {
     make("div", `verdict ${stage === "Done" ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why)), may("edit", "requests", r.id) && make("div", "toolbar", acts())),
     make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { request: r.id, on: today() }, title: short(r.what) }), "write")),
       make("ul", "story", partsOf("story", "request", r.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => make("li", "", make("span", "words", nameOf("story", s, s.text)), make("span", "sub", line(dateWords(s.on), s.addedBy)))), make("li", "", make("span", "", "Written down"), make("span", "sub", line(dateWords(r.told), r.addedBy)))))].filter(Boolean));
+}
+/** An inspection is called after its home, here and in Mini's search. */
+function renamed(h, was) {
+  if (was && was.home !== h.home) for (const c of checksOf(h)) if (may("edit", "checks", c.id)) TABLES.checks.update(c.id, { name: `${c.kind}: ${h.home}` });
+}
+/** Somebody else lives there now. What was asked for before keeps the name of who asked, or it would be the new tenant who did. */
+function movedOut(h, was) {
+  const like = (a, b) => `${a} `.toLowerCase().startsWith(`${b} `.toLowerCase());
+  if (!was?.tenant || like(h.tenant, was.tenant) || like(was.tenant, h.tenant)) return;
+  for (const r of requestsOf(h)) if (!r.from && may("edit", "requests", r.id)) TABLES.requests.update(r.id, { from: was.tenant });
 }
 /** One step on the way: the request changes and it is written down what happened, both with one Undo. */
 function step(r, values, words, opened) {
@@ -313,7 +331,7 @@ function drawHome(h) {
   const list = (title, all, kind, sub, more) => make("div", "", make("div", "head", make("h3", "grow", title), more), all.length ? make("ul", "story", upTo(`${kind} ${title} ${h.id}`, all, (x) => [make("li", "", go(kind === "checks" ? line(x.kind, dateWords(x.day)) : x.what, kind, x.id), make("span", "sub", sub(x)))])) : make("p", "sub", "Nothing."));
   $("home").replaceChildren(...[back("homes", h.id),
     make("div", "", make("h2", "one-name", h.home), looming(h).length > 0 && make("p", "far", line(...looming(h)))),
-    make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id }), "change home")),
+    make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id, then: (now, was) => { renamed(now, was); movedOut(now, was); } }), "change home")),
     facts([["Tenant", line(h.tenant, h.reach)], ["Rental ends", dateWords(h.until)], ["Getting in", h.entry], ["Owner", h.owner], ["Next inspection", next && line(dateWords(next), planned(h) ? planned(h).who : "not planned yet")], ["Repairs in 12 months", spent > 0 && money(spent)]]),
     h.note && make("div", "note", mini.long(h.note)),
     make("div", "toolbar", adder("New request here", "primary", "requests", () => newRequest(h.id), "here"), adder("Plan an inspection", "", "checks", () => newCheck(h), "plan"), asked.length + checks.length > 0 && button("Copy for the owner", "quiet", () => copyText(`For the owner: ${h.home}`, () => forOwner(h)), "owner")),

@@ -219,6 +219,39 @@ describe("the words kept on this device", () => {
     expect(fx.kv.has(unfinishedKey(owner, "part"))).toBe(false);
   });
 
+  it("of two windows with one session open are all kept, and what one window added or cancelled goes alone", async () => {
+    const key = unfinishedKey(owner, "x1"), lanes = () => (fx.kv.get(key) as { lanes: object; edits: object } | undefined)?.lanes;
+    const wait = () => new Promise((r) => setTimeout(r, 5));
+    const here = new UnfinishedCards(() => kv, () => 2000), there = new UnfinishedCards(() => kv, () => 2000);
+    await here.open(owner); await there.open(owner);
+    here.unsent.set(unsentKey("x1", "ideas"), "A long thought"); here.flush(); await wait();
+    there.unsent.set(unsentKey("x1", "later"), "Another"); there.flush(); await wait();
+    expect(lanes()).toEqual({ ideas: "A long thought", later: "Another" });
+    there.unsent.delete(unsentKey("x1", "later")); await wait();
+    expect(lanes()).toEqual({ ideas: "A long thought" });
+    const base = { t: "card" as const, text: "Hack week", lane: "ideas", by: rico, at: 1 };
+    there.unsaved.set(unsentKey("x1", "c1"), { base, text: "Hack month" }); there.flush(); await wait();
+    here.unsent.delete(unsentKey("x1", "ideas")); await wait();
+    expect(fx.kv.get(key)).toEqual({ at: 2000, lanes: {}, edits: { c1: { base, text: "Hack month" } } });
+    there.unsaved.delete(unsentKey("x1", "c1")); await wait();
+    expect(fx.kv.has(key)).toBe(false);
+  });
+
+  it("typed in the last moment are written at once when the window closes, beside the ones of the other window it knows of", async () => {
+    const key = unfinishedKey(owner, "x1");
+    fx.kv.set(key, { at: 1000, lanes: { ideas: "Theirs" }, edits: {} });
+    const cards = new UnfinishedCards(() => kv, () => 2000);
+    await cards.open(owner);
+    cards.unsent.set(unsentKey("x1", "later"), "Last words");
+    const get = vi.fn(kv.get), was = kv.get;
+    kv.get = get as typeof kv.get;
+    cards.flush(true);
+    await new Promise((r) => setTimeout(r, 5));
+    kv.get = was;
+    expect(get).not.toHaveBeenCalled();
+    expect(fx.kv.get(key)).toMatchObject({ lanes: { ideas: "Theirs", later: "Last words" } });
+  });
+
   it("belong to nobody when the workspace does not say who is signed in", () => {
     expect(ownerOf({ kind: "workspace", key: "w" })).toBeNull();
     expect(ownerOf({ kind: "personal", key: "p:k" })).toEqual({ scope: "p:k", person: "me" });

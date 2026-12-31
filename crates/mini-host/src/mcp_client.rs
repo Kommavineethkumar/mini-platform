@@ -1099,6 +1099,8 @@ pub struct McpHub {
     inner: Mutex<Inner>,
     /// Held while a server's kept tool list is read, changed and written back.
     keeping: Mutex<()>,
+    /// Held while `mcp.json` is read, changed and written back.
+    editing: Mutex<()>,
     pub(crate) sign_ins: SignIns,
 }
 
@@ -1110,7 +1112,7 @@ pub enum Prepared {
 
 impl McpHub {
     pub fn new(profile: &Path) -> Arc<Self> {
-        Arc::new(Self { profile: profile.to_path_buf(), inner: Mutex::new(Inner::default()), keeping: Mutex::new(()), sign_ins: SignIns::default() })
+        Arc::new(Self { profile: profile.to_path_buf(), inner: Mutex::new(Inner::default()), keeping: Mutex::new(()), editing: Mutex::new(()), sign_ins: SignIns::default() })
     }
 
     pub fn path(&self) -> PathBuf {
@@ -2067,6 +2069,11 @@ impl McpHub {
         }
     }
 
+    fn edit(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.editing.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Only under [`Self::edit`], taken before what is written was read.
     fn write_raw(&self, v: &Value) -> MiniResult<()> {
         let tmp = self.path().with_extension("json.tmp");
         let body = serde_json::to_vec_pretty(v).map_err(|e| MiniError::internal(e.to_string()))?;
@@ -2089,6 +2096,7 @@ impl McpHub {
 
     /// Add or replace a server (`PUT /api/v1/mcp/servers/{name}`).
     pub fn put_server(&self, state: &HostState, name: &str, body: &Value) -> MiniResult<Value> {
+        let _edit = self.edit();
         let existing = self.load(state);
         let mut raw = self.read_raw()?;
         let servers = raw.as_object_mut().ok_or_else(|| MiniError::invalid("mcp.json must be an object."))?.entry("mcpServers").or_insert_with(|| json!({}));
@@ -2159,6 +2167,7 @@ impl McpHub {
     }
 
     pub fn remove_server(&self, state: &HostState, name: &str) -> MiniResult<Value> {
+        let _edit = self.edit();
         let mut raw = self.read_raw()?;
         let removed = raw.get_mut("mcpServers").and_then(|s| s.as_object_mut()).and_then(|m| m.remove(name)).is_some();
         if !removed {
@@ -2176,6 +2185,7 @@ impl McpHub {
     }
 
     pub fn set_enabled(&self, state: &HostState, name: &str, enabled: bool) -> MiniResult<Value> {
+        let _edit = self.edit();
         let mut raw = self.read_raw()?;
         let entry = raw
             .get_mut("mcpServers")
@@ -2196,6 +2206,7 @@ impl McpHub {
 
     /// Turn one tool of a server off, or on again. The agent is not told of a tool that is off.
     pub fn set_tool(&self, state: &HostState, name: &str, tool: &str, on: bool) -> MiniResult<Value> {
+        let _edit = self.edit();
         let mut raw = self.read_raw()?;
         let entry = raw
             .get_mut("mcpServers")
@@ -3050,6 +3061,34 @@ mod tests {
         assert!(r.is_ok());
         let other = Err::<Value, _>(MiniError::new(ErrorCode::UpstreamError, "x").with_detail(json!({"status": 500})));
         assert!(!answered_401(&other));
+    }
+
+    /// Two windows, or two quick presses in one: each changes `mcp.json` from what it read.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn changes_to_the_servers_at_the_same_moment_are_all_kept() {
+        let (_dir, host) = crate::relay::device_tests::host().await;
+        let state = host.state.clone();
+        std::fs::write(state.mcp.path(), json!({ "mcpServers": { "notes": { "url": "https://notes.test/mcp" } } }).to_string()).unwrap();
+        let start = Arc::new(std::sync::Barrier::new(9));
+        let mut presses = Vec::new();
+        for n in 0..8 {
+            let (state, start) = (state.clone(), start.clone());
+            presses.push(std::thread::spawn(move || {
+                start.wait();
+                state.mcp.set_tool(&state, "notes", &format!("tool{n}"), false).map(|_| ())
+            }));
+        }
+        let (other, go) = (state.clone(), start.clone());
+        presses.push(std::thread::spawn(move || {
+            go.wait();
+            other.mcp.put_server(&other, "calendar", &json!({ "url": "https://calendar.test/mcp" })).map(|_| ())
+        }));
+        for press in presses {
+            press.join().unwrap().unwrap();
+        }
+        let kept: Value = serde_json::from_slice(&std::fs::read(state.mcp.path()).unwrap()).unwrap();
+        assert_eq!(kept["mcpServers"]["notes"]["disabledTools"].as_array().map(Vec::len), Some(8), "{kept}");
+        assert_eq!(kept["mcpServers"]["calendar"]["url"], "https://calendar.test/mcp");
     }
 
     #[test]

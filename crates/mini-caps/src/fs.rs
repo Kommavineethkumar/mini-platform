@@ -292,6 +292,13 @@ fn run(call: CapCall) -> MiniResult<Value> {
             if from == to {
                 return Ok(json!({ "ok": true }));
             }
+            let taken = || {
+                MiniError::new(
+                    ErrorCode::Conflict,
+                    "something already exists at the destination (pass overwrite to replace a file)",
+                )
+                .with_detail(json!({ "reason": "destination_exists" }))
+            };
             let from_md = std::fs::symlink_metadata(&from).map_err(|e| io_err(e, "path"))?;
             if from_md.is_dir() && to.starts_with(&from) {
                 return Err(MiniError::invalid("a folder cannot be moved into itself"));
@@ -300,11 +307,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 let to_md = std::fs::symlink_metadata(&to).map_err(|e| io_err(e, "path"))?;
                 // Replacing is only atomic file-over-file (what rename(2) and MoveFileEx guarantee).
                 if !opt_bool(args, "overwrite").unwrap_or(false) {
-                    return Err(MiniError::new(
-                        ErrorCode::Conflict,
-                        "something already exists at the destination (pass overwrite to replace a file)",
-                    )
-                    .with_detail(json!({ "reason": "destination_exists" })));
+                    return Err(taken());
                 }
                 if from_md.is_dir() || to_md.is_dir() {
                     return Err(MiniError::new(
@@ -321,7 +324,9 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 }
             }
             // A safe save says what it read: a file that somebody else wrote since then stays as they left it. Looked at right here,
-            // with no way to the app and back in between.
+            // with no way to the app and back in between, and by one save at a time.
+            static SAFE_SAVES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _alone = args.get("was").is_some_and(|w| !w.is_null()).then(|| SAFE_SAVES.lock().unwrap_or_else(|e| e.into_inner()));
             if let Some(was) = args.get("was").filter(|w| !w.is_null()) {
                 let now = std::fs::symlink_metadata(&to).ok().map(|md| json!({ "size": md.len(), "mtime": ms(md.modified()) }));
                 if now.is_none_or(|n| n["size"] != was["size"] || n["mtime"] != was["mtime"]) {
@@ -342,13 +347,16 @@ fn run(call: CapCall) -> MiniResult<Value> {
                     std::fs::set_permissions(&from, std::fs::Permissions::from_mode(mode)).map_err(|e| io_err(e, "file"))?;
                 }
             }
-            std::fs::rename(&from, &to).map_err(|e| {
+            let moved = if to_exists { std::fs::rename(&from, &to) } else { replace::rename_new(&from, &to) };
+            moved.map_err(|e| {
                 // EXDEV: not the same volume, which cannot be atomic. Never fall back to copy+delete.
                 if e.raw_os_error() == Some(libc::EXDEV) {
                     MiniError::invalid(
                         "the destination is on a different drive; rename needs the same one",
                     )
                     .with_detail(json!({ "reason": "cross_device" }))
+                } else if !to_exists && e.kind() == std::io::ErrorKind::AlreadyExists {
+                    taken()
                 } else {
                     io_err(e, "path")
                 }
