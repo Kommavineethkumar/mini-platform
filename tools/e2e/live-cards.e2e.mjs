@@ -3,10 +3,10 @@
 // what changed elsewhere, and the reference it keeps goes to storage. No browser is needed. KEEP=1 leaves the host up, with a chat in it
 // ("What is on my list?") whose answer offers the card. Run: node tools/e2e/live-cards.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
-import { startRealHost } from "./lib.mjs";
+import { argBinary, startRealHost } from "./lib.mjs";
 
 const AGENT = "dev.mini.agent", BOARD = "dev.mini.teamboard";
-const host = await startRealHost(process.argv[process.argv.indexOf("--binary") + 1]);
+const host = await startRealHost(argBinary());
 let failed = 0;
 const check = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e?.message ?? e).split("\n").slice(0, 6).join("\n     ")}`); } };
 const call = async (method, path, body, token = host.shellToken) => {
