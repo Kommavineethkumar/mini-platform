@@ -327,10 +327,12 @@ function drawCheck() {
 onPress("start", () => edit("reviews", { given: { name: `Review of ${new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })}`, began: today(), due: inDays(14) }, title: "Start a review", why: "Everybody who says yes for a system finds their lines here.", then: () => show("check") }));
 
 // Opening and reminders
+/** A colleague's is not in the list while "Only mine" is on. */
+const everybody = () => { if (mine) save("mine", mine = false); };
 function openRecord(table, r) {
   if (table === "systems") pick("system", r.id);
   else if (table === "access") pick("who", r.who);
-  else show(table === "asks" ? "asks" : "check");
+  else { if (table === "asks" && !isMe(systemOf(r).owner) && !isOwn(r)) everybody(); show(table === "asks" ? "asks" : "check"); }
 }
 const widget = (own) => {
   const waiting = own("asks").filter((r) => r.state === "Waiting"), yours = waiting.filter(forYes), hand = byHand().filter((x) => !x.demo).length;

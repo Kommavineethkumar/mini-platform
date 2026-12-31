@@ -228,8 +228,10 @@ $("usual").addEventListener("click", () => { const added = USUAL.map(([job, part
 $("before").addEventListener("click", () => { day = addDays(day, -1); redraw(); });
 $("after").addEventListener("click", () => { day = addDays(day, 1); redraw(); });
 $("read").addEventListener("click", haveRead);
+/** A colleague's is not in the list while "Only mine" is on. */
+const everybody = () => { if (mine) save("mine", mine = false); };
 function openRecord(table, r) {
-  if (table === "notes") { looked = r.id; return show("notes"); }
+  if (table === "notes") { looked = r.id; if (r.who && !isMe(r.who)) everybody(); return show("notes"); }
   if (table === "reads") return show("notes");
   // A job that is not for today: the last day it was for, or else the job itself.
   const j = table === "jobs" ? r : TABLES.jobs.get(r.job), on = j && [0, -1, -2, -3, -4, -5, -6].map(inDays).find((d) => isFor(j, d));
