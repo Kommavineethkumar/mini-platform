@@ -25,7 +25,7 @@ export interface IcsRead {
   events: IcsEvent[];
   /** What was in the file and is not in `events`, each with why. */
   skipped: IcsSkipped[];
-  /** How many events had a title or notes cut to the length Schedule keeps. */
+  /** How many events had a title, notes or a list of people cut to what Schedule keeps. */
   shortened: number;
   /** What the file calls this calendar, when it says. */
   name?: string;
@@ -436,6 +436,9 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   });
 }
 
+/** The start of a text, never ending in half a character. */
+const cut = (s: string, most: number): string => s.slice(0, most).replace(/[\ud800-\udbff]$/, "");
+
 /** One VEVENT's lines as an event, or why it cannot be kept. */
 function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
   const one = (name: string) => lines.find((l) => l.name === name);
@@ -475,7 +478,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
 
     let shortened = false;
     let title = text("SUMMARY").replace(/\s+/g, " ").trim() || "Untitled event";
-    if (title.length > LIMITS.title) { title = title.slice(0, LIMITS.title); shortened = true; }
+    if (title.length > LIMITS.title) { title = cut(title, LIMITS.title); shortened = true; }
     const url = one("URL")?.value.trim() ?? "";
     const place = text("LOCATION").replace(/\s+/g, " ").trim();
     // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
@@ -486,15 +489,16 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (where && where.length < place.length) notes = notes ? `${place}\n${notes}` : place;
     // A link Schedule cannot use as a join link (not https) is kept where it can still be read.
     if (url && url !== link) notes = notes ? `${notes}\n${url}` : url;
-    if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
+    if (notes.length > LIMITS.notes) { notes = cut(notes, LIMITS.notes); shortened = true; }
     const organizer = one("ORGANIZER");
     const own = organizer?.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
     const eventHost = own ?? host;
     const attendees = new Map<string, Person>();
     for (const l of lines) if (l.name === "ATTENDEE") { const p = personFrom(l); if (p && p.id !== eventHost.id) attendees.set(p.id, p); }
+    if (attendees.size > LIMITS.attendees) shortened = true;
     const kind = one("X-MINI-KIND")?.value.trim().toLowerCase();
     const value: ScheduleEvent = {
-      title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()],
+      title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()].slice(0, LIMITS.attendees),
       ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}), ...rule, ...clock, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
     };
     const problem = eventProblem(value);

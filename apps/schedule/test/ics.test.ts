@@ -1,7 +1,7 @@
 // Calendar files (.ics, RFC 5545): what Schedule writes, what it reads back, and what it says about the rest.
 import { describe, expect, it } from "vitest";
 import { ICS_LIMITS, foldLine, parseIcs, planImport, skippedSaid, toIcs, type IcsEvent, type IcsRead } from "../src/ics";
-import { expandEvents, type Person, type ScheduleEvent } from "../src/model";
+import { LIMITS, expandEvents, type Person, type ScheduleEvent } from "../src/model";
 
 const on = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const rico: Person = { id: "u1", name: "Rico" };
@@ -238,6 +238,19 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(out.events[0]?.value.notes).toHaveLength(2000);
     expect(out.events[1]?.value).toMatchObject({ notes: "See\nhttp://plain.example.com/x" });
     expect(out.events[1]?.value.link).toBeUndefined();
+  });
+
+  it("keeps a meeting with more people than Schedule lists, with the first of them, and counts it as shortened", () => {
+    const people = Array.from({ length: LIMITS.attendees + 6 }, (_, i) => `ATTENDEE;CN=Person ${i}:mailto:p${i}@example.com`);
+    const out = read(calendar(...vevent("UID:a", "SUMMARY:All hands", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", ...people)));
+    expect(out.skipped).toEqual([]);
+    expect(out.shortened).toBe(1);
+    expect(out.events[0]?.value.attendees.map((p) => p.name)).toEqual(Array.from({ length: LIMITS.attendees }, (_, i) => `Person ${i}`));
+  });
+
+  it("does not cut a title in the middle of an emoji", () => {
+    const out = read(calendar(...vevent("UID:a", `SUMMARY:${"x".repeat(LIMITS.title - 1)}🎉 party`, "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z")));
+    expect(out.events[0]?.value.title).toBe("x".repeat(LIMITS.title - 1));
   });
 
   it("refuses a file that is not a calendar, is empty, or is too large, without reading events from it", () => {
