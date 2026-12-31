@@ -3294,13 +3294,6 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         if t.approval_status == "approved" {
             t.approval_status = if t.risk == Risk::High { "pending" } else { "none" }.into();
         }
-        // High risk waits for its approval from the start, on a new task and on one that becomes it; what is high risk no
-        // more waits for one that nobody could give.
-        match (t.risk, t.approval_status.as_str()) {
-            (Risk::High, "none") => t.approval_status = "pending".into(),
-            (Risk::Low | Risk::Medium, "pending") => t.approval_status = "none".into(),
-            _ => {}
-        }
         t.approved_by = None;
         t.approved_at = None;
     }
