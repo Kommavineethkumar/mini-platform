@@ -21,7 +21,7 @@ import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { descendants, isBox, isConnector, isOpaque, isPlaceholderBox, shifted, toLocal, topLevel, transact, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
-import { loopBacks } from "./loops";
+import { backsOver, loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
 import { checkedIn, type Checked } from "./checklist";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
@@ -738,13 +738,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const lamps = useRef(new Map<string, { x: number; y: number; r: number; strength: number; colour: string }>());
   const lampsAt = useRef(0);
   // Loops (Labs): which lines go back, worked out once for each doc (the walk reads every connector).
-  const loopsSeen = useRef<{ doc: Doc; backs: ReadonlySet<ShapeId> } | null>(null);
+  const loopsSeen = useRef<{ doc: Doc; backs: ReadonlySet<ShapeId>; beside: Layout["beside"] } | null>(null);
   const loopsNow = (layout: Layout): ReadonlySet<ShapeId> | null => {
-    if (!host.loopsRef?.current) { loopsSeen.current = null; return null; }
+    if (!host.loopsRef?.current) { loopsSeen.current = null; layout.beside = null; return null; }
     const seen = loopsSeen.current;
-    if (seen && seen.doc === layout.doc) return seen.backs;
+    if (seen && seen.doc === layout.doc) { layout.beside = seen.beside; return seen.backs; }
     const backs = loopBacks(layout.doc, (id) => layout.bounds(id));
-    loopsSeen.current = { doc: layout.doc, backs };
+    layout.beside = null;
+    layout.beside = backsOver(layout.doc, backs, (id) => layout.path(id), (id) => layout.bounds(id));
+    loopsSeen.current = { doc: layout.doc, backs, beside: layout.beside };
     return backs;
   };
   // Frame tallies (Labs): what each frame holds, counted once for each doc, and when each count last changed, so it pulses.

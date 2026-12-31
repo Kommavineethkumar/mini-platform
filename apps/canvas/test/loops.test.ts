@@ -1,10 +1,10 @@
 // Loops (Labs): which lines of a diagram go back to an earlier step, decided the same way on every board, and that the
 // painter draws such a line dashed and quieter, with a turning-arrow mark instead of nothing at its middle.
 import { describe, expect, it } from "vitest";
-import { LOOP_ALPHA, LOOP_MARK, loopBacks, loopsLab } from "../src/loops";
+import { backsOver, LOOP_ALPHA, LOOP_BESIDE, LOOP_MARK, loopBacks, loopsLab } from "../src/loops";
 import type { Connector, Doc, Rect, Shape, ShapeId } from "../src/model";
 import { draw } from "../src/render";
-import { Layout } from "../src/spatial";
+import { hitTest, Layout } from "../src/spatial";
 import { FIXED_PALETTE, connector, recorder, rect, sceneOf } from "./fixtures/boards";
 
 const id = (s: string) => s as ShapeId;
@@ -75,5 +75,25 @@ describe("loops", () => {
     expect(marked.some((c) => c.op === "=globalAlpha" && c.args[0] === LOOP_ALPHA)).toBe(true);
     expect(marked.filter((c) => c.op === "arc" && c.args[2] === LOOP_MARK).length).toBe(1);
     expect(plain.filter((c) => c.op === "arc" && c.args[2] === LOOP_MARK).length).toBe(0);
+  });
+
+  it("draws the way back beside the way there when two shapes point at each other, and it is pressed where it is drawn", () => {
+    const doc = flow(), layout = new Layout(doc), backs = loopBacks(doc, boxes(doc));
+    const there = layout.path(id("l:1"))?.points ?? [], over = layout.path(id("l:3"))?.points ?? [];
+    expect([...over].reverse()).toEqual(there);
+    layout.beside = backsOver(doc, backs, (s) => layout.path(s), (s) => layout.bounds(s));
+    expect([...layout.beside.keys()]).toEqual(["l:3"]);
+    const back = layout.path(id("l:3"))?.points ?? [];
+    expect(back.map((p) => Math.abs(p.x - (there[0]?.x ?? 0)))).toEqual([LOOP_BESIDE, LOOP_BESIDE]);
+    expect(back.map((p) => p.y)).toEqual(over.map((p) => p.y));
+    expect(layout.path(id("l:1"))?.points).toEqual(there);
+    const mid = ((back[0]?.y ?? 0) + (back[1]?.y ?? 0)) / 2;
+    expect(hitTest(layout, back[0]?.x ?? 0, mid)).toBe("l:3");
+    expect(hitTest(layout, there[0]?.x ?? 0, mid)).toBe("l:1");
+  });
+
+  it("leaves a way back that has a side of its own where it is", () => {
+    const doc = flow({ from: { shape: id("a:2"), side: "right" }, to: { shape: id("a:1"), side: "right" } }), layout = new Layout(doc);
+    expect(backsOver(doc, loopBacks(doc, boxes(doc)), (s) => layout.path(s), (s) => layout.bounds(s)).size).toBe(0);
   });
 });

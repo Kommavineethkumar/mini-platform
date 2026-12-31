@@ -9,7 +9,8 @@
 // walk's path is the one that goes back. Every board works it out the same way from the same doc, so collaborators see
 // the same lines marked.
 import { hopsOf } from "./flow";
-import { isBox, isConnector, type Doc, type Rect, type ShapeId } from "./model";
+import { attached, isBox, isConnector, type Doc, type Rect, type ShapeId } from "./model";
+import type { Pt } from "./transform";
 
 /** The Canvas app's own Labs switch (manifest setting `labsLoops`): only an explicit `true` turns it on. */
 export const loopsLab = (settings: unknown): boolean =>
@@ -20,6 +21,8 @@ export const LOOP_ALPHA = 0.72;
 /** The radius its corners are softened to, and the size of the turning-arrow mark, in screen pixels. */
 export const LOOP_ROUND = 14;
 export const LOOP_MARK = 6;
+/** How far beside the forward line its answer is drawn, in canvas units, when both would run over the same way. */
+export const LOOP_BESIDE = 12;
 /** Boards with more arrowed lines than this are not looked at: the walk is quick, but such a board is not one diagram. */
 export const LOOP_MAX_LINES = 2000;
 
@@ -71,4 +74,30 @@ export function loopBacks(doc: Doc, where: (id: ShapeId) => Rect | undefined): S
     }
   }
   return backs;
+}
+
+/**
+ * The lines of `backs` that would lie right over another line between the same two shapes, and how far to the side to draw
+ * each: two shapes that point at each other are the smallest loop, and the way back has to be seen beside the way there.
+ */
+export function backsOver(doc: Doc, backs: ReadonlySet<ShapeId>, path: (id: ShapeId) => { points: readonly Pt[] } | undefined, where: (id: ShapeId) => Rect | undefined): Map<ShapeId, number> {
+  const out = new Map<ShapeId, number>();
+  if (!backs.size) return out;
+  const ends = (id: ShapeId): [ShapeId, ShapeId] | null => {
+    const s = doc.get(id);
+    return isConnector(s) && attached(s.from) && attached(s.to) ? [s.from.shape, s.to.shape] : null;
+  };
+  const pair = ([a, b]: [ShapeId, ShapeId]) => (a < b ? `${a} ${b}` : `${b} ${a}`);
+  const wanted = new Set([...backs].flatMap((id) => { const e = ends(id); return e ? [pair(e)] : []; })), forward = new Map<string, ShapeId[]>();
+  for (const [id] of doc) { const e = ends(id), k = e && pair(e); if (k && wanted.has(k) && !backs.has(id)) forward.set(k, [...(forward.get(k) ?? []), id]); }
+  const over = (a: readonly Pt[], b: readonly Pt[]) => a.length === b.length && a.every((p, i) => { const q = b[i]; return !!q && Math.hypot(p.x - q.x, p.y - q.y) < 1; });
+  for (const id of backs) {
+    const e = ends(id), mine = path(id)?.points;
+    if (!e || !mine) continue;
+    if (!(forward.get(pair(e)) ?? []).some((f) => { const p = path(f)?.points; return !!p && (over(mine, p) || over(mine, [...p].reverse())); })) continue;
+    // Never past the edge of a small shape.
+    const sides = e.flatMap((s) => { const r = where(s); return r ? [r.w, r.h] : []; });
+    out.set(id, Math.min(LOOP_BESIDE, Math.min(...sides) / 4));
+  }
+  return out;
 }

@@ -224,6 +224,24 @@ export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY)
   return { points, ...ends, ...(curve ? { curve } : {}), mid, bounds: { x: lx0 - pad, y: top, w: lx1 - lx0 + pad * 2, h: bottom - top } };
 }
 
+const beside = new WeakMap<ConnectorPath, ConnectorPath>();
+
+/**
+ * `line` run `by` to the side of itself, each end moved along the edge it sits on, so it stands next to a line that runs the
+ * same way back. Lines that go round, or are held at a point, are left as they are.
+ */
+export function besidePath(line: ConnectorPath, route: Route, by: number): ConnectorPath {
+  const had = beside.get(line);
+  if (had) return had;
+  const { from, to } = line, a = from.dir, b = to.dir;
+  if (!a || !b || line.d !== undefined) return line;
+  const f: Anchor = { ...from, p: { x: from.p.x - a.y * by, y: from.p.y + a.x * by } }, t: Anchor = { ...to, p: { x: to.p.x + b.y * by, y: to.p.y - b.x * by } };
+  const curve = line.curve ? curveBetween(f, t) : undefined, points = curve ? curvePoints(curve) : routeBetween(f, t, route);
+  const out: ConnectorPath = { ...line, from: f, to: t, points, ...(curve ? { curve } : {}), mid: pointAlong(points) };
+  beside.set(line, out);
+  return out;
+}
+
 /**
  * `boxAt` for a doc whose transforms are known (a `World`): connectors and missing shapes are not boxes. An element of a
  * kind this build does not know is one when it has a usable box, so a line drawn to it by a newer build still lands on it.

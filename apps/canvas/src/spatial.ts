@@ -5,7 +5,7 @@ import type { Outline } from "@mini/boardkit";
 import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { linePx, radiusOf } from "./drawStyle";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
-import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
+import { besidePath, boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
 import {
   FILLS, buildTree, getDocDelta, isBox, isConnector, isOpaque, isPlaceholderBox, updateTree,
   type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World,
@@ -735,7 +735,14 @@ export class Layout implements World {
   }
 
   /** A connector's line in canvas coordinates, or undefined when it cannot be drawn (an end's shape is missing). */
-  path(id: ShapeId): ConnectorPath | undefined { return this.lines.get(id); }
+  path(id: ShapeId): ConnectorPath | undefined { return this.besides(id, this.lines.get(id)); }
+  /** Lines that would lie over the one they answer, and how far to the side each runs instead (Labs, loops.ts `backsOver`). */
+  beside: ReadonlyMap<ShapeId, number> | null = null;
+  /** `line` as it is drawn: to the side when it is one of `beside`. */
+  besides<L extends ConnectorPath | null | undefined>(id: ShapeId, line: L): L | ConnectorPath {
+    const by = line && this.beside?.get(id), c = by ? this.doc.get(id) : undefined;
+    return line && by && c && isConnector(c) ? besidePath(line, c.route, by) : line;
+  }
   /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
   textRect(id: ShapeId): Rect | undefined {
     const line = this.lines.get(id);

@@ -1670,7 +1670,7 @@ export function draw(
   const boundsOf = (id: ShapeId): Rect | undefined => { const p = hasMoved ? moved.get(id) : undefined; return p ? placedBounds(p) : layout.bounds(id); };
   const growing = scene.growing;
   const lineOf = (id: ShapeId): ConnectorPath | null | undefined => {
-    const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? p.path : null) : layout.path(id), part = growing?.get(id);
+    const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? layout.besides(id, p.path) : null) : layout.path(id), part = growing?.get(id);
     if (!line || part === undefined) return line;
     const { curve: _whole, ...rest } = line;
     return { ...rest, points: partLine(line.points, part) };
