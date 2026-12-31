@@ -199,7 +199,7 @@ describe("without a connection", () => {
     await b.api.board();
     expect(p.tasks[0]).toMatchObject({ title: "a, sooner", notes: "By Friday", due: "2027-01-04", column: "todo", fields: { points: 3 } });
     expect(b.now().waiting.size).toBe(0);
-    expect(b.now().refused).toMatchObject([{ task: "a", patch: { column: "doing" }, why: "This task is blocked by unfinished dependencies." }, { task: "a", patch: { fields: { size: "big" } }, why: "This board has no field 'size'." }]);
+    expect(b.now().refused).toMatchObject([{ task: "a", patch: { column: "doing" }, why: "This task is blocked by unfinished dependencies." }, { task: "a", patch: { fields: { size: "big" } }, why: "A detail that was filled in is no longer on this board." }]);
     p.held = false;
     await b.useMine(b.now().refused[0]!.id);
     expect(p.tasks[0]!.column).toBe("doing");
@@ -215,7 +215,7 @@ describe("without a connection", () => {
     await b.read().catch(() => {}); await b.read();
     const made = p.tasks.filter((x) => x.title === "Leaflet");
     expect(made).toMatchObject([{ notes: "Both sides", column: "doing", due: "2027-03-01" }]);
-    expect(b.now()).toMatchObject({ count: 0, refused: [{ task: made[0]?.id, why: "This board has no field 'gone'." }] });
+    expect(b.now()).toMatchObject({ count: 0, refused: [{ task: made[0]?.id, why: "A detail that was filled in is no longer on this board." }] });
     expect(p.said.map((c) => [c.taskId, c.body])).toEqual([[made[0]?.id, "Ask Eva"]]);
   });
 

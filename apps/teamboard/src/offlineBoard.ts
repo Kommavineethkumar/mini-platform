@@ -204,6 +204,12 @@ function clashIn(e: unknown, op: Pick<ChangeOp, "patch">): Pick<Refusal, "why" |
   const theirs = field === "fields" && isObj(mine) ? Object.fromEntries(Object.keys(mine).map((f) => [f, (detail?.current as Record<string, unknown> | null)?.[f] ?? null])) : detail?.current ?? null;
   return { why: "A teammate changed it first.", field, mine, theirs, ...(field === "assignee" && label ? { mineLabel: label } : {}) };
 }
+/** Why the Portal did not take it, for a person: its own words name a column or a field that is gone by an id. */
+function whyNot(e: unknown, patch: TaskPatch, b: BoardData): string {
+  if (patch.column !== undefined && !b.board.columns.some((c) => c.id === patch.column)) return "The column it was put in is no longer on this board.";
+  if (codeOf(e) === "invalid_input" && Object.keys(patch.fields ?? {}).some((f) => !b.board.fields?.some((d) => d.id === f || d.name.toLowerCase() === f.toLowerCase()))) return "A detail that was filled in is no longer on this board.";
+  return trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.";
+}
 /** Each part of a change on its own, custom fields one by one. */
 function apart(op: ChangeOp): ChangeOp[] {
   const had = (op.base.fields ?? {}) as Record<string, unknown>;
@@ -478,7 +484,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         const pieces = apart(op);
         if (pieces.length > 1) return sendApart(op, pieces, there);
       }
-      const why = trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.";
+      const why = whyNot(e, op.kind === "add" ? op.input as TaskPatch : op.patch, fresh);
       await refuse({ why, ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch, base: op.base }) });
       return true;
     }
@@ -507,7 +513,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         there.board = { ...there.board, tasks: there.board.tasks.map((x) => (x.id === t.id ? t : x)) };
       } catch (e) {
         if (notNow(e)) throw e;
-        no = { task: op.id, ...(clashIn(e, piece) ?? { why: trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.", patch: piece.patch, base: piece.base }) };
+        no = { task: op.id, ...(clashIn(e, piece) ?? { why: whyNot(e, piece.patch, there.board), patch: piece.patch, base: piece.base }) };
       }
       let same = false;
       await change((k) => {

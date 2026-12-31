@@ -70,6 +70,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what was changed offline is sent, or sa
   expect(there).toMatchObject({ column: "todo", notes: "From the train", commentCount: 1 });
   // What has no place any more is said, each with its words, and nothing else.
   expect(refused.map((r) => [r.title, r.patch ?? r.say?.body])).toEqual([["Gone", { notes: "Ask Eva first" }], ["Three", { column: "review", index: 0 }], ["Mine", { column: "review" }], ["Gone", "Eva says yes"]]);
+  expect(refused.slice(1, 3).map((r) => r.why)).toEqual(Array(2).fill("The column it was put in is no longer on this board."));
 }, 240_000);
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("somebody who may only view the board by the time they are back loses no words, and changes nothing", async () => {
