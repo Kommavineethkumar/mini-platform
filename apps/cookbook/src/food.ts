@@ -109,12 +109,25 @@ const ALIKE: Record<string, string> = Object.fromEntries(Object.entries({
 }).flatMap(([one, others]) => others.split(", ").map((o) => [o, one])));
 export const alike = (key: string): string => (Object.hasOwn(ALIKE, key) ? ALIKE[key] as string : key);
 
+/** Remembers what `work` made of a text. The same few foods are asked for again and again, by every dish and for every thing at home. */
+export function kept<T>(work: (text: string) => T, most = 5000): (text: string) => T {
+  const had = new Map<string, T>();
+  return (text) => {
+    const was = had.get(text);
+    if (was !== undefined) return was;
+    if (had.size >= most) had.clear();
+    const made = work(text);
+    had.set(text, made);
+    return made;
+  };
+}
+
 /** Two names with one key are one thing on the list: "Onions" and "onion", "Cilantro" and "coriander". */
-export function foodKey(name: string): string {
+export const foodKey = kept((name: string): string => {
   const words = wordsOf(shopName(name));
   const last = words.pop();
   return last ? alike([...words, singular(last)].join(" ")) : name.trim().toLowerCase();
-}
+});
 
 /** "tinned tomatoes", "canned black beans", "beans in a tin". */
 const IN_TIN = /^(?:\S+ )?(?:tinned|canned|jarred)\b|\bin a (?:tin|can|jar)$/i;

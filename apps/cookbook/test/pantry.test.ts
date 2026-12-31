@@ -2,7 +2,9 @@
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
-import { covers, useText } from "../src/pantry";
+import type { DishRow } from "../src/dish";
+import { kept } from "../src/food";
+import { cookNow, covers, maybeHome, useText } from "../src/pantry";
 import worker, { type Actions } from "../src/worker";
 import { mismatch } from "./schema";
 
@@ -86,4 +88,18 @@ describe("shopping with something at home", () => {
 it("leaves a list it cannot read as it is", async () => {
   host.kv.set("pantry", [5]);
   expect(await refusal("cookbook.pantry.add.v1", { text: "rice" })).toContain("What you have at home could not be read."); expect(host.kv.get("pantry")).toEqual([5]);
+});
+
+it("asks once whether a food is at home, however many dishes need it", () => {
+  let asked = 0;
+  const things = ["red lentils", "rice"].map((name, i) => ({ id: `t${i}`, at: i, use: "2026-12-20", get name() { asked++; return name; } }));
+  const dishes = Array.from({ length: 300 }, (_, i): DishRow => ({ id: `d${i}`, name: `Dish ${i}`, serves: 2, minutes: 20, tags: [], items: ["lentils", "basmati rice", "carrots", "salt"] }) as unknown as DishRow);
+  expect(cookNow(dishes, ["salt"], things, "2026-12-20")[0]).toMatchObject({ missing: ["carrots"], soon: ["red lentils", "rice"] });
+  expect(maybeHome(dishes, ["salt"], things, 5)).toEqual(["Carrots"]);
+  expect(asked).toBeLessThan(50);
+});
+it("forgets what it remembered when that is too much, and says the same again", () => {
+  const done: string[] = [], up = kept((t) => { done.push(t); return t.toUpperCase(); }, 2);
+  expect(["a", "a", "b", "c", "a", "a"].map(up)).toEqual(["A", "A", "B", "C", "A", "A"]);
+  expect(done).toEqual(["a", "b", "c", "a"]);
 });
