@@ -853,6 +853,14 @@ export function App() {
   // The line on its page a PDF was left at (spot.ts), not while something of its own is over the pages.
   const spot = useSpot({ session, view, shown: view === "page" ? ready : reflowOn, off: presenting || fill.on || cover.on || draw.on, placed: () => !!places.pinned, pages: pagesHandle, stage: scroller, block: blockTarget });
 
+  // The file has more or fewer pages than when it was left: a page kept for the one before is offered, not gone to, as it may be another PDF.
+  useEffect(() => {
+    const left = s.status === "ready" ? session.leftAt : null;
+    if (!left) return;
+    const generation = s.generation, to = Math.min(left.page, s.pages);
+    if (to > 1) return offerAction(`This PDF has changed. You were on page ${left.page} of ${left.pages}.`, `Go to page ${to}`, () => { if (session.state.generation === generation) session.goto(to); });
+  }, [s.generation, s.status]);
+
   // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
   // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.

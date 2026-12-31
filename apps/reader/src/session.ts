@@ -112,6 +112,8 @@ export class ReaderSession {
   askedFor = "";
   /** Why the open PDF opened at its page: one was asked for, the library had one, or it was never read before. */
   startedAt: "asked" | "saved" | "first" = "first";
+  /** The PDF has another number of pages than when it was left past its first page: it opens at its start, and where the person was is offered. */
+  leftAt: { page: number; pages: number } | null = null;
   private failedWorkspaceRead?: { generation: number; correctable: boolean; missing: boolean };
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
@@ -516,6 +518,7 @@ export class ReaderSession {
     this.heldOpen = null;
     this.changedOutside = false; this.found = this.passed = null; this.replaced = null;
     this.askedFor = "";
+    this.leftAt = null;
     this.requestedPage = page;
     this.saveTo = null;
     this.filePlace = null; this.bytesId = null;
@@ -582,7 +585,7 @@ export class ReaderSession {
     if (stale()) return this.state;
     let savedPage = 1;
     let rotation: Rotation = 0;
-    let positionKnown = false, read = false;
+    let positionKnown = false, read = false, left: { page: number; pages: number } | null = null;
     this.rotationKnown = false;
     const saveTo = this.saveTo;
     if (this.state.path && saveTo) {
@@ -601,6 +604,7 @@ export class ReaderSession {
           this.rotationKnown = true;
           read = !!rec;
           if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
+          else if (rec && rec.page > 1) left = { page: rec.page, pages: rec.pages };
         }
       } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
       if (stale()) return this.state;
@@ -621,6 +625,7 @@ export class ReaderSession {
     const start = requested ?? savedPage;
     this.startedAt = requested !== undefined ? "asked" : read || !positionKnown ? "saved" : "first";
     this.requestedPage = undefined;
+    this.leftAt = start === 1 && requested === undefined ? left : null;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
     // What a PDF with a password says of itself stays behind it: its title would stand on the start screen, in widgets and in the log.

@@ -405,6 +405,32 @@ describe("a PDF that was renamed", () => {
   });
 });
 
+describe("a PDF that was saved again with more or fewer pages", () => {
+  const left = async (page: number, pages: number, at: Record<string, unknown> = {}) => {
+    await open({ path: "plants.pdf" }); await flush();
+    fx.records = [{ path: "papers/paper.pdf", page, pages, progress: 0.5, title: "A paper" }]; fx.toasts.length = 0; fx.offers.length = 0;
+    await open({ path: "papers/paper.pdf", ...at });
+  };
+  it("offers the page the person was on, and goes there on a press", async () => {
+    await left(4, 9);
+    expect([stub.props?.view.page, fx.toasts, fx.offers]).toEqual([1, ["This PDF has changed. You were on page 4 of 9."], ["Go to page 4"]]);
+    await undo();
+    expect(stub.props?.view.page).toBe(4);
+    await open({ path: "plants.pdf" });
+    fx.toasts.length = 0;
+    await open({ path: "papers/paper.pdf" });
+    expect([stub.props?.view.page, fx.toasts]).toEqual([4, []]);
+  });
+  it("offers its last page when it is shorter now, and nothing when it was left at its start or a page was asked for", async () => {
+    await left(8, 9);
+    expect(fx.offers).toEqual(["Go to page 5"]);
+    await left(1, 9);
+    expect(fx.toasts).toEqual([]);
+    await left(4, 9, { page: 2 });
+    expect([stub.props?.view.page, fx.toasts]).toEqual([2, []]);
+  });
+});
+
 describe("another PDF under the name of one that was marked", () => {
   const OTHER = ["Swifts sleep on the wing and spend ten months of the year without landing anywhere at all.", "They return to the same nest each May, a week later when the spring was a cold one.", "Counting them at dusk along a street is the easiest way to know how they do."].map((l) => ({ lines: [l] }));
   const FIRST = "papers/paper.pdf", ASIDE = "papers/paper.pdf/paper (earlier).pdf", drawn = (path: string) => ((fx.kv.get(drawKey("ws-a", path)) as { marks?: { id: string }[] } | undefined)?.marks ?? []).map((m) => m.id);
