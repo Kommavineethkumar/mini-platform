@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { COLLAB_LIMITS, personalCollabScope } from "@mini/types";
 import { createCollabRoom } from "../src/collab";
 import { bindReadOnly } from "../src/collabUi";
-import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, isCollabPermissionError, isMiniError } from "../src/errors";
+import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, isCollabPermissionError, isMiniError, MiniApiError } from "../src/errors";
 import { createMini } from "../src/mini";
 import { fakeCollabDriver, fakeCollabHost, makeFetch, makeShell, teamScope, tick } from "./harness";
 
@@ -30,6 +30,17 @@ describe("write guards", () => {
       expect(d.sends).toHaveLength(0);
       expect(room.entries()).toEqual([]);
     }
+  });
+
+  it("whoever is taken out of the workspace while a change is on its way hears that, and no id", async () => {
+    const { project: _, ...label } = teamScope("member").label, scope = { ...teamScope("member"), kind: "workspace" as const, key: "w:acct_1/org_1/ws_1", label };
+    const h = fakeCollabHost(scope), d = fakeCollabDriver();
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { driver: (ctx) => ({ ...d.factory(ctx), send: async () => {
+      // As the shell sends it then: the account lists the workspace no more, so its name is not known.
+      h.setScope({ ...scope, label: { workspace: `acct_1/${scope.workspaceId}` }, capabilities: { ...scope.capabilities, canRead: false } });
+      throw new MiniApiError("forbidden", "Not a member.", 403);
+    } }), presenceMs: 0 });
+    expect((await caught(room.update("c1", { title: "x" }))).message).toBe("You no longer have access to this workspace. Ask a workspace admin to add you again.");
   });
 
   it("#5 arrange rejects with action 'arrange' while update still works under a split policy", async () => {

@@ -1837,9 +1837,11 @@ const COLLAB_ENCODER = new TextEncoder();
 const byteLength = (s: string): number => COLLAB_ENCODER.encode(s).length;
 
 function permissionError(action: "write" | "arrange", scope: CollabScope): CollabPermissionError {
-  const where = scope.label.project || scope.label.workspace || "this workspace";
+  // Removed from it, this device no longer knows its name, and the label is its id.
+  const { project, workspace } = scope.label, where = project || (workspace && !workspace.endsWith(scope.workspaceId) ? workspace : "this workspace");
   const who = scope.kind === "project" ? "a project manager" : "a workspace admin";
-  const text = action === "write"
+  const text = !scope.capabilities.canRead ? `You no longer have access to ${scope.kind === "project" && !project ? "this project" : where}. Ask ${who} to add you again.`
+    : action === "write"
     ? `You have view-only access to ${where} (${scope.role}). Ask ${who} for edit access.`
     : `Your role in ${where} (${scope.role}) cannot rearrange the shared layout. Ask ${who} for access, or arrange your personal view instead.`;
   return new CollabPermissionError(action, scope.role, scope.kind, text);
