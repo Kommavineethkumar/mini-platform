@@ -90,6 +90,17 @@ describe("a tab whose panes type together", () => {
   });
 });
 
+describe("a command put at the prompt from the history", () => {
+  it("brings no control characters: a program can report a command that would run itself, or get out of the paste", async () => {
+    const { ws, s } = await setup("$ ");
+    s.insert("git status\x0f"); // Ctrl+O starts the line in bash, as Enter does
+    expect(ws.input()).toBe("git status");
+    ws.recv("\x1b[?2004h"); await flush();
+    s.insert("ls\x1b[201~\x0f");
+    expect(ws.input()).toBe("git status\x1b[200~ls[201~\x1b[201~");
+  });
+});
+
 describe("links", () => {
   it("a link with other words over it opens with the same key as any link, through Mini, and says where it goes", async () => {
     const asked = vi.fn(() => true), opened = vi.fn();
