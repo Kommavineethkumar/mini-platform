@@ -72,3 +72,11 @@ describe.each(FORMS)("%s", (_name, form, label, value) => {
     if (value !== true) expect(now).toBe(value);
   });
 });
+
+it("tells what a search among many shared things finds, while the keyboard stays in the field", async () => {
+  await show(<GoesDialog row={row} rows={[row, ...Array.from({ length: 10 }, (_, i) => ({ ...rope, key: `r${i}`, item: { ...rope.item, name: `Rope ${i}` } }))]} onSave={save} onClose={closed} />);
+  const told = () => [...document.querySelectorAll('[role="dialog"] .sr-only[role="status"]')].map((e) => e.textContent).filter(Boolean);
+  expect(told()).toEqual([]);
+  await set("Search what the team shares", "rope 7"); expect(told()).toEqual(["1 thing found"]);
+  await set("Search what the team shares", "boat"); expect(told()).toEqual(["Nothing fits."]);
+});

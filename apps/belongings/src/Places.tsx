@@ -119,6 +119,7 @@ export function MoveDialog({ place, places, currency, onSave, onClose }: { place
         </div>
         <fieldset class="bl-field"><legend class="lbl">Which things</legend>
           {place.things.length >= SEARCH_FROM && <SearchField label={`Search in ${placeName(place)}`} placeholder="Search" value={query} onInput={setQuery} />}
+          <span class="sr-only" role="status">{!query.trim() ? "" : shown.length ? `${thingsText(shown.length)} found` : "Nothing fits."}</span>
           {shown.length > 1 && <div class="bl-all"><Checkbox checked={all} onChange={(on) => put(shown.map((t) => t.id), on)} label={query.trim() ? `All ${shown.length} found` : `All ${shown.length}`} /></div>}
           <div class="bl-picks bl-move">{shown.map((t) => <Checkbox key={t.id} checked={picks.has(t.id)} onChange={(on) => put([t.id], on)} label={t.name} sub={[[t.maker, t.model].filter(Boolean).join(" "), t.price ? sayMoney(toKept(t.price), currency) : "", t.lent && `lent to ${t.lent.to}`].filter(Boolean).join(", ") || undefined} />)}</div>
           {shown.length === 0 && <p class="hint">Nothing fits.</p>}

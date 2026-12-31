@@ -179,6 +179,7 @@ export function GoesDialog({ row, rows, onSave, onClose }: { row: Row; rows: rea
       check={() => (!picks.length && !row.goes ? "Pick at least one thing." : "")}>
       {() => <>
         {all.length > 8 && <SearchField label="Search what the team shares" placeholder="Search" value={query} onInput={setQuery} />}
+        <span class="sr-only" role="status">{!query.trim() ? "" : shown.length ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : "Nothing fits."}</span>
         <fieldset class="bl-field"><legend class="lbl">Things</legend>
           <div class="bl-picks">{shown.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} disabled={full && !picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
           {shown.length === 0 && <p class="hint">{all.length ? "Nothing fits." : "Everything else goes with something already."}</p>}</fieldset>
