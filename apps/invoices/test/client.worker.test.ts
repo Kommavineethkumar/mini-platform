@@ -146,3 +146,25 @@ describe("finding the invoices of a client who is called something else now", ()
     expect(await ids("tern")).toEqual(["2026-003"]);
   });
 });
+
+describe("undo of an invoice for a client who was removed", () => {
+  const kept = async () => (await run("invoices.setup.v1", {})).clients.map((c) => [c.name, c.address]);
+  it("takes them off the list again, though an earlier invoice is for them", async () => {
+    await sent("Lindgren", "2026-12-01", { clientAddress: "1 Old Road" }); await run("invoices.client.forget.v1", { client: "Lindgren" });
+    const added = await run("invoices.create.v1", { client: "Lindgren", clientAddress: "2 New Road", lines: LINE });
+    expect(await kept()).toEqual([["Lindgren", "2 New Road"]]);
+    await undo(added);
+    expect(await kept()).toEqual([]);
+  });
+  it("leaves them where a later invoice is for them, or their details were changed since", async () => {
+    await sent("Lindgren", "2026-12-01"); await run("invoices.client.forget.v1", { client: "Lindgren" });
+    const added = await run("invoices.create.v1", { client: "Lindgren", clientAddress: "2 New Road", lines: LINE }), later = await run("invoices.create.v1", { client: "Lindgren", clientAddress: "2 New Road", lines: LINE, note: "Later" });
+    await undo(added);
+    expect(await kept()).toEqual([["Lindgren", "2 New Road"]]);
+    await undo(later); await run("invoices.client.forget.v1", { client: "Lindgren" });
+    const again = await run("invoices.create.v1", { client: "Lindgren", clientAddress: "2 New Road", lines: LINE });
+    await run("invoices.client.save.v1", { client: "Lindgren", address: "3 Typed Road" });
+    await undo(again);
+    expect(await kept()).toEqual([["Lindgren", "3 Typed Road"]]);
+  });
+});

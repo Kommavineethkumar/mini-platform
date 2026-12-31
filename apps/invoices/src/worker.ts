@@ -156,6 +156,19 @@ function blank(d: Draft, now: string, day = now): Invoice {
 }
 const around = (d: Draft, id: string) => ({ clients: d.clients, dueDays: d.book.dueDays, ...monthEndIn({ ...d.book }), used: d.used(id) });
 
+/** The invoices for one of these new clients that were there, as they are, before `undone` was written. None where the client has other details since. */
+async function fromBefore(d: Draft, ctx: WorkerCtx, newClients: readonly string[], undone: readonly Invoice[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const name of newClients) {
+    const key = numberKey(name), its = undone.find((i) => numberKey(i.client.name) === key), now = d.clients.find((c) => numberKey(c.name) === key);
+    if (!its || !now || JSON.stringify(partyOf(now)) !== JSON.stringify(partyOf(its.client))) continue;
+    const taken = new Set(undone.map((i) => i.id)), ids = d.rows().filter((r) => numberKey(r.client) === key).map((r) => r.id);
+    for (const id of ids) if (taken.has(id)) out.add(id);
+    for (const inv of await manyInvoices(ctx, ids.filter((id) => !taken.has(id)))) if (inv.rev < its.rev) out.add(inv.id);
+  }
+  return out;
+}
+
 /** Takes the mark "replaced" off the one this took the place of. */
 async function unreplace(d: Draft, by: Invoice): Promise<void> {
   const old = by.corrects && await d.get(by.corrects.id);
@@ -345,10 +358,12 @@ export default defineWorker<Actions>({
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
       let renumbered = "", made = 0;
+      const undone: Invoice[] = [];
       const free = d.book.next === back.next.now, quotes = readBack(back.quotes), credits = creditsBack(back.credits), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
         if ((inv?.rev ?? null) !== rev) throw refuse(`${inv?.number ?? was?.number ?? "The invoice"} was changed since, so this can no longer be taken back.`, "conflict");
+        if (inv) undone.push(inv);
         if (!was) {
           if (!inv) continue;
           remove(d, inv);
@@ -376,8 +391,9 @@ export default defineWorker<Actions>({
       }
       if (back.kept) unkeep(d, back.kept);
       if (back.last) unlast(d, back.last);
-      // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
-      const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
+      // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now. An invoice from
+      // before it does not count: they were not kept then either, so they had been removed.
+      const old = await fromBefore(d, ctx, back.newClients, undone), inUse = new Set([...d.rows().filter((r) => !old.has(r.id)).map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
       if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));
       if (back.setup) { const { next, ...setup } = back.setup; delete d.book.dueEndOfNextMonth; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = keptAgain(d.clients, back.client);
