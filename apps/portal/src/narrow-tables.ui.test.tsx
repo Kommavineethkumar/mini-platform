@@ -58,8 +58,8 @@ it("keeps the person and Offboard, and says who takes over under a name that is 
   await show(Offboarding, "Members who can be offboarded");
   expect(heads("Members who can be offboarded")).toEqual(["Person", "Actions"]);
   expect(table("Members who can be offboarded")?.textContent).toContain("ben@x.test · Member");
-  expect(heads("Scheduled offboarding")).toEqual(["Person", "Status"]);
-  expect(table("Scheduled offboarding")?.textContent).toContain("Work moves to Ben Ode");
+  expect(heads("Scheduled offboarding")).toEqual(["Person", "Actions"]);
+  expect(table("Scheduled offboarding")?.textContent).toContain("Apps move to Ben Ode");
 });
 
 it("keeps what you sent, its state and Withdraw", async () => {

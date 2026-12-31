@@ -36,7 +36,7 @@ export function Offboarding() {
 
   return (
     <Page>
-      <PageHead title="Offboarding" sub="End someone's access and move their work to a teammate, now or on a day you choose." />
+      <PageHead title="Offboarding" sub="End someone's access and pass their apps on to a teammate, now or on a day you choose." />
       {!manage && <Note icon="lock">Only owners and admins can offboard members.</Note>}
       {doneNote && <div role="status"><Note icon="check">{doneNote}</Note></div>}
       <Async res={res}>
@@ -48,12 +48,12 @@ export function Offboarding() {
               {scheduled.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nobody is being offboarded.</div> : (
                 <TableRows lead keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={narrow ? [
                   { key: "who", title: "Person", render: (m: Member) => <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{m.offboardAt ? `Removed ${fmtTime(m.offboardAt)}` : "No end date set"}</span>
-                    <span class="muted">{m.transferTo ? `Work moves to ${s.nameOf(m.transferTo)}` : "Nobody takes over their work yet"}</span></div> },
+                    <span class="muted">{m.transferTo ? `Apps move to ${s.nameOf(m.transferTo)}` : "Nobody takes over their apps yet"}</span></div> },
                   { key: "keep", title: <span class="sr-only">Actions</span>, width: 110, align: "right", render: keepButton },
                 ] : [
                   { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
                   { key: "at", title: "Removed", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },
-                  { key: "to", title: "Work moves to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
+                  { key: "to", title: "Apps move to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
                   { key: "keep", title: <span class="sr-only">Actions</span>, width: 130, align: "right", render: keepButton },
                 ]} /></TableRows>
               )}
@@ -96,12 +96,13 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const current = () => !review.signal.aborted && api.getAccount() === s.account && can(s.role, "members.manage");
   // "What moves" (PTL-27): counted from reads the portal already answers; a source that fails says so on its card.
   const sources = useResource(async () => {
-    const [people, devices, listings] = await Promise.all([
+    const [people, devices, listings, tasks] = await Promise.all([
       api.people(org).then((p) => p ?? undefined, () => undefined),
       api.devices(org).catch(() => undefined),
       api.orgListings(org).catch(() => undefined),
+      api.orgTasks(org, { assignee: `user:${member.userId}` }).catch(() => undefined),
     ]);
-    return { people, devices, listings };
+    return { people, devices, listings, tasks };
   }, [org, member.userId]);
 
   const edit = (patch: Partial<typeof draft>) => {
@@ -120,7 +121,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const { when, custom } = draft;
   const { to, toName, at, bad, sooner } = selection(draft);
 
-  const previewIncomplete = sources.data && [sources.data.people, sources.data.devices, sources.data.listings].includes(undefined);
+  const previewIncomplete = sources.data && [sources.data.people, sources.data.devices, sources.data.listings, sources.data.tasks].includes(undefined);
   const checkingPreview = useRef(false);
   const retryPreview = async () => {
     if (!current() || confirming.current || checkingPreview.current || sources.loading) return;
@@ -136,7 +137,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
     if (bad) return;
     confirming.current = true;
     try {
-      if (!(await confirmDialog({ signal: review.signal, title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} loses access now. On ${fmtTime(at)} they are removed and their work moves to ${toName}. Until then you can keep them.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !current()) return;
+      if (!(await confirmDialog({ signal: review.signal, title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their apps move to ${toName}.` : `${member.name} loses access now. On ${fmtTime(at)} they are removed and their apps move to ${toName}. Until then you can keep them.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !current()) return;
       const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
       const ok = await wrap(() => run({ signal: review.signal, done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
       if (ok && current()) close();
@@ -154,7 +155,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What happens</div>
         {[
-          `Ownership moves first, to the person you choose, so nothing is orphaned.`,
+          "The apps they look after go to the person you choose, so none is left without somebody.",
           `Their access to ${s.org.name} ends as soon as you confirm.`,
           ...(sooner ? [] : ["They are removed at the time you choose. Until then you can change your mind."]),
           `Personal data on their devices is never touched.`,
