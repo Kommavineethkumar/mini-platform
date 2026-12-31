@@ -406,6 +406,8 @@ export interface BoardViewProps {
   newTeamBoard?: () => void;
   /** Give the team a copy of this board of the person's own. */
   shareBoard?: () => void;
+  /** The team's boards that were removed; absent when there are none. */
+  removedBoards?: () => void;
   /** Take this board to another workspace, in Mini's own window; absent where there is none to take it to. */
   moveBoard?: () => void;
   /** This team board was taken off the team's list while it is open here. */
@@ -956,6 +958,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
   if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "share", run: p.shareBoard });
+  if (p.removedBoards) moreDaily.push({ label: "Removed team boards", icon: "undo", run: p.removedBoards });
   if (p.moveBoard) moreDaily.push({ label: MOVE_WORK_LABEL, icon: "move", run: p.moveBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.

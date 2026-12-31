@@ -69,6 +69,7 @@ import { useWorkBoard, workMemoKey } from "./useWorkBoard";
 import { memoKey } from "./projectBoard";
 import { BoardName } from "./BoardName";
 import { NewBoardDialog } from "./NewBoardDialog";
+import { RemovedBoards } from "./RemovedBoards";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
@@ -3758,7 +3759,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} fixed={!boards.canRename} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} {...(canMove && movable ? { moveBoard: () => void moveBoard(movable.key, movable.title, true) } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
+      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} {...(boards.showRemoved ? { removedBoards: boards.showRemoved } : {})} {...(canMove && movable ? { moveBoard: () => void moveBoard(movable.key, movable.title, true) } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard} viewOnly={readOnly}
@@ -3788,6 +3789,7 @@ export function App() {
     />
     {writing.node}
     {latePanel && <LateNote key={latePanel.what} {...latePanel} />}
+    {boards.removedBoards && <RemovedBoards {...boards.removedBoards} />}
     {boards.asking && <NewBoardDialog key={boards.asking.ask.kind} ask={boards.asking.ask} busy={boards.asking.busy} onMake={boards.asking.make} onClose={boards.asking.close} />}
     <TrailArrive arrival={trailOn ? boardArrival?.arrival : null} announce={boardArrival?.announce === true}
       rect={() => arrivedOnScreen(boardArrival?.ids ?? [], (id) => store.current.bounds(id as ShapeId), shownRef.current, stageRef.current?.getBoundingClientRect() ?? null)} />
