@@ -12,7 +12,7 @@ const NOW = new Date().getFullYear();
 /** The first Monday of March of a year, and days after it. */
 const march = (year: number, more = 0) => { const d = new Date(year, 2, 1, 12); d.setDate(d.getDate() + ((8 - d.getDay()) % 7) + more); return `${year}-03-${String(d.getDate()).padStart(2, "0")}`; };
 
-async function team(run: (at: { kept: Kept; text(): string; press(words: string): Promise<void>; card(name: string): string; has(words: string): boolean }) => Promise<void>, saved: Record<string, unknown> = {}) {
+async function team(run: (at: { kept: Kept; text(): string; press(words: string): Promise<void>; card(name: string): string; has(words: string): boolean; headline(): string }) => Promise<void>, saved: Record<string, unknown> = {}) {
   const { win, close } = await openApp((await makeReady("leave")).html.replace("const MAIN = ", "window.kept = TABLES;\nconst MAIN = "), saved as Record<string, string>);
   const all = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLElement[];
   const button = (words: string) => all("button, [role=tab]").find((b) => b.textContent?.trim().startsWith(words) && !b.closest("[hidden]"));
@@ -23,6 +23,7 @@ async function team(run: (at: { kept: Kept; text(): string; press(words: string)
       press: async (words) => { const el = button(words); if (!el) throw new Error(`Nothing to press: ${words}`); el.click(); await drawn(); },
       card: (name) => all("#people-list li").find((l) => l.textContent?.includes(name))?.textContent ?? "",
       has: (words) => !!button(words),
+      headline: () => win.document.querySelector("header")?.textContent ?? "",
     });
   } finally { await close(); }
 }
@@ -116,3 +117,23 @@ it("counts what somebody corrects, whichever of two brought over at once it is",
     expect(p.card("Ana Costa")).toContain(`${30 + n} of ${30 + n} days left`);
   }
 }, KEPT));
+
+it("shows somebody with a morning and an afternoon off on one day once", () => team(async (p) => {
+  const ana = p.kept.people.add({ name: "Ana Costa", daysAYear: 25 }), d = new Date(), now = `${NOW}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  for (const dayPart of ["Mornings only", "Afternoons only"]) p.kept.leave.add({ person: ana.id, from: now, until: now, dayPart, answer: "Agreed" });
+  await drawn();
+  expect(p.headline()).toMatch(/Away today: Ana Costa(?!, Ana)/);
+  expect(p.text()).not.toContain("Ana Costa, Ana Costa");
+}));
+
+it("counts the days of somebody who works fewer days a week without a tail of figures, also those brought over", () => team(async (p) => {
+  await p.press("People");
+  expect(p.card("Ana Costa")).toContain("22.4 of 22.4 days left");
+  await p.press(`Bring over what is left from ${NOW - 1}`);
+  expect(p.kept.extra.all().map((x) => x.days)).toEqual([15.4]);
+  expect(p.card("Ana Costa")).toContain("37.8 of 37.8 days left");
+}, {
+  [SEEDED_KEY]: "1",
+  "tb:people:ana": lastYear("ana", { name: "Ana Costa", daysAYear: 22.4, notes: "" }),
+  "tb:leave:one": lastYear("one", { person: "ana", what: "", from: march(NOW - 1), until: march(NOW - 1, 8), answer: "Agreed" }),
+}));

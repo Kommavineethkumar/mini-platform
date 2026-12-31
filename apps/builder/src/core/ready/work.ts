@@ -160,7 +160,7 @@ const leave: ReadySpec = {
   main: "leave",
   views: {
     week: { kind: "list", label: "This week", about: "who is away today and in the next 7 days", table: "leave",
-      top: js('() => rows("leave").length > 0 && weekStrip((date) => (asDate(date).getDay() % 6 ? rows("leave").filter((r) => r.from <= date && r.until >= date).map((r) => nameOf("people", r.person)) : []), "Nobody is away")'), keep: js("(r) => r.until >= today() && r.from <= inDays(6)"),
+      top: js('() => rows("leave").length > 0 && weekStrip((date) => (asDate(date).getDay() % 6 ? awayOn(date) : []), "Nobody is away")'), keep: js("(r) => r.until >= today() && r.from <= inDays(6)"),
       search: js('(r) => [nameOf("people", r.person), r.what]'), sort: js('byDate("from")'), group: js('(r) => (r.from <= today() ? "Away today" : "Next 7 days")'),
       empty: ["Everyone is in this week", "Time off shows here while it lasts."] },
     calendar: { kind: "month", label: "Month", about: "all time off on a calendar; press a day to add some", table: "leave", date: "from", end: "until", tint: js('(r) => nameOf("people", r.person)'), day: js("(date) => ({ from: date, until: date })") },
@@ -187,7 +187,7 @@ const leave: ReadySpec = {
   },
   hues: { Asked: HUE.amber, Agreed: HUE.green, Away: HUE.violet },
   headline: js(`() => {
-  const away = rows("leave").filter(isAway).map((r) => nameOf("people", r.person));
+  const away = awayOn(today());
   return away.length ? \`Away today: \${few(away)}\` : "Nobody is away today";
 }`),
   helpers: js(`/** The day that many working days from today, for the examples. */
@@ -197,6 +197,8 @@ function inWorkdays(n) {
   return inDays(day);
 }
 const isAway = (r) => r.from <= today() && r.until >= today();
+/** Who is away on a day, each once: a morning and an afternoon can be two bookings. */
+const awayOn = (date) => [...new Set(rows("leave").filter((r) => r.from <= date && r.until >= date).map((r) => nameOf("people", r.person)))];
 /** The days nobody works, which are taken off nobody's leave. */
 const forAll = () => once("for all", () => new Set(rows("holidays").map((r) => r.day)));
 /** Monday to Friday, both ends counted, without the days off for all. With a year, only the days in that year. */
@@ -222,9 +224,11 @@ function daysOff(person, answer, y = year()) {
 /** The days a person has in a year with the extra ones. Days brought over on two computers at once count once, as they were changed last. */
 function allDays(r, y = year()) {
   const own = linked("extra", "person", r.id).filter((x) => x.year === y), over = own.filter((x) => x.broughtFrom).sort((a, b) => b.updatedAt - a.updatedAt);
-  return total([...own.filter((x) => !x.broughtFrom), ...over.slice(0, 1)], (x) => x.days) + (r.daysAYear || 0);
+  return exact(total([...own.filter((x) => !x.broughtFrom), ...over.slice(0, 1)], (x) => x.days) + (r.daysAYear || 0));
 }
-const daysLeft = (r, y = year()) => allDays(r, y) - daysOff(r.id, "", y);
+/** Somebody who works four days a week has 22.4 days, and 22.4 less 7 is 15.4. */
+const exact = (n) => Math.round(n * 100) / 100;
+const daysLeft = (r, y = year()) => exact(allDays(r, y) - daysOff(r.id, "", y));
 /** Above People: which year it is about, and what is left from the one before, brought over with one press. */
 function yearBar() {
   if (!rows("people").length) return null;
