@@ -80,6 +80,12 @@ it.each([
   expect(press()).toBe(doc);
 });
 
+it("a .js file with markup in it is read as React code, and a comparison stays one", async () => {
+  const doc = "const page = <ul>\n  <li>Don't</li>\n</ul>;\nlet n = a <b;\n", state = await stateOf("javascript", doc), tree = ensureSyntaxTree(state, doc.length, 2_000), names: string[] = [];
+  tree?.iterate({ enter: (n) => { if (n.type.isError) names.push("error"); if (n.name === "JSXText") names.push(doc.slice(n.from, n.to).trim()); } });
+  expect(names.filter(Boolean)).toEqual(["Don't"]);
+});
+
 it("a new line goes in after an opener, and a closer comes back out", async () => {
   const enter = async (lang: Lang, doc: string, unit?: string) => {
     let state = await stateOf(lang, doc, unit);
