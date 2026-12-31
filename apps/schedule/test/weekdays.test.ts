@@ -62,6 +62,14 @@ describe("the weekly events of one on several weekdays", () => {
     expect(perWeekday({ ...base, repeat: "monthly" }, "24", 1)).toHaveLength(1);
   });
 
+  it("stays on Monday to Friday here when those are other days where the event keeps its clock", () => inZone("America/New_York", () => {
+    // 10:30 PM on Friday in New York is Saturday in Auckland: every weekday there would be Sunday to Thursday here.
+    const late = { ...base, start: at(2, 9, 22, 30), end: at(2, 9, 23), zone: "Pacific/Auckland" };
+    const starts = perWeekday(late, "12345", 1).flatMap((value) => expandEvents([{ id: "e", value, private: false, readOnly: false }], { start: at(2, 1, 0), end: at(2, 17, 0) })).map((o) => new Date(o.value.start).getDate()).sort((a, b) => a - b);
+    expect(starts).toEqual([9, 12, 13, 14, 15, 16]);
+    expect(perWeekday({ ...late, start: at(2, 9, 1), end: at(2, 9, 2) }, "12345", 1)).toEqual([{ ...late, start: at(2, 9, 1), end: at(2, 9, 2), repeat: "weekdays" }]);
+  }));
+
   it("stays at the same clock time when clocks change, over midnight too", () => {
     for (const zone of ["America/New_York", "Europe/London", "Australia/Sydney", "Asia/Calcutta"]) inZone(zone, () => {
       const night = { ...base, start: at(2, 6, 23), end: at(2, 7, 1) };

@@ -30,7 +30,8 @@ export function perWeekday(value: ScheduleEvent, on: string, weekStart: WeekStar
   if (value.repeat !== "weekly" || days.length < 2) return [value];
   // Monday to Friday, and every day, are one repeat already.
   if (every === 1 && days.length === 7) { const { every: _every, ...e } = value; return [{ ...e, repeat: "daily" }]; }
-  if (every === 1 && days.join("") === WORKDAYS) { const { every: _every, ...e } = value; return [{ ...e, repeat: "weekdays" }]; }
+  // Not where it is another day on the clock it keeps: Monday to Friday there would be Sunday to Thursday here.
+  if (every === 1 && days.join("") === WORKDAYS && weekdayOf(dayOn(value, value.start)) === first) { const { every: _every, ...e } = value; return [{ ...e, repeat: "weekdays" }]; }
   const place = (d: number) => (d - weekStart + 7) % 7;
   const shifts = days.map((d) => place(d) - place(first) + (place(d) < place(first) ? 7 * every : 0)).sort((a, b) => a - b);
   return shifts.flatMap((shift, i) => {
