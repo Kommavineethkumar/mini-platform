@@ -6,7 +6,10 @@ import type { KeptTime } from "./kept";
 import { awayWithin, type Away } from "./away";
 import type { SharedBusy } from "./busy";
 import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
+import type { Offer } from "./openHours";
+import { clockUnknown, nightsOf, otherClocks, saidThere } from "./otherClocks";
 import { LEFT_OUT } from "./otherPlaces";
+import { ownZone } from "./secondClock";
 import { overlaps, samePerson } from "./freeTime";
 import { onlyTravel, travelThenSaid } from "./travel";
 import { workDay } from "./lengths";
@@ -38,6 +41,8 @@ export interface FindTimeProps {
   away: readonly Away[];
   /** What the team keeps free of meetings: left out of what is offered. */
   kept: readonly KeptTime[];
+  /** What people offer of their own hours: the only thing here that says which clock they are on. */
+  offers?: readonly Offer[] | undefined;
   offline: boolean;
   now: number;
   hour12: boolean;
@@ -66,7 +71,7 @@ export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; sha
   return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, travel = [], away, kept, offline, now, hour12, hours, hoursWords, folded = false, onPick }: FindTimeProps) {
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, travel = [], away, kept, offers = [], offline, now, hour12, hours, hoursWords, folded = false, onPick }: FindTimeProps) {
   const heading = useId();
   const { start, end } = value;
   // Where the search starts: the day the person chose. It stays there after a press, so the list does not move under the pointer.
@@ -77,7 +82,11 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
   const fits = fitsWorkDay(end - start, from, hours);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, also: [...(also ?? []), ...travel], away, kept, people, me, length: end - start, fromDay: from, now, hours });
+  const clocks = otherClocks(offers, people, me, ownZone(), now);
+  const nights = useMemo(() => nightsOf(clocks, from, LOOK_DAYS), [clocks.map((c) => c.zone).join(" "), from]);
+  const suiting = (night: readonly Span[]) => timesThatSuit({ occurrences: ahead, shared, also: [...(also ?? []), ...travel], away, kept, nights: night, people, me, length: end - start, fromDay: from, now, hours });
+  // Daytime for everyone whose clock is known, or else for this person alone, with what it is for the others.
+  const day = series || !fits ? [] : suiting(nights), slots = series || !fits || day.length > 0 || !clocks.length ? day : suiting([]);
   const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
   // Only the way to another event is in the way: the event itself is said above.
   const onTheWay = series || end <= now ? undefined : travel.find((t) => overlaps(t, { start, end }) && onlyTravel(t.event, { start, end }));
@@ -100,13 +109,13 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
               return (
                 <li key={s.start}>
                   <Button size="sm" pressed={chosen} icon={chosen ? "check" : undefined} onClick={() => { setPicked({ start: s.start, from }); onPick(s); }}>
-                    {slotLabel(s, now, hour12)}
+                    {slotLabel(s, now, hour12)}{clocks.length > 0 && <span class="suit-there">{` · ${saidThere(s.start, clocks, hour12)}`}</span>}
                   </Button>
                 </li>
               );
             })}
           </ul>}
-      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing }, away: people.some((p) => awayWithin(away, p, { from: dayKey(from), to: dayKey(addDays(from, LOOK_DAYS - 1)) })), kept: kept.length > 0 })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing }, away: people.some((p) => awayWithin(away, p, { from: dayKey(from), to: dayKey(addDays(from, LOOK_DAYS - 1)) })), kept: kept.length > 0 })}{also?.length ? ` ${LEFT_OUT}` : ""}{slots.length > 0 && clockUnknown(offers, people, me) ? " These are daytime on your clock: for someone in another time zone it may be night." : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
     </>
   );
   return (

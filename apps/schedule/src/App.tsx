@@ -3418,7 +3418,7 @@ export function App() {
   };
   const freeTimes = (id: string, folded: boolean): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series, _onlyMe, way) => (
     <FindTime folded={folded} value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"} also={others.on ? others.shown : undefined} travel={clearOf(id, value, way ?? null)}
-      away={teamAway.all} kept={kept.times} offline={rs.status === "offline"} now={now} hour12={hour12} hours={hours ?? undefined} hoursWords={hoursWords} onPick={onPick} />
+      away={teamAway.all} kept={kept.times} offers={meets.open.map((o) => o.offer)} offline={rs.status === "offline"} now={now} hour12={hour12} hours={hours ?? undefined} hoursWords={hoursWords} onPick={onPick} />
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
   // What the person already has at the time the form says. "Find a time" says it for everyone on the event, this person included.
   const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick, way) => (labs.findTime && value.attendees.length > 0 ? null

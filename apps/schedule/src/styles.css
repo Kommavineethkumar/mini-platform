@@ -743,6 +743,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .suit-clash svg { flex: none; align-self: flex-start; height: 1lh; }
 .event-form .suit-slots { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .event-form .suit-slots .btn { font-variant-numeric: tabular-nums; }
+.event-form .suit-there { color: var(--muted); white-space: pre; }
 .event-form .suit-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* On its own (the lab is off), an empty one gives back the form's gap too. */
 .event-form .suit-then:has(.suit-clash:empty) { margin-bottom: calc(-1 * var(--sp-3)); }
