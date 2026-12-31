@@ -10,7 +10,7 @@ import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { twinPlaces } from "../../state/twinTabs";
 import { toast } from "../../state/store";
 import {
-  MAKE_STACK_ACTION, MAKE_STACK_MAX, MAKE_STACK_UNDO_MS, UNSTACK_ACTION, clearPicked, cleanStackName, defaultStackName, madeStack, madeWords, makeStackAsk, stackChoices,
+  MAKE_STACK_ACTION, MAKE_STACK_MAX, STACK_NAME_MAX, MAKE_STACK_UNDO_MS, UNSTACK_ACTION, clearPicked, cleanStackName, defaultStackName, madeStack, madeWords, makeStackAsk, stackChoices,
   type MakeStackAsk,
 } from "../../state/makeStack";
 import { sidebarCommand } from "./commands";
@@ -81,7 +81,7 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
   return (
     <Dialog title="Make a group" sub="Name it and pick its tabs. Pinned, private and grouped tabs stay where they are." width={440} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={sending || !chosen.length} onClick={() => void go()}>{chosen.length > 1 ? `Group ${chosen.length} tabs` : "Make group"}</Button></>}>
-      <div ref={box}><Field label="Name" value={name} onInput={(v) => { setTyped(v); setErr(""); }} autoFocus onEnter={() => void go()} /></div>
+      <div ref={box}><Field label="Name" value={name} maxLength={STACK_NAME_MAX} onInput={(v) => { setTyped(v); setErr(""); }} autoFocus onEnter={() => void go()} /></div>
       <fieldset class="mk-stack-tabs" aria-label="Tabs in the group">
         {choices.map((e) => {
           const on = picked.has(keyOf(e));
