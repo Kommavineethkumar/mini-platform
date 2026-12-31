@@ -1062,8 +1062,12 @@ export function votesLeft(board: Board, rules: VoteRules): number | null {
 export const votesLeftText = (n: number): string => n === 0 ? "No votes left" : n === 1 ? "1 vote left" : `${n} votes left`;
 
 /** The line said when someone with no votes left presses a vote: why, and what they can do, never blaming. */
-export const spentText = (budget: number): string =>
-  `You have used all ${budget === 1 ? "your vote" : `${budget} of your votes`}. Take one back to vote for another card.`;
+export const spentText = (budget: number, used = budget): string => used > budget
+  ? `The limit is ${budget === 1 ? "1 vote" : `${budget} votes`} each and you have given ${used}. Take ${used - budget + 1} back to vote for another card.`
+  : `You have used all ${budget === 1 ? "your vote" : `${budget} of your votes`}. Take one back to vote for another card.`;
+
+/** The line near the cards for someone who has given more votes than the limit, as after it was lowered or votes given offline came in. */
+export const overLimitText = (over: number): string => `${over === 1 ? "1 vote" : `${over} votes`} over the limit`;
 
 /** The words of a vote limit, for the session's menu: "No vote limit", "3 votes each". */
 export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n === 1 ? "1 vote each" : `${n} votes each`;

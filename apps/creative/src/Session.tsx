@@ -16,7 +16,7 @@ import {
 } from "@mini/kit";
 import {
   appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
-  spentText, STARTERS, storedCard, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
+  overLimitText, spentText, STARTERS, storedCard, tallyOf, topOf, ranksOf, RANK_WORDS, writersOnBoard, type Rank, validItem, veil, VOTE_BUDGETS, VOTE_STACK_MAX, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
@@ -2655,7 +2655,7 @@ function VoteMeter({ rules, left, used, canRun, onShow, nudged, coins = false }:
           <span class="vote-dots" aria-hidden="true">
             {Array.from({ length: budget }, (_, i) => <span key={i} class={i < Math.min(used, budget) ? "vote-dot on" : "vote-dot"} />)}
           </span>
-          <span key={nudged ? "why" : "left"} class="vote-left">{nudged ? spentText(budget) : votesLeftText(left)}</span>
+          <span key={nudged ? "why" : "left"} class="vote-left">{nudged ? spentText(budget, used) : used > budget ? overLimitText(used - budget) : votesLeftText(left)}</span>
         </span>
       )}
       {rules.hidden && (
@@ -3171,7 +3171,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   callNow.current = agreeLabOn && !rewinding && canRun;
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
-  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes) : undefined);
+  const spent = daysGate?.hold ?? (left === 0 ? spentText(rules.votes, used) : undefined);
   const onStage = stageId === null ? undefined : cards.get(stageId);
   // Several votes on a card (Labs): only with a vote limit, where a vote spent on one card is one fewer for another.
   const coinsOn = coinsLabOn && rules.votes > 0;
@@ -3383,8 +3383,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind, coins: coinsOn, hold: daysGate?.hold };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, used, rules, kind, coins: coinsOn, hold: daysGate?.hold });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, used, rules, kind, coins: coinsOn, hold: daysGate?.hold };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -3621,7 +3621,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     canKudos(c) { const by = c.card.by; return kudosOpen.current !== null && !!by && by.id !== ctxRef.current.me.id; },
     kudos(c) { const by = c.card.by; if (by) kudosOpen.current?.({ card: c.id, text: c.card.text, to: by }); },
     vote(c, say) {
-      const { room: r, entries, me: self, left: before, rules: now, hold } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, used: given, rules: now, hold } = ctxRef.current;
       if (!r) return;
       if (!c.mine && hold) {
         setSaid("");
@@ -3631,7 +3631,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (!c.mine && before === 0) {
         setNudge((n) => n + 1);
         setSaid("");
-        setTimeout(() => setSaid(spentText(now.votes)), 0);
+        setTimeout(() => setSaid(spentText(now.votes, given)), 0);
         return;
       }
       // Counted at once, so two quick presses cannot spend more votes than there are before the board catches up.
@@ -3658,12 +3658,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id, again));
     },
     addVote(c) {
-      const { room: r, entries, me: self, left: before, rules: now } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, used: given, rules: now } = ctxRef.current;
       if (!r || r.readOnly || !c.mine) return;
       if (before === 0) {
         setNudge((k) => k + 1);
         setSaid("");
-        setTimeout(() => setSaid(spentText(now.votes)), 0);
+        setTimeout(() => setSaid(spentText(now.votes, given)), 0);
         return;
       }
       if (!canAddVote(c, now, before)) return;
