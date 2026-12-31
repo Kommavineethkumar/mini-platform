@@ -1247,8 +1247,10 @@ export function App() {
     const s = snippetReview.current === review ? currentPickerTarget(review) : undefined;
     if (!s) return;
     setSnipOpen(null);
-    // A multi-line or running snippet goes in as typed input; a single line to edit first goes in like a paste.
-    if (!run && !text.includes("\n")) s.insert(text); else { s.type(snippetInput(sanitizePaste(text), run, s.term.modes.bracketedPasteMode)); s.focus(); }
+    // A snippet that runs goes in as typed input. One to read first goes in like a paste: several lines wait at the prompt together, and
+    // where the shell would run each as it comes, the person is asked as before any such paste.
+    const lines = text.replace(/[\r\n]+$/, "");
+    if (!run && !lines.includes("\n")) s.insert(lines); else if (!run) void s.pasteText(lines).then(() => s.focus()); else { s.type(snippetInput(sanitizePaste(text), run, s.term.modes.bracketedPasteMode)); s.focus(); }
   };
   const pickTeamSnippet = async (review: SnippetReview, text: string) =>
     snippetReview.current === review && !!currentPickerTarget(review) && team.put(text, () => setSnipOpen(null));
