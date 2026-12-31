@@ -13,6 +13,10 @@
 .notes .todo-filter { flex: 1 0 200px; min-width: 0; margin-block: var(--sp-1); }
 .notes.compact .todo-filter { margin-inline: var(--sp-1); }
 .notes .todo-filter .inp { height: 30px; font-size: var(--fs-sm); }
+.notes .todo-add { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) max(var(--sp-5), calc((100% - 720px) / 2)) 0; } /* style-ok: the same 720px column as the list under it */
+.notes.compact .todo-add { padding: var(--sp-2) var(--sp-2) 0; }
+.notes .todo-add > :first-child { flex: 1; min-width: 0; }
+.notes .todo-later { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .notes .todo-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) max(var(--sp-5), calc((100% - 720px) / 2)) var(--sp-10); } /* style-ok: centres a 720px reading column, as the note text does */
 .notes.compact .todo-scroll { padding: var(--sp-2) var(--sp-2) var(--sp-6); }
 .notes .todo-group { margin-bottom: var(--sp-5); }

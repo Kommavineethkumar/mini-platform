@@ -52,6 +52,14 @@ export function wordsWithDay(words: string, day: string, today: string): string 
 /** Tomorrow, and the Monday of next week. */
 export const laterDays = (today: string): { tomorrow: string; monday: string } => ({ tomorrow: addDays(today, 1), monday: addDays(today, 8 - (dateOf(today).getDay() || 7)) });
 
+/** Where a dated to-do can be put off to, with its words for that day: tomorrow, and the Monday of next week when that is another day. None when its date cannot be moved for sure. */
+export function laterWords(todo: { text: string; due: string | null }, today: string): { day: string; name: "tomorrow" | "next week"; words: string }[] {
+  const { due } = todo, { tomorrow, monday } = laterDays(today);
+  if (due === null) return [];
+  return ([[tomorrow, "tomorrow"], ...(monday === tomorrow ? [] : [[monday, "next week"]])] as [string, "tomorrow" | "next week"][])
+    .flatMap(([day, name]) => { const words = due < day ? movedWords(todo.text, today, day) : null; return words === null ? [] : [{ day, name, words }]; });
+}
+
 export interface TodoWords { id: string; line: number; text: string; words: string }
 
 /** The note's text with the words of one open to-do changed, or the reason it was left alone. Only that line changes. */

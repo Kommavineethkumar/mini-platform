@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   settingsCbs: new Set<(s: Record<string, unknown>) => void>(),
   collab: undefined as unknown,
-  api: { list: vi.fn(), get: vi.fn(), update: vi.fn(), search: vi.fn(async () => []), create: vi.fn(), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), revisions: vi.fn(async () => []), restoreRevision: vi.fn() },
+  api: { list: vi.fn(), get: vi.fn(), update: vi.fn(), search: vi.fn(async () => []), create: vi.fn(), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), addTodo: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn() },
 }));
 vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
@@ -195,6 +195,51 @@ describe("the page", () => {
     mocks.api.list.mockImplementation(async (_kind?: string, limit?: number) => (limit ? [...mocks.db, old] : mocks.db));
     await start(); await press(way());
     expect(row("From long ago")).toBeTruthy();
+  });
+});
+
+describe("another day, and one more", () => {
+  const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith(words));
+  const group = (words: string) => row(words)?.closest(".todo-group")?.querySelector(".todo-when")?.textContent;
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 31, 20)); });
+
+  it("puts one that is due off to tomorrow, over the new year, and Undo writes its own day back", async () => {
+    mocks.db = [note("n_1", "Home\n- [ ] Pay rent, due 31 Dec\n- [ ] Pack 4 Jan\n- [ ] Milk", 10)];
+    await start(); await press(way());
+    // What is still ahead, or has no day, is offered no other one.
+    expect(host.querySelectorAll(".todo-later")).toHaveLength(1);
+    await press(row("Pay rent, due 31 Dec")?.querySelector(".todo-later"));
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent)).toEqual([expect.stringContaining("Tomorrow"), expect.stringContaining("Next week")]);
+    await press(button("Tomorrow"));
+    expect(mocks.db[0]?.text).toBe("Home\n- [ ] Pay rent, due 1 Jan\n- [ ] Pack 4 Jan\n- [ ] Milk");
+    expect(group("Pay rent, due 1 Jan")).toBe("This week");
+    await press(button("Undo"));
+    expect(mocks.db[0]?.text).toBe("Home\n- [ ] Pay rent, due 31 Dec\n- [ ] Pack 4 Jan\n- [ ] Milk");
+    expect(group("Pay rent, due 31 Dec")).toBe("Today");
+  });
+
+  it("says so when the line was changed meanwhile, and leaves the note alone", async () => {
+    mocks.db = [note("n_1", "Home\n- [ ] Pay rent 31 Dec", 10)];
+    await start(); await press(way());
+    await press(row("Pay rent 31 Dec")?.querySelector(".todo-later"));
+    mocks.db = [note("n_1", "Home\n- [ ] Pay the rent 31 Dec", 20)];
+    await press(button("Tomorrow"));
+    expect(host.querySelector(".mini-banner")?.textContent).toContain("is different now");
+    expect(mocks.db[0]?.text).toBe("Home\n- [ ] Pay the rent 31 Dec");
+  });
+
+  it("adds one from the page, also when nothing is left, and keeps the words when that fails", async () => {
+    mocks.db = [note("n_1", "Shop\n- [x] Milk", 1)];
+    await start(); await press(way());
+    const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Add a to-do"]');
+    const write = async (words: string) => { const f = field(); if (!f) throw new Error("no box"); await act(async () => { f.value = words; f.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+    mocks.api.addTodo.mockRejectedValueOnce(new Error("Disk full"));
+    await write("Call Ana 2 Jan"); await press(button("Add"));
+    expect([field()?.value, host.querySelector(".todo-add")?.textContent]).toEqual(["Call Ana 2 Jan", expect.stringContaining("Disk full")]);
+    mocks.api.addTodo.mockImplementationOnce(async (words: string) => { const made = note("n_t", `To-dos\n\n- [ ] ${words}`, 90); mocks.db = [made, ...mocks.db]; return made; });
+    await press(button("Add"));
+    expect(mocks.api.addTodo).toHaveBeenLastCalledWith("Call Ana 2 Jan", "local:ws_1");
+    expect([field()?.value, group("Call Ana 2 Jan")]).toEqual(["", "This week"]);
   });
 });
 
