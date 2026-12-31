@@ -542,8 +542,15 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; alarms = []; alarm = null; }
       continue;
     }
+    // The end of the event before is missing: this is the next one, not a part of it.
+    if (line.name === "BEGIN" && what === "VEVENT") {
+      out.skipped.push({ title: titleOf(current), reason: "Part of it is missing in the file." });
+      current = []; nested = 0; alarms = []; alarm = null;
+      continue;
+    }
     if (line.name === "BEGIN") { nested++; if (what === "VALARM" && nested === 1 && alarms.length < 20) { alarm = []; alarms.push(alarm); } continue; }
-    if (line.name === "END" && nested > 0) { nested--; if (nested === 0) alarm = null; continue; }
+    // The end of the event, or of the calendar, is the end of its alarms too, also when a file leaves theirs out.
+    if (line.name === "END" && nested > 0 && what !== "VEVENT" && what !== "VCALENDAR") { nested--; if (nested === 0) alarm = null; continue; }
     if (line.name !== "END") { if (nested === 0) current.push(line); else if (nested === 1) alarm?.push(line); continue; }
     const lines = current;
     current = null;

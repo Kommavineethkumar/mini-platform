@@ -256,6 +256,17 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(out.skipped).toEqual([{ title: "Cut off", reason: "The file ends in the middle of it." }]);
   });
 
+  it("keeps the events after one whose end is missing, and names that one", () => {
+    const times = ["DTSTART:20261231T090000Z", "DTEND:20261231T100000Z"];
+    const out = read(calendar("BEGIN:VEVENT", "UID:a", "SUMMARY:No end line", ...times, ...vevent("UID:b", "SUMMARY:Second", ...times), ...vevent("UID:c", "SUMMARY:Third", ...times)));
+    expect(out.events.map((e) => e.value.title)).toEqual(["Second", "Third"]);
+    expect(out.skipped).toEqual([{ title: "No end line", reason: "Part of it is missing in the file." }]);
+    // Only the end of its alarm: the event itself is whole.
+    const alarm = read(calendar("BEGIN:VEVENT", "UID:a", "SUMMARY:Alarm", ...times, "BEGIN:VALARM", "TRIGGER:-PT5M", "END:VEVENT", ...vevent("UID:b", "SUMMARY:Second", ...times)));
+    expect(alarm.events.map((e) => [e.value.title, e.remind?.times])).toEqual([["Alarm", [5]], ["Second", undefined]]);
+    expect(alarm.skipped).toEqual([]);
+  });
+
   it("takes no more events from one file than its limit, and says how many it left", () => {
     const many = Array.from({ length: ICS_LIMITS.events + 3 }, (_, i) => vevent(`UID:e${i}`, "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", `SUMMARY:Event ${i}`)).flat();
     const out = read(calendar(...many));
