@@ -153,13 +153,13 @@ function ownPiece(e: IcsFound): Piece | null {
 
 function pieceOf(e: IcsFound): Piece {
   const type = typeFor(e), start = sideOf(e.start), end = sideOf(e.end), last = end.day ?? e.start.day;
-  const base = { uid: e.uid, from: e.start.day, to: last, cut: e.title.length > LINE_MAX || e.note.length > NOTE_MAX, utc: !!e.start.utc, repeats: !!e.repeat };
+  const base = { uid: e.uid, from: e.start.day, to: lastDayOf({ from: e.start.day, to: last }), cut: e.title.length > LINE_MAX || e.note.length > NOTE_MAX, utc: !!e.start.utc, repeats: !!e.repeat };
   const words = [e.note, e.url && !e.note.includes(e.url) ? e.url : ""].filter(Boolean).join("\n\n");
   const title = cutTo(e.title, LINE_MAX), place = cutTo(e.place, LINE_MAX);
   if (type) {
     const found = readBooking(e.note), note = block(words, NOTE_MAX);
     return { ...base, kind: "booking", booking: {
-      type, title, from: e.start.day, ...(start.time ? { fromTime: start.time } : {}), ...(last > e.start.day ? { to: last } : {}), ...(end.time ? { toTime: end.time } : {}),
+      type, title, from: e.start.day, ...(start.time ? { fromTime: start.time } : {}), ...(endsOn({ type, from: e.start.day }, last) ? { to: last } : {}), ...(end.time ? { toTime: end.time } : {}),
       ...(found.code ? { code: cutTo(found.code, NAME_MAX) } : {}), ...(place ? { place } : {}), ...(found.phone ? { phone: cutTo(found.phone, NAME_MAX) } : {}), ...(note ? { note } : {}),
     } };
   }

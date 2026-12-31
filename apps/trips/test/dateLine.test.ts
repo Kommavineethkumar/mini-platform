@@ -37,6 +37,13 @@ describe("a flight that lands the day before it left", () => {
       expect(read.pieces.map((p) => p.kind === "booking" && p.booking)).toEqual([whole]);
     }
   });
+  it("is read from an airline's calendar file, with the clock of each place, and so is one that lands earlier on the same day", () => {
+    const file = (start: string, end: string) => readCalendar(readIcs(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a@fly.example", `DTSTART;TZID=Asia/Tokyo:${start}`, `DTEND;TZID=Pacific/Honolulu:${end}`, "SUMMARY:Flight HA 460 HND-HNL", "END:VEVENT", "END:VCALENDAR"].join("\r\n"))).pieces[0];
+    expect(file("20270101T003000", "20261231T124000")).toMatchObject({ from: "2027-01-01", to: "2027-01-01", kind: "booking", booking: { from: "2027-01-01", fromTime: "00:30", to: "2026-12-31", toTime: "12:40" } });
+    const same = file("20270101T203000", "20270101T084000");
+    expect(same).toMatchObject({ kind: "booking", booking: { from: "2027-01-01", fromTime: "20:30", toTime: "08:40" } });
+    expect(same?.kind === "booking" && same.booking.to).toBeUndefined();
+  });
   it("is read from the text of a mail", () => {
     expect(readBooking("Flight HA 460\nDeparture: 1 January 2027, 00:30\nArrival: 31 December 2026, 12:40")).toMatchObject({ type: "flight", from: "2027-01-01", fromTime: "00:30", to: "2026-12-31", toTime: "12:40" });
   });

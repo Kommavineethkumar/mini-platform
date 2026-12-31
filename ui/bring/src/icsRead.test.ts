@@ -48,6 +48,13 @@ describe("a calendar file", () => {
     expect(events[0]).toMatchObject({ uid: "a", title: "Hôtel, “Le Parc”; 2 nights", start: { day: "2026-12-24" }, end: { day: "2026-12-26" }, place: "12 Rue X, Paris", note: "Ask for a\\b\nquiet room ".repeat(20).trim(), url: "https://example.com/a?b=1" });
     expect(events[1]).toMatchObject({ uid: "b", start: { day: "2026-12-24", time: "09:40" }, end: { day: "2026-12-24", time: "12:05" }, repeat: "FREQ=DAILY" });
   });
+  it("keeps an end that is earlier by the clock of another place, by a day at most", () => {
+    const flight = (start: string, end: string, to = "Pacific/Honolulu") => first(event(`DTSTART;TZID=Asia/Tokyo:${start}`, `DTEND;TZID=${to}:${end}`))?.end;
+    expect(flight("20270101T203000", "20270101T084000")).toEqual({ day: "2027-01-01", time: "08:40" });
+    expect(flight("20270101T003000", "20261231T124000")).toEqual({ day: "2026-12-31", time: "12:40" });
+    expect(flight("20270101T003000", "20261230T124000")).toBeUndefined();
+    expect(flight("20270101T203000", "20270101T084000", "Asia/Tokyo")).toBeUndefined();
+  });
   it("stays whole on damaged and hostile input", () => {
     expect(readIcs("").events).toEqual([]);
     expect(isIcs("PK\u0003\u0004")).toBe(false);

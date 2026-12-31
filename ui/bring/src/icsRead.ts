@@ -17,7 +17,7 @@ export interface IcsFound {
   uid: string;
   title: string;
   start: IcsMoment;
-  /** For a whole day event the last day, included. Absent when the file gives no end. */
+  /** For a whole day event the last day, included. Absent when the file gives no end. Before the start only where each has the clock of another place. */
   end?: IcsMoment;
   place: string;
   note: string;
@@ -158,7 +158,9 @@ function eventOf(props: ReadonlyMap<string, Line>): IcsFound | null {
   let end = given ? moment(given.value) : lasts === null ? null : after(start, lasts);
   // The end of a whole day event is the first day after it.
   if (given && end && !end.time && !start.time) end = { day: shift(end.day, -1) };
-  if (end && `${end.day}${end.time ?? ""}` < `${start.day}${end.time ? start.time ?? "" : ""}`) end = null;
+  // A flight west lands by another clock than it left by: that can be earlier, over the date line even the day before.
+  const zones = [props.get("DTSTART"), given].map((l) => l?.params.get("TZID") ?? ""), west = !!end?.time && !!start.time && !!zones[0] && !!zones[1] && zones[0] !== zones[1] && end.day >= shift(start.day, -1);
+  if (end && !west && `${end.day}${end.time ?? ""}` < `${start.day}${end.time ? start.time ?? "" : ""}`) end = null;
   const url = (props.get("URL")?.value ?? "").trim();
   return {
     uid: words("UID", 1000), title: words("SUMMARY", TITLE_MAX).replace(/\s+/g, " "), start, ...(end ? { end } : {}),
