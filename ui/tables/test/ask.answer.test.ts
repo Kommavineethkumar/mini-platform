@@ -130,6 +130,17 @@ describe("groups", () => {
     expect(found[found.length - 1]?.[0]).toMatch(/ or more$/);
     expect(found[0]?.[0]).toMatch(/^\$0 to \$\d+$/);
   });
+  it("comes to an end with a card number among the amounts, and with numbers too long to count between", () => {
+    const small = Array.from({ length: 100 }, (_, i) => String(i + 1)), rows = { of: "rows" } as const;
+    for (const far of ["98765432109876543210", "1e300"]) {
+      const found = labels(one(number("N"), [...small, far]), { measure: rows, by: { column: 0 }, only: [] });
+      expect([found.length, found[0], found.at(-1)]).toEqual([11, ["0 to 10", 9], ["100 or more", 2]]);
+      expect(labels(one(number("N"), [...small, `-${far}`]), { measure: rows, by: { column: 0 }, only: [] })[0]).toEqual(["Under 0", 1]);
+    }
+    // Two neighbours most of the time, and thirty others not far off.
+    const long = raw([...Array.from({ length: 1000 }, (_, i) => 1e18 + (i % 2) * 128), ...Array.from({ length: 30 }, (_, i) => 1e18 + i * 128)], { decimals: 0 });
+    expect(labels(long, { measure: rows, by: { column: 0 }, only: [] }).reduce((n, [, v]) => n + (v ?? 0), 0)).toBe(1030);
+  });
   it("keeps the edges of small ranges round", () => {
     const sheet = one(number("pH", 2), Array.from({ length: 60 }, (_, i) => (i / 100).toFixed(2)));
     expect(labels(sheet, { measure: { of: "rows" }, by: { column: 0 }, only: [] }).map((l) => l[0])).toEqual(["0 to 0.1", "0.1 to 0.2", "0.2 to 0.3", "0.3 to 0.4", "0.4 to 0.5", "0.5 to 0.6"]);
