@@ -29,7 +29,7 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, refusedTexts, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, conflictWords, coordsOf, fullMessage, heard, isAbsolute, readRoom, refusedTexts, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
@@ -2138,7 +2138,7 @@ export function App() {
       room.subscribe("conflict", (e) => {
         if (converting.current.has(e.id)) return;
         const who = room.presence().find((p) => p.id === e.theirs.by)?.name;
-        setToast(`${who ?? "Someone"} changed this shape at the same time. Their change was kept.`);
+        setToast(conflictWords(who ?? "Someone", e));
       }),
       // What was done without a connection and can no longer be added: why, and the words a person wrote in it, which are nowhere else.
       room.subscribe("refused", ({ writes, message }) => {
