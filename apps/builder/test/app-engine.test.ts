@@ -239,6 +239,40 @@ describe("runTurn", () => {
     await expect(failed).rejects.toThrow("The provider is down.");
   });
 
+  describe("a reply that can't be used", () => {
+    const change = edit('<button id="add">Add</button>', '<button id="add">Add one</button>');
+
+    it("asks once more by itself: a change answered with nothing, with words alone, or cut off", async () => {
+      const draft = await created();
+      for (const [first, told] of [["", null], ["Sure, the button says Add one now.", "no edits"], [change.slice(0, change.indexOf("Add one")), "stops before its REPLACE"]] as const) {
+        const never: string[] = first && told !== "no edits" ? [""] : [];
+        const { model, calls } = fakeModel([first, ...never, change]);
+        const { req, lines } = request(draft, "Say Add one on the button", model);
+        const result = await runTurn(req);
+        expect(result, String(told)).toMatchObject({ status: "done", committed: true });
+        expect(result.draft.app?.html).toContain("Add one</button>");
+        expect(lines).toContain(PROGRESS.askingAgain);
+        const again = calls.at(-1)?.messages ?? [];
+        // No empty words of the model are sent back to it: some services refuse those.
+        expect(again.every((m) => m.content.trim() !== "")).toBe(true);
+        if (told) expect(again.at(-1)?.content).toContain(told);
+        else expect(again).toEqual(calls[0].messages);
+      }
+    });
+
+    it("asks once more for a new app too, and no more than once", async () => {
+      const { model, calls } = fakeModel(["", fullReply()]);
+      expect(await runTurn(request(draftOf("focus"), "A tally counter", model).req)).toMatchObject({ status: "done", committed: true });
+      expect(calls).toHaveLength(2);
+      const draft = await created();
+      const still = fakeModel(["", "Done!", change]);
+      const result = await runTurn(request(draft, "Say Add one on the button", still.model).req);
+      expect(still.calls).toHaveLength(2);
+      expect(result).toMatchObject({ status: "failed", committed: false, ask: "Say Add one on the button" });
+      expect(result.draft.app?.html).toBe(draft.app?.html);
+    });
+  });
+
   describe("a reply that is cut off", () => {
     const whole = fullReply();
     /** The reply up to the end of `mark`, and the rest of it. */

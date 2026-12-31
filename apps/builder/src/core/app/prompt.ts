@@ -51,7 +51,9 @@ export type Repair =
   | { kind: "problems"; problems: readonly RepairProblem[]; unused?: string }
   /** What the change lost on the way, in `lostText`'s words (keepPrompt.ts). */
   | { kind: "lost"; text: string }
-  | { kind: "truncated" };
+  | { kind: "truncated" }
+  /** Nothing in the reply could be used: it was empty, only words, or a change that stops halfway. `why` is the parser's own sentence. */
+  | { kind: "unread"; why: string; change: boolean };
 
 /** The edit-block format, restated in every repair request: after a long build reply the model stops following it. */
 export const REPAIR_FORMAT = `Reply ONLY with edit blocks, in exactly this format, and nothing else:
@@ -479,6 +481,8 @@ export const CHANGE_PLAN_INTRO = "CHANGE PLAN (worked out from the change above;
 
 /** A repair turn: the request that was sent, the reply that failed, and what to fix. */
 export function repairMessages(sent: readonly PromptMessage[], reply: string, repair: Repair): PromptMessage[] {
+  // An empty reply is nothing to answer to, and some services refuse one: the same is asked once more.
+  if (repair.kind === "unread" && !reply.trim()) return [...sent];
   return [...sent, { role: "assistant", content: reply }, { role: "user", content: repairText(repair) }];
 }
 
@@ -565,6 +569,10 @@ function repairText(repair: Repair): string {
       return `${repair.text}\n${REPAIR_FORMAT}`;
     case "truncated":
       return `Your reply was cut off. Reply again with the whole file, shorter, well under ${FILE_LIMIT_KB} KB: remove extra comments and repeated styles, keep every feature.`;
+    case "unread":
+      return repair.change
+        ? `Your reply could not be used, so the file is unchanged. ${repair.why} Write the change that was asked for again, all of it and as short as it can be. ${REPAIR_FORMAT}`
+        : `Your reply could not be used. ${repair.why} Reply again with the app: its header and the whole file, from <!doctype html> to </html>, and nothing else.`;
   }
 }
 

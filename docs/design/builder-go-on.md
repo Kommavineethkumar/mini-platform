@@ -33,7 +33,8 @@ box already. Asking for something else lets the kept work go.
 
 With no app yet, the stage says all this. When Mini is opened again, Start says it too, in one line for the app that was open.
 
-An answer that could not be used, with nothing worth keeping, still says so and offers Try again as before.
+An answer that could not be used (it was empty, only words, or a change that stops halfway and can't be gone on with) is asked for
+once more by itself. When that one can't be used either, Builder says so and offers Try again.
 
 ## An app that works is kept
 

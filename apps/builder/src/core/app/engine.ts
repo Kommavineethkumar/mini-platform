@@ -299,6 +299,7 @@ export const PROGRESS = {
   easeFix: "Fixing it for people with a keyboard or a screen reader…",
   drawing: "Drawing the icon and the pictures…",
   shorter: "Making room in the app's file…",
+  askingAgain: "The answer could not be used. Asking once more…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
@@ -546,7 +547,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       request.onDone?.(app ? DONE.wroteChange : DONE.wrote);
     }
     if (!read.ok && read.retry) {
-      if (read.retry.repair.kind === "edit-miss") request.emit(PROGRESS.editMiss);
+      const { kind } = read.retry.repair;
+      if (kind === "edit-miss" || kind === "unread") request.emit(kind === "unread" ? PROGRESS.askingAgain : PROGRESS.editMiss);
       sent = repairMessages(sent, reply, read.retry.repair);
       reply = await stream(request, sent, read.retry.base?.html ?? current, { onText: watched() });
       fixes += 1;
@@ -1381,8 +1383,8 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
     }
     case "error": {
       const problems = [{ code: `format.${parsed.code}`, message: parsed.detail }];
-      // Only the first reply of a new app is asked again in full (§1.4).
-      return parsed.code === "truncated" && !base ? { ok: false, problems, retry: { repair: { kind: "truncated" } } } : { ok: false, problems };
+      // The first reply of a turn is asked for once more: a new app that was cut off in full and shorter (§1.4), anything else for what was asked.
+      return { ok: false, problems, retry: { repair: parsed.code === "truncated" && !base ? { kind: "truncated" } : { kind: "unread", why: parsed.detail, change: base !== undefined }, ...(base ? { base } : {}) } };
     }
   }
 }

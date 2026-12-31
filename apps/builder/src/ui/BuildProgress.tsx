@@ -19,7 +19,7 @@ export function stepOf(line: string): BuildStep | undefined {
   if (line.startsWith("Reading")) return "reading";
   if (line.startsWith("Writing")) return "writing";
   if (line.startsWith("Checking")) return "checking";
-  if (line.startsWith("Fixing")) return "fixing";
+  if (line.startsWith("Fixing") || line.endsWith("Asking once more…")) return "fixing";
   return undefined;
 }
 
