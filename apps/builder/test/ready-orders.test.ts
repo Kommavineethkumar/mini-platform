@@ -77,3 +77,26 @@ it("whoever has the app is told what is new in it", async () => {
   const { html } = await makeReady("orders");
   expect(newsOf(html.replace(/"payments": \{[\s\S]*?\n {2}\}/, '"x": {"one":"x","many":"xs","fields":{"a":"text"}}'), html).comes).toContain("A list of payments");
 });
+
+it("what the form says of a payment stays to be read when Save is pressed with a mouse", () => orders(async (by) => {
+  order(by, "Ana Costa");
+  await by.press("All orders");
+  await by.open("Ana Costa");
+  await by.press("Add payment");
+  const doc = by.win.document, sum = doc.querySelector('dialog [name="amount"]') as unknown as HTMLInputElement;
+  const fire = (el: unknown, type: string) => (el as { dispatchEvent(e: unknown): void }).dispatchEvent(new by.win.Event(type, { bubbles: true, cancelable: true }));
+  sum.value = "120";
+  fire(sum, "input");
+  // As a browser does it: the press takes the keyboard from the field, and what it was typed in is looked at a moment after.
+  fire(doc.querySelector("#editor-save"), "pointerdown");
+  fire(sum, "focusout");
+  fire(doc.querySelector("#editor-save"), "pointerup");
+  fire(doc.querySelector("dialog form"), "submit");
+  await new Promise((r) => setTimeout(r, 120));
+  const said = doc.querySelector("#editor .form-error.whole") as unknown as HTMLElement;
+  expect([said.hidden, said.textContent]).toEqual([false, "That is more than is still to come, $100."]);
+  sum.value = "90";
+  fire(sum, "input");
+  fire(sum, "focusout");
+  expect(said.hidden).toBe(true);
+}));

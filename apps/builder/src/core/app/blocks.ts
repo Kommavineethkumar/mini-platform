@@ -354,10 +354,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     for (const f of all) if (half(f)) out[f.name] = "Finish the " + f.label + ", or clear it.";
     return out;
   };
+  // What is said of the whole form stands until something in it changes: a press on Save also ends the typing, which comes here after it.
+  const typed = () => JSON.stringify(all.map((f) => f.raw()));
+  let told = "";
   const look = () => {
     const no = wrong();
     for (const f of all) if (f.typed || f.err.textContent) mark(f, no[f.name] || f.said || "");
-    if (!foot.hidden && !all.some((f) => f.err.textContent)) foot.hidden = true;
+    if (!foot.hidden && !all.some((f) => f.err.textContent) && told !== typed()) foot.hidden = true;
   };
   const later = (fn) => {
     if (!fields.down) { fn(); return; }
@@ -442,6 +445,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       const alone = text && !to && !bad.some((f) => half(f) || no[f.name] === text), first = all.find((f) => bad.includes(f));
       foot.textContent = alone ? text : bad.length > 1 ? "Look at the " + bad.length + " fields marked above." : "";
       foot.hidden = !foot.textContent;
+      told = alone ? typed() : "";
       if (first) {
         first.input.focus();
         first.input.closest(".label").scrollIntoView({ block: "nearest" });
