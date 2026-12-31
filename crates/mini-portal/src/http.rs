@@ -460,7 +460,7 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/members/{user}",
             get(get_member).patch(patch_member).delete(delete_member),
         )
-        .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
+        .route("/orgs/{org}/members/{user}/offboard", post(offboard_member).delete(call_off_offboarding))
         .route("/orgs/{org}/members/{user}/restore", post(restore_member))
         .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
@@ -1600,6 +1600,7 @@ struct OffboardIn {
 
 tx_handlers! {
     write offboard_member(Path((org, user)): Path<(String, String)>, JsonIn(b): JsonIn<OffboardIn>) |tx, u| orgs::offboard( tx, u, &org, &user, b.transfer_to.as_deref().filter(|t| !t.is_empty()), b.at );
+    write call_off_offboarding(Path((org, user)): Path<(String, String)>) |tx, u| orgs::call_off_offboarding(tx, u, &org, &user);
     write restore_member(Path((org, user)): Path<(String, String)>) |tx, u| orgs::restore_member(tx, u, &org, &user);
     write member_password_reset(Path((org, user)): Path<(String, String)>) |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user);
     write delete_member(Path((org, user)): Path<(String, String)>) |tx, u| orgs::remove_member(tx, u, &org, &user);

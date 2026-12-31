@@ -623,6 +623,41 @@ pub fn restore_member(
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
+/// `DELETE /orgs/{o}/members/{u}/offboard`: calls off a removal that was scheduled and has not happened yet. Nothing of theirs
+/// was taken away meanwhile, so they are back where they were, with their places, devices and sign-ins.
+pub fn call_off_offboarding(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let mut m = tx.org_member(&org.id, member_id)?.ok_or_else(|| MiniError::not_found("Member not found."))?;
+    if m.role == OrgRole::Owner && !caller_is_owner(tx, user, &org.id)? {
+        return Err(MiniError::forbidden("Only an owner can keep an owner."));
+    }
+    match m.status {
+        // Somebody else called it off first.
+        MemberStatus::Active => {}
+        MemberStatus::Removed => {
+            return Err(conflict("They were already removed. You can restore them from Removed people.").with_detail(json!({"code": "already_removed"})));
+        }
+        MemberStatus::Offboarding => {
+            let at = m.offboard_at;
+            m.status = MemberStatus::Active;
+            m.offboard_at = None;
+            m.transfer_to = None;
+            tx.upsert_org_member(&m)?;
+            // Leads were kept while it was pending; now that they have permissions again, ask once more (`accept_invite`).
+            for w in tx.workspaces_for_org(&org.id)? {
+                super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+            }
+            // An invitation sent to bring them back has nothing left to do.
+            let u = find_user(tx, member_id)?;
+            close_invites(tx, Some(user), &org.id, |i| i.email == u.email)?;
+            audit(tx, Some(&org.id), Some(user), "member.restore", "user", member_id, json!({"role": m.role, "calledOff": at}))?;
+        }
+    }
+    let u = find_user(tx, member_id)?;
+    Ok(json!({"member": member_json(&m, &u, true)}))
+}
+
 /// Revokes the org's open invites that `which` picks; returns how many.
 fn close_invites(tx: &mut Tx<'_>, actor: Option<&User>, org_id: &str, which: impl Fn(&Invite) -> bool) -> MiniResult<usize> {
     let now = now_ms();
