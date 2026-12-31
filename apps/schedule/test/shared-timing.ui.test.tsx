@@ -8,6 +8,7 @@ import type { CollabDriver, CollabDriverEvent, CollabHost, CollabRoom, CollabRoo
 import { fakeCollab, fakeKv, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
 import { HOUR_PX } from "../src/WeekGrid";
+import { fromTo } from "../src/wholeDays";
 import { clock, rangeLabel, PRIVATE_ROOM, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 function must<T>(value: T | null | undefined, what: string): T {
@@ -99,7 +100,7 @@ async function setup(span?: Span & { repeat?: ScheduleEvent["repeat"] }, queueFi
   document.body.appendChild(root);
   await act(() => render(<App />, root));
   const entry = () => {
-    const time = rangeLabel(original.start, original.end, new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true);
+    const time = fromTo(original, new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true);
     return [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
       .find(el => el.getAttribute("aria-label")?.includes(time));
   };
