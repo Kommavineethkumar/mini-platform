@@ -73,7 +73,7 @@ export function boardNet() {
       // As the board on screen follows its room (App.tsx).
       let layout = new Layout(doc());
       const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops) });
-      room.subscribe("change", (e) => { strays.leaving(e.removed); layout = new Layout(doc()); strays.changed(); });
+      room.subscribe("change", (e) => { strays.leaving(e.removed, e.entries); layout = new Layout(doc()); strays.changed(); });
       return {
         name, room, edits, doc, failed, incomplete, steps,
         async offline() { online = false; emit("portal.resync", { data: { orgId: scope.orgId } }); await vi.waitFor(() => { if (room.status !== "offline") throw new Error(room.status); }); },

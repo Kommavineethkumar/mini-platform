@@ -22,7 +22,7 @@ async function board(m: Mini) {
   const edits = boardEdits(room, { doc, roomFor: () => true, current: () => room.status !== "closed", changed: () => {}, failed, incomplete });
   let layout = new Layout(doc());
   const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops) });
-  room.subscribe("change", (e) => { strays.leaving(e.removed); layout = new Layout(doc()); strays.changed(); });
+  room.subscribe("change", (e) => { strays.leaving(e.removed, e.entries); layout = new Layout(doc()); strays.changed(); });
   return { room, doc, edits, failed, incomplete, take: (id: ShapeId) => edits.commit(removeOps(doc(), new Layout(doc()).tree, [id])), waits: () => room.entries().some((e) => e.pending) || !!room.waiting?.().length };
 }
 
