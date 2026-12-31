@@ -324,6 +324,42 @@ describe("app runtime: start", () => {
   });
 });
 
+describe("app runtime: a press before the app has started", () => {
+  /** A form on a page whose saved things take `readMs` to read, and the script that hears it. */
+  async function slowly(readMs: number, press: (at: { add: HTMLButtonElement; form: HTMLFormElement }) => void) {
+    vi.useFakeTimers();
+    const doc = win.document as unknown as Document, heard: string[] = [];
+    doc.body.innerHTML = '<form id="f"><input id="who"><button id="add">Add</button></form><button id="gone">Old</button>';
+    const at = { add: doc.getElementById("add") as HTMLButtonElement, form: doc.getElementById("f") as HTMLFormElement };
+    boot().kv({ cap: async () => { await new Promise((r) => setTimeout(r, readMs)); return { entries: [] }; } });
+    const started = mb().start(() => {
+      at.form.addEventListener("submit", (e) => { e.preventDefault(); heard.push((doc.getElementById("who") as HTMLInputElement).value); });
+      doc.getElementById("gone")?.addEventListener("click", () => heard.push("old"));
+    });
+    (doc.getElementById("who") as HTMLInputElement).value = "Acme";
+    press(at);
+    await vi.advanceTimersByTimeAsync(readMs + 50);
+    await started;
+    await vi.advanceTimersByTimeAsync(50);
+    return { heard, at };
+  }
+
+  it("is made once the script is there, once however often it was pressed", async () => {
+    const { heard, at } = await slowly(900, ({ add }) => { add.click(); add.click(); });
+    expect(heard).toEqual(["Acme"]);
+    at.add.click();
+    expect(heard).toEqual(["Acme", "Acme"]);
+  });
+
+  it("is only the last one, and none when that was long ago or its button is gone", async () => {
+    expect((await slowly(900, ({ add }) => { (win.document.getElementById("gone") as unknown as HTMLElement).click(); add.click(); })).heard).toEqual(["Acme"]);
+    win = new Window({ url: "http://localhost:7561/" });
+    expect((await slowly(11_000, ({ add }) => add.click())).heard).toEqual([]);
+    win = new Window({ url: "http://localhost:7561/" });
+    expect((await slowly(900, ({ add }) => { add.click(); add.remove(); })).heard).toEqual([]);
+  });
+});
+
 describe("app runtime: a save Mini refuses", () => {
   const notice = () => win.document.querySelector("[data-mini-saves]");
   const words = () => (notice() as unknown as { shadowRoot: { textContent: string } } | null)?.shadowRoot.textContent ?? "";

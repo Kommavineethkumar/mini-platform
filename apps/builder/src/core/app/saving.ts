@@ -27,6 +27,8 @@ export const SAVE_LIMITS = {
   slowMs: 5_000,
   /** What was saved takes longer than this to read: the page says so. */
   openingMs: 700,
+  /** A button pressed before the app's script runs is pressed for it then, unless that was longer ago than this. */
+  heldMs: 10_000,
   /** A call is given up after this long, twice as long each time, up to `patienceMax`. */
   patienceMs: 15_000,
   patienceMax: 120_000,

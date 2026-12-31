@@ -551,6 +551,21 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
     const shim = local ?? kv(memory());
     // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
     const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
+    // The page is drawn already, so a person presses. The last press is made again once the script is there to hear it, unless it is an old one.
+    let held: { on: HTMLElement; at: number } | null = null;
+    const hold = (e: Event) => {
+      const t = e.target as Element | null, on = e.type === "submit" ? ((e as SubmitEvent).submitter ?? t) : t?.closest?.("button, input[type=submit], input[type=button], [role=button]");
+      if (e.type === "submit") e.preventDefault();
+      // What the browser or the page itself did with it is not done twice.
+      if (on && !on.matches("[onclick], [popovertarget], [commandfor], :disabled")) held = { on: on as HTMLElement, at: Date.now() };
+    };
+    for (const type of ["click", "submit"]) doc.addEventListener(type, hold, true);
+    const again = () => {
+      const h = held;
+      held = null;
+      if (!h || !h.on.isConnected || Date.now() - h.at > config.save.heldMs) return;
+      if (h.on.matches("form")) (h.on as HTMLFormElement).requestSubmit(); else h.on.click();
+    };
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
@@ -766,7 +781,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       given = Object.freeze({ ...extra, ...mini });
     }
     try {
-      await fn(shim, session, given);
+      for (const type of ["click", "submit"]) doc.removeEventListener(type, hold, true);
+      const running = fn(shim, session, given);
+      if (held) setTimeout(again);
+      await running;
     } catch (err) {
       unsaid(err);
       report(describe(err), lineOf(err));
