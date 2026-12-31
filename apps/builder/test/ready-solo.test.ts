@@ -166,3 +166,7 @@ it("Room planner: what is said to overlap can be pressed in another layout too, 
   by.every("#notes button")[0]?.click();
   expect(by.text("#chosen-is")).toBe("Box x");
 }, { "app:rooms": [ROOM] }));
+it("Price calculator: a tax and a markup are said as they were typed", () => use(price, async (by) => {
+  expect(by.text("#amount-more")).toBe("for one, with 8.875% tax");
+  expect(by.text("#pct-words")).toContain("you add 33.33% to the cost");
+}, { "app:products": [{ id: "p", name: "Mug", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 33.33, tax: 8.875, round: "none", batch: 1, off: 0, stuff: [{ name: "Clay", qty: 1, price: 3 }], others: [] }], "app:current": "p" }));
