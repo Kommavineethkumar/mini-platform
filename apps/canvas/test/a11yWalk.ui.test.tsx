@@ -185,6 +185,18 @@ describe("a dot vote without a mouse", () => {
     expect(said()).toBe("Dot given to First step. 2 dots left.");
   });
 
+  it("two people who start one at the same moment have one vote, and none comes after it", async () => {
+    await mount();
+    await run("vote.start");
+    asha.setPresence({ live: liveOf({ vote: { s: 5, dots: 3, shown: false } }) });
+    await cross();
+    expect(said()).toContain("Asha started a dot vote.");
+    asha.setPresence({ live: null });
+    await cross();
+    expect(said()).toBe("The dot vote has ended.");
+    expect(commands.available({ selection: [], readOnly: false, doc: new Map(board) as Doc, presenting: false }).map((c) => c.id)).toContain("vote.start");
+  });
+
   it("tells that a teammate started and ended a vote, and nothing of their dots until the votes are shown", async () => {
     await mount();
     asha.setPresence({ live: liveOf({ vote: { s: 5, dots: 3, shown: false }, ballot: { v: "usr_asha:5", picks: [STEP] } }) });
