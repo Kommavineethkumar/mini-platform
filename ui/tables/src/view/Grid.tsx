@@ -440,7 +440,9 @@ function Table(props: Inner) {
     const part = lines.reduce((n, l) => n + l.length, 0) > FILL_MAX;
     // The last line may have been cut in the middle.
     if (part && lines.length > 1) lines = lines.slice(0, -1);
-    const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [], high = v2 - v1 + 1, broad = c2 - c1 + 1, wide = lines[0]?.length ?? 0;
+    const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [], broad = c2 - c1 + 1, wide = lines[0]?.length ?? 0;
+    // The heading of a group takes no value, so it is no row to fill.
+    const high = headings ? rows.slice(v1, v2 + 1).filter((r) => r >= 0).length : v2 - v1 + 1;
     // One value for many cells, or a few rows over a stretch they fit into some whole number of times: all of it is filled.
     if (high * broad > lines.length * wide && high * broad <= FILL_MAX && wide && lines.every((l) => l.length === wide) && high % lines.length === 0 && broad % wide === 0) {
       const once = lines;
