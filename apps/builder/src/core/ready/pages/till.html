@@ -553,6 +553,8 @@ $("edit-form").addEventListener("submit", (e) => {
   if (rawStock !== "" && (stock === null || stock !== Math.round(stock))) return say("How many you have is a whole number, or empty when you do not count.", "p-stock");
   const picked = [...$("colours").querySelectorAll("input")].find((r) => r.checked), next = { name, price: cents(price), stock, c: Number(picked ? picked.value : 1) };
   if (what) {
+    // The other window may have removed it meanwhile.
+    if (!products.includes(what)) products.push(what);
     Object.assign(what, next);
     delete what.demo;
     // A sale that is open follows the change.
@@ -643,6 +645,14 @@ function wake() {
 }
 document.addEventListener("visibilitychange", wake);
 setInterval(wake, 30000);
+/** Two can sell at once, each in a window of their own: what the other one kept is taken in, so that the next sale here does not write over it. The slip that is open here stays. */
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:products" && e.key !== "app:sales") return;
+  products = load("products", products);
+  sales = load("sales", sales);
+  if (editing?.what?.id) editing.what = products.find((p) => p.id === editing.what.id) || editing.what;
+  draw();
+});
 setCurrency(currency);
 tellMini();
 draw();

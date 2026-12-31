@@ -511,6 +511,16 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
   });
 }
 function draw() { drawBoard(); drawActions(); drawSessions(); }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:sessions") return;
+  const find = (list, x) => (x && list && list.find((y) => y.id === x.id)) || x;
+  sessions = load("sessions", []);
+  // The form that is open goes on with what is there now.
+  if (editing && editing.s) { const s = find(sessions, editing.s); editing = { s, a: find(s.actions, editing.a) }; }
+  else if (editing) editing = editing.notes ? find(sessions, editing) : find(sessions.flatMap((s) => s.notes), editing);
+  draw();
+});
 draw();
 openView(view);
 </script>

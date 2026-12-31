@@ -1,18 +1,30 @@
 // @vitest-environment happy-dom
 // The ready-made apps for one person, used on days that go otherwise than planned (readyHands.ts).
 import { afterEach, expect, it, vi } from "vitest";
+import { withApp } from "../src/core/app/history";
+import type { AppDraft } from "../src/core/types";
+import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
+import { composePage } from "../src/core/ready/made";
+import meeting from "../src/core/ready/pages/meeting";
+import mood from "../src/core/ready/pages/mood";
 import notices from "../src/core/ready/pages/notices";
 import oncall from "../src/core/ready/pages/oncall";
+import palette from "../src/core/ready/pages/palette";
 import price from "../src/core/ready/pages/price";
+import quiz from "../src/core/ready/pages/quiz";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
 import samples from "../src/core/ready/pages/samples";
+import score from "../src/core/ready/pages/score";
 import shifts from "../src/core/ready/pages/shifts";
 import sitelog from "../src/core/ready/pages/sitelog";
 import starters from "../src/core/ready/pages/starters";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
+import wheel from "../src/core/ready/pages/wheel";
 import workout from "../src/core/ready/pages/workout";
+import { unzipStored } from "../src/core/zip";
 import { drawn, use } from "./readyHands";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -138,3 +150,53 @@ it("Site diary: quarter hours are not rounded away", async () => {
     expect(by.every("#sheet .sum").map((el) => el.textContent)).toEqual(["21.75", "21.75", "43.5"]);
   });
 });
+it("Till: what was sold in another window stays when this one sells, and so does the slip that is open here", async () => {
+  await use(till, async (by) => {
+    by.every(".good")[0]?.click();
+    const there = { id: "s", at: Date.now(), lines: [{ pid: "p", name: "Tea", price: 4, qty: 2, c: 1 }], off: 0, total: 8, pay: "card", given: null };
+    await by.elsewhere("products", [{ id: "p", name: "Tea", price: 4, c: 1, stock: 3 }]);
+    await by.elsewhere("sales", [there]);
+    expect(by.text("#headline")).toContain("$8.00 taken today");
+    expect(by.text("#total")).toBe("$4.00");
+    await by.send("#slip");
+    expect(by.saved("sales")).toMatchObject([{ id: "s" }, { total: 4 }]);
+    expect(by.saved("products")).toMatchObject([{ stock: 2 }]);
+  }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: 5 }], "app:sales": [] });
+  // Mini says what another window kept only to an app that asks for it.
+  const told = (page: typeof till | typeof room) => { const { html, header } = composePage(page); return /"watch":true/.test(unzipStored(installPackage(withApp(draftOf("focus"), { html, header, turns: [], head: -1, snapshots: {} } as AppDraft)))["ui/index.html"] ?? ""); };
+  expect([told(till), told(room)]).toEqual([true, false]);
+});
+it("Workout timer and Mood calendar: what another window kept stays when this one keeps something", async () => {
+  on("2026-12-31T16:00:00");
+  await use(workout, async (by) => {
+    await by.elsewhere("sessions", [{ id: "b", name: "Arms", at: Date.now(), sec: 300, whole: true }]);
+    expect(by.text("#past")).toContain("Arms");
+    by.every('[data-view="timer"]')[0]?.click();
+    by.every("#go")[0]?.click();
+    vi.setSystemTime(new Date("2026-12-31T16:20:00"));
+    for (let i = 0; i < 30 && (by.saved("sessions") as object[]).length < 2; i++) await drawn();
+    expect(by.saved("sessions")).toMatchObject([{ name: "Short", sec: 25 }, { name: "Arms" }]);
+  }, { "app:view": "history", "app:routines": [{ id: "r", name: "Short", rounds: 1, warm: 0, between: 0, cool: 0, moves: [{ name: "Run", work: 20, rest: 0 }] }], "app:sessions": [] });
+  await use(mood, async (by) => {
+    await by.elsewhere("days", { "2026-12-30": { mood: 1, note: "Rain", tags: [] } });
+    await by.press("Good");
+    expect(by.saved("days")).toMatchObject({ "2026-12-30": { note: "Rain" }, "2026-12-31": { mood: 3 } });
+  });
+});
+it.each<[string, Parameters<typeof use>[0], string, Record<string, unknown>, (by: Parameters<Parameters<typeof use>[1]>[0]) => Promise<void>, Record<string, unknown>?]>([
+  ["Meeting timer", meeting, "agendas", { id: "there", name: "There", people: 0, rate: 0, items: [{ title: "One", min: 5 }] }, async (by) => { by.every("#edit")[0]?.click(); by.type("#f-name", "Here"); await by.send("#form"); }, { "app:agendas": [{ id: "here", name: "Mine", people: 0, rate: 0, items: [{ title: "One", min: 5 }] }], "app:chosen": "here" }],
+  ["Wheel", wheel, "lists", { id: "there", name: "There", once: false, had: [], items: [{ id: "1", text: "One" }, { id: "2", text: "Two" }] }, async (by) => { by.type("#add-text", "Here"); await by.send("#add"); }, { "app:lists": [{ id: "here", name: "Mine", once: false, had: [], items: [] }], "app:chosen": "here" }],
+  ["Colour palettes", palette, "saved", { id: "there", name: "There", colours: ["#111111", "#333333", "#555555", "#777777", "#999999"].map((hex) => ({ hex, l: 0.5, c: 0, h: 0 })) }, async (by) => { by.every("#keep")[0]?.click(); }],
+  ["Score keeper", score, "games", { id: "there", name: "There", players: [{ id: "x", name: "Xi", c: 1 }, { id: "y", name: "Yu", c: 2 }], low: false, target: null, rounds: [{ id: "q", points: { x: 1, y: 2 } }], start: 1, ended: 2, by: "hand" }, async (by) => { by.type("#people input", "Ana"); await by.send("#setup"); }],
+  ["Quiz maker", quiz, "quizzes", { id: "there", name: "There", about: "", used: 1, questions: [] }, async (by) => { by.every("#new")[0]?.click(); by.type("#quiz-name", "Here"); }],
+  ["Price calculator", price, "products", { id: "there", name: "There", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Wax", qty: 1, price: 2 }], others: [] }, async (by) => { by.type("#name", "Here"); }, { "app:products": [{ id: "here", name: "Mug", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Clay", qty: 1, price: 2 }], others: [] }], "app:current": "here" }],
+  ["Look back", retro, "sessions", { id: "there", name: "There", date: "2026-01-01", columns: [{ id: "c1", name: "Good" }], notes: [], actions: [] }, async (by) => { by.type("#agree-text", "Here"); await by.send("#agree"); }, { "app:sessions": [{ id: "here", name: "Here", date: "2026-12-30", columns: [{ id: "c1", name: "Good" }], notes: [], actions: [] }] }],
+])("%s: what another window kept stays when this one keeps something", (_name, page, key, there, act, seed) => use(page, async (by) => {
+  const had = ((by.saved(key) as object[] | null) ?? []);
+  await by.elsewhere(key, [...had, there]);
+  await act(by);
+  await drawn();
+  const now = by.saved(key) as { id: string }[];
+  expect(now).toContainEqual(there);
+  expect(now).not.toEqual([...had, there]);
+}, seed));
