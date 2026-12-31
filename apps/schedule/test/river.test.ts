@@ -189,6 +189,10 @@ describe("motion", () => {
     const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.schedule-app \.river-water \{ animation: none; \} \}/);
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.schedule-app \.river-water/);
+    // The water is moved, not painted again for every frame while the view is open.
+    const flows = [...css.matchAll(/@keyframes river-flow[\w-]* \{([^}]*\})/g)].map((m) => m[1] ?? "");
+    expect(flows).toHaveLength(2);
+    for (const f of flows) expect(f).toMatch(/^ to \{ transform: translate[XY]\(48px\); \}$/);
     // The drift of now is only a transition where motion is welcome.
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ :root:not\(\[data-motion="reduced"\]\) \.schedule-app \.river-now \{ transition:/);
   });

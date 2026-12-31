@@ -498,8 +498,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-body { position: relative; display: flex; }
 .schedule-app .river-gutter { flex: none; position: relative; width: 64px; }
 .schedule-app .river-channel { position: relative; flex: 1; min-width: 0; --bank: 14%; border-radius: var(--r-md); overflow: hidden; background: var(--progress-wash); }
-.schedule-app .river-water { position: absolute; inset: 0; pointer-events: none; background-image: repeating-linear-gradient(180deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation: river-flow var(--dur-loop-slow) var(--ease-linear) infinite; }
-@keyframes river-flow { from { background-position: 0 0; } to { background-position: 0 48px; } }
+.schedule-app .river-water { position: absolute; inset: -48px 0 0; pointer-events: none; background-image: repeating-linear-gradient(180deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation: river-flow var(--dur-loop-slow) var(--ease-linear) infinite; }
+/* Moved, not painted again: a background that moves has the whole channel drawn anew for every frame while the view is open. */
+@keyframes river-flow { to { transform: translateY(48px); } }
 /* Decorative flow stops under reduced motion, in a hidden frame, and when Mini's own setting says reduced. */
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .schedule-app .river-water { animation: none; } }
 :root[data-motion="reduced"] .schedule-app .river-water, :root[data-frame="hidden"] .schedule-app .river-water { animation: none; }
@@ -563,8 +564,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-view.across .river-gutter { width: auto; height: var(--sp-5); }
 .schedule-app .river-view.across .hour { right: auto; top: 0; transform: translateX(-50%); }
 .schedule-app .river-view.across .river-channel { flex: none; height: 220px; /* style-ok: the height of the river across, as in the hub sketch */ }
-.schedule-app .river-view.across .river-water { background-image: repeating-linear-gradient(90deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation-name: river-flow-across; }
-@keyframes river-flow-across { from { background-position: 0 0; } to { background-position: 48px 0; } }
+.schedule-app .river-view.across .river-water { inset: 0 0 0 -48px; background-image: repeating-linear-gradient(90deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation-name: river-flow-across; }
+@keyframes river-flow-across { to { transform: translateX(48px); } }
 /* Across, the flow stops just the same (these outrank the rule above that names the flow across). */
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .schedule-app .river-view.across .river-water { animation: none; } }
 :root[data-motion="reduced"] .schedule-app .river-view.across .river-water, :root[data-frame="hidden"] .schedule-app .river-view.across .river-water { animation: none; }
