@@ -839,8 +839,8 @@ export class LiveSession {
     return this.seamKeys(this.term.modes.bracketedPasteMode ? `\x1b[200~${clean}\x1b[201~` : clean);
   }
 
-  /** All of the scrollback as plain text (for export). */
-  fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
+  /** All of the scrollback as plain text (for export), each line as it was printed: not cut where the pane's edge was. Under a full-screen program it is still there. */
+  fullText(): string { const buf = this.term.buffer.normal; return bufferTail(buf, buf.length, true); }
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 

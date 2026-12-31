@@ -52,3 +52,11 @@ it("the end is said, and told, also when the list of sessions had it before the 
   expect(s.exitCode).toBe(3);
   expect(onExit).toHaveBeenCalledExactlyOnceWith(3, "7");
 });
+
+it("saves a line that was longer than the pane is wide as one line, and all of it while a program fills the screen", async () => {
+  const long = `curl https://example.com/${"a".repeat(300)} -o out  end`;
+  const { s, print } = await setup(`$ ${long}\r\ndone`);
+  expect(s.fullText()).toBe(`$ ${long}\ndone`);
+  await print("\x1b[?1049h\x1b[Hless is open");
+  expect(s.fullText()).toBe(`$ ${long}\ndone`);
+});
