@@ -22,7 +22,8 @@ describe("how a run ended", () => {
   });
 
   it("says a failure, a stop and a cut-off run plainly, with a way to send it again", () => {
-    expect(endLine(run([], { status: "error", error: "  Provider said\n 429  " }))).toEqual({ kind: "failed", runId: "r1", text: "The run failed: Provider said 429", retry: true });
+    expect(endLine(run([], { status: "error", error: "  Provider said\n 429  " }))).toEqual({ kind: "failed", runId: "r1", text: expect.stringMatching(/^The run failed: The AI service is getting too many requests from your account/), retry: true });
+    expect(endLine(run([], { status: "error", error: "  Provider said\n no  " }))).toMatchObject({ text: "The run failed: Provider said no" });
     expect(endLine(run([], { status: "error" }))).toMatchObject({ text: "The run failed" });
     expect(endLine(run([], { status: "interrupted", prompt: " " }))).toMatchObject({ kind: "failed", retry: false });
     expect(endLine(run([], { status: "error", error: "x".repeat(400) }))?.text.length).toBeLessThan(200);

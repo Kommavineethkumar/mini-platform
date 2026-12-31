@@ -3,6 +3,7 @@
 // the runs this view already holds, with each piece's state proved the way bots/startedWork.ts proves it.
 import { BUILTIN_ROLES } from "../../core/roles";
 import { PROJECT_ROLE } from "../../core/project-ask";
+import { failureLine } from "../../core/run-failure";
 import type { ConversationSummary, Run, RunStatus, Step, Usage } from "../../core/types";
 import type { UiState } from "../uiState";
 import { pieceState, starterLive, type StartedKind, type StartedState } from "../bots/startedWork";
@@ -177,7 +178,10 @@ export function failReason(text: string | undefined): string {
 }
 
 function previewOf(state: StartedState, o: { live?: string | undefined; report?: string | undefined; error?: string | undefined; own?: Run | undefined }): string | undefined {
-  if (state === "failed") return failReason(oneLine(o.error ?? o.own?.error ?? o.report)) || undefined;
+  if (state === "failed") {
+    const why = o.error ?? o.own?.error ?? o.report;
+    return (why && failReason(oneLine(failureLine(failReason(why))))) || undefined;
+  }
   if (open(state)) return oneLine(o.live ?? lastAction(o.own));
   return oneLine(o.report ?? reportOf(o.own));
 }
