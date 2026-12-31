@@ -255,3 +255,12 @@ it("tells somebody who was taken off the board meanwhile that they were, not tha
   expect(tasks().map((t) => t.title)).toEqual(["Task a", "Call the printer about matt paper"]);
   expect(words()).not.toContain("not sent");
 });
+
+it("says on a card that its task needs a new person when whoever has it can no longer work on the board", async () => {
+  const held = (id: string, title: string, who: string, column = "todo") => ({ ...mk(id, title, column), assignee: `user:${who}` as Task["assignee"], assigneeLabel: who === "u9" ? "Cara" : "Ben" });
+  tasksOf.now = [held("a", "Poster", "u9"), held("b", "Leaflet", "u2"), held("c", "Banner", "u9", "done")];
+  await mount();
+  expect(card("Poster").textContent).toContain("Cara Needs a new person".replace(" ", ""));
+  expect(card("Leaflet").textContent).not.toContain("Needs a new person");
+  expect(card("Banner").textContent).not.toContain("Needs a new person");
+});
