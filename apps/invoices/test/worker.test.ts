@@ -382,6 +382,25 @@ describe("the person's details", () => {
     expect((await run("invoices.setup.v1", {})).clients).toMatchObject([{ name: "Lindgren" }]);
     expect(await refusal("invoices.client.forget.v1", { client: "x" })).toBe("That client is not kept here.");
   });
+  it("brings a forgotten client back once, also when an invoice kept them again meanwhile", async () => {
+    await run("invoices.create.v1", { client: "Lindgren", clientAddress: "1 Quay", lines: [{ what: "Logo", price: 100 }] });
+    const f = await run("invoices.client.forget.v1", { client: "Lindgren" });
+    await run("invoices.create.v1", { client: "lindgren", clientAddress: "2 Quay", lines: [{ what: "Logo", price: 100 }] });
+    await undo(f);
+    expect((await run("invoices.setup.v1", {})).clients).toMatchObject([{ name: "lindgren", address: "2 Quay" }]);
+  });
+  it("takes back what an invoice left for the next one: the client's details and the usual tax, unless they changed since", async () => {
+    const LOGO_LINE = [{ what: "Logo", price: 100 }], VAT = [{ name: "VAT", rate: 25 }], kept = async () => { const { clients: [c], taxes } = await run("invoices.setup.v1", {}); return [c?.address, c?.currency, c?.taxes.length, taxes.length]; };
+    await run("invoices.create.v1", { client: "Lindgren", clientAddress: "1 Quay", lines: LOGO_LINE });
+    const wrong = await run("invoices.create.v1", { client: "Lindgren", clientAddress: "9 Wrong Street", currency: "USD", lines: LOGO_LINE, taxes: VAT });
+    expect(await kept()).toEqual(["9 Wrong Street", "USD", 1, 1]);
+    await undo(wrong);
+    expect(await kept()).toEqual(["1 Quay", "EUR", 0, 0]);
+    const quote = await run("invoices.quote.create.v1", { client: "Lindgren", clientAddress: "9 Wrong Street", lines: LOGO_LINE });
+    await run("invoices.client.save.v1", { client: "Lindgren", address: "2 Quay" });
+    await undo(quote);
+    expect(await kept()).toEqual(["2 Quay", "EUR", 0, 0]);
+  });
   it("keeps the last twelve changes to take back, no more", async () => {
     for (let i = 0; i < 15; i++) await create(`Client ${i}`);
     expect([...host.kv.keys()].filter((k) => k.startsWith("undo:"))).toHaveLength(12);

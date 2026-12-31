@@ -4282,7 +4282,7 @@
      },
      "followMonth": {
       "type": "boolean",
-      "description": "With invoice: a month it names, like “December 2026”, moves on with each date. true without it"
+      "description": "With invoice: a month it names, like “December 2026”, moves on with each date; where it comes once a year, a year like “Hosting 2026” does too. true without it"
      }
     }
    },
@@ -8610,6 +8610,10 @@
         ],
         "description": "The invoice that was made from it"
        },
+       "invoiceCancelled": {
+        "type": "boolean",
+        "description": "That invoice was cancelled, so nothing is owed for the quote"
+       },
        "invoiceDeleted": {
         "type": "string",
         "description": "The number of the invoice that was made from it and deleted since"
@@ -9042,6 +9046,10 @@
          ],
          "description": "The invoice that was made from it"
         },
+        "invoiceCancelled": {
+         "type": "boolean",
+         "description": "That invoice was cancelled, so nothing is owed for the quote"
+        },
         "invoiceDeleted": {
          "type": "string",
          "description": "The number of the invoice that was made from it and deleted since"
@@ -9239,6 +9247,10 @@
        "number"
       ],
       "description": "The invoice that was made from it"
+     },
+     "invoiceCancelled": {
+      "type": "boolean",
+      "description": "That invoice was cancelled, so nothing is owed for the quote"
      },
      "invoiceDeleted": {
       "type": "string",
@@ -9740,6 +9752,10 @@
         ],
         "description": "The invoice that was made from it"
        },
+       "invoiceCancelled": {
+        "type": "boolean",
+        "description": "That invoice was cancelled, so nothing is owed for the quote"
+       },
        "invoiceDeleted": {
         "type": "string",
         "description": "The number of the invoice that was made from it and deleted since"
@@ -10136,6 +10152,10 @@
         ],
         "description": "The invoice that was made from it"
        },
+       "invoiceCancelled": {
+        "type": "boolean",
+        "description": "That invoice was cancelled, so nothing is owed for the quote"
+       },
        "invoiceDeleted": {
         "type": "string",
         "description": "The number of the invoice that was made from it and deleted since"
@@ -10509,6 +10529,10 @@
          "number"
         ],
         "description": "The invoice that was made from it"
+       },
+       "invoiceCancelled": {
+        "type": "boolean",
+        "description": "That invoice was cancelled, so nothing is owed for the quote"
        },
        "invoiceDeleted": {
         "type": "string",
@@ -11282,6 +11306,10 @@
          "number"
         ],
         "description": "The invoice that was made from it"
+       },
+       "invoiceCancelled": {
+        "type": "boolean",
+        "description": "That invoice was cancelled, so nothing is owed for the quote"
        },
        "invoiceDeleted": {
         "type": "string",
@@ -12727,6 +12755,10 @@
           "number"
          ],
          "description": "The invoice that was made from it"
+        },
+        "invoiceCancelled": {
+         "type": "boolean",
+         "description": "That invoice was cancelled, so nothing is owed for the quote"
         },
         "invoiceDeleted": {
          "type": "string",
