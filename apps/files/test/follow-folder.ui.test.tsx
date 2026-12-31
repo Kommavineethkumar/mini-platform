@@ -74,9 +74,10 @@ it.each(["still present", "removed"] as const)("keeps the compact Files keyboard
       expect(api.read.mock.calls.slice(reads)).toEqual([]);
       expect(root.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
       await key("ArrowDown");
-      expect(active()).toBe("new.txt");
+      // It was the last one: the keys go on from there, not from the top.
+      expect(active()).toBe("a.txt");
       await key("Enter");
-      expect(api.read.mock.calls.slice(reads)).toEqual([["new.txt"]]);
+      expect(api.read.mock.calls.slice(reads)).toEqual([["a.txt"]]);
     }
   } finally {
     await act(() => render(null, root));
@@ -315,6 +316,37 @@ it("says that the folder on screen is gone when something else deleted it, and s
     api.list.mockRejectedValueOnce(new Error("The disk is busy."));
     await change();
     expect(row()).not.toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps the keyboard and its place in a long list when another program deletes the file it is on", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const names = ["a", "b", "c", "d", "e"].map((n) => `${n}.txt`), listing = (left: string[]) => ({ path: "", entries: left.map((path) => ({ path, name: path, kind: "file", size: 1 })) });
+  const chosen = () => root.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("title");
+  const without = async (gone: string) => {
+    names.splice(names.indexOf(gone), 1);
+    api.list.mockResolvedValueOnce(listing(names));
+    await act(() => { fs.cb?.([{ name: gone, kind: "removed" }]); });
+    await vi.waitFor(() => expect(root.querySelector(`[role="option"][title="${gone}"]`)).toBeNull(), { timeout: 2000 });
+  };
+  const key = (value: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true })); });
+  try {
+    api.list.mockResolvedValueOnce(listing(names));
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[title="c.txt"]')).not.toBeNull());
+    const row = must(root.querySelector<HTMLElement>('[role="option"][title="c.txt"]'));
+    row.focus();
+    await act(() => row.click());
+    await without("c.txt");
+    expect(document.activeElement).toBe(root.querySelector('[role="listbox"]'));
+    await key("ArrowDown");
+    expect(chosen()).toBe("d.txt");
+    await without("d.txt");
+    await key("ArrowUp");
+    expect(chosen()).toBe("b.txt");
   } finally {
     await act(() => render(null, root));
     root.remove();
