@@ -5,7 +5,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
 import { keptAgain, keptAt, nameKey } from "./client";
-import { type ClientActions, clientActions, partyOf, unkeep } from "./clientActions";
+import { type ClientActions, clientActions, partyOf, unkeep, unlast } from "./clientActions";
 import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCreditId, setupOfCredits, stillGivenBack, uncredited } from "./creditActions";
 import { Credits, creditsBack } from "./creditStore";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
@@ -367,6 +367,7 @@ export default defineWorker<Actions>({
         notes.write();
       }
       if (back.kept) unkeep(d, back.kept);
+      if (back.last) unlast(d, back.last);
       // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
       const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
       if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));

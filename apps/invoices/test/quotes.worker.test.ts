@@ -48,6 +48,17 @@ describe("writing a quote", () => {
     await worker["invoices.quote.create.v1"]({ client: "C", lines: LINE, until: "2026-12-21", terms: "Other" }, host.ctxFor(AGENT));
     expect((await run("invoices.setup.v1", {})).quotes).toMatchObject({ count: 3, holdDays: 14, terms: "Half first", showHowToPay: true });
   });
+  it("forgets the days and terms of a quote that was taken back, unless another one has them since", async () => {
+    const usual = async () => { const { holdDays, terms } = (await run("invoices.setup.v1", {})).quotes; return [holdDays, terms]; };
+    const wrong = await run("invoices.quote.create.v1", { client: "A", lines: LINE, until: "2026-12-21", terms: "Hafl first" });
+    expect(await usual()).toEqual([1, "Hafl first"]);
+    await undo(wrong);
+    expect(await usual()).toEqual([30, ""]);
+    const first = await run("invoices.quote.create.v1", { client: "A", lines: LINE, terms: "Half first" });
+    await create("B", { until: "2027-01-03", terms: "All first" });
+    await undo(first);
+    expect(await usual()).toEqual([14, "All first"]);
+  });
   it("shares the clients with invoices, and drops one again that was only on a quote taken back", async () => {
     const made = await run("invoices.quote.create.v1", { client: "Tern Films", clientAddress: "1 Quay", currency: "USD", lines: LINE });
     expect((await run("invoices.create.v1", { client: "tern films" })).invoice).toMatchObject({ client: "Tern Films", clientAddress: "1 Quay", currency: "USD" });

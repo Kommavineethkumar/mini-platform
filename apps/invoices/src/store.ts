@@ -36,8 +36,11 @@ export interface Book {
   inclusive: boolean;
 }
 
+export type Usual = Pick<Book, "taxes" | "inclusive">;
+export const usualOf = ({ taxes, inclusive }: Usual): Usual => ({ taxes, inclusive });
+
 /** A change that can be taken back: each invoice as it was (null: not there), and the rev it has now. */
-export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; /** Clients kept for the first time with it. */ newClients: string[]; setup?: Pick<Book, "details" | "dueDays" | "dueEndOfNextMonth" | "currency" | "next">; client?: Client; /** A kept client whose details changed: as it was (null: not kept), and as it is since. */ kept?: { was: Client | null; now: Client }; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown; /** Credit notes, as creditStore.ts does. */ credits?: unknown }
+export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; /** Clients kept for the first time with it. */ newClients: string[]; setup?: Pick<Book, "details" | "dueDays" | "dueEndOfNextMonth" | "currency" | "next">; client?: Client; /** A kept client whose details changed: as it was (null: not kept), and as it is since. */ kept?: { was: Client | null; now: Client }; /** What this change left for the next invoice (what a client had last, the usual tax), as it was and as it is since. */ last?: { clients: { was: Client; now: Client }[]; usual?: { was: Usual; now: Usual } }; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown; /** Credit notes, as creditStore.ts does. */ credits?: unknown }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
@@ -131,7 +134,7 @@ export class Draft {
   private readonly now = new Map<string, Invoice | null>();
   private readonly nextWas: string;
   private readonly bookWas: Book;
-  private readonly clientsWas: ReadonlySet<string>;
+  private readonly clientsWas: ReadonlyMap<string, Client>;
   private undo: { token: string; value: unknown } | null = null;
   spent: string | null = null;
   /** What else is written in the same step: records with keys of their own, as quotes and repeating invoices have. */
@@ -143,7 +146,7 @@ export class Draft {
     this.rev = this.book.rev + 1;
     this.nextWas = this.book.next;
     this.clients = readClients(wholeClients(before[CLIENTS]));
-    this.clientsWas = new Set(this.clients.map((c) => c.id));
+    this.clientsWas = new Map(this.clients.map((c) => [c.id, c]));
     for (const y of years) { this.years.set(y.key, readRows(wholeYear(y))); this.oddRows.set(y.key, oddIn(y.value, "rows", readRows)); }
   }
 
@@ -199,10 +202,15 @@ export class Draft {
   /** The next number is one that nothing has. */
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
+  private lastBack(): Pick<Undoable, "last"> {
+    const list = this.clients.flatMap((now) => { const was = this.clientsWas.get(now.id); return was && JSON.stringify(was) !== JSON.stringify(now) ? [{ was, now }] : []; }), was = usualOf(this.bookWas), now = usualOf(this.book), other = JSON.stringify(was) !== JSON.stringify(now);
+    return list.length || other ? { last: { clients: list, ...(other ? { usual: { was, now } } : {}) } } : {};
+  }
+
   /** Keeps how to take this change back, and answers with the token. Called once the change is made. */
   remember(more: Pick<Undoable, "setup" | "client" | "kept" | "repeats" | "quotes" | "credits"> = {}): string {
     const token = `${Date.now().toString(36).padStart(9, "0")}${crypto.randomUUID().slice(0, 6)}`;
-    const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, newClients: this.clients.filter((c) => !this.clientsWas.has(c.id)).map((c) => c.name), ...more };
+    const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, newClients: this.clients.filter((c) => !this.clientsWas.has(c.id)).map((c) => c.name), ...this.lastBack(), ...more };
     this.undo = { token, value };
     return token;
   }
@@ -227,11 +235,13 @@ export class Draft {
     const v = (await getMany(this.ctx, [UNDO + token]))[UNDO + token];
     if (!isObj(v) || !isObj(v.next)) return null;
     const setup = isObj(v.setup) ? v.setup : null, [client] = readClients({ list: [v.client] }), kept = isObj(v.kept) ? v.kept : {}, [now] = readClients({ list: [kept.now] }), [was = null] = readClients({ list: [kept.was] });
+    const last = isObj(v.last) ? v.last : null, usual = last && isObj(last.usual) ? last.usual : null, usualIn = (u: unknown): Usual => (isObj(u) ? { taxes: readTaxes(u.taxes), inclusive: u.inclusive === true } : { taxes: [], inclusive: false });
     const keptBook = setup && readBook(setup, dayOf(new Date()));
     return {
       invoices: listOf(v.invoices).map((i) => ({ id: String(i.id), was: readInvoice(i.was), rev: typeof i.rev === "number" ? i.rev : null })),
       next: { was: String(v.next.was), now: String(v.next.now) }, newClients: Array.isArray(v.newClients) ? v.newClients.filter((n): n is string => typeof n === "string") : [],
-      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, ...monthEndIn({ ...keptBook }), currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(now ? { kept: { was, now } } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }), ...(v.credits === undefined ? {} : { credits: v.credits }),
+      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, ...monthEndIn({ ...keptBook }), currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(now ? { kept: { was, now } } : {}),
+      ...(last ? { last: { clients: listOf(last.clients).flatMap((c) => { const [a] = readClients({ list: [c.was] }), [b] = readClients({ list: [c.now] }); return a && b ? [{ was: a, now: b }] : []; }), ...(usual ? { usual: { was: usualIn(usual.was), now: usualIn(usual.now) } } : {}) } } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }), ...(v.credits === undefined ? {} : { credits: v.credits }),
       ...(Array.isArray(v.repeats) ? { repeats: listOf(v.repeats).map((r) => ({ id: String(r.id), was: r.was ?? null, rev: typeof r.rev === "number" ? r.rev : null })) } : {}),
     };
   }
