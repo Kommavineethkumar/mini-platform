@@ -48,6 +48,9 @@ describe("what a correction says", () => {
     expect(fixFrom("Call Mini Max, please", "Call MiniMax, please")).toEqual(fix("Mini Max", "MiniMax"));
   });
   it("is nothing when the person said something else, or changed a number, capitals or a comma", () => {
+    // A vowel sign at the end of a word is part of it.
+    expect(fixFrom("कल प्रीय को फ़ोन करो", "कल प्रिया को फ़ोन करो")).toEqual(fix("प्रीय", "प्रिया"));
+    expect(fixFrom("कल राम आएगा", "कल रामी, आएगा")).toEqual(fix("राम", "रामी"));
     for (const [a, b] of [["Email Pria", "Book a table for two people tonight"], ["Email Pria", "Phone Priya"], ["At 3 today", "At 4 today"], ["call pria", "Call Pria."], ["Email Pria", "Email Pria"], ["Email Pria", "Email"], ["Pria and Sam and Bo", "Priya and Sam and Beau and them"]] as const) expect(fixFrom(a, b)).toBeNull();
   });
 });
