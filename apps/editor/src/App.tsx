@@ -1032,7 +1032,7 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    const restore = draft && draft.text !== text ? draft : null;
+    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null; // a draft holds only "\n", whatever the file has
     const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);

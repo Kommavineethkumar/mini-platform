@@ -112,3 +112,27 @@ it("does not put a file with zero bytes beside the draft or over it", async () =
   await press("Discard draft and load disk version");
   expect(editor().state.doc.toString()).toBe("one\nmine");
 });
+
+it("does not take a saved draft of a file with Windows line ends for unsaved edits", async () => {
+  host.disk["notes.txt"] = "one\r\ntwo\r\n";
+  await open("notes.txt"); await type("mine");
+  await act(async () => { await new Promise((r) => setTimeout(r, 900)); });
+  const key = "mini.editor.fileDraft.v2:notes.txt", draft = host.kv[key];
+  expect(draft).toBeTruthy();
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\r\ntwo\r\nmine");
+  // Mini went away before the word that the draft is done with reached it.
+  let start = await again();
+  host.kv[key] = draft;
+  await start();
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 5000 });
+  await flush();
+  expect(host.kv[key]).toBeUndefined();
+  // Else the old text would stand in the way of the next version of the file.
+  start = await again();
+  outside("notes.txt", "theirs\r\n");
+  await start();
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 5000 });
+  expect(editor().state.doc.toString()).toBe("theirs\n");
+  expect(root.textContent).not.toContain("changed on disk");
+});
