@@ -14,6 +14,8 @@ export const WORDS: ReadonlyArray<readonly [string, string]> = [
   ["get it ready after each use", "clean it after each use"], ["Got ready after each use", "Cleaned after each use"],
   // One state is to clean; the list of all there is to do has a wider name.
   ['["Ready", "To get ready"', '["Ready", "To clean"'], ["Ready | To get ready", "Ready | To clean"], ["To get ready", "To see to"],
+  // A long run goes on through the night, from three in the afternoon to eight in the morning.
+  ["to(v) - from(v) > 16 * 3600000", "to(v) - from(v) > 20 * 3600000"],
   // Another room does as well, another machine only when it is of the same kind: Microscope 1 and Microscope 2.
   ["const machineName =", 'const alike = (a, b) => same(a?.name.replace(/\\d+/, ""), b?.name.replace(/\\d+/, ""));\nconst machineName ='],
   ["(x) => x.id !== r.id && isFree", "(x) => x.id !== r.id && alike(x, r) && isFree"], ["(x) => x.id !== u.machine && isFree", '(x) => x.id !== u.machine && alike(x, get("machines", u.machine)) && isFree'],

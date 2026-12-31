@@ -111,3 +111,12 @@ it("Rooms: a booking over midnight stands under the next day of the week as well
   expect(cells.map((x) => /Party|Dinner/.exec(x)?.[0] ?? "")).toEqual(["", "", "", "Party", "Party", "Dinner", ""]);
   expect(cells[4]).toMatch(/^Until 2\s?AM/);
 }));
+
+it("Shared machines: takes a long run through the night, and still sees an end before the start", { timeout: 30_000 }, () => use(machines, async (by) => {
+  const printer = by.kept.machines?.add({ name: "Printer" }) as Row;
+  await by.press("Book a machine");
+  await by.fill({ what: "Long print", machine: printer.id, starts: `${day(1)}T15:00`, until: "14:00" });
+  expect(by.text("#editor-form")).toContain("It ends before it starts.");
+  await by.fill({ until: "08:00" });
+  expect(by.kept.uses?.all().filter((u) => !u.demo)).toMatchObject([{ starts: `${day(1)}T15:00`, until: "08:00" }]);
+}));
