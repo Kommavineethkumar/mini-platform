@@ -5,6 +5,7 @@
 //   node tools/builder-eval/big.mjs app.html [more.html …]     your own files
 //   node tools/builder-eval/big.mjs --ready [id,id …]          the ready-made apps Builder ships
 //   --records N (default 5000, in every table but branches, budgets, months and terms)   --slow K (a processor K times slower)   --rounds N (default 3)   --at-once K (default 2)   --json
+//   --parents N   how many records the tables have that others belong to: 40 rooms with thousands of bookings (as many as the others)
 //
 // Each figure is the longest wait of its kind in milliseconds, from the press to the drawn page: the middle one of the rounds.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -16,9 +17,9 @@ import { securePage } from "./chrome.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const BUILDER = join(ROOT, "apps/builder");
-const { values: argv, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: "boolean", default: false }, records: { type: "string", default: "5000" }, slow: { type: "string", default: "1" }, rounds: { type: "string", default: "3" }, "at-once": { type: "string", default: "2" }, json: { type: "boolean", default: false } } });
+const { values: argv, positionals } = parseArgs({ allowPositionals: true, options: { ready: { type: "boolean", default: false }, records: { type: "string", default: "5000" }, parents: { type: "string" }, slow: { type: "string", default: "1" }, rounds: { type: "string", default: "3" }, "at-once": { type: "string", default: "2" }, json: { type: "boolean", default: false } } });
 if (!argv.ready && positionals.length === 0) {
-  console.error("usage: node tools/builder-eval/big.mjs <app.html …> | --ready [ids]   [--records N] [--slow K] [--rounds N] [--json]");
+  console.error("usage: node tools/builder-eval/big.mjs <app.html …> | --ready [ids]   [--records N] [--parents N] [--slow K] [--rounds N] [--json]");
   process.exit(2);
 }
 const { createServer } = await import(pathToFileURL(join(BUILDER, "node_modules/vite/dist/node/index.js")).href);
@@ -40,10 +41,12 @@ const NAMES = "Asha Rahul Mei Tomas Ingrid Kwame Lucia Yusuf Hana Pavel Noor Él
 const THINGS = "invoice garden website kitchen report launch survey boiler lease budget meeting printer catalogue passport".split(" ");
 /** What a team has only some of, however long it uses the app. */
 const FEW = { branches: 40, budgets: 40, months: 60, terms: 40 };
-const many = (table, n) => Math.min(n, FEW[table] ?? n);
+const many = (table, n, tops) => Math.min(n, FEW[table] ?? n, argv.parents && tops.has(table) ? Number(argv.parents) : n);
+/** Tables that others belong to, and that belong to nothing themselves. */
+const topsOf = (tables) => { const links = (t) => t.fields.filter((f) => f.type === "link").map((f) => f.table), own = new Set(tables.filter((t) => links(t).length === 0).map((t) => t.name)); return new Set(tables.flatMap(links).filter((name) => own.has(name))); };
 /** The same records every time: each value goes by the record's own number. */
 function seedOf(tables, n) {
-  const kv = { [SEEDED_KEY]: "1" };
+  const kv = { [SEEDED_KEY]: "1" }, tops = topsOf(tables);
   const now = Date.now(), day = (i) => new Date(now + ((i * 37) % 400 - 200) * 86_400_000).toISOString().slice(0, 10);
   const value = (f, i, t) => {
     if (f.type === "choice") return f.options[(i * 7) % f.options.length];
@@ -51,7 +54,8 @@ function seedOf(tables, n) {
     if (f.type === "number") return (i * 13) % 500;
     if (f.type === "date") return i % 9 || f.required ? day(i) : null;
     if (f.type === "datetime") return `${day(i)}T${String(8 + (i % 9)).padStart(2, "0")}:30`;
-    if (f.type === "link") return `${f.table}${String((i * 11) % many(f.table, n))}`;
+    // Now and then one belongs to nothing yet: a request that nobody has sorted.
+    if (f.type === "link") return i % 9 || f.required ? `${f.table}${String((i * 11) % many(f.table, n, tops))}` : null;
     if (f.type === "list") return [THINGS[i % 14], THINGS[(i * 3) % 14]];
     if (f.type === "email") return `person${i}@example.com`;
     if (f.type === "file") return null;
@@ -60,7 +64,7 @@ function seedOf(tables, n) {
     return /^(who|person|owner|by|with|assignee|takenby)$/i.test(f.name) ? NAMES[(i * 3) % 16] : `${NAMES[(i * 5) % 16]} ${THINGS[i % 14]}`;
   };
   for (const t of tables)
-    for (let i = 0; i < many(t.name, n); i++) {
+    for (let i = 0; i < many(t.name, n, tops); i++) {
       const id = `${t.name}${i}`;
       kv[`${RECORD_PREFIX}${t.name}:${id}`] = { ...Object.fromEntries(t.fields.filter((f) => !f.works).map((f) => [f.name, value(f, i, t)])), id, createdAt: now - (n - i) * 60_000, updatedAt: now - (n - i) * 60_000 };
     }
@@ -133,7 +137,7 @@ const browser = await chromium.launch({ executablePath: chromePath() });
 const n = Number(argv.records), middle = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const KINDS = ["open", "search", "filter", "view", "change", "record", "copy", "scroll", "parts"];
 const results = [];
-if (!argv.json) console.log(`${n} records in every table${argv.slow === "1" ? "" : `, a processor ${argv.slow} times slower`}\n${"app".padEnd(22)}${KINDS.map((k) => k.padStart(8)).join("")}`);
+if (!argv.json) console.log(`${n} records in every table${argv.parents ? `, ${argv.parents} where others belong to them` : ""}${argv.slow === "1" ? "" : `, a processor ${argv.slow} times slower`}\n${"app".padEnd(22)}${KINDS.map((k) => k.padStart(8)).join("")}`);
 let next = 0;
 await Promise.all(Array.from({ length: Math.max(1, Number(argv["at-once"]) || 1) }, async () => {
   while (next < apps.length) await measure(apps[next++]);
