@@ -11,7 +11,7 @@ import { Icon, useCollabRoom } from "@mini/kit";
 import { contextNow, offered, samePlace, taskPlace, type TaskPlace } from "./boardTasks";
 import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
-import type { EditConfirmation } from "./edits";
+import { isKept, SENT_LATER, type EditConfirmation } from "./edits";
 import { addSeen, HANDOFF_SEEN_KEY, readSeen } from "./handoff";
 import {
   busySaid, eventParams, framesOf, freshTimes, lastTime, LIST_EVENTS, madeSaid, meetingLab, meetingMiddle, meetingOps, meetingProblem, MEETINGS_ROOM, meetingSize, NONE_HERE, onlyMine, openMeeting,
@@ -174,7 +174,7 @@ export function useMeetingBoard(host: MeetingBoardHost): MeetingBoard {
     const stop = h.current.blocked();
     if (stop) { h.current.say(`${stop}, then press Open its board again in Schedule.`, false); return; }
     busy.current = true;
-    let start: ShapeId | undefined;
+    let start: ShapeId | undefined, later = false;
     void openMeeting({
       room: room as MeetingRoom, ask, me: canvas.scope.self?.id ?? "me", name: canvas.scope.self?.name ?? "", canEdit: !h.current.readOnly && !room.readOnly,
       has: (id) => h.current.layout().doc.has(id),
@@ -185,17 +185,21 @@ export function useMeetingBoard(host: MeetingBoardHost): MeetingBoard {
         const taken = [...l.doc.keys()].flatMap((id) => { const b = isBox(l.doc.get(id)) ? l.bounds(id) : undefined; return b ? [b] : []; });
         const { ops, frame, start: first } = meetingOps(ask, { doc: l.doc, tree: l.tree, middle: meetingMiddle(middle(), size, taken), nextId });
         start = first;
-        return (await commit(ops)) === "confirmed" ? { frame } : { why: "The board did not take the frame for this meeting. Look at the board before you try again." };
+        // The connection can go while the frame is made: it waits here then, and what leads the event to it waits behind it.
+        const kept = await commit(ops);
+        later = kept === "waiting";
+        return isKept(kept) ? { frame } : { why: "The board did not take the frame for this meeting. Look at the board before you try again." };
       },
       unmake: (frame) => { const { doc, tree } = h.current.layout(); if (doc.has(frame)) void h.current.commit(removeOps(doc, tree, [frame])); },
       // A name that a person gave the frame stays, and so does the one they put back with Undo.
       renamed: (frame, was) => { const s = h.current.layout().doc.get(frame); if (isBox(s) && s.text === was && !h.current.blocked()) void h.current.commit([{ op: "update", id: frame, patch: { text: ask.title } }]); },
     }).then((out) => {
       if (here.current.canvas !== canvas || out.is === "gone") return;
+      const said = `${madeSaid(ask)}${later ? ` ${SENT_LATER}` : ""}`;
       if (out.is === "there") h.current.show(out.frame);
       else if (out.is === "made") h.current.show(out.frame, start);
-      if (out.is === "made") h.current.landed(`Made a frame for “${ask.title}”`, madeSaid(ask));
-      if (out.is === "made") h.current.announce(`Made a frame for ${ask.title}. ${madeSaid(ask)}`);
+      if (out.is === "made") h.current.landed(`Made a frame for “${ask.title}”`, said);
+      if (out.is === "made") h.current.announce(`Made a frame for ${ask.title}. ${said}`);
       else if (out.is === "there") h.current.announce(`The board for ${ask.title}.`);
       else h.current.say(out.is === "none" ? NONE_HERE : out.is === "busy" ? busySaid(out.name) : out.why, false);
     }, () => { if (here.current.canvas === canvas) h.current.say(NOT_OPEN, false); }).finally(() => { busy.current = false; });

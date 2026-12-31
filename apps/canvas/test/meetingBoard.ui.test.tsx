@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import type { CollabDriverEvent } from "@mini/sdk";
 import type { CollabRole } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
@@ -207,6 +208,32 @@ it("shows no mark without Schedule, and with the switch off opens no room, asks 
   expect(frames()).toHaveLength(1);
   expect(el.querySelector(".meeting-mark")).toBeNull();
   render(null, el);
+}, 20_000);
+
+it("leads the event to its frame when the connection goes while the frame is made", async () => {
+  // From the frame on, all she writes waits on her device until `back`.
+  const open = net.driver, kept: (() => Promise<void>)[] = [];
+  let online = true;
+  vi.spyOn(net, "driver").mockImplementation((ctx) => {
+    const d = open(ctx);
+    let deliver: ((m: CollabDriverEvent) => void) | undefined;
+    return { ...d, listen: (cb) => { deliver = cb; return d.listen(cb); }, send: async (ops) => {
+      if (ops.some((op) => op.op === "set" && (op.value as Kept).kind === "frame")) online = false;
+      if (online) return d.send(ops);
+      kept.push(async () => { const result = await d.send(ops); deliver?.({ k: "flushed", ops, result, resend: true }); });
+      return { head: 0, applied: [], rejected: [], queued: true };
+    } };
+  });
+  const asha = await person("usr_asha", "Asha");
+  await send(params());
+  await eventually(() => expect(asha.notice()).toContain("Made a frame for “Weekly planning”"));
+  expect(asha.notice()).toContain("The others see it when you are back online.");
+  expect(asha.marks()).toHaveLength(1);
+  expect(frames()).toEqual([]);
+  await act(async () => { for (const go of kept.splice(0)) await go(); });
+  await tick();
+  expect(frames()).toHaveLength(1);
+  expect(link()).toMatchObject({ state: "made", frame: frames()[0]?.id });
 }, 20_000);
 
 it("works on a person's own board too, on this device", async () => {
