@@ -162,7 +162,9 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   // arrives after it landed sees it folded; the arrow opens it again.
   const [folded, setFolded] = useState(warm.landed === true && !live);
   useEffect(() => { if (live) setFolded(false); }, [live]);
-  const fold = !live && folded;
+  // An idea still being written when the time is up: the panel stays open until it is added or cleared.
+  const [unsent, setUnsent] = useState(false);
+  const fold = !live && folded && !unsent;
   // The copy of the result flies to its card on the board when that card can be seen, else it drops towards the board.
   const fly = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
@@ -200,7 +202,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
         {!live && canRun && !readonly && onAgain && (
           <Button size="sm" kind="ghost" icon={GAME_ICON[warm.game]} onClick={onAgain}>Play again</Button>
         )}
-        {!live && warm.landed && (
+        {!live && warm.landed && !unsent && (
           <StripFold what="the warm-up" folded={fold} onFold={setFolded} />
         )}
         {!live && <IconButton icon="x" label="Close the warm-up" onClick={onClose} />}
@@ -218,7 +220,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
           {warm.game === "pair" && <PairBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
           {warm.game === "poll" && <PollBody warm={warm} answers={answers} mine={mine} can={can} live={live} onAnswer={onAnswer} />}
           {warm.game === "word" && <WordBody answers={answers} mine={mine} can={can} onAnswer={onAnswer} />}
-          {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} onIdea={onIdea} />}
+          {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} late={!live && !readonly} onIdea={onIdea} onUnsent={setUnsent} />}
           {pen && <PenBody warm={warm} pen={pen} me={me} can={can} live={live} onAnswer={onAnswer} />}
           {!pen && warm.game !== "sprint" && <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>}
           {!live && (warm.landed || answers.length > 0) && (
@@ -356,13 +358,17 @@ const hueOf = (id: string): number => [...id].reduce((a, ch) => (a * 31 + ch.cha
 
 /** Idea sprint: a goal the room fills together, a dot in its writer's colour for each idea, and a field that keeps the
  *  keyboard so ideas can come one after another. Each idea is a real card on the board the moment it is added. */
-function SprintBody({ warm, answers, me, can, live, lane, onIdea }: {
-  warm: Warmup; answers: readonly WarmAnswer[]; me: string; can: boolean; live: boolean; lane: string; onIdea: (text: string) => void;
+function SprintBody({ warm, answers, me, can, live, lane, late, onIdea, onUnsent }: {
+  warm: Warmup; answers: readonly WarmAnswer[]; me: string; can: boolean; live: boolean; lane: string;
+  /** The time is up, and this person may still add the idea they were writing. */
+  late: boolean; onIdea: (text: string) => void; onUnsent: (writing: boolean) => void;
 }) {
   const s = sprintOf(warm, answers);
   const reached = s.total >= s.goal;
   const [idea, setIdea] = useState("");
   const box = useRef<HTMLInputElement | null>(null);
+  const writing = idea.trim() !== "";
+  useLayoutEffect(() => { onUnsent(late && writing); }, [late, writing]);
   // Reaching the goal is a moment: the meter glows once, for everyone at the same time.
   const [cheer, setCheer] = useState(false);
   const wasReached = useRef(reached);
@@ -377,7 +383,9 @@ function SprintBody({ warm, answers, me, can, live, lane, onIdea }: {
     if (!text) return;
     onIdea(text);
     setIdea("");
-    box.current?.focus();
+    // Once the time is up the field goes with the last idea; the panel keeps the keyboard, never a card under it.
+    if (late) box.current?.closest<HTMLElement>("section.warm")?.focus({ preventScroll: true });
+    else box.current?.focus();
   };
   const dots = answers.slice(-s.goal * 2);
   return (
@@ -393,7 +401,8 @@ function SprintBody({ warm, answers, me, can, live, lane, onIdea }: {
         <span key={s.total} class="warm-goal-n">{s.total}</span>
         {reached ? ` ${s.total === 1 ? "idea" : "ideas"}. Goal of ${s.goal} reached!` : ` of ${s.goal} ideas. Can we get there?`}
       </p>
-      {can && (
+      {late && writing && <p class="warm-you muted" role="status">Time is up. You can still add this idea.</p>}
+      {(can || (late && writing)) && (
         <form class="warm-say" onSubmit={add}>
           <input class="inp" ref={box} aria-label="An idea" placeholder={`An idea, straight onto ${lane}`} value={idea} maxLength={LIMITS.text} autoComplete="off"
             onInput={(e) => setIdea(e.currentTarget.value)} />

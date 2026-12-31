@@ -34,6 +34,8 @@ export type Away = "out" | "closed";
 
 export interface CalmState {
   calm: Calm;
+  /** A card's words, also of one that is hidden: the host's list of hidden cards says which is which. */
+  textOf: (card: string) => string | null;
   /** This person may use the tools: the lab is on, they can write, and they host the session (or hosted it last). */
   canCalm: boolean;
   /** The people whose reactions are left out of what the live session hears (calmLive.ts). */
@@ -103,7 +105,8 @@ export function useCalm({ room, entries, live, me, readOnly }: {
 
   const filter = useCallback(<T extends Item>(e: readonly Entry<T>[]) => withoutCalm(e, calm), [calm]);
   const clearSaid = useCallback(() => setSaid(null), []);
-  return { calm, canCalm, quiet, away, lockFor, hide, filter, said, clearSaid, write, failed };
+  const textOf = useCallback((id: string) => { const v = entries.find((e) => e.id === id)?.value; return v?.t === "card" ? v.text : null; }, [entries]);
+  return { calm, textOf, canCalm, quiet, away, lockFor, hide, filter, said, clearSaid, write, failed };
 }
 
 // ---------------------------------------------------------------- the host's chip
@@ -302,13 +305,17 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
           <section class="calm-sec" aria-label="Hidden cards">
             <h3>Hidden cards</h3>
             <ul class="calm-cards">
-              {[...calm.cards.values()].map((c) => (
-                <li key={c.card}>
-                  <Icon name="eyeoff" size={12} />
-                  <span class="calm-name muted">Hidden {timeAgo(c.at)}</span>
-                  <Button size="sm" kind="ghost" onClick={() => write(calmCardId(c.card), null)}>Show again</Button>
-                </li>
-              ))}
+              {[...calm.cards.values()].map((c) => {
+                const words = oneLine(state.textOf(c.card) ?? "", 60);
+                return (
+                  <li key={c.card}>
+                    <Icon name="eyeoff" size={12} />
+                    {words && <span class="calm-name">{words}</span>}
+                    <span class={words ? "muted" : "calm-name muted"}>Hidden {timeAgo(c.at)}</span>
+                    <Button size="sm" kind="ghost" label={words ? `Show again: ${words}` : undefined} onClick={() => write(calmCardId(c.card), null)}>Show again</Button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

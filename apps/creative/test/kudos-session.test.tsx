@@ -110,6 +110,23 @@ describe("kudos in a session", () => {
     expect(wall.update).toHaveBeenCalledWith(id, expect.objectContaining({ session: "x1", title: "Offsite ideas", to: ben }));
   });
 
+  it("says in the sheet when a kudos did not go through, and keeps what was written", async () => {
+    const { session } = await open({ labsKudos: true });
+    session.update.mockRejectedValueOnce(new Error("offline"));
+    await click(named("More for Lobby as the product"));
+    await click(row("Give Ben kudos"));
+    const line = document.querySelector<HTMLInputElement>(".kd-line input");
+    await act(() => { if (line) { line.value = "Changed how we saw it"; line.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await click(button("Give kudos"));
+    await settle();
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe("Your kudos for Ben did not go through. Try again.");
+    expect(document.querySelector<HTMLInputElement>(".kd-line input")?.value).toBe("Changed how we saw it");
+    await click(button("Give kudos"));
+    await settle();
+    expect(session.update).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(".kd-line")).toBeNull();
+  });
+
   it("lands a kudos someone gives you, and says it in words", async () => {
     const { session } = await open({ labsKudos: true });
     await act(() => { session.push({ id: "kd:ben:1", value: { t: "kudos", by: ben, to: rico, at: Date.now(), stamp: "rescue", note: "Thank you" } }); });

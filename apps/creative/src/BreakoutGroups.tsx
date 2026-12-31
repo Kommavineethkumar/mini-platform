@@ -130,7 +130,9 @@ export function BreakoutSetup({ people, me, hueOf, topics, onStart, onClose }: {
           </li>
         ))}
       </ul>
-      {empty > 0 && others > 0 && <p class="muted bo-hint">People who arrive later pick a table themselves.</p>}
+      {others === 0
+        ? <p class="muted bo-hint">Nobody else is here yet. People who arrive later pick a table themselves.</p>
+        : empty > 0 && <p class="muted bo-hint">People who arrive later pick a table themselves.</p>}
       <Checkbox checked={floating} onChange={setFloating} label="I'll float between the tables" sub="You sit at no table: you see every table and can visit one." />
       {topics.length > 0 && (
         <Checkbox checked={withCards} onChange={setWithCards} label="Each table starts from a card on the board" sub="The cards with the most votes are shared out, one to a table." />

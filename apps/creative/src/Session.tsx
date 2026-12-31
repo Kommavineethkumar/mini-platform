@@ -2972,6 +2972,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const warmEnd = warm === null ? 0 : warmEndOf(warm, warmAnswers);
   // The game whoever runs the session is dealing, before anyone else sees it; and the result this person put away.
   const [warmDealing, setWarmDealing] = useState<Game | null>(null);
+  // Somebody else's warm-up starting puts it away: it would come back over the board, and take the keyboard, once theirs is over.
+  useEffect(() => { if (warmLive) setWarmDealing(null); }, [warmLive]);
   // Where the dealt prompts start: the first, or after the one just played for Play again.
   const [dealFrom, setDealFrom] = useState(0);
   const [warmClosed, setWarmClosed] = useState<string | null>(null);
