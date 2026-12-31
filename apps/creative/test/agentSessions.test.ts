@@ -3,7 +3,7 @@ import { createTestHost } from "@mini/sdk/testing";
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { AGENT_KEY, AGENT_TITLE } from "../src/agentSessions";
-import { BOX_KEY, follow, readNote } from "../src/box";
+import { BOX_KEY, follow, readNote, unheard } from "../src/box";
 import { calmCardId, hiddenCard } from "../src/calm";
 import { laneEntryId } from "../src/laneItems";
 import { validItem, validSession } from "../src/model";
@@ -145,6 +145,22 @@ describe("changing", () => {
     await expect(add([{ text: "x", label: "urgent" }])).rejects.toThrow(/Choose a label/);
     await expect(run(h, "creative.card.change.v1", { session: "s1", card: "a" })).rejects.toThrow(/Say where/);
     expect(Object.keys(live(h, "s.s1"))).toHaveLength(3);
+  });
+  it("keeps every change when several are made at once, and says so to the one that came too late", async () => {
+    const h = host(some), wide = Array.from({ length: 6 }, (_, i) => run(h, "creative.cards.add.v1", { session: "s1", cards: [{ text: `At once ${i}` }, { text: `And ${i}` }] }));
+    const added = await Promise.all(wide), rows = [...h.kv.entries()].filter(([k]) => k.startsWith("collab/v1/p/s.s1/e/g")).map(([, v]) => (v as Any).seq as number);
+    // Each has a number of its own, so a room that catches up misses none.
+    expect([rows.length, new Set(rows).size, (h.kv.get("collab/v1/p/s.s1/meta") as Any).head]).toEqual([12, 12, Math.max(...rows)]);
+    // A session that is open hears of all of them, once, although the first notes were written over.
+    const heard = new Set<string>(), note = readNote(h.kv.get(BOX_KEY), Date.now()), ids = unheard(note, 0, heard).map((w) => w.id);
+    expect([...ids].sort()).toEqual(added.flatMap((a) => a.cards.map((c: Any) => c.id)).sort());
+    expect(unheard(note, 0, heard)).toEqual([]);
+    // One moves a card while another labels it: both hold, or the late one is told. Never one lost without a word.
+    const both = await Promise.allSettled([run(h, "creative.card.change.v1", { session: "s1", card: "a", lane: "Decided" }), run(h, "creative.card.change.v1", { session: "s1", card: "a", label: "risk" })]);
+    const now = live(h, "s.s1").a, ok = both.map((x) => x.status === "fulfilled");
+    expect(ok.some(Boolean)).toBe(true);
+    expect([now.lane === "decided", now.label === "risk"]).toEqual(ok);
+    for (const x of both) if (x.status === "rejected") expect(x.reason.message).toMatch(/changed a moment ago/);
   });
   it("shows in a session that is open, unless the card changed there meanwhile", async () => {
     const h = host(some);

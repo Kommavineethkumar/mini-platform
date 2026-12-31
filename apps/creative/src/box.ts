@@ -13,7 +13,9 @@ export interface BoxWrite {
   /** A change of an entry that was there: what it held. A room that holds anything else by now keeps that. */
   was?: Item;
 }
-export interface BoxNote { at: number; writes: BoxWrite[] }
+/** `before`: what was written just before it, for an open room that hears of both only once the second is there. */
+export interface BoxNote { at: number; writes: BoxWrite[]; before?: { at: number; writes: BoxWrite[] }[] }
+const BEFORE_MS = 5000, BEFORE_MAX = 10;
 
 export const roomPrefix = (room: string): string => `collab/v1/p/${room}`;
 /** Who writes here (rooms.ts `ME`): in a personal workspace the room names nobody. */
@@ -22,8 +24,9 @@ const ME: Person = { id: "me", name: "You" };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export function readNote(raw: unknown, now: number): BoxNote | null {
   if (!isRecord(raw) || typeof raw.at !== "number" || now - raw.at > BOX_FRESH_MS || !Array.isArray(raw.writes)) return null;
-  const writes = raw.writes.filter((w): w is BoxWrite => isRecord(w) && typeof w.room === "string" && typeof w.id === "string" && (w.value === null || isRecord(w.value)));
-  return { at: raw.at, writes };
+  const writesIn = (list: readonly unknown[]) => list.filter((w): w is BoxWrite => isRecord(w) && typeof w.room === "string" && typeof w.id === "string" && (w.value === null || isRecord(w.value)));
+  const before = (Array.isArray(raw.before) ? raw.before : []).flatMap((n) => (isRecord(n) && typeof n.at === "number" && Array.isArray(n.writes) ? [{ at: n.at, writes: writesIn(n.writes) }] : []));
+  return { at: raw.at, writes: writesIn(raw.writes), ...(before.length ? { before } : {}) };
 }
 
 export const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -43,16 +46,31 @@ export async function rowsUnder(ctx: WorkerCtx, prefix: string): Promise<Row[]> 
   return rows;
 }
 
+const as = (v: unknown) => (v === null ? { present: false } : { present: true, value: v });
+/** Several of the worker's actions can run at once: each write goes by what it read, or reads again. */
+const TRIES = 20;
+const busy = () => Object.assign(new Error("Creative is busy with this session. Try again in a moment."), { code: "conflict" });
+
 /** Writes one entry of a personal room as the SDK's own driver does (sdk/js/src/collab.ts, `personalDriver`): the record, and where the room is up to. */
-async function put(ctx: WorkerCtx, { room, id, value }: BoxWrite, at: number): Promise<void> {
-  const prefix = roomPrefix(room), old = await get(ctx, `${prefix}/meta`), meta = isRecord(old) ? old : { v: 1 };
-  const was = await get(ctx, `${prefix}/e/${id}`), top = Math.max(typeof meta.head === "number" ? meta.head : 0, isRecord(was) && typeof was.seq === "number" ? was.seq : 0);
-  const head = top + 1, mark = { seq: head, by: ME.id, at };
-  await ctx.cap("storage.kv", "setMany", { entries: { [`${prefix}/e/${id}`]: value ? { value, ...mark } : { tomb: true, ...mark }, [`${prefix}/meta`]: { ...meta, head } } });
+async function put(ctx: WorkerCtx, w: BoxWrite, at: number): Promise<void> {
+  const prefix = roomPrefix(w.room), metaKey = `${prefix}/meta`, key = `${prefix}/e/${w.id}`;
+  for (let i = 0; i < TRIES; i++) {
+    const [old, was] = [await get(ctx, metaKey), await get(ctx, key)], meta = isRecord(old) ? old : { v: 1 };
+    if (w.was && !(isRecord(was) && was.tomb !== true && same(was.value, w.was))) throw Object.assign(new Error("This card was changed a moment ago, so it was left as it is."), { code: "conflict" });
+    const head = Math.max(typeof meta.head === "number" ? meta.head : 0, isRecord(was) && typeof was.seq === "number" ? was.seq : 0) + 1, mark = { seq: head, by: ME.id, at };
+    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [metaKey]: as(old), [key]: as(was) }, entries: { [key]: w.value ? { value: w.value, ...mark } : { tomb: true, ...mark }, [metaKey]: { ...meta, head } }, deleteKeys: [] });
+    if (swapped) return;
+  }
+  throw busy();
 }
 export async function write(ctx: WorkerCtx, writes: BoxWrite[], at: number): Promise<void> {
   for (const w of writes) await put(ctx, w, at);
-  await ctx.cap("storage.kv", "set", { key: BOX_KEY, value: { at, writes } satisfies BoxNote });
+  for (let i = 0; i < TRIES; i++) {
+    const old = await get(ctx, BOX_KEY), last = readNote(old, at);
+    const before = (last ? [...(last.before ?? []), { at: last.at, writes: last.writes }] : []).filter((n) => at - n.at < BEFORE_MS).slice(-BEFORE_MAX);
+    const note: BoxNote = { at, writes, ...(before.length ? { before } : {}) };
+    if ((await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key: BOX_KEY, expected: as(old), replacement: { present: true, value: note } })).swapped) return;
+  }
 }
 
 export const listed = async (ctx: WorkerCtx, session: string): Promise<SessionInfo | null> => {
@@ -97,8 +115,17 @@ export async function takeIdeaBack(ctx: WorkerCtx, input: Partial<Record<keyof I
 const plain = (v: unknown): unknown => (Array.isArray(v) ? v.map(plain) : isRecord(v) ? Object.fromEntries(Object.keys(v).sort().flatMap((k) => (v[k] === undefined ? [] : [[k, plain(v[k])]]))) : v);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 
+type Followed = { get(id: string): unknown; update(id: string, value: never): Promise<unknown>; remove(id: string): Promise<unknown> };
+/** The writes a room that opened at `since` has not heard of, oldest first. `heard` keeps what it has. */
+export function unheard(note: BoxNote | null, since: number, heard: Set<string>): BoxWrite[] {
+  if (!note) return [];
+  return [...(note.before ?? []).filter((n) => n.at >= since), note].flatMap((n) => n.writes.filter((w) => {
+    const key = JSON.stringify([n.at, w.room, w.id, w.value]);
+    return !heard.has(key) && !!heard.add(key);
+  }));
+}
 /** What an open room does with a note: the entries that are its own, written or taken away as the person would. */
-export async function follow(note: BoxNote | null, name: string, room: { get(id: string): unknown; update(id: string, value: never): Promise<unknown>; remove(id: string): Promise<unknown> }): Promise<void> {
+export async function follow(note: { writes: readonly BoxWrite[] } | null, name: string, room: Followed): Promise<void> {
   for (const w of note?.writes ?? []) {
     if (w.room !== name) continue;
     const have = room.get(w.id) !== undefined;
