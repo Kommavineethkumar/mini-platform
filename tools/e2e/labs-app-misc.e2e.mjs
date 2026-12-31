@@ -251,7 +251,7 @@ async function labsPage(s) {
     for (const id of ["pond", "river", "policyread"]) {
       const search = page.getByRole("combobox", { name: "Search settings" });
       await search.fill(lab(id).name);
-      const hit = page.locator("#set-found").getByRole("row").filter({ hasText: lab(id).name }).first();
+      const hit = page.locator("#set-found").getByRole("row").or(page.getByRole("option")).filter({ hasText: lab(id).name }).first();
       await hit.waitFor();
       await hit.click();
       await row(id).waitFor();

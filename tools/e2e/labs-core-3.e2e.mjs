@@ -57,7 +57,7 @@ const settings = async (tab) => {
   if (tab === "Tools for the agent") {
     // Go straight to Tools. Opening Agent first mounts Access and runs its deliberate 400 capability probe.
     await page.getByRole("combobox", { name: "Search settings" }).fill(tab);
-    await page.locator("#set-found").getByRole("row").filter({ hasText: tab }).first().click();
+    await page.locator("#set-found").getByRole("row").or(page.getByRole("option")).filter({ hasText: tab }).first().click();
     await page.getByRole("tab", { name: tab, exact: true, selected: true }).waitFor();
     return;
   }
