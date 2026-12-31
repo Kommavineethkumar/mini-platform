@@ -20,6 +20,8 @@ class FakeWs implements LinkSocket {
 const URL_OF = (id: string) => `ws://host/api/v1/ws/pty/${id}`;
 const bytes = (s: string) => new TextEncoder().encode(s).buffer;
 const flush = () => vi.advanceTimersByTimeAsync(0);
+/** Ends a title or colour that was cut off, before the screen starts over. */
+const CAN = "\x18";
 
 interface Notice { text: string; removed: boolean }
 
@@ -124,7 +126,7 @@ describe("reattach", () => {
     t.sock(1).open();
     t.sock(1).recv(bytes("replayed screen"));
     await flush();
-    expect(t.written).toEqual(["old screen", "<reset>", "replayed screen"]);
+    expect(t.written).toEqual(["old screen", CAN, "<reset>", "replayed screen"]);
     expect(t.live()).toEqual([]); // the notice is gone
   });
 
@@ -277,11 +279,12 @@ describe("reattach", () => {
     await flush();
     expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // opened is not enough
     t.sock(1).recv(bytes("replayed screen"));
-    expect(t.written).toContain("<reset>");
+    expect(t.written).toEqual([CAN, "replayed screen"]); // the old screen goes in its turn, after what was still to be drawn on it
     expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // handed to the terminal, not parsed yet
     t.type("early");
     expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
     t.applyWrites();
+    expect(t.written).toContain("<reset>");
     expect(t.live()).toEqual([]);
     t.type("x");
     expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
@@ -407,7 +410,7 @@ describe("reattach", () => {
       t.sock(1).recv(bytes("snapshot"));
       t.sock(1).recv(bytes(" then live"));
       await flush();
-      expect(t.written).toEqual(["old screen", "<reset>", "snapshot", " then live"]);
+      expect(t.written).toEqual(["old screen", CAN, "<reset>", "snapshot", " then live"]);
       expect(t.session.resumeAt).toBe(318);
       expect(t.live()).toEqual([]);
     });
@@ -421,7 +424,7 @@ describe("reattach", () => {
       expect(t.written).toEqual(["old screen"]);
       t.sock(0).recv(bytes("caught up"));
       t.sock(0).recv(bytes(" live"));
-      expect(t.written).toEqual(["old screen", "<reset>", "caught up", " live"]);
+      expect(t.written).toEqual(["old screen", CAN, "<reset>", "caught up", " live"]);
       expect(t.session.resumeAt).toBe(514);
       expect(t.live()).toEqual([]);
       expect(t.sockets).toHaveLength(1);
