@@ -2,7 +2,7 @@
 // What a long chat draws again while an answer streams into it. Work is counted (what was read or asked for), never timed.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -31,6 +31,9 @@ const run = (id: string, more: Partial<Run> = {}): Run => ({
   steps: [], segments: [{ type: "text", text: `Answer of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...more,
 });
 const chat = (items: ConvItem[]): Conversation => ({ id: "chat", title: "Long", createdAt: 1, updatedAt: 1, items, history: [] });
+const turns = (n: number): ConvItem[] => Array.from({ length: n }, (_, i) => [
+  { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i + 1 }, { kind: "run" as const, id: `r${i}`, runId: `run${i}`, at: i + 1 },
+]).flat();
 const show = async (items: ConvItem[], runs: Run[]) => {
   c.set({ conv: chat(items), runs: Object.fromEntries(runs.map((r) => [r.id, r])) });
   await act(() => render(<Chat c={c} />, root));
@@ -55,4 +58,13 @@ it("a token of a run with many steps draws its words, not its steps", async () =
   await act(() => { inner().onEvent({ type: "run", run: { ...now, steps: next, segments: [...now.segments, { type: "step", stepId: "s40" }] } }); });
   await token(" and on");
   expect(root.querySelector('[data-step="s40"]') ?? root.textContent?.includes("Look at one more")).toBeTruthy();
+});
+
+it("a message's menu looks through the chat's runs when it opens, not each time the message is drawn", async () => {
+  await show(turns(3), [0, 1, 2].map((i) => run(`run${i}`)));
+  const asked = vi.spyOn(c, "canSaveChatSkill").mockReturnValue(true);
+  for (let i = 0; i < 4; i++) await act(() => { c.set({}); });
+  expect(asked).not.toHaveBeenCalled();
+  await act(() => { root.querySelector<HTMLButtonElement>('[data-item="r2"] button[aria-label="More actions for this answer"]')?.click(); });
+  expect(asked).toHaveBeenCalled();
 });
