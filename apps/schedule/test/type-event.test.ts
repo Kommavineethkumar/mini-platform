@@ -401,3 +401,15 @@ describe("the last day of a month, and a weekday of it", () => {
     expect(at("Every second Friday review", january)).toEqual(["review", "2027-02-05", "weekly", 0]);
   });
 });
+
+describe("a day counted from another one", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  it.each([
+    ["Dentist a week from Friday 3pm", "Dentist | 2027-01-08 15:00-16:00"], ["Dentist 6 weeks from today at 9am", "Dentist | 2027-02-11 09:00-10:00"], ["Dentist in two weeks from now 3pm", "Dentist | 2027-01-14 15:00-16:00"],
+    ["Dentist 3 days from tomorrow 10am", "Dentist | 2027-01-04 10:00-11:00"], ["Dentist 2 weeks from 5 January 10am", "Dentist | 2027-01-19 10:00-11:00"], ["Dentist a month from Jan 31 10am", "Dentist | 2027-02-28 10:00-11:00"],
+    ["Dentist a week from tomorrow morning", "Dentist | 2027-01-08 09:00-10:00"],
+    // How long something lasts, and a number that counts something else, are left alone.
+    ["Trip for 3 days from Friday", "Trip for 3 days | 2027-01-01 09:00-10:00"], ["Call 5 from the pool Friday 3pm", "Call 5 from the pool | 2027-01-01 15:00-16:00"],
+  ])("%s", (line, is) => expect(form(line, eve)).toBe(is));
+});

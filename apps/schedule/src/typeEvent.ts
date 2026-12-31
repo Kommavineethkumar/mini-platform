@@ -479,6 +479,14 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (soFar !== null && soFar !== end) notes.push(`An event on the last day of every month begins in a month of 31 days, so the first one is ${daySaid(soFar, now)}.`);
     return DAY;
   });
+  // "A week from Friday", "6 weeks from today", "2 weeks from 5 January": counted from that day, which alone would be the wrong one.
+  if (soFar === null) cut(`(?<!\\bfor\\s+(?:about\\s+)?)(?:\\b(?:in|on)\\s+)?${BEFORE}\\b(\\d{1,3}|an?|${HOUR_WORD})\\s+(days?|weeks?|fortnights?|months?)\\s+from\\s+(now|today|tomorrow|tmrw|(?:(?:this|next)\\s+)?(?:${WEEKDAY})|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})|(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?)${WORD_END}${PART}`, ([n = "", unit = "", from = "", p]) => {
+    const base = /^now$/i.test(from) ? today : readLine(from, { now, weekStart, names: [] }).day, many = NUMBER[n.toLowerCase()] ?? hourOf(n);
+    if (base === null || many < 1) return null;
+    soFar = /^m/i.test(unit) ? addMonths(base, many) : addDays(base, many * (/^d/i.test(unit) ? 1 : /^w/i.test(unit) ? 7 : 14));
+    if (p) part = p.toLowerCase();
+    return DAY;
+  });
   if (soFar === null) lastOne((repeat as Repeat) === "monthly" || /\bmonthly\b/i.test(text));
   if (soFar !== null) setDay({ on: "day", at: soFar });
   // Beside the weekdays it repeats on, another one is the day only where the line says that it starts then.
