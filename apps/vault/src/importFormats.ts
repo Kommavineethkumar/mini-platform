@@ -5,9 +5,9 @@
 import { parseCsv } from "./csv";
 import { TAG_MAX, TAGS_MAX, sameTag, typedTag } from "./orderCore";
 
-export type ImportFormat = "chrome" | "firefox" | "apple" | "bitwarden" | "1password" | "lastpass" | "dashlane" | "keepass" | "proton" | "nordpass" | "other";
+export type ImportFormat = "chrome" | "firefox" | "apple" | "bitwarden" | "1password" | "lastpass" | "dashlane" | "keepass" | "proton" | "nordpass" | "roboform" | "other";
 
-/** One entry of a file. `kind: "other"` is a card, an identity or anything else Vault has no place for. */
+/** One entry of a file. `kind: "other"` is a card, an identity or anything else Vault has no kind for: what is in it stands in `extras`. */
 export interface FileEntry {
   /** Its line in a CSV file, or its place in a JSON file, counted from 1. */
   line: number;
@@ -44,7 +44,7 @@ const TOO_MANY = "This file has more than 10,000 entries, which is more than a v
 
 const LABEL: Record<ImportFormat, string> = {
   chrome: "Chrome or a browser like it", firefox: "Firefox", apple: "Apple Passwords", bitwarden: "Bitwarden", "1password": "1Password",
-  lastpass: "LastPass", dashlane: "Dashlane", keepass: "KeePass", proton: "Proton Pass", nordpass: "NordPass", other: "a CSV file",
+  lastpass: "LastPass", dashlane: "Dashlane", keepass: "KeePass", proton: "Proton Pass", nordpass: "NordPass", roboform: "RoboForm", other: "a CSV file",
 };
 export const formatLabel = (format: ImportFormat): string => LABEL[format];
 
@@ -69,7 +69,7 @@ const COLUMNS = {
   name: ["name", "title", "account"],
   site: ["url", "login_uri", "website", "urls", "uri", "web site", "site"],
   username: ["username", "login_username", "user", "user name", "login name", "login", "email"],
-  password: ["password", "login_password"],
+  password: ["password", "login_password", "pwd", "passwd"],
   totp: ["login_totp", "otpauth", "totp", "otpurl", "otpsecret"],
   notes: ["note", "notes", "comments", "extra"],
   type: ["type"],
@@ -86,6 +86,7 @@ function formatOf(has: (name: string) => boolean): ImportFormat {
   if (has("login_uri") || has("login_password")) return "bitwarden";
   if (has("httprealm") || has("formactionorigin")) return "firefox";
   if (has("otpsecret") || has("otpurl") || has("username2")) return "dashlane";
+  if (has("matchurl") && has("pwd")) return "roboform";
   // KeePassXC and the two CSV forms KeePass itself writes.
   if ((has("group") && has("title")) || (has("login name") && has("web site"))) return "keepass";
   if (has("title")) return has("otpauth") && !has("favorite") && !has("tags") ? "apple" : "1password";
@@ -118,6 +119,26 @@ function customFields(cell: string): string[] | null {
   } catch { return null; }
 }
 
+/**
+ * RoboForm's own cell for each box it fills, one after another past the last column name: "Name$,,,txt,value" now, "name:id:value"
+ * before. The sign-in name and the password stand in columns of their own, so only what is not there yet is kept.
+ */
+function roboFields(cells: readonly string[], known: readonly string[]): string[] {
+  return cells.flatMap((cell) => {
+    const now = cell.split(","), before = cell.split(":");
+    const isNow = now.length > 4;
+    if (!isNow && before.length < 3) return [];
+    // A tick or a choice between buttons is how a form was filled, not something to remember.
+    if (isNow ? /^(?:rad|chk)$/i.test(now[3] ?? "") : before[2] === "rck") return [];
+    const name = (isNow ? now[0] ?? "" : before[0] ?? "").replace(/\$$/, "").trim(), value = (isNow ? now.slice(4).join(",") : before.slice(2).join(":")).trim();
+    return value && !known.includes(value) ? [`${!name || name === "-no-name-" ? "Field" : name}: ${value}`] : [];
+  });
+}
+
+/** What a card or an identity is made of, under words of its own. The order is the one it is read in. */
+const NORD_FIELDS: [column: string, label: string][] = [["cardholdername", "Name on the card"], ["cardnumber", "Card number"], ["expirydate", "Valid until"], ["cvc", "Security code"], ["pin", "PIN"],
+  ["full_name", "Name"], ["phone_number", "Phone"], ["email", "Email"], ["address1", "Address"], ["address2", "Address, second line"], ["zipcode", "Postcode"], ["city", "City"], ["state", "State"], ["country", "Country"]];
+
 const ESCAPED = /&(amp|lt|gt);/g, RAW = /&(?!(?:amp|lt|gt);)|[<>]/;
 /**
  * LastPass's Chrome extension, and its web vault where the export is shown as a page, write & < and > as &amp; &lt; and &gt;, in
@@ -148,7 +169,7 @@ export function readPasswordCsv(text: string): FileResult {
   if (csv.rows.length - 1 > MAX_ENTRIES) return { ok: false, error: TOO_MANY };
 
   // Columns read below by name, and the ones this kind of file gives a meaning of its own.
-  const read = new Set<string>([...BOOKKEEPING, ...COLUMNS.folder, ...(Object.keys(at) as Column[]).flatMap((c) => names[at[c]] ?? []), ...({ bitwarden: ["fields"], proton: ["email"], nordpass: ["additional_urls"], dashlane: ["username2", "username3"] } as Partial<Record<ImportFormat, string[]>>)[format] ?? []]);
+  const read = new Set<string>([...BOOKKEEPING, ...COLUMNS.folder, ...(Object.keys(at) as Column[]).flatMap((c) => names[at[c]] ?? []), ...({ bitwarden: ["fields"], proton: ["email"], nordpass: ["additional_urls", ...NORD_FIELDS.map(([column]) => column)], roboform: ["rffields", "rf_fields", "rffieldsv2"], dashlane: ["username2", "username3"] } as Partial<Record<ImportFormat, string[]>>)[format] ?? []]);
   const others = names.flatMap((name, i) => (read.has(name) || names.indexOf(name) !== i ? [] : [i]));
 
   const folders = COLUMNS.folder.map((c) => names.indexOf(c)).filter((i) => i >= 0);
@@ -158,7 +179,7 @@ export function readPasswordCsv(text: string): FileResult {
     const cell = (column: Column): string => (at[column] >= 0 ? row[at[column]] ?? "" : "");
     const named = (name: string): string => row[names.indexOf(name)] ?? "";
     const e: FileEntry = { line: csv.lines[r] ?? r + 1, kind: "login", name: cell("name").trim(), sites: [cell("site").trim()].filter(Boolean), username: cell("username").trim(), password: cell("password"), totp: cell("totp").trim(), notes: cell("notes").trim(), extras: [], tags: [] };
-    if (row.length > names.length && row.slice(names.length).some((c) => c.trim())) e.misread = true;
+    if (format !== "roboform" && row.length > names.length && row.slice(names.length).some((c) => c.trim())) e.misread = true;
     const type = cell("type").trim().toLowerCase();
     // A tool may have both a folder and tags. Several tags stand in one cell.
     e.tags = tagsOf(folders.flatMap((i) => (names[i] === "tags" || names[i] === "category" ? (row[i] ?? "").split(/[;,]/) : [row[i] ?? ""])));
@@ -172,6 +193,8 @@ export function readPasswordCsv(text: string): FileResult {
       if (!e.username) e.username = email;
       else if (email && email !== e.username) e.extras.push(`Email: ${email}`);
     }
+    // Where the sign-in name is left empty and an email is given beside it, the email is what they sign in with.
+    if (at.username >= 0 && names[at.username] !== "email" && ["other", "chrome", "1password"].includes(format) && !e.username) e.username = named("email").trim();
     if (format === "nordpass") {
       // A NordPass folder has a row of its own, with a name and nothing else.
       if (type === "folder") continue;
@@ -179,7 +202,9 @@ export function readPasswordCsv(text: string): FileResult {
       if (type) e.kind = LOGIN_TYPES.includes(type) ? "login" : NOTE_TYPES.includes(type) ? "note" : "other";
       else if (named("cardnumber").trim() || named("full_name").trim()) e.kind = "other";
       else if (e.notes && !e.password && !e.sites.length) e.kind = "note";
+      e.extras.push(...NORD_FIELDS.flatMap(([column, label]) => (named(column).trim() ? [`${label}: ${named(column).trim()}`] : [])));
     }
+    if (format === "roboform") e.extras.push(...roboFields(row.slice(Math.max(0, names.findIndex((n) => n.startsWith("rf")))), [e.username, e.password]));
     // LastPass keeps a secure note as a login for the made-up address http://sn.
     if (format === "lastpass" && /^https?:\/\/sn\/?$/i.test(e.sites[0] ?? "")) e.kind = "note";
     if (format === "dashlane") {
@@ -189,7 +214,7 @@ export function readPasswordCsv(text: string): FileResult {
     }
     for (const i of others) {
       const value = (row[i] ?? "").trim();
-      if (value) e.extras.push(...((names[i] === "custom_fields" && customFields(value)) || [`${header[i]?.trim() || "Field"}: ${value}`]));
+      if (value && !(names[i] === "email" && value === e.username)) e.extras.push(...((names[i] === "custom_fields" && customFields(value)) || [`${header[i]?.trim() || "Field"}: ${value}`]));
     }
     entries.push(e);
   }
@@ -203,6 +228,16 @@ const record = (v: unknown): Record<string, unknown> => (typeof v === "object" &
 const own = (r: Record<string, unknown>, key: string): unknown => (Object.hasOwn(r, key) ? r[key] : undefined);
 const text = (r: Record<string, unknown>, key: string): string => { const v = own(r, key); return typeof v === "string" ? v : ""; };
 const list = (r: Record<string, unknown>, key: string): unknown[] => { const v = own(r, key); return Array.isArray(v) ? v : []; };
+
+const CARD: [key: string, label: string][] = [["cardholderName", "Name on the card"], ["brand", "Brand"], ["number", "Card number"], ["code", "Security code"]];
+const IDENTITY: [key: string, label: string][] = [["title", "Title"], ["firstName", "First name"], ["middleName", "Middle name"], ["lastName", "Last name"], ["username", "Username"], ["company", "Company"], ["ssn", "National insurance or tax number"], ["passportNumber", "Passport number"], ["licenseNumber", "Licence number"], ["email", "Email"], ["phone", "Phone"], ["address1", "Address"], ["address2", "Address, second line"], ["address3", "Address, third line"], ["postalCode", "Postcode"], ["city", "City"], ["state", "State"], ["country", "Country"]];
+const SSH: [key: string, label: string][] = [["privateKey", "Private key"], ["publicKey", "Public key"], ["keyFingerprint", "Fingerprint"]];
+/** A card, an identity or an SSH key as lines a person can read. */
+function partsOf(item: Record<string, unknown>): string[] {
+  const lines = (key: string, names: [string, string][]) => { const r = record(own(item, key)); return names.flatMap(([k, label]) => (text(r, k).trim() ? [`${label}: ${text(r, k).trim()}`] : [])); };
+  const card = record(own(item, "card")), until = [text(card, "expMonth").trim(), text(card, "expYear").trim()].filter(Boolean).join("/");
+  return [...lines("card", CARD), ...(until ? [`Valid until: ${until}`] : []), ...lines("identity", IDENTITY), ...lines("sshKey", SSH)];
+}
 
 export function readBitwardenJson(json: string): FileResult {
   let root: Record<string, unknown>;
@@ -227,7 +262,7 @@ export function readBitwardenJson(json: string): FileResult {
       name: text(item, "name").trim(),
       sites: list(login, "uris").map((u) => text(record(u), "uri").trim()).filter(Boolean),
       username: text(login, "username").trim(), password: text(login, "password"), totp: text(login, "totp").trim(), notes: text(item, "notes").trim(),
-      extras: list(item, "fields").map(record).filter((f) => text(f, "value")).map((f) => `${text(f, "name") || "Field"}: ${text(f, "value")}`),
+      extras: [...(type === 1 || type === 2 ? [] : partsOf(item)), ...list(item, "fields").map(record).filter((f) => text(f, "value")).map((f) => `${text(f, "name") || "Field"}: ${text(f, "value")}`)],
       tags: tagsOf(inside.map((id) => places.get(id) ?? "")),
     };
   });
