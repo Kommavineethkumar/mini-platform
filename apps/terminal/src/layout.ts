@@ -155,6 +155,20 @@ export function moveTab(tabs: Tab[], from: number, to: number): Tab[] {
   return next;
 }
 
+/** The pane beside `id` that takes its space when it goes: the nearest one of the other half of its split. */
+function heir(l: Layout, id: string): string | null {
+  if (l.kind === "pane") return null;
+  if (l.a.kind === "pane" && l.a.id === id) return panes(l.b)[0] ?? null;
+  if (l.b.kind === "pane" && l.b.id === id) return panes(l.a).at(-1) ?? null;
+  return heir(l.a, id) ?? heir(l.b, id);
+}
+
+/** The tab with what is left of its panes. Down to one, it no longer types into all of them: a later split would, unasked. */
+function left(t: Tab, layout: Layout, focus: string): Tab {
+  const { broadcast, ...rest } = t;
+  return { ...rest, ...(broadcast && layout.kind === "split" ? { broadcast } : {}), layout, focus };
+}
+
 /** Close one pane; a tab whose last pane closes goes away. Focus moves to the pane that took its place. */
 export function closePane(tabs: Tab[], id: string): Tab[] {
   const out: Tab[] = [];
@@ -162,8 +176,7 @@ export function closePane(tabs: Tab[], id: string): Tab[] {
     if (!panes(t.layout).includes(id)) { out.push(t); continue; }
     const layout = remove(t.layout, id);
     if (!layout) continue;
-    const focus = t.focus === id ? (panes(layout)[0] ?? "") : t.focus;
-    out.push({ ...t, layout, focus });
+    out.push(left(t, layout, t.focus === id ? heir(t.layout, id) ?? panes(layout)[0] ?? "" : t.focus));
   }
   return out;
 }
@@ -182,7 +195,7 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
     if (!layout) continue;
     const ids = panes(layout);
     for (const x of ids) seen.add(x);
-    out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
+    out.push(left(t, layout, ids.includes(t.focus) ? t.focus : ids[0]!));
   }
   for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
   return out;

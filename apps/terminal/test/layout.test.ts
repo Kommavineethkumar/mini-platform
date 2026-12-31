@@ -55,6 +55,21 @@ describe("tabs", () => {
     expect(moveTab(tabs, 2, 0).map((x) => x.key)).toEqual(["3", "1", "2"]);
     expect(moveTab(tabs, 1, 1)).toBe(tabs);
   });
+  it("the keyboard goes to the pane that takes the space of the closed one, not to the first of the tab", () => {
+    // a | (b over c)
+    const layout = split(split(pane("a"), "a", "b", "row"), "b", "c", "col"), tab = (focus: string): Tab => ({ key: "1", name: "", layout, focus });
+    expect(closePane([tab("c")], "c")[0]?.focus).toBe("b");
+    expect(closePane([tab("b")], "b")[0]?.focus).toBe("c");
+    expect(closePane([tab("a")], "a")[0]?.focus).toBe("b");
+    expect(closePane([tab("c")], "a")[0]?.focus).toBe("c");
+  });
+  it("a tab with one pane left no longer types into every pane, so a later split does not either", () => {
+    const two: Tab = { ...t("1", "a", "b"), broadcast: true }, three: Tab = { ...t("1", "a", "b", "c"), broadcast: true };
+    expect(closePane([two], "b")[0]).not.toHaveProperty("broadcast");
+    expect(reconcile([two], ["a"])[0]).not.toHaveProperty("broadcast");
+    expect(closePane([three], "b")[0]?.broadcast).toBe(true);
+    expect(reconcile([two], ["a", "b"])[0]?.broadcast).toBe(true);
+  });
   it("closing a pane moves focus; closing the last pane closes the tab", () => {
     const tabs = [t("1", "a", "b"), t("2", "c")];
     const after = closePane(tabs, "a");
