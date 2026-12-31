@@ -142,6 +142,14 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     if (reviewed) depsRef.current.tell(`Review done: ${reviewed === 1 ? "1 excerpt" : `${reviewed} excerpts`}.${after}`);
   }, []);
 
+  // An excerpt removed while it waits its turn, or while it is covered on its page, leaves the review.
+  useEffect(() => {
+    if (!round || !study.loaded || round.queue.every((id) => byId.has(id))) return;
+    const queue = round.queue.filter((id) => byId.has(id));
+    if (!queue.length) { if (round.done) finish(round.done); else setRound(null); return; }
+    setRound({ ...round, queue, total: round.total - (round.queue.length - queue.length), shown: round.shown && queue[0] === round.queue[0] });
+  }, [round, byId, study.loaded, finish]);
+
   const start = useCallback(() => {
     if (!keyRef.current) return;
     const t = Date.now(), list = dueNow(studyRef.current.study, recallRef.current, t).map((e) => e.id);
