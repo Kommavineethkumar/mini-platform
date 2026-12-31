@@ -61,6 +61,22 @@ describe("in Settings", () => {
     expect(button("Add Wikipedia")).toBeNull();
     expect(document.activeElement).toBe(button("Add Maps"));
   });
+  it("keeps what another window added and took out since this one read the list", async () => {
+    const NEWS: Quicklink = { title: "News", url: "https://news.example" }, WIKI = STARTERS[0], MAPS = STARTERS[1];
+    let there: unknown = [DOCS, MAIL];
+    save.mockImplementation(async (_key, v) => { there = v; });
+    act(() => render(h(QuicklinksEditor, { value: there, save, current: async () => there }), root));
+    // The other window adds News and takes Mail out.
+    there = [DOCS, NEWS];
+    await give(quicklinksText([WIKI]));
+    await vi.waitFor(() => expect(there).toEqual([DOCS, WIKI, NEWS]));
+    await act(async () => {});
+    expect(names()).toEqual(["Docs", "Wikipedia", "News"]);
+    await give(quicklinksText([MAPS]));
+    await vi.waitFor(() => expect(there).toEqual([DOCS, WIKI, NEWS, MAPS]));
+    await act(async () => { must(button("Remove Docs")).click(); });
+    await vi.waitFor(() => expect(there).toEqual([WIKI, NEWS, MAPS]));
+  });
   it("offers nothing where there are some already", () => {
     mount([DOCS]);
     expect(root.querySelector(".ql-start")).toBeNull();

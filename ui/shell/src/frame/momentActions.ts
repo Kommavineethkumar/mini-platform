@@ -12,7 +12,7 @@ import { closeOpenApps, goToLastApp, openRows, showApp } from "../state/openApps
 import { dnd, dndEnds, setDnd } from "../state/proactive";
 import { dndEndText } from "../state/proactiveModel";
 import { startQuiet } from "../state/quietHour";
-import { deleteSavedLayout, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { deleteSavedLayout, layoutRoom, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { chordKeys, spokenChord } from "../state/shortcutsModel";
 import { keyFor, shortcutOs } from "../state/shortcuts";
 import { openOnStage } from "../state/stageMode";
@@ -44,6 +44,7 @@ async function quietForAnHour(): Promise<void> {
 }
 
 function saveThese(): void {
+  if (!layoutRoom()) return;
   const s = saveCurrentLayout({ pinned: true });
   setLayoutsOpen(true);
   toast(`Saved “${s.name}”. Press it in the sidebar to bring these panes back.`, { icon: "check", action: "Undo", undo: true, onAction: () => { deleteSavedLayout(s.id); } });

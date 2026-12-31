@@ -11,7 +11,7 @@ import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
 import { columns, dockOf, swapColumns, type Mode } from "../state/layout";
 import { itemTitle, layout, maxPanes, replaceLayout, dockSpan } from "../state/store";
 import {
-  ARRANGEMENT_PRESETS, MAX_NAME, activeArrangement, applyArrangement, isLayoutActive, applySavedLayout, deleteSavedLayoutUndoable, layoutHint, renameSavedLayoutChecked, saveCurrentLayout,
+  ARRANGEMENT_PRESETS, MAX_NAME, activeArrangement, applyArrangement, isLayoutActive, applySavedLayout, deleteSavedLayoutUndoable, layoutHint, renameSavedLayoutChecked, layoutRoom, saveCurrentLayout,
   savedLayouts, slotWeights, suggestName, togglePinLayout, updateSavedLayout, type SavedLayout,
 } from "../state/savedLayouts";
 import {
@@ -210,7 +210,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
     next?.focus({ preventScroll: true });
   }, [moreOpen]);
   const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => r && toast(r.message, { icon: r.ok ? "check" : "warn" })); };
-  const save = (recipe = false) => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
+  const save = (recipe = false) => { if (!layoutRoom()) return; saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
 
   return (
     <Popover x={x} y={y} width={328} onClose={onClose} label="Arrange and saved layouts">

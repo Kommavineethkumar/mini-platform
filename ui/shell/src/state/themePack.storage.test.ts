@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { USER_PACKS_LS, USER_PACKS_MAX, USER_PACKS_V2_LS, addUserPack, dropUserPack, packById, reloadThemePacksForTests, userPacks } from "./themePack";
+import { USER_PACKS_LS, USER_PACKS_MAX, USER_PACKS_V2_LS, addUserPack, dropUserPack, packById, packKept, reloadThemePacksForTests, userPacks } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mistFile = (): { kind: string; theme: Record<string, unknown> } => JSON.parse(readFileSync(join(here, "../themes/mist/theme.json"), "utf8"));
@@ -61,6 +61,50 @@ describe("where a person's own packs are stored", () => {
     expect(packById("mist-own")?.format).toBe(2);
     expect(packById("night-own")?.format).toBe(1);
     expect(userPacks.value.map((p) => p.id)).toEqual(["night-own", "mist-own"]);
+  });
+
+  /** What another window of Mini, which adds a pack from what is stored, leaves behind. */
+  const otherWindowAdds = (key: string, file: unknown) => mem.set(key, JSON.stringify([...(JSON.parse(mem.get(key) ?? "[]") as unknown[]), file]));
+
+  it("a pack added in another window stays when this one adds or takes out its own", () => {
+    addUserPack(copy(nightFile(), "mine"));
+    otherWindowAdds(USER_PACKS_LS, copy(nightFile(), "theirs"));
+    expect(addUserPack(copy(mistFile(), "second")).ok).toBe(true);
+    expect([ids(USER_PACKS_LS), ids(USER_PACKS_V2_LS)]).toEqual([["mine", "theirs"], ["second"]]);
+    otherWindowAdds(USER_PACKS_V2_LS, copy(mistFile(), "theirs-two"));
+    expect(dropUserPack("mine")).toBe(true);
+    expect([ids(USER_PACKS_LS), ids(USER_PACKS_V2_LS)]).toEqual([["theirs"], ["second", "theirs-two"]]);
+    expect(userPacks.value.map((p) => p.id)).toEqual(["theirs", "second", "theirs-two"]);
+  });
+
+  it("a pack made for a newer Mini stays where it is kept while others come and go", () => {
+    const newer = { kind: "pack", theme: { ...mistFile().theme, id: "later", name: "Later", format: 9 } };
+    mem.set(USER_PACKS_V2_LS, JSON.stringify([newer]));
+    reloadThemePacksForTests();
+    expect(userPacks.value).toEqual([]);
+    addUserPack(copy(mistFile(), "mine"));
+    dropUserPack("mine");
+    expect(JSON.parse(mem.get(USER_PACKS_V2_LS) ?? "[]")).toEqual([newer]);
+  });
+
+  it("a list cut short by a crash is copied aside before the next pack is saved over it", () => {
+    addUserPack(copy(nightFile(), "mine"));
+    const cut = mem.get(USER_PACKS_LS)!.slice(0, -20);
+    mem.set(USER_PACKS_LS, cut);
+    reloadThemePacksForTests();
+    addUserPack(copy(nightFile(), "next"));
+    expect(ids(USER_PACKS_LS)).toEqual(["next"]);
+    expect([...mem].filter(([k]) => k.startsWith("mini.damaged.")).map(([, v]) => v)).toEqual([cut]);
+  });
+
+  it("with no room, a pack is in this window only and says so, and is kept once there is room", () => {
+    addUserPack(copy(nightFile(), "mine"));
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    expect(addUserPack(copy(nightFile(), "late")).ok).toBe(true);
+    expect([packKept("mine"), packKept("late"), userPacks.value.map((p) => p.id)]).toEqual([true, false, ["mine", "late"]]);
+    full.mockRestore();
+    addUserPack(copy(nightFile(), "third"));
+    expect([packKept("late"), ids(USER_PACKS_LS)]).toEqual([true, ["mine", "late", "third"]]);
   });
 
   it("drops a format 2 pack from its key, and removes the key with the last one", () => {

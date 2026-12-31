@@ -239,6 +239,28 @@ export function bringApp(s: SpacesState, appId: string, from: string, to: Target
   return src && src.id !== here.id ? setItems(put, src.id, without(src.items, appId)) : put;
 }
 
+const layoutOf = (x: Space | undefined): string => JSON.stringify(x?.items.map((i) => (isFolder(i) ? [i.id, i.apps] : i)) ?? null);
+/**
+ * Undo one change, `before` to `after`, on the spaces as they are `now`: only the spaces it touched go back, with the names, icons and
+ * colours they were given since. Null when one of those was arranged again since, or there is no room: then nothing is changed.
+ */
+export function takeBack(now: SpacesState, before: SpacesState, after: SpacesState): SpacesState | null {
+  const find = (s: SpacesState, id: string) => s.spaces.find((x) => x.id === id);
+  const spaces = [...now.spaces];
+  for (const id of new Set([...after.spaces, ...before.spaces].map((x) => x.id))) {
+    const was = find(before, id), left = find(after, id), is = find(now, id), at = spaces.findIndex((x) => x.id === id);
+    if (layoutOf(was) === layoutOf(left)) continue;
+    if (layoutOf(is) !== layoutOf(left)) return null;
+    if (!was) { spaces.splice(at, 1); continue; }
+    if (!is) { spaces.splice(before.spaces.indexOf(was), 0, was); continue; }
+    const named = new Map(foldersOf(is.items).map((f) => [f.id, f]));
+    spaces[at] = { ...is, items: was.items.map((i) => { const f = isFolder(i) ? named.get(i.id) : undefined; return f && isFolder(i) ? { ...i, name: f.name, color: f.color } : i; }) };
+  }
+  if (!spaces.length || spaces.length > MAX_SPACES) return null;
+  const front = [now.active === after.active ? before.active : now.active, now.active, before.active].find((id) => spaces.some((x) => x.id === id));
+  return { ...now, active: front ?? spaces[0].id, spaces };
+}
+
 export function spaceNameProblem(s: SpacesState | null, name: string, self?: string): string {
   const n = cleanName(name);
   if (!n) return "Give it a name.";
