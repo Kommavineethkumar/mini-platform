@@ -105,6 +105,7 @@ describe("what other calendars write in an .ics file", () => {
   it("finds the video call, and keeps the place in its own field", () => {
     const one = (...lines: string[]) => read(calendar(...vevent("UID:x", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:x", ...lines))).events[0]?.value;
     expect(one("LOCATION:Room 4", "X-GOOGLE-CONFERENCE:https://meet.google.com/abc", "DESCRIPTION:Hi")).toMatchObject({ link: "https://meet.google.com/abc", where: "Room 4", notes: "Hi" });
+    expect(one("LOCATION:Microsoft Teams Meeting", "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19")).toMatchObject({ link: "https://teams.microsoft.com/l/meetup-join/19", where: "Microsoft Teams Meeting" });
     expect(one("LOCATION:https://zoom.us/j/1")).toMatchObject({ link: "https://zoom.us/j/1" });
     expect(one("LOCATION:https://zoom.us/j/1")?.notes).toBeUndefined();
     expect(one("LOCATION:javascript:alert(1)")).toMatchObject({ where: "javascript:alert(1)" });

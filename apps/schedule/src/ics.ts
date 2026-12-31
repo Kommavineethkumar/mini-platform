@@ -501,8 +501,8 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (title.length > LIMITS.title) { title = cut(title, LIMITS.title); shortened = true; }
     const url = one("URL")?.value.trim() ?? "";
     const place = text("LOCATION").replace(/\s+/g, " ").trim();
-    // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
-    const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), place].find(isJoinLink);
+    // Calendars put the video call where they have room for it: Google and Teams beside the event, many people in the place.
+    const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), one("X-MICROSOFT-SKYPETEAMSMEETINGURL")?.value.trim(), place].find(isJoinLink);
     // Notes that Schedule wrote are the person's own words, also when those are HTML.
     const said = text("DESCRIPTION"), page = !one("X-MINI-KIND") && HTML.test(said);
     if (page && said.length > PAGE_MOST) shortened = true;
