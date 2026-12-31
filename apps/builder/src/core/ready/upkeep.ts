@@ -249,7 +249,8 @@ const daysLeft = () => { const q = quarterOf(); return daysTo(dayOf(new Date(Num
 /** How far a key result is on its way from where it began to its target, from 0 to 1, up or down, and a goal: the average of its key results. */
 const share = (r) => { const from = r.start || 0, way = r.target - from; return way ? Math.max(0, Math.min(1, ((r.now || 0) - from) / way)) : 0; };
 const along = (goal) => { const all = linked("results", "goal", goal.id); return all.length ? total(all, share) / all.length : 0; };
-const percent = (n) => \`\${Math.round(n * 100)}%\`;
+/** 100% only once it is reached. */
+const percent = (n) => \`\${n < 1 ? Math.min(99, Math.round(n * 100)) : 100}%\`;
 const amount = (n) => n.toLocaleString();`),
   fresh: { goals: js("() => ({ quarter: quarterOf() })"), results: js("() => ({ now: 0 })") },
   check: { goals: js('(v) => (/^\\d{4} Q[1-4]$/.test(v.quarter.trim()) ? "" : `Write the quarter like ${quarterOf()}.`)'), results: js(`(v, id) => {

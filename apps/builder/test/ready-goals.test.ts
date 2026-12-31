@@ -35,3 +35,17 @@ it("goes down to a target from where it began", { timeout: 60_000 }, async () =>
     expect(by.text("main .list")).toContain("Letters5 of 10 letters50%");
   });
 });
+// 199 of 200 said 100%, with the ring full, though one was still missing.
+it("says 100% only once a target is reached", { timeout: 60_000 }, async () => {
+  await desk("goals", async (by) => {
+    const goal = by.kept.goals?.add({ goal: "Letters", quarter: quarter() }).id ?? "";
+    const id = by.kept.results?.add({ result: "Letters sent", goal, now: 199, target: 200 }).id ?? "";
+    await by.press("This quarter");
+    expect(by.text(".ring")).toBe("99");
+    expect(by.text("header")).toContain("99% so far");
+    by.kept.results?.update(id, { now: 200 });
+    await by.press("This quarter");
+    expect(by.text(".ring.full")).toBe("100");
+    expect(by.text("header")).toContain("100% so far");
+  });
+});
