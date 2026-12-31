@@ -2598,6 +2598,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const dateBoard: DateBoard = { read: () => api.board().catch(() => null), save: changeOne, found: (t, saved) => { since.own(t, saved); replaceTask(saved, { keepNewer: true }); } };
   const datesEnd = (changed: number, failed: boolean) => { if (changed) void sync(true); if (failed) void load(true); else flush(); };
   /** In the week (Labs) a task is added to a day; the other views have its column. */
+  // A teammate took away the column that a task was being written in: the form goes on in the first one, with the words.
+  useLayoutEffect(() => {
+    if (adding === null || !data || addDayOf(adding) !== null || columns.some((c) => c.id === adding)) return;
+    const was = quickAddLeft.get(LAST_ADD), to = columns.find((c) => c.id === firstAddColumn), lane = addLane === null ? undefined : lanes?.find((l) => l.key === addLane);
+    quickAddLeft.delete(LAST_ADD);
+    if (!to || (!was && !quickAddDraft.current?.())) { setAdding(null); return; }
+    if (was) quickAddLeft.set(lane ? `${to.name}, ${lane.label}` : to.name, was);
+    setAdding(to.id);
+    mini.ui.toast(`The column you were adding to is gone. What you typed is in ${to.name} now.`);
+  }, [adding, columns]);
   const addingTo = addDayOf(adding) === null ? adding : firstAddColumn;
   /** Closes the form for a new task, unless something is written in it. */
   const leaveAdd = (): boolean => {
@@ -3412,6 +3422,8 @@ function ColumnView(p: {
 
 /** A task that was being written when its form was closed. */
 interface QuickAddLeft { title: string; values: FieldValues }
+/** Under this name: what the form that went last held, for when it went because a teammate took its column away. */
+const LAST_ADD = "\u0000last";
 
 function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClose, draftProbe, left, already, line, closer }: {
   already: Already | undefined; line: LineOf | undefined; /** Given this form's own Close, for a box around it that can be closed too. */ closer?: { current: (() => void) | undefined };
@@ -3423,7 +3435,10 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
   const [values, setValues] = useState<FieldValues>(before?.values ?? {});
   const currentTitle = useRef(before?.title ?? "");
   const currentValues = useRef<FieldValues>(before?.values ?? {});
-  useLayoutEffect(() => { left.delete(column); }, []);
+  useLayoutEffect(() => {
+    left.delete(column); left.delete(LAST_ADD);
+    return () => { if (currentTitle.current.trim()) left.set(LAST_ADD, { title: currentTitle.current, values: currentValues.current }); };
+  }, []);
   /** Enter was pressed while something that has to be filled in was not. */
   const [asked, setAsked] = useState(false);
   const [sending, setSending] = useState(false);
