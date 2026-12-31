@@ -431,6 +431,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 /* Find in files */
 .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
+/* The field gives way to its switches and Replace, which stay in sight in a narrow pane. */
+.ed .fif .qo-in input { min-width: 0; }
+.ed .fif .qo-in > :not(input) { flex: none; }
+@container (max-width: 480px) { .ed .fif .qo-in { gap: var(--sp-05); } .ed .fif .qo-in input { margin-left: var(--sp-15); } }
 .ed .fif-status { flex: none; overflow-wrap: anywhere; /* what was looked for can be one long word: it was cut at the panel's edge */ padding: var(--sp-2) var(--sp-35) 0; font-size: var(--fs-sm); color: var(--muted); }
 .ed .fif-status:empty { display: none; }
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
