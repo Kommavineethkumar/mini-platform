@@ -1,6 +1,6 @@
 // The Recipes tab, by the chore: which group a recipe stands in, what a search finds, and the few recipes worth offering first.
 // Pure: no DOM, no storage. The view is ui/Gallery.tsx.
-import { type Category, type Recipe, type Routine, AGENT_APP, CATEGORIES, OWN_ACTIONS, appInfo } from "./core";
+import { type Category, type Recipe, type Routine, AGENT_APP, CATEGORIES, OWN_ACTIONS, nameToGet } from "./core";
 import { doesWithout } from "./stepFail";
 
 // ---------------------------------------------------------------- groups
@@ -42,7 +42,7 @@ const groupLabel = (id: GroupId): string => GROUPS.find((g) => g.id === id)?.lab
 
 export const usesAgent = (r: Pick<Recipe, "prompt">): boolean => r.prompt.trim() !== "";
 const appOf = (s: Pick<Recipe["steps"][number], "action">): string => `dev.mini.${s.action.split(".")[0]}`;
-const appName = (id: string): string => { const { name } = appInfo(id); return name.charAt(0).toUpperCase() + name.slice(1); };
+const appName = (id: string): string => { const name = nameToGet(id); return name.charAt(0).toUpperCase() + name.slice(1); };
 
 /** What a recipe does, in its first sentence: the rest of the description is in its sheet. */
 export const promiseOf = (r: Pick<Recipe, "description">): string => /^.*?[.!?](?=\s+\S)/s.exec(r.description.trim())?.[0] ?? r.description.trim();

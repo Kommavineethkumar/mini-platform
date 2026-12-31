@@ -40,6 +40,8 @@ describe("groups", () => {
     expect(missingApps(list[0] as Recipe, here)).toEqual(["Files"]);
     expect(missingApps(make("x", { apps: [BROWSER], prompt: "Read it" }), here)).toEqual(["Browser", "the Agent"]);
     expect(missingApps(list[0] as Recipe, new Set())).toEqual([]);
+    // Mini is here, whoever reads this: what is missing is the app its own tools come in, by the name it has in the Library.
+    expect(missingApps(make("x", { apps: ["dev.mini.platform"] }), here)).toEqual(["Platform tools"]);
   });
 
   it("promises what the first sentence says", () => {

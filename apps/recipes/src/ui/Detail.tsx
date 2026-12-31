@@ -3,7 +3,7 @@ import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, S
 import { mini } from "@mini/sdk";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RecipeInput, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, runFailed, stepName } from "../core";
+import { type Mode, type Recipe, type RecipeInput, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, nameToGet, render, runFailed, stepName } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
@@ -203,7 +203,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
-  const needs = `It needs ${inWords(getApps.map((a) => appInfo(a).name))}, which ${getApps.length === 1 ? "is" : "are"} not ready here.`;
+  const needs = `It needs ${inWords(getApps.map(nameToGet))}, which ${getApps.length === 1 ? "is" : "are"} not ready here.`;
   // The agent's prompt and the background choice stay folded until the person opens them; a background run keeps them open.
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -398,9 +398,9 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
               <div class="rc-app" key={a}>
                 <span class="rc-tile"><Icon name={info.icon} size={14} /></span>
                 {/* One app: the row says it all, so its name is not on three lines. */}
-                {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{info.name}</span>}
+                {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{nameToGet(a)}</span>}
                 {/* While Run is off for want of it, this is the next step. */}
-                <Button size="sm" kind={a === missing[0] ? "primary" : ""} icon="download" onClick={() => openLibrary(a)}>Get {info.name}</Button>
+                <Button size="sm" kind={a === missing[0] ? "primary" : ""} icon="download" onClick={() => openLibrary(a)}>Get {nameToGet(a)}</Button>
               </div>
             );
           })}

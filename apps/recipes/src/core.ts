@@ -405,6 +405,8 @@ export function nameApps(actions: readonly { appId?: unknown; appName?: unknown 
   for (const a of actions) if (typeof a.appId === "string" && typeof a.appName === "string" && a.appName.trim() && !APP_INFO[a.appId]) NAMED.set(a.appId, a.appName.replace(/\s+/g, " ").trim().slice(0, 40));
 }
 export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
+/** What an app that is not here is called where it can be got: what Mini itself does comes in an app too, and "needs Mini" says nothing to somebody who is in it. */
+export const nameToGet = (id: string): string => (id === "dev.mini.platform" ? "Platform tools" : appInfo(id).name);
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   read: { label: "Look only", sub: "Only reads; changes nothing." },
