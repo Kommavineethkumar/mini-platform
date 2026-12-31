@@ -1,6 +1,8 @@
 // A custom schedule, written as cron ("0 9 * * 1-5"): what is wrong with it in words, and the minutes of a day it names. It reads the
 // same as the host's own (crates/mini-host/src/schedule.rs), so what the sheet shows is what runs. Pure: no clock, no zone.
 
+import type { ScheduleForm } from "./core";
+
 export interface Cron {
   /** Minutes from midnight, in order. */
   times: readonly number[];
@@ -62,3 +64,29 @@ export function readCron(expr: unknown): Cron | string {
  * then reach over some days, also when Mini is closed for a while; one that runs every few minutes would be through them in an hour.
  */
 export const MOST_DATED = 6;
+
+const clock = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+/** The most times of a day that are still read at a glance. */
+const TIMES_SAID = 4;
+
+/**
+ * The same times as a schedule that has words of its own, and the other times of its day: "0 9,18 * * 1-5" is every weekday at 09:00
+ * and 18:00. Null for one that has none: some months only, a date and a weekday, the 31st (which cron leaves out of shorter months).
+ */
+export function plainCron(expr: unknown): { form: ScheduleForm; more: string[] } | null {
+  const c = readCron(expr);
+  if (typeof c === "string") return null;
+  const [minute = "", hour, date = "", month, weekday = ""] = String(expr).trim().split(/\s+/);
+  if (month !== "*") return null;
+  if (hour === "*" && date === "*" && weekday === "*") {
+    if (minute === "*") return { form: { kind: "minutes", every: 1 }, more: [] };
+    const step = Number(/^\*\/(\d+)$/.exec(minute)?.[1]);
+    if (step < 60 && 60 % step === 0) return { form: { kind: "minutes", every: step }, more: [] };
+    return minute === "0" ? { form: { kind: "hours", every: 1 }, more: [] } : null;
+  }
+  const [first, ...rest] = c.times.map(clock);
+  if (first === undefined || c.times.length > TIMES_SAID) return null;
+  if (date !== "*") return weekday === "*" && /^\d+$/.test(date) && Number(date) <= 28 ? { form: { kind: "monthly", on: String(Number(date)), at: first }, more: rest } : null;
+  const days = [0, 1, 2, 3, 4, 5, 6].filter((d) => c.on(1, 1, d));
+  return { form: days.length === 7 ? { kind: "daily", at: first } : days.join() === "1,2,3,4,5" ? { kind: "weekdays", at: first } : { kind: "days", days, at: first }, more: rest };
+}

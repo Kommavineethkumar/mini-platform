@@ -1,8 +1,9 @@
 // A custom schedule (cron): what is wrong with it is said in words, its next runs are known before it is saved, and with a zone it keeps
 // its hour when the clocks change.
 import { describe, expect, it } from "vitest";
-import { hostSchedule, nextRuns, scheduleFromArgs, validateSchedule } from "../src/core";
+import { describeSchedule, hostSchedule, nextRuns, scheduleFromArgs, validateSchedule } from "../src/core";
 import { readCron } from "../src/cron";
+import { scheduleWords } from "../src/routineWords";
 
 const NY = "America/New_York", KOLKATA = "Asia/Kolkata";
 const cron = (text: string, timeZone?: string) => ({ kind: "cron" as const, cron: text, ...(timeZone ? { timeZone } : {}) });
@@ -52,4 +53,16 @@ describe("its next runs", () => {
     expect(hostSchedule(cron("*/5 9-17 * * *", NY), -300, Date.UTC(2027, 6, 1))).toEqual({ args: { cron: "*/5 9-17 * * *" }, tzOffsetMinutes: -240, zoned: false });
     expect(hostSchedule(cron("0 9 * * *"), 330, 0)).toEqual({ args: { cron: "0 9 * * *" }, tzOffsetMinutes: 330, zoned: false });
   });
+});
+
+it("is said in plain words where it has some", () => {
+  const said = (text: string) => [describeSchedule(cron(text)), scheduleWords(cron(text))];
+  expect(said("0 9 * * 1-5")).toEqual(["Weekdays 09:00", "Every weekday at 09:00"]);
+  expect(said("0 9,13,18 * * *")).toEqual(["Daily 09:00, 13:00 and 18:00", "Every day at 09:00, 13:00 and 18:00"]);
+  expect(said("30 7 * * 0,6")).toEqual(["Sun, Sat 07:30", "Every Saturday and Sunday at 07:30"]);
+  expect(said("5 8 1 * *")).toEqual(["On the 1st of each month at 08:05", "On the 1st of each month at 08:05"]);
+  expect(said("*/15 * * * *")).toEqual(["Every 15 minutes", "Every 15 minutes"]);
+  expect(said("0 * * * *")).toEqual(["Every hour", "Every hour"]);
+  // What no such words fit, or would promise more than it does.
+  for (const text of ["0 9 31 * *", "0 9 * 6 *", "0 9 1 * 1", "*/7 * * * *", "*/10 9-17 * * *", "nonsense"]) expect(said(text), text).toEqual(["Custom schedule", "On its own schedule"]);
 });

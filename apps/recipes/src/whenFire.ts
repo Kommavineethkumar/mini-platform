@@ -5,7 +5,7 @@
 // Everything in an event is somebody else's words. A step gets the real value, because it needs the real file; the agent gets
 // the event itself only inside the quoted block (core.ts `eventContextBlock`).
 import type { Creator, EventContext, Recipe, Routine, RunRecord, SideEffect } from "./core";
-import { appInfo, describeSchedule, mayRun, resolveInputs, spelledDay, stepName } from "./core";
+import { CUSTOM_SCHEDULE, appInfo, describeSchedule, mayRun, resolveInputs, spelledDay, stepName } from "./core";
 import { isQuestion } from "./question";
 import { eachAsks } from "./stepEach";
 import type { ChainSoFar } from "./chainStart";
@@ -130,7 +130,7 @@ export function filesRan(runs: readonly Pick<RunRecord, "status">[], total: numb
 // ---------------------------------------------------------------- why a run started
 
 export const onSchedule = (r: Pick<Routine, "schedule">, afterFocus = false): string =>
-  `On schedule: ${r.schedule.kind === "cron" ? "its own times" : describeSchedule(r.schedule)}${afterFocus ? ", after Focus" : ""}`;
+  `On schedule: ${describeSchedule(r.schedule).replace(CUSTOM_SCHEDULE, "its own times")}${afterFocus ? ", after Focus" : ""}`;
 
 /** A run somebody asked for: the person, the agent, or another app. */
 export const askedBy = (by: Creator): string => (by === "you" ? "You pressed Run now" : by === "agent" ? "The agent asked for it" : `${appInfo(by.slice(4)).name} asked for it`);
