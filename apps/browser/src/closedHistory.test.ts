@@ -6,6 +6,7 @@ import { changeRing, closedCount, closeTab, openTab, readRing, reopenClosedTab }
 import { closedRows } from "./ui/StartClosed";
 import { clearProfile } from "./profiles";
 import { wv } from "./webview";
+import { KV } from "./core/types";
 
 beforeEach(async () => {
   localStorage.clear();
@@ -35,6 +36,15 @@ describe("recently closed tabs and Clear history", () => {
     await closePage("new");
     await clearHistorySince(Date.now() - 3_600_000);
     expect(await kept()).toBe("old");
+  });
+
+  it("go with the last visit to their page that is removed, and stay while there is another", async () => {
+    await openTab("https://stays.example/");
+    await closePage("one"); await closePage("twice"); await closePage("other");
+    const at = Date.now(), visit = (name: string, ago: number) => ({ url: `https://${name}.example/`, title: name, visitedAt: at - ago, by: "you" as const });
+    await browser.mini.kv.set(KV.history, [visit("twice", 9e6), visit("one", 3000), visit("twice", 2000), visit("other", 1000)]);
+    await clearHistory((h) => h.visitedAt === at - 3000 || h.visitedAt === at - 2000);
+    expect(await kept()).toBe("other twice");
   });
 
   it("go with their project profile, and with no other", async () => {
