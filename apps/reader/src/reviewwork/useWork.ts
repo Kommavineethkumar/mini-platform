@@ -1,11 +1,12 @@
 // See a review through (Labs: `labsReviewWork`): how the tasks of the review that is open stand. Board is asked for its list once
-// when the review opens, once each time the Reader comes back into sight, and once when a comment gets a task; never on a timer,
+// when the review opens, once each time the person comes back to the Reader, and once when a comment gets a task; never on a timer,
 // never for a review with no task, and nothing about the review goes along with the question. Made for one review in one place:
 // another of either starts from nothing.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { inFront } from "../live/useSharedReview";
 import { read, useActionsHere } from "../neighbours/client";
+import { useCameBack } from "../neighbours/cameBack";
 import { ACTIONS, readOpenTimes, TASKS_MAX } from "../passon/apps";
 import { STATUS_MS } from "../passon/useMarks";
 import type { Note, ReviewView } from "../review";
@@ -13,8 +14,6 @@ import type { TasksApi } from "../tasks/ReviewTasks";
 import { type Life, livesOf, type Made, meetingData, minutesFor, openNotes, progressOf, readTold, settledOf, toldKey } from "./model";
 
 const WANTED = [ACTIONS.tasks, ACTIONS.openTimes];
-/** Coming back is heard more than once: one look is enough. */
-const AGAIN_MS = 1000;
 const NOT_OPENED = "Schedule could not be opened. Try again.";
 
 export interface Work {
@@ -46,11 +45,7 @@ export function useWork(view: ReviewView, marks: TasksApi["marks"], resolved?: (
   // ---- how they stand --------------------------------------------------------------------------------------------------------
   const [seen, setSeen] = useState(0);
   const looked = useRef(Date.now());
-  useEffect(() => mini.on("visibility", (visible) => {
-    if (!visible || Date.now() - looked.current < AGAIN_MS) return;
-    looked.current = Date.now();
-    setSeen((n) => n + 1);
-  }), []);
+  useCameBack(looked, () => setSeen((n) => n + 1));
   const [lives, setLives] = useState<ReadonlyMap<string, Life> | null>(null);
   const asks = front && here.has(ACTIONS.tasks) && made.length > 0;
   useEffect(() => {

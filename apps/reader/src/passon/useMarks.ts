@@ -1,10 +1,11 @@
 // Turn words into a task, event or card (Labs: `labsPassOn`): the marks of the PDF that is open. Kept on this device as Study
 // keeps its excerpts, found again on the pages by their words, and followed to where their tasks and events stand now: Board and
-// Schedule are asked once when the PDF opens and once each time the Reader comes back into sight, and only about these marks.
+// Schedule are asked once when the PDF opens and once each time the person comes back to the Reader, and only about these marks.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import { read } from "../neighbours/client";
+import { useCameBack } from "../neighbours/cameBack";
 import type { Placed } from "../passageSeek";
 import type { DocState, ReaderSession } from "../session";
 import { onTop } from "../stored";
@@ -15,8 +16,6 @@ import { usePlaced } from "./usePlaced";
 
 /** How long the other app may take to say where things stand. Board may have to ask the team's server first. */
 export const STATUS_MS = 6000;
-/** Coming back is heard more than once: one look is enough. */
-const AGAIN_MS = 1000;
 
 export const contextNow = (): Context | undefined => { try { return mini.context; } catch { return undefined; } };
 const placeWords = (c: Context | undefined): string => JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
@@ -52,14 +51,10 @@ export function useMarks({ session, s, here, moves, problem }: { session: Reader
   const now = useRef({ key, marks, problem });
   now.current = { key, marks, problem };
 
-  // ---- coming back into sight ------------------------------------------------------------------------------------------
+  // ---- coming back to it ------------------------------------------------------------------------------------------
   const [seen, setSeen] = useState(0);
   const looked = useRef(0);
-  useEffect(() => mini.on("visibility", (visible) => {
-    if (!visible || Date.now() - looked.current < AGAIN_MS) return;
-    looked.current = Date.now();
-    setSeen((n) => n + 1);
-  }), []);
+  useCameBack(looked, () => setSeen((n) => n + 1));
 
   // ---- kept on this device ---------------------------------------------------------------------------------------------
   const writes = useRef<Promise<unknown>>(Promise.resolve());

@@ -484,6 +484,17 @@ describe("what the page shows of what was made", () => {
     expect(notes()).toEqual(["Task"]);
     expect(made("teamboard.tasks.list.v1")).toHaveLength(3);
   });
+  it("asks again when the Reader takes the keyboard back from a pane beside it, where the task may have been moved", async () => {
+    keep(mark({}));
+    await open();
+    expect(notes()).toEqual(["Task · Doing"]);
+    const asked = made("teamboard.tasks.list.v1").length, focus = () => act(async () => { window.dispatchEvent(new Event("focus")); });
+    fx.answers["teamboard.tasks.list.v1"] = () => ({ board: { columns: COLUMNS }, tasks: [{ id: "tsk_1", title: "Send it", column: "Done", columnId: "done", status: "done" }] });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    await focus(); await focus(); await flush();
+    expect(notes()).toEqual(["Task · Done"]);
+    expect(made("teamboard.tasks.list.v1")).toHaveLength(asked + 1);
+  });
   it("words that are gone have their note at the top of the page and no stroke, and words that moved are found", async () => {
     keep(mark({ quote: "Nobody wrote these words anywhere at all" }), mark({ ...EVENT, page: 1 }));
     await open();
