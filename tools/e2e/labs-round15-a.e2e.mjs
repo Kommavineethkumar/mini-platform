@@ -161,8 +161,8 @@ try {
     await page.keyboard.type(text);
     await delay(700);
     const rows = await page.locator(".pal-item").evaluateAll((els) => els.map((e) => e.textContent.trim()));
-    await page.keyboard.press("Escape");
-    await delay(200);
+    // The first Escape empties the box, the next one closes it.
+    for (let i = 0; i < 4 && await page.locator(".pal-item").count(); i++) { await page.keyboard.press("Escape"); await delay(200); }
     return rows;
   };
 
@@ -195,9 +195,11 @@ try {
       await box.fill("BATONWRITE change the plan");
       await box.press("Enter");
       // Notes' update may wait for the person (the request card): allow it, as they would.
-      const approve = page.getByRole("button", { name: "Allow once", exact: true }).first();
+      const approve = page.getByRole("button", { name: "Allow once", exact: true }).first(), review1 = agent.getByRole("button", { name: "Review to allow or deny" }).first();
       await until("the Agent to write the note", async () => {
         if (await approve.isVisible().catch(() => false)) await approve.click().catch(() => undefined);
+        // The card in the chat opens Mini's own request, where the yes is.
+        else if (await review1.isVisible().catch(() => false)) await review1.click({ timeout: 2000 }).catch(() => undefined);
         return model.wrote > before && (await agent.getByText("BATON-DONE").count()) > 0
           && (await agent.locator('button.send.stop[aria-label="Stop"]').count()) === 0;
       }, 40000).catch(async (e) => { await snap(page, "r15a-baton-agent-stuck"); throw e; });
@@ -208,7 +210,8 @@ try {
     await check("baton off: no line under the toolbar, and an Agent edit is not held", async () => {
       await openNote("Baton plan");
       assert.equal(await strip.count(), 0, "off: no baton line");
-      assert.deepEqual((await palette("baton")).filter((r) => /baton/i.test(r)), [], "off: nothing in the command bar");
+      const rows = await palette("baton");
+      assert.deepEqual(rows.filter((r) => /baton/i.test(r) && !/Baton plan|“baton”/.test(r)), [], "off: nothing in the command bar but the note, and what any words can be sent to");
       await agentWrites("Baton plan\nmilk\neggs\ntea\nrice");
       assert.equal(await strip.count(), 0, "off: still no baton line after the Agent wrote");
       assert.equal(await marker.count(), 0, "off: nothing waits");
@@ -244,7 +247,7 @@ try {
       assert.match(await review.textContent(), /free-range eggs/);
       assert.ok(await review.getAttribute("aria-labelledby"), "the review is a named region for a screen reader");
       await snap(page, "r15a-baton-3-review-clean");
-      await review.getByRole("button", { name: "Take", exact: true }).click();
+      await review.getByRole("button", { name: /^Take, line/ }).click();
       await until("the edit to be in the note", async () => (await ta.inputValue()) === "Baton plan\nmilk\nfree-range eggs\ntea\njam");
       await until("the review to close", async () => (await review.count()) === 0 || !(await review.locator("[data-testid=baton-clean]").count()));
       await until("the take to be saved", async () => (await stored()) === "Baton plan\nmilk\nfree-range eggs\ntea\njam");
@@ -264,9 +267,9 @@ try {
       const words = await review.textContent();
       assert.match(words, /oat milk/, "the clash shows the person's line");
       assert.match(words, /soy milk/, "the clash shows the Agent's line");
-      assert.equal(await review.getByRole("button", { name: "Take", exact: true }).count(), 0, "a clash cannot be taken as it stands");
+      assert.equal(await review.getByRole("button", { name: /^Take, line/ }).count(), 0, "a clash cannot be taken as it stands");
       await snap(page, "r15a-baton-5-clash");
-      await review.getByRole("button", { name: "Keep mine", exact: true }).click();
+      await review.getByRole("button", { name: /^Keep mine, line/ }).click();
       await until("the clash to go", async () => (await marker.count()) === 0);
       assert.equal(await ta.inputValue(), mine, "Keep mine leaves the person's text");
       await until("the person's text to be saved", async () => (await stored()) === mine);
@@ -430,7 +433,7 @@ try {
       assert.equal(await prompt.count(), 0, "off: no prompt");
       assert.equal(await trace.count(), 0, "off: no trace");
       assert.equal(await ta.inputValue(), INK);
-      assert.deepEqual((await palette("paragraph at the cursor")).filter((r) => /paragraph at the cursor/i.test(r)), [], "off: no typed twins");
+      assert.deepEqual((await palette("paragraph at the cursor")).filter((r) => /paragraph at the cursor/i.test(r) && !r.includes("“paragraph at the cursor”")), [], "off: no typed twins");
       await snap(page, "r15a-circleit-0-off");
     });
 
