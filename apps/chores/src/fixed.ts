@@ -25,6 +25,11 @@ export function firstOn(f: Fixed, day: string): string {
   const here = inMonth(firstOfMonth(day), f.day);
   return here >= day ? here : inMonth(firstOfMonth(day, 1), f.day);
 }
+/** The last day meant on `day` or before it. */
+export function lastOn(f: Fixed, day: string): string {
+  const next = firstOn(f, day);
+  return next === day ? day : f.unit === "week" ? addDays(next, -7) : inMonth(firstOfMonth(next, -1), f.day);
+}
 /** Done this many days ahead, it was that one that was done. One week is short: on the Thursday before it, last Monday's is late and next Monday's still comes. */
 const early = (f: Fixed, every: number): number => (f.unit === "week" ? (every === 1 ? 2 : 3) : every === 1 ? 7 : 14);
 /** The next time, after it was done on `last`. */

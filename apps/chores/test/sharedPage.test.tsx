@@ -102,6 +102,13 @@ describe("sharing several of one's own", () => {
     expect(await left()).toEqual(["Descale the kettle", "Mow the lawn", "Take out the bins", "Water the plants"]);
     expect(ids().filter((id) => id.startsWith("c:"))).toEqual([factsId("bins1")]);
   });
+  it("leaves one that keeps a day and was never done on the day it was put off to", async () => {
+    const { chore } = await run("chores.add.v1", { name: "Bins", rhythm: "every Monday" }) as { chore: { id: string } };
+    await run("chores.putoff.v1", { id: chore.id, by: "few-days" });
+    expect(await run("chores.last.v1", { id: chore.id })).toMatchObject({ chore: { due: "2026-12-31" } });
+    await mount(); await press("Share some of yours"); await tick("Bins"); await press("Share 1 chore");
+    expect(text()).toContain("Put off to 31 Dec");
+  });
   it("picks all that can go and none again, from the empty shared list too", async () => {
     await own();
     await mount();
