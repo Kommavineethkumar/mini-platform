@@ -1,6 +1,6 @@
 // What other parts of Mini show: the "Coming up" widget and the launcher's "Find a person". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { birthdayText, byHello, COMING_DAYS, comingAll, cut, rowOf, talkFacts, type Card, type Coming, type Note, type PersonRow } from "./core";
+import { birthdayText, byHello, COMING_DAYS, comingAll, cut, rowOf, talkFacts, type Card, type Coming, type Detail, type Note, type PersonRow } from "./core";
 import { inDays, weekdayText } from "./days";
 
 const APP = "dev.mini.keepintouch";
@@ -49,16 +49,19 @@ export function comingWidget(cards: readonly Card[], today: string, total: numbe
   };
 }
 
-function item({ row: r, notes, phone, email }: { row: PersonRow; notes: readonly Note[]; phone?: string; email?: string }, today: string): LauncherItem {
-  const copy = (title: string, text?: string): LauncherAction[] => (text ? [{ do: "copy", title, icon: "copy", text }] : []);
-  const facts = [["Birthday", r.birthday ? birthdayText(r.birthday, today) : ""], ["Last talked", capital(r.lastText?.replace("last talked ", "") ?? "")], ["You want to talk", capital(r.rhythm ?? "")], ["How you know them", r.how ?? ""], ["Phone", phone ?? ""], ["Email", email ?? ""]] as const;
+/** Most numbers, and most addresses, of one person that the command bar offers to copy. */
+const COPIES = 3;
+function item({ row: r, notes, phones = [], emails = [] }: { row: PersonRow; notes: readonly Note[]; phones?: readonly Detail[]; emails?: readonly Detail[] }, today: string): LauncherItem {
+  const copies = (title: string, list: readonly Detail[]): LauncherAction[] => list.slice(0, COPIES).map(({ value: text, label }, i) => ({ do: "copy", title: label ? `${title} (${label})` : i ? `${title} ${i + 1}` : title, icon: "copy", text }));
+  const said = (list: readonly Detail[]) => (list.length > 1 || list[0]?.label ? list.slice(0, COPIES).map((d) => `${d.value}${d.label ? ` (${d.label})` : ""}`).join(", ") : list[0]?.value ?? "");
+  const facts = [["Birthday", r.birthday ? birthdayText(r.birthday, today) : ""], ["Last talked", capital(r.lastText?.replace("last talked ", "") ?? "")], ["You want to talk", capital(r.rhythm ?? "")], ["How you know them", r.how ?? ""], ["Phone", said(phones)], ["Email", said(emails)]] as const;
   return {
     id: r.id, title: r.name, icon: "user", ...(talkFacts(r).length || r.how ? { subtitle: capital(talkFacts(r).join(" · ") || (r.how ?? "")) } : {}),
     ...(r.circles ? { tags: r.circles.slice(0, 3).map((text) => ({ text })) } : {}),
     detail: { ...(notes.length ? { text: cut(notes.map((n) => n.text).join("\n"), NOTES_SHOWN) } : {}), facts: facts.filter(([, v]) => v).map(([label, value]) => ({ label, value })) },
     actions: [
       { do: "open", title: "Open in Keep in touch", icon: "right", view: "main", params: { person: r.id } },
-      ...copy("Copy phone number", phone), ...copy("Copy email", email),
+      ...copies("Copy phone number", phones), ...copies("Copy email", emails),
       ...(r.talkedToday ? [] : [{ do: "run", title: "Talked today", icon: "check", action: "keepintouch.talked.v1", input: { id: r.id }, after: "refresh" } satisfies LauncherAction]),
     ],
   };

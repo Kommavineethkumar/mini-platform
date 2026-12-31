@@ -5,7 +5,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   addGift, addNote, addPromise, addTalk, alsoCalled, byHello, byName, changePromise, changeTalk, circlesOf, COMING_DAYS, comingAll, findByName, fold, fromFile, gone, matches, newPerson, notNowUntil, owedAll, parseBy, parseIdea, parseNote, parsePast, parsePromise, parseSaid,
   cardOf, passedAll, problem, reminderText, removeEntry, rowOf, summaryText, withFields, withoutTalk, wordsOf,
-  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Owed, type Passed, type Person, type PersonFields, type PersonRow, type Promised, type Talk,
+  detailsOf, type Card, type Coming, type Detail, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Owed, type Passed, type Person, type PersonFields, type PersonRow, type Promised, type Talk,
 } from "./core";
 import { dateText, localDay, weekday } from "./days";
 import { peopleDates } from "./forSchedule";
@@ -15,7 +15,8 @@ import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, ful
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
-export interface Contact { phone?: string; email?: string; address?: string }
+/** `phones` and `emails`: all of them with their labels, the first one first. Absent for somebody with one that has no label. */
+export interface Contact { phone?: string; phones?: Detail[]; email?: string; emails?: Detail[]; address?: string }
 /** One person whole. `contact` only when it was asked for; `has` always says what there is. */
 export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; promises: Promised[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
 export interface Changed { person: PersonRow; undo?: Undo }
@@ -105,11 +106,11 @@ function wholeNumber(v: unknown, or: number, max: number, what: string): number 
 }
 
 function outOf(p: Person, day: string, contact: boolean, talks: number): PersonOut {
-  const { phone, email, address } = p;
+  const { phone, phones, email, emails, address } = p;
   return {
     ...rowOf(cardOf(p), day), dates: p.dates ?? [], notes: p.notes, gifts: p.gifts, promises: p.promises, talks: p.talks.slice(-talks).reverse(), talksInAll: p.talks.length,
     has: [...(phone ? ["phone" as const] : []), ...(email ? ["email" as const] : []), ...(address ? ["address" as const] : [])],
-    ...(contact ? { contact: { ...(phone ? { phone } : {}), ...(email ? { email } : {}), ...(address ? { address } : {}) } } : {}),
+    ...(contact ? { contact: { ...(phone ? { phone } : {}), ...(phones ? { phones } : {}), ...(email ? { email } : {}), ...(emails ? { emails } : {}), ...(address ? { address } : {}) } } : {}),
   };
 }
 
@@ -134,7 +135,7 @@ async function withAsked(ctx: WorkerCtx, people: Found[], emails: unknown): Prom
   const asked = new Set(Array.isArray(emails) ? emails.slice(0, EMAILS_MAX).map(key).filter(Boolean) : []);
   if (!asked.size || !people.length) return people;
   const pages = await readPages(ctx, people.map((p) => p.id));
-  return people.map((p) => { const mine = key(pages.get(p.id)?.email); return asked.has(mine) ? { ...p, is: mine } : p; });
+  return people.map((p) => { const mine = detailsOf(pages.get(p.id) ?? {}, "email").map((d) => key(d.value)).find((e) => asked.has(e)); return mine ? { ...p, is: mine } : p; });
 }
 
 export default defineWorker<Actions>({
@@ -293,7 +294,7 @@ export default defineWorker<Actions>({
   async "keepintouch.launcher.find.v1"(input, ctx) {
     const day = today(), from = Math.max(0, Number.parseInt(input?.cursor ?? "0", 10) || 0), all = await search(ctx, String(input?.query ?? "")), some = all.slice(from, from + PAGE_ROWS), pages = await readPages(ctx, some.map((r) => r.id));
     // Copying a phone number or an email is for the person at the launcher. An agent asks for one person instead.
-    const theirs = isTheirs(ctx), people = some.map((row) => { const p = pages.get(row.id); return { row, notes: p?.notes ?? [], ...(theirs ? { phone: p?.phone, email: p?.email } : {}) }; });
+    const theirs = isTheirs(ctx), people = some.map((row) => { const p = pages.get(row.id); return { row, notes: p?.notes ?? [], ...(theirs && p ? { phones: detailsOf(p, "phone"), emails: detailsOf(p, "email") } : {}) }; });
     return findScreen(people, day, from + some.length < all.length ? String(from + some.length) : undefined);
   },
 });

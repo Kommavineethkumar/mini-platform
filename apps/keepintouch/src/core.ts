@@ -12,6 +12,9 @@ export const CIRCLES_MAX = 8;
 export const HOW_MAX = 120;
 export const PHONE_MAX = 60;
 export const EMAIL_MAX = 120;
+/** Most phone numbers, and most email addresses, of one person. */
+export const DETAILS_MAX = 12;
+export const LABEL_MAX = 30;
 export const ADDRESS_MAX = 300;
 export const TITLE_MAX = 60;
 export const DATES_MAX = 20;
@@ -38,6 +41,9 @@ export interface Talk { id: string; date: string; /** What was said. */ note?: s
 /** Something the person said they would do for someone. */
 export interface Promised { id: string; text: string; /** The day it is for, when there is one. */ by?: string; /** The day it was done. */ done?: string }
 
+/** One of someone's numbers or addresses. `label`: "mobile", "home", "work", or the person's own words. */
+export interface Detail { value: string; label?: string }
+
 export interface Person {
   id: string; name: string;
   circles?: string[]; how?: string; birthday?: string; dates?: OtherDate[];
@@ -46,7 +52,9 @@ export interface Person {
   since?: string;
   /** Not under "Say hello" before this day. */
   later?: string;
-  phone?: string; email?: string; address?: string;
+  /** The number and the address used first. `phones` and `emails` are there once somebody has several, or one with a label: all of
+   *  them, the first one first. What was kept before they were there, and what only knows the first one, reads as it did. */
+  phone?: string; phones?: Detail[]; email?: string; emails?: Detail[]; address?: string;
   notes: Note[]; gifts: Gift[]; promises: Promised[];
   /** Oldest first. */
   talks: Talk[];
@@ -153,12 +161,54 @@ function parseDates(v: unknown): OtherDate[] {
   });
 }
 
+// ---------------------------------------------------------------- several numbers and addresses
+
+const DETAILS = { phone: { all: "phones", max: PHONE_MAX, one: "The phone number", many: "phones" }, email: { all: "emails", max: EMAIL_MAX, one: "The email address", many: "emails" } } as const;
+export type DetailKind = keyof typeof DETAILS;
+/** A label as it is kept. A colon would part it from its number in a table. */
+export const cleanLabel = (s: string): string => { const l = oneLine(s.replace(/:/g, " ")); return /^(mobile|home|work)$/i.test(l) ? l.toLowerCase() : l; };
+type Reach = Pick<Person, "phone" | "phones" | "email" | "emails">;
+/** All of someone's numbers or addresses, the one used first in front. */
+export const detailsOf = (p: Reach, kind: DetailKind): Detail[] => { const one = p[kind]; return p[DETAILS[kind].all] ?? (one ? [{ value: one }] : []); };
+/** The two fields for these: the list only when it says more than the first one does. */
+function detailFields(kind: DetailKind, list: readonly Detail[]): Reach {
+  const [first] = list;
+  return { ...(first ? { [kind]: first.value } : {}), ...(list.length > 1 || first?.label ? { [DETAILS[kind].all]: [...list] } : {}) };
+}
+/** The list beside a first one that was changed where only that is known: it takes the place of the one that was first. */
+function withFirst(list: readonly Detail[], value: string | undefined): Detail[] {
+  const at = value === undefined ? 1 : list.findIndex((d) => d.value === value);
+  return at >= 0 ? list.slice(at) : value === undefined ? [] : [{ ...list[0], value }, ...list.slice(1)];
+}
+const without = <T extends Reach>(p: T, kind: DetailKind): T => { const next = { ...p }; delete next[kind]; delete next[DETAILS[kind].all]; return next; };
+/** Someone whose first number and list agree, whoever wrote them. */
+export function agreeing<T extends Reach>(p: T): T {
+  let next = p;
+  for (const kind of ["phone", "email"] as const) {
+    const list = next[DETAILS[kind].all];
+    if (list && list[0]?.value !== next[kind]) next = { ...without(next, kind), ...detailFields(kind, withFirst(list, next[kind])) };
+  }
+  return next;
+}
+/** `v`: texts, or values with a label. One without a value is left out, and the same one twice is one. */
+function parseDetails(v: unknown, kind: DetailKind): Detail[] {
+  const { max, one, many } = DETAILS[kind], out: Detail[] = [];
+  if (!Array.isArray(v)) throw problem(`Give ${many} as a list, each with a value and, if you like, a label like work.`);
+  for (const d of v as (Partial<Detail> | string | null)[]) {
+    const value = text(typeof d === "string" ? d : d?.value, max, one), label = typeof d === "string" ? "" : cleanLabel(text(d?.label, LABEL_MAX, `A label in ${many}`));
+    if (value && !out.some((o) => o.value === value)) out.push({ value, ...(label ? { label } : {}) });
+  }
+  if (out.length > DETAILS_MAX) throw problem(`A person can have at most ${DETAILS_MAX} ${many}.`);
+  return out;
+}
+
 /** What can be said about someone in one go. A field left out keeps what it was; an empty one is taken away. */
 export interface PersonFields {
-  name?: unknown; circles?: unknown; how?: unknown; birthday?: unknown; dates?: unknown; every?: unknown; phone?: unknown; email?: unknown; address?: unknown;
+  name?: unknown; circles?: unknown; how?: unknown; birthday?: unknown; dates?: unknown; every?: unknown; address?: unknown;
+  /** The one used first. The others stay. */ phone?: unknown; email?: unknown; /** All of them. */ phones?: unknown; emails?: unknown;
 }
 export function withFields(base: Person, f: PersonFields, today: string, known: readonly string[] = []): Person {
-  const next: Person = { ...base };
+  let next: Person = { ...base };
   const set = <K extends keyof Person>(k: K, v: Person[K] | "" | undefined) => { if (v && (!Array.isArray(v) || v.length)) next[k] = v as Person[K]; else delete next[k]; };
   if (f.name !== undefined) {
     next.name = text(f.name, NAME_MAX, "The name");
@@ -168,8 +218,13 @@ export function withFields(base: Person, f: PersonFields, today: string, known: 
   if (f.how !== undefined) set("how", text(f.how, HOW_MAX, "How you know them"));
   if (f.birthday !== undefined) set("birthday", f.birthday === "" ? "" : parseBirthday(f.birthday, today));
   if (f.dates !== undefined) set("dates", parseDates(f.dates));
-  if (f.phone !== undefined) set("phone", text(f.phone, PHONE_MAX, "The phone number"));
-  if (f.email !== undefined) set("email", text(f.email, EMAIL_MAX, "The email address"));
+  for (const kind of ["phone", "email"] as const) {
+    const { all, max, one } = DETAILS[kind], list = f[all] === undefined ? undefined : parseDetails(f[all], kind), first = f[kind] === undefined ? undefined : text(f[kind], max, one);
+    if (!list && first === undefined) continue;
+    // Both at once is one list, with the one that is named by itself in front.
+    const now = !list ? withFirst(detailsOf(next, kind), first || undefined) : first ? [list.find((d) => d.value === first) ?? { value: first }, ...list.filter((d) => d.value !== first)] : list;
+    next = { ...without(next, kind), ...detailFields(kind, now) };
+  }
   if (f.address !== undefined) set("address", text(f.address, ADDRESS_MAX, "The address", manyLines));
   if (f.every !== undefined) {
     const every = f.every === "none" || f.every === "" ? undefined : f.every;
@@ -284,7 +339,7 @@ export interface PersonRow {
 }
 /** What of a person their row and the dates ahead are made of. */
 export type Card = Pick<Person, "id" | "name" | "circles" | "how" | "birthday" | "dates" | "every" | "since" | "later"> & { last?: string; /** Their promises that are not done yet. */ open?: Promised[] };
-export const cardOf = ({ phone: _p, email: _e, address: _a, notes: _n, gifts: _g, promises, talks, ...card }: Person): Card => { const last = lastTalk({ talks }), open = promises.filter((x) => !x.done); return { ...card, ...(last ? { last } : {}), ...(open.length ? { open } : {}) }; };
+export const cardOf = ({ phone: _p, phones: _ps, email: _e, emails: _es, address: _a, notes: _n, gifts: _g, promises, talks, ...card }: Person): Card => { const last = lastTalk({ talks }), open = promises.filter((x) => !x.done); return { ...card, ...(last ? { last } : {}), ...(open.length ? { open } : {}) }; };
 
 /** The day it is time to talk again, or undefined for someone with no rhythm. */
 export const helloDay = (c: Card): string | undefined => { const from = c.last ?? c.since; return c.every && from ? afterRhythm(from, c.every) : undefined; };

@@ -6,7 +6,7 @@
 //
 // A person's card and page are always written together, and only if neither changed since they were read.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { cardOf, COMING_DAYS, fold, PEOPLE_MAX, problem, type Card, type Gift, type Note, type OtherDate, type Person, type Promised, type Talk } from "./core";
+import { agreeing, cardOf, COMING_DAYS, fold, PEOPLE_MAX, problem, type Card, type Detail, type Gift, type Note, type OtherDate, type Person, type Promised, type Talk } from "./core";
 import { addDays, addMonths, daysBetween, isDay, isEvery, isMonthDay } from "./days";
 
 const CARDS = "cards:";
@@ -46,11 +46,13 @@ export function readCard(v: unknown): Card | null {
 const inShard = (v: unknown): unknown[] => (isObj(v) && Array.isArray(v.people) ? v.people : []);
 const readShard = (v: unknown): Card[] => inShard(v).flatMap((c) => readCard(c) ?? []);
 
-type Page = Pick<Person, "phone" | "email" | "address" | "notes" | "gifts" | "promises" | "talks"> & { changes: Change[] };
-export function readPage(v: unknown): Page {
-  const p = isObj(v) ? v : {};
+type Page = Pick<Person, "phone" | "phones" | "email" | "emails" | "address" | "notes" | "gifts" | "promises" | "talks"> & { changes: Change[] };
+const readDetails = (v: unknown): Detail[] => list(v).flatMap((d): Detail[] => (str(d.value) ? [{ value: d.value as string, ...(str(d.label) ? { label: d.label as string } : {}) }] : []));
+export const readPage = (v: unknown): Page => agreeing(pageAsKept(v));
+function pageAsKept(v: unknown): Page {
+  const p = isObj(v) ? v : {}, phones = readDetails(p.phones), emails = readDetails(p.emails);
   return {
-    ...(str(p.phone) ? { phone: p.phone as string } : {}), ...(str(p.email) ? { email: p.email as string } : {}), ...(str(p.address) ? { address: p.address as string } : {}),
+    ...(str(p.phone) ? { phone: p.phone as string } : {}), ...(phones.length ? { phones } : {}), ...(str(p.email) ? { email: p.email as string } : {}), ...(emails.length ? { emails } : {}), ...(str(p.address) ? { address: p.address as string } : {}),
     notes: list(p.notes).flatMap((n): Note[] => (str(n.id) && str(n.text) ? [{ id: n.id as string, text: n.text as string }] : [])),
     gifts: list(p.gifts).flatMap((g): Gift[] => (str(g.id) && str(g.idea) ? [{ id: g.id as string, idea: g.idea as string, ...(isDay(g.given) ? { given: g.given } : {}) }] : [])),
     promises: readPromises(p.promises),
@@ -62,7 +64,7 @@ const personOf = ({ last: _last, open: _open, ...card }: Card, { changes: _chang
 
 // ---------------------------------------------------------------- taking a change back
 
-const FIELDS = ["name", "circles", "how", "birthday", "dates", "every", "since", "later", "phone", "email", "address"] as const;
+const FIELDS = ["name", "circles", "how", "birthday", "dates", "every", "since", "later", "phone", "phones", "email", "emails", "address"] as const;
 const LISTS = ["notes", "gifts", "promises", "talks"] as const;
 type Entry = Note | Gift | Promised | Talk;
 /** One field, or one entry of a list, as it was and as it became. Kept with the person, so an old phone number is never in an answer. */
@@ -100,7 +102,8 @@ export function takeBack(p: Person, steps: readonly Step[]): Person {
     if (s.was) entries.splice(Math.min(s.at, entries.length), 0, s.was);
     Object.assign(next, { [s.list]: entries });
   }
-  return next;
+  // A change from before there were several knows the first one only.
+  return agreeing(next);
 }
 
 /** The change a take-back names, or with `again` the one that was taken back. */
@@ -131,10 +134,10 @@ function pageOver(kept: Values, name: string, next: Values): Values {
   for (const [k, v] of Object.entries(kept)) {
     if (v === undefined || v === null || k === "changes" || k === "v") continue;
     if (eq(was[k], now[k])) out[k] = v;
-    else if (Array.isArray(v)) out[k] = [...(now[k] as unknown[]), ...v.filter((x) => !((readPage({ [k]: [x] }) as Values)[k] as unknown[] | undefined)?.length)];
+    else if (Array.isArray(v)) out[k] = [...((now[k] as unknown[] | undefined) ?? []), ...v.filter((x) => !((pageAsKept({ [k]: [x] }) as Values)[k] as unknown[] | undefined)?.length)];
     else if ((LISTS as readonly string[]).includes(k)) throw unreadable(`What you wrote about ${name}`, "it");
   }
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+  return Object.fromEntries(Object.entries(out).filter(([k, v]) => v !== undefined && !((k === "phones" || k === "emails") && !now[k] && Array.isArray(v) && !v.length)));
 }
 /** Writes and removals that happen together, or not at all when something they were made from has changed. */
 async function commit(ctx: WorkerCtx, before: Values, entries: Values, deleteKeys: string[] = []): Promise<boolean> {
@@ -208,7 +211,7 @@ export function turnChange(ctx: WorkerCtx, id: string, change: string, again: bo
     return ok ? next : null;
   });
 }
-const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { phone: p.phone } : {}), ...(p.email ? { email: p.email } : {}), ...(p.address ? { address: p.address } : {}), notes: p.notes, gifts: p.gifts, ...(p.promises.length ? { promises: p.promises } : {}), talks: p.talks, ...(changes.length ? { changes } : {}) });
+const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { phone: p.phone } : {}), ...(p.phones ? { phones: p.phones } : {}), ...(p.email ? { email: p.email } : {}), ...(p.emails ? { emails: p.emails } : {}), ...(p.address ? { address: p.address } : {}), notes: p.notes, gifts: p.gifts, ...(p.promises.length ? { promises: p.promises } : {}), talks: p.talks, ...(changes.length ? { changes } : {}) });
 
 /** The parts these people's cards are in, as they are now. */
 async function parts(ctx: WorkerCtx, ids: readonly string[]) {

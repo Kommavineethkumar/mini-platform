@@ -13,7 +13,7 @@ describe("contact files", () => {
     expect(one("PRODID:-//Apple Inc.//iPhone OS 26.1//EN", "N:Menon;Ravi;;;", "FN:Ravi Menon", "ORG:Lake Press;", "item1.EMAIL;type=INTERNET;type=pref:ravi@example.org", "TEL;type=HOME;type=VOICE:080 555", "TEL;type=CELL;type=VOICE;type=pref:+91 98450 11223",
       "item2.ADR;type=HOME;type=pref:;;14 Lake View Road\\nFlat 3;Bengaluru;KA;560034;India", "item3.X-ABDATE;type=pref:2014-06-02", "item3.X-ABLabel:_$!<Anniversary>!$_", "NOTE:Allergic to peanuts\\nLikes maps\\, old ones", "BDAY;X-APPLE-OMIT-YEAR=1604:1604-03-14",
       "PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQAA", " FN:NotThis", " Zm9v")).toEqual({
-      name: "Ravi Menon", birthday: "03-14", dates: [{ title: "Anniversary", date: "2014-06-02", yearly: true }], phone: "+91 98450 11223", email: "ravi@example.org", address: "14 Lake View Road\nFlat 3\nBengaluru KA 560034\nIndia", notes: ["Allergic to peanuts", "Likes maps, old ones"],
+      name: "Ravi Menon", birthday: "03-14", dates: [{ title: "Anniversary", date: "2014-06-02", yearly: true }], phone: "+91 98450 11223", phones: [{ value: "+91 98450 11223", label: "mobile" }, { value: "080 555", label: "home" }], email: "ravi@example.org", address: "14 Lake View Road\nFlat 3\nBengaluru KA 560034\nIndia", notes: ["Allergic to peanuts", "Likes maps, old ones"],
     });
   });
   it("reads vCard 4", () => {
@@ -21,7 +21,7 @@ describe("contact files", () => {
       { name: "Zoë Ångström", birthday: "02-29", dates: [{ title: "Anniversary", date: "2009-08-08", yearly: true }], phone: "+46-70-555", circles: ["Friends", "Book club"] }]);
   });
   it("reads quoted-printable names from old phones, over soft line breaks and in other encodings", () => {
-    expect(read("BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=E0=A4=AE=E0=A5=87=\r\n=E0=A4=B0=E0=A4=BE;=E0=A4=B0=E0=A4=BE=E0=A4=AE;;;\r\nTEL;CELL;PREF:123\r\nTEL;HOME:9\r\nBDAY:19870102\r\nEND:VCARD")).toEqual([{ name: "राम मेरा", birthday: "1987-01-02", phone: "123" }]);
+    expect(read("BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=E0=A4=AE=E0=A5=87=\r\n=E0=A4=B0=E0=A4=BE;=E0=A4=B0=E0=A4=BE=E0=A4=AE;;;\r\nTEL;CELL;PREF:123\r\nTEL;HOME:9\r\nBDAY:19870102\r\nEND:VCARD")).toEqual([{ name: "राम मेरा", birthday: "1987-01-02", phone: "123", phones: [{ value: "123", label: "mobile" }, { value: "9", label: "home" }] }]);
     expect(one("FN;QUOTED-PRINTABLE;CHARSET=ISO-8859-1:Ren=E9e M=FCller")?.name).toBe("Renée Müller");
     expect(one("FN;ENCODING=QUOTED-PRINTABLE:Ren=E9e")?.name).toBe("Renée");
     expect(one("FN;ENCODING=QUOTED-PRINTABLE;CHARSET=NO-SUCH:Ren=C3=A9e 100=")?.name).toBe("Renée 100");

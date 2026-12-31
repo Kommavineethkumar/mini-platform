@@ -1,4 +1,5 @@
 // Tables (.csv): reading one with a column of names, and writing everything as one. Pure.
+import { type Detail, type DetailKind, detailsOf } from "./core";
 import { type Contact, notesOf, tidy } from "./incoming";
 import { everyText, fullDate, isDay, isMonthDay, MONTHS, RHYTHMS } from "./days";
 import type { Whole } from "./worker";
@@ -34,6 +35,16 @@ const COLUMNS = {
   talked: ["lasttalked", "lastcontact", "lastcontacted"], dates: ["otherdates"], gifts: ["giftideas"], promises: ["promises"], talks: ["talks"],
 } as const;
 type Column = keyof typeof COLUMNS;
+/** What a column of numbers or addresses says about them by its name, in tables from Outlook and phones. */
+const LABELS: Record<DetailKind, Record<string, readonly string[]>> = {
+  phone: { mobile: ["mobile", "mobilephone", "mobilenumber", "cell", "cellphone"], home: ["homephone", "homephone2"], work: ["workphone", "businessphone", "businessphone2"], main: ["companymainphone"], "work fax": ["businessfax"], "home fax": ["homefax"], pager: ["pager"], "": ["otherphone"] },
+  email: { home: ["homeemail", "personalemail"], work: ["workemail", "businessemail"], "": ["email2address", "email3address"] },
+};
+/** The app's own columns for a label and for the others, one on each line: "work: +49 30 1". */
+const OWN: Record<DetailKind, { label: string; others: string }> = { phone: { label: "phonelabel", others: "otherphones" }, email: { label: "emaillabel", others: "otheremails" } };
+const DETAIL_LINE = /^([^:]*): (.*)$/;
+/** Google's own words for a label may have a star in front, and "Other" says nothing. */
+const labelIn = (s: string): string => { const l = s.replace(/^\*\s*/, "").trim(); return /^other$/i.test(l) ? "" : l; };
 const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** `14/03/1986` can be read in two ways; which one a whole file means is settled by the first day past the 12th in it. */
@@ -82,6 +93,21 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
   const at = (c: Column): number[] => (COLUMNS[c] as readonly string[]).flatMap((k) => { const i = head.indexOf(k); return i < 0 ? [] : [i]; });
   if (!at("name").length && !at("first").length && !at("last").length) throw new Error(NO_NAMES);
   const cell = (row: string[], c: Column): string => at(c).map((i) => (row[i] ?? "").replace(/^'(?=[=+\-@])/, "")).find(Boolean) ?? "";
+  const under = (row: string[], i: number): string => (row[i] ?? "").replace(/^'(?=[=+\-@])/, "");
+  /** Everybody's numbers or addresses: the first column that has one, as ever, then the others. Several in a cell stand apart as Google writes them. */
+  const details = (row: string[], kind: DetailKind): Detail[] => {
+    const named = Object.entries(LABELS[kind]).flatMap(([label, keys]) => keys.map((k) => [k, label] as const)), labels = new Map(named), out: Detail[] = [];
+    const nth = Array.from({ length: 10 }, (_, i) => `${kind}${i + 1}value`), columns = [...(COLUMNS[kind] as readonly string[]), ...nth, ...named.map(([k]) => k)];
+    for (const key of new Set(columns)) {
+      const i = head.indexOf(key);
+      if (i < 0) continue;
+      const beside = nth.includes(key) ? [key.replace(/value$/, "label"), key.replace(/value$/, "type")].map((k) => head.indexOf(k)).find((j) => j >= 0) : key === kind ? head.indexOf(OWN[kind].label) : -1;
+      const label = labels.get(key) ?? labelIn(under(row, beside ?? -1));
+      for (const value of under(row, i).split(" ::: ")) if (value.trim()) out.push({ value, ...(label ? { label } : {}) });
+    }
+    for (const l of linesOf(under(row, head.indexOf(OWN[kind].others)))) { const m = DETAIL_LINE.exec(l); out.push(m ? { value: m[2] ?? "", ...(m[1] ? { label: m[1] } : {}) } : { value: l }); }
+    return out;
+  };
   const body = rows.slice(1), numbers = (["birthday", "talked"] as const).flatMap((c) => body.map((r) => NUMBERS.exec(cell(r, c)))).filter((m) => m !== null);
   const first = numbers.some((m) => Number(m[1]) > 12), second = numbers.some((m) => Number(m[2]) > 12);
   const dayFirst = dayFirstChosen ?? (first === second ? dayFirstHere : first);
@@ -90,7 +116,7 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
   for (const r of body) {
     const every = cell(r, "every").toLowerCase(), talks = talksIn(cell(r, "talks"));
     const person = tidy({
-      name: cell(r, "name") || [cell(r, "first"), cell(r, "middle"), cell(r, "last")].filter(Boolean).join(" "), birthday: looseDate(cell(r, "birthday"), dayFirst, today), phone: cell(r, "phone"), email: cell(r, "email"), address: cell(r, "address"),
+      name: cell(r, "name") || [cell(r, "first"), cell(r, "middle"), cell(r, "last")].filter(Boolean).join(" "), birthday: looseDate(cell(r, "birthday"), dayFirst, today), phones: details(r, "phone"), emails: details(r, "email"), address: cell(r, "address"),
       circles: splitCircles(cell(r, "circles")).filter((c) => !/^(\* )?(my ?contacts|starred)$/i.test(c)), how: cell(r, "how"), every: RHYTHMS.find((x) => x.text === every)?.id, notes: notesOf(cell(r, "notes")),
       dates: datesIn(cell(r, "dates")), gifts: giftsIn(cell(r, "gifts")), promises: promisesIn(cell(r, "promises")), talks: talks.length ? talks : [{ date: looseDate(cell(r, "talked"), dayFirst, today) }],
     }, today);
@@ -102,13 +128,16 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
 
 /** A cell that a spreadsheet would run as a formula is marked as text. A phone number that starts with + is left as it is. */
 const cellOf = (s: string): string => { const safe = /^[=@]|^[+-](?![\d (]+[\d ()-]*$)/.test(s) ? `'${s}` : s; return /[",;\n\r\t]|^\s|\s$/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
+const others = (p: Whole, kind: DetailKind): string => detailsOf(p, kind).slice(1).map((d) => (d.label || DETAIL_LINE.test(d.value) ? `${d.label ?? ""}: ${d.value}` : d.value)).join("\n");
 export function writeTable(people: readonly Whole[]): string {
+  // Only where somebody has them: a table of people with one number each has no column for others.
+  const more = ([["Phone label", (p) => p.phones?.[0]?.label ?? ""], ["Other phones", (p) => others(p, "phone")], ["Email label", (p) => p.emails?.[0]?.label ?? ""], ["Other emails", (p) => others(p, "email")]] as [string, (p: Whole) => string][]).filter(([, say]) => people.some(say));
   const rows = people.map((p) => [
     p.name, p.birthday?.length === 5 ? fullDate(p.birthday) : (p.birthday ?? ""), joinCircles(p.circles ?? []), p.how ?? "", p.every ? everyText(p.every) : "", p.talks[p.talks.length - 1]?.date ?? "", p.phone ?? "", p.email ?? "", p.address ?? "",
     p.notes.map((n) => n.text).join("\n"), (p.dates ?? []).map((d) => `${d.title}: ${d.date}${d.yearly ? "" : " (once)"}`).join("\n"), p.gifts.map((g) => `${g.idea}${g.given ? ` (given ${g.given})` : ""}`).join("\n"),
     (p.promises ?? []).map((x) => `${x.text}${x.done ? ` (done ${x.done})` : x.by ? ` (for ${x.by})` : ""}`).join("\n"),
-    [...p.talks].reverse().map((t) => `${t.date}${t.note ? `: ${t.note}` : ""}`).join("\n"),
+    [...p.talks].reverse().map((t) => `${t.date}${t.note ? `: ${t.note}` : ""}`).join("\n"), ...more.map(([, say]) => say(p)),
   ]);
-  const head = ["Name", "Birthday", "Circles", "How you know them", "How often to talk", "Last talked", "Phone", "Email", "Address", "Worth remembering", "Other dates", "Gift ideas", "Promises", "Talks"];
+  const head = ["Name", "Birthday", "Circles", "How you know them", "How often to talk", "Last talked", "Phone", "Email", "Address", "Worth remembering", "Other dates", "Gift ideas", "Promises", "Talks", ...more.map(([name]) => name)];
   return `\uFEFF${[head, ...rows].map((r) => r.map(cellOf).join(",")).join("\r\n")}\r\n`;
 }

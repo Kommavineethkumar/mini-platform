@@ -5,7 +5,7 @@ import { keptLines } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
+import { birthdayText, byText, detailsOf, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
 import { dateText, everyText, fullDate, RHYTHMS, type Every } from "./days";
 import { Asked } from "./FormDialog";
 import { capital } from "./glances";
@@ -65,11 +65,12 @@ function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: s
   );
 }
 
-function CopyRow({ label, name, value, onCopied }: { label: "Phone" | "Email" | "Address"; name: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
+function CopyRow({ label, name, value, of, onCopied }: { label: "Phone" | "Email" | "Address"; name: string; value: string; /** Which one, for somebody with several: its label, or itself. */ of?: string; onCopied: (text: string, ok: boolean) => void }) {
   const copy = () => navigator.clipboard.writeText(value).then(() => onCopied(`${label} copied`, true), () => onCopied(`${label} could not be copied. Select the text and copy it instead.`, false));
-  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span>
-    {waysTo(label, value).map((w) => <a key={w.does} class="ib mini-ib" href={w.href} target="_blank" rel="noopener noreferrer" aria-label={`${w.does} ${name}`} title={`${w.does} ${name}`}><Icon name={w.icon} size={16} /></a>)}
-    <IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
+  const which = of && of !== value ? `, ${of}` : "", to = `${name}${of ? `, ${of}` : ""}`;
+  return <div><dt>{label}{which}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span>
+    {waysTo(label, value).map((w) => <a key={w.does} class="ib mini-ib" href={w.href} target="_blank" rel="noopener noreferrer" aria-label={`${w.does} ${to}`} title={`${w.does} ${to}`}><Icon name={w.icon} size={16} /></a>)}
+    <IconButton icon="copy" label={`Copy ${label.toLowerCase()}${of ? `, ${of}` : ""}`} onClick={() => void copy()} /></dd></div>;
 }
 
 const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group mini-home-label">{title}</h3>{children}</section>;
@@ -162,8 +163,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
         </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">
-            {contact.phone && <CopyRow label="Phone" name={row.name} value={contact.phone} onCopied={onSay} />}
-            {contact.email && <CopyRow label="Email" name={row.name} value={contact.email} onCopied={onSay} />}
+            {(["phone", "email"] as const).flatMap((kind) => detailsOf(contact, kind).map((d, _i, all) => <CopyRow key={`${kind} ${d.value}`} label={kind === "phone" ? "Phone" : "Email"} name={row.name} value={d.value} of={d.label ?? (all.length > 1 ? d.value : undefined)} onCopied={onSay} />))}
             {contact.address && <CopyRow label="Address" name={row.name} value={contact.address} onCopied={onSay} />}
           </dl>
         </Part>}

@@ -112,6 +112,11 @@ body { margin: 0; overflow: hidden; }
 .kt-date > :nth-child(3) { max-width: calc(118px * var(--text-scale)); }
 .kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
 .kt-add > :first-child { flex: 1; min-width: 0; }
+.kt-reach { gap: var(--sp-25); align-items: stretch; }
+.kt-way { display: grid; gap: var(--sp-15); }
+.kt-way > .kt-add > :first-child { flex: 0 0 auto; }
+.kt-way > .kt-add > :nth-child(2):not(:last-child) { flex: 1; min-width: 0; }
+.kt-way > .kt-add > .ib { margin-inline-start: auto; }
 .kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .kt-foot-start { margin-inline-end: auto; }
 .kt-tickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }

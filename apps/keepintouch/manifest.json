@@ -378,7 +378,7 @@
           },
           "contact": {
             "type": "boolean",
-            "description": "True: also give the phone number, email and address of this one person"
+            "description": "True: also give the phone numbers, email addresses and address of this one person"
           },
           "talks": {
             "type": "integer",
@@ -584,6 +584,42 @@
                   },
                   "email": {
                     "type": "string"
+                  },
+                  "phones": {
+                    "type": "array",
+                    "description": "All of them with their labels, the first one first. Left out for somebody with one number without a label.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
+                    }
+                  },
+                  "emails": {
+                    "type": "array",
+                    "description": "All of them with their labels, the first one first. Left out for somebody with one address without a label.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ]
+                    }
                   },
                   "address": {
                     "type": "string"
@@ -834,6 +870,50 @@
           "email": {
             "type": "string",
             "maxLength": 240
+          },
+          "phones": {
+            "type": "array",
+            "description": "All phone numbers, the one used first in front. This is the whole list; phone by itself changes only the first and keeps the others",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "label": {
+                  "type": "string",
+                  "description": "mobile, home, work or other words",
+                  "maxLength": 60
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
+            "maxItems": 12
+          },
+          "emails": {
+            "type": "array",
+            "description": "All email addresses, the one used first in front. This is the whole list; email by itself changes only the first and keeps the others",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 240
+                },
+                "label": {
+                  "type": "string",
+                  "description": "mobile, home, work or other words",
+                  "maxLength": 60
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
+            "maxItems": 12
           },
           "address": {
             "type": "string",
@@ -1291,6 +1371,50 @@
           "email": {
             "type": "string",
             "maxLength": 240
+          },
+          "phones": {
+            "type": "array",
+            "description": "All phone numbers, the one used first in front. This is the whole list; phone by itself changes only the first and keeps the others",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "label": {
+                  "type": "string",
+                  "description": "mobile, home, work or other words",
+                  "maxLength": 60
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
+            "maxItems": 12
+          },
+          "emails": {
+            "type": "array",
+            "description": "All email addresses, the one used first in front. This is the whole list; email by itself changes only the first and keeps the others",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 240
+                },
+                "label": {
+                  "type": "string",
+                  "description": "mobile, home, work or other words",
+                  "maxLength": 60
+                }
+              },
+              "required": [
+                "value"
+              ]
+            },
+            "maxItems": 12
           },
           "address": {
             "type": "string",
@@ -2700,6 +2824,50 @@
                   "type": "string",
                   "maxLength": 240
                 },
+                "phones": {
+                  "type": "array",
+                  "description": "All phone numbers, the one used first in front. This is the whole list; phone by itself changes only the first and keeps the others",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "mobile, home, work or other words",
+                        "maxLength": 60
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  "maxItems": 12
+                },
+                "emails": {
+                  "type": "array",
+                  "description": "All email addresses, the one used first in front. This is the whole list; email by itself changes only the first and keeps the others",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "maxLength": 240
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "mobile, home, work or other words",
+                        "maxLength": 60
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  },
+                  "maxItems": 12
+                },
                 "address": {
                   "type": "string",
                   "maxLength": 600
@@ -2919,6 +3087,42 @@
                 },
                 "email": {
                   "type": "string"
+                },
+                "phones": {
+                  "type": "array",
+                  "description": "All of them with their labels, the first one first. Left out for somebody with one number without a label.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  }
+                },
+                "emails": {
+                  "type": "array",
+                  "description": "All of them with their labels, the first one first. Left out for somebody with one address without a label.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ]
+                  }
                 },
                 "address": {
                   "type": "string"

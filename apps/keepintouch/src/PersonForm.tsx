@@ -3,13 +3,14 @@ import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, Numb
 import { useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
-import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
+import { CIRCLE_MAX, dateOfParts, type Detail, detailsOf, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
 import { Asked, FormDialog } from "./FormDialog";
 import { capital } from "./glances";
+import { ReachFields, reachOf, type ReachRow, reachRows } from "./ReachFields";
 import type { PersonOut } from "./worker";
 
-export interface FormValues { name: string; circles: string[]; how: string; birthday: string; dates: OtherDate[]; every: string; phone: string; email: string; address: string; lastTalked?: string }
+export interface FormValues { name: string; circles: string[]; how: string; birthday: string; dates: OtherDate[]; every: string; phones: Detail[]; emails: Detail[]; address: string; lastTalked?: string }
 
 interface Parts { day: number | null; month: string; year: number | null }
 const NO_DATE: Parts = { day: null, month: "", year: null };
@@ -67,12 +68,14 @@ export function PersonForm({ person, start = "", group = "", toBirthday, known, 
   const [last, setLast] = useState("");
   const [how, setHow] = useState(person?.how ?? "");
   const [dates, setDates] = useState<EditDate[]>((person?.dates ?? []).map((d, key) => ({ key, title: d.title, parts: partsOf(d.date), yearly: d.yearly ? "yearly" : "once" })));
-  const [phone, setPhone] = useState(person?.contact?.phone ?? "");
-  const [email, setEmail] = useState(person?.contact?.email ?? "");
+  const [phones, setPhones] = useState(reachRows(detailsOf(person?.contact ?? {}, "phone"))), phone = phones[0]?.value ?? "";
+  const [emails, setEmails] = useState(reachRows(detailsOf(person?.contact ?? {}, "email"))), email = emails[0]?.value ?? "";
+  /** Words that were kept before there could be several are those of the first one. */
+  const rowsBack = (rows: ReachRow[], one: string): ReachRow[] => (rows[0] && rows[0].value !== one ? [{ ...rows[0], value: one }, ...rows.slice(1)] : rows);
   const [address, setAddress] = useState(person?.contact?.address ?? "");
   const nextKey = useRef(dates.length), dateRows = useRef<HTMLDivElement>(null);
-  const kept = useKeptForm(mini, person ? `edit:${person.id}` : "add", name.trim(), { name, circles, birthday, every, last, how, dates, phone, email, address }, (v) => {
-    setName(v.name); setCircles(v.circles); setBirthday(v.birthday); setEvery(v.every); setLast(v.last); setHow(v.how); setDates(v.dates); setPhone(v.phone); setEmail(v.email); setAddress(v.address);
+  const kept = useKeptForm(mini, person ? `edit:${person.id}` : "add", name.trim(), { name, circles, birthday, every, last, how, dates, phone, phones, email, emails, address }, (v) => {
+    setName(v.name); setCircles(v.circles); setBirthday(v.birthday); setEvery(v.every); setLast(v.last); setHow(v.how); setDates(v.dates); setPhones(rowsBack(v.phones, v.phone)); setEmails(rowsBack(v.emails, v.email)); setAddress(v.address);
     nextKey.current = Math.max(0, ...v.dates.map((d) => d.key + 1));
   }, person ? {} : { name: "" });
   useKeepFocus(dateRows);
@@ -83,13 +86,13 @@ export function PersonForm({ person, start = "", group = "", toBirthday, known, 
   // The name of a new group that was typed and not added yet goes with the rest.
   const typed = fresh?.trim(), groups = typed && !circles.some((c) => c.toLowerCase() === typed.toLowerCase()) ? [...circles, typed] : circles;
   const save = () => onSave({
-    name, circles: groups, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
+    name, circles: groups, how, birthday: dateFrom(birthday), every, phones: reachOf(phones), emails: reachOf(emails), address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
     dates: filled.map((d) => ({ title: d.title, date: dateFrom(d.parts), yearly: d.yearly === "yearly" })),
   });
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
-    <FormDialog kept={kept} title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
+    <FormDialog kept={kept} title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), reachOf(phones), reachOf(emails), address]} onSave={async () => save()} onClose={onClose}>
       {(wrong) => <>
       <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus={!toBirthday} hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
@@ -113,8 +116,8 @@ export function PersonForm({ person, start = "", group = "", toBirthday, known, 
             ))}
             <span><Button size="sm" icon="plus" onClick={() => setDates((all) => [...all, { key: nextKey.current++, title: "", parts: NO_DATE, yearly: "yearly" }])}>Add a date</Button></span>
           </div>
-          <Field label="Phone" type="tel" value={phone} onInput={setPhone} />
-          <Field label="Email" type="email" value={email} onInput={setEmail} />
+          <ReachFields kind="phone" rows={phones} onChange={setPhones} />
+          <ReachFields kind="email" rows={emails} onChange={setEmails} />
           <TextArea label="Address" value={address} onInput={setAddress} rows={2} />
         </div>
       </Disclosure>

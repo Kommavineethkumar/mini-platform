@@ -10,7 +10,7 @@ import { LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { byHello, cut, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
+import { byHello, cut, detailsOf, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
 import { writeTable } from "./csv";
 import { dateText, everyText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
@@ -199,8 +199,8 @@ export function App() {
 
   async function savePerson(v: FormValues, person?: PersonOut) {
     if (person) {
-      const { name, circles = [], how = "", birthday = "", dates, every = "none", contact: { phone = "", email = "", address = "" } = {} } = person;
-      await change(`Saved: ${v.name.trim()}`, () => keep.call("keepintouch.person.update.v1", { id: person.id, ...changedIn(v, { name, circles, how, birthday, dates: dates.map(({ title, date, yearly }) => ({ title, date, yearly })), every, phone, email, address }) }));
+      const { name, circles = [], how = "", birthday = "", dates, every = "none", contact = {} } = person;
+      await change(`Saved: ${v.name.trim()}`, () => keep.call("keepintouch.person.update.v1", { id: person.id, ...changedIn(v, { name, circles, how, birthday, dates: dates.map(({ title, date, yearly }) => ({ title, date, yearly })), every, phones: detailsOf(contact, "phone"), emails: detailsOf(contact, "email"), address: contact.address ?? "" }) }));
       return;
     }
     // The form has said that the name is here already.

@@ -2,6 +2,7 @@
 // Pure. Only the fields the app keeps are looked at; pictures and everything else are stepped over.
 import { type Contact, notesOf, type Raw, tidy } from "./incoming";
 import { everyText, fullDate, isDay, isMonthDay } from "./days";
+import { type Detail, detailsOf } from "./core";
 import type { Whole } from "./worker";
 
 /** Everything the app keeps that a contact file has no place for, as JSON. Other address books leave it alone. */
@@ -94,11 +95,19 @@ export function vcardDate(value: string, noYear?: string): string | undefined {
 }
 const dateIn = (p: Prop): string | undefined => vcardDate(p.value, p.params.find((x) => x.startsWith("X-APPLE-OMIT-YEAR="))?.slice(18));
 
-/** The preferred one, else a mobile number, else the first. */
-function best(props: readonly Prop[]): string {
-  const say = (p: Prop) => p.params.join(";");
-  const p = props.find((x) => /\bPREF\b/.test(say(x))) ?? props.find((x) => /CELL|MOBILE/.test(say(x))) ?? props[0];
-  return p ? bare(p.value).trim().replace(/^(tel|mailto):/i, "") : "";
+/** What a number or an address is for, as files name it. Anything else they say of one ("VOICE", "INTERNET") tells nothing. */
+const TYPES: readonly [RegExp, string][] = [[/^(?:CELL|MOBILE|IPHONE)$/, "mobile"], [/^HOME$/, "home"], [/^WORK$/, "work"], [/^MAIN$/, "main"], [/^FAX$/, "fax"], [/^PAGER$/, "pager"], [/^SCHOOL$/, "school"]];
+const typesOf = (p: Prop): string[] => p.params.filter((x) => !x.includes("=") || x.startsWith("TYPE=")).flatMap((x) => x.replace(/^TYPE=/, "").replace(/"/g, "").split(",")).map((t) => t.trim());
+/** All of them with their labels: the preferred one, else a mobile number, else the first in front, and the others as they come. `labels`: the file's own words, by group. */
+function details(props: readonly Prop[], labels: readonly Prop[]): Detail[] {
+  const first = props.find((x) => /\bPREF\b/.test(x.params.join(";"))) ?? props.find((x) => typesOf(x).some((t) => /^(?:CELL|MOBILE)$/.test(t))) ?? props[0];
+  const all = props.map((p) => {
+    const types = typesOf(p), own = label(p.group ? labels.find((l) => l.group === p.group)?.value : undefined), value = bare(p.value).trim().replace(/^(tel|mailto):/i, "");
+    const says = own || TYPES.filter(([r]) => types.some((t) => r.test(t))).map(([, word]) => word).join(" ");
+    return { p, d: { value, ...(says ? { label: says } : {}) } };
+  }).sort((a, b) => Number(b.p === first) - Number(a.p === first)).map(({ d }) => d);
+  // One mobile number is what a number is, and is written so (below): that it is one goes without saying.
+  return all.length === 1 && all[0]?.label === "mobile" ? [{ value: all[0].value }] : all;
 }
 function addressOf(value: string): string {
   const [box = "", extra = "", street = "", city = "", region = "", code = "", country = ""] = split(value, ";");
@@ -123,12 +132,12 @@ function rawOf(props: readonly Prop[]): Raw | null {
   ];
   const bday = all("BDAY").map(dateIn).find(Boolean) ?? vcardDate(event("3")[0]?.[1] ?? "");
   const raw: Raw = {
-    name, birthday: bday, dates, phone: best(all("TEL")), email: best(all("EMAIL")), address: addressOf(one("ADR")?.value ?? ""), notes: all("NOTE").flatMap((p) => notesOf(bare(p.value))),
+    name, birthday: bday, dates, phones: details(all("TEL"), all("X-ABLABEL")), emails: details(all("EMAIL"), all("X-ABLABEL")), address: addressOf(one("ADR")?.value ?? ""), notes: all("NOTE").flatMap((p) => notesOf(bare(p.value))),
     // Google marks its own groups with a star; "My contacts" is everybody.
     circles: all("CATEGORIES").flatMap((p) => split(p.value, ",")).filter((c) => c && !/^(\* )?(my ?contacts|starred)$/i.test(c)),
   };
   const own = one(OWN);
-  if (own) { try { return { ...raw, notes: [], dates: [], ...(JSON.parse(bare(own.value)) as Raw), name: raw.name }; } catch { /* the rest of the card still says enough */ } }
+  if (own) { try { const { mobile, ...rest } = JSON.parse(bare(own.value)) as Raw & { mobile?: boolean }, one = raw.phones as Detail[]; return { ...raw, notes: [], dates: [], ...rest, ...(mobile && one.length === 1 && one[0] ? { phones: [{ label: "mobile", ...one[0] }] } : {}), name: raw.name }; } catch { /* the rest of the card still says enough */ } }
   return raw;
 }
 
@@ -167,15 +176,29 @@ function noteText(p: Whole): string {
     ...list("Talked", [...p.talks].reverse().map((t) => `${fullDate(t.date)}${t.note ? `: ${t.note}` : ""}`)),
   ].join("\n");
 }
+/** The words for a label that every address book knows. "work fax" is two of them. */
+const KNOWN: Record<string, string> = { mobile: "CELL", home: "HOME", work: "WORK", main: "MAIN", fax: "FAX", pager: "PAGER" };
+/** Numbers or addresses, the first one marked as preferred when there are several. A label of the person's own goes the way Apple writes one, which others read too. */
+function writeDetails(name: "TEL" | "EMAIL", list: readonly Detail[], group: () => string): string[] {
+  const plain = name === "TEL" ? "CELL" : "INTERNET";
+  return list.flatMap(({ value, label: said = "" }, i) => {
+    const words = said.split(" "), known = words.every((w) => KNOWN[w]) && TYPES.filter(([, w]) => words.includes(w)).map(([, w]) => w).join(" ") === said ? words.map((w) => KNOWN[w] ?? "") : [], at = said && !known.length ? group() : "";
+    const types = [...known, ...(name === "EMAIL" ? [plain] : known.length ? [] : [list.length === 1 && !said ? plain : "VOICE"]), ...(list.length > 1 && !i ? ["PREF"] : [])];
+    return [`${at ? `${at}.` : ""}${name};${types.map((t) => `TYPE=${t}`).join(";")}:${marked(value)}`, ...(at ? [`${at}.X-ABLABEL:${marked(said)}`] : [])];
+  });
+}
 export function writeVcards(people: readonly Whole[]): string {
   return people.map((p) => {
     const words = p.name.split(" "), last = words.length > 1 ? (words.pop() ?? "") : "", note = noteText(p);
-    const own = { how: p.how, every: p.every, dates: p.dates, notes: p.notes.map((n) => n.text), gifts: p.gifts.map(({ idea, given }) => ({ idea, given })), promises: (p.promises ?? []).map(({ text, by, done }) => ({ text, by, done })), talks: p.talks.map(({ date, note: said }) => ({ date, note: said })) };
+    const own = { mobile: p.phones?.length === 1 && p.phones[0]?.label === "mobile" ? true : undefined, how: p.how, every: p.every, dates: p.dates, notes: p.notes.map((n) => n.text), gifts: p.gifts.map(({ idea, given }) => ({ idea, given })), promises: (p.promises ?? []).map(({ text, by, done }) => ({ text, by, done })), talks: p.talks.map(({ date, note: said }) => ({ date, note: said })) };
+    const phones = detailsOf(p, "phone"), emails = detailsOf(p, "email");
+    let groups = p.dates?.length ?? 0;
+    const group = () => `item${++groups}`;
     return [
       "BEGIN:VCARD", "VERSION:3.0", `FN:${marked(p.name)}`, `N:${marked(last)};${marked(words.join(" "))};;;`,
       ...(p.birthday ? [`BDAY:${dashed(p.birthday)}`] : []),
       ...(p.dates ?? []).flatMap((d, i) => [`item${i + 1}.X-ABDATE:${dashed(d.date)}`, `item${i + 1}.X-ABLABEL:${marked(d.title)}`]),
-      ...(p.phone ? [`TEL;TYPE=CELL:${marked(p.phone)}`] : []), ...(p.email ? [`EMAIL;TYPE=INTERNET:${marked(p.email)}`] : []), ...(p.address ? [`ADR;TYPE=HOME:;;${marked(p.address)};;;;`] : []),
+      ...writeDetails("TEL", phones, group), ...writeDetails("EMAIL", emails, group), ...(p.address ? [`ADR;TYPE=HOME:;;${marked(p.address)};;;;`] : []),
       ...(p.circles ? [`CATEGORIES:${p.circles.map(marked).join(",")}`] : []), ...(note ? [`NOTE:${marked(note)}`] : []),
       `${OWN}:${marked(JSON.stringify(own))}`, "END:VCARD",
     ].map((l) => `${fold(l)}\r\n`).join("");

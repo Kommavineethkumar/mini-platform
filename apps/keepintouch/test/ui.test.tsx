@@ -662,3 +662,19 @@ describe("one step instead of three", () => {
     expect(document.activeElement?.closest(".kt-beside")).toBeTruthy();
   });
 });
+
+describe("several numbers", () => {
+  it("are one box until there is a second, are changed with their labels, and each can be called and copied", async () => {
+    const id = await add("Ravi", { phone: "+91 1" }); await mount(); await press("Ravi");
+    expect(has("Copy phone")).toBe(true);
+    await press("More for Ravi"); await press("Edit…");
+    expect(document.querySelector('[aria-label="What Phone is for"]')).toBeNull();
+    await press("Add a phone number"); await type("Phone 2", "+91 2");
+    await pick("What Phone 2 is for", "work"); await pick("What Phone is for", "own"); await type("Own words for Phone", "Boat");
+    await press("Save changes");
+    expect((await run("keepintouch.person.get.v1", { id, contact: true }) as unknown as { person: { contact: unknown } }).person.contact).toEqual({ phone: "+91 1", phones: [{ value: "+91 1", label: "Boat" }, { value: "+91 2", label: "work" }] });
+    expect(has("Copy phone, Boat")).toBe(true); expect(document.body.textContent).toContain("Phone, work");
+    expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("aria-label"))).toContain("Call Ravi, work");
+    await press("Undo"); expect((await run("keepintouch.person.get.v1", { id, contact: true }) as unknown as { person: { contact: unknown } }).person.contact).toEqual({ phone: "+91 1" });
+  });
+});
