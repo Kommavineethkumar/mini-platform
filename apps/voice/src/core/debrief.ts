@@ -80,12 +80,14 @@ function endsHere(before: string, marks: string, after: string): boolean {
   if (/[@/][^\s]*$/.test(before)) return false;
   return /^\./.test(marks) ? /(?:\p{Ll}{2}|[\p{Lo}\p{M}])$/u.test(before) && /^["“‘(]?[\p{Lu}\p{Lo}]/u.test(after) : true;
 }
+/** How much on either side is looked at: a long text stays quick, and an address is hardly longer. */
+const NEAR = 200;
 function split(line: string): string[] {
   const out: string[] = [];
   let from = 0;
   for (const m of line.matchAll(ENDS)) {
     const end = m.index + m[0].length;
-    if (endsHere(line.slice(from, m.index), m[0], line.slice(end))) { out.push(line.slice(from, end)); from = end; }
+    if (endsHere(line.slice(Math.max(from, m.index - NEAR), m.index), m[0], line.slice(end, end + NEAR))) { out.push(line.slice(from, end)); from = end; }
   }
   return [...out, line.slice(from)];
 }

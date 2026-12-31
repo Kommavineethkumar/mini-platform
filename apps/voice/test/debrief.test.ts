@@ -63,6 +63,11 @@ describe("debrief draft", () => {
     const d = buildDraft({ id: "d", transcript: "1. Buy milk\n2) Call the driver\n10. The hall is booked", today: "2026-11-21" });
     expect([d.tasks.map((t) => t.text), d.summary.map((l) => l.text)]).toEqual([["Buy milk", "Call the driver"], ["The hall is booked"]]);
   });
+  it("is quick with a long text on one line that has no end of a sentence in it", () => {
+    const at = performance.now();
+    expect(sentences("1.5 p.m ".repeat(25_000))).toHaveLength(1);
+    expect(performance.now() - at).toBeLessThan(1000);
+  });
   it("splits sentences in languages with full stops of their own", () => {
     expect(sentences("हमने कीमत तय की। दुकान को कौन बताएगा? कल फ़ोन करना है।")).toEqual(["हमने कीमत तय की।", "दुकान को कौन बताएगा?", "कल फ़ोन करना है।"]);
     expect(sentences("我们谈好了价格。谁告诉商店？明天打电话！")).toEqual(["我们谈好了价格。", "谁告诉商店？", "明天打电话！"]);
