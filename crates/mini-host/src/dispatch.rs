@@ -638,6 +638,24 @@ pub fn evaluate_call(
     }
 }
 
+/// Why a rule of the person's or the organisation's keeps every app from this capability call (`cap:<capability>.<op>` for `any`), or
+/// `None`. A grant is no answer to it. Rules for the agent alone are read where the agent runs its own app.
+pub(crate) fn capability_denied(state: &HostState, app_id: &str, id: &str, side: SideEffect, target: Option<&str>, ctx: &Context) -> MiniResult<Option<MiniError>> {
+    let index = live_rule_index(state)?;
+    if !index.has_app_rules {
+        return Ok(None);
+    }
+    // `*` and the like speak of actions: an app still keeps its own things then.
+    let rule = matching_rule_indexed(&index, "app", id, target, &[], ctx, |r| r.action_pattern.starts_with("cap:") && crate::guest::rule_agent(r).is_none());
+    if !rule.is_some_and(|r| r.decision == RuleDecision::Deny) {
+        return Ok(None);
+    }
+    Ok(match evaluate(state, &Actor::App { app_id: app_id.into() }, id, side, target, ctx)? {
+        Verdict::Deny(e) => Some(e),
+        _ => None,
+    })
+}
+
 /// Keys typed into a shell can run any command, or say yes to a question in it, so an agent asks for it as it does for
 /// `terminal.run.v1`, in Full too. For the person's own hand it stays a local change: no confirm step, and a dry run in the pane.
 pub(crate) fn types_into_a_shell(id: &str) -> bool {
