@@ -173,7 +173,7 @@ export function App() {
               <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
               <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div>
               <p class="muted">Coming from another app? <LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import your fill-ups</LinkButton></p></div>
-              <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Recently deleted</Button>
+              {shown.gone && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Recently deleted</Button>}
             </EmptyPanel>
           ) : <>
             {error && <ErrorNote error={error} />}
@@ -190,7 +190,7 @@ export function App() {
               <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
                 <ListRow size="lg" wrap lead={<KindTile {...paperLook(r.what)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
               )}>
-                {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
+                {book.papers.length === 0 && <div class="vh-none"><p class="muted">Add the last day of one of these, and it shows here.</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
               </Part>
               <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
                 <ListRow size="lg" wrap lead={<KindTile {...fillLook(v.fuel)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
