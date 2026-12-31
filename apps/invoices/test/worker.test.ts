@@ -65,6 +65,17 @@ describe("what is kept but cannot be read", () => {
     for (const { id } of (await run("invoices.list.v1", {})).invoices) await run("invoices.delete.v1", { id });
     expect((host.kv.get("year:2026") as { rows: unknown[] }).rows).toEqual([row]);
   });
+  it("keeps what a newer version wrote about a client or a payment when another invoice is written or another payment comes in", async () => {
+    const { id } = await sent("Tern Films", { lines: [{ what: "Film", price: 1000 }] }), key = `inv:${id}`;
+    await run("invoices.paid.v1", { id, amount: 10 });
+    const clients = host.kv.get("clients") as { list: object[] }, invoice = host.kv.get(key) as { payments: object[] };
+    host.kv.set("clients", { ...clients, list: clients.list.map((c) => ({ ...c, email: "bills@tern.example" })) });
+    host.kv.set(key, { ...invoice, payments: invoice.payments.map((p) => ({ ...p, reference: "RF18" })) });
+    await run("invoices.paid.v1", { id, amount: 20 });
+    expect(host.kv.get(key)).toMatchObject({ payments: [{ amount: 1000, reference: "RF18" }, { amount: 2000 }] });
+    await create("Lindgren");
+    expect((host.kv.get("clients") as { list: object[] }).list).toContainEqual(expect.objectContaining({ name: "Tern Films", email: "bills@tern.example" }));
+  });
   it("leaves an invoice whose lines or payments it cannot read as it is, and takes one odd payment along", async () => {
     const { id } = await sent("Tern Films", { lines: [{ what: "Film", price: 1000 }] }), key = `inv:${id}`, whole = host.kv.get(key) as object;
     host.kv.set(key, { ...whole, lines: { 1: "Film" } });

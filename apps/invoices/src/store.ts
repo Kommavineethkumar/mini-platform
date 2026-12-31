@@ -75,12 +75,17 @@ export function over(kept: unknown, was: object, now: object): Record<string, un
   for (const [k, v] of Object.entries(isObj(kept) ? kept : {})) if (v !== undefined && v !== null && JSON.stringify(before[k]) === JSON.stringify(out[k])) out[k] = v;
   return out;
 }
+/** Each of `now` as it is written over the one with its id in the stored list: what this version does not know of it goes along. */
+function eachOver<T extends { id: string }>(stored: unknown, was: readonly T[], now: readonly T[]): unknown[] {
+  const kept = new Map(listOf(stored).map((x) => [x.id, x])), read = new Map(was.map((x) => [x.id, x]));
+  return now.map((x) => { const old = read.get(x.id); return old ? over(kept.get(x.id), old, x) : x; });
+}
 /** An invoice as it is written over `kept`. A payment in it that cannot be read goes along. */
 function invoiceOver(kept: unknown, now: Invoice): unknown {
   const was = readInvoice(kept);
   if (!was) return now;
   const out = over(kept, was, now), odd = oddIn(kept, "payments", (one) => readInvoice({ ...was, ...one })?.payments ?? []);
-  return JSON.stringify(was.payments) === JSON.stringify(now.payments) ? out : { ...out, payments: [...now.payments, ...odd] };
+  return JSON.stringify(was.payments) === JSON.stringify(now.payments) ? out : { ...out, payments: [...eachOver(isObj(kept) ? kept.payments : undefined, was.payments, now.payments), ...odd] };
 }
 export const isWhole = (v: Record<string, unknown>): boolean => Array.isArray(v.lines) && (v.payments === undefined || v.payments === null || Array.isArray(v.payments)) && allRead(v.credits, readCredited) && allRead(v.refunds, readPayments);
 /** What is owed cannot be known with a credit note, or something given back, that cannot be read. */
@@ -209,7 +214,7 @@ export class Draft {
 
   async batch(): Promise<Record<string, unknown>> {
     const entries: Record<string, unknown> = { [BOOK]: { ...over(this.before[BOOK], this.bookWas, this.book), rev: this.rev }, ...this.beside.entries }, deleteKeys: string[] = [...this.beside.deleteKeys];
-    const list = { v: 1, list: [...this.clients, ...oddIn(this.before[CLIENTS], "list", readClients)] };
+    const list = { v: 1, list: [...eachOver(isObj(this.before[CLIENTS]) ? this.before[CLIENTS].list : undefined, readClients(this.before[CLIENTS]), this.clients), ...oddIn(this.before[CLIENTS], "list", readClients)] };
     if (this.clients.length || this.before[CLIENTS]) entries[CLIENTS] = list;
     for (const key of this.touched) { const rows = [...(this.years.get(key) ?? []), ...(this.oddRows.get(key) ?? [])]; if (rows.length) entries[key] = { v: 1, rows }; else deleteKeys.push(key); }
     for (const [id, inv] of this.now) if (inv) entries[INVOICE + id] = invoiceOver(this.kept.get(id), inv); else deleteKeys.push(INVOICE + id);
