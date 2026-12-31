@@ -1,6 +1,7 @@
 // What each column of a list of records holds, a row each: how full it is, its range, its usual value, its total. The first thing
 // to know about a file someone sent. Pure; `views.ts` draws it as the "Columns" view.
 import { numberInFull } from "./lineScale";
+import { writtenDays } from "./writtenDays";
 
 /** With fewer rows than this the table itself says it all. */
 export const COLUMNS_FROM = 5;
@@ -37,9 +38,11 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
     return isId(name) ? ["Ids", String(sorted[0]), "", String(sorted[sorted.length - 1]), ""]
       : ["Numbers", numberInFull(sorted[0]), numberInFull(median(sorted)), numberInFull(sorted[sorted.length - 1]), numberInFull(total)];
   }
-  if (held.every((x) => w.isWhen(x))) {
+  const written = writtenDays(held);
+  if (written || held.every((x) => w.isWhen(x))) {
+    const key = written ?? w.whenKey;
     let first = held[0], last = held[0];
-    for (const x of held) { if (w.whenKey(x) < w.whenKey(first)) first = x; if (w.whenKey(x) > w.whenKey(last)) last = x; }
+    for (const x of held) { if (key(x) < key(first)) first = x; if (key(x) > key(last)) last = x; }
     return ["Dates", w.whenSaid(first), "", w.whenSaid(last), ""];
   }
   const kinds = new Set(held.map((x) => typeof x));

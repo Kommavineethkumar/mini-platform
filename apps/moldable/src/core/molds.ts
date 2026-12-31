@@ -118,7 +118,8 @@ export function passes(test: CellTest, cell: string | undefined, today: Date): b
 /** Two cells in order: dates as dates, numbers as numbers (however they are written), then text. */
 export function compareCells(a: string, b: string): number {
   const da = dayOf(a), db = dayOf(b);
-  if (da && db) return da < db ? -1 : da > db ? 1 : 0;
+  // Two times of one day, as in a log: by the clock, where both are written so that the later one reads higher.
+  if (da && db) { const [x, y] = da === db && a.trim().startsWith(da) && b.trim().startsWith(da) ? [a.trim(), b.trim()] : [da, db]; return x < y ? -1 : x > y ? 1 : 0; }
   const na = numberOf(a), nb = numberOf(b);
   if (na !== undefined && nb !== undefined) return na - nb;
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });

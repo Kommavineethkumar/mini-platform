@@ -5,6 +5,7 @@ import { COLUMNS_FROM, COLUMN_HEADS, columnRows, fieldsOf } from "./columns";
 import { groupsOf } from "./groups";
 import { shownDate } from "./shownDate";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
+import { writtenDays } from "./writtenDays";
 import type { Running } from "./together";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
@@ -175,18 +176,23 @@ export function overTime(value: unknown): Extract<ViewSpec, { kind: "line" }> | 
   if (!Array.isArray(value) || value.length < LINE_FROM || !every(value, isPlain)) return undefined;
   const v = plainList(value as Record<string, unknown>[]);
   const keys = Object.keys(v[0] as object);
-  const when = keys.find((k) => v.every((r) => isWhen(r[k])));
+  let when: string | undefined, key = whenKey;
+  for (const k of keys) {
+    const written = v.every((r) => isWhen(r[k])) ? whenKey : writtenDays(v.map((r) => r[k]));
+    if (written) { when = k; key = written; break; }
+  }
   if (!when) return undefined;
-  const rows = [...v].sort((a, b) => (whenKey(a[when]) < whenKey(b[when]) ? -1 : whenKey(a[when]) > whenKey(b[when]) ? 1 : 0));
+  const at = when;
+  const rows = [...v].sort((a, b) => (key(a[at]) < key(b[at]) ? -1 : key(a[at]) > key(b[at]) ? 1 : 0));
   // One row a moment: with several (an order each), a line would jump between things that do not follow one another.
-  if (new Set(rows.map((r) => whenKey(r[when]))).size !== rows.length) return undefined;
+  if (new Set(rows.map((r) => key(r[at]))).size !== rows.length) return undefined;
   const size = (k: string) => rows.reduce((most, r) => Math.max(most, Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)), 0);
   const numbers = keys.filter((k) => k !== when && !/(?:^|[_-])id$|Id$/.test(k) && rows.every((r) => r[k] == null || typeof r[k] === "number") && rows.some((r) => typeof r[k] === "number"));
   const first = numbers[0];
   if (!first) return undefined;
   const top = size(first);
   const fit = numbers.filter((k) => k === first || (size(k) <= top * 10 && size(k) * 10 >= top)).slice(0, LINES_MAX);
-  return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[when])) as Extract<ViewSpec, { kind: "line" }>;
+  return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[at])) as Extract<ViewSpec, { kind: "line" }>;
 }
 const wordsOnly = (v: unknown): v is string[] => Array.isArray(v) && every(v, (x) => typeof x === "string");
 /** A plain list of numbers. */
