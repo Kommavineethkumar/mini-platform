@@ -200,13 +200,13 @@ const reading: ReadySpec = {
       empty: ["No books yet", "Add one you want to read, or the one on your bedside table."] },
     books: { kind: "list", label: "All books", about: "every book, with search and filters by shelf and author", table: "books", search: js("(r) => [r.title, r.author, r.thoughts]"),
       filters: { Shelf: js("(r) => r.shelf"), Author: js("(r) => r.author") }, order: { Shelf: ["Want to read", "Reading", "Finished"] }, sort: js('byName("title")'), empty: ["No books yet", "Add one you want to read, or the one on your bedside table."] },
-    year: { kind: "summary", label: "This year", about: "how many books were finished in each month of this year", table: "books", of: js(`() => {
-      const done = finishedIn(today().slice(0, 4));
-      const months = Array.from({ length: Number(today().slice(5, 7)) }, (_, i) => \`\${today().slice(0, 4)}-\${String(i + 1).padStart(2, "0")}\`);
+    year: { kind: "summary", label: "This year", about: "how many books were finished in each month of this year, or of a year before", table: "books", top: js("() => yearBar()"), of: js(`() => {
+      const y = year(), done = finishedIn(y), when = y === thisYear() ? "this year" : \`in \${y}\`;
+      const months = Array.from({ length: y === thisYear() ? Number(today().slice(5, 7)) : 12 }, (_, i) => \`\${y}-\${String(i + 1).padStart(2, "0")}\`);
       return {
-        figures: [["Finished", done.length, "this year"], ["Reading", rows("books").filter((r) => r.shelf === "Reading").length, "right now"], ["Want to read", rows("books").filter((r) => r.shelf === "Want to read").length, "waiting"]],
+        figures: [["Finished", done.length, when], ["Reading", rows("books").filter((r) => r.shelf === "Reading").length, "right now"], ["Want to read", rows("books").filter((r) => r.shelf === "Want to read").length, "waiting"]],
         charts: [{ label: "Finished each month", kind: "bars", format: String, empty: "Books you finish this year show here.", rows: months.map((m) => ({ label: written(asDate(\`\${m}-01\`), { month: "short" }), value: done.filter((r) => r.finished.startsWith(m)).length })) }],
-        lists: [{ label: "Finished this year", table: "books", records: done, empty: "None yet." }],
+        lists: [{ label: \`Finished \${when}\`, table: "books", records: done, empty: "None yet." }],
       };
     }`) },
   },
@@ -218,7 +218,23 @@ const reading: ReadySpec = {
   return now.length ? \`Reading \${few(now, " and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
 }`),
   helpers: js(`const starred = (r) => (r.stars === "No stars yet" ? "" : r.stars);
-const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));`),
+const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));
+const thisYear = () => today().slice(0, 4);
+/** The year that "This year" shows, once another is picked above it. */
+let picked = null;
+const year = () => picked || thisYear();
+/** The years in which a book was finished, so that last year is still there in January. */
+function yearBar() {
+  const years = [...new Set([thisYear(), ...rows("books").filter((r) => r.shelf === "Finished" && r.finished).map((r) => r.finished.slice(0, 4))])].sort().reverse();
+  if (years.length < 2) return null;
+  if (!years.includes(year())) picked = null;
+  const select = make("select", "field", ...years.map((y) => new Option(y, y)));
+  select.value = year();
+  select.setAttribute("aria-label", "Year");
+  select.dataset.key = "year";
+  select.addEventListener("change", () => { picked = select.value; draw(); });
+  return make("div", "toolbar", select);
+}`),
   widget: js(`(own) => {
   const reading = own("books").filter((r) => r.shelf === "Reading");
   const next = own("books").filter((r) => r.shelf === "Want to read");
