@@ -354,14 +354,14 @@ const accounts: ReadySpec = {
       sort: js('newestFirst("date")'), group: js('(r) => (daysTo(r.date) > 0 ? "Coming up" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No meetings yet", "Write down a call or a meeting while you still remember it."] },
   },
   show: {
-    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
+    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `${goes(next)} ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
     renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`, !r.comesBack && "only once")'),
       due: js("(r) => r.renewsOn"), done: js("settled"), tick: js('(r) => ({ status: settled(r) ? "In talks" : "Renewed" })'), tickWord: "Renewed" },
     followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "accounts" && nameOf("accounts", r.account), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
     meetings: { lead: js("(r) => leaf(r.date)"), sub: js('(r, from) => { const left = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return line(from !== "accounts" && nameOf("accounts", r.account), dateWords(r.date), r.who, left > 0 && `${left} to do`); }') },
   },
   pages: {
-    accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [["Renews", dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
+    accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [[capital(goes(next)), dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
       lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }],
       others: { kind: "request", many: "requests", ask: ["Do your customers ask for help in {app}?", "What each one asked for then stands here, as far as you may see it there."], person: js('(r) => (r.contact || "").split(/[,;(@\\d]/)[0]'), by: ["from", "customer", "client", "askedBy"], over: ["Done"],
         sub: js("(v) => line(v.came && dateWords(v.came.slice(0, 10)), v.topic, v.who || v.takenBy)"), sort: js('(a, b) => String(b.values.came || "").localeCompare(String(a.values.came || ""))'), empty: "They have not asked for anything." } },
@@ -371,7 +371,7 @@ const accounts: ReadySpec = {
   hues: { Good: HUE.green, Watch: HUE.amber, "At risk": HUE.red, Left: HUE.grey },
   headline: js(`() => {
   const all = rows("accounts").filter(stays), risk = all.filter((r) => r.health === "At risk").length;
-  const soon = rows("renewals").filter((r) => isOpen(r) && daysTo(r.renewsOn) <= 30).length;
+  const soon = rows("renewals").filter((r) => isOpen(r) && goes(r) === "renews" && daysTo(r.renewsOn) <= 30).length;
   const value = total(all, worth);
   return line(count(all.length, "account", "accounts"), value > 0 && \`\${money(value)} a year\`, risk > 0 && \`\${risk} at risk\`, soon > 0 && \`\${count(soon, "renewal", "renewals")} in 30 days\`);
 }`),
@@ -380,6 +380,7 @@ const stays = (r) => r.health !== "Left";
 const settled = (r) => r.status === "Renewed";
 /** One the customer said no to counts until its day. */
 const isOpen = (r) => !settled(r) && TABLES.accounts.get(r.account)?.health !== "Left" && (r.status !== "Not renewing" || daysTo(r.renewsOn) >= 0);
+const goes = (r) => (r.status === "Not renewing" ? "ends" : "renews");
 const nextOf = (account) => linked("renewals", "account", account.id).filter(isOpen).sort(byDate("renewsOn"))[0];
 const worth = (account) => total(linked("renewals", "account", account.id).filter(isOpen), (r) => r.yearlyValue);
 const ownerOf = (r) => (r.account && TABLES.accounts.get(r.account)?.owner) || "";
@@ -396,7 +397,7 @@ const spoken = (account) => { const date = lastMet(account); return date ? \`las
     ? { label: "Follow-ups", caption: \`\${open.length} to do\`, items: open.map((r) => glance(r.what, nameOf("accounts", r.account), r.due, "followups", r.id)) }
     : { label: "Follow-ups", value: "0", caption: "Nothing to do" };
 }`),
-  reminders: js(`(own) => [...own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(r.what, nameOf("accounts", r.account)) })), ...own("renewals").filter((r) => r.status === "Not started").map((r) => {
+  reminders: js(`(own) => [...own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(r.what, nameOf("accounts", r.account)) })), ...own("renewals").filter((r) => r.status === "Not started" && isOpen(r)).map((r) => {
   const early = asDate(r.renewsOn);
   early.setDate(early.getDate() - 60);
   return { date: dayOf(early), set: r.updatedAt, text: \`\${line(nameOf("accounts", r.account), r.plan)} renews \${dateWords(r.renewsOn)}\` };
