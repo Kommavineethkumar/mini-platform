@@ -631,6 +631,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (on && (partSaid === "evening" || partSaid === "night") && start !== null && start < NIGHT_ENDS) { day = addDays(day, 1); on = onOf([...on].map((d) => (Number(d) + 1) % 7)); }
   } else if (day !== null) {
     if (comesOn !== null && chosen !== null && chosen.on !== "weekday") while (new Date(day).getDay() !== comesOn) day = addDays(day, 1);
+    // "Every weekday from 2 January" begins on the Monday after that Saturday.
+    if (repeat === "weekdays") while (isWeekend(day)) day = addDays(day, 1);
     day = nightOf(day);
   }
   const first = day ?? today, last = until as DayRef | null;

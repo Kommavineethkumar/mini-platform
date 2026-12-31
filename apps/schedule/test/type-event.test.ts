@@ -444,4 +444,9 @@ describe("a series over New Year", () => {
     expect(read("Every Jan 1st brunch 11am")).toEqual(["brunch", "2027-01-01", "yearly"]);
     expect(read("Every March 9am")).toEqual(["Every March", "2027-01-01", "none"]);
   });
+  it("of weekdays begins on one, when the day it starts from is in a weekend", () => {
+    expect(read("Standup every weekday 9am from 2 January")).toEqual(["Standup", "2027-01-04", "weekdays"]);
+    expect(read("Standup weekdays 9am starting Sunday")).toEqual(["Standup", "2027-01-04", "weekdays"]);
+    expect(read("Standup every weekday 9am from 5 January")).toEqual(["Standup", "2027-01-05", "weekdays"]);
+  });
 });
