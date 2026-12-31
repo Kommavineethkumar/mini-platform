@@ -236,7 +236,7 @@ export class Edits {
   private where({ at: { sheet, row, col } }: Step, stood: number): { sheet: number; row: number; col: number } {
     let place = this.placeOf(sheet, row);
     if (place < 0 && stood >= 0) place = Math.max(0, Math.min(stood, countRows(this.rows(sheet)) - 1));
-    if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.min(count - 1, row - first); n += count; } }
+    if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.max(0, Math.min(count - 1, row - first)); n += count; } }
     return { sheet, row: place, col: Math.max(0, this.columns(sheet).findIndex((c) => c.col === col)) };
   }
 
@@ -340,14 +340,14 @@ export class Edits {
       const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
       const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? this.given(sheet, row, col) ?? "";
       let row = onDisk.length, col = before.length;
-      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col) && (c.col < base.columns.length || this.fills.get(sheet)?.has(c.col))).map((c) => c.col);
+      const rows: number[] = [], again: Typed[] = [], back = columns.filter((c) => !colOf.has(c.col)).map((c) => c.col);
       for (const c of columns) if (!colOf.has(c.col)) colOf.set(c.col, col++);
       for (const r of rowsIn(this.rows(sheet))) {
         // A row, or a column, that is in the file as it was opened and not in the one on disk is brought back with all it says.
         const missing = !rowOf.has(r);
         if (missing) rowOf.set(r, row++);
         rows.push(rowOf.get(r) as number);
-        if (missing || r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
+        for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
       }
       const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), lost = this.lost(sheet, was, columns), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name, ...(c.work && usesOf(c.work).every((x) => colOf.has(x) && !lost?.(x)) ? { work: workTo(c.work, (x) => colOf.get(x) as number) } : {}) }));
       // What was worked out from a column that is not in the file any more is brought back as it reads, and so is what was typed or added there and never saved.

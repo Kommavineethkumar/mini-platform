@@ -80,6 +80,31 @@ describe("saving", () => {
     expect(host.text("a.csv")).toBe(`${CSV.replace("pear", "plum")}lime,4\n`);
   });
 
+  it("keeps every cell of a column that Undo brings back after a save without it", async () => {
+    await desk.open("a.csv");
+    await desk.addColumn();
+    desk.typeAll([{ row: 0, col: 2, text: "ripe" }, { row: 3, col: 0, text: "lime" }, { row: 3, col: 1, text: "4" }]);
+    await desk.removeColumn(2); await desk.removeColumn(1);
+    await desk.save();
+    expect(host.text("a.csv")).toBe("Item\npear\nfig\napple\nlime\n");
+    await desk.undo(); await desk.undo();
+    const all = () => [0, 3].map((r) => [cell(r, 0), cell(r, 1), cell(r, 2)]), then = [["pear", "10", "ripe"], ["lime", "4", ""]];
+    expect(all()).toEqual(then);
+    desk.flush();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(all()).toEqual(then);
+  });
+
+  it("shows no row that is not there when a new name is taken back in a table without rows", async () => {
+    host.put("a.csv", "Item,Cost\n");
+    await desk.open("a.csv");
+    await desk.renameColumn(1, "Price");
+    await desk.undo();
+    expect([desk.view()?.shown.columns[1].name, desk.view()?.rows]).toEqual(["Cost", []]);
+  });
+
   it("adds a row at the end, and writes no row that was left empty", async () => {
     await desk.open("a.csv");
     expect(desk.addRow()).toBe(3);
