@@ -47,7 +47,7 @@ pub(crate) fn before_opening(path: &Path) -> MiniResult<Option<PathBuf>> {
         return Err(missing(path));
     }
     if wal.damaged {
-        return keep_copy(path).map(Some);
+        return keep_copy(path, &mut Vec::new()).map(Some);
     }
     Ok(None)
 }
@@ -87,17 +87,27 @@ fn word(bytes: &[u8], at: usize, big: bool) -> Option<u32> {
 
 /// Copy the database and its journal under a name of their own, together, so that SQLite can open the copy. The copy must
 /// be there before anything else happens: without it (a full disk) Mini does not open the database.
-pub(crate) fn keep_copy(path: &Path) -> MiniResult<PathBuf> {
+///
+/// `held` gets the database file, still open. Where this process has the database open, it may not be closed before that is:
+/// closing it lets go of SQLite's locks, and the next program that looks at the database deletes the journal in use.
+pub(crate) fn keep_copy(path: &Path, held: &mut Vec<std::fs::File>) -> MiniResult<PathBuf> {
     let at = mini_contract::now_ms();
     let copy = beside(path, &format!(".damaged-{at}"));
     let done = (|| {
-        for suffix in ["", "-wal"] {
-            let from = beside(path, suffix);
-            if from.exists() {
-                let to = beside(&copy, suffix);
-                std::fs::copy(from, &to)?;
-                std::fs::File::open(to)?.sync_all()?;
-            }
+        if path.exists() {
+            held.push(std::fs::File::open(path)?);
+            let mut to = std::fs::OpenOptions::new();
+            to.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut to, 0o600);
+            let mut to = to.open(&copy)?;
+            std::io::copy(&mut held.last().expect("just opened"), &mut to)?;
+            to.sync_all()?;
+        }
+        let (from, to) = (beside(path, "-wal"), beside(&copy, "-wal"));
+        if from.exists() {
+            std::fs::copy(from, &to)?;
+            std::fs::File::open(to)?.sync_all()?;
         }
         Ok(())
     })();
@@ -139,7 +149,8 @@ impl Store {
         // Nothing writes, and nothing moves from the journal to the database, while both are copied.
         let _writer = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        keep_copy(path).map(|copy| Some((copy, true)))
+        let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+        keep_copy(path, &mut held).map(|copy| Some((copy, true)))
     }
 }
 

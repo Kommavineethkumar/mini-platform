@@ -207,7 +207,7 @@ fn part_key(id: &str, n: usize) -> String {
     format!("p:{id}:{n:05}")
 }
 
-/// Every way back in the store, the newest first. One that cannot be read (written by another build) is skipped.
+/// Every way back in the store, the newest first. One that cannot be read (damaged, or written by another build) is skipped.
 fn records(store: &Store, conn: &Connection) -> MiniResult<Vec<UndoRecord>> {
     let mut st = conn
         .prepare_cached("SELECT key, value FROM kv WHERE namespace = ?1 AND key >= 'm:' AND key < 'm;' ORDER BY key DESC")
@@ -219,9 +219,8 @@ fn records(store: &Store, conn: &Connection) -> MiniResult<Vec<UndoRecord>> {
         .map_err(db_err)?;
     let mut out = Vec::with_capacity(rows.len());
     for (key, stored) in rows {
-        if let Ok(r) = serde_json::from_value(store.kv_value(UNDO_NS, &key, &stored)?) {
-            out.push(r);
-        }
+        let read = store.unless_damaged(store.kv_value(UNDO_NS, &key, &stored))?;
+        out.extend(read.and_then(|r| serde_json::from_value(r).ok()));
     }
     Ok(out)
 }
@@ -301,7 +300,8 @@ impl Store {
                         let (Some(key), Some(wrote)) = (e[2].as_str(), e[3].as_str()) else { continue };
                         // A row that is gone was deleted by the person since: nothing to take away, and nothing to bring back.
                         let Some((stored, _)) = read_row(&mut read, id, key)? else { continue };
-                        if leave(id) || digest(&self.kv_value(id, key, &stored)?)? != wrote {
+                        let now = self.unless_damaged(self.kv_value(id, key, &stored))?.map(|v| digest(&v)).transpose()?;
+                        if leave(id) || now.as_deref() != Some(wrote) {
                             done.changed += 1;
                         } else if kind == "k" {
                             delete.execute([id, key]).map_err(db_err)?;

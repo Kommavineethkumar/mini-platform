@@ -741,6 +741,8 @@ pub struct Store {
     path: Option<PathBuf>,
     kept_copy: Option<PathBuf>,
     wal_shm: Option<wal_shm::WalShmProbe>,
+    /// The database file as [`Store::keep_if_damaged`] opened it. After the connections, so that it is closed after them.
+    held: Mutex<Vec<std::fs::File>>,
     protection: Protection,
     /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
     token_revision: AtomicU64,
@@ -818,6 +820,7 @@ impl Store {
             path,
             kept_copy: None,
             wal_shm: None,
+            held: Mutex::new(Vec::new()),
             protection: Protection::off(),
             token_revision: AtomicU64::new(0),
             app_revision: AtomicU64::new(0),
@@ -2523,7 +2526,7 @@ impl Store {
         drop(conn);
         let opener = self.protection.batch_opener("requests");
         rows.iter()
-            .map(|(id, s)| self.request_value_with(&opener, id, s))
+            .filter_map(|(id, s)| self.unless_damaged(self.request_value_with(&opener, id, s)).transpose())
             .collect()
     }
 
@@ -3010,6 +3013,7 @@ impl Store {
         let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
         let mut scanned = 0usize;
         loop {
+            let mut damaged = false;
             let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
             let l = page as i64;
             let full = if let Some((c_at, c_id)) = &cursor {
@@ -3106,7 +3110,10 @@ impl Store {
                     let Some(js) = js else { continue };
                     let keys = [id.as_str()];
                     let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
-                    let ev: ActivityEvent = opener.open_with_ref(aad, &js, from_json)?;
+                    let Some(ev) = self.unless_damaged(opener.open_with_ref(aad, &js, from_json))? else {
+                        damaged = true;
+                        continue;
+                    };
                     out.push(ev);
                     if out.len() >= limit {
                         return Ok(out);
@@ -3114,7 +3121,8 @@ impl Store {
                 }
             }
             scanned += n;
-            if needle.is_none() || sql_filtered || n < page || scanned > 50_000 {
+            // A page is short only when nothing comes after it: a damaged row in it is made up for from the next one.
+            if (needle.is_none() || sql_filtered) && !damaged || n < page || scanned > 50_000 {
                 return Ok(out);
             }
         }

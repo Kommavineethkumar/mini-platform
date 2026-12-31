@@ -376,8 +376,8 @@ impl Store {
         let opener = self.protection.batch_opener("history");
         let mut out = Vec::with_capacity(raw.len());
         for (id, at, kind, run, app, url, title, profile, workspace) in raw {
-            let url = opener.open(&hist_aad(&id, "url"), &url)?;
-            let title = opener.open(&hist_aad(&id, "title"), &title)?;
+            let read = opener.open(&hist_aad(&id, "url"), &url).and_then(|url| Ok((url, opener.open(&hist_aad(&id, "title"), &title)?)));
+            let Some((url, title)) = self.unless_damaged(read)? else { continue };
             out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile }, workspace });
         }
         Ok(out)

@@ -267,3 +267,142 @@ fn a_file_that_is_no_database_is_refused_with_its_reason_and_stays() {
     assert_eq!(e.detail.unwrap()["reason"], "database_damaged");
     assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 8192]);
 }
+
+/// A backup reads these a page at a time, and takes a short page for the last one.
+#[test]
+fn a_damaged_request_visit_or_activity_row_is_passed_over_and_the_pages_go_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("mini.db")).unwrap();
+    let os = mini_seal::osstore::MemoryKeyStore::new();
+    let keys = mini_seal::Keyring::create(&dir.path().join("keys"), &mini_seal::CreateOptions::new(&protect::STORES), &os).unwrap().unlocked;
+    s.protection().install(&keys).unwrap();
+    for n in 0..5i64 {
+        let actor = HistoryActor { kind: "user".into(), run: None, app: None, profile: None };
+        s.history_insert(&HistoryEntry { id: format!("h{n}"), url: "https://a.example".into(), title: "A".into(), visited_at: n, actor, workspace: None }).unwrap();
+        let event = json!({ "id": format!("a{n}"), "at": n, "actor": { "kind": "user" }, "kind": "test", "summary": "Did", "result": "ok" });
+        s.activity_insert(&serde_json::from_value(event).unwrap()).unwrap();
+        let request = json!({ "id": format!("r{n}"), "kind": "action", "status": "allowed", "actor": { "kind": "user" }, "summary": "May it", "risk": "low", "routedTo": "user", "createdAt": n, "expiresAt": 99 });
+        s.request_insert(&serde_json::from_value(request).unwrap()).unwrap();
+    }
+    s.conn()
+        .execute_batch(
+            "UPDATE history SET title = substr(title, 1, 30) WHERE id = 'h3';
+             UPDATE activity SET json = substr(json, 1, 30) WHERE id = 'a3';
+             UPDATE requests SET json = substr(json, 1, 30) WHERE id = 'r3';",
+        )
+        .unwrap();
+    let visits = |before| s.history_query_page(&HistoryQuery { limit: 2, ..Default::default() }, before).unwrap().into_iter().map(|h| h.id).collect::<Vec<_>>();
+    assert_eq!((visits(None), visits(Some((2, "h2")))), (vec!["h4".into(), "h2".into()], vec!["h1".to_string(), "h0".into()]));
+    let found = s.history_query(&HistoryQuery { q: Some("example".into()), limit: 9, ..Default::default() }).unwrap();
+    assert_eq!(found.len(), 4);
+    let rows = |before| s.activity_query_page(&ActivityQuery { limit: 2, ..Default::default() }, before).unwrap().into_iter().map(|a| a.id).collect::<Vec<_>>();
+    assert_eq!((rows(None), rows(Some((2, "a2")))), (vec!["a4".into(), "a2".into()], vec!["a1".to_string(), "a0".into()]));
+    assert_eq!(s.request_list(None, 10).unwrap().into_iter().map(|r| r.id).collect::<Vec<_>>(), ["r4", "r2", "r1", "r0"]);
+
+    s.protection().set_locked("test");
+    assert!(s.request_list(None, 10).is_err(), "locked is not damaged");
+    assert!(s.history_query_page(&HistoryQuery { limit: 2, ..Default::default() }, None).is_err());
+}
+
+/// The other program of the test below: it opens the database, looks, and closes it, as `mini doctor` does.
+#[test]
+fn another_program_looks() {
+    let Ok(path) = std::env::var("MINI_LOOK_TEST_DB") else { return };
+    let conn = Connection::open(path).unwrap();
+    let seen = conn.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get::<_, i64>(0));
+    println!("LOOKED {seen:?}");
+}
+
+fn look_from_another_program(path: &Path) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "durability_tests::another_program_looks", "--nocapture"])
+        .env("MINI_LOOK_TEST_DB", path)
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("LOOKED"), "{out:?}");
+}
+
+/// Another program may only start the journal's index (`-shm`) again when nobody has it open. Mini's own look at that file
+/// must not let go of the lock that says so.
+#[test]
+fn a_program_that_looks_during_a_save_takes_no_earlier_save_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    let s = Store::open(&path).unwrap();
+    for n in 0..20 {
+        s.kv_set(NS, &format!("n{n:02}"), &json!("x".repeat(3000))).unwrap();
+    }
+    for round in 0..2 {
+        {
+            let mut conn = s.conn();
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+            tx.execute("INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, '1', 5)", params![NS, format!("later{round}")]).unwrap();
+            look_from_another_program(&path);
+            tx.commit().unwrap();
+        }
+        assert_eq!(saves(&path), 21 + round);
+        assert_eq!(s.kv_list(NS, "").unwrap().len() as i64, 21 + round);
+        // This looks at the index afresh.
+        s.checkpoint().unwrap();
+        for n in 0..20 {
+            s.kv_set(NS, &format!("n{n:02}"), &json!("y".repeat(3000))).unwrap();
+        }
+    }
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    for n in 0..20 {
+        assert_eq!(s.kv_get(NS, &format!("n{n:02}")).unwrap(), Some(json!("y".repeat(3000))));
+    }
+}
+
+/// The other program of the test below: it asks for the database file alone, as SQLite does before it deletes a journal that it
+/// takes to be the last one's. (Newer ones look at the index too, the ones that come with a computer often do not.)
+#[cfg(unix)]
+#[test]
+fn another_program_asks_for_the_database_alone() {
+    use std::os::fd::AsRawFd;
+    let Ok(path) = std::env::var("MINI_ALONE_TEST_DB") else { return };
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
+    // SAFETY: a plain struct that is filled in below, and an open file.
+    let got = unsafe {
+        let mut lock: libc::flock = std::mem::zeroed();
+        (lock.l_type, lock.l_whence) = (libc::F_WRLCK as _, libc::SEEK_SET as _);
+        (lock.l_start, lock.l_len) = (0x4000_0002, 510);
+        libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &lock)
+    };
+    println!("{}", if got == 0 { "ALONE" } else { "IN USE" });
+}
+
+/// The database file is read whole when a copy of a damaged one is kept. A program that then takes it for unused deletes the
+/// journal under Mini, and what is saved after that is gone at the next start.
+#[cfg(unix)]
+#[test]
+fn a_database_is_still_in_use_after_a_copy_of_it_was_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    {
+        let s = Store::open(&path).unwrap();
+        for n in 0..200 {
+            s.kv_set(NS, &format!("n{n:03}"), &json!("x".repeat(3000))).unwrap();
+        }
+        s.checkpoint().unwrap();
+    }
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() / 2 / 4096 * 4096;
+    bytes[at..at + 8192].fill(0xa5);
+    std::fs::write(&path, &bytes).unwrap();
+    let answer = || {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "durability_tests::another_program_asks_for_the_database_alone", "--nocapture"])
+            .env("MINI_ALONE_TEST_DB", &path)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let s = Store::open(&path).unwrap();
+    assert!(answer().contains("IN USE"));
+    assert!(s.keep_if_damaged().unwrap().is_some_and(|(_, new)| new));
+    assert!(answer().contains("IN USE"), "a copy lets go of nothing");
+    drop(s);
+    assert!(answer().contains("ALONE"));
+}
