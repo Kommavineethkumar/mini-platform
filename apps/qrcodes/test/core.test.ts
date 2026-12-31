@@ -69,6 +69,7 @@ describe("what goes in a code", () => {
 describe("words about a code", () => {
   it("offers https:// for a bare web address only", () => {
     expect(asLink("example.com/menu?x=1")).toBe("https://example.com/menu?x=1");
+    expect(asLink("münchen.de/karte")).toBe("https://münchen.de/karte"); expect(asLink("हिन्दी.com")).toBe("https://हिन्दी.com");
     for (const no of ["https://example.com", "hello", "a b.com", "3.14", "ana@example.com", ""]) expect(asLink(no), no).toBeNull();
   });
   it("never shows a Wi-Fi password in a row, a name or a search", () => {
@@ -113,5 +114,5 @@ describe("saved codes", () => {
 
 it("knows a number, an address and a UPI ID that stand alone, and leaves dates and order numbers", () => {
   expect(["+44 20 7946 0958", "98765 43210", "ana@example.co.in", "asha@okbank"].map((t) => asKind(t)?.kind)).toEqual(["phone", "phone", "email", "upi"]);
-  for (const t of ["2026-12-26", "48213", "9780141439518", "Call 98765 43210", "a@b c@d", "98765\n43210", ""]) expect(asKind(t)).toBeNull();
+  for (const t of ["2026-12-26", "2026-12-31 1830", "31.12.2026 18.30", "192.168.1.100", "48213", "9780141439518", "Call 98765 43210", "a@b c@d", "98765\n43210", ""]) expect(asKind(t)).toBeNull();
 });

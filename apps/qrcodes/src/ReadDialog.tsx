@@ -74,7 +74,7 @@ function Result({ found: { text, meaning: m }, first, alone, onMake, onSay, onFa
         {m.link && <a class={`btn${m.warnings.length || !alone ? "" : " primary"}`} href={m.link} target="_blank" rel="noopener noreferrer">Open the link</a>}
         {secret && <Button icon={shown ? "eyeoff" : "eye"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</Button>}
         <Button icon="copy" onClick={() => void copy(part?.text ?? text)}>{part?.label ?? "Copy the text"}</Button>
-        <Button icon="qr" onClick={() => onMake(m.kind, m.fields)}>Make this code again</Button>
+        <Button icon="qr" onClick={() => { if (m.whole) onMake("text", { text }); else onMake(m.kind, m.fields); }}>Make this code again</Button>
       </div>
     </section>
   );
