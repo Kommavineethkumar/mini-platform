@@ -378,6 +378,23 @@ describe("warm-ups", () => {
     expect(root.querySelector<HTMLInputElement>('input[aria-label="What the warm-up asks"]')?.value).toBe("Many ideas or a few good ones?");
   });
 
+  it("puts away the warm-up you were about to start when somebody else starts one, for good", async () => {
+    const list = [cardRow("c1", "Hack week", 10)];
+    const room = await open({ labsWarmups: true }, list);
+    await menu("Warm up");
+    await act(() => { items().find((i) => i.textContent?.includes("This or that"))?.click(); });
+    expect(root.querySelector(".warm-deal")).not.toBeNull();
+    const theirs = warmRow({ by: ben, ends: Date.now() + 300 });
+    list.push(theirs);
+    await act(() => { room.change(); });
+    await settle();
+    expect(root.querySelector(".warm-deal")).toBeNull();
+    // Theirs is over: nothing comes up over the board and takes the keyboard.
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect(root.querySelector(".warm.over")).not.toBeNull();
+    expect(root.querySelector(".warm-deal")).toBeNull();
+  });
+
   it("shows no Play again while the warm-up is still going", async () => {
     await open({ labsWarmups: true }, [warmRow()]);
     expect([...root.querySelectorAll(".warm button")].some((b) => b.textContent?.includes("Play again"))).toBe(false);
