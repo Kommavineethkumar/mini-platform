@@ -123,17 +123,38 @@ const askedBy = (a) => line(a.customer, a.times > 1 && `asked ${a.times} times`,
 /** Words that say what something is about, by how they begin: "invoice" and "invoices" are the same. */
 const COMMON = new Set("about after also been before can could does each from have into just like make many more need only over please should some than that their them then there they this want what when where which with would your".split(" "));
 const stems = (text) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 5)));
-/** The idea a request most likely goes with: two words both have, or most of its name. */
+/** The ideas that have a word, and whether it is in their name. Every idea is gone through once, not for each request. */
+const wordsOfIdeas = () => once("words of ideas", () => {
+  const by = new Map();
+  rows("items").forEach((i, at) => {
+    const name = stems(i.title), idea = { i, at, size: name.size };
+    for (const w of stems([i.title, i.why, ...asksOf(i).map((x) => x.what)].join(" "))) { if (!by.has(w)) by.set(w, []); by.get(w).push([idea, name.has(w)]); }
+  });
+  return by;
+});
+/** The idea a request most likely goes with: two words both have, or most of its name. The first of those that fit as well. */
 function likely(a) {
-  const said = stems(`${a.what} ${a.detail}`);
-  let best = null, most = 0;
-  for (const i of rows("items")) {
-    if (!!i.demo !== !!a.demo) continue;
-    const name = stems(i.title), all = stems([i.title, i.why, ...asksOf(i).map((x) => x.what)].join(" "));
-    const both = [...said].filter((w) => all.has(w)), named = both.filter((w) => name.has(w)).length, n = both.length + named;
-    if (n > most && (both.length > 1 || named > name.size / 2)) { best = i; most = n; }
+  const by = wordsOfIdeas(), found = [];
+  for (const w of stems(`${a.what} ${a.detail}`)) for (const [idea, inName] of by.get(w) || []) {
+    if (!!idea.i.demo !== !!a.demo) continue;
+    if (idea.for !== a) { idea.for = a; idea.both = idea.named = 0; found.push(idea); }
+    idea.both++;
+    if (inName) idea.named++;
   }
-  return best;
+  let best = null, most = 0;
+  for (const idea of found) {
+    const n = idea.both + idea.named;
+    if ((n > most || (n === most && idea.at < best.at)) && (idea.both > 1 || idea.named > idea.size / 2)) { best = idea; most = n; }
+  }
+  return best && best.i;
+}
+/** Every idea a request can go with, by name. */
+const byName = (demo) => once(`by name ${demo}`, () => rows("items").filter((x) => !!x.demo === demo).sort((x, y) => x.title.localeCompare(y.title)));
+function pickIdea(a) {
+  const pick = optionsFor(named(make("select", "field", new Option("Goes with\u2026", "")), `Goes with: ${a.what}`), byName(!!a.demo), (x) => new Option(short(x.title), x.id));
+  pick.dataset.key = `pick ${a.id}`;
+  pick.addEventListener("change", () => { const to = TABLES.items.get(pick.value); if (to) goesWith(a, to); });
+  return pick;
 }
 const goesWith = (a, i) => changeAll("asks", [[a.id, { item: i.id, told: "", toldBy: "" }]], `Goes with ${short(i.title)}`);
 function newIdea(a) {
@@ -141,13 +162,10 @@ function newIdea(a) {
 }
 function askRow(a) {
   const i = itemOf(a), best = !i && likely(a), can = may("edit", "asks", a.id);
-  const pick = named(make("select", "field", new Option("Goes with\u2026", ""), ...rows("items").filter((x) => !!x.demo === !!a.demo).sort((x, y) => x.title.localeCompare(y.title)).map((x) => new Option(short(x.title), x.id))), `Goes with: ${a.what}`);
-  pick.dataset.key = `pick ${a.id}`;
-  pick.addEventListener("change", () => { const to = TABLES.items.get(pick.value); if (to) goesWith(a, to); });
   return make("li", "asked",
     make("div", "grow", nameOf("asks", a, a.what), a.detail && make("div", "words", mini.long(a.detail)), make("p", "sub", askedBy(a))),
     i ? make("div", "toolbar", named(button(short(i.title), "", () => openItem(i.id), `goes ${a.id}`), `Open the idea ${i.title}`), stageOf(i))
-      : can && make("div", "toolbar", best && named(button(`Goes with ${short(best.title)}`, "fits", () => goesWith(a, best), `best ${a.id}`), `Goes with ${best.title}: ${a.what}`), rows("items").some((x) => !!x.demo === !!a.demo) && pick, may("add", "items") && named(button("New idea", best ? "quiet" : "", () => newIdea(a), `idea ${a.id}`), `New idea: ${a.what}`)),
+      : can && make("div", "toolbar", best && named(button(`Goes with ${short(best.title)}`, "fits", () => goesWith(a, best), `best ${a.id}`), `Goes with ${best.title}: ${a.what}`), byName(!!a.demo).length > 0 && pickIdea(a), may("add", "items") && named(button("New idea", best ? "quiet" : "", () => newIdea(a), `idea ${a.id}`), `New idea: ${a.what}`)),
     talk("asks", a));
 }
 function drawAsks() {

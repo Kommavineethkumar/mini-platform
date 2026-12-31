@@ -93,6 +93,14 @@ function takeBack(done) {
 const upTo = inParts(() => redraw());
 /** The same for one that stands in groups: the records to draw now, and the button for more. */
 function firstOf(key, all) { const some = upTo(key, all, (r) => [r]); return [some, some.length && some.at(-1) instanceof Element ? [some.pop()] : []]; }
+/** What can be picked in a list that stands in every row. A short one is written out at once; of thousands, a hundred rows hold the page up, so each is written out as it is opened. */
+function optionsFor(pick, all, option) {
+  let left = all;
+  const fill = () => { pick.append(...left.map(option)); left = []; };
+  if (all.length <= 200) fill();
+  else for (const on of ["pointerdown", "focus"]) pick.addEventListener(on, fill);
+  return pick;
+}
 /** A record as it is, looked up once while the page is drawn. */
 const get = (table, id) => once(`${table}/${id}`, () => TABLES[table].get(id));
 

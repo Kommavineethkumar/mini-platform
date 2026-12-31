@@ -16,6 +16,9 @@ import { openApp } from "./smokeRun";
 type Row = Record<string, unknown>;
 const DAY = 86_400_000;
 const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+const WORDS = "invoice phone garden photo report launch survey boiler lease budget meeting printer catalogue passport colour Spanish".split(" ");
+/** Three words that go by a number, the same every time. */
+const words = (n: number) => [n * 7, n * 3 + 1, n * 5 + 2].map((x) => WORDS[(x + (x >> 4)) % WORDS.length]).join(" ");
 
 /** The app opened with these records. `reads`: how often it read a whole table; `parsed`: how often a text was made a date. */
 async function open(page: ReadyPage | string, tables: Record<string, Row[]>, as: (by: { win: Window; reads: () => number; parsed: () => number; all: (sel: string) => HTMLElement[] }) => void) {
@@ -29,6 +32,45 @@ async function open(page: ReadyPage | string, tables: Record<string, Row[]>, as:
   const n = win as unknown as { reads: number; parsed: number };
   try { as({ win, reads: () => n.reads, parsed: () => n.parsed, all: (sel) => [...win.document.querySelectorAll(sel)] as unknown as HTMLElement[] }); } finally { await close(); }
 }
+
+/** The idea a request goes with as Product roadmap has always found it: every idea read anew. */
+const COMMON = new Set("about after also been before can could does each from have into just like make many more need only over please should some than that their them then there they this want what when where which with would your".split(" "));
+const stems = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.slice(0, 5)));
+function likely(ask: string, ideas: { title: string; all: string }[]): string | undefined {
+  const said = stems(ask);
+  let best: string | undefined, most = 0;
+  for (const i of ideas) {
+    const name = stems(i.title), all = stems(i.all), both = [...said].filter((w) => all.has(w)), named = both.filter((w) => name.has(w)).length, n = both.length + named;
+    if (n > most && (both.length > 1 || named > name.size / 2)) { best = i.title; most = n; }
+  }
+  return best;
+}
+
+it("Product roadmap: hundreds of ideas are not written out in the row of each request, and each request still gets its idea", { timeout: 60_000 }, async () => {
+  const items = Array.from({ length: 300 }, (_, n) => ({ title: `${words(n)} ${n}`, why: n % 2 ? words(n + 5) : "", stage: "New", size: "Not sized", done: false }));
+  const asks = Array.from({ length: 160 }, (_, n) => ({ what: `${words(n * 11 + 3)}`, customer: `Customer ${n}`, detail: n % 3 ? "" : words(n + 40), ...(n < 40 ? { item: `items${n * 7}` } : {}) }));
+  await open(roadmap, { items, asks }, ({ win, all }) => {
+    const picks = all("#sort select") as unknown as HTMLSelectElement[];
+    expect(picks.length).toBe(100);
+    expect(all("#sort option").length).toBe(100);
+    // Opened with the keyboard or the pointer it has every idea by name, once, and only that one.
+    const [one, two] = picks as [HTMLSelectElement, HTMLSelectElement];
+    one.dispatchEvent(new win.Event("focus") as unknown as Event);
+    one.dispatchEvent(new win.Event("pointerdown") as unknown as Event);
+    const names = [...one.querySelectorAll("option")].slice(1).map((o) => o.textContent ?? "");
+    expect(names).toEqual(items.map((i) => i.title).sort((a, b) => a.localeCompare(b)));
+    expect(two.querySelectorAll("option").length).toBe(1);
+
+    const known = items.map((i, n) => ({ title: i.title, all: [i.title, i.why, ...asks.filter((a) => "item" in a && a.item === `items${n}`).map((a) => a.what)].join(" ") }));
+    const rows = all("#sort > .asked").slice(0, 100), got = rows.map((li) => [...li.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "").find((w) => w.startsWith("Goes with "))?.slice(10).split(":")[0]);
+    expect(got.filter(Boolean).length).toBeGreaterThan(20);
+    expect(got).toEqual(asks.slice(40, 140).map((a) => likely(`${a.what} ${a.detail}`, known)));
+  });
+});
+
+it("Product roadmap: a few ideas are there to pick at once", async () => {
+  await open(roadmap, { items: [{ title: "B" }, { title: "A" }], asks: [{ what: "Something", customer: "Ana" }] }, ({ all }) => expect(all("#sort option").map((o) => o.textContent)).toEqual(["Goes with\u2026", "A", "B"]));
+});
 
 it("Product roadmap: the notes of a release read each table once, however many ideas are in it", { timeout: 60_000 }, async () => {
   const seen: number[] = [];
