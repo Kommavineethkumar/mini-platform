@@ -25,6 +25,7 @@ vi.mock("../src/api", () => {
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
       trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
+      trashIf: (path: string, as: object) => worker["files.trash.v1"]({ path, ...as }, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
       move: (path: string, to: string) => worker["files.move.v1"]({ path, to }, ctx()),
