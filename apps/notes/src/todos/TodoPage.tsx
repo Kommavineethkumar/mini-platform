@@ -3,9 +3,10 @@
 import { homeWeek } from "@mini/types/region";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip, useKeepFocus } from "@mini/kit";
+import { useLocalDay } from "../bringback/useLocalDay";
 import type { NoteView } from "../core";
 import { walkRows } from "../shelf/ShelfRail";
-import { FILTER_FROM, WHEN_LABEL, dateOf, dayOf, daysBetween, filterTodos, groupTodos, todosIn, weekEnd, type Todo } from "./model";
+import { FILTER_FROM, WHEN_LABEL, dateOf, daysBetween, filterTodos, groupTodos, todosIn, weekEnd, type Todo } from "./model";
 
 /** How long a ticked to-do stays with its Undo, and how long it takes to fade (`--dur-slow`). */
 export const UNDO_MS = 6000;
@@ -62,7 +63,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
   const timers = useRef(new Map<string, number>());
   const live = useRef(true);
   useEffect(() => () => { live.current = false; for (const t of timers.current.values()) window.clearTimeout(t); }, []);
-  const today = dayOf(new Date());
+  const today = useLocalDay(true);
   // Notes keep the place they had when the page first saw them: ticking a box makes its note the newest, and nothing should jump.
   const ranks = useRef(new Map<string, number>());
   const rank = (id: string) => { const r = ranks.current.get(id) ?? ranks.current.size; ranks.current.set(id, r); return r; };

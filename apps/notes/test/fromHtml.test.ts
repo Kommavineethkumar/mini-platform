@@ -40,6 +40,9 @@ describe("copied pages as a note writes them", () => {
       .toBe("## T\n\nCosts\n\n| Spring |  |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n|  | 3 |");
     expect(md("<h2>T</h2><table><tr><th>Item</th></tr><tr><td>Pen</td><td>2</td></tr><tr><td>Ink</td><td>30</td></tr></table>")).toBe("## T\n\nItem\nPen 2\nInk 30");
   });
+  it("keeps the dollar signs of an address that is its own words", () => {
+    expect(md('<h2>Pay</h2><p><a href="https://example.com/$$cart?x=$&amp;">https://example.com/$$cart?x=$&amp;</a></p>')).toBe("## Pay\n\nhttps://example.com/$$cart?x=$&");
+  });
   it("takes no picture, script, hidden words or address that is not a web page or a mail", () => {
     expect(md('<h2>Hi</h2><img src="https://x.example/t.gif" alt="t"><script>1</script><p style="display:none">secret</p><p><a href="javascript:alert(1)">press</a> <a href="/in">in</a> <a href="mailto:a@b.co">write [me]</a></p>'))
       .toBe("## Hi\n\npress in [write (me)](mailto:a@b.co)");

@@ -91,6 +91,24 @@ describe("the switch", () => {
 });
 
 describe("Today", () => {
+  it("turns at midnight while Notes is open, on the row and on the note", async () => {
+    vi.useFakeTimers();
+    try {
+      const at = new Date(2026, 2, 28, 23, 59, 40), day = (n: number) => dayOf(new Date(2026, 2, 28 + n));
+      vi.setSystemTime(at);
+      mocks.db = [add("n_day", `${dayTitle(day(0))}\n\n- [ ] Milk`, 5)];
+      mocks.kv.set(DAY_KEY, { notes: { [day(0)]: "n_day" } });
+      await start();
+      await press(host.querySelector(".item"));
+      expect(way()?.getAttribute("aria-current")).toBe("page");
+      const before = way()?.textContent;
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(way()?.textContent).not.toBe(before);
+      expect(way()?.getAttribute("aria-current")).toBeNull();
+      expect(strip()?.textContent).toContain("Yesterday");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("makes the note on the first press, keeps which one it is, and opens it again after that", async () => {
     await start();
     await press(way());

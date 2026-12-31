@@ -24,6 +24,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button } from "@mini/kit";
 import { explain } from "../api";
+import { useLocalDay } from "../bringback/useLocalDay";
 import type { NotesRoom } from "../collab";
 import { extractActionItemLines, type Note, type NoteView } from "../core";
 import { applyEdit } from "../insert/textEdit";
@@ -74,7 +75,7 @@ export function useTeamToday(
   const strip = useRef<HTMLElement>(null);
   const roomNow = useRef(room); roomNow.current = room;
   const selId = sel.kind === "note" ? sel.id : null;
-  const today = dayOf(new Date());
+  const today = useLocalDay(on);
   const days = useMemo(() => (on && notes ? teamDays(notes) : []), [on, notes]);
   const at = days.findIndex((d) => d.id === selId), mine = days[at];
   const before = at > 0 ? days[at - 1] : undefined, after = at >= 0 ? days[at + 1] : undefined;

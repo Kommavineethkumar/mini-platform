@@ -75,7 +75,7 @@ class Reader {
       const url = safeUrl(el.getAttribute("href")), label = words({ link: true });
       const said = label.trim();
       if (!url || !said) return label;
-      if (said === url || said === url.replace(/^https?:\/\/|\/$/g, "") || said === url.replace(/\/$/, "")) return label.replace(said, url);
+      if (said === url || said === url.replace(/^https?:\/\/|\/$/g, "") || said === url.replace(/\/$/, "")) return label.replace(said, () => url);
       if (!c.cell) this.kept = true;
       const at = label.indexOf(said);
       return `${label.slice(0, at)}[${said.replace(/\s*\n\s*/g, " ").replace(/\[/g, "(").replace(/\]/g, ")")}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})${label.slice(at + said.length)}`;

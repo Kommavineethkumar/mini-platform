@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, IconButton } from "@mini/kit";
 import { api, explain } from "../api";
+import { useLocalDay } from "../bringback/useLocalDay";
 import { CHANGED_SINCE, LISTED, LISTED_MOST, extractActionItemLines, titleOf, type NoteView } from "../core";
 import { applyEditInPlace } from "../insert/textEdit";
 import { useLabSwitch } from "../labSwitch";
@@ -61,7 +62,7 @@ export function useToday(
   const working = useRef(false);
   const strip = useRef<HTMLElement>(null);
   const selId = sel.kind === "note" ? sel.id : null;
-  const today = dayOf(new Date());
+  const today = useLocalDay(on);
   // What was just done, or could not be, is said over the note it is about, until the person leaves it.
   useEffect(() => { setBrought((b) => (b?.noteId === selId ? b : null)); setNotice((n) => (n?.noteId === selId ? n : null)); }, [selId]);
 
