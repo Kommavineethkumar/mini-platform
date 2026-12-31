@@ -14,6 +14,7 @@ FEATURES:
 - Add rooms with what is in them, how many people fit, and whether each has to be got ready after it was used
 - Find a room that is free from a time on and for how long, and book it with one press
 - Book by pressing a free time in a room's line, and repeat a booking for the next weeks
+- Change a booking and the same one on all later weeks at once, or remove the later ones when it ends
 - Say with one press that a room is ready, is free early, has something missing or is out of use
 - Copy a week to the week after, and copy a week as text
 RULES:

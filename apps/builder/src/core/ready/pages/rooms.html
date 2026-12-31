@@ -200,6 +200,28 @@ function added(made, but) {
   undoToast(line(made.length ? `Added ${count(made.length, "booking")}` : but ? "Nothing added" : "All of them are here already", but), () => { for (const u of made) if (TABLES.uses.get(u.id)) TABLES.uses.remove(u.id); });
 }
 
+/** The same booking on a later week, still to come: what a repeat made. */
+const laterOf = (u) => usesOf(u.room).filter((x) => x.starts > u.starts && to(x) > Date.now() && x.starts.slice(10) === u.starts.slice(10) && x.until === u.until && same(x.what, u.what) && same(x.who, u.who) && asDate(dayIs(x)).getDay() === asDate(dayIs(u)).getDay()).sort(byStart);
+/** What was changed in one goes for the later ones as well, but where the room is taken then. */
+function changeLater(now, was, list) {
+  const days = Math.round((asDate(dayIs(now)) - asDate(dayIs(was))) / 86400000), values = Object.fromEntries(["what", "room", "who", "until", "note"].filter((k) => (now[k] ?? "") !== (was[k] ?? "")).map((k) => [k, now[k]]));
+  if (now.starts === was.starts && !Object.keys(values).length) return;
+  // Each moves away from where the next one may go. One that stays is in the way again.
+  let some = list.map((x) => TABLES.uses.get(x.id)).filter(Boolean).map((x) => ({ ...x, ...values, starts: addDays(dayIs(x), days) + (now.starts === was.starts ? x.starts : now.starts).slice(10) }));
+  for (let before = -1; before !== some.length;) {
+    before = some.length;
+    const ids = new Set(some.map((x) => x.id));
+    some = some.filter((x) => !isOut(get("rooms", x.room), from(x)) && !inRoom(x.room, from(x), to(x)).some((y) => !ids.has(y.id)));
+  }
+  const not = list.length - some.length, done = [["uses", was, now], ...some.map((x) => ["uses", TABLES.uses.get(x.id), TABLES.uses.update(x.id, { ...values, starts: x.starts })])];
+  undoToast(line(`Changed ${count(done.length, "booking")}`, not && `${not} not: the room is taken then`), () => takeBack(done));
+}
+/** Ends a repeat: the later ones go, this one stays. */
+function endHere(list) {
+  const gone = list.map((x) => TABLES.uses.remove(x.id));
+  undoToast(`Removed ${count(gone.length, "later booking")}`, () => { for (const x of gone) TABLES.uses.restore(x); });
+}
+
 // ---- One day ----
 /** The hours a day shows: eight to six, and more where a booking lies outside. */
 function hoursOf(list) {
@@ -299,9 +321,12 @@ function drawOne() {
   const now = Date.now(), bad = to(r) > now && whyWrong(r), on = from(r) <= now && to(r) > now;
   const weeks = named(make("select", "field", [1, 2, 3, 4, 8, 12, 26].map((n) => new Option(n === 1 ? "The week after" : `The next ${n} weeks`, n))), "How many weeks");
   weeks.value = "4";
+  const next = laterOf(r), ours = next.filter((x) => may("edit", "uses", x.id)), out = next.filter((x) => may("remove", "uses", x.id));
   $("one-name").textContent = r.what;
   $("one-is").replaceChildren(make("div", "", make("strong", "", `${nearWords(dayIs(r))}, ${times(r)}`), make("p", "", roomName(r.room)), r.note && make("div", "words", mini.long(r.note)), bad && make("p", "bad", bad)),
     make("div", "toolbar", person(r.who), on && changer("It is free now", "", "uses", id, () => { $("one").close?.(); changeAll("uses", [[id, { until: [timeOf(new Date()), plus(r.starts, 1)].sort()[1].slice(11) }]], `${roomName(r.room)} is free`); }, `free ${id}`), bad && elsewhere(r, "one"), change, ...talk("uses", r)),
+    ...(next.length ? [make("div", "toolbar", make("span", "", `${next.length} more like this, ${next[1] ? "the last " : ""}on ${dateWords(dayIs(next.at(-1)))}`), ours.length > 0 && changer("Change it and the later ones", "", "uses", id, () => { $("one").close?.(); edit("uses", { id, title: "Change it and the later ones", why: `What you change here goes for ${count(ours.length, "later one")} as well.`, then: (now, was) => changeLater(now, was, ours) }); }, `later ${id}`),
+      out.length > 0 && button("Remove the later ones", "quiet", () => { $("one").close?.(); endHere(out); }, `end ${id}`))] : []),
     ...(may("add", "uses") ? [make("div", "toolbar", make("span", "", "The same again"), weeks, adder("Repeat it", "", "uses", () => { $("one").close?.(); repeat(r, Number(weeks.value)); }, `repeat ${id}`))] : []));
 }
 

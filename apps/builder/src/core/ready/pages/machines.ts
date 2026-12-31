@@ -42,6 +42,7 @@ FEATURES:
 - Add machines with where each stands, how much fits in, and whether it has to be cleaned after it was used
 - Find a machine that is free from a time on and for how long, and book it with one press
 - Book by pressing a free time in a machine's line, and repeat a booking for the next weeks
+- Change a booking and the same one on all later weeks at once, or remove the later ones when it ends
 - Say with one press that a machine is ready, is free early, has to be cleaned, has something missing or is out of use
 - Copy a week to the week after, and copy a week as text
 RULES:

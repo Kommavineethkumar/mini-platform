@@ -398,7 +398,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   notice away on their own computer and isn't counted. The page says that everybody can see who has read what.
 - **What somebody says about a room is a record of its own.** In Rooms the last word counts, so somebody who may only add can say that a room is
   ready or that something is missing. A second booking at the same time is refused with the rooms that are free then; where two were made at once on
-  two computers, the first stays and the other one shows under To get ready with a free room to move to. No booking names a patient or a visitor.
+  two computers, the first stays and the other one shows under To get ready with a free room to move to. A repeat makes a booking for each week; the
+  later ones with the same words, person, room, hour and day of the week are changed or removed together from the one that is open. No booking names a patient or a visitor.
 - **What is still to do is worked out, not typed.** In Client trips nobody keeps a list beside the plan: a booking on hold, a night without a bed, two
   things at the same time, a passport that runs out too early and a change the client has not heard of stand under To do because the records say
   so, and go when the records do. Whoever changes a day or a time that was booked writes the change down by saving it. Times are those of the
