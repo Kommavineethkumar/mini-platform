@@ -495,6 +495,13 @@ function draw() {
   drawTables();
   drawRounds();
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:rounds") rounds = load("rounds", []);
+  else if (e.key === "app:facts") facts = load("facts", {});
+  else return;
+  draw();
+});
 draw();
 openView(view);
 </script>
