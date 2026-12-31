@@ -271,11 +271,12 @@ const inSale = (id) => sale.lines.reduce((n, l) => n + (l.pid === id ? l.qty : 0
 const left = (p) => (p.stock === null || p.stock === undefined ? null : Math.max(0, p.stock - inSale(p.id)));
 
 function tellMini() {
-  const mine = sales.filter((s) => !s.demo && dayOf(s.at) === today());
-  const older = sales.filter((s) => !s.demo);
-  if (!older.length) { save("widget", null); return; }
+  const real = sales.filter((s) => !s.demo);
+  if (!real.length) { save("widget", null); return; }
+  // Home shows this also on the days after, so it says which day it is about: the last one with a sale.
+  const on = dayOf(Math.max(...real.map((s) => s.at))), mine = real.filter((s) => dayOf(s.at) === on);
   const sum = (list, pay) => money(list.filter((s) => !pay || s.pay === pay).reduce((n, s) => n + s.total, 0));
-  save("widget", { label: "Taken today", value: sum(mine), caption: mine.length ? count(mine.length, "sale") : "No sales yet today", items: mine.length ? [{ title: "Cash", badge: sum(mine, "cash") }, { title: "Card", badge: sum(mine, "card") }] : [] });
+  save("widget", { label: `Taken on ${new Date(`${on}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })}`, value: sum(mine), caption: count(mine.length, "sale"), items: [{ title: "Cash", badge: sum(mine, "cash") }, { title: "Card", badge: sum(mine, "card") }] });
 }
 function keep() {
   save("products", products);
