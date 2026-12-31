@@ -115,6 +115,7 @@ import { PeekLayer, SayComposer, CardEditor, FindBar } from "./later";
 import type { PeekHandle } from "./PeekLayer";
 import { addMinute, newTimer, TIMER_CHOICES, TIMER_UP_MS, timerLab, type LiveTimer } from "./timer";
 import { TimerPill } from "./TimerPill";
+import { quietPeers } from "./quietPeers";
 import { dotsLeft, dotsOn, newVote, resultWords, runningVote, togglePick, votable, voteLab, votedCount, voteMarks, voters, type LiveVote, type VoteMark } from "./vote";
 import { VotePill } from "./VotePill";
 import type { SayHandle } from "./SayBubble";
@@ -161,6 +162,7 @@ import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { anyStack, placeCopies, placeNew, settleStacks, stackDrop } from "./autoStack";
 import { useStacks } from "./useStacks";
 import { useStackMend } from "./useStackMend";
+import { mindForest } from "./mindTree";
 import { isArtKind } from "./art";
 import { pictureOps } from "./library";
 import { seenMiddle, useLibrary, type Library } from "./LibraryPanel";
@@ -937,7 +939,7 @@ export function App() {
     partsRef.current?.touched();
     const before = store.current.doc;
     edits.current.travel(dir);
-    // What a step leaves of a stack when part of it stayed as someone else made it is put right too.
+    // What a step leaves of a stack or a mind map when part of it stayed as someone else made it is put right too.
     const after = store.current.doc;
     if (after !== before && (anyStack(before) || mindForest(before).nodes.size)) stackTouched([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)), before);
   };
@@ -1822,6 +1824,7 @@ export function App() {
     c.timer = setTimeout(() => { c.timer = null; sendCheer(null); }, CHEER_HOLD_MS);
   };
   useEffect(() => () => { const t = cheerSent.current.timer; if (t !== null) clearTimeout(t); }, []);
+  const [quiet] = useState(quietPeers), withQuiet = quiet(room, rs.peers, Date.now());
   /** Board timer (Labs): set or take down my timer, here and in presence. */
   const setTimer = (t: LiveTimer | null) => { myTimerRef.current = t; setMyTimer(t); sendTimer(t); };
   timerAct.current = {
@@ -1838,7 +1841,7 @@ export function App() {
   }, [myTimer, timerOn]);
   // Dot vote (Labs): which vote runs, everyone's dots in it, and what a press on a shape does.
   const voteSelf = { key: room?.scope.self?.id ?? "me", hue: hueOfId(room?.scope.self?.id ?? "me") };
-  const votePeers = voteOn && room && room.scope.kind !== "personal" ? rs.peers : [];
+  const votePeers = voteOn && room && room.scope.kind !== "personal" ? withQuiet : [];
   const running = voteOn ? runningVote(myVote, voteSelf, votePeers) : null;
   const myDots = running && myPicks?.v === running.key ? myPicks.picks : [];
   const votedBy = running ? voters(running, { hue: voteSelf.hue, picks: myDots }, votePeers, voteSelf.key) : [];
@@ -3740,7 +3743,7 @@ export function App() {
       stacks={stacks}
       lineUp={readOnly ? null : () => lineUp("grid")}
       voting={!!running && !running.shown} voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
-      timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
+      timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? withQuiet : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && (deleted.hid ? hiddenText(deleted.n) : deletedText(deleted.n, deleted.stayed))} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {

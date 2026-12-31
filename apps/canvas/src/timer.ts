@@ -1,7 +1,8 @@
 // Board timer (Labs, `labsTimer`, off by default): start a 3, 5 or 10 minute countdown from the command menu and a
 // small clock sits in the corner of the board, for you and, on a shared board, for everyone in the room. It is how a
 // group keeps a round of sticky notes or a review to time without anyone watching a phone. Nothing is stored: the
-// timer travels in its starter's presence (`live.timer`) and goes when they stop it, leave, or a moment after it ends.
+// timer travels in its starter's presence (`live.timer`) and goes when they stop it, leave, or a moment after it ends. It stays while
+// they only look at another app (quietPeers.ts).
 import type { CollabPeer } from "@mini/types";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTimer`): only an explicit `true` turns it on. */

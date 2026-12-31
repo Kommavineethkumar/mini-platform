@@ -3,7 +3,8 @@
 // a second click takes it back. Until the starter shows the votes, each person sees only their own dots, so nobody
 // follows the crowd; then every dot appears at once in its voter's colour, with a count, and the leaders are named.
 // Nothing is written to the board: the vote travels in its starter's presence (`live.vote`) and each person's dots in
-// their own (`live.ballot`), so it all goes when the starter ends it or leaves.
+// their own (`live.ballot`), so it all goes when the starter ends it or leaves. Whoever only looks at another app for a while has not
+// left (quietPeers.ts).
 import type { CollabPeer } from "@mini/types";
 import { isShapeId, type ShapeId } from "./model";
 
