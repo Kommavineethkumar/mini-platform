@@ -29,3 +29,24 @@ it("adds up quarters of an hour as they are", () => at("2026-12-31T08:00", async
   await drawn();
   expect(by.rows().join()).toContain("14.75 hours");
 }));
+
+it("keeps the shifts of somebody who is removed, to give to somebody else, with Undo", () => at("2026-12-31T08:00", async (by) => {
+  const ana = by.kept.people!.add({ name: "Ana Costa" });
+  by.kept.shifts!.add({ shift: "Open the shop", person: ana.id, starts: "2027-01-02T09:00", hours: 4 });
+  const windows: ShadowRoot[] = [], page = (by.win as unknown as { Element: typeof Element }).Element.prototype, attach = page.attachShadow;
+  page.attachShadow = function (how) { const made = attach.call(this, how); windows.push(made); return made; };
+  await by.press("People");
+  await by.open("Ana Costa");
+  await by.press("Edit");
+  await by.press("Remove");
+  // Mini says first that the shift stays, in a window of its own.
+  const asked = windows.map((w) => w.querySelector("dialog[open]")).find(Boolean) as HTMLElement;
+  expect(asked.textContent).toMatch(/1 shift.*Stay/);
+  [...asked.querySelectorAll("button")].find((b) => b.textContent === "Remove")?.click();
+  await drawn();
+  expect(by.kept.people!.all().filter((p) => !p.demo)).toHaveLength(0);
+  await by.press("Needs somebody");
+  expect(by.rows().join()).toContain("Open the shop");
+  await by.press("Undo");
+  expect(by.kept.shifts!.all().find((s) => s.shift === "Open the shop")?.person).toBe(ana.id);
+}));

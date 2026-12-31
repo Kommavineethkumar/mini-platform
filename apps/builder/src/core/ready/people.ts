@@ -86,7 +86,7 @@ const rota: ReadySpec = {
   },
   pages: {
     people: { figures: js('(r) => [["Next 7 days", hoursWords(total(coming(r), (s) => s.hours)), count(coming(r).length, "shift", "shifts")], ["This month", hoursWords(total(linked("shifts", "person", r.id).filter((s) => day(s.starts).slice(0, 7) === today().slice(0, 7)), (s) => s.hours)), "all shifts"]]'),
-      facts: ["phone"], texts: ["canWork"], lists: [{ table: "shifts", by: "person", sort: js('newestFirst("starts")'), empty: "No shifts yet." }] },
+      facts: ["phone"], texts: ["canWork"], lists: [{ table: "shifts", by: "person", stays: true, sort: js('newestFirst("starts")'), empty: "No shifts yet." }] },
   },
   tones: { "Nobody yet": "hot" },
   hues: { "Nobody yet": HUE.red },
@@ -159,7 +159,7 @@ const clash = (v, id) => v.person && linked("shifts", "person", v.person).find((
   plan: {
     who: "Someone who fills shifts: a shop, a café, a club or a group of volunteers.",
     features: ["Add, edit and remove shifts and people, with Undo", "See the next 7 days by day, and a month on a calendar; press a day to add a shift", "See the shifts that nobody has yet", "Open a person to see their hours and all their shifts", "Filter by person"],
-    rules: ["A person cannot have two shifts at the same time", "Hours: the sum of the hours of a person's shifts in the next 7 days, today included"],
+    rules: ["A person cannot have two shifts at the same time", "Removing a person leaves their shifts: the coming ones then need somebody", "Hours: the sum of the hours of a person's shifts in the next 7 days, today included"],
     widget: "the next shifts with who has them", doneWhen: ["Choosing a person for a shift takes it off Needs somebody and adds its hours to that person"],
   },
 };
