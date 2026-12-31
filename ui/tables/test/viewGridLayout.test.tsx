@@ -192,3 +192,17 @@ it("scrolls and types in 200,000 rows by 50 columns as fast with all of it on as
   console.info("per step, ms", { before, after });
   for (const what of ["scroll", "keys", "typed"] as const) expect(after[what]).toBeLessThan(before[what] * 3 + 20);
 }, 90_000);
+
+it("fills the selected rows and no other when one value is pasted over a heading between two groups", () => {
+  const onEdits = vi.fn(), sheet = show({ groups: [1] }, { onEdits, onEdit: () => {}, onAddRow: () => {} });
+  act(() => grid().focus());
+  key("a", { ctrlKey: true });
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData: { getData: () => "x" } });
+  act(() => { grid().dispatchEvent(e); });
+  expect(new Set(onEdits.mock.calls[0]?.[0].map((c: { row: number }) => c.row))).toEqual(new Set(all(sheet.rows)));
+  // The two rows of the first group, its neighbour's heading, and one row of that.
+  key("Home", { ctrlKey: true }); key("ArrowDown"); for (let i = 0; i < 3; i++) key("ArrowDown", { shiftKey: true });
+  act(() => { grid().dispatchEvent(e); });
+  expect(onEdits.mock.calls[1]?.[0].map((c: { row: number }) => c.row)).toEqual([0, 2, 4]);
+});

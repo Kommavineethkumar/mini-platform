@@ -16,8 +16,9 @@ const CODES =
 const DOLLARS = new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "BRL", "MXN", "ARS", "CLP", "COP", "TWD"]);
 const YEN = new Set(["JPY", "CNY", "RMB"]);
 
-// Grouped thousands (comma, dot, apostrophe, space, NBSP, narrow NBSP, thin space), or plain digits, and at most two decimals.
-const NUM = String.raw`\d{1,3}(?:[,.'’ \u00A0\u202F\u2009]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+// Grouped thousands (comma, dot, apostrophe, space, NBSP, narrow NBSP, thin space), lakhs and crores as India groups them (1,00,000), or
+// plain digits, and at most two decimals.
+const NUM = String.raw`\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[,.'’ \u00A0\u202F\u2009]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
 const SYM = String.raw`(?:(?:US|CA|AU|NZ|HK|MX|C|A|S|R)?\$|[€£¥₹₩₽₺₪₫₱₦฿])`;
 const AMOUNT = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:(?<pre>${SYM}|(?:${CODES})(?![\p{L}]))\s?(?<n1>${NUM})(?![\p{N}]|[.,]\p{N})|(?<n2>${NUM})\s?(?<post>${SYM}|(?:${CODES})(?![\p{L}\p{N}])))`,
