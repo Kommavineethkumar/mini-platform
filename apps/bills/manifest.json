@@ -1407,6 +1407,10 @@
           "usualDay": {
             "type": "integer",
             "description": "The day of the month it is usually paid on, while the next payment is in a month too short for it"
+          },
+          "usual": {
+            "type": "number",
+            "description": "The usual price, while the next payment, or the oldest that waits, has another amount of its own"
           }
         },
         "required": [
