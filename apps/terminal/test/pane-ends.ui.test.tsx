@@ -87,3 +87,19 @@ it("starts one shell when Start again here is pressed twice", async () => {
   expect(tabs()).toHaveLength(1);
   expect(root.textContent).not.toContain("not found");
 });
+
+it("keeps a name given to a tab whose shell stopped, for the shell that starts there", async () => {
+  await start({ tabs: [one("a")], active: "t-a", schemes: {}, places: { a: { cwd: "/w/api" } } }, []);
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Session ended"]')).not.toBeNull());
+  await act(async () => { tabs()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true })); });
+  const field = root.querySelector<HTMLInputElement>('[role="tab"] input')!;
+  await act(async () => { field.value = "Server"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await settle();
+  expect(fixture.said.mock.calls.flat().filter((w) => String(w).includes("not found"))).toEqual([]);
+  expect(tabs()[0]!.textContent).toContain("Server");
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Session ended"] button')?.click(); });
+  await settle();
+  expect(fixture.spawn.mock.calls[0]?.[0]).toMatchObject({ cwd: "/w/api", name: "Server" });
+  expect(tabs()[0]!.textContent).toContain("Server");
+});
