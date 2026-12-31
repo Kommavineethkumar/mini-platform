@@ -1,7 +1,8 @@
 // Undo together (Labs; history.ts): your own steps, everyone's changes and the shelf of removed cards, kept for one
 // session room while the switch is on. Nothing here is stored but the shelf, which lives in the session's own room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Item, Person } from "./model";
+import type { Card, Item, Person } from "./model";
+import { isAnonCard } from "./namesOff";
 import type { Room } from "./rooms";
 import {
   CHANGES_MAX, cancels, cardOf, joins, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
@@ -10,6 +11,7 @@ import {
 import { PICK_PREFIX, SIZING_ID } from "./sizeItems";
 
 export interface Who { id: string; name: string; hue?: number; me: boolean }
+const SOMEONE: Who = { id: "", name: "Someone", me: false };
 /** One row of the list of changes: who did what, when. `step` is yours while it can still be taken back. */
 export interface Change { key: number; who: Who; step: Step; at: number }
 
@@ -38,6 +40,10 @@ export function useHistory(opts: {
   entries: readonly { id: string; value: Item }[];
   /** True while a writing round keeps other people's cards back: their changes to cards are not listed. */
   quiet: boolean;
+  /** Whether this person's board keeps a card back now (face down, at another breakout table, hidden by the host): its words are in no list then. */
+  away?: (id: string, card: Card) => boolean;
+  /** Whether nobody but its writer has read a card yet: one that its writer removes then is kept for nobody. */
+  unread?: (id: string, card: Card) => boolean;
   laneTitle: (lane: string) => string;
   /** Said once in the status line, and shown in the panel. */
   onSay: (text: string) => void;
@@ -82,9 +88,17 @@ export function useHistory(opts: {
       // While a writing round keeps other people's cards back, what they do to cards is not listed either.
       const seen = live.current.quiet ? touches.filter((t) => cardOf(t) === null) : touches;
       if (origin !== "local") {
-        const who: Who = by ? { id: by.id, name: by.name || "Someone", hue: by.hue, me: by.id === live.current.me.id } : { id: "", name: "Someone", me: false };
-        for (const t of touches) lastBy.current.set(t.id, who.me ? "You" : who.name);
-        if (seen.length > 0) listChange(who, { touches: seen, at: now }, now);
+        const who: Who = by ? { id: by.id, name: by.name || "Someone", hue: by.hue, me: by.id === live.current.me.id } : SOMEONE;
+        // Who changes a card with no name on it is most likely who wrote it: it says "Someone", in the list and after Undo.
+        const masked = (t: Touch) => {
+          const card = cardOf(t), v = t.after ?? t.before;
+          const is = v?.t === "card" ? v : card === null ? undefined : before.get(card) ?? touches.find((u) => u.id === card)?.before;
+          return !who.me && is?.t === "card" && isAnonCard(is);
+        };
+        for (const t of touches) lastBy.current.set(t.id, who.me ? "You" : masked(t) ? SOMEONE.name : who.name);
+        const named = seen.filter((t) => !masked(t)), unnamed = seen.filter(masked);
+        if (named.length > 0) listChange(who, { touches: named, at: now }, now);
+        if (unnamed.length > 0) listChange(SOMEONE, { touches: unnamed, at: now }, now);
         return;
       }
       // Mine: Undo's and the shelf's own writes come back here and are not steps of their own.
@@ -150,7 +164,9 @@ export function useHistory(opts: {
   function shelve(touches: readonly Touch[], at: number) {
     const r = live.current.room;
     if (!r || r.readOnly) return;
-    const adding = shelfOf(touches, live.current.me, at);
+    // A card with no name on it is not kept: the shelf would say who removed it, and that is most likely who wrote it. Nor is one that
+    // nobody has read yet. Whoever removed it still has their own Undo.
+    const adding = shelfOf(touches, live.current.me, at).filter(({ card, items: [first] }) => first?.value.t === "card" && !isAnonCard(first.value) && !live.current.unread?.(card, first.value));
     if (adding.length === 0) return;
     const entries = r.entries().map((e) => ({ id: e.id, value: e.value }));
     const here = (id: string) => r.get(id) !== undefined;
@@ -236,18 +252,31 @@ export function useHistory(opts: {
     return () => removeEventListener("keydown", key);
   }, [on, room, undo, redoLast, say]);
 
-  const all = opts.entries;
+  const all = opts.entries, away = opts.away;
   const shelf = useMemo(() => {
     if (!room || !on) return [];
     const here = new Set(all.map((e) => e.id));
-    return shelfList(all, (id) => here.has(id));
-  }, [all, room, on]);
+    return shelfList(all, (id) => here.has(id)).filter(({ card, items: [first] }) => first?.value.t !== "card" || !away?.(card, first.value));
+  }, [all, room, on, away]);
+  // What others did to a card that this person's board keeps back is listed once the board shows it.
+  const shownChanges = useMemo(() => {
+    if (!away || !changes.some((c) => !c.who.me)) return changes;
+    const cards = new Map(all.flatMap((e) => (e.value.t === "card" ? [[e.id, e.value] as const] : [])));
+    return changes.flatMap((c) => {
+      if (c.who.me) return [c];
+      const touches = c.step.touches.filter((t) => {
+        const id = cardOf(t), v = t.after ?? t.before, card = id === null ? undefined : cards.get(id) ?? (v?.t === "card" ? v : undefined);
+        return id === null || card === undefined || !away(id, card);
+      });
+      return touches.length === 0 ? [] : touches.length === c.step.touches.length ? [c] : [{ ...c, step: { ...c.step, touches } }];
+    });
+  }, [changes, all, away]);
 
   return {
     on: on && room !== null,
     canUndo: steps.length > 0 && !!room && !room.readOnly,
     canRedo: redo.length > 0 && !!room && !room.readOnly,
-    steps, changes, shelf, said, undone,
+    steps, changes: shownChanges, shelf, said, undone,
     undo, redo: redoLast, undoStep, putBack, textOf,
   };
 }
