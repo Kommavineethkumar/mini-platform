@@ -35,6 +35,12 @@ import type { BotPicture, RoutinesState, SavedRecipe, StartedRun, UiState } from
 /** What a retry of an undelivered run came to: the run went through, it failed again, or what it did is not known. */
 export type RetryOutcome = { status: "delivered" } | { status: "failed" | "unknown"; reason: string };
 
+/** This device's time zone by name, so a daily time stays at its hour when the clocks change; an offset alone does not. */
+function hereZone(): { timeZone?: string } {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return timeZone ? { timeZone } : {};
+}
+
 /** What making a schedule came to. `field` names the input at fault when the failure is about one of them. */
 export type ScheduleOutcome = { status: "created" | "waiting"; message: string } | { status: "failed"; message: string; field?: "timeZone" };
 
@@ -716,7 +722,7 @@ export class BotActions {
       return false;
     }
     h.set({ routines: { ...base, busy: "schedule", notice: undefined, error: undefined } });
-    const input = { label: conv.title, conversationId: conv.id, prompt: sug.prompt, mode: conv.botMode ?? "ask", tzOffsetMinutes: -new Date().getTimezoneOffset(), ...sug.args };
+    const input = { label: conv.title, conversationId: conv.id, prompt: sug.prompt, mode: conv.botMode ?? "ask", tzOffsetMinutes: -new Date().getTimezoneOffset(), ...hereZone(), ...sug.args };
     let notice: string | undefined;
     let error: string | undefined;
     try {
@@ -766,7 +772,7 @@ export class BotActions {
     let noRecipes = false;
     let waiting = false;
     try {
-      const res = await h.mini.invoke("recipes.routine.create.v1", { label: conv.title, conversationId: conv.id, prompt: text, mode: conv.botMode ?? "ask", tzOffsetMinutes, ...(tz ? { timeZone: tz } : {}), ...args });
+      const res = await h.mini.invoke("recipes.routine.create.v1", { label: conv.title, conversationId: conv.id, prompt: text, mode: conv.botMode ?? "ask", tzOffsetMinutes, ...(tz ? { timeZone: tz } : hereZone()), ...args });
       if (res.status === "ok") notice = `Schedule on: ${when}. ${conv.title} checks in on its own while Mini is open.`;
       else if (res.status === "pending") {
         waiting = true;
