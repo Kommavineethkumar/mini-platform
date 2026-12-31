@@ -980,11 +980,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .get-ready .bring-list { margin-inline: 0; }
 .gr-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .gr-who { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.gr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
 /* Nobody else is on it: the button stands beside the first heading, not on a row of its own. */
 .get-ready.bare { position: relative; }
 .bare .gr-top { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: 0; }
 .bare .gr-parts { padding-inline-end: calc(var(--hit-sm) + var(--sp-1)); }
-.gr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }
 .gr-part { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .gr-title { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .gr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
