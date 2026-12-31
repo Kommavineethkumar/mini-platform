@@ -6,7 +6,7 @@ import { openApp } from "./smokeRun";
 
 const drawn = () => new Promise((r) => setTimeout(r, 20));
 
-async function club(run: (at: { text(): string; press(words: string): Promise<void>; list(): string[]; tick(name: string): Promise<void>; type(field: string, value: string): void; save(): Promise<void>; fields(): string[]; copied(): string; said(): string; }) => Promise<void>) {
+async function club(run: (at: { text(): string; press(words: string): Promise<void>; list(): string[]; tick(name: string): Promise<void>; type(field: string, value: string): void; value(field: string): string; check(field: string): void; save(): Promise<void>; fields(): string[]; copied(): string; said(): string; }) => Promise<void>) {
   const { win, close } = await openApp((await makeReady("members")).html, {});
   const all = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLElement[];
   let copied = "";
@@ -20,6 +20,8 @@ async function club(run: (at: { text(): string; press(words: string): Promise<vo
       list: () => all("main li").filter((l) => !l.closest("[hidden]")).map((l) => l.textContent ?? ""),
       tick: async (name) => { (win.document.querySelector(`[aria-label="Paid: ${name}"]`) as unknown as HTMLElement).click(); await drawn(); },
       type: (field, value) => { (win.document.querySelector(`dialog form [name="${field}"]`) as unknown as HTMLInputElement).value = value; },
+      value: (field) => (win.document.querySelector(`dialog form [name="${field}"]`) as unknown as HTMLInputElement).value,
+      check: (field) => { (win.document.querySelector(`dialog form [name="${field}"]`) as unknown as HTMLInputElement).checked = true; },
       fields: () => all("dialog form [name]").map((f) => f.getAttribute("name") ?? ""),
       save: async () => { (win.document.querySelector("dialog form") as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true })); await drawn(); },
     });
@@ -134,4 +136,37 @@ it("takes a payment of another amount on the member's page", () => club(async (p
   await p.press("Winter");
   expect(p.text()).toMatch(/Came in\D*25/);
   expect(p.list().join("|")).toMatch(/Ida Moss.*25/);
+}));
+
+// A family that pays 40 in two halves stood under Paid after the first one, and nobody was asked for the other.
+it("takes a fee in parts: the rest stays to pay, a tick is the rest, and taking it off leaves the part", () => club(async (p) => {
+  await p.press("Terms"); await p.press("New term"); p.type("name", "Winter"); p.type("starts", "2020-01-06"); p.type("fee", "40"); await p.save();
+  await p.press("Members"); await p.press("New member"); p.type("name", "Ida Moss"); p.type("joined", "2020-01-10"); await p.save();
+  await p.press("Ida Moss");
+  await p.press("Add payment");
+  p.type("amount", "15.5");
+  p.check("part");
+  await p.save();
+  expect(p.text()).toMatch(/Has to pay forWinter/);
+  expect(p.list().join("|")).toMatch(/Winter.*a part.*15\.50/);
+  // The next one starts with what is left.
+  await p.press("Add payment");
+  expect(p.value("amount")).toBe("24.5");
+  await p.press("Cancel");
+  await p.press("Fees");
+  expect(p.text()).toContain("1 to pay for Winter");
+  expect(p.list().join("|")).toMatch(/\$15\.50 came in.*\$24\.50/);
+  await p.tick("Ida Moss");
+  expect(p.text()).toContain("Everybody has paid for Winter");
+  await p.tick("Ida Moss");
+  expect(p.list().join("|")).toMatch(/\$15\.50 came in.*\$24\.50/);
+  await p.press("Terms");
+  await p.press("Winter");
+  expect(p.text()).toMatch(/Came in\$15\.50Still to come\$24\.50/);
+  await p.press("Add payment");
+  p.type("amount", "24.5");
+  p.check("part");
+  await p.save();
+  // Both parts together are the fee.
+  expect(p.text()).toMatch(/Paid1of 1Came in\$40Still to come\$0/);
 }));
