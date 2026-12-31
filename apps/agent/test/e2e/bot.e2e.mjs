@@ -455,37 +455,24 @@ try {
     );
     throw e;
   }
-  // The run had started when the host was killed, so the message may have reached the bot: Mini keeps it, does not
-  // send it again, and only gives it back once the hold is released and the person says it was not sent.
-  await f3.getByText(/A message to .* may already have been sent/).waitFor();
-  const restore = f3.getByRole("button", { name: "Not sent: restore to composer" });
-  if (!(await restore.isDisabled())) throw Error("restore offered while the bot is still held");
-  if (model.calls.length !== callsBeforeRestart) throw Error("recovery replayed message");
-  await f3.getByText(/is still marked as busy/).waitFor();
-  await f3.getByRole("checkbox", { name: /I know what held .* has stopped/ }).check();
-  await f3.getByRole("button", { name: "Release hold" }).click();
-  await f3.getByText(/Hold released\./).waitFor();
-  if (
-    (
-      await api(
-        "POST",
-        "/cap/storage.kv/get",
-        { key: "conv-lock:" + id },
-        appToken,
-      )
-    ).value !== null
-  )
-    throw Error("recovery did not clear");
-  console.log(
-    "SIGKILL retained claim; explicit recovery UI cleared observed claim",
-  );
-  await f3.getByRole("checkbox", { name: /I checked: it was not sent/ }).check();
-  await restore.click();
-  for (let i = 0; i < 100 && await f3.locator("#ag-input").inputValue() !== "Crash during model call"; i++) await sleep(50);
-  if (await f3.locator("#ag-input").inputValue() !== "Crash during model call") throw Error("recovery did not restore composer");
-  await f3.getByText("Crash attachment", { exact: true }).first().waitFor();
-  if (model.calls.length !== callsBeforeRestart) throw Error("recovery replayed message");
-  console.log("kept message restored to the composer with its attachment, not sent again");
+  // The run had started when the host was killed. Its record says how far it came, so it goes on by itself once it counts
+  // as cut off (half a minute): the bot is not left busy, and nobody has to say whether the message was sent.
+  let released;
+  for (let i = 0; i < 900 && released !== null; i++) {
+    released = (await kv("conv-lock:" + id)).value;
+    if (released !== null) await sleep(100);
+  }
+  if (released !== null) throw Error("the bot stayed held after the crash");
+  const bot = (await kv("conv:" + id)).value;
+  if (bot?.lastStatus !== "done") throw Error("the cut-off run did not finish: " + bot?.lastStatus);
+  if (bot.items.filter((i) => i.kind === "user" && i.text === "Crash during model call").length !== 1) throw Error("the message is not in the chat once");
+  const again = model.calls.slice(callsBeforeRestart).filter((c) => JSON.stringify(c.messages).includes("Crash during model call"));
+  if (again.length !== 1) throw Error("the cut-off call was made " + again.length + " times after the restart");
+  if (!JSON.stringify(again[0].messages).includes("private crash context")) throw Error("the attachment was lost on the way");
+  if ((await kv("send-outbox:" + id)).value?.some((q) => q.text === "Crash during model call")) throw Error("the message is still kept as unsent");
+  await f3.getByText(/may already have been sent|is still marked as busy/).waitFor({ state: "hidden" });
+  if (await f3.locator("#ag-input").inputValue()) throw Error("the message came back to the composer too");
+  console.log("SIGKILL retained claim; the run went on by itself, answered once and let go of the claim");
   console.log("PASS");
 } finally {
   if (browser) await browser.close();
