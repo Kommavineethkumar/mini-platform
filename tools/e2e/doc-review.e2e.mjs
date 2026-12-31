@@ -213,7 +213,7 @@ try {
     await ra.frame.getByRole("button", { name: "Add comment" }).click();
     await until("A's note listed", has(ra.frame, "Please check the budget figure", "aside.review"));
   });
-  await check("B comments on page 2 of version 1 (it reaches A's screen with A's next write, below)", async () => {
+  await check("B comments on page 2 of version 1, and it reaches A's screen by itself", async () => {
     const pageBox = rb.frame.locator('input[inputmode="numeric"]').first();
     await pageBox.fill("2");
     await pageBox.press("Enter");
@@ -226,11 +226,8 @@ try {
     must(view.status === 200, `listing the project's reviews on A's host answered ${view.status}`);
     const mine = view.json.reviews.find((x) => x.id === reviewId);
     must(mine && mine.comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)} for review ${reviewId}`);
-    // The note has not arrived live. A's panel reads the Portal when A opens or writes (docs/release/open-items.md), so within a short
-    // bounded wait B's note must NOT be on A's screen. This is asserted as a negative on purpose: the day notes start arriving live
-    // this check fails, and the open-items entry is revisited instead of staying quietly wrong. It is on A's screen after A's next write, below.
-    const arrivedLive = await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 3000).then(() => true, () => false);
-    must(!arrivedLive, "B's note reached A's screen with no action by A: notes now arrive live, so revisit the open-items entry and this check");
+    // A's open panel brings it by itself: at once when the two windows share a room, else within half a minute (Reader, live/useLiveReview.ts).
+    await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 60000);
   });
   await check("B starts a note on page 1 of version 1 and leaves it unsent, before A uploads version 2", async () => {
     await rb.frame.locator('input[inputmode="numeric"]').first().fill("1");
