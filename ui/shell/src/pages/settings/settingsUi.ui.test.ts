@@ -55,6 +55,19 @@ it("shows the tip while pointed at, and a pinned tip closes on Escape or a press
   expect(root.querySelector('[role="tooltip"]')).toBeNull();
 });
 
+it("a press on the ? that the pointer already opened keeps the tip open, also after the pointer leaves", () => {
+  mount(h(Setting, { id: "motion", title: "Motion", help: "Reduced keeps fades and drops movement." }));
+  const wrap = must(root.querySelector<HTMLElement>(".set-tip-wrap"), "the tip's wrapper"), btn = must(root.querySelector<HTMLButtonElement>(".set-help-btn"), "the ? button");
+  act(() => { wrap.dispatchEvent(new PointerEvent("pointerenter")); });
+  act(() => btn.click());
+  expect(btn.getAttribute("aria-expanded")).toBe("true");
+  act(() => { wrap.dispatchEvent(new PointerEvent("pointerleave")); });
+  expect(root.querySelector('[role="tooltip"]')).not.toBeNull();
+  act(() => { wrap.dispatchEvent(new PointerEvent("pointerenter")); });
+  act(() => btn.click());
+  expect(root.querySelector('[role="tooltip"]')).toBeNull();
+});
+
 it("finds a row by its id, scrolls to it and flashes it once", () => {
   vi.useFakeTimers();
   try {

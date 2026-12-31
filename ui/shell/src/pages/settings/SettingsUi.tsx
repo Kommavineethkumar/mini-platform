@@ -212,7 +212,7 @@ function HelpTip({ label, change, children }: { label: string; change?: RowChang
     <span ref={wrap} class="set-tip-wrap" onPointerEnter={() => setNear(true)} onPointerLeave={() => setNear(false)}>
       <button type="button" class="set-help-btn" aria-label={`About ${label}`} aria-expanded={shown} aria-describedby={shown ? tipId : undefined}
         onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={leave}
-        onClick={() => { if (shown) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
+        onClick={() => { if (pinned) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
       {/* With Put back in it the bubble is not a tooltip, which may hold no button: Tab goes from the "?" into it. */}
       {shown && !change && <span key="tip" id={tipId} class="set-tip" role="tooltip">{children}</span>}
       {shown && change && (
