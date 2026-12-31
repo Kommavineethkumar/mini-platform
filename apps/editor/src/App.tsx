@@ -603,11 +603,11 @@ export function App() {
     const st = stateOf(path), base = saved.current.get(path), t = desks.tab(path);
     if (!st || !t || wsRef.current !== ws) return null;
     if (t.draft) return t.live || !st.doc.length ? null : { text: st.doc.toString(), mtime: 0, about: { name: t.name, lang: t.lang ?? undefined, sourceUrl: t.sourceUrl, saveAs: t.saveAs } };
-    if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true };
+    if (t.unavailable) return { text: st.doc.toString(), mtime: t.mtime, external: true, crlf: crlf.current.has(path) };
     // Undo during a pending save can match the old baseline while a different
     // document is on its way to disk. Keep that undo until the write settles.
     if (!base || (st.doc.eq(base) && !saves.current.has(path))) return null;
-    return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()) };
+    return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()), crlf: crlf.current.has(path) };
   };
 
   // Autosave (the `autosave` setting): the ordinary Save, run for the file a moment after its last edit (autosave.ts).
@@ -999,6 +999,7 @@ export function App() {
       lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
+      if (draft.crlf) crlf.current.add(path); else crlf.current.delete(path); // no file to read it from: the draft says how its lines ended
       return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, apart: true, unavailable: true, ...(missing ? { missing } : {}) };
     };
     let st: Awaited<ReturnType<typeof fsx.stat>>;
@@ -1389,7 +1390,7 @@ export function App() {
           // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
           // copy" only when this worked.
           const src = draftSource(ws, p);
-          if (src) store.save(ws, p, src.text, src.mtime, src.external, src.base);
+          if (src) store.save(ws, p, src.text, src.mtime, src.external, src.base, undefined, src.crlf);
           const kept = !!src && await store.confirmed(ws, p, src.text);
           const still = wrote && saveFailureKind(e) === "full" && before !== undefined && await fsx.read(p).then((now) => now === before, () => false);
           if (ws !== wsRef.current || draftSource(ws, p)?.text !== src?.text) return false;
@@ -1791,7 +1792,7 @@ export function App() {
       if (!now || now === t) return;
       // The draft under the old name goes once there is one under the new.
       const src = isEdited(now.path) ? draftSource(ws, now.path) : null;
-      if (src) { store.save(ws, now.path, src.text, src.mtime, src.external, src.base); void store.confirmed(ws, now.path, src.text).then((kept) => { if (kept) saver.discard(ws, t.path); }); }
+      if (src) { store.save(ws, now.path, src.text, src.mtime, src.external, src.base, undefined, src.crlf); void store.confirmed(ws, now.path, src.text).then((kept) => { if (kept) saver.discard(ws, t.path); }); }
       else saver.discard(ws, t.path);
       if (!core || now.kind !== "text") return;
       indents.now()?.renamed(t.path, now.path);

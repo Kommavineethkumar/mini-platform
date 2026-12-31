@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+// Unsaved edits of a file whose version on disk can't be read any more: how its lines ended is kept, and Compare versions says why it can't.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { EditorView } from "@codemirror/view";
+import { App } from "../src/App";
+
+const host = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, disk: {} as Record<string, string>, mtime: {} as Record<string, number>, toasts: [] as string[], kv: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const listeners = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
+vi.mock("../src/lang", () => ({ loadLang: async () => null }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async () => ({})),
+  kv: { get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
+    compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(host.kv[k]) !== JSON.stringify(was)) return false; if (next == null) delete host.kv[k]; else host.kv[k] = JSON.parse(JSON.stringify(next)); return true; } }, context: { workspace: "ws-auto" }, view: { params: {} }, handle: () => () => {},
+  ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
+  on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
+} }));
+
+// happy-dom fires "selectionchange" synchronously while CodeMirror writes the DOM selection (see reopen.test.tsx).
+const dispatchEvent = document.dispatchEvent.bind(document);
+document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : dispatchEvent(e));
+
+let root: HTMLDivElement;
+const name = (p: string) => p.split("/").pop() ?? "";
+const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
+const type = (text: string) => act(async () => { const v = editor(); v.dispatch({ changes: { from: v.state.doc.length, insert: text } }); });
+async function open(file: string) {
+  await click(`.trow[title="${file}"]`);
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+}
+const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+const press = async (label: string) => { const b = button(label); expect(b, label).toBeTruthy(); await act(async () => { b?.click(); }); await flush(); };
+const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+/** Another program writes the file: new text and a newer time on disk, with no word to the Editor. */
+const outside = (file: string, text: string) => { host.disk[file] = text; host.mtime[file] = (host.mtime[file] ?? 1) + 1; };
+
+beforeEach(async () => {
+  localStorage.clear(); listeners.clear(); vi.clearAllMocks();
+  host.settings = {}; host.toasts = []; host.kv = {};
+  host.disk = { "notes.txt": "one\n", "other.txt": "two\n" }; host.mtime = {};
+  mocks.list.mockImplementation(async () => Object.keys(host.disk).map((n) => ({ name: n, kind: "file" })));
+  mocks.stat.mockImplementation(async (p: string) => (!(name(p) in host.disk) ? { exists: false } : { exists: true, kind: "file", size: host.disk[name(p)]?.length ?? 0, mtime: host.mtime[name(p)] ?? 1 }));
+  mocks.read.mockImplementation(async (p: string) => { const text = host.disk[name(p)]; if (text === undefined) throw Object.assign(new Error("file not found"), { code: "not_found" }); return text; });
+  mocks.write.mockImplementation(async (p: string, text: string) => { outside(name(p), text); });
+  root = document.createElement("div"); document.body.appendChild(root);
+  await act(async () => { render(<App />, root); }); await flush();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+/** Mini closes and starts again. */
+const again = async () => {
+  await act(async () => { await new Promise((r) => setTimeout(r, 900)); });
+  act(() => render(null, root)); await flush();
+  return () => act(async () => { render(<App />, root); });
+};
+
+it("puts a file deleted while Mini was closed back with the line ends it had", async () => {
+  host.disk["notes.txt"] = "one\r\ntwo\r\n";
+  await open("notes.txt"); await type("mine");
+  const start = await again();
+  delete host.disk["notes.txt"];
+  await start();
+  await vi.waitFor(() => expect(button("Put the file back")).toBeTruthy(), { timeout: 5000 });
+  await press("Put the file back");
+  expect(host.disk["notes.txt"]).toBe("one\r\ntwo\r\nmine");
+});
+
+it("keeps plain line ends plain in a file put back", async () => {
+  await open("notes.txt"); await type("mine");
+  const start = await again();
+  delete host.disk["notes.txt"];
+  await start();
+  await vi.waitFor(() => expect(button("Put the file back")).toBeTruthy(), { timeout: 5000 });
+  await press("Put the file back");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+});
