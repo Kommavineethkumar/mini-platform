@@ -9,7 +9,7 @@ import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
-  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[],
+  heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, go: (_p: Record<string, unknown>): void => {}, title: [] as unknown[],
   handled: {} as Record<string, (input: unknown) => unknown>,
   linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", async (orig) => {
       shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
-      onViewParams: (f: (p: Record<string, unknown>) => void) => { f(shell.params); return () => {}; },
+      onViewParams: (f: (p: Record<string, unknown>) => void) => { shell.go = f; f(shell.params); return () => {}; },
     },
   };
 });
@@ -117,6 +117,13 @@ describe("money that came in", () => {
     expect(page()).toContain("₹700 came in"); expect(page()).toContain("October");
     await press("Search all months"); await type("Search all months", "gift"); await settle(200);
     expect(document.querySelector(".found-in")?.textContent).toContain("gift"); expect(page()).not.toContain("Nothing found");
+  });
+  it("shows the rest of many payments that a search found", async () => {
+    await run("spending.import.v1", { moneyIn: true, text: `Date,Description,Debit,Credit\n${Array.from({ length: 320 }, (_x, i) => `2026-12-0${1 + (i % 9)},Sale ${i},,${i + 1}`).join("\n")}\n` });
+    await open(); await press("Search all months"); await type("Search all months", "sale"); await settle(250);
+    expect(all(".found-in li")).toHaveLength(300);
+    await press("Show 20 more"); await settle(250);
+    expect(all(".found-in li")).toHaveLength(320); expect(all("button").map(nameOf)).not.toContain("Show 20 more");
   });
   it("comes with a bank's file only when the person turns it on", async () => {
     await open(); await add("5 tea"); await more("Import a file");

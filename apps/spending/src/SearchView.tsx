@@ -38,7 +38,7 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
     return () => { on = false; clearTimeout(t); };
   }, [asked, version, most]);
 
-  const sum = found && desk.money.say(minorOf(found.total, desk.money));
+  const sum = found && desk.money.say(minorOf(found.total, desk.money)), cameMore = found?.moneyIn ? found.moneyIn.count - found.moneyIn.entries.length : 0;
   /** Down goes from the box to the first entry that was found. */
   function down(e: KeyboardEvent): void {
     if (e.key !== "ArrowDown" || e.isComposing || (e.target as HTMLInputElement).type !== "search") return;
@@ -71,6 +71,7 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
           <h3 class="day-head mini-home-label"><span>Money in</span><span class="num">{desk.money.say(minorOf(found.moneyIn.total, desk.money))}</span></h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="mini-home-list">{found.moneyIn.entries.map((e) => <li key={e.id}><ListRow wrap title={e.what || "Money in"} sub={dayTitle(e.date, desk.today)} trail={<span class="num row-amount">{desk.money.say(minorOf(e.amount, desk.money))}</span>} onClick={() => desk.moneyIn(monthOf(e.date), e.id)} /></li>)}</ul>
+          {cameMore > 0 && (most === MOST ? <Button kind="ghost" onClick={() => setWholeOf(asked)}>{`Show ${cameMore} more`}</Button> : <p class="muted">{`Showing the newest ${found.moneyIn.entries.length}.`}</p>)}
         </section>
       )}
     </search>
