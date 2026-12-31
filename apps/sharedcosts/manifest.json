@@ -3010,7 +3010,7 @@
   {
    "id": "sharedcosts.cost.again.v1",
    "title": "Add the next of a monthly cost",
-   "description": "For a cost that comes every month: adds the next one, a month later, paid and split like the last. Use this when the person says that it came again. If the amount is different this time, change the new one with sharedcosts.cost.update.v1.",
+   "description": "For a cost that comes every month: adds the next one, a month later, paid and split like the last. Somebody who has left the group is not in one that is split equally; where they paid or it is split another way they stay in it, and the message says so. Use this when the person says that it came again. If the amount is different this time, change the new one with sharedcosts.cost.update.v1.",
    "input": {
     "type": "object",
     "properties": {

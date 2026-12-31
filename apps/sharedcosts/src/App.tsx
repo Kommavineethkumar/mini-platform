@@ -8,6 +8,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, Banner, Button, EmptyPanel, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm, DeletedCosts, BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog, GroupPage, ImportCosts, InsightsPage, EntryDialog, ExplainDialog, SummaryDialog, AskDialog, PaymentForm } from "./later";
+import { leftFrom, leftWords } from "./monthly";
 import { homeCurrency } from "@mini/types/region";
 import type { FirstCostValues } from "./readFirst";
 import type { Ask } from "./GroupPage";
@@ -227,7 +228,7 @@ export function App() {
   }
   const unask = (g: GroupFull, e: EntryOut): Promise<void> => run(`question ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.question.v1", { id: e.id, open: false }); return { text: `Took back the question about ${wordsOf(g, e)}.`, undo: r.undo }; });
   const right = (g: GroupFull, e: EntryOut): Promise<void> => run(`right ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.answer.v1", { id: e.id }); return { text: `Kept as it is: ${wordsOf(g, e)}, ${amountOf(e)}.`, undo: r.undo }; });
-  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(`again ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: alsoSaid(g, r) }; });
+  const again = (g: GroupFull, e: EntryOut): Promise<void> => run(`again ${e.id}`, async () => { const r = await costs.call("sharedcosts.cost.again.v1", { id: e.id }); setNewest(r.entry.id); return { text: `Added ${wordsOf(g, r.entry)}, ${amountOf(r.entry)}.`, undo: r.undo, sub: [leftWords(leftFrom(g, e)), alsoSaid(g, r)].filter(Boolean).join(" ") || undefined }; });
   /** With the switch on, shares that waited are written when the group opens: Spending may have been away. */
   async function writeWaiting(id: string): Promise<void> {
     try {
