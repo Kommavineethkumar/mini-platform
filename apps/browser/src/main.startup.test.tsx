@@ -8,6 +8,7 @@ const fx = vi.hoisted(() => ({
   set: vi.fn(), remove: vi.fn(), onViewParams: vi.fn(), start: vi.fn(),
   context: { account: "fixture-account", workspace: "fixture/workspace", project: "fixture-project" },
   listeners: new Set<() => void>(),
+  view: { slot: "pane", resume: false },
 }));
 vi.mock("./mini", () => ({
   mini: {
@@ -18,7 +19,8 @@ vi.mock("./mini", () => ({
       return () => fx.listeners.delete(cb);
     },
   },
-  ready: async () => ({ view: { id: "main", instance: "fixture-main" } }),
+  ready: async () => ({ view: { id: "main", instance: "fixture-main", ...fx.view } }),
+  viewSlot: () => fx.view.slot,
   viewInstance: () => "fixture-main",
   onViewParams: fx.onViewParams,
 }));
@@ -47,7 +49,7 @@ vi.mock("./askDialog", () => ({ startAskDialog: vi.fn() }));
 vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
 vi.mock("./windowMemory", () => ({ startWindowMemory: vi.fn() }));
-vi.mock("./paneFront", () => ({ startPaneFront: vi.fn() })); // paneFront.test.ts has its own reads
+vi.mock("./paneFront", () => ({ startPaneFront: vi.fn(), frontBefore: async () => "t_had" })); // paneFront.test.ts has its own reads
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
 vi.mock("./openPdf", () => ({ startOpenPdf: vi.fn() }));
 vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
@@ -234,4 +236,15 @@ it("does not retry a later boot failure implicitly", async () => {
   expect(fx.get).toHaveBeenCalledExactlyOnceWith("browser.focus");
   expect(tryAgain()).toBeUndefined();
   noWrites();
+});
+
+it("a pane that starts again starts on the tab it had, a window and a new pane do not ask for one", async () => {
+  try {
+    for (const [slot, resume, front] of [["pane", true, { front: "t_had" }], ["window", true, {}], ["pane", false, {}]] as const) {
+      vi.resetModules(); fx.boot.mockClear(); fx.view = { slot, resume };
+      fx.get.mockResolvedValueOnce(undefined);
+      await import("./main");
+      await vi.waitFor(() => expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: true, ...front }));
+    }
+  } finally { fx.view = { slot: "pane", resume: false }; }
 });

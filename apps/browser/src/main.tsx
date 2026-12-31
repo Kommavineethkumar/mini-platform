@@ -156,7 +156,10 @@ async function start() {
     }
     await Promise.all([
       // Private tabs last as long as any Browser view does: a hidden one still has its pages.
-      hasOtherMain(root, startup.signal).then(async (other) => boot({ wipePrivate: !(other || await otherViewHoldsPage()), front: init.view.resume && viewSlot() !== "window" ? await frontBefore() : null })),
+      hasOtherMain(root, startup.signal).then(async (other) => {
+        const wipePrivate = !(other || await otherViewHoldsPage()), front = init.view.resume && viewSlot() !== "window" ? await frontBefore() : null;
+        await boot({ wipePrivate, ...(front ? { front } : {}) });
+      }),
       loadProfiles(),
       // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
