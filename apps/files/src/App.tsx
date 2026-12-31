@@ -108,6 +108,7 @@ import { useBelongs } from "./belongs/useBelongs";
 import { useTree } from "./tree/useTree";
 import { useTwoFolders } from "./twofolders/useTwoFolders";
 import type { FilesUndo } from "./undo";
+import { useClip } from "./clip/useClip";
 import { asMade } from "./undoLast";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useZip } from "./zip/useZip";
@@ -2297,9 +2298,18 @@ export function App() {
   const toName = useToName();
   // Among icons the preview opens on a press or Enter, and follows the arrows from then on.
   const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
+  const clip = useClip({ // Copy, cut and paste files (clip/)
+    folder: path, workspace: itemWorkspace, open: !noFolder && !folderGone && !two.view && !start.open && !panelUp,
+    begin: picking.begin, add: adding.paste, focusList: () => listRef.current?.focus({ preventScroll: true }),
+  });
   const onListKey = (event: KeyboardEvent) => {
     if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
+    if (clip.key(event, () => {
+      if (picking.active) return picking.chosen;
+      const at = listKeyRow(event), entry = shown.find((item) => item.path === at);
+      return entry && !("gone" in entry) && !("blocked" in entry && entry.blocked) ? [entry.path] : [];
+    })) return;
     // The row menu's own Rename and Move to Trash, on the row the keys are on. Not from the filter, and not while several are picked.
     const doing = event.key === "F2" ? "rename" : event.key === "Delete" || (event.metaKey && event.key === "Backspace") ? "trash" : "";
     if (doing && event.target !== filterRef.current && !picking.active && !event.ctrlKey && !event.altKey && !event.shiftKey && (!event.metaKey || event.key === "Backspace")) {
