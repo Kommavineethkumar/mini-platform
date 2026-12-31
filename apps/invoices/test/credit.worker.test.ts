@@ -40,6 +40,10 @@ const get = (id: string) => run("invoices.get.v1", { id });
 const kept = (): string => JSON.stringify([...host.kv].filter(([k]) => !k.startsWith("undo:")).map(([k, v]) => [k, k === "book" ? { ...(v as object), rev: 0 } : v]).sort(([a], [b]) => String(a).localeCompare(String(b))));
 
 describe("making one", () => {
+  it("says that an invoice of nothing has nothing to take back, and names no credit note", async () => {
+    const id = await sent({ discountPercent: 100 });
+    expect(await refusal("invoices.credit.v1", { id })).toBe("conflict: 2026-001 comes to nothing, so there is nothing to take back.");
+  });
   it("takes back a part, says what is left, and is a paper of its own", async () => {
     const id = await sent(), r = await run("invoices.credit.v1", { number: "2026-001", lines: [{ line: 2, quantity: 1 }], reason: "One came back damaged" });
     expect(r).toMatchObject({ message: "Made credit note CN-001 for 2026-001.", detail: "€52.50. €1,252.50 is still to pay." });

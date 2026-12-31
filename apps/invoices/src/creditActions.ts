@@ -130,6 +130,7 @@ export function creditActions({ pick, newId, assists, undoing }: Shared) {
           const there = notes.find((n) => n.date === date && n.reason === reason && sameAsked(n, rest, input.lines));
           if (there) return { creditNote: creditOut(there), invoice: invoiceOut(inv, details, now), message: `${there.number} takes that back already.`, already: true, undo: null };
         }
+        if (!rowOf(inv).total) throw refuse(`${inv.number} comes to nothing, so there is nothing to take back.`, "conflict");
         if (dueOf(rowOf(inv)) === 0) throw refuse(`All of ${inv.number} is taken back already, with ${numbersOf(inv)}.`, "conflict");
         const taken = takeBack(inv, notes, wantedFrom(inv, rest, input?.lines));
         if (!taken.lines.length) throw refuse("Say how much of which line to take back.");
