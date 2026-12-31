@@ -74,3 +74,12 @@ it("whoever has the app is told what is new in it", async () => {
   const { html } = await makeReady("contracts");
   expect(newsOf(html.replaceAll("renewsOn(r) {", "later(r) {"), html).comes).toEqual(["A contract you keep goes on to its next year by itself"]);
 });
+
+it("what a supplier costs a year leaves out a contract that is cancelled, as the line at the top does", () => desk("contracts", async (by) => {
+  const add = (contract: string, yearlyCost: number, plan: string) => by.kept.contracts?.add({ contract, supplier: by.kept.suppliers?.all().find((s) => s.name === "New Power")?.id, yearlyCost, renewsOn: day(60), daysOfNotice: 30, plan });
+  by.kept.suppliers?.add({ name: "New Power" });
+  add("Shop", 800, "Keep");
+  add("Old shop", 500, "Cancel");
+  await by.press("Suppliers");
+  expect(by.rows().find((x) => x.includes("New Power"))).toContain("$800 a year");
+}));
