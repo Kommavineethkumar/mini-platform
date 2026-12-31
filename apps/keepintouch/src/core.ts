@@ -177,8 +177,9 @@ function detailFields(kind: DetailKind, list: readonly Detail[]): Reach {
 }
 /** The list beside a first one that was changed where only that is known: it takes the place of the one that was first. */
 function withFirst(list: readonly Detail[], value: string | undefined): Detail[] {
-  const at = value === undefined ? 1 : list.findIndex((d) => d.value === value);
-  return at >= 0 ? list.slice(at) : value === undefined ? [] : [{ ...list[0], value }, ...list.slice(1)];
+  const others = list.slice(1);
+  // One that stands further down comes to the front with its own label.
+  return value === undefined ? others : [list.find((d) => d.value === value) ?? { ...list[0], value }, ...others.filter((d) => d.value !== value)];
 }
 const without = <T extends Reach>(p: T, kind: DetailKind): T => { const next = { ...p }; delete next[kind]; delete next[DETAILS[kind].all]; return next; };
 /** Someone whose first number and list agree, whoever wrote them. */

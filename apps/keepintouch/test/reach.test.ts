@@ -59,6 +59,11 @@ describe("several numbers of a person", () => {
     await run("keepintouch.person.update.v1", { id, phones: [] });
     expect(await contact(id)).toEqual({ email: "e@a.test" });
   });
+  it("keep the others when one of them is made the first", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Ann", phones: [{ value: "1", label: "home" }, { value: "2", label: "work" }, { value: "3", label: "mobile" }] });
+    await run("keepintouch.person.update.v1", { id, phone: "3" });
+    expect(await contact(id)).toEqual({ phone: "3", phones: [{ value: "3", label: "mobile" }, { value: "2", label: "work" }] });
+  });
   it("say what is wrong by name, and are never in a list or the parts that lists read", async () => {
     await expect(run("keepintouch.person.add.v1", { name: "Ann", phones: "1" })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("phones") });
     await expect(run("keepintouch.person.add.v1", { name: "Ann", emails: Array.from({ length: 13 }, (_, i) => `${i}@a.test`) })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("12 emails") });
