@@ -354,6 +354,11 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
         writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
       }
     }
+    // What was trashed out of a folder goes back into that folder, whatever its name is by then. Only the folder counts: a path like the item's own is another file now.
+    for (const row of await trashRows(ctx)) {
+      const old = row.home ?? row.from, folder = parentPath(old), now = folder && moved(folder);
+      if (!row.placeUnknown && now !== folder) writes.push(kv.set(ctx, TRASH_PREFIX + row.id, { ...row, home: joinPath(now, leafOf(old)) }));
+    }
     return !(await Promise.allSettled(writes)).some(result => result.status === "rejected");
   } catch {
     return false;
@@ -497,7 +502,7 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
   if (typeof id !== "string" || !TRASH_ID.test(id)) throw gone();
   const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id) ?? await strayItem(ctx, id);
   if (!item || item.id !== id) throw gone();
-  const from = requireItemPath(item.from, "That item is no longer in Trash.");
+  const from = requireItemPath(item.from, "That item is no longer in Trash."), home = item.home === undefined ? from : requireItemPath(item.home, "That item is no longer in Trash.");
   const name = item.name;
   if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
   const slot = `${TRASH_DIR}/${item.id}`, at = `${slot}/${name}`;
@@ -508,7 +513,7 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     throw gone();
   }
-  return { item, from, name, slot, at, held };
+  return { item, from, home, name, slot, at, held };
 }
 
 /** A new place in Trash. Each item gets its own folder, so two items with one name never meet. */
@@ -890,20 +895,20 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   },
 
   async "files.trash.restore.v1"(input, ctx) {
-    const { item, from, name, slot, held } = await heldInTrash(ctx, input?.id);
-    const folder = parentPath(from);
+    const { item, from, home, name, slot, held } = await heldInTrash(ctx, input?.id);
+    const folder = parentPath(home);
     if (folder) {
       const parent = await stat(ctx, folder);
       if (parent.exists && parent.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${folder} is no longer a folder. It is still in Trash.`);
       if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
     }
-    const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
+    const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(home), held.kind ?? item.kind);
     await Promise.all([followMark(ctx, `${slot}/${name}`, path), followCollection(ctx, `${slot}/${name}`, path)]);
     try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
-    return { path, from, keptBoth: path !== from, undo: undoFromTrash(path) };
+    return { path, from, keptBoth: path !== home, undo: undoFromTrash(path) };
   },
 
   async "files.trash.empty.v1"(_input, ctx) {

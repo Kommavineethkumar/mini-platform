@@ -13,7 +13,7 @@ const readable = (value: unknown): value is TrashItem => {
     typeof item.from === "string" && typeof item.kind === "string" && typeof item.trashedAt === "number";
 };
 /** Where it was, as the row says it. */
-const placeOf = (item: TrashItem) => item.placeUnknown ? "Its old place is not known" : `from ${folderOf(item.from)}`;
+const placeOf = (item: TrashItem) => item.placeUnknown ? "Its old place is not known" : `from ${folderOf(item.home ?? item.from)}`;
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) || "the workspace folder";
 /** More than this and a field to find one by its name or folder shows. */
 const FIND_FROM = 8;
@@ -81,7 +81,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
     if (typeof out?.path !== "string" || !out.path || out.from !== item.from) throw new Error("Files could not confirm this item was put back. Check the folder before trying again.");
     setItems((rows) => rows?.filter((row) => row.id !== item.id));
     mini.ui.toast(item.placeUnknown ? `Put back in the workspace folder as ${out.path}` : out.keptBoth
-      ? `Put back as ${out.path}, because ${item.from} is in use now`
+      ? `Put back as ${out.path}, because ${item.home ?? item.from} is in use now`
       : `Put back ${out.path}`);
     onRestored(out.path);
   });
@@ -96,7 +96,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
 
   const count = items?.length ?? 0;
   const wanted = query.trim().toLocaleLowerCase();
-  const found = items?.filter((item) => !wanted || item.name.toLocaleLowerCase().includes(wanted) || folderOf(item.from).toLocaleLowerCase().includes(wanted));
+  const found = items?.filter((item) => !wanted || item.name.toLocaleLowerCase().includes(wanted) || folderOf(item.home ?? item.from).toLocaleLowerCase().includes(wanted));
   // A row put back takes its button with it: focus goes to the row that took its place, and to the list once Trash is empty.
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
