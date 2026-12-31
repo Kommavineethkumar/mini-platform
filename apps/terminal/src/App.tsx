@@ -963,9 +963,9 @@ export function App() {
       if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
       else if (ptyTaken()) { setHeld("close"); return false; } // the shell can't be hung up, so its pane and scrollback stay
       else {
-        // One that ended while Mini was away is gone from the host already.
+        // One that ended while Mini was away, or that another Terminal closed, is gone from the host already.
         const over = live.current.get(id);
-        if (!(over?.away && over.ended)) try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+        if (!(over?.away && over.ended)) try { await mini.pty.kill(id); } catch (e) { if ((e as { code?: unknown } | null)?.code !== "not_found") { setError(explain(e)); return false; } }
         closedIds.current.add(id);
       }
       live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);
@@ -1043,8 +1043,15 @@ export function App() {
     for (const id of ids) await close(id);
     return Math.min(MAX_CLOSED, was.filter((k) => !tabsRef.current.some((t) => t.key === k)).length);
   };
+  const restarting = useRef(new Map<string, Promise<void>>());
   /** A new shell where this one was, in its folder and by its name. It is closed first, so its pane waits as a stopped one until the new shell is there. */
-  const restart = async (id: string) => {
+  const restart = (id: string): Promise<void> => {
+    // Pressed twice before the host has answered: it is one new shell.
+    const work = restarting.current.get(id) ?? restartNow(id).finally(() => { restarting.current.delete(id); });
+    restarting.current.set(id, work);
+    return work;
+  };
+  const restartNow = async (id: string) => {
     if (ptyTaken()) { setHeld("start"); return; }
     if (!endedRef.current.has(id)) {
       const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName;

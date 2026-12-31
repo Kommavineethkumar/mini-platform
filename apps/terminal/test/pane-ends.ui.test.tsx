@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+// A shell that is over, in a tab or in one pane of a split: closing it, starting it again and naming it.
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+interface Listed { id: string; status: string; cwd?: string; customName?: string; exitCode?: number }
+const fixture = vi.hoisted(() => ({
+  sessions: [] as Listed[], stored: {} as Record<string, unknown>, themes: [] as (string | undefined)[],
+  spawn: vi.fn<(args: Record<string, unknown>) => Promise<{ id: string; cwd?: string }>>(), kill: vi.fn<(id: string) => Promise<void>>(), rename: vi.fn<(id: string, name: string | null) => Promise<void>>(), said: vi.fn(),
+}));
+
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    theme: "light", settings: {}, view: { slot: "pane" }, visible: true, wsUrl: () => "ws://127.0.0.1:1",
+    on: () => () => {}, handle: () => () => {},
+    onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
+    pty: { snapshot: vi.fn(), rename: fixture.rename, spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: fixture.kill },
+    kv: { get: async (key: string) => fixture.stored[key], set: async (key: string, v: unknown) => { fixture.stored[key] = v; }, delete: async () => {} },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: fixture.said },
+    updateSettings: vi.fn(async () => {}),
+  },
+}));
+vi.mock("../src/live", async (actual) => {
+  const m = await actual<typeof import("../src/live")>();
+  class Pane {
+    id = ""; accepting = true; ended = false; resumeAt: number | null = null; focus = vi.fn();
+    term = { getSelection: () => "", cols: 80, rows: 24 };
+    constructor(_: unknown, o: { scheme?: string }) { fixture.themes.push(o.scheme); }
+    bind(id: string) { this.id = id; }
+    fullText() { return ""; } insert() {} type() {} preloadFind() {} find() { return Promise.resolve(false); } clearFind() {}
+    place() {} show() {} hide() {} safeFit() {} scheduleFit() {} apply() {} dispose() {}
+  }
+  return { ...m, LiveSession: Pane };
+});
+vi.mock("../src/ptylink", () => ({ PtyLink: class {} }));
+
+const { App } = await import("../src/App");
+const root = document.createElement("div");
+const gone = (id: string) => Object.assign(new Error(`terminal session ${id} not found`), { code: "not_found" });
+/** As the host does it: one that runs is stopped, one that ended is forgotten, one it does not know is refused. */
+const kill = async (id: string) => { if (!fixture.sessions.some((s) => s.id === id)) throw gone(id); fixture.sessions = fixture.sessions.filter((s) => s.id !== id); };
+const start = async (layout: unknown, sessions: Listed[], extra: Record<string, unknown> = {}) => {
+  let n = 0;
+  fixture.kill.mockImplementation(kill);
+  fixture.rename.mockImplementation(async (id) => { if (!fixture.sessions.some((s) => s.id === id)) throw gone(id); });
+  fixture.spawn.mockImplementation(async (a) => { const id = `new${++n}`, cwd = (a.cwd as string) || "/w"; fixture.sessions = [...fixture.sessions, { id, status: "running", cwd, ...(a.name ? { customName: a.name as string } : {}) }]; return { id, cwd }; });
+  fixture.sessions = sessions;
+  fixture.stored = { "layout/v1": layout, ...extra };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
+};
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); fixture.themes = []; for (const f of [fixture.spawn, fixture.kill, fixture.rename, fixture.said]) f.mockReset(); });
+
+const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
+const button = (label: string) => {
+  const b = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.startsWith(label));
+  if (!b) throw new Error(`no "${label}"`);
+  return b;
+};
+const press = async (label: string) => { await act(async () => { button(label).click(); }); };
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+const one = (id: string, name = "") => ({ key: `t-${id}`, name, layout: { kind: "pane", id }, focus: id });
+const over = (id: string): Listed => ({ id, status: "exited", exitCode: 0, cwd: "/w/a" });
+
+it("closes a tab whose shell another window let go of already", async () => {
+  await start({ tabs: [one("a"), one("b")], active: "t-a", schemes: {} }, [over("a"), { id: "b", status: "running", cwd: "/w/b" }]);
+  await vi.waitFor(() => button("Close tab"));
+  // The other window closed it: the host forgot it, and this one was not told.
+  fixture.sessions = fixture.sessions.filter((s) => s.id !== "a");
+  await press("Close tab");
+  await settle();
+  expect(tabs()).toHaveLength(1);
+  expect(root.textContent).not.toContain("not found");
+});
+
+it("starts one shell when Start again here is pressed twice", async () => {
+  await start({ tabs: [one("a")], active: "t-a", schemes: {} }, [over("a")]);
+  await vi.waitFor(() => button("Start again here"));
+  const answers: (() => void)[] = [];
+  fixture.kill.mockImplementation((id) => new Promise<void>((done, no) => { answers.push(() => { kill(id).then(done, no); }); }));
+  await press("Start again here");
+  await press("Start again here");
+  for (const answer of answers) { await act(async () => { answer(); }); await settle(); }
+  expect(fixture.spawn).toHaveBeenCalledTimes(1);
+  expect(tabs()).toHaveLength(1);
+  expect(root.textContent).not.toContain("not found");
+});
