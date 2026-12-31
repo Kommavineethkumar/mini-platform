@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Market till: the day as it is now, and prices in a currency without cents.
 import { afterEach, expect, it, vi } from "vitest";
+import split from "../src/core/ready/pages/split";
 import till from "../src/core/ready/pages/till";
 import { use } from "./readyHands";
 
@@ -41,3 +42,23 @@ it("in yen, two of a thing cost twice what one is said to cost", () => use(till,
   by.type("#currency", "EUR");
   expect(by.text("#shelf")).toContain("€2.50");
 }, { "app:currency": "USD", "app:products": [saft], "app:sales": [] }));
+
+it("in Kuwaiti dinar, prices, change and the takings have three decimals", () => use(till, async (by) => {
+  await by.press("Edit Juice");
+  by.type("#p-price", "1.255");
+  await by.send("#edit-form");
+  await by.press("Till");
+  await by.press("Juice, KWD\u00a01.255");
+  await by.press("One Juice more");
+  await by.press("Add KWD\u00a05.000");
+  expect([by.text("#total"), by.text("#back-sum")]).toEqual(["KWD\u00a02.510", "KWD\u00a02.490"]);
+}, { "app:currency": "KWD", "app:view": "products", "app:products": [saft], "app:sales": [] }));
+
+// "1.234" is a thousand and more where the comma stands before the cents, so the app may not write 1 dinar and 234 fils that way.
+it.each([["till", till], ["split", split]] as const)("%s reads back what it writes into a field itself", (_id, page) => {
+  const from = page.html.indexOf("const THOUSANDS ="), code = page.html.slice(from, page.html.indexOf("\n}\n", from) + 3);
+  for (const place of ["en-US", "de-DE"]) {
+    const [read, inField] = new Function("unitOf", "now", `${code.replaceAll("toLocaleString()", `toLocaleString("${place}")`)}; return [read, inField];`)(() => 1000, () => ({})) as [(t: string) => number, (n: number) => string];
+    expect([1.234, 1234, 0.5].map((n) => read(inField(n)))).toEqual(page === split ? [1234, 1234000, 500] : [1.234, 1234, 0.5]);
+  }
+});

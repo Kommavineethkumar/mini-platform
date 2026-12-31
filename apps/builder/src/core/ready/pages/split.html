@@ -138,8 +138,8 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 <script>
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["costs", "even", "people"];
-const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
-const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "UAH", "TRY", "INR", "PKR", "BDT", "LKR", "JPY", "CNY", "KRW", "TWD", "SGD", "HKD", "MYR", "THB", "VND", "PHP", "IDR", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "ILS", "EGP", "MAD", "TND", "BRL", "MXN", "ARS", "CLP", "COP", "PEN", "NGN", "GHS", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", HU: "HUF", RO: "RON", TR: "TRY", IS: "ISK", UA: "UAH", PK: "PKR", BD: "BDT", LK: "LKR", TW: "TWD", HK: "HKD", MY: "MYR", TH: "THB", VN: "VND", PH: "PHP", ID: "IDR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD", OM: "OMR", JO: "JOD", IL: "ILS", EG: "EGP", MA: "MAD", TN: "TND", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", NG: "NGN", GH: "GHS", KE: "KES" };
 const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
@@ -198,6 +198,8 @@ function payments(g) {
 const spent = (g) => g.costs.filter((c) => !c.back).reduce((n, c) => n + c.amount, 0);
 /** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
 const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
+/** A number in a field, with the sign before the cents that is read back here. */
+const inField = (n) => ((1.5).toLocaleString().includes(",") ? String(n).replace(".", ",") : String(n));
 function read(text) {
   let t = String(text).replace(/[^\d.,-]/g, "");
   if (THOUSANDS.test(t)) t = t.replace(/[.,]/g, "");
@@ -303,13 +305,13 @@ function newFaces(more = []) {
 function change(c) {
   changing = c.id;
   $("what").value = c.what;
-  $("amount").value = String(c.amount / unitOf(now().cur));
+  $("amount").value = inField(c.amount / unitOf(now().cur));
   $("date").value = c.date;
   $("form-title").textContent = "Change this cost";
   $("save-cost").textContent = "Save";
   $("leave").hidden = false;
   uneven = !!c.own;
-  parts = Object.fromEntries(Object.entries(c.own || {}).map(([id, n]) => [id, String(n / unitOf(now().cur))]));
+  parts = Object.fromEntries(Object.entries(c.own || {}).map(([id, n]) => [id, inField(n / unitOf(now().cur))]));
   drawPicks(c.by, c.for);
   $("what").focus();
 }

@@ -142,8 +142,8 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 
 <script>
 const $ = (id) => document.getElementById(id);
-const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
-const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "UAH", "TRY", "INR", "PKR", "BDT", "LKR", "JPY", "CNY", "KRW", "TWD", "SGD", "HKD", "MYR", "THB", "VND", "PHP", "IDR", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "ILS", "EGP", "MAD", "TND", "BRL", "MXN", "ARS", "CLP", "COP", "PEN", "NGN", "GHS", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", HU: "HUF", RO: "RON", TR: "TRY", IS: "ISK", UA: "UAH", PK: "PKR", BD: "BDT", LK: "LKR", TW: "TWD", HK: "HKD", MY: "MYR", TH: "THB", VN: "VND", PH: "PHP", ID: "IDR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD", OM: "OMR", JO: "JOD", IL: "ILS", EG: "EGP", MA: "MAD", TN: "TND", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", NG: "NGN", GH: "GHS", KE: "KES" };
 const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 

@@ -60,3 +60,18 @@ it("shows what one costs with the parts of a cent that the sum is made of", () =
   by.type("#currency", "JPY");
   expect(by.text(".goods td")).toBe("Flyers|1000|¥0.025|¥25|Poster|1|¥12.5|¥13");
 }, { "app:invoices": [old("1", "A-1", "2026-12-20", { lines: [{ what: "Flyers", qty: 1000, price: 0.025 }, { what: "Poster", qty: 1, price: 12.5 }] })] }));
+
+it("can be in forint, riyal or dinar, and a dinar has three decimals", () => use(invoice, async (by) => {
+  by.type("#currency", "KWD");
+  by.type("#tax", "5");
+  expect(by.text(".sums dd")).toBe("KWD\u00a012.345|KWD\u00a00.617|KWD\u00a012.962");
+  for (const cur of ["HUF", "SAR", "MYR"]) { by.type("#currency", cur); expect(by.text(".sums dd.all")).toContain(cur); }
+}, { "app:invoices": [old("1", "A-1", "2026-12-20", { lines: [{ what: "Dates", qty: 1, price: 12.345 }] })] }));
+
+it("writes 1.125 hours with a comma where that is how it is read", () => use({ ...invoice, html: invoice.html.replaceAll("toLocaleString()", 'toLocaleString("de-DE")') }, async (by) => {
+  expect(by.text(".goods td:nth-child(2)")).toBe("1,125");
+  const many = '[aria-label="How many, line 1"]', typed = by.every(many)[0]?.value ?? "";
+  // A press in the field that changes nothing leaves the sum as it was.
+  by.type(many, typed);
+  expect(by.text(".sums dd.all")).toBe("$112.50");
+}, { "app:invoices": [old("1", "A-1", "2026-12-20", { lines: [{ what: "Work", qty: 1.125, price: 100 }] })] }));
