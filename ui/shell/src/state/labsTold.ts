@@ -371,7 +371,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   designpick: {
     sentence: "The Agent gets your note with the HTML, styles, nearby text and a picture of up to five parts, as a draft you can read before sending. Private tabs are never read, and what you typed into the page is left out.",
-    where: "Browser menu: \"Point out part of page to the Agent…\"",
+    where: "Browser menu: \"Point out part of the page to the agent…\"",
   },
   deskhour: {
     sentence: "It lists your next event, the pane waiting on you, a break when one is due and notes you left, each opened with one press. The light follows this device's clock. Nothing runs by itself or is loaded from the network.",
