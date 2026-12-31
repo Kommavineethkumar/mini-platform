@@ -116,6 +116,7 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
   }
 }
 
+const GONE = () => new Error("The microphone was disconnected. What was recorded before is kept. Plug it in, then go on recording.");
 /** A recording in parts where this frame has the microphone itself: the next recorder starts on the same stream before the last one stops. */
 export async function startPartsDirect(o: PartsOptions): Promise<PartsRecording> {
   const stream = await openMic(o.deviceId), mime = pickMime(), began = Date.now();
@@ -125,7 +126,11 @@ export async function startPartsDirect(o: PartsOptions): Promise<PartsRecording>
     rec.start(250);
     return { rec, chunks, at: Date.now(), peak: 0 };
   };
-  let now = begin(), order: Promise<void> = Promise.resolve(), over = false;
+  const release = () => { for (const t of stream.getTracks()) t.stop(); };
+  let now: ReturnType<typeof begin>;
+  // A recorder that does not start must not leave the microphone on.
+  try { now = begin(); } catch (e) { release(); throw e; }
+  let order: Promise<void> = Promise.resolve(), over = false;
   const hand = (r: typeof now) => {
     const durationMs = Date.now() - r.at, type = r.rec.mimeType || mime || "audio/webm";
     const done = new Promise<void>((ok) => { r.rec.onstop = () => ok(); try { r.rec.stop(); } catch { ok(); } });
@@ -138,12 +143,18 @@ export async function startPartsDirect(o: PartsOptions): Promise<PartsRecording>
     o.onRaw(raw);
     const long = Date.now() - now.at;
     if (Date.now() - began >= o.maxMs) end("max");
-    else if (long >= o.partMs && (raw <= Math.max(0.006, now.peak * 0.12) || long >= o.partMs * 1.6)) { const was = now; now = begin(); void hand(was); }
+    // The microphone went (unplugged, or its system took it back): nothing more is recorded, so it must not look as if.
+    else if (stream.getAudioTracks().some((t) => t.readyState === "ended") || now.rec.state === "inactive") end("error", GONE());
+    else if (long >= o.partMs && (raw <= Math.max(0.006, now.peak * 0.12) || long >= o.partMs * 1.6)) {
+      const was = now;
+      try { now = begin(); } catch (e) { end("error", e as Error); return; }
+      void hand(was);
+    }
   });
-  const end = (why: "stop" | "max") => {
+  const end = (why: "stop" | "max" | "error", e?: Error) => {
     if (over) return;
     over = true;
-    void hand(now).then(() => o.onEnd(why), (e) => o.onEnd("error", e as Error)).finally(() => { meter.stop(); for (const t of stream.getTracks()) t.stop(); });
+    void hand(now).then(() => o.onEnd(why, e), (e) => o.onEnd("error", e as Error)).finally(() => { meter.stop(); release(); });
   };
   return { stop: () => end("stop") };
 }
