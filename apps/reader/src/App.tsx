@@ -10,6 +10,7 @@ import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Menu, FindAll, StudyPanel, FindPdf, Thumbnails } from "./later";
 import { Bar, Sidebar } from "./Chrome";
+import { RowGroups } from "./menuGroups";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
@@ -2073,6 +2074,7 @@ export function App() {
     (button ?? scroller.current)?.focus({ preventScroll: true });
   });
 
+  const menuRow = (icon: string, label: string, run: () => void, keys?: string) => <button type="button" role="menuitem" aria-keyshortcuts={keys} onClick={() => { setPopover(""); run(); }}><Icon name={icon} size={14} />{label}</button>;
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
@@ -2147,28 +2149,35 @@ export function App() {
           {makeApp && notesHasSelection && <button type="button" role="menuitem" disabled={!model} onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-          {refs.list && <button type="button" role="menuitem" onClick={() => { setPopover(""); refs.show(); }}><Icon name="list" size={14} />References</button>}
           {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
-          {!cover.on && !draw.on && fill.row(() => setPopover(""))}
-          {!fill.on && !draw.on && cover.row(() => setPopover(""))}
-          {!fill.on && !cover.on && draw.row(() => setPopover(""))}
           {aloud.on && !recall.round && <AloudRow s={s} selection={notesHasSelection} onStart={() => { setPopover(""); aloud.start(notesHasSelection); }} onProblem={(t) => { setPopover(""); setNotice(t); }} />}
-          {study.lab && <button type="button" role="menuitem" onClick={() => {
-            setPopover("");
-            if (visibleReviewTools) closeReviewTools(visibleReviewTools);
-            study.setOpen(true);
-          }}><Icon name="layers" size={14} />{study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}{team?.fresh ? ` (${team.fresh} new)` : ""}</button>}
-          {pass?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); pass.row?.run(); }}><Icon name="edit" size={14} />{pass.row.label}</button>}
-          {sitting?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); sitting.row?.run(); }}><Icon name="flag" size={14} />{sitting.row.label}</button>}
-          {echoes?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); echoes.row?.run(); }}><Icon name="note" size={14} />{echoes.row.label}</button>}
-          {cut?.row && <button type="button" role="menuitem" aria-keyshortcuts="X" onClick={() => { setPopover(""); cut.row?.run(); }}><Icon name="edit" size={14} />{cut.row.label}</button>}
-          {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
-          {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="beside" size={14} />Keep this page beside</button>}
-          {labs.on.blanks && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("blanks"); }}><Icon name="edit" size={14} />Blanks in this form</button>}
-          {labs.on.compare && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("compare"); }}><Icon name="split" size={14} />Compare with another version…</button>}
-          {labs.on.facts && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("facts"); }}><Icon name="list" size={14} />Dates, amounts and duties</button>}
-          {labs.on.tables && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("tables"); }}><Icon name="grid" size={14} />Tables in this PDF</button>}
-          {labs.on.terms && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("terms"); }}><Icon name="book" size={14} />Terms in this PDF</button>}
+          <RowGroups groups={[
+            { id: "write", label: "Write and mark", icon: "edit", rows: [
+              !cover.on && !draw.on && fill.row(() => setPopover("")),
+              !fill.on && !draw.on && cover.row(() => setPopover("")),
+              !fill.on && !cover.on && draw.row(() => setPopover("")),
+              labs.on.blanks && menuRow("edit", "Blanks in this form", () => labs.open("blanks")),
+            ] },
+            { id: "study", label: `Study and keep${team?.fresh ? ` (${team.fresh} new)` : ""}`, icon: "layers", rows: [
+              study.lab && menuRow("layers", `${study.study.excerpts.length || team?.fresh ? "Study this PDF" : "Start studying this PDF"}${team?.fresh ? ` (${team.fresh} new)` : ""}`, () => {
+                if (visibleReviewTools) closeReviewTools(visibleReviewTools);
+                study.setOpen(true);
+              }),
+              pass?.row && menuRow("edit", pass.row.label, pass.row.run),
+              sitting?.row && menuRow("flag", sitting.row.label, sitting.row.run),
+              echoes?.row && menuRow("note", echoes.row.label, echoes.row.run),
+              cut?.row && menuRow("edit", cut.row.label, cut.row.run, "X"),
+              labs.on.beside && menuRow("beside", "Keep this page beside", () => labs.open("beside")),
+            ] },
+            { id: "find", label: "Look things up in it", icon: "list", rows: [
+              refs.list && menuRow("list", "References", refs.show),
+              labs.on.facts && menuRow("list", "Dates, amounts and duties", () => labs.open("facts")),
+              labs.on.tables && menuRow("grid", "Tables in this PDF", () => labs.open("tables")),
+              labs.on.terms && menuRow("book", "Terms in this PDF", () => labs.open("terms")),
+              labs.on.compare && menuRow("split", "Compare with another version…", () => labs.open("compare")),
+            ] },
+          ]} />
+          {team?.row && menuRow("users", team.row.label, team.row.run)}
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");

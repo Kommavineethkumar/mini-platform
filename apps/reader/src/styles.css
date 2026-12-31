@@ -168,6 +168,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 /* As wide as its longest row at every text size; one that still has to wrap gets the height of its lines. */
 .pop.more { width: min(max(250px, calc(var(--fs-body) * 19.5)), calc(100% - 20px)); }
+/* A menu taller than the pane scrolls in itself: its last rows were past the edge, where no pointer reached them. */
+.pop.more > .lg-body { max-height: calc(100vh - 54px - var(--bar-more) - var(--sp-3)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
+.pop.more > .lg-body > * { flex: none; }
 /* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
 .pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
 .stepper button, .segs button { height: max(24px, var(--seg-h)); min-width: max(28px, var(--seg-h)); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
@@ -175,6 +178,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
 .pop.more button > svg { flex: none; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
+/* The name of a group of rows (menuGroups.tsx) is the kit's menu row, whose accent colours are for another kind of menu. */
+.pop.more button.mi.mi-group-head:is(:hover, :focus-visible), .pop.more button.mi.mi-group-head:is(:hover, :focus-visible) * { color: inherit !important; }
+.pop.more .mi-group-rows { display: flex; flex-direction: column; gap: 1px; }
 .stepper button:disabled { opacity: var(--op-disabled); }
 .pop.more button:disabled { opacity: var(--op-disabled); }
 /* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
