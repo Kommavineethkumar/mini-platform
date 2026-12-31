@@ -9,7 +9,7 @@ import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
 import { Bin } from "./Bin";
 import { History } from "./History";
 import { SORTS, passwordAt, changedAgo, changedAt, isOldLogin, byName, sortItems, type Sort } from "./age";
-import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
+import { changeFromParams, changedSince, isKept, keptFor, keptForEach, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { besideParams, loginFromParams } from "./beside";
 import { codeBegun, type CodeDraft } from "./codeDraft";
@@ -1277,8 +1277,9 @@ export function App() {
   const copiesHere = detail && vault.status === "unlocked" && !isChanging ? keptFor(detail, vault.items) : [];
   const unfinished = useMemo(() => {
     if (vault.status !== "unlocked" || !vault.items.some(isKept)) return undefined;
+    const each = keptForEach(vault.items);
     for (const login of vault.items) {
-      const copies = keptFor(login, vault.items).filter(copy => !quietCopies.has(copy.id) && !changedSince(login, copy));
+      const copies = each(login).filter(copy => !quietCopies.has(copy.id) && !changedSince(login, copy));
       if (copies.length) return { login, copies };
     }
   }, [vault, quietCopies]);

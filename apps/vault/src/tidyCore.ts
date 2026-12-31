@@ -2,7 +2,7 @@
 // that helps. All of it is worked out from what the list already shows (names, sites, usernames, dates) and from what Mini says
 // about each password (healthCore.ts). Vault never sees a saved password.
 import { changedAgo, passwordAt } from "./age";
-import { changedSince, isKept, keptFor, siteHost } from "./changeCore";
+import { changedSince, isKept, keptForEach, siteHost } from "./changeCore";
 import { siteLabel, type Item } from "./core";
 import { sameLogin, sharedAmong, standing, STRENGTH, WHY, type Rated, type Standing } from "./healthCore";
 
@@ -57,9 +57,9 @@ export function tidyGroups(items: Item[], reused: ReadonlyMap<string, string[]>,
   const add = (kind: TidyKind, press: TidyPress, title: string, why: string, about: Item[]) =>
     rows.push({ key: `${kind}:${about.map(item => item.id).sort().join(",")}`, kind, press, title, why, items: about });
 
-  const claimed = new Set<string>();
+  const claimed = new Set<string>(), keptFor = keptForEach(items);
   for (const login of logins) {
-    const copies = keptFor(login, items);
+    const copies = keptFor(login);
     for (const copy of copies) claimed.add(copy.id);
     const newest = newestFirst(copies)[0];
     if (newest) rows.push({

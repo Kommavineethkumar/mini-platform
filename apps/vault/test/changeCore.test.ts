@@ -1,7 +1,7 @@
 // What "Change password" may offer to save. Mini's `saveLogin` finds the login by site and sign-in name (vault_cap.rs), so each
 // case that could reach another login, or make a second one, is refused here.
 import { describe, expect, it } from "vitest";
-import { changeFromParams, changedSince, isKept, keptFor, keptName, passwordPageUrl, savedId, saveTarget, siteHost } from "../src/changeCore";
+import { changeFromParams, changedSince, isKept, keptFor, keptForEach, keptName, passwordPageUrl, savedId, saveTarget, siteHost } from "../src/changeCore";
 import type { Item } from "../src/core";
 
 const login = (id: string, site: string | undefined, username?: string): Item => ({ id, name: `Login ${id}`, kind: "login", site, username, hasTotp: false });
@@ -86,4 +86,21 @@ describe("the copy of a new password kept in the vault", () => {
     expect(changedSince({ ...mine, updatedAt: 5 }, note("a", base))).toBe(false);
     expect(changedSince({ ...mine, updatedAt: 6 }, { ...note("a", base), updatedAt: undefined })).toBe(false);
   });
+});
+
+it("finds the copies of every login as it does for one, and reads each name a few times however many logins there are", () => {
+  let read = 0;
+  const make = (id: string, kind: string, name: string, username?: string): Item => ({ id, kind, username, hasTotp: false, get name() { read++; return name; } });
+  const items = [make("a", "login", "Bank", "ava"), make("b", "login", "Mail", "ava"), make("c", "login", "Mail", "ava"), make("d", "login", "Shop")];
+  for (const login of items.slice(0, 4)) items.push(make(`n${login.id}`, "note", keptName(login, items), undefined));
+  items.push(make("n2", "note", keptName(items[0] as Item, items)));
+  const each = keptForEach(items);
+  for (const item of items) expect(each(item)).toEqual(keptFor(item, items));
+  expect(each(items[0] as Item).map(i => i.id)).toEqual(["na", "n2"]);
+  expect(each(items[1] as Item)).toEqual([]);
+  const many = Array.from({ length: 400 }, (_, i) => make(`l${i}`, "login", `Login ${i}`, "ava"));
+  read = 0;
+  const all = keptForEach(many);
+  for (const login of many) all(login);
+  expect(read).toBeLessThan(400 * 5);
 });
