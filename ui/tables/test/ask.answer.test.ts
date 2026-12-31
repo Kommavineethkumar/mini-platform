@@ -150,6 +150,11 @@ describe("groups", () => {
     const long = raw([...Array.from({ length: 1000 }, (_, i) => 1e18 + (i % 2) * 128), ...Array.from({ length: 30 }, (_, i) => 1e18 + i * 128)], { decimals: 0 });
     expect(labels(long, { measure: rows, by: { column: 0 }, only: [] }).reduce((n, [, v]) => n + (v ?? 0), 0)).toBe(1030);
   });
+  it("names ranges of very small numbers apart", () => {
+    const tiny = raw(Array.from({ length: 41 }, (_, i) => i * 5e-9), { decimals: 9 });
+    const names = labels(tiny, { measure: { of: "rows" }, by: { column: 0 }, only: [] }).map((l) => l[0]);
+    expect([names.length, names[0], names[4], names[9]]).toEqual([10, "0 to 0.00000002", "0.00000008 to 0.0000001", "0.00000018 to 0.0000002"]);
+  });
   it("keeps the edges of small ranges round", () => {
     const sheet = one(number("pH", 2), Array.from({ length: 60 }, (_, i) => (i / 100).toFixed(2)));
     expect(labels(sheet, { measure: { of: "rows" }, by: { column: 0 }, only: [] }).map((l) => l[0])).toEqual(["0 to 0.1", "0.1 to 0.2", "0.2 to 0.3", "0.3 to 0.4", "0.4 to 0.5", "0.5 to 0.6"]);
