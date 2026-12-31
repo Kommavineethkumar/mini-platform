@@ -115,11 +115,11 @@ import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { RemixLine, useRemixLab, type RemixHooks } from "./RemixLine";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
-import { PLAN_ID, planOf, type Plan } from "./hostPlan";
+import { goTo, PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
-import { LEAD_ID, leadOf, type Lead } from "./lead";
+import { LEAD_ID, leading, leadOf, type Lead } from "./lead";
 import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
-import { FLOOR_ID, floorOf, type Floor } from "./floor";
+import { FLOOR_ID, floorOf, handedBack, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
 import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
@@ -5248,13 +5248,29 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     phaseSay.current = setTimeout(() => setSaid(phase === "live" ? SESSION_STARTED_SAID : SESSION_ENDED_SAID), 0);
   }, [running, ended, ready, live]);
 
-  const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
+  // A session that went live before may have ended with someone holding the floor, everyone following the host or its plan half way.
+  // Those were of that time: this one starts with the floor free, nobody led, and the same plan at its beginning.
+  const beginLive = useCallback(() => {
+    const { room: r, live: lv, me: self } = ctxRef.current;
+    if (r && !r.readOnly && lv?.snapshot()?.canStart) {
+      const all = r.entries(), now = roomNow(), had = { floor: floorOf(all), lead: leadOf(all), plan: planOf(all) };
+      const ops = [
+        ...(had.floor?.who ? [{ op: "set" as const, id: FLOOR_ID, value: handedBack(had.floor, self, now) }] : []),
+        ...(had.lead?.on ? [{ op: "set" as const, id: LEAD_ID, value: leading(had.lead, false, self, now) }] : []),
+        ...(had.plan && had.plan.now >= 0 ? [{ op: "set" as const, id: PLAN_ID, value: goTo(had.plan, -1, self, now) }] : []),
+      ];
+      // The session starts without it too: whoever hosts can take the floor back and move the plan as before.
+      if (ops.length > 0) track(r.batch(ops)).catch(() => {});
+    }
+    return lv?.start({ title: opening.title, kind: opening.kind });
+  }, [track, opening.title, opening.kind]);
+  const start = useCallback(() => host(beginLive(), START_FAILED), [host, beginLive]);
 
   // A start that failed says so in the place of the "not started" line, so that notice holds its button; it goes once the start is made.
   const [startingAgain, setStartingAgain] = useState(false);
   const startAgain = (e: MouseEvent) => {
     const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
-    const made = startingAgain ? undefined : ctxRef.current.live?.start({ title: opening.title, kind: opening.kind });
+    const made = startingAgain ? undefined : beginLive();
     if (!made) return;
     setStartingAgain(true);
     made.then((r) => { if (r.ok) setNotice((n) => (n?.text === START_FAILED ? null : n)); }, () => {});
