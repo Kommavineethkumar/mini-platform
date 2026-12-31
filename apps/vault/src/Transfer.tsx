@@ -46,7 +46,7 @@ function SkipList({ skipped, word }: { skipped: Skipped[]; word: ImportPlan["wor
 }
 
 type ImportStage =
-  | { step: "choose"; error?: string }
+  | { step: "choose"; error?: string; letGo?: boolean }
   | { step: "review"; plan: ImportPlan }
   | { step: "running"; done: number; of: number }
   | { step: "done"; outcome: Omit<ImportOutcome, "created">; reused: number }
@@ -103,7 +103,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
   }, []);
 
   useEffect(() => {
-    if (hideSignal > 0 && current.current.step === "review") { reading.current++; setStage({ step: "choose" }); }
+    if (hideSignal > 0 && current.current.step === "review") { reading.current++; setStage({ step: "choose", letGo: true }); }
   }, [hideSignal]);
 
   // Each step replaces the control that led to it, so focus moves to the new step: its file button, its Done, else the card.
@@ -210,6 +210,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       <p class="transfer-text">Choose the file your browser or password manager exported. Vault shows what it found before anything is saved.</p>
       <BringFiles label="Password file" accept=".csv,.txt,.tsv,.json,text/csv,text/plain,application/json" onFiles={files => void chosen(files)}
         hint="CSV from Chrome, Edge, Firefox, Safari, Apple Passwords, 1Password, Bitwarden, LastPass, Dashlane, KeePass, Proton Pass or NordPass, or JSON from Bitwarden." />
+      {stage.letGo && <p class="transfer-text" role="status">Vault was hidden, so it let go of the file and the passwords in it. Nothing was added. Choose the file again to go on.</p>}
       {stage.error && <p class="error" role="alert">{stage.error}</p>}
       <HowToExport />
       {last && <p class="transfer-note">{`Last import: ${importWords(last)}. `}<LinkButton size="inline" onClick={() => void askBack()}>Take them back</LinkButton></p>}
@@ -223,6 +224,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
         <SkippedRows skipped={plan.skipped} word={plan.word} />
       </>}
       {plan.extrasInNotes > 0 && <p class="transfer-text">{`${count(plan.extrasInNotes, "login has", "logins have")} extra addresses, sign-in names or fields. Vault keeps them in the login's notes.`}</p>}
+      {plan.madeNotes > 0 && <p class="transfer-text">{plan.madeNotes === 1 ? `1 ${plan.word} without a site or a password, such as a card or a door code, comes as a secure note. You can read it in Settings.` : `${plan.madeNotes} ${plan.word}s without a site or a password, such as cards and door codes, come as secure notes. You can read them in Settings.`}</p>}
       {plan.tags.length > 0 && <p class="transfer-text">{plan.tags.length === 1 ? `The folder or tag “${plan.tags[0]}” comes along as a tag.` : `${plan.tags.length} folders or tags come along as tags.`}</p>}
       {plan.leftBehind.length > 0 && <p class="transfer-text">{`${kindsWord(plan.leftBehind)} do not come along.`}</p>}
       {items.length > 0 && <p class="transfer-note">A login counts as already in your vault when its site and username match.</p>}

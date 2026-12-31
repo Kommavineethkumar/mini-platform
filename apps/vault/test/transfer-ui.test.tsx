@@ -213,6 +213,7 @@ it("drops a file that is waiting for review when the app is hidden", async () =>
   await act(async () => mock.handlers.visibility?.(true));
   await flush();
   expect(button("Add 4 logins")).toBeUndefined();
+  expect(cardText()).toContain("Vault was hidden, so it let go of the file and the passwords in it. Nothing was added.");
   expect(mock.create).not.toHaveBeenCalled();
 });
 

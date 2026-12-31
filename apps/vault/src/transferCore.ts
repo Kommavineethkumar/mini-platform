@@ -31,6 +31,8 @@ export interface ImportPlan {
   leftBehind: string[];
   /** How many logins have something added to their notes that Vault has no field for. */
   extrasInNotes: number;
+  /** How many of `notes` were no note in the file: a login without a site or a password, a card, an identity. */
+  madeNotes: number;
   /** The different folders and tags that what is added was in. Each becomes a tag. */
   tags: string[];
 }
@@ -77,9 +79,9 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   const taken = new Set(existing.flatMap(item => (item.kind === "login" && item.site ? [loginKey(item.site, item.username ?? "")] : [])));
   const takenNotes = new Set(existing.flatMap(item => (item.kind === "note" ? [item.name.trim().toLowerCase()] : [])));
   const seen = new Set<string>();
-  const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0, tags: [] };
+  const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0, madeNotes: 0, tags: [] };
   for (const entry of entries) {
-    const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
+    const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, takenNotes, seen) : planAsNote(entry, plan, takenNotes, seen, "not_login");
     if (reason) plan.skipped.push({ line: entry.line, label: shortLabel(entry.name || hostOf(entry.sites[0] ?? "") || (entry.sites[0] ?? "")), reason });
   }
   if (unclosedAt) plan.skipped.push({ line: unclosedAt, label: "", reason: "unreadable" });
@@ -88,12 +90,12 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   return { ok: true, plan };
 }
 
-function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: Set<string>): SkipReason | null {
+function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, takenNotes: Set<string>, seen: Set<string>): SkipReason | null {
   const { line, username, password, totp } = entry;
   const web = entry.sites.filter(s => !ODD_SITE.test(s));
   const [site, ...otherSites] = web;
-  if (!site) return entry.sites.length ? "odd_site" : "no_site";
-  if (!password.trim()) return "no_password";
+  if (!site) return entry.sites.length ? "odd_site" : planAsNote(entry, plan, takenNotes, seen, "no_site");
+  if (!password.trim()) return planAsNote(entry, plan, takenNotes, seen, "no_password");
   const name = entry.name || hostOf(site) || site;
   const extras = [...(otherSites.length ? [`Other addresses: ${otherSites.join(", ")}`] : []), ...entry.extras];
   const notes = [entry.notes, ...extras].filter(Boolean).join("\n");
@@ -107,6 +109,19 @@ function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen:
   if (extras.length) plan.extrasInNotes++;
   plan.logins.push({ line, name, site, username, password, ...(totp ? { totpSecret: totp } : {}), ...(notes ? { notes } : {}), ...(entry.tags.length ? { tags: entry.tags } : {}) });
   return null;
+}
+
+/**
+ * What Vault has no kind for is kept as a note a person can read, instead of being left behind: a password without a site (a router, a
+ * door), an entry with only notes, a card, an identity. One that holds nothing but a name, a site or a sign-in name is left out for `reason`.
+ */
+function planAsNote(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: Set<string>, reason: SkipReason): SkipReason | null {
+  const password = entry.password.trim() ? entry.password : "";
+  if (!password && !entry.totp && !entry.notes && !entry.extras.length) return reason;
+  const lines = [...entry.sites.map(s => `Site: ${s}`), ...(entry.username ? [`Username: ${entry.username}`] : []), ...(password ? [`Password: ${password}`] : []), ...(entry.totp ? [`2FA setup key: ${entry.totp}`] : []), ...entry.extras];
+  const skipped = planNote({ ...entry, name: entry.name || (entry.sites[0] && hostOf(entry.sites[0])) || entry.username || "Imported item", notes: lines.join("\n"), extras: entry.notes ? [entry.notes] : [] }, plan, taken, seen);
+  if (!skipped) plan.madeNotes++;
+  return skipped;
 }
 
 /** Mini never hands a note's text back, so one already in the vault is known by its name. */
@@ -140,7 +155,7 @@ export function skipSummary(skipped: Skipped[], word: ImportPlan["word"] = "row"
     if (!n) return [];
     const text = reason === "no_password" ? rows(n, "has no password", "have no password")
       : reason === "no_site" ? rows(n, "has no site address", "have no site address")
-      : reason === "not_login" ? rows(n, "is a card, an identity or something else Vault does not keep", "are cards, identities or other things Vault does not keep")
+      : reason === "not_login" ? rows(n, "is a card, an identity or something else with nothing in it that Vault can read", "are cards, identities or other things with nothing in them that Vault can read")
       : reason === "odd_site" ? rows(n, "has an address that is not a website", "have an address that is not a website")
       : reason === "empty_note" ? rows(n, "is a note with nothing in it", "are notes with nothing in them")
       : reason === "note_in_vault" ? `${n} ${n === 1 ? "note has the name of one" : "notes have the names of ones"} already in your vault`

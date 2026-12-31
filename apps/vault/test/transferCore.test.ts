@@ -61,13 +61,14 @@ describe("reading a password export", () => {
     expect(p.skipped).toEqual([
       { line: 2, label: "No pass", reason: "no_password" },
       { line: 3, label: "Blank pass", reason: "no_password" },
-      { line: 4, label: "No site", reason: "no_site" },
       { line: 6, label: "short row", reason: "no_site" },
     ]);
+    expect(p.notes).toEqual([{ line: 4, name: "No site", text: "Username: ava\nPassword: secret" }]);
+    expect(p.madeNotes).toBe(1);
     expect(p.total).toBe(5);
     expect(skipSummary(p.skipped)).toEqual([
       { reason: "no_password", count: 2, text: "2 rows have no password" },
-      { reason: "no_site", count: 2, text: "2 rows have no site address" },
+      { reason: "no_site", count: 1, text: "1 row has no site address" },
     ]);
   });
 
