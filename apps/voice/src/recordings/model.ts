@@ -113,8 +113,8 @@ export function addMore(r: Pick<Recording, "at" | "live" | "ms">, going: boolean
   return { why: r.ms >= MAX_MS - 1000 ? "It is two hours long, the most one may be" : going ? "Finish the recording that is going on first" : "" };
 }
 
-/** What it is called until the person names it: the day and the time, as they say them. */
-export const nameFor = (at: number): string => `Recording, ${new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+/** What it is called until the person names it: the day and the time it began, as they say them, with the year once that is over. */
+export const nameFor = (at: number, now = Date.now()): string => `Recording, ${new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }), hour: "numeric", minute: "2-digit" })}`;
 export const nameOf = (r: Pick<Recording, "title" | "at">): string => r.title || nameFor(r.at);
 
 const two = (n: number) => String(n).padStart(2, "0");
