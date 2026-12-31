@@ -718,7 +718,8 @@ function followHistory() {
       const list = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
       if (workspace !== mini.context?.workspace) return;
       const shorter = list.length < history.peek().length;
-      history.value = list;
+      // Mostly this view's own write, which it shows already: nothing is drawn again for it.
+      if (!same(list, history.peek())) history.value = list;
       // Deleted in another window or in Settings: the host's rows that this window still holds went too.
       if (shorter && hostHistory.peek().length) await loadHostHistory();
     }).catch(() => { /* the next change reads again */ });
