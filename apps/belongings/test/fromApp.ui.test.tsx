@@ -25,6 +25,10 @@ const sent = (data: unknown) => ({ intent: "create.belonging", from: "dev.mini.s
 const WASHER = { title: "Washing machine", date: "2026-12-20", amount: 499.5, currency: "EUR" };
 
 describe("what is read of it", () => {
+  it("takes a price of three decimals, of none, and of two as it was paid", () => {
+    for (const [currency, amount] of [["KWD", 1.234], ["JPY", 48000], ["EUR", 499.5]] as const) expect(startOf(readSent(sent({ ...WASHER, currency, amount }), "2026-12-24") ?? {}, currency)).toMatchObject({ price: amount, name: "Washing machine" });
+    expect(startOf(readSent(sent({ ...WASHER, currency: "KWD", amount: 1.234 }), "2026-12-24") ?? {}, "EUR")).toMatchObject({ noPrice: expect.stringContaining("1.234") });
+  });
   const read = (data: unknown) => readSent(sent(data), "2026-12-24");
   it("takes nothing that is not one", () => {
     for (const p of [null, undefined, "x", [], {}, { thing: "t1" }, { intent: "create.bill", data: WASHER }, sent(null), sent([]), sent({}), sent({ title: 5, amount: "12", note: {} }), sent({ title: " \n ", date: "2026-12-20" })]) expect(readSent(p, "2026-12-24")).toBeNull();
