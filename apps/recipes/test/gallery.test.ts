@@ -152,7 +152,8 @@ describe("routine words", () => {
     expect(scheduleWords({ kind: "days", days: [0, 1, 3], at: "08:00" })).toBe("Every Monday, Wednesday and Sunday at 08:00");
     expect(scheduleWords({ kind: "weekdays", at: "09:00" })).toBe("Every weekday at 09:00");
     expect(scheduleWords({ kind: "hours", every: 1 })).toBe("Every hour");
-    expect(scheduleWords({ kind: "cron", cron: "0 9 * * *" })).toBe("On its own schedule");
+    expect(scheduleWords({ kind: "cron", cron: "0 9 * * *" })).toBe("Every day at 09:00");
+    expect(scheduleWords({ kind: "cron", cron: "0 9 * 6 *" })).toBe("On its own schedule");
     const day = 86_400_000;
     expect(inWords(NOW + 5 * 3_600_000, 0, NOW)).toBe("today 17:00");
     expect(inWords(NOW + day, 0, NOW)).toBe("tomorrow 12:00");

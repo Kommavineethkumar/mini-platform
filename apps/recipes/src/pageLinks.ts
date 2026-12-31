@@ -36,7 +36,7 @@ export function recipePageLinks(recipes: readonly Recipe[], routines: readonly R
   each(routines, (r) => {
     if (r.note) return; // its text is a note's, and Notes answers for that
     const recipe = byId.get(r.recipeId);
-    found.add({ id: `routine:${r.id}`, title: r.label || recipe?.title || "Routine", kind: "Routine", sub: r.schedule.kind === "cron" ? "Custom schedule" : describeWhen(r), updatedAt: r.updatedAt, open: { view: "main", params: { tab: "routines", routineId: r.id } } }, pagesOfRoutine(r, recipe?.inputs ?? []));
+    found.add({ id: `routine:${r.id}`, title: r.label || recipe?.title || "Routine", kind: "Routine", sub: describeWhen(r), updatedAt: r.updatedAt, open: { view: "main", params: { tab: "routines", routineId: r.id } } }, pagesOfRoutine(r, recipe?.inputs ?? []));
   });
   return found.answer();
 }

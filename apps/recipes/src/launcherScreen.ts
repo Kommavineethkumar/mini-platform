@@ -86,7 +86,7 @@ function routineItem(r: Row, titleOf: (recipeId: string) => string | undefined, 
   const waits = waitingIn(r.history, now);
   const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
   return {
-    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
+    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
       ...(waits ? [{ text: "Waiting for your answer", tone: "warn" as const }] : []),
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
