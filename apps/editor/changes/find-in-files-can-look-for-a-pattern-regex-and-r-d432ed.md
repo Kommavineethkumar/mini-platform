@@ -1,0 +1,1 @@
+minor: Find in files can look for a pattern (Regex) and Replace puts in what its groups caught. Compare shows what differs in two long versions. Two panes keep each other's pins, and a file with a backslash in its name opens.

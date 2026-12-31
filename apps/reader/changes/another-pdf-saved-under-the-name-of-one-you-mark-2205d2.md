@@ -1,0 +1,1 @@
+minor: Another PDF saved under the name of one you marked is noticed: start clean, and the old marks are kept. The line you read stays when the pane gets narrow or wide. Drawings on a moved PDF join the new ones, and two windows keep each other's details and signatures.
