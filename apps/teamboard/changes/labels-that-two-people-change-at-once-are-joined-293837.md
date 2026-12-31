@@ -1,0 +1,1 @@
+minor: Labels that two people change at once are joined, and an open task shows who a teammate gave it to, its labels, milestone, risk and details. Notes saved at the same moment are kept for both. Somebody taken off a board while away has their words back. A card says when its task needs a new person.
