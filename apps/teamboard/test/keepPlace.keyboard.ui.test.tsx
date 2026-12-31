@@ -107,6 +107,8 @@ describe("the keyboard keeps its place on the board", () => {
     await mount([mk("a", 0), mk("b", 1)]);
     await press(must(card("a")));
     await vi.waitFor(() => expect(document.querySelector("#ts-col")).toBeTruthy(), { timeout: 20_000 });
+    // The sheet is fetched when it first opens: it has started before anything in it is changed, as it has for a person.
+    await settle();
     const status = must(document.querySelector<HTMLSelectElement>("#ts-col"));
     status.focus();
     await act(async () => { status.value = "done"; status.dispatchEvent(new Event("change", { bubbles: true })); });
