@@ -8,7 +8,9 @@ import { breakoutOf, BREAKOUT_ID, cardTables, newBreakout } from "../src/breakou
 import { closeStep, gameOf, GAME_ID, newGame } from "../src/games";
 import type { Entry, Item } from "../src/model";
 import { RoomClock } from "../src/roomClock";
-import { downOf, finished, newRound, ROUND_ID, roundOf } from "../src/round";
+import { echoesOf } from "../src/reveal";
+import { downOf, finished, newRound, overText, ROUND_ID, roundCount, roundOf } from "../src/round";
+import { answerId, answersOf, newWarmup } from "../src/warmup";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
@@ -89,6 +91,21 @@ describe("what a computer whose clock is ahead wrote", () => {
     expect([is?.starts, is?.stepAt]).toEqual([T + FAST, T]);
     const next = gameOf([{ id: GAME_ID, value: closeStep(g, "a", ben, T + MIN + FAST) as unknown as Item, at: T + MIN }]);
     expect([next?.starts, next?.stepAt]).toEqual([T + FAST, T + MIN]);
+  });
+  it("a card counts in the round, and says the same as another's", () => {
+    const r = newRound(3, me, T), mine: Entry<Item> = { id: "a", value: card("a", "Shorter onboarding checklist", T + MIN, me), at: T + MIN };
+    const bens: Entry<Item> = { id: "b", value: card("b", "Shorter onboarding checklist", T + MIN + FAST), at: T + MIN };
+    expect(overText(roundCount([bens], r))).toBe("The round is over. 1 card from 1 person turned over.");
+    expect(roundCount([mine, bens], r)).toEqual({ cards: 2, people: 2 });
+    expect(echoesOf([mine, bens], r)[0]?.cards).toEqual(["a", "b"]);
+  });
+  it("an answer or an idea given in a warm-up counts in it", () => {
+    const poll = newWarmup("pair", "Coffee or tea?", ["Coffee", "Tea"], me, T, "abc123xyz0"), id = answerId(poll.key, "ben");
+    const said = { id, value: { t: "warm" as const, key: poll.key, pick: 1, by: ben, at: T + 5000 + FAST } as Item, at: T + 5000 };
+    expect(answersOf([said], poll).map((a) => [a.by.id, a.at])).toEqual([["ben", T + 5000]]);
+    const sprint = newWarmup("sprint", "Names", [], me, T, "abc123xyz1");
+    expect(answersOf([{ id: "c", value: card("c", "Mini", T + 5000 + FAST), at: T + 5000 }], sprint)).toHaveLength(1);
+    expect(answersOf([{ ...said, at: poll.ends + MIN, value: { ...said.value, at: poll.ends + MIN + FAST } as Item }], poll)).toEqual([]);
   });
   it("one written offline and sent later keeps its times", () => {
     const r = newRound(3, ben, T);
