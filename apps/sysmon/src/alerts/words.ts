@@ -38,7 +38,7 @@ const lasted = (e: Pick<Episode, "from">, to: number) => duration(Math.max(MINUT
 
 /** `Mini has used more than 2.5 GB of memory for 10 min, mostly Web pages.` */
 export function overWords(e: Episode, now: number): string {
-  if (e.what === "disk") return `Mini's folders take ${bytes(e.top)}, more than your limit of ${bytes(e.limit)}.${e.part ? ` The largest is ${e.part}.` : ""}`;
+  if (e.what === "disk") return `Mini's folders take ${bytes(e.top)}, ${bytes(e.top) === bytes(e.limit) ? "just over" : "more than"} your limit of ${bytes(e.limit)}.${e.part ? ` The largest is ${e.part}.` : ""}`;
   const mostly = e.part ? `, mostly ${e.part}` : "";
   return e.what === "mem" ? `Mini has used more than ${bytes(e.limit)} of memory for ${lasted(e, now)}${mostly}.` : `Mini has used more than ${pct(e.limit)} of one processor core for ${lasted(e, now)}${mostly}.`;
 }
