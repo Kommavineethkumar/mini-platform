@@ -27,6 +27,17 @@ it("holds every line in its own element, all of the text as it was, in parts tha
   expect(root.querySelector<HTMLElement>(".code")?.style.getPropertyValue("--digits")).toBe("3");
 });
 
+it("gives the first line of each part its number, as the parts do not count on by themselves once the browser may skip them", () => {
+  // happy-dom drops a property it does not know, so what is asked for is looked at.
+  const styled: unknown[] = [];
+  const tree = (node: unknown): void => { const v = node as { props?: { class?: string; style?: { counterSet?: string }; children?: unknown } } | unknown[] | null; if (Array.isArray(v)) v.forEach(tree); else if (v?.props) { if (v.props.class === "code-line" && v.props.style) styled.push(v.props.style.counterSet); tree(v.props.children); } };
+  let drawn: unknown;
+  const Look = () => { drawn = NumberedCode({ text: lines(250) }); return drawn as never; };
+  act(() => render(<Look />, root));
+  tree(drawn);
+  expect(styled).toEqual(["line 1", "line 101", "line 201"]);
+});
+
 it("draws the number with the line, so a line that wraps keeps the ones after it beside their own", () => {
   const css = readFileSync(resolve(import.meta.dirname, "../src/styles.css"), "utf8");
   expect(css).toMatch(/\.code-line\s*\{[^}]*counter-increment:\s*line/);
