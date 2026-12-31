@@ -14,7 +14,9 @@ export interface DayStop {
 }
 
 export const startOf = (ms: number): number => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-const plus = (day: number, by: number): number => { const d = new Date(day); d.setDate(d.getDate() + by); return d.getTime(); };
+/** Stepped from noon: where the clocks go forward at midnight a day begins at one o'clock, and the days after it would too. */
+const noon = (day: number): Date => { const d = new Date(day); d.setHours(12, 0, 0, 0); return d; };
+const plus = (day: number, by: number): number => { const d = noon(day); d.setDate(d.getDate() + by); return startOf(d.getTime()); };
 /** Whole days between two starts of a day: an hour more or less where the clocks change makes no difference. */
 const daysFrom = (a: number, b: number): number => Math.round((b - a) / 86_400_000);
 const count = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
@@ -66,15 +68,15 @@ export interface Bar { from: number; to: number; notes: number; /** "Nov 3 to No
 export type Unit = "day" | "week" | "month" | "quarter";
 const LEAST = 14;
 const begin = (day: number, unit: Unit, firstDay: number): number => {
-  const d = new Date(startOf(day));
+  const d = noon(day);
   if (unit === "week") d.setDate(d.getDate() - ((d.getDay() - firstDay + 7) % 7));
   if (unit === "month") d.setDate(1);
   if (unit === "quarter") d.setMonth(Math.floor(d.getMonth() / 3) * 3, 1);
-  return d.getTime();
+  return startOf(d.getTime());
 };
 const step = (from: number, unit: Unit, by: number): number => {
   if (unit === "day" || unit === "week") return plus(from, unit === "day" ? by : 7 * by);
-  const d = new Date(from); d.setMonth(d.getMonth() + by * (unit === "month" ? 1 : 3)); return d.getTime();
+  const d = noon(from); d.setMonth(d.getMonth() + by * (unit === "month" ? 1 : 3)); return startOf(d.getTime());
 };
 /** The finest bars that still fit side by side. */
 export function unitFor(oldest: number, now: number): Unit {

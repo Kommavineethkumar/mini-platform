@@ -1,8 +1,8 @@
 // The timeline of notes: the days, what stands over them, where their cards lie, and the strip's bars.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { SIZE, layoutCards } from "../src/cards/model";
 import type { NoteView } from "../src/core";
-import { barsOf, dayFor, dayName, quietWords, ticksIn, timelineOf, unitFor } from "../src/timeline/model";
+import { barsOf, dayFor, dayName, quietWords, startOf, ticksIn, timelineOf, unitFor } from "../src/timeline/model";
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 const NOW = at(2026, 12, 26, 15);
@@ -65,5 +65,18 @@ describe("the strip", () => {
     expect(dayFor(week, days)).toBe(days[0]);
     expect(dayFor({ ...week, from: at(2026, 11, 9, 0), to: at(2026, 11, 16, 0) }, days)).toBe(days[2]);
     expect(dayFor(week, [])).toBeUndefined();
+  });
+});
+
+describe("where the clocks go forward at midnight", () => {
+  const was = process.env.TZ;
+  afterEach(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; });
+  it("the notes of each day after it are counted under that day, not the one before", () => {
+    process.env.TZ = "Africa/Cairo"; // 24 April 2026 begins at 01:00
+    const at = (d: number) => startOf(new Date(2026, 3, d, 12).getTime()), now = new Date(2026, 3, 28, 9).getTime();
+    expect(new Date(at(24)).getHours()).toBe(1);
+    const bars = barsOf([{ day: at(28), notes: 3 }, { day: at(26), notes: 2 }, { day: at(23), notes: 1 }], now, 1, "day");
+    expect(bars.filter((b) => b.notes).map((b) => [new Date(b.from).getDate(), b.notes])).toEqual([[23, 1], [26, 2], [28, 3]]);
+    expect(bars.at(-1)?.from).toBe(at(28));
   });
 });
