@@ -76,7 +76,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const [more, setMore] = useState<string>();
   const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
   // Clear takes the whole list, or, while only the project's downloads show, just the ones that show.
-  const finished = (project.on ? shown : list).filter(d => d.state !== "started");
+  const finished = (project.on ? shown : list).filter(d => d.state !== "started" && !d.runningAt);
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   const retrying = retryingDownloads.value;
@@ -340,10 +340,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             if (finishFocus.current?.trigger === e.target) finishFocus.current = undefined;
             if (dismissFocus.current?.trigger === e.target) dismissFocus.current = undefined;
           }}>
-          <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
+          <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" && !d.runningAt ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
             <FileName name={d.name} />
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" && !d.runningAt ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {keepable(d) ? <KeepDownload d={d} sub="dl-sub dl-from" ok={() => live.current && !!reviewedDownload(d)} /> : canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
@@ -362,7 +362,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           {/* More and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
           <span class="row-acts">
           {(hasLocation(d) || sourceAddress(d)) && <span data-more-for={d.id}><IconButton icon="more" label={`More for ${d.name}`} size={14} expanded={more === d.id} onClick={() => setMore(more === d.id ? undefined : d.id)} /></span>}
-          <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
+          {!d.runningAt && <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />}
           </span>
         </fieldset>
         </Fragment>
