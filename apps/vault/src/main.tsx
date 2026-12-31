@@ -30,6 +30,7 @@ import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { afterPress, focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
 import { NewPassword } from "./NewPassword";
+import { readSetup } from "./otpauth";
 import { NoteFields } from "./NoteFields";
 import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type NoteValues } from "./noteForms";
 import { EditItem, draftOf, changesOf, type Changes, type Draft } from "./EditItem";
@@ -864,11 +865,14 @@ export function App() {
     const typed = currentForm.current;
     const site = newKind === "login" ? typedSite(typed.site) : "";
     if (site === null) { savePending.current = false; setSiteError(true); focusOn(".site-field input"); return; }
+    // Read here first, as when a code is added by itself: it says in words what is wrong with it, and nothing has left the form yet.
+    const setup = newKind === "login" && typed.totpSecret.trim() ? readSetup(typed.totpSecret) : undefined;
+    if (setup && !setup.ok) { savePending.current = false; setFormError(`2FA setup key: ${setup.why}`); focusOn(".setup-key input"); return; }
     const ready = newKind === "note" ? noteForm(noteStart) : undefined;
     const missing = ready && missingField(ready, typed.fields);
     if (ready && missing) { savePending.current = false; setFormError(`Fill in “${missing.label}” first.`); focusOn(`#vault-note-${ready.id}-${missing.id}`); return; }
     const payload = newKind === "login"
-      ? { kind: "login" as const, name: typed.name.trim() || loginName(site, typed.username, vault.items), site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
+      ? { kind: "login" as const, name: typed.name.trim() || loginName(site, typed.username, vault.items), site, username: typed.username, password: typed.password, ...(setup?.ok ? { totpSecret: setup.setup.secret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
         ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
         : ready ? { kind: "note" as const, name: typed.name.trim() || suggestedName(ready, typed.fields, vault.items), text: noteText(ready, typed.fields, typed.text) }
@@ -1458,7 +1462,7 @@ export function App() {
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="Name, 2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">Name<input maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder={loginName(typedSite(form.site) ?? "", form.username, vault.items) || "Taken from the site"} /></label>
-                <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
+                <label class="field setup-key">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
                 <label class="field">Notes<textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
               </Disclosure>
             </>}

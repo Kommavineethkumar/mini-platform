@@ -151,12 +151,14 @@ it("gives the typed values back when the save is refused, with the error shown",
   await fill("Name", "Work");
   await fill("Site", "https://example.com");
   await fill("Password", "private-password");
-  await fill("2FA setup key", "!!!");
+  await fill("2FA setup key", "JBSWY3DP");
   await act(async () => { press("Save item"); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  // A key that Vault itself can read, and Mini refuses all the same.
+  expect(mock.create).toHaveBeenCalledTimes(1);
   expect(host.querySelector('.error[role="alert"]')?.textContent).toContain("not valid Base32");
   expect(input("Name").value).toBe("Work");
   expect(input("Password").value).toBe("private-password");
-  expect(input("2FA setup key").value).toBe("!!!");
+  expect(input("2FA setup key").value).toBe("JBSWY3DP");
   expect(host.querySelector("#vault-more-details-body")?.hasAttribute("hidden")).toBe(false);
 });
 
@@ -318,6 +320,20 @@ it("brings an item back and says so when Mini could not delete it", async () => 
   expect(names()).toEqual(["Bank", "Mail", "Shop"]);
   expect(host.querySelector(".mini-banner")?.textContent).toContain("Bank is still in your vault.");
   expect(host.textContent).not.toContain("internal");
+});
+
+it("says what is wrong with a 2FA setup key before it saves a new login, and takes a link with spaces round it", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  await fill("Site", "example.com"); await fill("Username", "ava"); await fill("Password", "S3cure!-and-long");
+  await fill("2FA setup key", "123 456");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(host.querySelector('.create-card [role="alert"]')?.textContent).toContain("This looks like a code, not a setup key.");
+  expect([input("Password").value, input("2FA setup key").value]).toEqual(["S3cure!-and-long", "123 456"]);
+  await fill("2FA setup key", " otpauth://totp/Example:ava?secret=JBSWY3DP ");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create.mock.calls.map(([item]) => item.totpSecret)).toEqual(["otpauth://totp/Example:ava?secret=JBSWY3DP"]);
 });
 
 it("takes an item off the list, without a complaint, when it was deleted somewhere else first", async () => {
