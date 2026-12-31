@@ -1793,7 +1793,8 @@ async function portalMessagesUi() {
     const f = await until("the Portal frame", frame, 30000, 100);
     // A press made while the new pane is still settling can land outside the frame (seen: no pointerdown reached Portal), so
     // the click counts once the section nav says Messages is open; the retries are kept in the metrics.
-    const nav = f.getByRole("button", { name: "Messages", exact: true }).first();
+    // The count of what is unread is part of the nav button's name.
+    const nav = f.getByRole("button", { name: /^Messages(\s*\d+)?$/ }).first();
     m.navClicks = 0;
     while ((await nav.getAttribute("aria-current", { timeout: 30000 })) !== "page") {
       must(m.navClicks < 5, "Portal's Messages section did not open after 5 clicks on its nav", m);
@@ -1829,7 +1830,7 @@ async function portalMessagesUi() {
     // Mail to another portal while this one has no federation: the dialog says why, in words.
     await f.getByRole("button", { name: "New", exact: true }).click();
     const dlg = f.getByRole("dialog");
-    await dlg.getByRole("tab", { name: "Mail", exact: true }).click();
+    await dlg.getByRole("radio", { name: "Mail", exact: true }).click();
     await dlg.getByRole("combobox", { name: "To" }).fill("user:zed@partner.example");
     await dlg.getByRole("combobox", { name: "To" }).press("Enter");
     m.remoteRefused = await dlg.getByRole("alert").filter({ hasText: "does not exchange mail with other organisations" }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
@@ -1849,7 +1850,7 @@ async function portalMessagesUi() {
     await shot(page, "portal-messages-320-list.png");
     // The tallest form (a new channel) and the members sheet, at 320 px.
     await f.getByRole("button", { name: "New", exact: true }).click();
-    await f.getByRole("dialog").getByRole("tab", { name: "Channel", exact: true }).click();
+    await f.getByRole("dialog").getByRole("radio", { name: "Channel", exact: true }).click();
     await shot(page, "portal-messages-320-new-channel.png");
     await f.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
     await f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) }).click();
@@ -1953,8 +1954,9 @@ async function messagesOwnBots() {
     else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click({ timeout: 15000 }); }
     const frame = await until("the Agent frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${AGENT}/`)).at(-1), 30000, 100);
     await frame.waitForSelector("#ag-input", { timeout: 30000 });
-    // Bot mail is a row of the chat header's More menu.
+    // Bot mail is a row of the chat header's More menu, behind its own "More…".
     await frame.getByRole("button", { name: "More", exact: true }).first().click({ timeout: 15000 });
+    await frame.getByRole("menuitem", { name: "More…", exact: true }).click({ timeout: 15000 });
     await frame.getByRole("menuitem", { name: "Bot mail", exact: true }).click({ timeout: 15000 });
     const shown = await frame.waitForSelector(`code:has-text("${b2}")`, { timeout: 15000 }).then(() => true).catch(() => false);
     stage("view", { addressShown: shown });
@@ -2988,8 +2990,9 @@ async function fedBotRemote() {
     // The view may still be opening the bot it just made: a click that lands then is lost, so try again.
     let shown = false;
     for (let i = 0; i < 3 && !shown; i++) {
-      // Bot mail is a row of the chat header's More menu.
+      // Bot mail is a row of the chat header's More menu, behind its own "More…".
       await frame.getByRole("button", { name: "More", exact: true }).first().click({ timeout: 15000 });
+      await frame.getByRole("menuitem", { name: "More…", exact: true }).click({ timeout: 15000 });
       await frame.getByRole("menuitem", { name: "Bot mail", exact: true }).click({ timeout: 15000 });
       shown = await frame.waitForSelector(`code:has-text("${local}")`, { timeout: 7000 }).then(() => true).catch(() => false);
     }
@@ -3489,7 +3492,15 @@ async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {})
       };
       if (settingsOnly) {
         const b = await openBoard(B);
-        await b.f.getByRole("button", { name: "Board settings" }).click({ timeout: 5000 });
+        // Board settings is a row of the board's More menu, inside "Set up this board" once the menu is long.
+        await b.f.getByRole("button", { name: "More", exact: true }).first().click({ timeout: 5000 });
+        const menu = b.f.getByRole("menu", { name: "Board actions" });
+        await menu.waitFor({ timeout: 5000 });
+        const setUp = menu.getByRole("menuitem", { name: "Set up this board" });
+        if (await setUp.count()) await setUp.click({ timeout: 5000 });
+        await b.f.getByRole("menuitem", { name: "Board settings", exact: true }).click({ timeout: 5000 });
+        // The review rule is under its own fold, closed while the board has none.
+        await b.f.locator("summary", { hasText: "Review before Done" }).click({ timeout: 5000 });
         // The kit checkbox widens its hit area with a layer over the label (controls.css `.mini-check::before`), so a click aimed at the
         // label's text is never the hit target. Tick the checkbox itself, the way the label hands a person's click to it.
         await b.f.getByRole("checkbox", { name: "Require review before Done", exact: true }).check({ timeout: 5000 });
@@ -3869,13 +3880,13 @@ async function teamStatus() {
   must(!B.rec.since(t).some((f) => f.ev.target?.id === "core/status"), "an app's socket carried a status");
   must((await read(B)).get(alice)?.text === "Back on Monday", "B does not read what Alice says", [...(await read(B))]);
 
-  // Bob writes under Alice's id, and claims in the value to be her: the Portal stamps it as his, so nobody reads it as hers.
+  // Bob writes under Alice's id, and claims in the value to be her: the Portal refuses it as not his, and what she said stands.
   const forged = await write(B, [{ op: "set", id, value: { ...sdk.statusValue({ text: "I quit", at: Date.now() }), by: alice, who: alice } }]);
-  must(forged.applied?.length === 1, "the forged entry was not even taken, so this shows nothing", forged);
+  must(!forged.applied?.length && forged.rejected?.[0]?.code === "not_yours", "the Portal took a status in somebody else's name", forged);
   const [, entry] = (await raw(A)).find(([k]) => k === id);
-  must(entry.by === bob && entry.value.text === "I quit", "the Portal did not stamp Bob's write as Bob's", entry);
-  for (const h of [A, B]) must(!(await read(h)).has(alice) && ![...(await read(h)).values()].some((s) => s.text === "I quit"), "what Bob wrote is read as a status", [...(await read(h))]);
-  // Alice says it again, over his; and Bob's own stands beside it under his own id.
+  must(entry.by === alice && entry.value.text === "Back on Monday", "Bob's write reached Alice's entry", entry);
+  for (const h of [A, B]) must((await read(h)).get(alice)?.text === "Back on Monday" && ![...(await read(h)).values()].some((s) => s.text === "I quit"), "what Bob wrote is read as a status", [...(await read(h))]);
+  // Alice says something newer; and Bob's own stands beside it under his own id.
   await write(A, [say("Out today")]);
   await write(B, [{ ...say("Heads down"), id: sdk.statusEntryId(bob) }]);
   const both = await read(A);
@@ -3907,10 +3918,10 @@ async function teamStatus() {
   const said = sdk.oddSays([{ name: "Alice", there: sdk.thereNow((await zones(B)).get(alice), late, "Europe/Berlin") }]);
   must(/^It is 11:40\sPM for Alice\.$|^It is 23:40 for Alice\.$/.test(said), "Bob does not read that it is late for Alice", said);
   must((await read(B)).size === 2 && (await read(B)).get(alice)?.text === "At a customer", "the zone changed what is read as a status", [...(await read(B))]);
-  // One Bob writes for her is nobody's, and one that is no zone is none. She takes hers back.
-  await write(B, [{ op: "set", id: zoneId, value: sdk.zoneValue("America/New_York") }, { op: "set", id: sdk.zoneEntryId(bob), value: sdk.zoneValue("<b>Mars/Olympus</b>") }]);
-  must((await zones(A)).size === 0, "a zone counts that is somebody else's word, or none", [...(await zones(A))]);
-  await write(A, [{ op: "set", id: zoneId, value: sdk.zoneValue(KOLKATA) }]);
+  // The Portal refuses one Bob writes for her, and one that is no zone is none. She takes hers back.
+  const odd = await write(B, [{ op: "set", id: zoneId, value: sdk.zoneValue("America/New_York") }, { op: "set", id: sdk.zoneEntryId(bob), value: sdk.zoneValue("<b>Mars/Olympus</b>") }]);
+  must(odd.rejected?.map((r) => `${r.i} ${r.code}`).join() === "0 not_yours" && odd.applied?.length === 1, "the Portal took a zone in somebody else's name", odd);
+  must((await zones(A)).size === 1 && (await zones(A)).get(alice) === sdk.knownZone(KOLKATA), "a zone counts that is somebody else's word, or none", [...(await zones(A))]);
   await write(A, [{ op: "del", id: zoneId }]);
   await write(B, [{ op: "del", id: sdk.zoneEntryId(bob) }]);
   must(!(await raw(B)).some(([k]) => k.startsWith("zone:")), "a zone that was taken back is still there", await raw(B));
@@ -4008,12 +4019,12 @@ async function quickQuestion() {
   must((await tally(A)).picked.map((p) => p.length).join() === "0,1", "a changed pick counts twice", await tally(A));
   must(sdk.waiting([q], await read(B), bob, Date.now()).length === 0, "the question still waits for B");
 
-  // Bob picks in Alice's name, and closes her question: the Portal stamps both as his, and neither counts.
+  // Bob picks in Alice's name, and closes her question: the Portal refuses both as not his, and neither counts.
   const forged = await write(B, [pickBy(alice, [1]), { op: "set", id: sdk.askId(said.id), value: sdk.askValue(said, { people: 9 }) }]);
-  must(forged.applied?.length === 2, "the forged entries were not even taken, so this shows nothing", forged);
+  must(!forged.applied?.length && forged.rejected?.map((r) => r.code).join() === "not_yours,not_yours", "the Portal took a pick or a closing in somebody else's name", forged);
   for (const h of [A, B]) { const s = await tally(h); must(s.open && s.people === 1 && !s.picked.flat().includes(alice), "a pick or a closing by somebody else counted", s); }
 
-  // Alice picks for herself, over his, and closes the question. A pick after that does not count, and a result is there for both.
+  // Alice picks for herself, and closes the question. A pick after that does not count, and a result is there for both.
   await write(A, [pickBy(alice, [1])]);
   const before = await tally(A);
   must(sdk.answerWords("Green", before.picked[1], sdk.namesOf(before.picked[1], undefined, nameOf)).startsWith("Green, 2: "), "the names are not there", before);
@@ -4028,7 +4039,7 @@ async function quickQuestion() {
   // Someone who may only look cannot pick, and an entry that says nothing is taken out by whoever closes next.
   const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-picks-v", ops: [pickBy(await userOf(VW), [0])] }, { allow: ["*"] });
   must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could pick", [refused.status, refused.json]);
-  await write(B, [{ op: "set", id: sdk.pickId(said.id, "somebody"), value: sdk.pickValue(said, [0]) }]);
+  must((await write(B, [{ op: "set", id: sdk.pickId(said.id, bob), value: { v: 1 } }])).applied?.length === 1, "the entry that says nothing did not reach the room, so this shows nothing");
   const drop = sdk.tidyOps(await read(A), Date.now());
   must(drop.length === 1 && (await write(A, drop)).applied?.length === 1 && !(await read(B)).some((s) => s.kind === "unusable"), "an entry that says nothing was not taken out", drop);
   return m;
@@ -4036,7 +4047,7 @@ async function quickQuestion() {
 
 /**
  * What changed (collaboration-framework.md, "What changed"; core room `core/activity`): what one person did reaches the other's shell
- * and no app, a second change of theirs stays one entry, the Portal's stamp gives away an entry in somebody else's name, what is new
+ * and no app, a second change of theirs stays one entry, the Portal refuses an entry in somebody else's name, what is new
  * goes by the room's numbers, the oldest go, and a viewer reads and cannot write. Entries are written and read with the shell's own
  * module (state/teamActivityLogic.ts), which `mini.shared.did` and Mini's own shelf, hand-over and Resolve go through.
  */
@@ -4084,9 +4095,13 @@ async function teamActivity() {
   must(sdk.newsLine(here(seen.entries), b.id, seen.head, () => false) === null, "what B has seen is still news");
   must(Math.abs(here(seen.entries)[0].at - Date.now()) < 60000, "the Portal's time is not on the entry", seen.entries[0]);
 
-  // Bob writes in Alice's name: over her entry, and for an item she never touched. The Portal says it was Bob, and neither is shown.
+  // Bob writes in Alice's name: over her entry, and for an item she never touched. The Portal refuses both as not his.
   const forged = (k, title) => { const e = sdk.nextEntry(null, { app: APP, key: k, title, by: a, did: ["deleted everything"] }, Date.now()); return { op: "set", id: e.id, value: sdk.activityValue(e) }; };
-  must((await write(B, [forged(`${run}/other`, "Other")])).applied?.length === 1, "the forged entry did not reach the room");
+  const taken = await write(B, [forged(key, "Launch plan"), forged(`${run}/other`, "Other")]);
+  must(!taken.applied?.length && taken.rejected?.map((r) => r.code).join() === "not_yours,not_yours", "the Portal took an entry in somebody else's name", taken);
+  // Under Alice's id and in his own name the Portal takes it, for an item with no entry of hers yet: no Mini reads it as hers or his.
+  const odd = forged(`${run}/other`, "Other");
+  must((await write(B, [{ ...odd, value: { ...odd.value, by: b.id, byName: b.name } }])).applied?.length === 1, "the entry under Alice's id did not reach the room, so this shows nothing");
   seen = await read(A);
   must(!seen.entries.some((e) => e.did.includes("deleted everything")), "an entry in somebody else's name counted");
   must(seen.slots.some((s) => !s.entry), "the unusable entry has no place to be taken out by", seen.slots);
