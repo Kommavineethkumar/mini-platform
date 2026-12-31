@@ -5,6 +5,7 @@ import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, t
 import { type Extension, Prec } from "@codemirror/state";
 import { Decoration, MatchDecorator, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { jsxComments } from "./jsxComments";
 import { linesFold, linesIndent, type Shape } from "./lines";
 import { type Lang, LANG_LABEL, langNamed } from "./names";
 
@@ -38,6 +39,7 @@ function stream<S>(mode: StreamParser<S>, o: { shape?: Shape; names?: Names; dat
   return new LanguageSupport(language, [o.also ?? [], linesFold, ...(o.shape ? [linesIndent(o.shape)] : []), more]);
 }
 const tree = (s: LanguageSupport, also: Extension = []): LanguageSupport => new LanguageSupport(s.language, [also, s.support, more]);
+const react = (s: LanguageSupport): LanguageSupport => new LanguageSupport(s.language, [jsxComments, s.support]);
 
 const BRACES: Shape = { opens: /[{([]$/, closes: /^[})\]]/ };
 const hash = { commentTokens: { line: "#" } };
@@ -58,9 +60,9 @@ const jsonComments = (): Extension => {
 type Loader = () => Promise<LanguageSupport>;
 const LOADERS: Record<Exclude<Lang, null>, Loader> = {
   javascript: async () => (await import("@codemirror/lang-javascript")).javascript(),
-  jsx: async () => (await import("@codemirror/lang-javascript")).javascript({ jsx: true }),
+  jsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ jsx: true })),
   typescript: async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true }),
-  tsx: async () => (await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true }),
+  tsx: async () => react((await import("@codemirror/lang-javascript")).javascript({ typescript: true, jsx: true })),
   rust: async () => (await import("@codemirror/lang-rust")).rust(),
   // GitHub's Markdown, as Preview reads it: with plain Markdown a done task's `[x]` was drawn as a link.
   markdown: async () => { const md = await import("@codemirror/lang-markdown"); return md.markdown({ base: md.markdownLanguage, codeLanguages: blockLanguage }); },
