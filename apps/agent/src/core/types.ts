@@ -1440,7 +1440,8 @@ export interface AgentPlatform {
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).
    */
-  updateSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
+  /** `was` is the hash of the words the change was made from: refused (`changed`) when the skill says something else by now. */
+  updateSkill?(s: import("./skillDraft").SkillDraft & { was?: string }): Promise<{ id: string; name: string; copied: boolean; hash?: string }>;
   /** Remove the person's copy of a starter skill so the original shows again. `reset` is false when there was no copy. */
   resetSkill?(name: string): Promise<{ name: string; reset: boolean }>;
   /** Remove a skill the person saved. Answers with its words, so it can be put back. */

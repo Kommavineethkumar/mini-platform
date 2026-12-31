@@ -66,7 +66,7 @@ export class SkillEditActions {
       this.patch({ edit: undefined, error: `Could not open /${name} to change it.` });
       return;
     }
-    this.patch({ edit: { name, origin, phase: "editing", description: body.description || skill.description, steps: body.body,
+    this.patch({ edit: { name, origin, phase: "editing", description: body.description || skill.description, steps: body.body, ...(body.hash ? { was: body.hash } : {}),
       // A skill added from a file can be longer than one written here; it must stay possible to change it.
       ...(body.body.length > BODY_MAX ? { max: SKILL_FILE_BODY_CHARS } : {}) } });
   }
@@ -92,7 +92,7 @@ export class SkillEditActions {
     const seq = ++this.seq;
     this.patch({ edit: { ...edit, description, steps, phase: "saving", error: undefined } });
     try {
-      const saved = await platform.updateSkill({ name: edit.name, description: clean, body: checked.body });
+      const saved = await platform.updateSkill({ name: edit.name, description: clean, body: checked.body, ...(edit.was ? { was: edit.was } : {}) });
       await this.host.loadSkills().catch(() => undefined);
       if (this.host.isDisposed() || seq !== this.seq || !this.sheet().open) return;
       this.patch({ edit: undefined, error: undefined, notice: saved.copied ? `Saved your own copy of /${edit.name}.` : `Saved /${edit.name}.` });
@@ -100,8 +100,13 @@ export class SkillEditActions {
       if (this.host.isDisposed() || seq !== this.seq || this.sheet().edit?.name !== edit.name) return;
       const refusal = saveRefusal(e);
       if (refusal?.kind === "not_found") {
-        await this.host.loadSkills().catch(() => undefined);
-        this.patch({ edit: undefined, error: "That skill is no longer saved." });
+        // The list is not read again: the box stands in the skill's row there.
+        this.patch({ edit: { ...edit, description, steps, phase: "editing", error: "That skill is no longer saved. What you wrote is still here to copy." } });
+        return;
+      }
+      if (refusal?.kind === "changed") {
+        // Said once: the next Save is the person's own choice between the two.
+        this.patch({ edit: { ...edit, description, steps, phase: "editing", was: undefined, error: `/${edit.name} was changed somewhere else after you opened it. Save again to keep yours, or cancel to keep the other one.` } });
         return;
       }
       this.patch({ edit: { ...edit, description, steps, phase: "editing", error: refusal?.message ?? "The skill could not be saved." } });
