@@ -29,6 +29,11 @@ export interface Twins {
 /** What the person chose for a field: the record whose value stays, or "+" for all of them together. */
 export type Picked = Record<string, string>;
 
+/** One condition of a filter: a field (or `@added`, `@changed`, `@who`), how it is held against, and what. As it is kept on this device. */
+export interface Sift { field: string; how: string; v: string }
+/** What a condition can be about, and in which ways. `takes`: what the person gives with it. */
+export interface SiftField { name: string; label: string; f?: TableField; hows: { how: string; label: string; takes: "pick" | "number" | "day" | "days" | "text" | "" }[] }
+
 /** `joined`: where a record says which it was joined from (joined.ts). `me`: who is making the change, where records are shared. */
 export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], joined?: { field: string; most: number }, me: () => string = () => "") {
   /** Kinds a person can set here. Any other (a file, one worked out from others, one newer than this) is only shown. */
@@ -121,6 +126,71 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
   const search = (t: TableSpec, rows: AppRecord[], words: string) => {
     const all = fold(words).split(" ").filter(Boolean);
     return all.length === 0 ? rows : rows.filter((r) => { const s = text(t, r); return all.every((w) => s.includes(w)); });
+  };
+
+  // ---- only those that…
+
+  const two = (n: number) => String(n).padStart(2, "0");
+  const dayOf = (at: number | Date) => { const d = new Date(at); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  /** What the records of a table can be filtered by. `shared`: they say who added them. */
+  const siftable = (t: TableSpec, shared: boolean): SiftField[] => {
+    const none = [{ how: "empty", label: "is empty", takes: "" as const }, { how: "full", label: "is not empty", takes: "" as const }];
+    const days = [{ how: "on", label: "is on", takes: "day" as const }, { how: "before", label: "is before", takes: "day" as const }, { how: "after", label: "is after", takes: "day" as const }, { how: "last", label: "is in the last", takes: "days" as const }];
+    const pick = [{ how: "is", label: "is", takes: "pick" as const }, { how: "not", label: "is not", takes: "pick" as const }];
+    const of = (f: TableField): SiftField["hows"] =>
+      f.type === "yesno" ? pick.slice(0, 1)
+      : f.type === "choice" || f.type === "link" ? [...pick, ...none]
+      : f.type === "number" ? [{ how: "least", label: "is at least", takes: "number" }, { how: "most", label: "is at most", takes: "number" }, { how: "is", label: "is", takes: "number" }, ...none]
+      : f.type === "date" || f.type === "datetime" ? [...days, { how: "next", label: "is in the next", takes: "days" }, ...none]
+      : f.type === "file" ? none
+      : [{ how: "has", label: "has", takes: "text" }, { how: "hasnt", label: "does not have", takes: "text" }, ...none];
+    return [
+      ...t.fields.map((f) => ({ name: f.name, label: tools.say(f).replace(/^./u, (c) => c.toUpperCase()), f, hows: of(f) })),
+      { name: "@added", label: "Added", hows: days }, { name: "@changed", label: "Last changed", hows: days },
+      ...(shared ? [{ name: "@who", label: "Added by", hows: pick }] : []),
+    ];
+  };
+  /** The conditions that say something: one that is still being filled in holds nobody back, nor does one about a field that is gone. */
+  const sifts = (t: TableSpec, shared: boolean, all: readonly Sift[]) => all.flatMap((c) => {
+    const field = siftable(t, shared).find((x) => x.name === c.field), how = field?.hows.find((h) => h.how === c.how), v = c.v.trim();
+    if (!field || !how || (how.takes && !v)) return [];
+    const n = how.takes === "days" ? Number(v) : how.takes === "number" ? typed(v) : 0;
+    return Number.isNaN(n) || (how.takes === "days" && (n < 1 || n > 36500)) ? [] : [{ field, how, v, n }];
+  });
+  /** A number as a person types it: "1,200.50" or "1 200,50". */
+  const typed = (v: string): number => {
+    const s = v.replace(/[\s'’]/g, ""), last = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
+    if (last < 0) return Number(s);
+    // One mark with three digits after it is for thousands, as is one that comes twice.
+    const mark = s[last] as string, thousands = s.split(mark).length > 2 || (/^-?\d{1,3}[.,]\d{3}$/.test(s) && mark === (numbers.formatToParts(1000).find((p) => p.type === "group")?.value ?? ","));
+    return Number(thousands ? s.replace(/[.,]/g, "") : `${s.slice(0, last).replace(/[.,]/g, "")}.${s.slice(last + 1)}`);
+  };
+  const sift = (t: TableSpec, rows: AppRecord[], all: readonly Sift[], shared = false, now = new Date()): AppRecord[] => {
+    const conds = sifts(t, shared, all);
+    if (conds.length === 0) return rows;
+    const far = (n: number) => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return dayOf(d); };
+    const today = far(0);
+    const tests = conds.map(({ field: { name, f }, how: { how }, v, n }) => {
+      const has = fold(v), from = how === "last" ? far(1 - n) : today, to = how === "next" ? far(n - 1) : today;
+      return (r: AppRecord): boolean => {
+        const got = name === "@added" ? r.createdAt : name === "@changed" ? r.updatedAt : name === "@who" ? r.addedBy : f ? value(t, r, f) : undefined;
+        if (how === "empty" || how === "full") return tools.blank(got) === (how === "empty");
+        if (how === "has" || how === "hasnt") return fold(f ? show(f, got) : String(got ?? "")).includes(has) === (how === "has");
+        if (how === "least" || how === "most") return typeof got === "number" && (how === "least" ? got >= n : got <= n);
+        if (how === "is" || how === "not") return (f?.type === "yesno" ? (got === true ? "yes" : "no") === v : f?.type === "number" ? got === n : f?.type === "link" ? got === v : fold(String(got ?? "")) === has) === (how === "is");
+        const day = typeof got === "number" ? (got > 0 ? dayOf(got) : "") : String(got ?? "").slice(0, 10);
+        return !!day && (how === "on" ? day === v : how === "before" ? day < v : how === "after" ? day > v : day >= from && day <= to);
+      };
+    });
+    return rows.filter((r) => tests.every((is) => is(r)));
+  };
+  /** The filter as a person says it: `Stage is New and Value is at least 100`. */
+  const siftWords = (t: TableSpec, all: readonly Sift[], shared = false): string => {
+    const said = sifts(t, shared, all).map(({ field: { label, f }, how, v, n }) => {
+      const what = !how.takes ? "" : how.takes === "days" ? `${numbers.format(n)} ${n === 1 ? "day" : "days"}` : how.takes === "day" ? show({ type: "date" } as TableField, v) : how.takes === "number" ? numbers.format(n) : f?.type === "link" ? nameOf(f.table, v) || "one that is gone" : f?.type === "yesno" ? (v === "yes" ? "Yes" : "No") : v;
+      return `${label} ${how.label} ${what}`.trim();
+    });
+    return said.length < 2 ? said.join("") : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
   };
   /** Empty ones last, whichever way round. */
   const sort = (rows: AppRecord[], f: TableField, down: boolean) => {
@@ -470,5 +540,5 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     return { moves: [...edits.values(), ...others.map((from): Move => ({ table: t.name, from, to: null }))], left: [], already: 0, links, filled, wrong };
   };
 
-  return { canSet, value, fold, show, text, changed, search, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
+  return { canSet, value, fold, show, text, changed, search, siftable, sift, siftWords, sort, change, remove, archive, idle, marks, twins, best, canPick, canBoth, sign, both, join };
 }

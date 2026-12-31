@@ -153,12 +153,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       if (!direct) throw new Error("The clipboard is not available here.");
       await direct(text);
     } catch (err) {
-      const from = doc.activeElement as HTMLElement | null, box = doc.createElement("textarea");
+      // Mini's own windows draw in a root of their own.
+      const own = doc.activeElement?.shadowRoot, from = (own?.activeElement ?? doc.activeElement) as HTMLElement | null, box = doc.createElement("textarea");
       box.value = String(text);
       box.setAttribute("aria-hidden", "true");
       box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
       // Inside the dialog that is open, if one is: nothing outside it can be selected.
-      (Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body).appendChild(box);
+      (own?.querySelector("dialog[open]") ?? Array.from(doc.querySelectorAll("dialog[open]")).pop() ?? doc.body).appendChild(box);
       box.select();
       const ok = doc.execCommand?.("copy") === true;
       box.remove();

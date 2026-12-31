@@ -47,21 +47,24 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
 
   // ---- .csv
 
-  const csv = (part: OutPart): string => {
+  /** The names of the columns and every record, a line each. `mark` parts the cells: a tab for the clipboard, which a sheet takes as cells. */
+  const lined = (part: OutPart, mark: "," | "\t"): string[] => {
     const words = wordsOf();
     const cell = (given: string, number = false): string => {
       let s = given;
       // It would run as a formula. A phone number starts with a plus and is none.
       if (!number && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
-      return /[",;\n\r\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      return (mark === "\t" ? /["\n\r\t]/ : /[",;\n\r\t]|^\s|\s$/).test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [part.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
+    const lines = [part.fields.map((f) => cell(capital(tools.say(f)))).join(mark)];
     for (const kept of part.records) {
       const r = tools.work(part.t, kept);
-      lines.push(part.fields.map((f) => cell(f.type === "long" ? tools.plain(r[f.name], true) : words(f, r[f.name]), typeof r[f.name] === "number")).join(","));
+      lines.push(part.fields.map((f) => cell(f.type === "long" ? tools.plain(r[f.name], true) : words(f, r[f.name]), typeof r[f.name] === "number")).join(mark));
     }
-    return `\ufeff${lines.join("\r\n")}\r\n`;
+    return lines;
   };
+  const csv = (part: OutPart): string => `\ufeff${lined(part, ",").join("\r\n")}\r\n`;
+  const tabbed = (part: OutPart): string => lined(part, "\t").join("\n");
 
   // ---- .xlsx
 
@@ -226,5 +229,5 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     return out;
   };
 
-  return { csv, xlsx };
+  return { csv, tabbed, xlsx };
 }

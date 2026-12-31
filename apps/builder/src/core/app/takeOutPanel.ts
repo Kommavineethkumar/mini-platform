@@ -96,6 +96,10 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
   /** Pictures of one print: more of them, and the page takes minutes. */
   const PICTURES = 200;
 
+  const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  const copied = (p: OutPart) => `${count(p.records.length, p.t)} ${are(p.records.length, "is", "are")} copied. Paste ${are(p.records.length, "it", "them")} in a mail or a spreadsheet.`;
+  const REFUSED = "Copying did not work here. Save a spreadsheet instead.";
+
   let redraw: (() => void) | null = null;
   let due = false;
   io.onChange(() => {
@@ -197,6 +201,16 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
           return { t: spec, fields: t ? fields.filter((f) => f.name === spec.title || !mine.off.has(f.name)) : fields, records: rowsOf(spec) };
         })
         .filter((p) => p.records.length > 0);
+    /** To paste in a mail or a sheet. */
+    const copy = async () => {
+      try {
+        const part = parts()[0] as OutPart;
+        await win.navigator.clipboard.writeText(sheets.tabbed(part));
+        again(copied(part));
+      } catch {
+        again(REFUSED, true);
+      }
+    };
     const total = parts().reduce((n, p) => n + p.records.length, 0);
     /** One record is worth reading whole, many are worth comparing, until something else is chosen. */
     const how = (): How => (total === 1 ? (mine.how === "list" ? "list" : "full") : (mine.how ?? "list"));
@@ -313,11 +327,24 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
             mine.how = v;
             draw();
           })),
-          el("p", { class: "sub" }, t ? "The spreadsheet opens in Excel, Numbers and Google Sheets. " : "The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets.", t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, "Save as .csv instead"), t?.fields.some((f) => f.type === "long") && ". Notes are plain words in it.")),
+          el("p", { class: "sub" }, t ? "The spreadsheet opens in Excel, Numbers and Google Sheets. " : "The spreadsheet has one sheet for each list. It opens in Excel, Numbers and Google Sheets.", t && el("button", { type: "button", class: "link", onclick: () => void saveAs("csv") }, "Save as .csv instead"), t?.fields.some((f) => f.type === "long") && ". Notes are plain words in it."),
+          t && total > 0 && el("p", { class: "sub" }, el("button", { type: "button", class: "link", onclick: () => void copy() }, are(total, "Copy it", "Copy them")), " to paste in a mail or a spreadsheet.")),
         desk),
     ], [button("Back", leave), button("Save as a spreadsheet", () => saveAs("xlsx")), button("Print or save as PDF", onPaper, "go")], true);
     draw();
   };
 
-  return { open: (ask: OutAsk) => open(ask), away: () => { redraw = null; } };
+  /** Copies these as they would be in the file, with the columns chosen there. Answers in words, and throws them where it is refused. */
+  const copyOf = async (t: TableSpec, ids: string[]): Promise<string> => {
+    const now = new Map(io.rows(t.name).map((r) => [r.id, r])), off = kept.get(t.name)?.off;
+    const part: OutPart = { t, fields: [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title && !off?.has(f.name))], records: ids.flatMap((id) => now.get(id) ?? []) };
+    try {
+      await win.navigator.clipboard.writeText(sheets.tabbed(part));
+    } catch {
+      throw new Error(REFUSED);
+    }
+    return copied(part);
+  };
+
+  return { copy: copyOf, open: (ask: OutAsk) => open(ask), away: () => { redraw = null; } };
 }

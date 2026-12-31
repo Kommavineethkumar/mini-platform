@@ -27,6 +27,11 @@ It opens the same table with just what the list shows, in the list's order, so t
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
   and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Archive**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
+- **Filter**: up to three conditions, and all of them hold. A choice, a link or a yes or no *is* or *is not* something; a number is *at least*, *at most*
+  or exactly; a day is *on*, *before*, *after*, *in the last* or *in the next* so many days; a text *has* words or not; and any of them can be empty. So can
+  be asked what is no field of the app: when a record was added, when it last changed and, where people share, who added it. A condition that is not filled in
+  yet hides nothing. The line under it says "3 of 40 deals", and what is ticked, printed and copied follows. The filter and the column the table is sorted by
+  are there again the next time, on this computer, until they are taken off. From the app's own list there is none: that list was narrowed down already.
 - **One value** is changed where it stands, as in a spreadsheet: press it twice, or Enter on its row. Enter saves and goes down a row, Tab
   saves and goes to the next field, Escape leaves it as it was, and a press anywhere else saves too. What is typed is saved while the
   person goes on, so typing down a column never waits. A value that does not fit is said under the box, which stays open; so is one that
@@ -64,6 +69,9 @@ The task it had on the Board is found from the one that stays, where that has no
 
 Every act is one Undo in the note at the top, until the app is closed. Once it is taken back, the one before it stands there, up to 20 acts
 or 20,000 records back. ⌘Z (Ctrl+Z) in the table does the same, and the keyboard stays on its row.
+
+**Copy** (⌘C or Ctrl+C with rows ticked, or **Copy them** in "Print or save") puts them on the clipboard as cells with the names of the columns, for a
+mail or a sheet. No text in them runs as a formula.
 
 **Print or save** (`builder-app-take-out.md`) takes what the table shows: the ticked records, those that match the search, or all, in the
 order they stand in.

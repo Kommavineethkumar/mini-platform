@@ -14,7 +14,7 @@ import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTak
 import { ARCHIVE_AFTER_DAYS } from "./archived";
 import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
-import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
+import { BULK_CSS, type KeptTable, recordsBulkScreens } from "./bulkPanel";
 import { JOINED_FROM, JOINED_MOST } from "./joined";
 import { PRINT_CSS, printer } from "./print";
 import type { AppRecord, Move, RecordsIo, Several, SomeRecords, TableField, TableSpec } from "./records";
@@ -656,13 +656,20 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   let went: Record<string, Record<string, string>> = {};
   /** Likely doubles that this person said are different ones (bulkPanel.ts). */
   const left = new Set<string>();
-  void io.note?.get().then((v) => {
-    const kept = (v && typeof v === "object" ? v : {}) as { went?: unknown; left?: unknown };
+  /** What each table was narrowed down to and sorted by the last time. */
+  const views: Record<string, KeptTable> = {};
+  const read = Promise.resolve(io.note?.get()).then((v) => {
+    const kept = (v && typeof v === "object" ? v : {}) as { went?: unknown; left?: unknown; views?: unknown };
+    for (const [name, was] of Object.entries(kept.views && typeof kept.views === "object" ? kept.views : {})) {
+      const { only, by } = (was ?? {}) as Record<string, unknown>;
+      const good = (Array.isArray(only) ? only : []).filter((c) => [c?.field, c?.how, c?.v].every((s) => typeof s === "string")).slice(0, 3) as KeptTable["only"];
+      views[name] ??= { ...(good?.length ? { only: good } : {}), ...(Array.isArray(by) && typeof by[0] === "string" ? { by: [by[0], by[1] === true] } : {}) };
+    }
     if (kept.went && typeof kept.went === "object") went = kept.went as typeof went;
     for (const one of Array.isArray(kept.left) ? kept.left : []) if (typeof one === "string") left.add(one);
   }, () => undefined);
-  /** Both are one note of the app: the latest ones, so that it stays small. */
-  const remember = () => void io.note?.set({ went, left: [...left].filter((one) => one.length <= 400).slice(-300) }).catch(() => undefined);
+  /** All of it is one note of the app: the latest ones, so that it stays small. */
+  const remember = () => void io.note?.set({ went, views, left: [...left].filter((one) => one.length <= 400).slice(-300) }).catch(() => undefined);
 
   const bring = (problem = "") => {
     const text = el("textarea", { rows: "3", placeholder: "Copy the cells in your spreadsheet, then paste them here", "aria-label": "Cells copied from a spreadsheet", oninput: () => { use.hidden = !text.value.trim(); } });
@@ -1110,7 +1117,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, undo: async (back: (words: string, bad?: boolean) => void) => { if (note(back)) await undo(back); }, during, save, fileName, today, left, leave: remember,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, undo: async (back: (words: string, bad?: boolean) => void) => { if (note(back)) await undo(back); }, during, save, fileName, today, left, leave: remember, kept: views, read,
     act: async (words: string, moves: Move[], one = false) => {
       busy = true;
       small = one;
@@ -1130,7 +1137,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const over = kit.yours(tools).over;
   const idle = (t: TableSpec) => bulk.idle(t, (o, r) => over(o, io.tables, r), cfg.idle).filter((r) => io.may("edit", t.name, r.id));
-  const screens = kit.screens(win, io, { ...lent, takeOut: out.open, idle, days: cfg.idle }, bulk);
+  const screens = kit.screens(win, io, { ...lent, takeOut: out.open, copy: out.copy, idle, days: cfg.idle }, bulk);
   const ties = kit.ties(io, lent, (some) => screens.open(some, () => ties.open()));
 
   // The app's own accent and surfaces: it may set them on its body, which this window is beside.

@@ -60,6 +60,34 @@ describe("finding and sorting", () => {
   });
 });
 
+describe("only those that…", () => {
+  const NOW = new Date(2026, 11, 31, 9);
+  const at = (d: number) => new Date(2026, 11, d, 23, 50).getTime();
+  const { bulk, rows } = kept({
+    people: [rec("people", "p", { name: "Zoë" })],
+    deals: [
+      { ...rec("deals", "a", { name: "Acme", stage: "Won", value: 1200, due: "2026-12-31", who: "p", notes: "Call élan" }, at(31)), addedBy: "Kim" },
+      { ...rec("deals", "b", { name: "Birch", value: 0.5, due: "2027-01-06" }, at(25)), addedBy: "Sam" },
+      { ...rec("deals", "c", { name: "Cedar" }, at(24)), addedBy: "Kim" },
+    ],
+  });
+  const only = (...all: [string, string, string?][]) => bulk.sift(spec("deals"), rows("deals"), all.map(([field, how, v = ""]) => ({ field, how, v })), true, NOW).map((r) => r.id).join("");
+  it("hold each kind of field against what was asked", () => {
+    expect([only(["stage", "is", "Won"]), only(["stage", "not", "Won"]), only(["who", "is", "p"]), only(["who", "empty"]), only(["who", "not", "p"])]).toEqual(["a", "bc", "a", "bc", "bc"]);
+    expect([only(["value", "least", "1"]), only(["value", "most", "1"]), only(["value", "empty"]), only(["value", "full"]), only(["value", "least", "1,200"]), only(["value", "is", "0,5"])]).toEqual(["a", "b", "c", "ab", "a", "b"]);
+    expect([only(["due", "on", "2026-12-31"]), only(["due", "after", "2026-12-31"]), only(["due", "before", "2027-01-06"]), only(["due", "next", "7"]), only(["due", "next", "6"]), only(["due", "last", "1"]), only(["due", "empty"])]).toEqual(["a", "b", "a", "ab", "a", "a", "c"]);
+    expect([only(["notes", "has", "ELAN"]), only(["notes", "hasnt", "elan"]), only(["name", "has", "c"])]).toEqual(["a", "bc", "abc"]);
+    // When it was added or changed, and by whom, by the day on this computer's clock.
+    expect([only(["@added", "last", "7"]), only(["@added", "before", "2026-12-25"]), only(["@changed", "on", "2026-12-31"]), only(["@who", "is", "Kim"])]).toEqual(["ab", "c", "a", "ac"]);
+  });
+  it("hold all at once, and one that is not filled in, or about a field that is gone, holds nobody back", () => {
+    expect([only(["@who", "is", "Kim"], ["due", "empty"]), only(["stage", "is"], ["value", "least", "lots"], ["due", "last", "0"], ["gone", "is", "x"])]).toEqual(["c", "abc"]);
+    expect(bulk.siftWords(spec("deals"), [{ field: "stage", how: "is", v: "Won" }, { field: "due", how: "last", v: "7" }, { field: "value", how: "least", v: "1200" }, { field: "who", how: "empty", v: "" }, { field: "stage", how: "is", v: "" }])).toBe("Stage is Won, Due is in the last 7 days, Value is at least 1,200 and Who is empty");
+    // "Added by" is only there where others can add.
+    expect(bulk.siftable(spec("deals"), false).map((x) => x.name)).not.toContain("@who");
+  });
+});
+
 describe("one field of many", () => {
   const start = () => kept({ people: [rec("people", "p", { name: "Ann" })], deals: [rec("deals", "a", { name: "A", stage: "Won" }), rec("deals", "b", { name: "B" }), rec("deals", "c", { name: "C", notes: "n".repeat(19_000) })] });
   it("changes only that field, counts who had it already, and passes over one that is gone", () => {
@@ -397,6 +425,80 @@ describe("the table in the window", () => {
     h.key("End");
     expect(h.rows().at(-1)?.textContent).toContain("Deal 1499");
     expect(h.rows().length).toBeLessThan(60);
+  });
+});
+
+describe("a filter in the table", () => {
+  it("narrows the table down, says so, changes only those, and is there again the next time", async () => {
+    const { p, h } = await alone([...FOUR, deal("e", "Elm", { value: 9, stage: "Won" }, 5)]);
+    await h.press("Filter");
+    // Nothing is chosen yet, so nothing is gone from the table.
+    expect([h.names(), h.dialog().querySelector(".bar p")?.textContent]).toEqual(["Acme,Birch,Cedar,Dune,Elm", "5 deals"]);
+    h.choose("Stage is", "New");
+    expect(h.names()).toBe("Acme,Birch,Cedar,Dune");
+    expect(h.text()).toContain("4 of 5 deals");
+    await h.press("Add another");
+    const second = () => h.dialog().querySelectorAll(".sift")[1] as HTMLElement;
+    const by = second().querySelector("select") as HTMLSelectElement;
+    by.selectedIndex = [...by.options].findIndex((o) => o.textContent === "Value");
+    by.dispatchEvent(new p.win.Event("change", { bubbles: true }) as never);
+    h.type("Value is at least", "2");
+    expect(h.names()).toBe("Acme,Dune");
+    await h.press("Value");
+    expect(h.names()).toBe("Dune,Acme");
+    h.key("a", { ctrlKey: true });
+    await h.press("Change a field"); h.choose("Stage", "Won"); await h.press("Change 2 deals");
+    await h.says("Stage is now Won in 2 deals.");
+    expect(h.names()).toBe("");
+    expect(h.stored("deals").map((r) => r.stage).join()).toBe("Won,New,New,Won,Won");
+    await h.press("Untick all");
+    await wait(() => expect((p.kv.get("mn:records") as { views?: unknown })?.views).toEqual({ deals: { only: [{ field: "stage", how: "is", v: "New" }, { field: "value", how: "least", v: "2" }], by: ["value", false] } }));
+    // Another day: it says what it leaves out, and one press takes it off.
+    const { h: next } = await alone([...p.kv]);
+    await wait(() => expect(next.text()).toContain("0 of 5 deals"));
+    expect(next.text()).toContain("No deal matches.");
+    await next.press("Take off"); await next.press("Take off");
+    expect(next.names()).toBe("Birch,Dune,Acme,Elm,Cedar");
+    expect(next.dialog().querySelector(".sifts")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("and the ticked rows are copied as cells, by keyboard and from Print or save", async () => {
+    const { p, h } = await alone([...FOUR.slice(0, 3), deal("d", '=Dune "2"', { value: 2.5, notes: "One\nTwo", due: "2026-12-31" }, 4)]);
+    const copied: string[] = [];
+    Object.defineProperty(p.win.navigator, "clipboard", { value: { writeText: async (t: string) => { if (copied.length > 1) throw new Error("no"); copied.push(t); } }, configurable: true });
+    h.key("c", { ctrlKey: true });
+    await h.press("Value");
+    h.tick("Acme"); h.tick('=Dune "2"');
+    h.key("c", { ctrlKey: true });
+    await h.says("2 deals are copied. Paste them in a mail or a spreadsheet.");
+    // In the order they stand in, one with a line break in quotes, and none that runs as a formula.
+    expect(copied).toEqual(['Name\tStage\tValue\tDue\tWho\tNotes\tOwner\n"\'=Dune ""2"""\tNew\t2.5\t2026-12-31\t\t"One\nTwo"\t\nAcme\tNew\t3\t\t\t\t']);
+    await h.press("Print or save");
+    await h.press("Copy them");
+    await h.says("2 deals are copied.");
+    expect(copied[1]).toBe(copied[0]);
+    await h.press("Copy them");
+    await h.says("Copying did not work here. Save a spreadsheet instead.");
+  });
+
+  it("is not in the way of what the app's own list opened, and paper says it", async () => {
+    const { p, h } = await alone(FOUR);
+    await h.press("Filter"); h.choose("Stage is", "Won");
+    expect(h.names()).toBe("");
+    h.dialog().close(); p.el("#name").focus();
+    (p.el("[data-k=several]") as unknown as HTMLButtonElement).click();
+    await h.title("Select several deals");
+    expect(h.names()).toBe("Dune,Cedar,Birch,Acme");
+    expect(h.text()).not.toContain("Filter");
+    h.dialog().close(); p.el("#name").focus();
+    await h.open();
+    h.choose("How", "is not");
+    h.choose("Stage is not", "Won");
+    h.type("Search deals", "c");
+    expect(h.names()).toBe("Acme,Birch,Cedar");
+    await h.press("Print or save");
+    await wait(() => expect(h.text()).toContain("The 3 shown now"));
+    expect(h.text()).toContain("3 deals where Stage is not Won and that match “c”");
   });
 });
 

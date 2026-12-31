@@ -74,6 +74,8 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
   const view = await (await browser.newContext({ viewport: { width: 1180, height: 800 }, acceptDownloads: true })).newPage();
   view.setDefaultTimeout(10000);
+  // What some browsers do to a page in a frame: copying has to work all the same.
+  await view.addInitScript(() => { Clipboard.prototype.writeText = () => Promise.reject(new Error("refused")); });
   const errors = [];
   view.on("pageerror", (e) => errors.push(e.message));
   await view.goto(`${url}/#/app/${APP}`);
@@ -173,6 +175,29 @@ try {
     await same("the ones that can be ticked", () => frame().locator(".rows .line").count(), 3);
     await picture("10-several-narrow"); await press("Done");
     await view.setViewportSize({ width: 1180, height: 800 });
+  });
+  await check("the table is narrowed down by a filter, its rows are copied, and the filter is there after a reload", async () => {
+    await press("Records"); await press("Open the table"); await press("Filter");
+    await choose("Stage is", "New"); await press("Add another");
+    await frame().getByRole("combobox", { name: "Filter by" }).nth(1).selectOption({ label: "Value" });
+    await frame().getByRole("textbox", { name: "Value is at least" }).fill("300");
+    const left = () => frame().locator(".rows .f").allTextContents();
+    await same("the ones that are left", left, ["Deal 4", "Deal 7", "Deal 10"]);
+    await picture("11-filter");
+    await frame().locator(".sheet").focus(); await view.keyboard.press("Control+a"); await view.keyboard.press("Control+c");
+    await says("3 deals are copied.");
+    // The browser refuses the page the clipboard here (see above), so a selection was copied from inside Mini's own window.
+    const search = frame().locator("dialog").getByRole("searchbox", { name: "Search deals" });
+    await search.focus(); await view.keyboard.press("Control+v");
+    const pasted = await search.inputValue();
+    if (!/^Name\s?Stage\s?Value.*Deal 4\s?New\s?400/.test(pasted)) throw new Error(`pasted: ${pasted}`);
+    await search.fill("");
+    await view.setViewportSize({ width: 360, height: 700 }); await view.emulateMedia({ colorScheme: "dark" }); await picture("12-filter-narrow-dark");
+    await view.reload(); await until("the app", () => frame()?.evaluate(() => typeof window.fill === "function"), 40000);
+    await press("Records"); await press("Open the table");
+    await same("the ones that are left the next time", left, ["Deal 4", "Deal 7", "Deal 10"]);
+    await frame().getByRole("button", { name: /^Take off/ }).first().click(); await frame().getByRole("button", { name: /^Take off/ }).click();
+    await says("10 deals"); await press("Close");
   });
   await check("nothing failed in the page", async () => { if (errors.length) throw new Error(errors.join("; ")); });
 } catch (e) {
