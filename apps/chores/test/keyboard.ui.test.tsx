@@ -181,3 +181,31 @@ describe("the days on a chore's page", () => {
     expect(nameOf(document.activeElement ?? root)).toBe(next);
   });
 });
+
+/** What a screen reader is told without being asked. */
+const told = () => [...document.querySelectorAll('[role="status"]')].map((e) => (e.textContent ?? "").trim()).filter(Boolean);
+
+it("says what the line for a first chore is read as, once the typing stops, and what is asked then", async () => {
+  await mount(); await settle(20);
+  await type("What needs doing, and how often", "water the plants every 3 days");
+  expect(told()).toEqual([]);
+  await settle(750);
+  expect(told()).toEqual([expect.stringMatching(/^[Ww]ater the plants, Every 3 days.*\. When did you last do it\?$/)]);
+  await type("What needs doing, and how often", ""); await settle(20);
+  expect(told()).toEqual([]);
+});
+
+it("a day that cannot be leads back to the day, with the words at it", async () => {
+  await run("chores.add.v1", { name: "Wash the car", rhythm: "1 week" });
+  await mount();
+  const here = () => { const el = document.activeElement as HTMLInputElement; return [el.labels?.[0]?.textContent, el.getAttribute("aria-invalid"), document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent]; };
+  await press("More for Wash the car"); await press("Done on another day…");
+  await type("Day it was done", "2027-02-01"); await press("Mark done");
+  expect(here()).toEqual(["Day it was done", "true", "That day has not come yet. Pick today or a day before it."]);
+  await press("Cancel");
+  await press("More for Wash the car"); await press("Put off until a day…");
+  await type("Due again on", "2026-12-01"); await press("Put off");
+  expect(here()).toEqual(["Due again on", "true", "Give a day after today to put it off to."]);
+  await type("Due again on", "2027-01-08");
+  expect(document.activeElement?.hasAttribute("aria-invalid")).toBe(false);
+});
