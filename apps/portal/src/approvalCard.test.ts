@@ -57,6 +57,9 @@ describe("the Portal card (TRUST-SPEC.md 5.11)", () => {
     expect(c.preview).not.toContain("ghp_");
     expect(portalCard(req({ card: { preview: { text: "token=abcdef123" } } }), "Ada").preview).toBe("[hidden]");
     expect(looksLikeSecret("-----BEGIN RSA PRIVATE KEY-----")).toBe(true);
+    const mix = "a1B2c3D4e5F6g7H8".repeat(3);
+    for (const s of [`github${"_pat_"}${mix}`, `gl${"pat-"}${mix}`, `AI${"za"}${mix.slice(0, 35)}`, "postgres://app:sunshine@db.example/main"]) expect(looksLikeSecret(`with ${s} there`), s).toBe(true);
+    expect(redactedJson({ headers: { Cookie: "sid=1" }, url: "https://a.example:8443/@ada" })).toBe(JSON.stringify({ headers: { Cookie: "[hidden]" }, url: "https://a.example:8443/@ada" }, null, 2));
     expect(redactedJson({})).toBe("");
   });
 
