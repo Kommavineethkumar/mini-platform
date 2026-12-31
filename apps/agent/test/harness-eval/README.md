@@ -81,6 +81,10 @@ What these jobs still cannot show: that a real model would think of the third ap
 
 `pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 4 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group; the jobs across apps are the group `Across apps`. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
 
+A model on an Ollama host costs nothing: `HARNESS_EVAL_BACKEND=ollama` with `HARNESS_EVAL_OLLAMA_URL`, and `HARNESS_EVAL_MODEL` and `HARNESS_EVAL_WINDOW` when it is not `muse-glimmer-1.5:latest` with 65,536 tokens. `HARNESS_EVAL_HALF=tuning` runs the half to work on and `HARNESS_EVAL_HALF=held` the other half, for one check at the end.
+
+Tried on 31 December 2026 and left out: telling the agent in its prompt to choose open details, such as which free time, by itself, with other rules shortened to make room. On the held half both versions passed 48 of 58. The four jobs they split on, four more times each, went 8 of 16 before and 5 of 16 with it. Those held jobs have now been read.
+
 ## Scenarios
 
 Run `pnpm -C apps/agent eval:harness` from the repository root. It prints a Markdown table and writes `tmp/agent-evals/harness.md`. The report is generated only with `EVAL_REPORT=1`. Normal `pnpm test` discovers the same scenarios without generating a report.

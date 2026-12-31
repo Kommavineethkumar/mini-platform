@@ -209,6 +209,15 @@ describe("other apps", () => {
     }
   });
 
+  it("looks in the other apps when the ones asked for have nothing, and says so", async () => {
+    const s = await search({ question: "Cordless drill", apps: ["Trips"] });
+    expect(s.things[0]).toMatchObject({ title: "Cordless drill" });
+    expect(aboutSearch(s)).toContain("Nothing was in Trips, so every other app was searched too.");
+    const there = await search({ question: "Lisbon", apps: ["Trips"] });
+    expect(there.widened).toBeUndefined();
+    expect(new Set(there.things.map((t) => t.app))).toEqual(new Set(["Trips"]));
+  });
+
   it("looks only in the apps that are named, and says when one is not here", async () => {
     const s = await search({ question: "roof", apps: ["Notes", "board", "Ledger"] });
     expect(new Set(asks.map((a) => a.id))).toEqual(new Set(["notes.search.v1", "teamboard.tasks.list.v1"]));

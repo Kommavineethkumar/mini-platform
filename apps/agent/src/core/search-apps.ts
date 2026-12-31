@@ -317,6 +317,8 @@ export type AskApp = (action: ActionInfo, input: Obj) => Promise<Answer>;
 
 export interface FoundThing extends Row { app: string; action: string; readWith?: string; score: number }
 export interface Search {
+  /** The apps that were asked for and had nothing, when the others were then searched as well. */
+  widened?: readonly string[];
   question: string;
   things: FoundThing[];
   /** Fitting things beyond `limit`. */
@@ -350,6 +352,14 @@ export const canSearchApps = (offered: readonly ActionInfo[]): boolean => source
 export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number; /** Minutes east of UTC where the person is. */ tz?: number }
 
 export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
+  const first = await searchOnce(asked, d);
+  if (first.things.length || !asked.apps.length) return first;
+  // The app was a guess: a trip's date may be in Countdowns. The rest are looked through at once, not left to another step.
+  const all = await searchOnce({ ...asked, apps: [] }, d);
+  return { ...all, unknown: first.unknown, widened: asked.apps };
+}
+
+async function searchOnce(asked: Asked, d: SearchDeps): Promise<Search> {
   const byId = new Map(d.offered.map((a) => [a.id, a]));
   const wanted = asked.apps.map((n) => n.toLowerCase());
   const named = (...names: (string | undefined)[]) => !wanted.length || names.some((n) => n && wanted.some((w) => n.toLowerCase() === w || n.toLowerCase().startsWith(`${w}.`)));
@@ -516,6 +526,7 @@ export const thingsText = (s: Search, toolName: (action: string) => string | und
 export function aboutSearch(s: Search): string {
   const lines = [
     s.things.length ? `${s.things.length} result${s.things.length === 1 ? "" : "s"}, best first${s.more ? `, and ${s.more} weaker` : ""}. Say which app each thing you use is in.` : "Nothing found. Try once more with other words for it before you tell the person.",
+    s.widened?.length ? `Nothing was in ${and(s.widened)}, so every other app was searched too.` : "",
     s.none.length ? `Nothing in: ${s.none.join(", ")}.` : "",
     s.failed.length ? `Did not answer: ${s.failed.join(", ")}. Tell the person if it matters.` : "",
     s.closed.length ? `This chat may not read: ${s.closed.join(", ")}.` : "",

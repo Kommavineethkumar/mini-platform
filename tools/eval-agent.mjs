@@ -167,9 +167,10 @@ async function live() {
   const last = existsSync(BASELINE) ? keptScore() : undefined;
   const need = [
     ["HARNESS_EVAL_LIVE", process.env.HARNESS_EVAL_LIVE === "1", "1, to say you want to spend money"],
-    ["HARNESS_EVAL_BACKEND", /^(anthropic|codex)$/.test(process.env.HARNESS_EVAL_BACKEND ?? ""), "anthropic (with ANTHROPIC_API_KEY) or codex (with its CLI signed in)"],
+    ["HARNESS_EVAL_BACKEND", /^(anthropic|codex|ollama)$/.test(process.env.HARNESS_EVAL_BACKEND ?? ""), "anthropic (with ANTHROPIC_API_KEY) codex (with its CLI signed in) or ollama (with HARNESS_EVAL_OLLAMA_URL)"],
     ["HARNESS_EVAL_BUDGET_TOKENS", /^[1-9]\d*$/.test(process.env.HARNESS_EVAL_BUDGET_TOKENS ?? ""), "the most tokens the whole run may use"],
     ...(process.env.HARNESS_EVAL_BACKEND === "anthropic" ? [["ANTHROPIC_API_KEY", !!process.env.ANTHROPIC_API_KEY, "your key"]] : []),
+    ...(process.env.HARNESS_EVAL_BACKEND === "ollama" ? [["HARNESS_EVAL_OLLAMA_URL", !!process.env.HARNESS_EVAL_OLLAMA_URL, "the address of your Ollama host"]] : []),
   ].filter(([, ok]) => !ok);
   if (need.length) {
     console.log(`A live run sends the tasks to a real model and costs money. Nothing was sent.\n\nTo start one, set:\n${need.map(([name, , what]) => `  ${name}=${what}`).join("\n")}`);

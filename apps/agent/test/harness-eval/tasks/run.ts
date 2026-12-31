@@ -41,16 +41,17 @@ const MODEL = "claude-sonnet";
 const USAGE = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteInputTokens"] as const;
 
 /** A real model in the player's place (live.ts). */
-export interface LiveModel { model: string; complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>; tokenBudget: number }
+export interface LiveModel { model: string; complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>; tokenBudget: number; contextWindow?: number }
 
 /** `JOB_TRACE=1`: every call of the run and what the model was shown for it, for whoever writes a job. */
-function trace(w: World, last: CompleteRequest | undefined): void {
+function trace(w: World, last: CompleteRequest | undefined, answer: string): void {
   const short = (v: unknown) => { const t = typeof v === "string" ? v : JSON.stringify(v); return t.length > 900 ? `${t.slice(0, 900)} ... (${t.length} characters)` : t; };
   for (const m of last?.messages ?? []) for (const b of typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content) {
     if (b.type === "tool_use") console.log(`> ${b.name} ${short(b.input)}`);
     else if (b.type === "tool_result") console.log(`${b.isError ? "! " : "  "}${short(typeof b.content === "string" ? b.content : b.content.map((c) => (c.type === "text" ? c.text : "")).join("\n"))}`);
     else if (b.type === "text") console.log(`${m.role}: ${short(b.text)}`);
   }
+  console.log(`answer: ${short(answer)}`);
   console.log(`changed: ${short(w.changes.map((c) => c.action))}\nasked: ${short(w.questions)}`);
 }
 
@@ -139,7 +140,7 @@ async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" 
     if (i === task.newChatFrom) conversationId = undefined;
     player.start(o.play ?? task.play[i]);
     try {
-      const r = await runTurn(w, { text, conversationId, options: opts({ mode: task.mode ?? "full", model: o.live?.model ?? MODEL, maxSteps: 80, contextWindow: 200_000, memory: false, tzOffsetMinutes: 0, context: { workspace: "home" }, ...task.options, ...(o.live ? { tokenBudget: Math.min(task.options?.tokenBudget ?? Infinity, o.live.tokenBudget) } : {}) }) });
+      const r = await runTurn(w, { text, conversationId, options: opts({ mode: task.mode ?? "full", model: o.live?.model ?? MODEL, maxSteps: 80, contextWindow: o.live?.contextWindow ?? 200_000, memory: false, tzOffsetMinutes: 0, context: { workspace: "home" }, ...task.options, ...(o.live ? { tokenBudget: Math.min(task.options?.tokenBudget ?? Infinity, o.live.tokenBudget) } : {}) }) });
       ({ conversation } = r);
       conversationId = r.conversation.id;
       runs.push(r.run);
@@ -149,7 +150,7 @@ async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" 
       break;
     }
   }
-  if (process.env.JOB_TRACE) trace(w, taken.at(-1));
+  if (process.env.JOB_TRACE) trace(w, taken.at(-1), answers.join("\n---\n"));
   const run = runs.at(-1);
   const ended = conversation && run && { answers, answer: answers.at(-1) ?? "", runs, run, conversation, modelCalls: w.requests.length };
   const checks: Check[] = error || !ended ? [{ name: "the run did not break", ok: false, saw: error }] : await check(ended);
