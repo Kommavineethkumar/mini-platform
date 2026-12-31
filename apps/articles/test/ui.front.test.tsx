@@ -17,8 +17,9 @@ import { all, button, calls, host, key, must, press, row, settle, start, stop } 
 import type { Sample } from "../lab/data";
 
 const online = (on: boolean) => { Object.defineProperty(navigator, "onLine", { configurable: true, value: on }); };
-beforeEach(() => { forgetFailed(); forgetOpened(); drawn.w = 1400; drawn.h = 900; drawn.sides = []; online(true); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
-afterEach(() => { stop(); online(true); vi.restoreAllMocks(); });
+// The afternoon, so that what is a few hours old is from today, whenever the tests are run.
+beforeEach(() => { vi.setSystemTime(new Date(2026, 11, 20, 15)); forgetFailed(); forgetOpened(); drawn.w = 1400; drawn.h = 900; drawn.sides = []; online(true); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
+afterEach(() => { stop(); vi.useRealTimers(); online(true); vi.restoreAllMocks(); });
 
 type Kv = { get: (k: string) => Promise<unknown>; set: (k: string, v: unknown) => Promise<void> };
 const kv = () => host.now.mini.kv as Kv;
