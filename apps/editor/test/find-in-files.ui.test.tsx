@@ -281,6 +281,16 @@ it("distinguishes no results in checked files from a complete search", async () 
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Some files weren’t searched"));
 });
 
+it("offers to look without a space typed by mistake when nothing has it", async () => {
+  document.body.append(root);
+  const run = vi.fn(async (q: string) => (q === "needle" ? result("/fixture/hit.txt") : { groups: [], total: 0, truncated: false, source: "scan" as const }));
+  await act(() => { render(<FindInFiles initial="needle " run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".fif-status button")?.textContent).toBe("Search without the space around it"));
+  await act(() => must(root.querySelector<HTMLButtonElement>(".fif-status button")).click());
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("hit.txt"));
+  expect(run.mock.calls.map(([q]) => q)).toEqual(["needle ", "needle"]);
+});
+
 it("says files found by name as such, and what to do when there may be more", async () => {
   document.body.append(root);
   const run = vi.fn().mockResolvedValue({ groups: [{ path: "invoice-1.txt", hits: [], nameOnly: true, more: false }], total: 0, truncated: true, source: "files" });
