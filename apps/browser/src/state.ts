@@ -366,12 +366,22 @@ const enqueueHistory = <T>(fn: () => Promise<T>): Promise<T> => {
 const pendingTabs: TabAction[][] = [];
 let settledTabs = emptyTabs();
 
+/**
+ * `next` with every row that says what it said before as the very object this view already holds. A read of the store makes all of
+ * them anew, and to the tab strip, the sidebar and the address bar a new object is a changed tab.
+ */
+function keepSame<T extends { id: string }>(was: readonly T[], next: T[]): T[] {
+  const had = new Map(was.map((x) => [x.id, x]));
+  return next.map((x) => { const old = had.get(x.id); return old && same(old, x) ? old : x; });
+}
+
 function publishTabs(base: TabsState) {
   settledTabs = base;
   const next = pendingTabs.reduce((state, actions) => actions.reduce(tabsReducer, state), base);
   const cur = tabs.peek();
-  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups) || !same(next.sets, cur.sets)) {
-    tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
+  const sameTabs = same(next.tabs, cur.tabs), sameGroups = same(next.groups, cur.groups);
+  if (next.activeId !== cur.activeId || !sameTabs || !sameGroups || !same(next.sets, cur.sets)) {
+    tabs.value = { ...next, rev: Math.max(next.rev, cur.rev), tabs: sameTabs ? cur.tabs : keepSame(cur.tabs, next.tabs), groups: sameGroups ? cur.groups : keepSame(cur.groups, next.groups) };
   }
 }
 
