@@ -509,7 +509,7 @@ export function App() {
     onContextMenu: (x, y) => {
       const text = selectionRef.current, id = activeRef.current;
       if (!mayNamePlaces(text)) setMenu({ x, y });
-      else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
+      else void selectedPlaces(text, id ? live.current.get(id)?.cwdOfSelection ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
     onPicture: (id, n, at) => { if (at) picturesRef.current?.menu(id, n, at.x, at.y); else picturesRef.current?.open(id, n); },
     onAskAgent: () => askAgent(),

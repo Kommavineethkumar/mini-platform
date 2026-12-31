@@ -418,6 +418,8 @@ export class LiveSession {
   /** The column the output ended in: the next prompt is drawn from there. */
   private outEndCol = 0;
   cwd: string;
+  /** Where the shell went to another folder, and the one it left. Oldest first. */
+  private moves: { mark: IMarker; from: string }[] = [];
   readonly scheduleFit: ReturnType<typeof debounce>;
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
   private copilot: CopilotView | null = null;
@@ -672,7 +674,11 @@ export class LiveSession {
     const named = t.parser.registerOscHandler(7771, (data) => { this.last.told(data); return false; });
     const osc7 = t.parser.registerOscHandler(7, (data) => {
       const cwd = parseOsc7(data);
-      if (cwd) { this.cwd = cwd; h.onCwd?.(cwd, this.id); }
+      if (cwd) {
+        const mark = cwd !== this.cwd && this.cwd ? t.registerMarker(0) : undefined;
+        if (mark) this.moves = [...this.moves.filter((m) => !m.mark.isDisposed), { mark, from: this.cwd }].slice(-200);
+        this.cwd = cwd; h.onCwd?.(cwd, this.id);
+      }
       return false; // the host tracks it too
     });
     const title = t.onTitleChange((x) => h.onTitle?.(x, this.id));
@@ -685,8 +691,8 @@ export class LiveSession {
         let top = row;
         while (top > Math.max(0, row - LINK_ROWS) && buf.getLine(top)?.isWrapped) top--;
         const { text, starts } = readLine(buf, top, Math.min(buf.length, row + LINK_ROWS + 1));
-        const at = row - top, from = starts[at] ?? 0, to = starts[at + 1] ?? text.length;
-        const found = findFileLinks(text, { windows: this.o.os === "win", cwd: this.cwd }).filter((f) => f.start < to && f.end > from);
+        const cwd = this.cwdAt(top), at = row - top, from = starts[at] ?? 0, to = starts[at + 1] ?? text.length;
+        const found = findFileLinks(text, { windows: this.o.os === "win", cwd }).filter((f) => f.start < to && f.end > from);
         if (!found.length) { cb(undefined); return; }
         /** The column a letter of the line is in, and its row. A wide letter before it fills two columns. */
         const place = (i: number): { row: number; cols: readonly [number, number] } => {
@@ -701,7 +707,7 @@ export class LiveSession {
             range: { start: { x: a.cols[0] + 1, y: a.row + 1 }, end: { x: z.cols[1], y: z.row + 1 } },
             text: text.slice(f.start, f.end),
             decorations: { pointerCursor: true, underline: true },
-            activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
+            activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, cwd, this.id); },
           };
         }));
       },
@@ -733,6 +739,11 @@ export class LiveSession {
     this.term.scrollToLine(Math.max(0, a.line - 1));
     return true;
   }
+
+  /** The folder the shell was in when a row of the buffer was printed: a path in it is meant from there, wherever the shell went since. */
+  cwdAt(row: number): string { return this.moves.find((m) => !m.mark.isDisposed && m.mark.line > row)?.from ?? this.cwd; }
+  /** ... and the same for what is selected. */
+  get cwdOfSelection(): string { const p = this.term.getSelectionPosition(); return p ? this.cwdAt(p.start.y) : this.cwd; }
 
   /** Has the shell sent OSC 133 marks (so prompt jumps work)? */
   get integrated(): boolean { return this.prompts.length > 0; }
