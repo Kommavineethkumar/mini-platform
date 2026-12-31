@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Habits over time: a break for an illness or a holiday, and a habit that is stopped and keeps its year.
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { composePage } from "../src/core/ready/made";
 import habits from "../src/core/ready/pages/habits";
 import { newsOf } from "../src/core/ready/renew";
@@ -86,4 +86,26 @@ it("a stopped habit leaves Today and keeps its year, and starts again", () => us
 it("whoever has the app is told what is new in it", () => {
   const { html } = composePage(habits), then = html.replace(/<button[^>]*id="pause"[^>]*>Take a break<\/button>/, "").replaceAll("live(h)", "true");
   expect(newsOf(then, html).comes).toEqual(expect.arrayContaining(["The “Take a break” button", "Stop a habit and keep its year"]));
+});
+
+it("a day of weeks ago can be ticked, also one of last year", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 1, 9, 0) });
+  try {
+    await use(habits, async (by) => {
+      expect(by.every("#later")).toHaveLength(0);
+      await by.press("Week before");
+      expect(by.text("#day-name")).toMatch(/25.*2026/);
+      expect(by.every("#week button")).toHaveLength(7);
+      by.every("#week button")[1]?.click(); // The 20th.
+      await by.press("ReadEvery day");
+      expect(by.text("#said")).toBe("Read is done. That is all of them");
+      await by.press("Week after");
+      by.every("#week button")[6]?.click();
+      expect(by.text("#day-name")).toBe("Today");
+      expect(by.every("#later")).toHaveLength(0);
+      await by.press("Year");
+      // The 19th to the 22nd: the missing day joined them.
+      expect(by.text(".facts")).toContain("Longest: 4 days");
+    }, { "app:habits": [{ id: "r", name: "Read", tone: 0, times: 7, days: { "2026-12-19": 1, "2026-12-21": 1, "2026-12-22": 1 } }] });
+  } finally { vi.useRealTimers(); }
 });
