@@ -124,10 +124,12 @@ function stateOf(t) {
     return { last, look, is: !last || look?.says === AGAIN ? "measure" : look ? "done" : "check" };
   });
 }
-/** "7,2" and "<0.5" are numbers too. What is no number has no range. */
+/** "1,200" is a thousand and more where the comma is not the sign before the parts of one, and "1.200" where it is. */
+const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/ : /^-?[1-9]\d{0,2}(,\d{2,3})*,\d{3}(\.\d+)?$/;
+/** "7,2", "<0.5" and "1 200" are numbers too. What is no number has no range. */
 function outside(t, r) {
-  const [, sign, n] = /^\s*([<>]?)\s*(-?\d+(?:[.,]\d+)?)\s*$/.exec(r.value) || [], v = n && Number(n.replace(",", "."));
-  if (!n) return "";
+  const [, sign, n] = /^([<>]?)(-?\d+(?:[.,]\d+)*)$/.exec(r.value.replace(/[\s']/g, "")) || [], v = n && Number(THOUSANDS.test(n) ? n.replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".") : n.replace(",", "."));
+  if (!n || Number.isNaN(v)) return "";
   if (t.low !== null && (v < t.low || (sign === "<" && v === t.low))) return `Below ${t.low}`;
   return t.high !== null && (v > t.high || (sign === ">" && v === t.high)) ? `Above ${t.high}` : "";
 }
