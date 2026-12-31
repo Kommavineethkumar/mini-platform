@@ -120,4 +120,26 @@ describe("links", () => {
     // 失敗 and the emoji fill two columns each, the joined accent none.
     expect(found?.map((l) => [l.text, l.range.start.x, l.range.end.x])).toEqual([["src/a.ts:12", 11, 21]]);
   });
+
+  it("a web address keeps the brackets that are part of it, and no others", async () => {
+    const all: ILinkProvider[] = [];
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { all.push(p); return was.call(this, p); });
+    const { ws, s } = await setup("");
+    s.term.resize(200, 10);
+    const found = async (text: string) => {
+      ws.recv(`\x1b[2J\x1b[H${text}`); await flush();
+      const lists = await Promise.all(all.map((p) => new Promise<ILink[] | undefined>((done) => { p.provideLinks(1, done); })));
+      return lists.flatMap((l) => l ?? []).map((l) => l.text).filter((x) => x.startsWith("http"));
+    };
+    expect(await found("see https://en.wikipedia.org/wiki/Rust_(language).")).toEqual(["https://en.wikipedia.org/wiki/Rust_(language)"]);
+    expect(await found("(see https://a.test/x_(y)_z?q=(1)&r=2)")).toEqual(["https://a.test/x_(y)_z?q=(1)&r=2"]);
+    expect(await found("[docs](https://a.test/docs) <https://b.test/>, 'https://c.test/x'")).toEqual(["https://a.test/docs", "https://b.test/", "https://c.test/x"]);
+    expect(await found("https://a.test/pkg/*!/it's/x, https://b.test/a...")).toEqual(["https://a.test/pkg/", "https://b.test/a"]);
+    expect(await found("**https://a.test/x**")).toEqual(["https://a.test/x"]);
+    expect(await found("http://[::1]:5173/ http://localhost:3000: up")).toEqual(["http://[::1]:5173/", "http://localhost:3000"]);
+    const t = performance.now();
+    await found(`https://a.test/${"(".repeat(3000)}`); await found(`https://a.test/${"(a".repeat(3000)}`); await found(`https://a.test/${"a.".repeat(3000)}`);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
 });
