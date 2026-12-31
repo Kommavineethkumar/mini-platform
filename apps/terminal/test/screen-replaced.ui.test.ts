@@ -58,3 +58,14 @@ describe("a screen that the host sends again", () => {
     expect(s.text()).toBe("$ make\nbuilt");
   });
 });
+
+describe("a shell that ended", () => {
+  it("leaves the mouse to the person when its program had taken it: what is on screen can be selected and copied", async () => {
+    const { ws, s } = setup();
+    ws.recv("\x1b[?1003h\x1b[?1006hREADME"); await flush();
+    expect(s.term.modes.mouseTrackingMode).toBe("any");
+    s.overWhileAway(); await flush();
+    expect(s.term.modes.mouseTrackingMode).toBe("none");
+    expect(s.text()).toContain("README");
+  });
+});
