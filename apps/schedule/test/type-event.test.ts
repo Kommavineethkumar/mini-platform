@@ -117,6 +117,10 @@ describe("days", () => {
       const t = read(`x ${s} 3pm`);
       expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
     }
+    for (const [s, words] of [["next week", "next week"], ["this weekend", "this weekend"], ["at the end of March", "the end of March"], ["Mar 2-5", "Mar 2-5"], ["in a fortnight", "in a fortnight"], ["in 1 year", "in 1 year"], ["the 5th", "the 5th"]] as const) {
+      expect(read(`Lunch ${s} 3pm`), s).toMatchObject({ title: `Lunch ${s}`, dayNamed: false, notes: [`“${words}” was not read as a day, so check the day.`] });
+    }
+    for (const s of ["Plan next week 3pm", "Prep for this weekend 3pm", "Review the 5th chapter 3pm", "Year end of term 3pm"]) expect(read(s).notes, s).toEqual([]);
     expect(read("Score 3/4 up").notes).toEqual([]);
     expect(read("x 3pm").notes).toEqual([]);
   });

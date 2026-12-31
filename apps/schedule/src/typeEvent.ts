@@ -233,6 +233,9 @@ const addMonths = (day: number, n: number): number => { const d = new Date(day),
 /** A date in the line that is none, is over or can be read two ways. */
 export const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 
+/** Words for another day than today that name none: with a time beside them it would be put on today. "Plan next week 4pm" is what is done then. */
+const OTHER_DAY = new RegExp(`(?<!\\b(?:plan|planning|prep|prepare|review|discuss|about|for|of)\\s+(?:the\\s+)?)(?:\\bnext\\s+(?:week(?:end)?|month|year)|\\bthis\\s+weekend|\\bin\\s+(?:a|an|one|two|three|\\d{1,2})\\s+(?:fortnights?|years?)|\\bon\\s+the\\s+weekend|\\b(?:the\\s+)?end\\s+of\\s+(?:the\\s+(?:week|month|year)|${MONTH})|\\bon\\s+(?:new\\s+year['’]?s|christmas)(?:\\s+(?:day|eve))?|\\b(?:${MONTH})\\s+\\d{1,2}\\s*[-–]\\s*\\d{1,2}(?!\\s*[ap]\\.?m\\b)|\\bthe\\s+\\d{1,2}(?:st|nd|rd|th)(?=\\s*(?:$|${CUT})))${WORD_END}`, "i");
+
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
 /** "Asha", "Asha and Ben", "Asha, Ben and Caro". */
@@ -613,7 +616,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (passed(day)) day = addDays(day, 7);
     if (chosen.next && startOfWeek(day, weekStart) === startOfWeek(now, weekStart)) notes.push(`“Next ${longDay.format(day)}” is read as the first one coming. For the one after, type its date.`);
   }
-  const unread = chosen === null && start !== null ? UNREAD.exec(text)?.[0] : undefined;
+  const unread = chosen === null && start !== null ? (UNREAD.exec(text) ?? OTHER_DAY.exec(text))?.[0] : undefined;
   if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
