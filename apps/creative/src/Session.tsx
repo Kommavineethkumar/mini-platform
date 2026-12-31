@@ -153,6 +153,7 @@ import { CardStickers, StickerPick, StickerSheet } from "./StickerSheet";
 import { newSticker, peelText, putText, stampsText, stickerId, stickersLab, stickersOf as cardStickersOf, type StickerKind, type StickerView } from "./stickers";
 import { PathSheet, PresentLayer, usePresentLab } from "./PresentShow";
 import { endShow, moveTo, PRESENT_LABEL, SHOW_FAILED, SHOW_ID, showOf, startShow, viewOf, type Show, type Stop } from "./present";
+import { guideAlready, metSame, movedFirst, roundAlready, tablesAlready, useMovedBy, warmAlready, type Already } from "./samePress";
 import { answerId, answersOf, endOf as warmEndOf, finishedWarm, GAME_HINT, GAME_ICON, GAME_NAME, GAMES, LATE_MS, landedWarm, newWarmup, nextDeal, overText as warmOverText, RESULT_LANE, RESULT_MS, resultCard, resultCardId, startedText, warmKey, warmupOf, WARMUP_ID, type Game, type Warmup } from "./warmup";
 import { useLiveWaiting, useWarmLive, useWarmupLab, WarmDeal, WarmOffer, WarmPanel, type WarmGive } from "./WarmPanel";
 
@@ -5314,7 +5315,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const { room: r, me: self } = ctxRef.current;
     if (!r) return;
     track(r.update(RULES_ID, { t: "rules", votes: next.votes, hidden: next.hidden, by: self, at: Date.now() }))
-      .then(() => retried(RULES_ID, RULES_FAILED), failed(RULES_FAILED, RULES_ID));
+      .then(() => retried(RULES_ID, RULES_FAILED), (e: unknown) => { if (!metSame(e, r.get(RULES_ID)?.value, (v) => v.t === "rules" && v.votes === next.votes && v.hidden === next.hidden)) failed(RULES_FAILED, RULES_ID)(e); });
   }, [failed, retried, track]);
   const showVotes = useCallback(() => setRules({ ...ctxRef.current.rules, hidden: false }), [setRules]);
   // Your own lanes (LaneEdit.tsx): for whoever runs the session, and not while looking back.
@@ -5362,13 +5363,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const ok = await copyText(text, current);
     return current() ? ok : null;
   };
-  // Writing round (Labs): one entry of the room, written whole. Whoever runs the session starts it for everyone, and
-  // finishing it early writes it again with an end of now.
-  const setRound = useCallback((next: Round) => {
+  /** Starts, moves on or ends something for everyone: one entry of the room, written whole. `already` (samePress.ts) says when somebody
+   *  who pressed at the same moment has done it, so nobody's round is started over and nobody is told of a change they made. */
+  const putOnce = useCallback(<T extends Item>(id: string, next: T, failure: string, already: Already) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
+    const is = (refused: boolean): boolean => {
+      const words = already(r.get?.(id)?.value, refused);
+      if (words) setNotice({ text: words, tone: "ok" });
+      return words !== null;
+    };
+    if (is(false)) return;
+    track(r.update(id, next)).then(() => retried(id, failure), (e: unknown) => { if (!(e instanceof CollabConflictError) || !is(true)) failed(failure, id)(e); });
   }, [failed, retried, track]);
+  // Writing round (Labs): one entry of the room, written whole. Whoever runs the session starts it for everyone, and
+  // finishing it early writes it again with an end of now.
+  const setRound = useCallback((next: Round) => putOnce(ROUND_ID, next, ROUND_FAILED, roundAlready(next, ctxRef.current.me.id, roomNow())), [putOnce]);
   const setPlan = useCallback((next: Plan) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
@@ -5394,17 +5404,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // table writes their own entry.
   const [boSetup, setBoSetup] = useState(false);
   const writeBreakout = useCallback<BreakoutWrite>((id, value, failure) => {
+    if (value.t === "breakout") { putOnce(id, value, failure, tablesAlready(value, ctxRef.current.me.id, roomNow())); return; }
     const { room: r } = ctxRef.current;
     if (!r) return;
     track(r.update(id, value)).then(() => retried(id, failure), failed(failure, id));
-  }, [failed, retried, track]);
+  }, [putOnce, failed, retried, track]);
   // Names off (Labs): one entry of the room, written whole by whoever runs the session. Turning names off first stops
   // sharing which card this person is looking at; everyone else's Creative does the same as soon as it sees the change.
   const setNames = useCallback((off: boolean) => {
     const { room: r, me: self, live: lv } = ctxRef.current;
     if (!r || r.readOnly) return;
     if (off) lv?.lookAt(null);
-    track(r.update(NAMES_ID, { t: "names", off, by: self, at: Date.now() })).then(() => retried(NAMES_ID, NAMES_FAILED), failed(NAMES_FAILED, NAMES_ID));
+    track(r.update(NAMES_ID, { t: "names", off, by: self, at: Date.now() })).then(() => retried(NAMES_ID, NAMES_FAILED), (e: unknown) => { if (!metSame(e, r.get(NAMES_ID)?.value, (v) => v.t === "names" && v.off === off)) failed(NAMES_FAILED, NAMES_ID)(e); });
   }, [failed, retried, track]);
   // Whenever names go off or come back on, whoever made the change, everyone here hears it once; opening a session whose
   // names are already off says nothing (the pill shows it).
@@ -5465,11 +5476,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   };
   // Warm-ups (Labs): the warm-up is one entry, written whole; each answer is its person's own entry, so nobody's answer
   // can overwrite another's. The result card has an id of its own warm-up, so landing it twice writes one card.
-  const setWarm = useCallback((next: Warmup) => {
-    const { room: r } = ctxRef.current;
-    if (!r) return;
-    track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
-  }, [failed, retried, track]);
+  const setWarm = useCallback((next: Warmup) => putOnce(WARMUP_ID, next, WARM_FAILED, warmAlready(next, ctxRef.current.me.id, roomNow())), [putOnce]);
   // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
   const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id && !looking.has(p.id)).map((p) => ({ id: p.id, name: p.name })), [peers, me.id, looking]);
   const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
@@ -5604,11 +5611,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const t = drawOne(ticketsNow.current);
     if (t) bringBack(t);
   }, [bringBack]);
+  const guideMoved = useMovedBy(guide ? `${guide.now}:${guide.since}` : null, guide?.by, me.id);
   const setGuide = useCallback((next: Guide) => {
-    const { room: r } = ctxRef.current;
-    if (!r) return;
-    track(r.update(GUIDE_ID, next)).then(() => retried(GUIDE_ID, GUIDE_FAILED), failed(GUIDE_FAILED, GUIDE_ID));
-  }, [failed, retried, track]);
+    const name = guideMoved();
+    if (name !== null) { setNotice({ text: movedFirst(name), tone: "ok" }); return; }
+    putOnce(GUIDE_ID, next, GUIDE_FAILED, guideAlready(next, ctxRef.current.me.id));
+  }, [putOnce, guideMoved]);
   // A round starting or ending is said once to everyone. When it ends, the cards that were face down turn over into their
   // lanes one after another, in the order they were written (not under reduced motion). A round already on or over when
   // the board loaded is not news.
@@ -6160,7 +6168,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && !loading && gamesOn && (
         <GameStage room={room} game={game} entries={rs.entries} board={boardNow} me={me} peers={peers} here={takingPart} canRun={canRun}
-          readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />
+          readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} told={sayNotice} />
       )}
       {room && !loading && warmLabOn && warmDealing && canRun && !warmLive && (
         <WarmDeal key={`${warmDealing}-${dealFrom}`} game={warmDealing} kind={kind} from={dealFrom} onStart={(ask, options) => startWarm(warmDealing, ask, options)} onCancel={() => setWarmDealing(null)} />

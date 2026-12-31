@@ -8,7 +8,7 @@
 import type { JSX } from "preact";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, motionLevel, Select, type CollabPeerLike } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { CollabConflictError, mini } from "@mini/sdk";
 import {
   allCards, bracketOf, BUILD_MAX, BUILD_PREFIX, buildsOf, buildsText, cannotStart, cardsText, clockText, closedText, closeStep, dueIn, flavourOf, FLAVOUR_TEXT, gameCards,
   GAME_ID, GAME_MODES, gameDone, gameShown, gamesLab, leftoversOf, matchOf, MODE_ICON, MODE_LINE, MODE_NAME, newGame, pickId, picksOf, picksText, putAway, roundName,
@@ -17,6 +17,7 @@ import {
 } from "./games";
 import { oneLine, type Board, type Entry, type Item, type Person } from "./model";
 import { roomNow } from "./roomClock";
+import { gameAlready, movedFirst, useMovedBy } from "./samePress";
 import type { Room } from "./rooms";
 import "./games.css";
 
@@ -83,13 +84,15 @@ export interface GameStageProps {
   failed: (what: string) => (e: unknown) => void;
   /** The screen's one status line, read out once. */
   said: (text: string) => void;
+  /** A quiet line over the board, for this person. */
+  told: (text: string) => void;
 }
 
 /** A match that has just closed, held on the stage for a moment before the next pair comes in. */
 interface Settled { step: number; pair: [string, string]; tally: Tally; winner: string; flavour: Flavour; until: number }
 
 export function GameStage(props: GameStageProps) {
-  const { room, game, entries, board, me, peers, here, canRun, readOnly, veiled, chooser, onChooser, track, failed, said } = props;
+  const { room, game, entries, board, me, peers, here, canRun, readOnly, veiled, chooser, onChooser, track, failed, said, told } = props;
   const shown = gameShown(game);
   const now = useNow(shown);
   const cards = useMemo(() => new Map(allCards(board).map((c) => [c.id, c] as const)), [board]);
@@ -100,14 +103,24 @@ export function GameStage(props: GameStageProps) {
 
   const gameNow = useRef(game);
   gameNow.current = game;
-  const write = useCallback((g: Game) => { track(room.update(GAME_ID, g as unknown as Item)).catch(failed(GAME_FAILED)); }, [room, track, failed]);
+  /** What somebody did who pressed at the same moment (samePress.ts), when there is nothing left to do here. */
+  const did = useCallback((g: Game, refused: boolean): boolean => {
+    const words = gameAlready(g, me.id)(room.get?.(GAME_ID)?.value, refused);
+    if (words) told(words);
+    return words !== null;
+  }, [room, me.id, told]);
+  const write = useCallback((g: Game) => {
+    if (did(g, false)) return;
+    track(room.update(GAME_ID, g as unknown as Item)).catch((e: unknown) => { if (!(e instanceof CollabConflictError) || !did(g, true)) failed(GAME_FAILED)(e); });
+  }, [room, track, failed, did]);
 
   const start = useCallback((mode: GameMode, ids: readonly string[]) => {
     const g = newGame(mode, ids, personOf(me), roomNow());
+    if (did(g, false)) return;
     const ops = [{ op: "set" as const, id: GAME_ID, value: g as unknown as Item }, ...leftoversOf(entries).map((id) => ({ op: "del" as const, id }))];
     track(room.batch(ops)).catch(failed(GAME_FAILED));
     setSmall(false);
-  }, [room, me, entries, track, failed]);
+  }, [room, me, entries, track, failed, did]);
 
   /** Close the current match or seat: the winner from the picks so far, then the next one. */
   const next = useCallback(() => {
@@ -117,6 +130,9 @@ export function GameStage(props: GameStageProps) {
     const winner = pair ? winnerOf(g, pair, tallyOf(picks.get(g.step), pair)) : null;
     write(closeStep(g, winner, personOf(me), roomNow()));
   }, [picks, me, write]);
+  // Pressed as somebody else closed the match before: that is what this press was for, and the next pair gets its time.
+  const movedOn = useMovedBy(game && !game.over ? `${game.starts}:${game.step}` : null, game?.by, me.id);
+  const pressNext = () => { const name = movedOn(); if (name !== null) told(movedFirst(name)); else next(); };
   const end = useCallback(() => { const g = gameNow.current; if (g) write(putAway(g, personOf(me), roomNow())); }, [me, write]);
 
   const pick = useCallback((card: string) => {
@@ -221,7 +237,7 @@ export function GameStage(props: GameStageProps) {
           <Progress done={Math.min(game.step, total)} total={total} />
           <span class="grow" />
           {canRun && !readOnly && !done && (
-            <Button size="sm" kind="ghost" icon="right" onClick={next}>{game.mode === "hotseat" ? "Next seat" : "Close this match"}</Button>
+            <Button size="sm" kind="ghost" icon="right" onClick={pressNext}>{game.mode === "hotseat" ? "Next seat" : "Close this match"}</Button>
           )}
           {canRun && !readOnly && <Button size="sm" kind="ghost" onClick={end}>{done ? "Back to the board" : "End the game"}</Button>}
           <Button size="sm" kind="ghost" icon="down" label="Make the game smaller" title="Make the game smaller" onClick={() => setSmall(true)} />
