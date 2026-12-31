@@ -57,7 +57,7 @@ it("with the lab off, a failed save keeps today's one line", async () => {
   await editA();
   mocks.write.mockRejectedValueOnce(host("internal", "file: No space left on device (os error 28)"));
   await pressSave();
-  expect(root.textContent).toContain("Could not save a.txt: file: No space left on device (os error 28)");
+  expect(root.textContent).toContain("Could not save a.txt: This computer's disk is full. Free some space on it and try again.");
   expect(card()).toBeNull();
 });
 
@@ -122,5 +122,5 @@ it("read-only access for Editor has no button, and the lab turned off brings bac
   expect([...must(card(), "card").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Details"]); // only the host's words
   act(() => premended.setPremended(false)); await flush();
   expect(card()).toBeNull();
-  expect(root.textContent).toContain("Could not save a.txt: That path is outside your workspace folder. this app only has read access to its folders");
+  expect(root.textContent).toContain("Could not save a.txt: Editor may only read your files. To save, allow");
 });

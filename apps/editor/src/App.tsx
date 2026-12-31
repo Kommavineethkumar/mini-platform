@@ -358,6 +358,8 @@ export function App() {
    *  showing, the lab is on and the file's tab is the one in front (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: SaveFailureCard } | null>(null);
   const premended = usePremended();
+  /** The file that could not be saved because it is read-only, and what was said: the line then offers to save a copy. */
+  const [readOnly, setReadOnly] = useState<{ path: string; text: string } | null>(null);
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
@@ -1421,6 +1423,7 @@ export function App() {
         if (wrote) unsure.current.set(p, doc);
         if (auto) { autoFailed.current.add(p); autoSaid.current.set(p, text); if (notReached(e)) autoAgain(p); }
         setError(text);
+        if (saveFailureKind(e) === "readonly") setReadOnly({ path: p, text });
         if (premendedOn()) {
           // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
           // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
@@ -3478,7 +3481,9 @@ export function App() {
           : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
           : undefined} />
     </div>
-  ) : <div key="error" class="ed-note"><ErrorNote error={error} /></div>;
+  ) : <div key="error" class="ed-note"><ErrorNote error={error} />
+    {readOnly && readOnly.text === error && readOnly.path === tab?.path && <Button size="sm" onClick={() => { setError(null); setSaveAs({ token: Symbol(), path: readOnly.path, name: "", closeAfter: false, copy: true }); }}>Save a copy</Button>}
+  </div>;
   const errorWithDisk = changedOnDisk && !failCard;
   if (errorNote && !errorWithDisk) notices.push(errorNote);
   if (takenBanner) notices.push(

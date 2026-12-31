@@ -423,3 +423,15 @@ it("Save on a file with no edits takes in what another program wrote, and speaks
   expect(text()).toBe("theirs\n");
   expect(host.disk["notes.txt"]).toBe("theirs\n");
 });
+
+it("says that a file is read-only, not that it is elsewhere, and offers a copy of the text", async () => {
+  await open("notes.txt"); await type("mine");
+  mocks.write.mockRejectedValueOnce(Object.assign(new Error("file: permission denied by the operating system"), { code: "forbidden" }));
+  await press("Save");
+  expect(root.textContent).toContain("Could not save notes.txt: This computer does not allow it. The file or its folder may be read-only.");
+  expect(root.textContent).not.toContain("outside your workspace folder");
+  await press("Save a copy"); await field("copy.txt"); await pressDialog("Create copy");
+  expect(host.disk["copy.txt"]).toBe("one\nmine");
+  expect(host.disk["notes.txt"]).toBe("one\n");
+  expect(root.textContent).not.toContain("Could not save");
+});
