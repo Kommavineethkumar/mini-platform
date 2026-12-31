@@ -1,6 +1,6 @@
 // What the parts of the view share: the calls to the worker, how amounts are written, and files.
 import { mini } from "@mini/sdk";
-import type { Actions, Did } from "./worker";
+import type { Actions, Did, SpendingUndo } from "./worker";
 import { writerIn } from "./viewMoney";
 
 export const api = mini.typed<Actions>();
@@ -10,10 +10,13 @@ export const writeBeside = (code: string): void => { home = code; };
 export const w = writerIn(undefined, () => home);
 export const messageOf = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
 
+/** What was done, with its way back: here, or for a payment in Spending. */
+export type Undone = Omit<Did, "undo"> & { undo: Did["undo"] | SpendingUndo };
+
 /** How App says things and runs what a part of the view asks for. */
 export interface Desk {
   /** Says what was done, with its way back. */
-  did: (d: Did, also?: { label: string; run: () => void }) => void;
+  did: (d: Undone, also?: { label: string; run: () => void }) => void;
   say: (text: string, also?: { label: string; run: () => void }) => void;
   fail: (e: unknown) => void;
   reload: () => Promise<void>;
