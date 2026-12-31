@@ -111,8 +111,6 @@ export function undoneWords(change: Exclude<Change, { kind: "putBack" | "job" }>
     return (went.length === 1 ? `Moved ${leaf(went[0] ?? "")} to Trash` : `Moved ${went.length} added files to Trash`) + rest;
   }
   const folder = parentPath(change.from) || "the workspace folder";
-  // Its folder has another name or place since: it went back there.
-  if (change.kind === "trash" && now !== change.from && leaf(now) === leaf(change.from)) return `Put back ${now}`;
   if (now !== change.from) return `Put back as ${now}, because ${change.from} is in use now`;
   return change.kind === "trash" ? `Put back ${change.from}` : change.kind === "move" ? `Moved ${leaf(now)} back to ${folder}` : `Renamed back to ${leaf(now)}`;
 }
