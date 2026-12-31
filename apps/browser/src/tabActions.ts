@@ -209,6 +209,29 @@ export function batchCloseActions(leaving: readonly Tab[]): TabAction[] {
   return actions;
 }
 
+/**
+ * What this view shows when the tab it had is gone without a word from here (closed, snoozed or put away in another window): the most
+ * recently used ordinary tab that can be shown here, else a start page. Never a private tab, nor a page that another window shows.
+ */
+function elsewhereGone(): TabAction {
+  const held = owners.peek(), me = viewInstance(), now = Date.now();
+  let best: Tab | undefined;
+  for (const t of tabs.peek().tabs) {
+    if (t.snoozedUntil || t.private || t.agent || t.peek || pagesClosing.has(t.id) || !canPlace(held, t.id, me, now)) continue;
+    if (!best || t.lastActive > best.lastActive) best = t;
+  }
+  const profile = profileField(newTabIdentity.peek());
+  return best ? { type: "activate", id: best.id, now } : { type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`, now, ...(profile ? { profile } : {}) };
+}
+export const showAnotherTab = () => dispatch(elsewhereGone());
+
+/** Close all private tabs. From one of them this view goes on as `showAnotherTab` says; with no other tab left the Browser opens the home page. */
+export function closePrivateTabs() {
+  const { tabs: list, activeId } = tabs.peek();
+  const moves = findTab(list, activeId)?.private && list.some((t) => !t.private && !t.snoozedUntil);
+  return dispatch({ type: "closePrivate" }, ...(moves ? [elsewhereGone()] : []));
+}
+
 // ---------------------------------------------------------------- recently closed tabs (B1b)
 
 /** How many closed tabs can be brought back; the menu item and Shift+Cmd+T follow it. */
