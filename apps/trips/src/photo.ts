@@ -24,11 +24,17 @@ async function open(file: Blob): Promise<Source | null> {
   done();
   return null;
 }
-function draw(from: Source, side: number, quality: number): string {
-  const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d"), k = Math.min(1, side / Math.max(from.width, from.height));
+/** A page that was photographed whole is far longer than a screen is: by its long side alone the code on it would shrink to nothing. */
+const LONG = 2.2, AREA_MAX = 14_000_000;
+/** The size it is drawn in. `side`: the longest one, or what that is of a picture as long as a screen, where `long` may go beyond it. */
+export function sizeOf({ width, height }: { width: number; height: number }, side: number, long = false): { width: number; height: number } {
+  const most = Math.max(width, height), k = Math.min(1, side / (long ? Math.min(most, Math.min(width, height) * LONG) : most), long ? Math.sqrt(AREA_MAX / (width * height)) : 1);
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+function draw(from: Source, side: number, quality: number, long: boolean): string {
+  const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
   if (!ctx) return "";
-  canvas.width = Math.max(1, Math.round(from.width * k));
-  canvas.height = Math.max(1, Math.round(from.height * k));
+  Object.assign(canvas, sizeOf(from, side, long));
   ctx.fillStyle = "white"; // JPEG has no transparency: a cut-out picture must not turn black
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = "high";
@@ -40,8 +46,8 @@ export async function readShot(file: Blob, ticket = false): Promise<Shot | null>
   const from = await open(file);
   if (!from) return null;
   try {
-    const light = (steps: readonly (readonly [number, number])[], max: number): string => { for (const [side, q] of steps) { const url = draw(from, side, q); if (isPicture(url, max)) return url; } return ""; };
-    const large = ticket ? light(TICKET, TICKET_LARGE_MAX) : light(LARGE, LARGE_MAX), small = light(SMALL, SMALL_MAX);
+    const light = (steps: readonly (readonly [number, number])[], max: number, long = false): string => { for (const [side, q] of steps) { const url = draw(from, side, q, long); if (isPicture(url, max)) return url; } return ""; };
+    const large = ticket ? light(TICKET, TICKET_LARGE_MAX, true) || light(TICKET, TICKET_LARGE_MAX) : light(LARGE, LARGE_MAX), small = light(SMALL, SMALL_MAX);
     return large && small ? { large, small, ratio: Math.round((from.width / from.height) * 1000) / 1000 } : null;
   } finally { from.done(); }
 }

@@ -342,7 +342,7 @@ button.tr-night:hover { background: var(--press); color: var(--ink); }
 .tr-ticket { display: grid; gap: var(--sp-3); }
 .tr-ticket figure { display: grid; place-items: center; min-height: 160px; margin: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: #fff; color: #1c1b19; } /* style-ok: a code is read on white, in the dark theme too */
 .tr-ticket figure:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.tr-ticket img { display: block; width: min(100%, max(560px, 84vh * var(--r))); height: auto; aspect-ratio: var(--r); }
+.tr-ticket img { display: block; width: min(100%, max(560px, 84vh * var(--r))); height: auto; aspect-ratio: auto var(--r); }
 .tr-ticket-do { display: flex; }
 .tr-booking[data-over] { outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; background: var(--a-drop); }
 

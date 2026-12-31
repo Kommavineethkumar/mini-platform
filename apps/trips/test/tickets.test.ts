@@ -1,8 +1,10 @@
 // Where the tickets of a booking are kept, and when their pictures go.
+import { readFileSync } from "node:fs";
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addPicture, forgetJournal, hasJournal, type Kv, LARGE_MAX, moveJournal, readPictures } from "../src/journalStore";
+import { sizeOf } from "../src/photo";
 import { addTicket, changeTicket, dropTickets, readTicket, readTickets, takeOff, ticketed, tidyTickets, TOO_MANY } from "../src/tickets";
 
 const PIC = "data:image/jpeg;base64,/9j/AAAA", DAY = 86_400_000;
@@ -77,4 +79,17 @@ describe("the tickets of a booking", () => {
     await expect(add("a")).rejects.toThrow("could not be read");
     expect((await keys())).toEqual(["ticket:t1/b1"]);
   });
+});
+
+it("keeps the width of a ticket that is a whole long page, so the code on it can still be read", () => {
+  expect(sizeOf({ width: 1080, height: 9000 }, 2400, true)).toEqual({ width: 1080, height: 9000 });
+  expect(sizeOf({ width: 1170, height: 2532 }, 2400, true)).toEqual({ width: 1109, height: 2400 });
+  expect(sizeOf({ width: 4000, height: 3000 }, 2400, true)).toEqual({ width: 2400, height: 1800 });
+  const { width, height } = sizeOf({ width: 2000, height: 40_000 }, 2400, true);
+  expect(width * height).toBeLessThan(14_100_000);
+  // What is kept of its shape is only for the place it takes until it is there: beyond ten to one it is not kept at all.
+  expect(readTicket({ v: 1, photos: [{ id: "a", ratio: 0.09 }] })?.photos[0]?.ratio).toBe(1.5);
+  expect(readFileSync(new URL("../src/styles.css", import.meta.url), "utf8")).toMatch(/\.tr-ticket img \{[^}]*aspect-ratio: auto var\(--r\)/);
+  // A photo of the journal is as large as it was.
+  expect(sizeOf({ width: 1080, height: 9000 }, 1600)).toEqual({ width: 192, height: 1600 });
 });
