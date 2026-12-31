@@ -75,6 +75,10 @@ function readWords(value: unknown): { words: (Words & { at: number }) | null; od
   return { words: lanes.length + edits.length > 0 ? { at: v.at, lanes: Object.fromEntries(lanes), edits: Object.fromEntries(edits) } : null, odd };
 }
 
+/** What is stored with what was changed here laid over it. */
+const over = <V>(stored: Record<string, V> | undefined, here: Record<string, V>, changed: ReadonlySet<string> | undefined): Record<string, V> =>
+  ({ ...Object.fromEntries(Object.entries(stored ?? {}).filter(([k]) => !changed?.has(k))), ...Object.fromEntries(Object.entries(here).filter(([k]) => !changed || changed.has(k))) });
+
 /** A map that says when something in it is set or taken out. */
 class Noted<V> extends Map<string, V> {
   private note?: (key: string, gone: boolean) => void;
@@ -98,6 +102,10 @@ export class UnfinishedCards {
   /** What storage holds for a session and could not be read, or only in part, as it is. */
   private unread = new Map<string, unknown>();
   private due = new Set<string>();
+  /** The lanes and cards of each session that were changed here and are not written yet: only those are changed in what is stored. */
+  private mine = new Map<string, Set<string>>();
+  /** What was stored for each session when it was last read or written here, with the words of other windows. */
+  private last = new Map<string, Words>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writes: Promise<unknown> = Promise.resolve();
   private turn = 0;
@@ -110,7 +118,7 @@ export class UnfinishedCards {
   open(owner: Owner | null): Promise<void> | null {
     this.flush();
     const turn = ++this.turn;
-    this.owner = owner; this.stored = null; this.unread = new Map(); this.tidied = false; this.due.clear();
+    this.owner = owner; this.stored = null; this.unread = new Map(); this.tidied = false; this.due.clear(); this.mine = new Map(); this.last = new Map();
     Map.prototype.clear.call(this.unsent); Map.prototype.clear.call(this.unsaved);
     const kv = owner ? this.store() : undefined;
     return owner && kv ? this.read(owner, kv, turn) : null;
@@ -126,6 +134,7 @@ export class UnfinishedCards {
         const { words, odd } = readWords(values[i]);
         if (odd) this.unread.set(session, values[i]);
         if (!words || this.clock() - words.at > KEEP_FOR_MS) { if (!odd) this.write(() => kv.delete(key, owner.workspace)); continue; }
+        this.last.set(session, words);
         this.stored.set(session, JSON.stringify({ lanes: words.lanes, edits: words.edits }));
         // Words typed before the read came back win.
         for (const [lane, text] of Object.entries(words.lanes)) { const at = unsentKey(session, lane); if (!this.unsent.has(at)) this.unsent.put(at, text); }
@@ -144,6 +153,7 @@ export class UnfinishedCards {
       if (listed.has(session) || session === open) continue;
       for (const m of [this.unsent, this.unsaved]) for (const key of [...m.keys()]) if (sessionOf(key) === session) m.drop(key);
       this.due.add(session);
+      this.mine.delete(session); // all of it goes
     }
     const any = this.due.size > 0;
     this.flush();
@@ -152,25 +162,43 @@ export class UnfinishedCards {
 
   private changed(key: string, gone: boolean): void {
     if (!this.owner) return;
-    this.due.add(sessionOf(key));
+    const session = sessionOf(key);
+    this.due.add(session);
+    this.mine.set(session, (this.mine.get(session) ?? new Set<string>()).add(key.slice(session.length + 1)));
     // Words that were added or cancelled are cleared away at once, so they cannot come back.
     if (gone) { this.flush(); return; }
     this.timer ??= setTimeout(() => this.flush(), KEEP_AFTER_MS);
   }
 
-  /** Writes what is waiting now: the timer, the view being hidden or closed, or another person's turn. */
-  flush(): void {
+  /** Writes what is waiting now: the timer, the view being hidden or closed, or another person's turn. `closing`: there is no time to
+   *  read what another window wrote since. */
+  flush(closing = false): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const { owner, stored, unread } = this, kv = this.store();
+    const { owner, stored, unread, mine, last } = this, kv = this.store();
     if (!owner || !stored || !kv) return;
     for (const session of this.due) {
       const now = this.wordsOf(session), was = stored.get(session), key = unfinishedKey(owner, session);
       if (now === was) continue;
       if (now === undefined) stored.delete(session); else stored.set(session, now);
       // Not kept this time: the next change tries again.
-      const missed = () => { if (stored.get(session) !== now) return; if (was === undefined) stored.delete(session); else stored.set(session, was); };
-      const at = this.clock(), run = now === undefined ? () => kv.delete(key, owner.workspace) : () => kv.set(key, { at, ...(JSON.parse(now) as Words) }, owner.workspace);
+      const changed = mine.get(session), at = this.clock();
+      mine.delete(session);
+      const missed = () => {
+        if (changed) mine.set(session, new Set([...changed, ...(mine.get(session) ?? [])]));
+        if (stored.get(session) !== now) return;
+        if (was === undefined) stored.delete(session); else stored.set(session, was);
+      };
+      const run = async () => {
+        // Another window may have this session open: its words stay. A session that is gone takes them all along.
+        let theirs = changed ? last.get(session) : undefined;
+        if (changed && !closing) { const { words } = readWords(await kv.get<unknown>(key, owner.workspace)); theirs = words && at - words.at <= KEEP_FOR_MS ? words : undefined; }
+        const { lanes, edits } = now === undefined ? { lanes: {}, edits: {} } : (JSON.parse(now) as Words);
+        const all: Words = { lanes: over(theirs?.lanes, lanes, changed), edits: over(theirs?.edits, edits, changed) };
+        if (Object.keys(all.lanes).length + Object.keys(all.edits).length > 0) await kv.set(key, { at, ...all }, owner.workspace);
+        else await kv.delete(key, owner.workspace);
+        last.set(session, all);
+      };
       this.write(async () => {
         // The copy comes first: without it nothing is written over what could not be read.
         if (unread.has(session)) { await kv.set(`${ASIDE_PREFIX}${key.slice(UNFINISHED_PREFIX.length)}:${at}`, unread.get(session), owner.workspace); unread.delete(session); }
