@@ -3,6 +3,7 @@
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
+import { memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Segmented, Select, Sheet, Spinner, TextArea, inShell, arrive, reducedMotion } from "@mini/kit";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
@@ -87,6 +88,12 @@ function useBriefLab(): boolean {
   const [on, setOn] = useState(() => { try { return briefOn(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (v) => setOn(briefOn(v as Record<string, unknown>))); } catch { return undefined; } }, []);
   return on;
+}
+/** One function for good that calls the newest `fn`, for a part that is drawn again only when what it is given changed. */
+function useSteady<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const now = useRef(fn);
+  now.current = fn;
+  return useCallback((...args: A) => now.current(...args), []);
 }
 const NARROW = 720;
 /** Before words that were written and not sent, in the list. */
@@ -805,12 +812,15 @@ export function Messages() {
     </section>
   );
 
+  // The same from one drawing to the next, so the open conversation is drawn again only for something of its own.
+  const noKeep = useRef(keep), focused = useCallback(() => setFocus(null), []), left = useCallback(() => { setOpenId(null); void load(); }, [load]);
+  const goBack = useSteady(backToList), writeTo = useSteady(dm);
   const thread = openId ? (
-    <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} own={own} onOwn={setOwnOpen} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
+    <ItemLinks.Provider value={drawLink}><OpenThread key={openId} brief={brief} own={own} onOwn={setOwnOpen} keep={brief ? keep : noKeep.current} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} writeIn={writeIn} msgs={msgs} me={me} receiptTarget={whose} contextOwner={confirmedReads}
       kept={book} names={names} learn={learn} directory={directory} focus={focus}
-      onFind={setFocus} onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} {...(starts ? { onDm: dm } : {})}
-      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
+      onFind={setFocus} onFocused={focused} onRead={markedRead} onBack={narrow ? goBack : undefined} {...(starts ? { onDm: writeTo } : {})}
+      onLeft={left} onChanged={load} /></ItemLinks.Provider>
   ) : (
     <div class="msg-thread msg-thread-empty">{brief && state === "ready" && convs.length
       ? <TriageFirst t={triage} convs={convs} names={names} me={me} bots={bots} onLine={openLine} onAsk={openQuestion} onOpen={(id, e) => pick(id, convs.find(c => c.id === id), e)} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
@@ -1641,6 +1651,9 @@ function ShareRef({ text }: { text: string }) {
   if (!ref) return null;
   return <div><Button icon="eye" onClick={() => s.go("shared", { tab: "partners", ref })}>Open shared artifact (read-only)</Button></div>;
 }
+
+/** The open conversation, drawn again when something of it changed: not at each letter of the search, nor for a message in another one. */
+const OpenThread = memo(Thread);
 
 // ---------------------------------------------------------------- composer
 
