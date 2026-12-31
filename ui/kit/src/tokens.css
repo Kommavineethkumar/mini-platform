@@ -979,7 +979,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }
-.mini-toasts.open > .mini-toast { transform: translateY(calc(var(--y) * -1px)); opacity: 1; }
+.mini-toasts.open > .mini-toast, .mini-toasts > .mini-toast.above { transform: translateY(calc(var(--y) * -1px)); opacity: 1; }
 .mini-toasts > .mini-toast.hidden { opacity: 0; pointer-events: none; }
 .mini-toasts > .mini-toast.behind { background: var(--pop); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }

@@ -131,7 +131,8 @@ function useOverPage(ref: { current: HTMLElement | null }, n: number): void {
   const look = () => {
     const el = n ? ref.current?.querySelector(".mini-toasts") : null;
     const box = el && toWindowRect(el.getBoundingClientRect());
-    const over = !!box && nativePageRects().some((r) => intersects({ ...box, y: box.y - 160, h: box.h + 160 }, toWindowRect(r)));
+    const up = el?.querySelector(".mini-toast.above") ? 320 : 160; // a notice standing over a waiting request reaches higher
+    const over = !!box && nativePageRects().some((r) => intersects({ ...box, y: box.y - up, h: box.h + up }, toWindowRect(r)));
     if (over) hold.current ??= occlude("toast");
     else { hold.current?.(); hold.current = null; }
   };
@@ -342,7 +343,7 @@ export function Toasts() {
   // Tide: after a reload, the island's settled lines come back, read again from the host (state/tideSettledKeep.ts).
   useEffect(() => (tide ? restoreSettled() : undefined), [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
-  // Requests stay in front of plain notices (the last item is the front of the stack).
+  // Requests stay in front of plain notices (the last item is the front of the stack); the newest notice stands whole above them (kit toasts.tsx).
   const drawnAt = Date.now();
   const items = [...plain, ...requestToasts(asks, drawnAt, tide)];
   // A guarded Approve is drawn disabled: draw again when the next guard ends, or it would stay that way. Only while one

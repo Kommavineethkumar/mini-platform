@@ -5,6 +5,9 @@
 // §7 item 3, Tide's first piece): `pauseOnHover`, `pauseWhenHidden`, `countdown` and `undoWindowMs`. Without them
 // nothing changes. `onDismiss` is told whether the person closed a toast or its timer ran out (`DismissReason`), so an
 // owner can keep the timed-out ones somewhere (the shell's tide line, start-command.md §7 item 10).
+// A request that waits for an answer keeps the front, so the newest plain notice (an Undo, a warning) stands whole right above it
+// instead of folding behind it. The request and its buttons stay exactly where they are, and pointing at that notice does not fan
+// the stack out, so nothing moves under the pointer on its way to Undo.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
@@ -78,6 +81,13 @@ export function focusToast(back?: () => void): boolean {
 }
 
 const GAP = 8;
+/** How far each folded card peeks out over the one in front of it (tokens.css). */
+const PEEK = 10;
+
+/** Where in the stack (newest first) the notice stands that a waiting request would otherwise hide, or -1. */
+export function standsAbove(order: readonly Pick<StackToast, "kind">[]): number {
+  return order[0]?.kind === "needs" ? order.findIndex((t) => t.kind !== "needs") : -1;
+}
 
 /** A pointer that lay still this long before it let go was not flicking. */
 const REST_MS = 80;
@@ -218,7 +228,9 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   // pointer nor the focus is in folds back, instead of staying fanned out over the page.
   useLayoutEffect(() => {
     const el = regionRef.current;
-    if (open && el && !el.matches(":hover") && !el.contains(document.activeElement)) setOpen(false);
+    if (!el || el.matches(":hover")) return;
+    if (hovered) setHovered(false);
+    if (open && !el.contains(document.activeElement)) setOpen(false);
   }, [ids]);
   const pageHidden = usePageHidden(!!pauseWhenHidden);
   const paused = (!!pauseOnHover && (hovered || focused)) || (focused && byKey.current) || pageHidden;
@@ -261,12 +273,21 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   let y = 0;
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });
   const total = Math.max(0, y - GAP);
-  const folded = Math.max(0, order.length - max);
   const fh = heights[String(order[0].id)] ?? 44;
+  // The notice standing above a waiting request takes no place among the folded ones.
+  const above = standsAbove(order);
+  const placeOf = (i: number) => (above >= 0 && i > above ? i - 1 : i);
+  const cards = above < 0 ? order.length : order.length - 1;
+  const folded = Math.max(0, cards - max);
+  const peeks = Math.min(max - 1, cards - 1) * PEEK;
+  const aboveY = fh + GAP + peeks;
+  const topY = above < 0 ? fh + peeks : aboveY + (heights[String(order[above].id)] ?? 44);
   const goTo = goShortcut ? goCard(order) : undefined;
   return (
     <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
-      onMouseEnter={() => { setOpen(true); setHovered(true); }} onMouseLeave={() => { setOpen(false); setHovered(false); }}
+      onMouseEnter={() => { if (above < 0) setOpen(true); setHovered(true); }}
+      onPointerOver={(e) => { if (above >= 0 && !open && !(e.target as Element).closest(".mini-toast.above")) setOpen(true); }}
+      onMouseLeave={() => { setOpen(false); setHovered(false); }}
       onFocusIn={(e) => {
         const from = e.relatedTarget as Element | null;
         if (from && !(e.currentTarget as HTMLElement).contains(from)) { cameFrom.current = focusPlace(from); goBack.current = undefined; }
@@ -285,9 +306,10 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       // Escape that no toast took (a request stays until it is answered) only gives the keyboard back.
       onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && (cameFrom.current || goBack.current)) { e.stopPropagation(); giveBack(); } }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
-      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0].id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
+      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: topY + 6 }}>{folded} more</span>}
       {order.map((t, i) => (
-        <ToastCard key={t.id} t={t} i={i} y={ys[i]} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
+        <ToastCard key={t.id} t={t} i={placeOf(i)} y={!open && i === above ? aboveY : ys[i]} above={!open && i === above} fh={fh} z={!open && i === above ? 100 : 100 - i}
+          hidden={!open && i !== above && placeOf(i) >= max} behind={!open && i > 0 && i !== above}
           refFn={(el) => { if (el) refs.current.set(String(t.id), el); else refs.current.delete(String(t.id)); }}
           ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown} goShortcut={t === goTo ? goShortcut : undefined}
           onDismiss={(reason) => onDismiss(t.id, reason)} />
@@ -310,8 +332,8 @@ function usePageHidden(follow: boolean): boolean {
   return hidden;
 }
 
-function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown, goShortcut }: {
-  t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: (reason: DismissReason) => void;
+function ToastCard({ t, i, y, z, hidden, behind, above, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown, goShortcut }: {
+  t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; /** Standing whole over a request that keeps the front. */ above: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: (reason: DismissReason) => void;
   /** This toast's own timer, when the stack times it. */
   ms?: number; paused: boolean; pauseOnHover: boolean; countdown: boolean;
   /** Set on the one toast `focusToast` would go to now. */
@@ -385,7 +407,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
   const goCloses = !!goShortcut && t.kind !== "needs" && goAction < 0;
   const icon = t.icon ?? (t.kind === "warn" || t.kind === "danger" ? "warn" : t.kind === "agent" || t.kind === "needs" ? "agent" : "check");
   return (
-    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-keyshortcuts={goShortcut && t.kind === "needs" ? ariaKeyShortcuts(goShortcut) : undefined} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
+    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${above ? " above" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-keyshortcuts={goShortcut && t.kind === "needs" ? ariaKeyShortcuts(goShortcut) : undefined} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
       aria-hidden={hidden ? "true" : undefined} inert={behind || hidden ? true : undefined}
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
