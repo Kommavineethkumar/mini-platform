@@ -69,3 +69,36 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a delete made offline does not take awa
     expect(pa.root.textContent).not.toContain("The card was not deleted");
   } finally { await t.end(); }
 }, 240_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("whoever wrote a card is told who deleted it, and can put it back with its votes", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cleo"], apps: [APP], project: "Launch" });
+  try {
+    const [a, b, c] = await Promise.all(["Asha", "Ben", "Cleo"].map((n) => t.of(n).mini(APP)));
+    if (!a || !b || !c) throw new Error("Someone is missing");
+    const asha = a.collab.scope().self ?? { id: "", name: "" }, ben = b.collab.scope().self ?? { id: "", name: "" }, cleo = c.collab.scope().self ?? { id: "", name: "" }, at = Date.now() - 60_000;
+    const list = await b.collab.room("sessions"), board = await a.collab.room("s.boxes"), theirs = await b.collab.room("s.boxes");
+    await list.update("boxes", { title: "Boxes", kind: "brainstorm", by: ben, at });
+    await theirs.update("one", { t: "card", text: "Paper boxes", lane: "ideas", by: ben, at });
+    await theirs.update("two", { t: "card", text: "Tin boxes", lane: "ideas", by: asha, at: at + 1 });
+    await until("the cards at Asha's", () => board.get("one") && board.get("two"));
+    await board.update(`v:one:${asha.id}`, { t: "vote", card: "one", by: asha, at });
+    const cleos = await c.collab.room("s.boxes"), votes = [`v:one:${asha.id}`, `v:one:${cleo.id}`] as const;
+    await cleos.update(votes[1], { t: "vote", card: "one", by: cleo, at });
+    const pb = await pageOf(b);
+    await pb.press(/Boxes/);
+    await pb.says("Paper boxes");
+    await until("the votes at Ben's and Asha's", () => votes.every((v) => theirs.get(v) && board.get(v)));
+
+    // One of hers: nothing for Ben to hear.
+    await board.remove("two");
+    await until("Tin boxes to go", () => !pb.root.querySelector('[data-card="two"]'));
+    expect(pb.root.textContent).not.toContain("deleted your card");
+    await board.batch([{ op: "del", id: "one" }, ...votes.map((id) => ({ op: "del" as const, id }))]);
+    await pb.says("Asha deleted your card “Paper boxes”.");
+    await pb.press(/^Put it back$/);
+    // Asha's own vote is hers to give again; that keeps nothing else away, and nobody reads of it.
+    await until("the card and Cleo's vote back at Asha's", () => board.get("one") && board.get(votes[1])).catch((e) => { throw new Error(`${e.message}\n${pb.root.textContent}`); });
+    expect(pb.root.textContent).not.toContain("could not be put back");
+    await until("the line to go", () => !pb.root.textContent?.includes("deleted your card"));
+  } finally { await t.end(); }
+}, 120_000);
