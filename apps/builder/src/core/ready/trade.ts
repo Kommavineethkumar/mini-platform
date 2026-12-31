@@ -167,7 +167,7 @@ const hours: ReadySpec = {
   description: "The hours you work for each client, and how much there is to invoice.",
   tables: {
     clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", currency: "text", contact: "text", notes: "long" } },
-    work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
+    work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", rate: "number", invoiced: "yesno" }, labels: { rate: "Hourly rate, if it is another one" } },
   },
   main: "work",
   views: {
@@ -187,20 +187,30 @@ const hours: ReadySpec = {
   },
   show: {
     clients: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.hourlyRate === null ? \"No rate yet\" : `${money(r.hourlyRate)} an hour`, openOf(r).length ? `${hoursWords(openOf(r))} to invoice` : \"all invoiced\")"), side: js('(r) => (due(r) ? money(due(r)) : "")') },
-    work: { lead: js("(r, from) => (from === \"clients\" ? leaf(r.date) : mark(\"\", nameOf(\"clients\", r.client)))"), sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]))'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
+    work: { lead: js("(r, from) => (from === \"clients\" ? leaf(r.date) : mark(\"\", nameOf(\"clients\", r.client)))"), sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]), r.rate != null && `${money(r.rate)} an hour`)'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
   },
   pages: {
     clients: { sub: js("(r) => r.contact"), figures: js('(r) => [["To invoice", money(due(r)), hoursWords(openOf(r))], ["All hours", hoursWords(linked("work", "client", r.id)), "since you started"]]'), facts: [["Hourly rate", js("r.hourlyRate === null ? \"\" : money(r.hourlyRate)")]], texts: ["notes"],
       lists: [{ table: "work", by: "client", sort: js('(a, b) => a.invoiced - b.invoiced || newestFirst("date")(a, b)'), empty: "No work for this client yet.", every: { words: "All invoiced", keep: js("(r) => !r.invoiced"), makes: js("() => ({ invoiced: true })") } }] },
   },
   headline: js('() => `${money(total(rows("clients"), due))} to invoice`'),
-  helpers: js(`const worth = (r) => r.hours * (TABLES.clients.get(r.client)?.hourlyRate || 0);
+  helpers: js(`const worth = (r) => r.hours * (r.rate ?? TABLES.clients.get(r.client)?.hourlyRate ?? 0);
 const openOf = (client) => linked("work", "client", client.id).filter((r) => !r.invoiced);
 /** What a client still has to be invoiced: the hours times the rate. */
 const due = (client) => total(openOf(client), worth);
-const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) * 100) / 100, "hour", "hours");`),
+const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) * 100) / 100, "hour", "hours");
+/** A new rate is for the work from now on: what was done before keeps the one it was done for. Undo gives it the new one too. */
+function newRate(v, { id, hourlyRate: was }) {
+  if (id && was != null && v.hourlyRate !== undefined && v.hourlyRate !== was) setTimeout(() => {
+    if (TABLES.clients.get(id)?.hourlyRate !== v.hourlyRate) return;
+    const done = TABLES.work.all().filter((r) => r.client === id && r.rate == null && mini.can("edit", "work", r.id)).map((r) => [r, change("work", r.id, { rate: was })]);
+    if (done.length) undoToast(\`\${count(done.length, "entry", "entries")} so far \${done.length === 1 ? "stays" : "stay"} at \${money(was)} an hour\`, () => { for (const [before, now] of done) TABLES.work.restore(before, now); });
+  });
+  return {};
+}`),
+  after: { clients: js("newRate") },
   fresh: { work: js("() => ({ date: today(), hours: 1 })") },
-  check: { work: js('(v) => (v.hours > 0 && v.hours <= 24 ? "" : "Give the hours as a number up to 24, like 1.5.")') },
+  check: { work: js('(v) => (!(v.hours > 0 && v.hours <= 24) ? "Give the hours as a number up to 24, like 1.5." : v.rate < 0 ? "Give a rate of zero or more." : "")') },
   widget: js(`(own) => {
   const open = own("clients").filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a));
   return open.length
@@ -226,7 +236,7 @@ const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) 
   plan: {
     who: "Someone who works for clients by the hour and sends their own invoices.",
     features: ["Add, edit and remove work and clients, with Undo", "See what there is to invoice, in all and for each client", "Tick work off when it is invoiced, or all of a client's at once", "Search the work, and filter by client or by what is not invoiced", "Open a client for their rate, hours and everything done for them"],
-    rules: ["To invoice: the hours that are not ticked off, times the client's hourly rate", "A client with no rate counts hours and no money"],
+    rules: ["To invoice: the hours that are not ticked off, times the client's hourly rate", "A client's new rate is for the work from then on: what was done before keeps the rate it was done for", "A client with no rate counts hours and no money"],
     widget: "what to invoice, by client", doneWhen: ["Adding 2 hours for a client with a rate of 45 raises To invoice by 90; ticking it off lowers it again"],
   },
 };
