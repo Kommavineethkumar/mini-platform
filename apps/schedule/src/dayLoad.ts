@@ -1,8 +1,9 @@
 // "How full each day is" (Labs, `labsDayLoad`, off by default): how much of each weekday's working hours is covered by events
 // this person hosts or is on, and one sentence about the week. Pure: WeekGrid.tsx draws it in the day heads of Week.
 //
-// It goes by what is on this schedule and the person's own Only me events, in the working day the Agenda and the other Labs
-// use (8 AM to 6 PM, Monday to Friday, or the person's own hours). Overlapping events count once.
+// It goes by what is on this schedule, the person's own Only me events, and theirs from other workspaces where those are shown,
+// in the working day the Agenda and the other Labs use (8 AM to 6 PM, Monday to Friday, or the person's own hours). Overlapping
+// events count once.
 import { openStretches, takesTimeOf } from "./freeTime";
 import { freeLeft, shortLength, workDay } from "./lengths";
 import { MINUTE, addDays, startOfDay, type Occurrence, type Person, type Span } from "./model";
@@ -32,8 +33,8 @@ const mine = (occurrences: Occurrence[], me: Person | null): Span[] =>
   occurrences.filter((o) => me === null || takesTimeOf(o, me, me)).map((o) => o.value);
 
 /** One entry per working day of `days`; a day off has no working hours, so none for it. */
-export function dayLoads(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours: WorkHours = COMMON): DayLoad[] {
-  const busy = mine(occurrences, me);
+export function dayLoads(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours: WorkHours = COMMON, /** Their times in other workspaces (otherPlaces.ts). */ also: readonly Span[] = []): DayLoad[] {
+  const busy = [...mine(occurrences, me), ...also];
   const today = startOfDay(now);
   return days.filter((d) => worksOn(d, hours)).map((day) => {
     const of = workSpans(day, hours).reduce((n, s) => n + s.end - s.start, 0), booked = of - freeLeft(busy, day, day, hours);
@@ -49,11 +50,11 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "long" });
  * "Tuesday is the fullest day; Thursday afternoon is open.", about today and the weekdays after it, or null when no day stands
  * out: a sentence every week would soon not be read.
  */
-export function weekSaid(loads: DayLoad[], occurrences: Occurrence[], me: Person | null, now: number, hours: WorkHours = COMMON): string | null {
+export function weekSaid(loads: DayLoad[], occurrences: Occurrence[], me: Person | null, now: number, hours: WorkHours = COMMON, also: readonly Span[] = []): string | null {
   const today = startOfDay(now);
   const [fullest, second] = loads.filter((l) => l.day >= today && workDay(l.day, hours).to > now).sort((a, b) => b.booked - a.booked);
   if (!fullest || !second || fullest.booked < FULL_ENOUGH || fullest.booked - second.booked < CLEARLY) return null;
-  const busy = mine(occurrences, me);
+  const busy = [...mine(occurrences, me), ...also];
   // The first whole day still open, else the first open afternoon, else the first open morning. Lunch does not make a day less open.
   const through: WorkHours = { ...hours, lunch: null };
   const open = (part: (day: number) => Span): number | undefined => loads.map((l) => l.day).find((day) => {

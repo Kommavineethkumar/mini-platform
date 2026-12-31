@@ -40,6 +40,12 @@ describe("how full a day is", () => {
     expect(at(events, on(5, 9)).words).toEqual(["Nothing booked", "Nothing booked", "Fully booked", "3 hr booked", "Nothing booked"]);
     expect(at(events, on(5, 9), null).words[1]).toBe("Fully booked");
   });
+  it("counts what takes the person's time in another workspace, where that is shown", () => {
+    const now = on(5, 9), week = weekDays(now, 1), away = [{ start: on(6, 10), end: on(6, 13) }];
+    const loads = dayLoads([], week, me, now, undefined, away);
+    expect(loads.map((l) => l.words)).toEqual(["Nothing booked", "3 hr booked", "Nothing booked", "Nothing booked", "Nothing booked"]);
+    expect(weekSaid(loads, [], me, now, undefined, away)).toBe("Tuesday is the fullest day; Wednesday is open.");
+  });
   it("calls a light day mostly free while it is still ahead, and says the amount once it is over", () => {
     const events = [stored("early", { start: on(5, 9), end: on(5, 10) }), stored("later", { start: on(7, 9), end: on(7, 11) })];
     expect(at(events, on(6, 9)).words.slice(0, 3)).toEqual(["1 hr booked", "Nothing booked", "Mostly free"]);

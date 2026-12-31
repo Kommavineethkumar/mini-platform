@@ -3288,8 +3288,10 @@ export function App() {
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
-    const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
-    return { days: all, said: holdShown || awaySays || landedSays || restLine || missedSays || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
+    // What takes the person's time in other workspaces takes the day's hours too.
+    const elseBusy = others.on ? others.shown : [];
+    const all = dayLoads(occurrences, days, mine, now, hours ?? undefined, elseBusy);
+    return { days: all, said: holdShown || awaySays || landedSays || restLine || missedSays || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined, elseBusy) };
   };
 
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */
