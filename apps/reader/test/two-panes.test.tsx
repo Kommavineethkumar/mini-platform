@@ -59,6 +59,18 @@ describe("a review", () => {
     expect(Object.keys(readRecall(h.kv.get(KEY))).sort()).toEqual([mine, theirs].sort());
     await act(async () => { render(null, host); });
   });
+  it("says at its end when the next one comes back, the one rated last among them", async () => {
+    const ids = ["x1aaaaaaaaa", "x2aaaaaaaaa"], host = document.createElement("div"), told: string[] = [];
+    const study = ids.reduce((s, id, n) => addExcerpt(s, { page: n + 1, quote: `Passage ${n}`, rects: [], rot: 0, chapter: "" }, id, n + 1), EMPTY_STUDY);
+    let api = null as unknown as RecallApi;
+    const held = { on: true, keeps: true, loaded: true, study, go() {}, setOpen() {} } as never, deps = { tell: (t: string) => { told.push(t); }, say() {} };
+    const View = () => { api = useRecall(held, { path: "a.pdf", generation: 1, status: "ready" }, deps); return null; };
+    await act(async () => { render(<View />, host); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { api.start(); });
+    for (const grade of [4, 3] as const) { await act(async () => { api.show(); }); await act(async () => { api.grade(grade); await new Promise((r) => setTimeout(r, 10)); }); }
+    expect(told).toEqual(["Review done: 2 excerpts. The next one comes back in 1 day."]);
+    await act(async () => { render(null, host); });
+  });
   it("goes on with the next excerpt when the one it is at is removed, and ends when none is left", async () => {
     const ids = ["x1aaaaaaaaa", "x2aaaaaaaaa"], host = document.createElement("div");
     let study = ids.reduce((s, id, n) => addExcerpt(s, { page: n + 1, quote: `Passage ${n}`, rects: [], rot: 0, chapter: "" }, id, n + 1), EMPTY_STUDY);

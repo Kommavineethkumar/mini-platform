@@ -118,6 +118,8 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
   const change = useCallback((id: string, g: Grade, at: number) => {
     const k = kvApi(), where = keyRef.current, ws = workspaceNow();
     if (!k || !where || !ws) return;
+    // The end of a review looks at this before anything is drawn again.
+    recallRef.current = { ...recallRef.current, [id]: rate(recallRef.current[id], g, at) };
     setLoaded((l) => (l && l.key === where ? { key: where, recall: { ...l.recall, [id]: rate(l.recall[id], g, at) } } : l));
     writes.current = writes.current.then(async () => {
       let next: Recall = EMPTY_RECALL;
