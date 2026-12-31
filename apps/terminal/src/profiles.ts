@@ -74,13 +74,13 @@ export function sshHost(p: Pick<Profile, "shell" | "args">): string | null {
   return isSshHost(host) && ours ? host : null;
 }
 
-/** Split a typed argument line (`-l -c "npm run dev"`) into arguments, honouring simple quotes. */
+/**
+ * Split a typed argument line (`-l -c "npm run dev"`) into arguments. Quotes may start inside one (`--rcfile="/my files/rc"`), as in a
+ * shell. In double quotes a backslash only stands for a quote or a backslash after it, so `"C:\Program Files"` stays what it is.
+ */
 export function splitArgs(line: string): string[] {
-  const out: string[] = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : (m[2] ?? m[3]));
-  return out;
+  const words = line.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|\S)+/g) ?? [];
+  return words.map((w) => w.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, two?: string, one?: string) => (two !== undefined ? two.replace(/\\(["\\])/g, "$1") : one ?? "")));
 }
 
 /**

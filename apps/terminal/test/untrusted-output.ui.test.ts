@@ -120,4 +120,31 @@ describe("links", () => {
     // 失敗 and the emoji fill two columns each, the joined accent none.
     expect(found?.map((l) => [l.text, l.range.start.x, l.range.end.x])).toEqual([["src/a.ts:12", 11, 21]]);
   });
+
+  it("a file's place that goes on in the next row is one link, in both rows", async () => {
+    let files: ILinkProvider | undefined;
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { files = p; return was.call(this, p); });
+    const { ws, s } = await setup("");
+    const { cols } = s.term, before = "x".repeat(cols - 6);
+    ws.recv(`${before} packages/shop/cart.ts:12:4 no\r\nsrc/b.ts:1`); await flush();
+    const ask = (y: number) => new Promise<ILink[] | undefined>((done) => { files?.provideLinks(y, done); });
+    for (const y of [1, 2]) expect((await ask(y))?.map((l) => [l.text, l.range])).toEqual([["packages/shop/cart.ts:12:4", { start: { x: cols - 4, y: 1 }, end: { x: 21, y: 2 } }]]);
+    expect((await ask(3))?.map((l) => l.text)).toEqual(["src/b.ts:1"]);
+  });
+
+  it("a file's place is one in the folder the shell was in when it was printed", async () => {
+    let provider: ILinkProvider | undefined;
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { provider = p; return was.call(this, p); });
+    const { ws, s, files } = await setup("\x1b]7;file://h/w/api\x07$ make\r\nsrc/a.ts:1\r\n\x1b]7;file://h/w\x07$ make\r\nsrc/a.ts:2\r\n");
+    ws.recv("\x1b]7;file://h/w/web\x07$ "); await flush();
+    for (const y of [2, 4]) {
+      const found = await new Promise<ILink[] | undefined>((done) => { provider?.provideLinks(y, done); });
+      found?.[0]?.activate(new MouseEvent("click", { ctrlKey: true }), "");
+    }
+    expect(files).toEqual([["src/a.ts", 1, "/w/api"], ["src/a.ts", 2, "/w"]]);
+    s.term.selectLines(1, 1);
+    expect([s.cwdOfSelection, s.cwd]).toEqual(["/w/api", "/w/web"]);
+  });
 });

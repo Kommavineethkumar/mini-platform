@@ -565,3 +565,18 @@ it("covers secrets in the lists about commands too, and still copies the real on
   await press(by('[role="menuitem"]', "Copy command"));
   expect(f.copied).toHaveBeenLastCalledWith(`gh repo clone ${token}`);
 });
+
+it("puts a snippet of several lines at the prompt without running any of it, unless it is one that runs", async () => {
+  f.stored["snippets/v1"] = [{ id: "a", name: "Clean", text: "cd web\nrm -r build\n", run: false }, { id: "b", name: "Build", text: "cd web\nmake", run: true }];
+  await boot({});
+  const pick = async (name: string) => { await chord("P"); await vi.waitFor(() => expect(by('[role="option"]', name)).toBeDefined()); await press(by('[role="option"]', name)); await pause(60); };
+  await pick("Clean"); // this shell would run each line as it comes: asked first
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("rm -r build");
+  expect(socket("one").typed()).toBe("");
+  await press(by('[role="dialog"] button', "Cancel"));
+  await feed(`${ESC}[?2004h`);
+  await pick("Clean");
+  expect(socket("one").typed()).toBe(`${ESC}[200~cd web\rrm -r build${ESC}[201~`);
+  await pick("Build");
+  expect(socket("one").typed()).toBe(`${ESC}[200~cd web\rrm -r build${ESC}[201~cd web\rmake\r`);
+});
