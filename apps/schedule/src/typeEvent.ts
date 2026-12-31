@@ -487,6 +487,12 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (p) part = p.toLowerCase();
     return DAY;
   });
+  // "Friday week" is the one after this Friday, and "Tuesday in 2 weeks" the Tuesday nearest to then.
+  if (soFar === null && repeat === "none") cut(`${ON}\\b(${WEEKDAY})\\s+(?:week(?=\\s*(?:$|[,.;!?]|at\\b|@|noon\\b|\\d))|in\\s+(\\d{1,2}|an?|${HOUR_WORD})\\s+weeks?)${WORD_END}`, ([weekday = "", n]) => {
+    const many = n === undefined ? 0 : NUMBER[n.toLowerCase()] ?? hourOf(n);
+    soFar = n === undefined ? addDays(weekdayFrom(weekdayOf(weekday), today), 7) : many < 1 ? null : weekdayFrom(weekdayOf(weekday), addDays(today, many * 7 - 3));
+    return soFar === null ? null : DAY;
+  });
   if (soFar === null) lastOne((repeat as Repeat) === "monthly" || /\bmonthly\b/i.test(text));
   if (soFar !== null) setDay({ on: "day", at: soFar });
   // Beside the weekdays it repeats on, another one is the day only where the line says that it starts then.
