@@ -79,6 +79,9 @@ it("brings this app's own file back as it was: birthdays with their year, the 31
   expect(plain(found.map((f) => f.fields))).toEqual(plain(all));
 });
 
+it("does not stand still over a line that is no line of a calendar", () => {
+  const from = performance.now(); expect(day("DTSTART;VALUE=DATE:20270101", `see;who=${"a,".repeat(26)}`)).toEqual({ date: "2027-01-01" }); expect(performance.now() - from).toBeLessThan(200);
+});
 it("reads a calendar of twenty years in a moment", () => {
   const events = Array.from({ length: 5000 }, (_, n) => [`UID:${n}`, `SUMMARY:Meeting ${n}`, `DTSTART;TZID=Europe/London:20${String(7 + (n % 20)).padStart(2, "0")}0${1 + (n % 9)}15T100000`, ...(n % 10 ? [] : [`RRULE:FREQ=WEEKLY;BYDAY=MO,WE${n % 20 ? ";COUNT=500" : ""}`]), "DESCRIPTION:Join the call"]);
   const from = performance.now(); expect(read(...events).found.length).toBeGreaterThan(4000); expect(performance.now() - from).toBeLessThan(4000);

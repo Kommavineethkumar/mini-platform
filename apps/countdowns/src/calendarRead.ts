@@ -14,7 +14,7 @@ interface Block { lines: Map<string, Line>; except: string[] }
 const DAY = 86_400_000, WEEK = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 function lineOf(raw: string): [string, Line] | null {
-  const m = /^([\w-]+)((?:;[\w-]+=(?:"[^"]*"|[^";:]*)(?:,(?:"[^"]*"|[^";:]*))*)*):(.*)$/.exec(raw);
+  const m = /^([\w-]+)((?:;[\w-]+=(?:"[^"]*"|[^";:,]*)(?:,(?:"[^"]*"|[^";:,]*))*)*):(.*)$/.exec(raw);
   if (!m) return null;
   return [(m[1] ?? "").toUpperCase(), { params: new Map([...(m[2] ?? "").matchAll(/;([\w-]+)=(?:"([^"]*)"|([^";:]*))/g)].map((p) => [(p[1] ?? "").toUpperCase(), p[2] ?? p[3] ?? ""])), value: m[3] ?? "" }];
 }
