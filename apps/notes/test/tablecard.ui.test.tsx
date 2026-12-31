@@ -166,6 +166,18 @@ function Bare({ fixed, text = NOTE }: { fixed: boolean; text?: string }) {
   const table = useTableCard({ on: true, visit: 0, text, draft: text, taRef: { current: null }, composition: { current: null }, fixed, onInput: () => {} });
   return <Markdown note text={text} table={table} />;
 }
+it("an answer undone in the text itself leaves no Undo here, and the table can be asked again", async () => {
+  await start(true, "Split"); await press("Ask about this table"); await ask("total cost"); await press("Keep this answer in the note");
+  const ta = host.querySelector<HTMLTextAreaElement>("textarea.body") as HTMLTextAreaElement;
+  expect(ta.value).not.toBe(NOTE);
+  expect(all("button").map(nameOf)).toContain("Undo");
+  await wait(200);
+  expect(all("button").map(nameOf)).toContain("Undo");
+  await act(async () => { ta.value = NOTE; ta.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(300);
+  expect(all(".tc button").map(nameOf)).not.toContain("Undo");
+  expect(all("button").map(nameOf)).toContain("Ask about this table");
+});
+
 it("a shared or view-only note can be sorted and asked about, and offers nothing that would write into it", async () => {
   await act(async () => { render(<Bare fixed />, host); }); await settle();
   await press("Ask about this table"); await ask("cost for each who");

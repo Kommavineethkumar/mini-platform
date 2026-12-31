@@ -10,7 +10,7 @@ import { answer, order, read, starters } from "@mini/tables/ask";
 import { AnswerView, answerWords, AskBox, headline, Sentence } from "@mini/tables/view";
 import { under } from "./keep";
 import { leftOut, readTable } from "./sheet";
-import type { TableCardProps } from "./useTableCard";
+import type { Kept, TableCardProps } from "./useTableCard";
 import "./tablecard.css";
 
 const UNDO_MS = 10_000;
@@ -37,7 +37,7 @@ export function TableCard({ table: t, onKeep }: TableCardProps) {
   const [sort, setSort] = useState<RowSort | null>(null);
   const [open, setOpen] = useState(false), [words, setWords] = useState(""), [hint, setHint] = useState("");
   const [question, setQuestion] = useState<Question | null>(null), [chosen, setChosen] = useState<Chosen>(null);
-  const [undo, setUndo] = useState<{ back: () => void } | null>(null), [said, setSaid] = useState("");
+  const [undo, setUndo] = useState<Kept | null>(null), [said, setSaid] = useState("");
   const panel = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null), undoLine = useRef<HTMLParagraphElement>(null), result = useRef<HTMLDivElement>(null), body = useRef<HTMLTableSectionElement>(null);
 
   // Other columns than the ones the question names: it is about a table that is not there any more.
@@ -66,13 +66,15 @@ export function TableCard({ table: t, onKeep }: TableCardProps) {
   const close = () => { clear(); setOpen(false); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
   const keep = () => {
     if (!a || !onKeep) return;
-    const block = answerWords(sheet, a, { when: new Date() }), back = onKeep((text) => under(text, t.last, block));
-    if (!back) { setHint("The note changed meanwhile, so nothing was added. Press the button again."); return; }
-    clear(); setOpen(false); setUndo({ back }); setSaid("Kept in the note, under this table. Undo is under it too.");
+    const block = answerWords(sheet, a, { when: new Date() }), put = onKeep((text) => under(text, t.last, block));
+    if (!put) { setHint("The note changed meanwhile, so nothing was added. Press the button again."); return; }
+    clear(); setOpen(false); setUndo(put); setSaid("Kept in the note, under this table. Undo is under it too.");
     requestAnimationFrame(() => undoLine.current?.querySelector("button")?.focus({ preventScroll: true }));
   };
   const takeBack = () => { undo?.back(); setUndo(null); setSaid("Taken back."); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
 
+  // Undone in the text itself, or the note written on: this Undo has nothing left to take back, and the question can be asked again.
+  useEffect(() => { if (undo && !undo.holds()) setUndo(null); });
   // Never from under the keyboard.
   useEffect(() => {
     if (!undo) return;

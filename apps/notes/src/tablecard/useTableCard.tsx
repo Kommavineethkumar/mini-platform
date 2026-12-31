@@ -14,8 +14,10 @@ export interface TableCardProps {
    * Put `edit`, worked out from the note's text as it is now, into the note. Answers how to take it back, or null when the
    * note moved on meanwhile. Left out where the text is not the person's alone to change.
    */
-  onKeep?: (edit: (text: string) => Edit) => (() => void) | null;
+  onKeep?: (edit: (text: string) => Edit) => Kept | null;
 }
+/** What was put into the note: taken back while the note is still as that left it. */
+export interface Kept { back(): void; /** Whether it is; once written over or undone in the text, there is nothing here to take back. */ holds(): boolean }
 
 type Card = (p: TableCardProps) => VNode;
 let Loaded: Card | undefined, coming: Promise<void> | undefined;
@@ -50,14 +52,18 @@ export interface TableCardArgs {
 export function useTableCard({ on, visit, text, draft, taRef, composition, fixed, onInput }: TableCardArgs): ((t: MarkdownTable) => ComponentChildren) | undefined {
   const live = useRef({ text, draft, fixed, onInput });
   live.current = { text, draft, fixed, onInput };
-  const keep = useCallback((edit: (text: string) => Edit): (() => void) | null => {
+  const keep = useCallback((edit: (text: string) => Edit): Kept | null => {
     const now = () => taRef.current?.value ?? live.current.draft, before = now();
     // The card's lines are those of the text that drew it.
     if (live.current.fixed || composition.current || before !== live.current.text) return null;
     const e = edit(before), after = write(before, e);
-    return () => {
-      if (live.current.fixed || composition.current || now() !== after) return;
-      write(after, { from: e.from, to: e.from + e.insert.length, insert: before.slice(e.from, e.to), selFrom: e.from, selTo: e.from });
+    let came = false; // without a text box the note has it a moment later
+    return {
+      holds: () => now() === after ? (came = true) : !came,
+      back: () => {
+        if (live.current.fixed || composition.current || now() !== after) return;
+        write(after, { from: e.from, to: e.from + e.insert.length, insert: before.slice(e.from, e.to), selFrom: e.from, selTo: e.from });
+      },
     };
     /** The way typing does it: through the text box where there is one, so that its own Undo has the step too. */
     function write(was: string, change: Edit): string {
