@@ -106,6 +106,8 @@ export class DebriefSession {
   private token = 0;
   private projectChoice = 0;
   private opening = false;
+  /** When the recording that is held began. */
+  private heardAt = 0;
   private team: ShareTeam | null = null;
   private thrown: Draft | null = null;
 
@@ -152,7 +154,8 @@ export class DebriefSession {
     if (mine !== this.token) { rec.cancel(); return; } // cancelled while the microphone was opening
     this.rec = rec;
     // The microphone opened, so it was allowed again some way the map did not announce: the banner goes.
-    this.set({ phase: "capturing", recordingSince: this.p.now(), taken: null });
+    this.heardAt = this.p.now();
+    this.set({ phase: "capturing", recordingSince: this.heardAt, taken: null });
     this.stopTimer = this.p.after(MAX_DEBRIEF_MS, () => { void this.stop(); });
   }
 
@@ -224,20 +227,23 @@ export class DebriefSession {
     }
     if (mine !== this.token) return; // cancelled meanwhile: the draft must not appear
     this.clip = null; // the recording is not needed once we have the words
-    this.fromText(text);
+    this.fromText(text, this.heardAt);
   }
 
-  /** Build the draft from text the person typed or pasted (or a fixture). The held recording, if any, is discarded. */
-  submitTranscript(text: string): void {
+  /**
+   * Build the draft from text the person typed or pasted (or a fixture). The held recording, if any, is discarded. `at`: when the words
+   * were written. Words of last night are made into a draft in the morning, and their "tomorrow" is that morning's day.
+   */
+  submitTranscript(text: string, at = this.p.now()): void {
     if (!["idle", "transcribe_failed", "failed", "cancelled", "published"].includes(this.s.phase)) return;
     this.ledger.clear();
     this.drop();
     ++this.token;
-    this.fromText(text);
+    this.fromText(text, at);
   }
 
-  private fromText(text: string) {
-    const draft = buildDraft({ id: this.p.newId(), transcript: text, today: localDay(this.p.now()), said: this.p.now() });
+  private fromText(text: string, at: number) {
+    const draft = buildDraft({ id: this.p.newId(), transcript: text, today: localDay(at), said: at });
     if (!draft.excerpts.length) { this.drop(); this.set({ phase: "failed", draft: null, error: { kind: "empty", message: "Nothing was heard. Try again a little closer to the microphone, or type it." } }); return; }
     this.set({ phase: "draft", error: null, draft: this.toTeam(draft), preview: null, sent: 0 });
   }
