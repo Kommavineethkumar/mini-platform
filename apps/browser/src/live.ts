@@ -254,8 +254,8 @@ export const retryingDownloads = signal<ReadonlyMap<string, string>>(new Map());
 export const retryPendingInView = (wvId: string): boolean => [...retryingDownloads.peek().values()].includes(wvId);
 
 /**
- * Try again for a failed row: send the same address to the page that started it, as a click on a link in that page would. The
- * tab's own address, title and history are not touched. The failed row goes only once the engine has taken the request; the new
+ * Try again for a row that failed or was cancelled: send the same address to the page that started it, as a click on a link in that page would. The
+ * tab's own address, title and history are not touched. The row goes only once the engine has taken the request; the new
  * download arrives as an ordinary event with its own row. "skipped" = nothing was sent. The organization's address rules are asked
  * first, as navigate() does, so a blocked or plain-http address is never requested. `beforeSend` runs right before the engine is
  * told, for the caller to say the Browser (not the page) is sending the page on (Look again's sign-in watch, pages.ts `pageLeftBy`).
@@ -274,8 +274,8 @@ export async function retryDownload(
   try {
     beforeSend?.();
     await wv.navigate(wvId, current.url);
-    // The row may have changed or gone while the engine answered: only the failed row that was retried is removed.
-    if (downloads.peek().some(row => row.id === d.id && row.state === "failed" && row.url === current.url)) dismissDownload(d.id);
+    // The row may have changed or gone while the engine answered: only the row that was retried is removed.
+    if (downloads.peek().some(row => row.id === d.id && row.state === current.state && row.url === current.url)) dismissDownload(d.id);
     return "started";
   } catch {
     // Never the address or the engine's words: both can carry what the page put there.

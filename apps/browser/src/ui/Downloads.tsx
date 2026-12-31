@@ -314,7 +314,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         const from = origin ? downloadOriginLine(origin) : sourceLine(d);
         const warning = nameWarning(d);
-        const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
+        const retryable = canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
         const day = dayOf.get(d.id);
         const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
