@@ -2771,7 +2771,7 @@ export function App() {
               secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} actions={searching ? finder.offer(query) : undefined} />}
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
-        {adding.progress && <div class="folder-summary add-progress"><span role="status">{adding.progress}</span><Button size="sm" onClick={adding.stop}>Stop</Button></div>}
+        {adding.progress && <div class="folder-summary add-progress"><span role="status">{adding.progress}</span><Button size="sm" onClick={() => { adding.stop(); listRef.current?.focus({ preventScroll: true }); }}>Stop</Button></div>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : inChanged ? changed.summary : folderSummary(views.whole(shown as FileEntry[]))}</p>)}
         {searching && shelf.found(query)}
         {!listLoading && !searching && filter === "all" && !picking.active && (photos.offer ?? tidy.offer)}
