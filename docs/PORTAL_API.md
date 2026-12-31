@@ -1460,6 +1460,10 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 Asking, withdrawing and deciding (here and for projects, below) reach open apps as the content-free `org.tree_changed`: everyone
 reads their own lists again, and nobody is told who asked or for what.
 
+A request waits only while an answer is needed. Once the person is in another way (added by hand, an invite, now an admin), it
+is no longer in `toDecide` and reads `approved` in their own `mine`; while they are out of the organisation nobody is asked to
+decide it. `approvers` names only people who may still decide. Project access requests leave `toDecide` the same way.
+
 A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
 requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
 
