@@ -342,6 +342,7 @@ const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefi
     ? rewriteFor(tab.id, reader.article) : undefined;
 
 /** Said about one page, so it goes when that page does. */
+const READER_WAITS = "Wait for the page to load before opening Reader.";
 const NOT_ARTICLE = "This page doesn't look like an article, so there's nothing to simplify.";
 
 type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
@@ -596,6 +597,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
   const tab = activeTab.value;
   useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
+  // What went wrong with one tab says nothing of another: the words go once a tab other than the one they were said over is in front.
+  const noteOver = useRef<string>();
+  useEffect(() => { noteOver.current = tab?.id; }, [note]);
+  useEffect(() => { if (noteOver.current !== tab?.id) setNote((n) => (typeof n === "string" ? null : n)); }, [tab?.id]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
@@ -611,6 +616,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     else startDrafts.current.delete(current.id);
   };
   const info = activeShellPage.value;
+  // The wait it asked for is over.
+  useEffect(() => { if (!info?.loading) setNote((n) => (n === READER_WAITS ? null : n)); }, [info?.loading]);
   toPage.current = (soft) => { if (!findOpen.current && occlusionHolders().length === 0 && !(soft && keyOnControl())) focusSurface(info?.wvId); };
   // Sites that wait while you focus (Labs): the card stands in place of the page, its Reader included.
   const waits = waitingHere.value;
@@ -1300,7 +1307,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (!t || !isWebUrl(t.url)) return;
     if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
     const p = pages.value[t.id];
-    if (p?.loading) { readerSays("Wait for the page to load before opening Reader."); return; }
+    if (p?.loading) { readerSays(READER_WAITS); return; }
     setNote((n) => (n === readerSaid.current ? null : n));
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);

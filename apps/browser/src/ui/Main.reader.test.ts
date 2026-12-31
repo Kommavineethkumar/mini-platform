@@ -606,3 +606,19 @@ it("the reader opens dark in a dark Mini until a look is picked, and then keeps 
     expect(has("light")).toBe(true);
   } finally { miniIsDark.value = false; await mini.kv.delete(KV.readerPrefs); }
 });
+
+it("takes down what it said over the page once the page has loaded, or another tab is in front", async () => {
+  const note = () => root.textContent;
+  const reader = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "R", ctrlKey: true, shiftKey: true, cancelable: true })); });
+  await setLoading(true, 20);
+  await reader();
+  expect(note()).toContain("Wait for the page to load");
+  await setLoading(false, 20);
+  expect(note()).not.toContain("Wait for the page to load");
+
+  vi.mocked(fetchArticle).mockRejectedValueOnce(new Error("The page did not answer."));
+  await reader();
+  await vi.waitFor(() => expect(note()).toContain("The page did not answer."));
+  await act(async () => { await dispatch({ type: "open", id: `${tabId}-next`, url: B, private: false, agent: false, activate: true, now: Date.now() }); });
+  expect(note()).not.toContain("The page did not answer.");
+});
