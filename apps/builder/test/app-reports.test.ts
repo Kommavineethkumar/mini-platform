@@ -44,6 +44,21 @@ describe("working a report out", () => {
     expect(about.listed(part({ of: "hours" }), about.behind(days.rows[1] ?? {})).map((x) => [x.name, x.value, x.day])).toEqual([["v10", 10, "December 2, 2026"], ["v7", 7, "December 2, 2026"], ["v4", 4, "December 2, 2026"], ["v1", 1, "December 2, 2026"]]);
   });
 
+  it("counts only those with any of several values, once each, and an app from before leaves such a part out", () => {
+    const from = rows([visit("a", { status: "Done", tags: ["x", "y"] }), visit("b"), visit("c", { status: "Cancelled", tags: ["y"] })]);
+    const open = part({ by: "status", look: "bars", only: about.onlyOf("status", ["planned", "done", "done"]) });
+    expect(open.only).toEqual({ field: "status", in: ["planned", "done"] });
+    // What was left out is no empty bar.
+    expect([about.result(open, "all", from, NOW).title, said(about.result(open, "all", from, NOW))]).toEqual(["Visits by status, Planned or Done", [["Planned", 1], ["Done", 1]]]);
+    expect(about.result(part({ only: { field: "tags", in: ["x", "y"] } }), "all", from, NOW)).toMatchObject({ title: "Visits, x or y", total: 2 });
+    expect(about.result(part({ only: { field: "tags", in: ["x", "y", "", "p", "q"] } }), "all", from, NOW)).toMatchObject({ title: "Visits, x, y, no tags, Other (2)", total: 3 });
+    // One value is kept the way it always was. More are under a name an older app does not take for one.
+    expect(about.onlyOf("status", ["done"])).toEqual({ field: "status", is: "done" });
+    const saved = about.read({ title: "Open", span: "all", parts: [open, { ...open, only: { field: "status", in: [] } }, { ...open, only: { field: "status", in: ["done", 4] } }] });
+    expect(saved?.parts.map((p) => p.only)).toEqual([{ field: "status", in: ["planned", "done"] }, { field: "status", is: "done" }]);
+    expect(typeof (open.only as { is?: unknown }).is).toBe("undefined");
+  });
+
   it("goes by the name of a record kept in another app", () => {
     const own = tablesOf('<script type="application/json" data-mini-tables>{"jobs":{"one":"job","title":"what","fields":{"what":"text!","customer":"record: customer"}}}</script><script>mini.table("jobs")</script>');
     const jobs = reportTools(tools, REPORT_LIMITS, own);

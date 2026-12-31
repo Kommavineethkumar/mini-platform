@@ -233,6 +233,32 @@ describe("reports of an app one person uses", () => {
     expect(copied).toEqual(["Stage\tDeals\nNew\t1\nWon\t2"]);
   });
 
+  it("are about several values at once, ticked, and stay that way", async () => {
+    const three = TABLES.replace("New | Won", "New | Talking | Won | Lost");
+    const more = { ...withApp(draftOf("focus"), { ...app, html: html.replace(TABLES, three) }), name: "Deals" };
+    const p = office(more).person("Me", "member", { team: false, kv: [...THREE, deal("d", { stage: "Talking" }), deal("e", { stage: "Lost" })] });
+    await wait(() => expect(p.el("[data-started]")).toBeTruthy());
+    const h = hand(p);
+    const box = (name: string) => h.dialog().querySelector(`.any input[aria-label="${name}"]`) as HTMLInputElement;
+    const tick = (name: string) => { box(name).checked = !box(name).checked; box(name).dispatchEvent(new p.win.Event("change", { bubbles: true }) as never); };
+    await h.open(); await h.press("New report"); h.name("Open"); await h.press("Add a figure or chart");
+    h.choose("Only those with", "Stage");
+    expect(box("New")).toBeNull();
+    h.choose("That is", "Several of them…");
+    // One of them stays ticked: a report on nothing says nothing.
+    expect([box("New").checked, box("New").disabled, box("Lost").disabled]).toEqual([true, true, false]);
+    tick("Talking");
+    expect(h.figures()).toEqual([["Deals, New or Talking", "2"]]);
+    await h.press("Add"); await h.press("Save"); await h.says("Saved.");
+    expect(h.kept()[0]?.parts).toEqual([{ table: "deals", look: "figure", only: { field: "stage", in: ["new", "talking"] } }]);
+    await h.press("Change"); await h.press("Change: Deals, New or Talking");
+    expect([box("New").checked, box("Talking").checked, box("Won").checked]).toEqual([true, true, false]);
+    tick("New");
+    expect(h.figures()[0]?.[0]).toBe("Deals, Talking");
+    h.choose("That is", "Won");
+    expect([h.figures(), box("Won")]).toEqual([[["Deals, Won", "2"]], null]);
+  });
+
   it("say whether archived records count, only where there are some", async () => {
     const { h } = await alone();
     const old = () => [...(h.select("Archived")?.options ?? [])].map((o) => o.textContent);

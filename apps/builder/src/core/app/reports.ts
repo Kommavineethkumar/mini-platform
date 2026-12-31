@@ -6,7 +6,7 @@
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
 import type { Say } from "./say";
 
-export const REPORT_LIMITS = { reports: 40, parts: 12, title: 80, /** Bars in one chart; the rest is "Other". */ groups: 8, /** The same for shares of a whole. */ shares: 6, /** Points on one time line. */ bins: 60 } as const;
+export const REPORT_LIMITS = { reports: 40, parts: 12, title: 80, /** Bars in one chart; the rest is "Other". */ groups: 8, /** The same for shares of a whole. */ shares: 6, /** Points on one time line. */ bins: 60, /** Values one condition may name. */ any: 20 } as const;
 
 export type ReportLook = "figure" | "bars" | "split" | "line" | "table";
 export type ReportSpan = "all" | "week" | "days" | "month" | "last" | "year";
@@ -24,7 +24,8 @@ export interface ReportPart {
   /** For a day: how long one step is. Missing: what fits. */
   per?: ReportPer;
   look: ReportLook;
-  only?: { field: string; is: string };
+  /** Only the records with this in a field, or with any of these (`in`, two or more). An older app leaves out a part that says `in`, and never shows it as if it said nothing. */
+  only?: { field: string; is: string } | { field: string; in: string[] };
 }
 export interface Report {
   title: string;
@@ -180,6 +181,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   /** What a report asks for, as it is said now: a choice may have got another word. */
   const saidNow = (f: TableField | undefined, is: string) => Object.entries(f?.was ?? {}).find(([was]) => was.toLowerCase() === is)?.[1].toLowerCase() ?? is;
 
+  /** A condition, and what it asks for. One value is kept as it always was, so that an older app reads it. */
+  const onlyOf = (field: string, any: readonly string[]): NonNullable<ReportPart["only"]> => { const all = [...new Set(any)]; return all.length === 1 ? { field, is: all[0] as string } : { field, in: all }; };
+  const asked = (only: ReportPart["only"]): string[] => (!only ? [] : "in" in only ? only.in : [only.is]);
   /** A report as it can be drawn in this app now, or null. What the app no longer keeps is left out. */
   const read = (x: unknown): Report | null => {
     const v = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
@@ -209,8 +213,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       if (only) {
         const f = meant(t, only.field);
         // Without its condition a figure would say something else.
-        if ((only.field !== WHO && !(f && groupable(f))) || typeof only.is !== "string") continue;
-        part.only = { field: f?.name ?? String(only.field), is: saidNow(f, only.is.slice(0, 200)) };
+        const any = Array.isArray(only.in) ? only.in.filter((v): v is string => typeof v === "string").slice(0, limits.any) : typeof only.is === "string" ? [only.is] : [];
+        if ((only.field !== WHO && !(f && groupable(f))) || any.length === 0) continue;
+        part.only = onlyOf(f?.name ?? String(only.field), any.map((v) => saidNow(f, v.slice(0, 200))));
       }
       const can = looks(part);
       part.look = LOOKS.includes(g.look as ReportLook) && can.includes(g.look as ReportLook) ? (g.look as ReportLook) : (can[0] as ReportLook);
@@ -258,15 +263,21 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const f = part.of ? fieldOf(t, part.of) : undefined;
     return !f ? t.many : part.average ? say("average {0}", tools.say(f)) : summed(f);
   };
-  const onlyWords = (t: TableSpec, part: ReportPart, rowsOf: RowsOf): string => {
-    if (!part.only) return "";
-    const f = fieldOf(t, part.only.field);
-    const is = part.only.is;
-    if (f?.type === "yesno") return is === "yes" ? tools.say(f) : say("not {0}", tools.say(f));
-    const g = grouper(t, part.only.field, rowsOf);
+  /** How one value of a field is said, also one that no record has now. */
+  const valueWords = (t: TableSpec, field: string, is: string, rowsOf: RowsOf): string => {
+    const f = fieldOf(t, field), g = grouper(t, field, rowsOf);
+    if (f?.type === "yesno") return say(is === "yes" ? "Yes" : "No");
     if (!is) return say.other ? g.none : g.none.toLowerCase();
     for (const r of rowsOf(t.name)) for (const x of g.of(r)) if (x.key === is) return x.label;
     return f?.options?.find((o) => o.toLowerCase() === is) ?? (f?.type === "link" ? say("one that was removed") : is);
+  };
+  const onlyWords = (t: TableSpec, part: ReportPart, rowsOf: RowsOf): string => {
+    if (!part.only) return "";
+    const f = fieldOf(t, part.only.field), all = asked(part.only);
+    if (f?.type === "yesno" && all.length === 1) return all[0] === "yes" ? tools.say(f) : say("not {0}", tools.say(f));
+    const said = all.map((is) => valueWords(t, part.only?.field ?? "", is, rowsOf));
+    // A long list of them would push everything else out of the title.
+    return said.length > 4 ? [...said.slice(0, 3), say("Other ({0})", num(said.length - 3))].join(", ") : say.or ? say.or(said) : tools.or(said);
   };
   const titleOf = (part: ReportPart, rowsOf: RowsOf, per?: ReportPer): string => {
     const t = byName(part.table);
@@ -324,8 +335,10 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const f = fieldOf(t, by);
     const g = grouper(t, by, rowsOf);
     const groups = new Map<string, { label: string; rows: AppRecord[] }>();
+    // Asked for by some of its own words: the others are no empty stage, they were left out.
+    const any = part.only?.field === by ? asked(part.only) : null;
     // The options in the order the app gives them, also those nobody chose: an empty stage says something.
-    for (const o of f?.type === "choice" || f?.type === "list" ? (f.options ?? []) : []) groups.set(o.toLowerCase(), { label: o, rows: [] });
+    for (const o of f?.type === "choice" || f?.type === "list" ? (f.options ?? []) : []) if (!any || any.includes(o.toLowerCase())) groups.set(o.toLowerCase(), { label: o, rows: [] });
     const ordered = groups.size > 0 && groups.size <= limits.groups;
     for (const r of rows) for (const x of g.of(r)) {
       const at = groups.get(x.key);
@@ -357,9 +370,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     const notes: string[] = [];
     let all = rowsOf(t.name).filter((r) => !without || !tools.old(r)).map((r) => tools.work(t, r) as AppRecord);
     if (part.only) {
-      const { field, is } = part.only;
-      const g = grouper(t, field, rowsOf);
-      all = all.filter((r) => g.of(r).some((x) => x.key === is));
+      const g = grouper(t, part.only.field, rowsOf), any = new Set(asked(part.only));
+      all = all.filter((r) => g.of(r).some((x) => any.has(x.key)));
     }
     const day = isDay(t, part.by) ? String(part.by) : ownDay(t, all);
     const when = range(span, now);
@@ -550,5 +562,5 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   /** Archived records among what a report counts, whether it counts them or not. */
   const archived = (r: Report, rowsOf: RowsOf): number => [...new Set(r.parts.map((p) => p.table))].reduce((n, table) => n + rowsOf(table).filter((x) => tools.old(x)).length, 0);
 
-  return { read, result, behind: (row: object) => behind.get(row) ?? [], inside: (across: object, row: number, col: number) => inside.get(across)?.(row, col) ?? [], listed, tabbed, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
+  return { read, result, behind: (row: object) => behind.get(row) ?? [], inside: (across: object, row: number, col: number) => inside.get(across)?.(row, col) ?? [], listed, tabbed, onlyOf, asked, valueWords, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
 }

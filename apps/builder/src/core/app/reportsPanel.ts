@@ -92,6 +92,8 @@ const CSS = [
   ".tall .across tr>:first-child{position:sticky;left:0;min-width:96px;max-width:200px;background:var(--card,Canvas)}", // style-ok: over the cells that slide under it
   ".tall .across thead tr>:first-child{z-index:2}", // style-ok: over both
   "input[type=text]{width:100%;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
+  ".any{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);max-height:132px;padding:var(--sp-2) var(--sp-3);overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
+  ".any label{display:flex;align-items:center;gap:var(--sp-2);min-height:28px;min-width:0;overflow-wrap:anywhere}",
   ".parts{gap:0;width:100%;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
   ".parts li{display:flex;align-items:center;gap:var(--sp-1);padding:var(--sp-2);padding-inline-start:var(--sp-35)}",
   ".parts li+li{border-top:1px solid var(--border,currentColor)}",
@@ -742,6 +744,9 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     // What the app is mostly about, as in Mini's own report.
     const first = overview().parts[0]?.table ?? io.tables[0]?.name ?? "";
     let p: ReportPart = index < 0 ? { table: m.report.parts[m.report.parts.length - 1]?.table ?? first, look: "figure" } : { ...(m.report.parts[index] as ReportPart) };
+    /** Several values are ticked, not one picked; and how far down their list is. */
+    let several = false;
+    let down = 0;
     const paint = () => {
       const t = about.byName(p.table);
       if (!t) return edit();
@@ -754,7 +759,17 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const measures = about.measures(t);
       const splits = about.splits(t, shares() !== null);
       const only = [...splits.filter((s) => s.by && !about.isDay(t, s.by))];
-      const values = p.only ? about.valuesOf(t, p.only.field, io.rows) : [];
+      const field = p.only?.field ?? "", any = about.asked(p.only);
+      const values = p.only ? about.valuesOf(t, field, io.rows) : [];
+      // One that no record has now is still what is asked for.
+      for (const is of any) if (!values.some((v) => v.is === is)) values.push({ is, label: about.valueWords(t, field, is, io.rows) });
+      if (any.length > 1) several = true;
+      if (!p.only) several = false;
+      /** Any of these. One always stays: with none ticked there is nothing to show. */
+      const anyOf = el("div", { class: "any", role: "group", "aria-label": say("That is"), onscroll: () => { down = anyOf.scrollTop; } }, ...values.map((v) => {
+        const on = any.includes(v.is);
+        return el("label", { class: "c" }, el("input", { type: "checkbox", checked: on, disabled: on ? any.length === 1 : any.length >= cfg.limits.any, "aria-label": v.label, onchange: () => set({ ...p, only: about.onlyOf(field, on ? any.filter((is) => is !== v.is) : [...any, v.is]) }) }), el("span", {}, v.label));
+      }));
       const can = about.looks(p);
       const { of: _of, average: _average, ...counted } = p;
       const { by: _by, per: _per, and: _and, ...unsplit } = p;
@@ -773,7 +788,11 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
           p.by && second.length > 0 && labelled(say("And by"), choose(say("And by"), [{ label: say("Nothing else"), value: undefined }, ...second.map((x) => ({ label: x.label, value: x.by }))], (v) => v === p.and, (and) => set(and ? { ...p, and } : { ...once, look: about.looks(once)[0] as ReportLook }))),
           can.length > 1 && labelled(say("Show as"), choose(say("Show as"), can.map((value) => ({ label: LOOK[value], value })), (v) => v === p.look, (look) => set({ ...p, look }))),
           only.length > 0 && labelled(say("Only those with"), choose(say("Only those with"), [{ label: say("Anything"), value: "" }, ...only.map((x) => ({ label: x.label, value: x.by as string }))], (v) => v === (p.only?.field ?? ""), (field) => set(field ? { ...every, only: { field, is: about.valuesOf(t, field, io.rows)[0]?.is ?? "" } } : every))),
-          p.only && labelled(say("That is"), choose(say("That is"), values.map((v) => ({ label: v.label, value: v.is })), (v) => v === p.only?.is, (is) => set({ ...p, only: { field: p.only?.field ?? "", is } })))),
+          p.only && labelled(say("That is"), choose(say("That is"), [...values.map((v) => ({ label: v.label, value: v.is as string | null })), ...(values.length > 2 ? [{ label: say("Several of them…"), value: null }] : [])], (v) => (v === null ? several : !several && v === any[0]), (is) => {
+            several = is === null;
+            set(is === null ? p : { ...p, only: about.onlyOf(field, [is]) });
+          }))),
+        several && anyOf,
         el("div", { class: "report", role: "group", "aria-label": say("How it looks") }, ...draw([result], roomFor(1), true)),
       ], [
         button(say("Back"), () => edit()),
@@ -783,6 +802,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
           edit();
         }, "go"),
       ]);
+      if (several) anyOf.scrollTop = down;
     };
     again = paint;
     paint();

@@ -199,6 +199,15 @@ try {
     await frame().getByRole("button", { name: /^Take off/ }).first().click(); await frame().getByRole("button", { name: /^Take off/ }).click();
     await says("10 deals"); await press("Close");
   });
+  await check("a part of a report is about several values at once", async () => {
+    await press("Reports"); await press("New report"); await press("Add a figure or chart");
+    await choose("Split by", "Owner"); await choose("Only those with", "Stage"); await choose("That is", "Several of them…");
+    await frame().getByRole("checkbox", { name: "Talking" }).press("Space");
+    await says("Deals by owner, New or Talking");
+    await picture("13-any-narrow-dark"); await view.emulateMedia({ colorScheme: "light" }); await view.setViewportSize({ width: 1180, height: 800 }); await picture("14-any");
+    await press("Add"); await frame().getByRole("textbox", { name: "Name" }).fill("Open work"); await press("Save"); await until("the report", () => frame().getByRole("button", { name: /^Deals by owner, New or Talking, Ben: 5/ }).count());
+    await press("Close");
+  });
   await check("nothing failed in the page", async () => { if (errors.length) throw new Error(errors.join("; ")); });
 } catch (e) {
   failed++;

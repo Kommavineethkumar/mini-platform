@@ -22,7 +22,8 @@ before this get it when they are published again; no line of the app is about it
   ("When it came", so that Schedule leaves it out) counts as such a day when every record has one; a day on which something is still to happen does not.
 - **New report**: a name, the time it starts with, and up to 12 parts. A part is one sentence made of choices: about *visits*, count
   *total cost*, split by *day*, one step is *a month*, shown as *bars*, only those with *status* that is *done*. The picture under the choices
-  is the real one, from the real records.
+  is the real one, from the real records. **Several of them…** ticks more than one: "Deals by owner, New or Talking" is the open work. A part about several values is kept as
+  `only: { field, in }`. A Mini from before that leaves the part out, and says nothing wrong; whoever changes that report there saves it without the part.
 - **A part shows as** one figure, bars, a line, shares of the whole, or a table. Offered are only those that say something true:
   shares only for what adds up, a line only over time. After 8 names (6 in shares) the rest is one "Other", with how many there are.
 - **Split twice** ("Split by" owner, "And by" stage) is the table people make with a pivot in a spreadsheet: a row for each of the first,
