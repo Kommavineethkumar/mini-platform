@@ -51,7 +51,7 @@ async function dropped(entry: FileSystemEntry): Promise<Incoming> {
 }
 const holdsFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 
-export function useAddFiles(host: AddHost): { choose: () => void; chooseFolder: () => void; /** The hidden file field, and the line that says where a drop goes. */ layer: JSX.Element; progress: string; /** Ends it after the file that is on its way. */ stop: () => void; /** The row files are held over. */ over: string | undefined; on: { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } } {
+export function useAddFiles(host: AddHost): { choose: () => void; chooseFolder: () => void; /** Files that were pasted. */ paste: (files: readonly File[]) => void; /** The hidden file field, and the line that says where a drop goes. */ layer: JSX.Element; progress: string; /** Ends it after the file that is on its way. */ stop: () => void; /** The row files are held over. */ over: string | undefined; on: { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } } {
   const [held, setHeld] = useState<{ row?: string }>();
   const [progress, setProgress] = useState("");
   const now = useRef(host); now.current = host;
@@ -91,7 +91,7 @@ export function useAddFiles(host: AddHost): { choose: () => void; chooseFolder: 
   };
   const to = held?.row ?? host.folder;
   return {
-    choose: () => field.current?.click(), chooseFolder: () => folderField.current?.click(),
+    choose: () => field.current?.click(), chooseFolder: () => folderField.current?.click(), paste: (files) => add(files.map(incoming), host.folder),
     progress, stop: () => { stopped.current = true; }, over: held?.row,
     layer: <>
       <input ref={field} type="file" multiple hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {

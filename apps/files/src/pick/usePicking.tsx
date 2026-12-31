@@ -73,6 +73,10 @@ export interface Picking {
   jobs: Jobs;
   /** Takes back the job with this id, asking about unsaved edits first. */
   undoJob: (id: number) => void;
+  /** What Copy and Cut take (clip/): the picked items, without those that go along with a picked folder. */
+  chosen: readonly string[];
+  /** Moves or copies these as one job, whether picking is on or not. False while Files is busy. */
+  begin: (kind: "move" | "copy", paths: readonly string[], folder: string) => boolean;
 }
 
 export function usePicking(host: PickHost): Picking {
@@ -85,11 +89,11 @@ export function usePicking(host: PickHost): Picking {
   const [renaming, setRenaming] = useState<{ items: PickedItem[]; scope: string }>();
   // What was chosen belongs to the list it was chosen in, and a job's line to its workspace.
   useEffect(() => { setChooser(undefined); setRenaming(undefined); }, [scope, on]);
-  const start = (kind: JobKind, items: JobItem[], folder?: string) => {
+  const start = (kind: JobKind, items: JobItem[], folder?: string, owner = PICK_KEY) => {
     if (!items.length || !host.available()) return;
     const go = () => {
       setChooser(undefined); setRenaming(undefined); picks.clear();
-      jobs.start({ owner: PICK_KEY, kind, total: items.length, run: (watch) => runJob(kind, items, folder, steps, watch), back: (job, watch) => undoJob(job, steps, watch) });
+      jobs.start({ owner, kind, total: items.length, run: (watch) => runJob(kind, items, folder, steps, watch), back: (job, watch) => undoJob(job, steps, watch) });
     };
     // Unsaved edits are asked about before their file is moved or trashed, as for one file. A rename and a copy keep them.
     if ((kind === "move" || kind === "trash") && items.some((item) => host.holdsDraft(item.path))) { setChooser(undefined); host.guard(go); } else go();
@@ -158,7 +162,12 @@ export function usePicking(host: PickHost): Picking {
   };
 
   return {
-    on, active, foot, jobs, undoJob: undo,
+    on, active, foot, jobs, undoJob: undo, chosen: topMost(picks.picked).map((row) => row.path),
+    begin(kind, paths, folder) {
+      if (!host.available()) return false;
+      start(kind, paths.map((path) => ({ path })), folder, "");
+      return true;
+    },
     has: picks.has,
     press(event, row, open) {
       if (!on) return false;
