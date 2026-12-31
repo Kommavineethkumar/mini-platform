@@ -174,7 +174,7 @@ import {
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored,
 } from "./model";
 import {
-  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
+  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, itemTime, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
 import { movedItem, pickedSaid, rangeAround, undoOf, type PutAt } from "./appDates";
@@ -2576,7 +2576,7 @@ export function App() {
     if (r.ok) sayChanged(`Moved “${name}” to ${itemWhen(at)} in ${overlayApp(it)}`, r.back, `“${name}” is back where it was`);
     else setNotice(`“${name}” was not moved: ${r.why}`);
   };
-  const itemWhen = (it: OverlayItem) => (it.start !== undefined && it.end !== undefined ? whenSaid({ start: it.start, end: it.end }, now, hour12) : daySaid(it.day));
+  const itemWhen = (it: OverlayItem) => (it.noEnd && it.start !== undefined ? `${daySaid(it.day)}, ${clock(it.start, hour12)}` : it.start !== undefined && it.end !== undefined ? whenSaid({ start: it.start, end: it.end }, now, hour12) : daySaid(it.day));
   const finish = async (it: OverlayItem) => {
     const { done, open: { app } } = it, place = scheduleContext();
     if (!done || finishing.current) return;
@@ -3850,7 +3850,7 @@ export function App() {
                     return (
                       <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                         <button type="button" class="row-open" title={`Open in ${overlayApp(it)}`} onClick={(e) => openItem(it, e.currentTarget)}>
-                          <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
+                          <span class="row-time">{itemTime(it, hour12)}</span>
                           <span class="row-title"><Icon name={overlayIcon(it)} size={14} /><span class="t">{it.title}</span></span>
                           <span class="row-who">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>
                         </button>

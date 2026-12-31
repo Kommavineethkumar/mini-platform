@@ -3,7 +3,7 @@
 // Pure apart from `gatherOverlays`, which only calls the client it is given.
 import { MiniApiError } from "@mini/sdk";
 import type { DateDone, DateMove, DateRecordDone } from "@mini/sdk/dates";
-import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, type ScheduleEvent, type Span } from "./model";
+import { MINUTE, addDays, atMinute, clock, dayFromKey, dayKey, rangeLabel, spanInDay, startOfDay, type ScheduleEvent, type Span } from "./model";
 
 export const OVERLAY_SOURCES = ["board", "focus", "capital", "notes"] as const;
 export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
@@ -33,6 +33,8 @@ export interface OverlayItem {
   /** Both set when the item has a time; neither for one that has only a date. */
   start?: number;
   end?: number;
+  /** It has a time and no end of its own: `end` is only how much room it takes on the grid, and is never said. */
+  noEnd?: true;
   /**
    * A Team board task whose due date also says a time of day: that minute of `day`. Left out for a date alone (and for a
    * time of midnight, which is how many tools write a bare date). The item still has only a date: it is not timed.
@@ -56,6 +58,8 @@ export const overlayApp = (i: Pick<OverlayItem, "source" | "from">): string => (
 export const overlayIcon = (i: Pick<OverlayItem, "source" | "icon">): string => (i.source === "app" ? i.icon ?? "cal" : OVERLAY_ICON[i.source]);
 
 export const isTimed = (i: OverlayItem): i is Timed => i.start !== undefined && i.end !== undefined;
+/** "4 – 4:30 PM", or "4 PM" for one with no end of its own. */
+export const itemTime = (i: Timed, hour12: boolean): string => (i.noEnd ? clock(i.start, hour12) : rangeLabel(i.start, i.end, hour12));
 
 // ------------------------------------------------------------------ which sources are shown
 

@@ -65,7 +65,7 @@ function itemOf(d: DateItem, app: DatesProvider, icon: string, m: May, team: boo
   const start = d.time && h !== undefined && min !== undefined ? atMinute(day, h * 60 + min) : undefined;
   return [{
     id: `app:${app.appId}:${d.id}`, source: "app", from: app.appName, icon, title: d.title, day: d.day, ...(d.until ? { until: d.until } : {}),
-    ...(start !== undefined ? { start, end: start + (d.minutes ?? TIMED_MINUTES) * MINUTE } : {}), ...(d.detail ? { detail: d.detail } : {}),
+    ...(start !== undefined ? { start, end: start + (d.minutes ?? TIMED_MINUTES) * MINUTE, ...(d.minutes === undefined ? { noEnd: true as const } : {}) } : {}), ...(d.detail ? { detail: d.detail } : {}),
     // Always the app that was asked: an answer cannot send a press somewhere else.
     open: { app: app.appId, view: d.open.view, ...(d.open.params ? { params: d.open.params } : {}) },
     // Only what that app itself does to its own things: an answer cannot have Schedule run anything else.

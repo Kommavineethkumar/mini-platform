@@ -1,7 +1,7 @@
 import { parseDatesList } from "@mini/sdk/dates";
 import { describe, expect, it } from "vitest";
 import { dateCount, dateItems, dropAt, folded, moveFields, movedItem, once, parsePicked, pickedSaid, rangeAround, readTeamDates, sharedIn, stepAt, validTeamDates, withPicked } from "../src/appDates";
-import { overlaysOnDay, type OverlayItem } from "../src/overlays";
+import { isTimed, itemTime, overlaysOnDay, type OverlayItem } from "../src/overlays";
 import { dayFromKey } from "../src/model";
 
 const TRIPS = { appId: "dev.mini.trips", appName: "Trips", list: "trips.dates.list.v1" };
@@ -19,6 +19,12 @@ describe("an app's dates as items", () => {
     const on = (k: string) => { const x = overlaysOnDay([trip, flight] as OverlayItem[], day(k)); return [x.allDay.length, x.timed.length]; };
     expect(["2024-02-04", "2024-02-05", "2024-02-06", "2024-02-07", "2024-02-08"].map(on)).toEqual([[0, 0], [1, 1], [1, 0], [1, 0], [0, 0]]);
   });
+});
+
+it("a date with a time and no length says only when it is, never an end nobody gave", () => {
+  const items = dateItems({ dates: [{ id: "a", title: "Gate closes", day: "2024-02-05", time: "16:00", open: { view: "main" } }, { id: "b", title: "Film", day: "2024-02-05", time: "16:00", minutes: 30, open: { view: "main" } }] }, TRIPS);
+  expect(items.filter(isTimed).map((i) => itemTime(i, true))).toEqual(["4 PM", "4 – 4:30 PM"]);
+  expect(items[0] && movedItem(items[0], { day: "2024-02-06", time: "17:00" })).toMatchObject({ noEnd: true, start: new Date(2024, 1, 6, 17).getTime() });
 });
 
 describe("a day with a lot of one app", () => {

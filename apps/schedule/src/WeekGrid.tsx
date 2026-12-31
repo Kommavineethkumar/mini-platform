@@ -12,7 +12,7 @@ import {
   spanInDay, dayFromKey, startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
 import { dropAt, folded, movedItem, stepAt, type PutAt } from "./appDates";
-import { isTimed, overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
+import { isTimed, itemTime, overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
@@ -597,8 +597,8 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
     const it = b.value.item;
     const height = Math.max(px(b.to - b.from), 22);
     const size = sizeOf(height, scale);
-    if (it.start === undefined || it.end === undefined) return null;
-    const time = rangeLabel(it.start, it.end, hour12);
+    if (!isTimed(it)) return null;
+    const time = itemTime(it, hour12);
     return (
       <div
         key={`${it.id}@${day}`}
