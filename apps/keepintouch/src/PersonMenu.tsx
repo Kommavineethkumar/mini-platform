@@ -5,7 +5,7 @@ import type { PersonRow } from "./core";
 import { type Every, RHYTHMS } from "./days";
 import { capital } from "./glances";
 
-export type MenuAsk = "today" | "another-day" | "week" | "month" | "back" | "plan" | "edit" | "delete";
+export type MenuAsk = "today" | "another-day" | "week" | "month" | "back" | "plan" | "countdown" | "edit" | "delete";
 export interface MenuAt { x: number; y: number; row: PersonRow }
 
 const WIDTH = 230;
@@ -33,6 +33,7 @@ export function PersonMenu({ at: { x, y, row }, plans, onAsk, onEvery, onClose }
       {!row.talkedToday && <MenuItem icon="chat" onClick={ask("today")}>Talked today</MenuItem>}
       <MenuItem icon="history" onClick={ask("another-day")}>Talked on another day…</MenuItem>
       {plans && <MenuItem icon="cal" onClick={ask("plan")}>Plan a time to talk…</MenuItem>}
+      {row.birthday && <MenuItem icon="clock" onClick={ask("countdown")}>Count down to the birthday</MenuItem>}
       {row.hello && <><MenuItem icon="clock" onClick={ask("week")}>Not now, for a week</MenuItem><MenuItem icon="clock" onClick={ask("month")}>Not now, for a month</MenuItem></>}
       {row.later && <MenuItem icon="refresh" onClick={ask("back")}>Show under Say hello again</MenuItem>}
       <MenuSep />
