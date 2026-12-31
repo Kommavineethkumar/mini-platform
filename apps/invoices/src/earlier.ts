@@ -26,8 +26,8 @@ export function earlierLines(papers: Iterable<Pick<Invoice | Quote, "number" | "
     const key = wordsOf(l.what), was = all.get(key), here = p.currency === currency;
     if (!key || (was && (was.price !== null || !here))) continue;
     const line: EarlierLine = { what: l.what, price: here ? toDecimal(l.price, currency) : null, ...(l.taxes ? { taxes: l.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 })) } : {}), number: p.number, date: p.date };
-    // Its place stays that of the last time it was billed, in whatever currency.
-    if (was) Object.assign(was, line); else all.set(key, line);
+    // Its place stays that of the last time it was billed, in whatever currency. The tax is that of the paper with the price.
+    if (was) { delete was.taxes; Object.assign(was, line); } else all.set(key, line);
   }
   return [...all.values()];
 }

@@ -38,6 +38,11 @@ describe("what was billed before", () => {
     expect(await names({ currency: "jpy" })).toEqual(["Talk 50000", "Flight null"]);
     expect(await names({ currency: "KWD" })).toEqual(["Talk 120.125", "Flight 90"]);
   });
+  it("has the tax of the paper that the price is from, not of a newer one in another currency", async () => {
+    await run("invoices.create.v1", { client: "Ada", date: "2026-10-01", currency: "USD", lines: [{ what: "Talk", price: 500 }] });
+    await run("invoices.create.v1", { client: "Bo", date: "2026-12-01", currency: "EUR", lines: [{ what: "Talk", price: 450, taxes: [{ name: "VAT", rate: 7 }] }] });
+    expect((await run("invoices.lines.v1", { currency: "USD" })).lines).toEqual([{ what: "Talk", price: 500, number: "2026-001", date: "2026-10-01" }]);
+  });
   it("leaves out what was cancelled, and names what is wrong", async () => {
     const { invoice } = await run("invoices.create.v1", { client: "Ada", lines: [{ what: "Slip", price: 1 }] });
     await run("invoices.sent.v1", { id: invoice.id }); await run("invoices.cancel.v1", { id: invoice.id });
