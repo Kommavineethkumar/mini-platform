@@ -30,6 +30,10 @@ const wordLevel = (el: Element): number | null => {
   const level = el.tagName === "P" ? /mso-list:\s*l\d+\s+level(\d)/.exec(styleOf(el))?.[1] : undefined;
   return level === undefined ? null : Number(level) - 1;
 };
+/** How far in an item stands in a page Notes made, which has one flat list and says it in the item's style. */
+const inwards = (li: Element): number => { const px = Number(/^margin-left:(\d+)px$/.exec(styleOf(li).trim())?.[1] ?? 0); return px % 18 ? 0 : Math.min(px / 18, 6); };
+/** A box a mail or a document has no way to draw stands there as a character: Notes copies its own to-dos so, too. */
+const DRAWN_BOX = /^([\u2610\u2611\u2612])[\ufe0e\ufe0f]?\s+/;
 const hidden = (el: Element): boolean => el.matches(SKIP) || el.hasAttribute("hidden") || /display:\s*none/.test(styleOf(el));
 
 /** `words` between `mark`s, which have to touch them; words over two lines, or that hold the mark themselves, stay plain. */
@@ -79,6 +83,10 @@ class Reader {
       if (!c.cell) this.kept = true;
       const at = label.indexOf(said);
       return `${label.slice(0, at)}[${said.replace(/\s*\n\s*/g, " ").replace(/\[/g, "(").replace(/\]/g, ")")}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})${label.slice(at + said.length)}`;
+    }
+    if (el.matches("span[data-wiki]")) {
+      const title = this.tidy(el.textContent ?? "");
+      if (title && title.length <= 200 && !/[[\]|\n]/.test(title)) { if (!c.cell) this.kept = true; return `[[${title}]]`; }
     }
     const bold = weightOf(el) ?? (tag === "b" || tag === "strong");
     const em = slantOf(el) ?? (tag === "i" || tag === "em");
@@ -182,7 +190,8 @@ class Reader {
     this.counted.length = level + 1;
     const counts = /^\(?[\da-z]{1,5}[.)]$/i.test(mark), n = counts ? Number(/\d+/.exec(mark)?.[0] ?? (this.counted[level] ?? 0) + 1) : 0;
     this.counted[level] = n;
-    return [{ text: `${"  ".repeat(level)}${counts ? `${n}.` : "-"} ${text}`, line: false, item: true }];
+    const box = counts ? null : DRAWN_BOX.exec(text);
+    return [{ text: `${"  ".repeat(level)}${counts ? `${n}.` : box ? `- [${box[1] === "\u2610" ? " " : "x"}]` : "-"} ${text.slice(box?.[0].length ?? 0)}`, line: false, item: true }];
   }
 
   /** The lines of a list, two spaces in for each level. */
@@ -204,10 +213,15 @@ class Reader {
       }
       const box = own.querySelector('input[type="checkbox"]');
       const ticked = box ? box.hasAttribute("checked") : li.getAttribute("role") === "checkbox" ? li.getAttribute("aria-checked") === "true" : null;
+      // A page Notes made writes the number of an item, and how far in it stands, beside its words.
+      const marker = own.matches(".num") ? [...own.children].find((s) => s.matches("span.marker")) : undefined, said = Number.parseInt(marker?.textContent ?? "", 10);
+      marker?.remove();
       const words = join(this.pieces(own, c, deep + 1)).split(/\n+/).filter(Boolean);
+      const drawn = ticked === null ? DRAWN_BOX.exec(words[0] ?? "") : null, done = drawn ? drawn[1] !== "\u2610" : ticked;
+      if (drawn) words[0] = (words[0] ?? "").slice(drawn[0].length);
       if (!words.length && !inner.length) continue;
-      const indent = "  ".repeat(level);
-      const mark = ticked === null ? (ordered ? `${n}. ` : "- ") : `- [${ticked ? "x" : " "}] `;
+      const indent = "  ".repeat(level + inwards(li));
+      const mark = done === null ? (Number.isFinite(said) ? `${said}. ` : ordered ? `${n}. ` : "- ") : `- [${done ? "x" : " "}] `;
       n++;
       out.push(`${indent}${mark}${words[0] ?? ""}`, ...words.slice(1).map((w) => `${indent}  ${w}`), ...inner);
     }

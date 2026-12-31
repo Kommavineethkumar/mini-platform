@@ -146,7 +146,8 @@ function inline(text: string): string {
     if (i > at) out += escapeHtml(text.slice(at, i));
     at = i + m[0].length;
     if (m[1] !== undefined) { const code = m[2] ?? ""; out += `<code>${escapeHtml(code.trim() || code)}</code>`; }
-    else if (m[3] !== undefined) out += `<span class="wiki">${escapeHtml((m[4] ?? m[3]).trim())}</span>`;
+    // `data-wiki`: the words are the title itself, so the link can be written again where this comes back (insert/fromHtml.ts). A title that other words stand for is not told to whoever gets the page.
+    else if (m[3] !== undefined) out += `<span class="wiki"${m[4] === undefined ? " data-wiki" : ""}>${escapeHtml((m[4] ?? m[3]).trim())}</span>`;
     else if (m[5] !== undefined) {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }

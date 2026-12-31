@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { markdownFromHtml as md } from "../src/insert/fromHtml";
+import { pageNote } from "../src/bring/html";
 import { pasteRich } from "../src/insert/pasteRich";
+
+import { exportNote } from "../src/portable";
+import { clipboardHtml } from "../src/ui/copyFormatted";
 
 describe("copied pages as a note writes them", () => {
   it("keeps headings, paragraphs, links, bold and slanted words", () => {
@@ -39,6 +43,14 @@ describe("copied pages as a note writes them", () => {
     expect(md("<h2>T</h2><table><caption>Costs</caption><tr><td colspan=2>Spring</td></tr><tr><td>a</td><td>1</td></tr><tr><td rowspan=2>b</td><td>2</td></tr><tr><td>3</td></tr></table>"))
       .toBe("## T\n\nCosts\n\n| Spring |  |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n|  | 3 |");
     expect(md("<h2>T</h2><table><tr><th>Item</th></tr><tr><td>Pen</td><td>2</td></tr><tr><td>Ink</td><td>30</td></tr></table>")).toBe("## T\n\nItem\nPen 2\nInk 30");
+  });
+  it("gives a note back what Notes copied from it with its formatting, to-dos and links too", () => {
+    const text = "# Trip\n\nSee [[Costs]] and #plan.\n\n- one\n  - two\n- [ ] open\n  - [x] done\n\n1. first\n2. second\n  3. inner";
+    expect(md(clipboardHtml(text))).toBe(text);
+    // The same as a page of its own, read back from its file.
+    expect(pageNote(exportNote({ text, createdAt: 1, updatedAt: 1 }, "html").text, { pictures: 0, files: 0 })?.text).toContain(text);
+    // Words that stand for a title do not tell it to whoever gets them.
+    expect(clipboardHtml("see [[Costs|the sums]]")).not.toContain("Costs");
   });
   it("keeps the dollar signs of an address that is its own words", () => {
     expect(md('<h2>Pay</h2><p><a href="https://example.com/$$cart?x=$&amp;">https://example.com/$$cart?x=$&amp;</a></p>')).toBe("## Pay\n\nhttps://example.com/$$cart?x=$&");
