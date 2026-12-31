@@ -43,5 +43,12 @@ async function change(fn: (list: ProjectTab[]) => ProjectTab[]): Promise<void> {
 /** Keep these. A close never waits on a failure here: the page then opens by its address, as before. */
 export const rememberProjectTabs = (recs: readonly ProjectTab[]): Promise<void> => (recs.length ? change((list) => keepProjectTabs(list, recs)).catch(() => {}) : Promise.resolve());
 
-/** Forget what `gone` picks: opened again, or cleared with history, site data or a profile. */
-export const forgetProjectTabs = (gone: (r: ProjectTab) => boolean): Promise<void> => change((list) => dropProjectTabs(list, gone)).catch(() => {});
+/** Forget what `gone` picks: opened again, or cleared with history, site data or a profile. The answer puts them back, but for a tab closed again since. */
+export async function forgetProjectTabs(gone: (r: ProjectTab) => boolean): Promise<() => Promise<void>> {
+  let taken: ProjectTab[] = [];
+  await change((list) => { taken = list.filter(gone); return dropProjectTabs(list, gone); }).catch(() => { taken = []; });
+  return () => (taken.length ? change((list) => {
+    const there = new Set(list.map((r) => r.tabId));
+    return keepProjectTabs(list, taken.filter((r) => !there.has(r.tabId)));
+  }) : Promise.resolve());
+}

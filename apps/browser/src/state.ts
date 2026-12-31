@@ -15,7 +15,7 @@ import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchNa
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
 import { recordKey } from "./handoffClaim";
-import { forgetClosed } from "./forgetClosed";
+import { forgetClosed, type ClosedBack } from "./forgetClosed";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { forgetTrailSince, forgetTrailVisits, forgetTrails, noteTrailVisit, restoreTrail, type TrailTaken } from "./projectTrail";
 import { loadThumbs } from "./thumbs";
@@ -889,6 +889,8 @@ export interface RangeClear {
   host: number | null;
   /** What went from the projects' notes with it (projectTrail.ts), for the same Undo. */
   trail?: TrailTaken;
+  /** Puts back the closed tabs that went with it (forgetClosed.ts), for the same Undo. */
+  closed?: ClosedBack;
 }
 
 /**
@@ -908,13 +910,13 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
     history.value = next;
     let trail: TrailTaken | undefined;
     try { trail = await forgetTrailSince(since); } catch { /* said with the answer below */ }
-    await forgetClosed((r) => r.closedAt >= since);
+    const closed = await forgetClosed((r) => r.closedAt >= since);
     try {
       const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
       requireHistoryWorkspace(workspace);
       hostHistoryRead++;
       hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
-      return { ok: !!trail, removed, host: typeof r?.host === "number" ? r.host : null, ...(trail?.size ? { trail } : {}) };
+      return { ok: !!trail, removed, host: typeof r?.host === "number" ? r.host : null, closed, ...(trail?.size ? { trail } : {}) };
     } catch { return { ok: false, removed, host: null }; }
   });
 }
@@ -951,17 +953,19 @@ export function clearWorkspaceHistory(since?: number): Promise<RangeClear & { le
     let trail: TrailTaken | undefined;
     try { if (since === undefined) await forgetTrails(); else trail = await forgetTrailSince(since); }
     catch { return { ok: false, removed, host: null, left: false }; }
-    await forgetClosed((r) => r.closedAt >= from);
-    return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, ...(trail?.size ? { trail } : {}) };
+    const closed = await forgetClosed((r) => r.closedAt >= from);
+    return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, closed, ...(trail?.size ? { trail } : {}) };
   });
 }
 
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
-export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace, trail?: TrailTaken): Promise<void> {
+export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace, trail?: TrailTaken, closed?: ClosedBack): Promise<void> {
   return enqueueHistory(async () => {
     const { next } = await changeHistory(workspace, (list) => historyWindow(restoreEntries(list, back)));
     history.value = next;
     if (trail) await restoreTrail(trail).catch(() => { /* the visits are back; which project they were in is not worth an error */ });
+    // The closed tabs are kept for the workspace on screen, as they were when they went.
+    if (closed && mini.context?.workspace === workspace) await closed().catch(() => { /* the visits are back, and open the same pages */ });
   });
 }
 

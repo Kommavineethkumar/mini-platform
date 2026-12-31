@@ -108,7 +108,7 @@ async function forgetCompared(origins?: readonly string[], since?: number): Prom
 }
 
 /** So do the closed pages kept for the person's projects (projectTabs.ts), in the profile that was cleared. */
-const forgetClosedPages = (profile: string | undefined, origins?: readonly string[], since = 0): Promise<void> =>
+const forgetClosedPages = (profile: string | undefined, origins?: readonly string[], since = 0): Promise<unknown> =>
   forgetProjectTabs((r) => (r.profile ?? "") === (profile ?? "") && r.closedAt >= since && (!origins || origins.includes(new URL(r.url).origin)));
 
 /**

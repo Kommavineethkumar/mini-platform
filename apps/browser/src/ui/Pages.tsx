@@ -49,6 +49,7 @@ import { ProjectOnlyRow, pageOf, useProjectOnly } from "./ProjectOnly";
 import { HistoryWhereRow, useHistoryWhere } from "./HistoryWhere";
 import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
 import { setEveryWorkspace, workspaceNames } from "../historyWhere";
+import type { ClosedBack } from "../forgetClosed";
 import type { TrailTaken } from "../projectTrail";
 import { useLinkedByName, useRowLinks } from "./RowLinks";
 import { useDrawnRows } from "./drawnRows";
@@ -1003,7 +1004,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   const [restoring, setRestoring] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
-  type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[]; trail?: TrailTaken };
+  type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[]; trail?: TrailTaken; closed?: ClosedBack };
   const [done, paintDone] = useState<HistoryClearReceipt>();
   const activeReceipt = useRef<HistoryClearReceipt>();
   const setDone = (receipt?: HistoryClearReceipt) => {
@@ -1066,7 +1067,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
       setDeleteProblem(!res.ok);
       if (!res.ok) return;
       const stays = "left" in res && res.left ? ` ${UNPLACED_STAY}` : "";
-      setDone({ text: rangeDone(r.range, r.reach) + stays, workspace: r.workspace, ...(!everything && res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail } : {}) });
+      setDone({ text: rangeDone(r.range, r.reach) + stays, workspace: r.workspace, ...(!everything && res.host === 0 && res.removed.length ? { undo: res.removed, trail: res.trail, closed: res.closed } : {}) });
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
       if (everything) void snapshots().forgetAll().catch(() => {});
       else if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
@@ -1085,7 +1086,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     setBusy(true);
     setRestoring(true);
     try {
-      await restoreHistory(receipt.undo, receipt.workspace, receipt.trail);
+      await restoreHistory(receipt.undo, receipt.workspace, receipt.trail, receipt.closed);
       if (activeReceipt.current === receipt && mini.context?.workspace === receipt.workspace && document.activeElement === from) {
         historyHeading.current?.focus({ preventScroll: true });
       }
