@@ -55,6 +55,7 @@ export class Tests {
   state: State = { ready: false, sets: [], books: {}, values: { sets: [], active: "" }, view: "request", labs: { rows: false, compare: false, watch: false, pretend: false }, pretends: {}, tables: {}, watches: {}, times: {}, outcomes: {}, sending: {}, kept: {}, notes: {} };
   private heard = new Set<() => void>();
   private dirty = new Map<string, ReturnType<typeof setTimeout> | 0>();
+  private unsaved = new Map<string, () => Promise<void>>();
   private held = false;
   private runs = 0;
   private stop = false;
@@ -118,15 +119,23 @@ export class Tests {
   }
   /** While an address is being typed nothing is written: a password in it may not look like one yet. */
   hold(on: boolean): void { this.held = on; if (!on) void this.flush(); }
-  async flush(): Promise<void> { await Promise.all([orderKept(), ...[...this.dirty.keys()].map((id) => this.write(id))]); }
+  async flush(): Promise<void> { await Promise.all([orderKept(), ...[...this.unsaved].filter(([k]) => !this.dirty.has(k.slice(4))).map(([, again]) => again()), ...[...this.dirty.keys()].map((id) => this.write(id))]); }
   private async write(id: string): Promise<void> {
     clearTimeout(this.dirty.get(id) || undefined);
     this.dirty.delete(id);
     const c = this.state.sets.find((s) => s.id === id);
     if (!c) return;
-    try { await saveCollection(this.host.cap, c); if (this.state.saveError) this.put({ saveError: undefined }); } catch (e) { this.put({ saveError: `Your changes are not being saved. ${explain(e)}` }); }
+    await this.keep(`set:${id}`, async () => { const now = this.state.sets.find((s) => s.id === id); if (now) await saveCollection(this.host.cap, now); });
   }
-  private keepOrder(): void { saveOrder(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id)).catch((e) => this.put({ saveError: `Your changes are not being saved. ${explain(e)}` })); }
+  private keepOrder(): void { void this.keep("order", () => saveOrder(this.host.cap, this.state.sets.filter((s) => s.id !== DRAFT).map((s) => s.id))); }
+  /** Saves one thing. When that fails it is said, and it stays on the list of what "Try again", the next `flush`, saves as it is by then. */
+  async keep(what: string, save: () => Promise<unknown>, words = "Your changes are"): Promise<void> {
+    try {
+      await save();
+      this.unsaved.delete(what);
+      if (!this.unsaved.size && this.state.saveError) this.put({ saveError: undefined });
+    } catch (e) { this.unsaved.set(what, () => this.keep(what, save, words)); this.put({ saveError: `${words} not being saved. ${explain(e)}` }); }
+  }
   private here(p: Place): void { if (p.set !== DRAFT) savePlace(this.host.cap, p).catch(() => {}); }
 
   // ---------------------------------------------------------------- what is shown
@@ -303,7 +312,7 @@ export class Tests {
   changeValues(change: Change<Values>): void {
     const values = change(this.state.values);
     this.put({ values });
-    saveValues(this.host.cap, values).catch((e) => this.put({ saveError: `Your changes are not being saved. ${explain(e)}` }));
+    void this.keep("values", () => saveValues(this.host.cap, this.state.values));
   }
   setValue(name: string, value: string): void {
     this.changeValues((v) => intoSet(v, (list) => (list.some((x) => x.name === name) ? list.map((x) => (x.name === name ? { id: x.id, name, value } : x)) : [...list, { id: newId("n"), name, value }])));
