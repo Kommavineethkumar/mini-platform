@@ -22,6 +22,7 @@ import { entriesWord } from "./importPlan";
 import { BillsToCome } from "./BillsToCome";
 import { MonthSide } from "./MonthSide";
 import { useSettled } from "./motion";
+import { openInTables } from "./openInTables";
 import { type Place, placeIn, Places } from "./Places";
 import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
@@ -352,6 +353,7 @@ export function App() {
           <MenuItem icon="upload" onClick={after(() => setPanel("import"))}>Import a file</MenuItem>
           {(data.count > 0 || data.moneyIn) && <MenuItem icon="download" onClick={after(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={after(() => void download())}>Export everything</MenuItem>
+          {place === "month" && entries.length > 0 && <MenuItem icon="grid" onClick={after(() => void openInTables(desk, `${monthTitle(data.month)}${only ? `, ${only}` : ""}`, entries, data.byCategory.find((c) => c.name === only)?.count ?? data.count, !!data.moneyIn))}>Open in Tables</MenuItem>}
           {copies && <MenuItem icon="history" onClick={after(() => setPanel("copies"))}>Kept copies</MenuItem>}
         </Popover>
       )}

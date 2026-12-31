@@ -7,6 +7,7 @@ import { dayTitle, monthOf } from "./days";
 import { EntryList } from "./EntryList";
 import { entriesWord } from "./importPlan";
 import type { EntryOut } from "./answers";
+import { openInTables } from "./openInTables";
 import { daysOf, type TimeId, TIMES } from "./searchTime";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
 import type { Actions } from "./worker";
@@ -39,6 +40,17 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
   }, [asked, version, most]);
 
   const sum = found && desk.money.say(minorOf(found.total, desk.money)), cameMore = found?.moneyIn ? found.moneyIn.count - found.moneyIn.entries.length : 0;
+  const opening = useRef(false);
+  /** All that was found, also what the list does not show yet, as far as one search reaches. */
+  async function toTables(): Promise<void> {
+    if (!find || opening.current) return;
+    opening.current = true;
+    try {
+      const r = await spending.call("spending.search.v1", { ...find, limit: ALL }), { from, to } = span;
+      const about = [q, category, from && to ? `${from} to ${to}` : from ? `from ${from}` : to ? `until ${to}` : ""].filter(Boolean).join(", ");
+      if (r.entries.length) await openInTables(desk, about, r.entries, r.count, !!r.moneyIn); else setFound(r);
+    } catch (e) { desk.fail(e); } finally { opening.current = false; }
+  }
   /** Down goes from the box to the first entry that was found. */
   function down(e: KeyboardEvent): void {
     if (e.key !== "ArrowDown" || e.isComposing || (e.target as HTMLInputElement).type !== "search") return;
@@ -60,7 +72,10 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
       </div>
       <div class="found-head">
       <p class="found-line muted" role="status">{error ?? (find && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : find || wrong ? "" : "Type a word, a category or an exact amount.")}</p>
-      {find && !!found?.count && <Button size="sm" kind="ghost" title="Choose several of these entries" onClick={() => setPick(pick + 1)}>Select</Button>}
+      {find && !!found?.count && <div class="found-acts">
+        <Button size="sm" kind="ghost" title="Choose several of these entries" onClick={() => setPick(pick + 1)}>Select</Button>
+        <Button size="sm" kind="ghost" onClick={() => void toTables()}>Open in Tables</Button>
+      </div>}
       </div>
       {!found && !error && <EntryList desk={desk} entries={shown} />}
       {find && found && (found.count > 0 || !found.moneyIn) && (found.count > 0
