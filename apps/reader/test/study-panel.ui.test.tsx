@@ -6,7 +6,7 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 vi.mock("@mini/sdk", () => ({ mini: { on: () => () => {}, handle: () => () => {}, ui: {}, typed: () => ({ call: () => new Promise(() => {}) }), fs: {} } }));
 import { filterMap } from "../src/study/filter";
-import { addExcerpt, moveUnder, setNote, studyMap, type Study } from "../src/study/model";
+import { addExcerpt, moveUnder, setHue, setNote, studyMap, type Study } from "../src/study/model";
 import { FIND_FROM, StudyPanel } from "../src/study/StudyPanel";
 import type { AllApi } from "../src/study/useAllStudies";
 import type { ShareApi } from "../src/study/useShare";
@@ -19,11 +19,12 @@ const copyOne = vi.fn();
 const share = { toNotes() {}, ask() {}, toBoard() {}, copy() {}, save() {}, saveTable() {}, copyOne, send() {} } as unknown as ShareApi;
 
 const host = document.createElement("div");
+const handed: Study[] = [];
 let focusOn: (id: string | null) => void = () => {};
 function Panel({ start, path = "a.pdf" }: { start: Study; path?: string }) {
   const [study, setStudy] = useState(start), [focus, setFocus] = useState<string | null>(null);
   focusOn = setFocus;
-  const api = { on: true, lab: true, storedAt: null, goTo() {}, keeps: true, loaded: true, study, map: studyMap(study, []), open: true, setOpen() {}, focus, setFocus, fresh: null, excerpt() {}, change: (fn: (s: Study) => Study) => setStudy(fn), go() {}, mapInCanvas() {}, arrive() {}, scroller: null } satisfies StudyApi;
+  const api = { on: true, lab: true, storedAt: null, goTo() {}, keeps: true, loaded: true, study, map: studyMap(study, []), open: true, setOpen() {}, focus, setFocus, fresh: null, excerpt() {}, change: (fn: (s: Study) => Study) => setStudy((s) => { const next = fn(s); handed.push(next); return next; }), go() {}, mapInCanvas() {}, arrive() {}, scroller: null } satisfies StudyApi;
   return <StudyPanel api={api} title="A" path={path} all={all} share={share} onClose={() => {}} onGoChapter={() => {}} />;
 }
 const draw = (start: Study, path?: string) => act(async () => { render(<Panel start={start} path={path} />, host); });
@@ -106,4 +107,36 @@ it("Copy takes the card the keyboard is on, and in the person's own words it is 
   host.querySelector<HTMLElement>(".study-note")?.focus();
   await press("c", { ctrlKey: true });
   expect(copyOne).toHaveBeenCalledTimes(1);
+});
+
+const colour = () => host.querySelector<HTMLSelectElement>('select[aria-label="Colour to show"]');
+const choose = (value: string) => act(async () => { const s = colour(); if (s) { s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); } });
+it("one colour can be shown, and only what is found is sent on", async () => {
+  const save = vi.spyOn(share, "saveTable");
+  await draw(cards(12));
+  expect(colour()).toBeNull(); // all of one colour: nothing to choose
+  await act(async () => { render(null, host); });
+  await draw(setHue(setHue(cards(12), id(4), "green"), id(7), "green"));
+  expect([...colour()?.options ?? []].map((o) => o.textContent)).toEqual(["All colours", "Amber (10)", "Green (2)"]);
+  await choose("green");
+  expect(quotes()).toEqual(["Passage 4", "Passage 7"]);
+  expect(host.querySelector(".study-found")?.textContent).toBe("2 excerpts found");
+  await act(async () => { host.querySelector<HTMLElement>('[aria-label="More for the 2 excerpts found"]')?.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Save as a CSV file")?.click(); });
+  expect(save.mock.calls[0]?.[0][0]?.chapters.flatMap((c) => c.excerpts.map((e) => e.quote))).toEqual(["Passage 4", "Passage 7"]);
+  await type("nowhere");
+  expect(host.querySelector(".study-found")?.textContent).toBe("No green excerpt has these words.");
+  // One chosen on the page shows whatever its colour.
+  await act(async () => { focusOn(id(2)); });
+  expect(quotes()).toHaveLength(12);
+  expect(colour()?.value).toBe("all");
+});
+
+it("words typed just before the window is put away are handed in", async () => {
+  await draw(cards(2));
+  const note = () => host.querySelector<HTMLTextAreaElement>(".study-note");
+  await act(async () => { card(0)?.focus(); });
+  await act(async () => { const t = note(); if (t) { t.focus(); t.value = "Ask Mia"; t.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+  expect(handed.at(-1)?.excerpts[0]?.note).toBe("Ask Mia");
 });

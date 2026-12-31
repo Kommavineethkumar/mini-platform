@@ -7,7 +7,7 @@
 // in useStudy.
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, MenuItem, RollingNumber, Segmented, useListMotion } from "@mini/kit";
+import { Button, Icon, Kbd, MenuItem, RollingNumber, Segmented, Select, useListMotion } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
 import { SEND_TO } from "@mini/sdk/sendTo";
@@ -19,7 +19,7 @@ import { excerptWords, mapDoc, shareDoc } from "./share";
 import { useGrowing } from "@mini/kit/src/growing";
 import { formatShortcut } from "@mini/kit";
 import { SearchField } from "../SearchField";
-import { filterMap } from "./filter";
+import { filterMap, huesIn } from "./filter";
 import { useKeepFocus } from "../keepFocus";
 import { useSidePanel } from "../motion";
 import { useSeen, useSteady } from "../live/panelHooks";
@@ -68,11 +68,15 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
 
   const whole = team?.map ?? api.map;
   const [query, setQuery] = useState("");
-  const finding = query.trim() !== "";
-  const map = useMemo(() => (finding ? filterMap(whole, query) : whole), [whole, query]), order = mapOrder(map);
-  useEffect(() => setQuery(""), [path]);
+  // One colour, when the cards wear several. The last card of it gone, all of them show again.
+  const hues = useMemo(() => huesIn(api.study.excerpts), [api.study]);
+  const [picked, setPicked] = useState<Hue | null>(null), hue = hues.length > 1 && hues.some((h) => h.hue === picked) ? picked ?? undefined : undefined;
+  const finding = query.trim() !== "" || !!hue;
+  const map = useMemo(() => (finding ? filterMap(whole, query, hue) : whole), [whole, query, hue]), order = mapOrder(map);
+  const showAll = () => { setQuery(""); setPicked(null); };
+  useEffect(showAll, [path]);
   // Another excerpt was chosen, or a new one made, on the page: its card has to be there.
-  useEffect(() => { if (finding && api.focus && !order.some((e) => e.id === api.focus)) setQuery(""); }, [api.focus]);
+  useEffect(() => { if (finding && api.focus && !order.some((e) => e.id === api.focus)) showAll(); }, [api.focus]);
   // Cards slide to where a change puts them: one removed or put back, one hung under another, the one that is open for words.
   // A new excerpt has its own arrival, from the page's side (.study-card[data-fresh]), so it is not a row of the list yet.
   // This PDF and All PDFs are two lists: the one chosen settles.
@@ -149,7 +153,9 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
   };
 
   const everywhere = all.scope !== "this", inAll = all.found.reduce((n, d) => n + d.excerpts.length, 0);
-  const thisPdf = () => [mapDoc({ title, path }, api.map)];
+  // What is sent on is what is listed: the person's own cards, and only the found ones while something is looked for.
+  const mine = useMemo(() => (finding ? filterMap(api.map, query, hue) : api.map), [api.map, query, hue]), found = mapOrder(mine).length;
+  const thisPdf = () => [mapDoc({ title, path }, mine)];
   return (
     <aside ref={panelRef} class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
       onKeyDown={(e) => {
@@ -185,7 +191,9 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
           </div>
         ) : (<>
           {(count >= FIND_FROM || finding) && <SearchField label="Search the excerpts of this PDF" placeholder="Search excerpts and your words" value={query} onInput={setQuery} />}
-          <p class="study-found" role="status">{finding ? (order.length ? `${excerptWords(order.length)} found` : "No excerpt has these words.") : ""}</p>
+          {hues.length > 1 && (count >= FIND_FROM || hue) && <Select<Hue | "all"> ariaLabel="Colour to show" value={hue ?? "all"} onChange={(v) => setPicked(v === "all" ? null : v)}
+            options={[{ value: "all", label: "All colours" }, ...hues.map((h) => ({ value: h.hue, label: `${HUE_NAME[h.hue]} (${h.n})` }))]} />}
+          <p class="study-found" role="status">{finding ? (order.length ? `${excerptWords(order.length)} found` : hue ? `No ${HUE_NAME[hue].toLowerCase()} excerpt has these words.` : "No excerpt has these words.") : ""}</p>
           <ul class="study-tree" aria-label={`Excerpts from ${title}`}>
             {map.map((b) => (
               <li key={`${b.page}:${b.title}`} class="study-branch">
@@ -214,15 +222,17 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
             </Button>
           )}
           <Button size="sm" icon="map" onClick={api.mapInCanvas} title="Open Canvas beside the PDF with this study as a mind map">Map it in Canvas</Button>
-          <MoreMenu label="More for these excerpts" up>{(close) => <>
+          {(!finding || found > 0) && <MoreMenu label={finding ? `More for the ${excerptWords(found)} found` : "More for these excerpts"} up>{(close) => <>
+            {finding && <div class="study-menu-for" role="presentation">{`For the ${excerptWords(found)} found`}</div>}
             <MenuItem icon="note" onClick={() => { close(); share.toNotes(thisPdf()); }}>Send to Notes</MenuItem>
             <MenuItem icon="agent" onClick={() => { close(); share.ask(thisPdf()); }}>Ask the Agent about these</MenuItem>
             <MenuItem icon="grid" onClick={() => { close(); share.toBoard(thisPdf()); }}>Put on a board</MenuItem>
             {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(thisPdf()); }}>Talk about these in a session</MenuItem>}
             <MenuItem icon="copy" onClick={() => { close(); share.copy(thisPdf()); }}>Copy excerpts</MenuItem>
             <MenuItem icon="download" onClick={() => { close(); share.save(thisPdf()); }}>Save as a file</MenuItem>
+            <MenuItem icon="columns" onClick={() => { close(); share.saveTable(thisPdf()); }}>Save as a CSV file</MenuItem>
             <MenuItem icon="send" onClick={() => { close(); share.send(thisPdf()); }}>{SEND_TO}</MenuItem>
-          </>}</MoreMenu>
+          </>}</MoreMenu>}
           {count >= STUDY_LIMITS.excerpts * 0.9 && <span class="study-room">{STUDY_LIMITS.excerpts - count} left</span>}
         </div>
       )}
@@ -247,7 +257,13 @@ function StudyCard(p: {
     clearTimeout(timer.current);
     if (pending.current !== null) { p.onNote(pending.current); pending.current = null; }
   };
-  useEffect(() => () => flush(), []);
+  // The words of the last half second too, when the card or the whole window goes away.
+  useEffect(() => {
+    const hidden = () => { if (document.hidden) flush(); }, going = () => flush();
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", going);
+    return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", going); flush(); };
+  }, []);
   const nextHue = HUES[(HUES.indexOf(e.hue) + 1) % HUES.length] ?? "amber";
 
   return (
