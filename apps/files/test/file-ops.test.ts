@@ -429,6 +429,19 @@ describe("copies, moves and duplicates without overwriting", () => {
     await expect(worker["files.move.v1"]({ path: "in/Scan.pdf", to: "in", name: "other" }, f.ctx)).resolves.toMatchObject({ path: "in/other 2.pdf" });
   });
 
+  it("lists a bookmark and a recent file once when something takes the name of one that is gone", async () => {
+    const f = fakeCtx({ "old/n.md": "old", "new/n.md": "newer" });
+    for (const path of ["old", "new"]) {
+      await worker["files.bookmark.add.v1"]({ path }, f.ctx);
+      await worker["files.read.v1"]({ path: `${path}/n.md` }, f.ctx);
+    }
+    f.files.delete("old/n.md"); // deleted by another program
+    await worker["files.rename.v1"]({ path: "new", name: "old" }, f.ctx);
+    expect((await worker["files.bookmark.list.v1"](undefined, f.ctx)).bookmarks).toEqual(["old"]);
+    expect(f.store.get(RECENT_KEY)).toMatchObject([{ path: "old/n.md", size: 5 }]);
+    expect((f.store.get(RECENT_KEY) as unknown[]).length).toBe(1);
+  });
+
   it("refuses a move or copy that makes no sense, in plain words", async () => {
     const f = fakeCtx({ "a.txt": "a", "src/lib/x.ts": "x", "notes.md": "n" });
     await expect(worker["files.move.v1"]({ path: "a.txt", to: "" }, f.ctx)).rejects.toMatchObject({ code: "invalid_input", message: "“a.txt” is already in that folder." });

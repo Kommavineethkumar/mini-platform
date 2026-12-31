@@ -333,7 +333,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     writes.push(...await handle.moved(ctx, moved));
     writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
-      writes.push(kv.set(ctx, BOOKMARK_KEY, (bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p)));
+      // A bookmark left by something that had the new name before is the same one now: listed once.
+      writes.push(kv.set(ctx, BOOKMARK_KEY, [...new Set((bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p))]));
     }
     // The order of the bookmarks, and the files among them (start/).
     const pins = await kv.get<{ items?: unknown }>(ctx, PINS_KEY), ordered = readPins(pins);
@@ -345,7 +346,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     const days = movedDays(await kv.get<unknown>(ctx, DAYS_KEY), moved);
     if (days) writes.push(kv.set(ctx, DAYS_KEY, days));
     if (recent?.some((r) => moved(r.path) !== r.path)) {
-      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+      const onto = new Set(recent.filter((r) => moved(r.path) !== r.path).map((r) => moved(r.path)));
+      writes.push(kv.set(ctx, RECENT_KEY, recent.filter((r) => moved(r.path) !== r.path || !onto.has(r.path)).map((r) => ({ ...r, path: moved(r.path) }))));
     }
     for (const row of rows) {
       if (moved(row.path) !== row.path) {
