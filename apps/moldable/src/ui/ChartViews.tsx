@@ -46,24 +46,28 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
 
 /** A bar marked by a change made by talking is drawn in its tone and always carries its word after the value. */
 function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspect }) {
-  const noteW = Math.max(0, ...items.map((i) => (i.note ? i.note.length * 7 + 14 : 0)));
+  const noteW = items.reduce((w, i) => Math.max(w, i.note ? i.note.length * 7 + 14 : 0), 0);
   const said = (n: number) => `${numberInFull(n)}${unit ? ` ${unit}` : ""}`;
   // The longest bar leaves room for its own figure, however long that is.
-  const [rowH, labelW, valueW] = [24, 120, Math.max(90, ...items.map((i) => said(i.n).length * 7 + 14)) + noteW];
+  const [rowH, labelW, valueW] = [24, 120, items.reduce((w, i) => Math.max(w, said(i.n).length * 7 + 14), 90) + noteW];
   const W = 330 + valueW;
-  const max = Math.max(1, ...items.map((i) => i.n));
+  // The bars share the room from the lowest number to the highest, with zero always in it: one below zero grows to the left of it.
+  const size = (n: number) => (Number.isFinite(n) ? n : 0);
+  const low = items.reduce((a, i) => Math.min(a, size(i.n)), 0), high = items.reduce((a, i) => Math.max(a, size(i.n)), 0);
+  // Halved, so that the two ends together are a number too.
+  const room = W - labelW - valueW, across = (n: number) => (size(n) / 2 / (high / 2 - low / 2 || 1)) * room, zero = labelW - across(low);
   const top = items.reduce((a, b) => (b.n > a.n ? b : a), items[0]);
   const marked = items.filter((i) => i.note).length;
   const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${said(top.n)}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
     <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
-        const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
+        const w = Math.abs(across(it.n)), left = it.n < 0 ? zero - w : zero;
         return (
           <g transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{cut(it.label, 18)}</text>
-            <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
-            <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
+            <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={left} y={5} width={w} height={14} rx={2} />
+            <text class="mo-svg-text mo-num" x={left + w + 6} y={16}>
               {said(it.n)}
               {it.note && <tspan class={`mo-bar-note mo-bar-note-${it.tone ?? "warn"}`} dx={8}>{it.note}</tspan>}
             </text>
