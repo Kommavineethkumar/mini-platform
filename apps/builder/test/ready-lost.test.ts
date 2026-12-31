@@ -279,3 +279,10 @@ it.each([["Rooms", rooms, "#copy-week", "uses"], ["Product roadmap", roadmap, "#
   expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toContain("\n");
   expect(read).toBeLessThanOrEqual(2);
 }));
+// Everybody who was not in the lead had the word "false" beside their name.
+it("Score keeper: only whoever leads has a word beside the name", () => use(score, async (by) => {
+  expect(by.text("#lanes .lane-name")).toBe("Ana|Ben");
+  by.type("#entry-rows .entry-row:nth-child(1) input", "5");
+  await by.send("#entry");
+  expect(by.text("#lanes .lane-name")).toBe("AnaLeads|Ben");
+}, { "app:games": [{ id: "g", name: "", players: [{ id: "a", name: "Ana", c: 1 }, { id: "b", name: "Ben", c: 2 }], low: false, target: null, rounds: [], start: 1, ended: null, by: null }], "app:current": "g" }));
