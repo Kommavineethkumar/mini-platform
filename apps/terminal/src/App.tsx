@@ -273,8 +273,10 @@ export function App() {
   const [renaming, renderRename] = useState<TabRename | null>(null);
   const renameDraft = useRef<TabRename | null>(null);
   const renameComposition = useRef<HTMLInputElement | null>(null);
+  /** What the name field started with. Left as it was, no name was given: the tab goes on following its shell. */
+  const renameFrom = useRef("");
   const setRenaming = (draft: TabRename | null) => {
-    if (draft?.key !== renameDraft.current?.key) renameComposition.current = null;
+    if (draft?.key !== renameDraft.current?.key) { renameComposition.current = null; renameFrom.current = draft?.value ?? ""; }
     renameDraft.current = draft;
     renderRename(draft);
   };
@@ -1331,15 +1333,17 @@ export function App() {
   };
   const commitRename = async (key: string, value: string, keyboard: boolean) => {
     if (renameDraft.current?.key !== key) return;
+    const from = renameFrom.current.trim();
     setRenaming(null);
     const t = tabsRef.current.find((x) => x.key === key);
     if (!t) return;
     if (keyboard) { if (activeTabRef.current === key) activeLive()?.focus(); else focusTab(key); }
     const name = value.trim().slice(0, 80);
+    if (name === from) return;
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      if (ptyTaken()) { if (name !== ownName(t)) setHeld("rename"); return; }
+      if (ptyTaken()) { setHeld("rename"); return; }
       try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
@@ -1376,9 +1380,9 @@ export function App() {
   };
   // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
   // as the row in Mini's sidebar does. The whole title is in the tooltip.
-  /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
   /** "with “Server” ": the profile a new session here starts with, when it is not the default one. */
   const profileNameOf = (id: string) => { const p = places.current[id]?.profile, own = p && profiles.find((x) => x.id === p); return own ? `with the profile “${own.name}” ` : ""; };
+  /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
   const nameOfEnded = (id: string) => { const p = places.current[id]; return endedName(p, p?.cwd ? basename(p.cwd) : "", runs.current[id]); };
   const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || nameOfEnded(t.focus);
   /** The session a tab is named after: the pane with the keyboard, unless (Labs, at work) one of the others asks the person something. */
