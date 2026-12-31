@@ -182,3 +182,8 @@ it("says which host a download came from, never for a private one", () => {
   expect(sourceLine({ url: "" })).toBe("");
   expect(sourceLine({ url: "https://files.example/a.pdf", private: true })).toBe("");
 });
+
+it("a file another window was downloading is no longer said to run there once this one is told how it ended", () => {
+  const there: Download = { id: "d", downloadId: "n", name: "a.zip", url: "https://a.example/a.zip", state: "failed", startedAt: 1, runningAt: 2 };
+  expect(applyDownload([there], { downloadId: "n", state: "completed" }, { now: 5, id: () => "x" })[0]).not.toHaveProperty("runningAt");
+});
