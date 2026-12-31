@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
+import { canonicalZone } from "@mini/types/zones";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { MAX_CITIES, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "../src/worldClock";
@@ -15,6 +16,13 @@ describe("world clock", () => {
     expect(cityOf("time in new york")).toEqual({ zone: "America/New_York", label: "New York" });
     expect(cityOf("Africa/Nairobi")).toEqual({ zone: "Africa/Nairobi", label: "Nairobi" });
     expect(() => cityOf("Atlantis")).toThrow("Mini does not know the time in “Atlantis”. Try a bigger city nearby");
+  });
+
+  it("finds a city that the engine lists under its old name", () => {
+    // An engine that lists Asia/Katmandu and Europe/Kiev knows the names of today too.
+    for (const [city, zone] of [["Kathmandu", "Asia/Kathmandu"], ["Kyiv", "Europe/Kyiv"], ["Ho Chi Minh", "Asia/Ho_Chi_Minh"], ["Yangon", "Asia/Yangon"]] as const) {
+      expect(cityOf(city)).toEqual({ zone: canonicalZone(zone), label: city });
+    }
   });
 
   it("finds a city by region where the zones cannot be listed, as in a worker", async () => {

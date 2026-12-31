@@ -36,7 +36,8 @@ function cityZone(key: string): string | undefined {
     for (const z of list) { const city = z.split("/").pop()!.replace(/_/g, " ").toLowerCase(); if (!ianaByCity.has(city)) ianaByCity.set(city, z); }
   }
   const listed = ianaByCity.get(key);
-  if (listed || ianaByCity.size) return listed;
+  if (listed) return listed;
+  // Not listed here, or listed under the name it had before (Asia/Katmandu, Europe/Kiev): the engine knows a zone by either name.
   const name = titleCase(key).replace(/ /g, "_");
   for (const r of REGIONS) { const z = canonicalZone(`${r}/${name}`); if (z) return z; }
   return undefined;
