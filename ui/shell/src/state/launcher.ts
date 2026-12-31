@@ -6,7 +6,7 @@ import { api, type ShellApp } from "../api/client";
 import { CORE } from "./layout";
 import { dedupedApps } from "./appListStore";
 import { createLauncherState, groupApps, pinSlots, sidebarApps, type InstallLike, type LauncherStorage } from "./launcherModel";
-import { appById, contexts, eventTaps, focusView, focused, launchable, layout, maxPanes, openView, paletteOpen, popOut, readSetting, setMode, toast, winH } from "./store";
+import { appById, contexts, eventTaps, failToast, focusView, focused, launchable, layout, maxPanes, openView, paletteOpen, popOut, readSetting, setMode, toast, winH } from "./store";
 import { columns } from "./layout";
 import { isDesktop, windowsSupported } from "./popWindows";
 import { announce } from "./announce";
@@ -35,7 +35,7 @@ const storage: LauncherStorage = {
   loadPinned: () => ids(read<unknown>(PIN_KEY, null)),
   savePinned(list) {
     write(PIN_KEY, list);
-    void api.saveCoreSettings(pinSave.keep(list)).catch((e) => console.warn("[mini] could not save sidebar.pinnedApps", e));
+    void api.saveCoreSettings(pinSave.keep(list)).catch((e) => { failToast(e, { lead: "Your pinned apps could not be saved. " }); });
   },
   loadRecent: () => ids(read<unknown>(RECENT_KEY, [])) ?? [],
   saveRecent: (list) => write(RECENT_KEY, list),
