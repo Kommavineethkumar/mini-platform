@@ -326,7 +326,9 @@ export function isWorking(b: NetBot): boolean { return b.work.running > 0; }
 // their reports; every bot sits in a band below the people, under its owner. Deterministic, so the same data always
 // draws the same picture, and a change of manager moves the person to their new row. Cycles in old data are broken at
 // the node that closes them, and a bot whose owner is not in the list goes to the end of the band.
-const COL = 150, ROW = 150, BOT_GAP = 118;
+// Where nobody has said who they report to, everyone is a top of their own: more than a row's worth of them stand in rows below the
+// tree, so that a large organisation is a block of names and not one line too long to read.
+const COL = 150, ROW = 150, BOT_GAP = 118, ROW_HOLDS = 12;
 
 export function layoutNetwork(data: NetworkData, _prev?: Map<string, Pt>): Map<string, Pt> {
   const out = new Map<string, Pt>();
@@ -366,7 +368,13 @@ export function layoutNetwork(data: NetworkData, _prev?: Map<string, Pt>): Map<s
     for (const c of children) place(c, d + 1);
     x.set(id, ((start + cursor - 1) / 2) * COL);
   };
-  for (const r of roots) { place(r, 0); cursor++; }
+  const alone = roots.filter((r) => !kids.has(r)), many = alone.length > ROW_HOLDS;
+  for (const r of roots) if (!many || kids.has(r)) { place(r, 0); cursor++; }
+  if (many) {
+    const below = Math.max(-1, ...depth.values()) + 1, wide = Math.ceil(Math.sqrt(alone.length * 1.5)), from = Math.max(0, (cursor - wide) / 2);
+    alone.forEach((id, i) => { x.set(id, (from + (i % wide)) * COL); depth.set(id, below + Math.floor(i / wide)); });
+    cursor = Math.max(cursor, Math.ceil(from + wide));
+  }
   for (const p of people) if (!x.has(p.userId)) { place(p.userId, 0); cursor++; } // a cycle left without a root
 
   let maxDepth = 0;

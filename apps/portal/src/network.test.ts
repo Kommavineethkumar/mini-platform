@@ -141,6 +141,18 @@ describe("layoutNetwork", () => {
     expect(lena.x).toBeCloseTo((priya.x + sam.x) / 2, 0);
   });
 
+  it("puts a large organisation where nobody has said who they report to in rows, and not on one line", () => {
+    const d = sample();
+    const many = Array.from({ length: 1000 }, (_, i) => ({ ...d.people[0]!, userId: `usr_new${String(i).padStart(4, "0")}`, name: `New ${i}`, managerUserId: undefined }));
+    const pos = layoutNetwork({ ...d, people: [...d.people, ...many] }), at = [...pos.values()];
+    const wide = Math.max(...at.map((p) => p.x)) - Math.min(...at.map((p) => p.x)), tall = Math.max(...at.map((p) => p.y)) - Math.min(...at.map((p) => p.y));
+    expect([wide < 8000, tall < 8000]).toEqual([true, true]);
+    expect(new Set(at.map((p) => `${p.x},${p.y}`)).size).toBe(pos.size);
+    // Who does report to somebody stays above them, as before.
+    expect(Math.min(...many.map((p) => pos.get(p.userId)!.y))).toBeGreaterThan(pos.get("usr_omar")!.y);
+    expect(pos.get("bot:usr_priya/bot_triage")!.y).toBeGreaterThan(Math.max(...many.map((p) => pos.get(p.userId)!.y)));
+  });
+
   it("draws each bot in a band under the people, beside its owner", () => {
     const pos = layoutNetwork(sample());
     const people = [...pos.entries()].filter(([id]) => !id.startsWith("bot:"));
