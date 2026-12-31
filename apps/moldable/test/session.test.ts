@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Session } from "../src/core/session";
+import { PRINT_LINES, Session } from "../src/core/session";
 import { entriesOf, preview, typeName, type ViewSpec } from "../src/core/views";
 
 const ok = async (s: Session, src: string) => {
@@ -21,6 +21,16 @@ describe("running", () => {
     expect(o.inspected).toHaveLength(1);
     expect((await ok(s, "xs.length + 1")).result).toMatchObject({ ok: true, value: 3 });
     expect(Object.keys(s.variables())).toContain("xs");
+  });
+  it("keeps the first of a great many printed lines and says how many more there were", async () => {
+    const s = new Session();
+    const o = await s.run("let i = 0; while (true) print('row', ++i)");
+    expect(o.printed).toHaveLength(PRINT_LINES + 1);
+    expect(o.printed[PRINT_LINES - 1]).toBe(`row ${PRINT_LINES}`);
+    expect(o.printed.at(-1)).toMatch(/^… and [\d,]+ more lines, not kept$/);
+    const long = await s.run("print('x'.repeat(3000000)); print('after')");
+    expect([long.printed[0]?.length, long.printed[0]?.slice(-2), ...long.printed.slice(1)]).toEqual([1_000_000, "x…", "… and 1 more line, not kept"]);
+    expect((await s.run("print('a')")).printed).toEqual(["a"]);
   });
   it("serialises overlapping runs", async () => {
     const s = new Session();

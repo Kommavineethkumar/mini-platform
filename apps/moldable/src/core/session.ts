@@ -7,6 +7,7 @@
 import { Halt, Interpreter, safeString, stdlib, type RunResult } from "@mini/moldscript";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
+import { cut } from "./cut";
 import { variableFor } from "./dataFile";
 import { RUN_MS, RUN_STEPS, type Running, type Together } from "./together";
 import { applyChanges, cleanChanges, type Change } from "./molds";
@@ -52,6 +53,9 @@ function viewArgs(spec: unknown): ViewArgs {
 
 /** How long a view or an example may keep the window waiting. */
 const ASK_MS = 10_000;
+/** The most a run keeps of what it prints: past it the page would be drawing lines for minutes. A longer line is cut. */
+export const PRINT_LINES = 10_000;
+const PRINT_CHARS = 1_000_000;
 const TWO_WAYS = "defineView: a script is used together or draws values, not both";
 
 export class Session {
@@ -63,7 +67,7 @@ export class Session {
   private readonly on = new Map<string, Interpreter>();
   private readonly plain = new WeakMap<ViewSpec, ViewSpec>();
   private readonly listeners = new Set<() => void>();
-  private out = { printed: [] as string[], inspected: [] as unknown[] };
+  private out = Session.fresh();
   private origin: string | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   /** Tools a playground run asked to save; the run waits for them so its views exist when it reports. */
@@ -71,7 +75,13 @@ export class Session {
 
   /** `host`: extra globals for the playground (for example `fs` and `git`). Tools never see them. */
   constructor(host: Record<string, unknown> = {}) {
-    const print = (...a: unknown[]) => { this.out.printed.push(a.map((x) => (typeof x === "string" ? x : preview(x, 500))).join(" ")); };
+    const print = (...a: unknown[]) => {
+      const { out } = this;
+      if (out.printed.length >= PRINT_LINES || out.room <= 0) { out.more++; return; }
+      const said = a.map((x) => (typeof x === "string" ? x : preview(x, 500))).join(" ");
+      out.printed.push(cut(said, out.room));
+      out.room -= said.length;
+    };
     this.play = new Interpreter({
       ...stdlib(), ...builders, ...host, print, console: Object.freeze({ log: print, info: print, warn: print, error: print }),
       defineView: (spec: unknown) => this.saveFromPlay(spec),
@@ -82,6 +92,9 @@ export class Session {
     });
   }
 
+  /** `room`: how many characters it still keeps. `more`: the lines printed past that. */
+  private static fresh() { return { printed: [] as string[], inspected: [] as unknown[], room: PRINT_CHARS, more: 0 }; }
+
   /**
    * Runs a script in the playground. Runs are queued, so one call never sees another's output.
    * Examples the script defines are tagged with `origin`, so running a snippet again replaces its own examples.
@@ -89,14 +102,16 @@ export class Session {
    */
   run(src: string, opts: { signal?: { aborted: boolean }; origin?: string; given?: ReadonlyMap<string, number | string | undefined> } = {}): Promise<Outcome> {
     const job = this.queue.then(async () => {
-      this.out = { printed: [], inspected: [] };
+      const out = this.out = Session.fresh();
       this.origin = opts.origin;
       if (opts.origin) this.examples.removeWhere(opts.origin);
       if (opts.given) this.play.give(opts.given);
       const t0 = now();
       const result = await this.play.run(src, opts.signal);
       await Promise.all(this.saving.splice(0));
-      return { result, printed: this.out.printed, inspected: this.out.inspected, ms: now() - t0 };
+      const { more, inspected } = out;
+      const printed = more ? [...out.printed, `… and ${more.toLocaleString("en-US")} more ${more === 1 ? "line" : "lines"}, not kept`] : out.printed;
+      return { result, printed, inspected, ms: now() - t0 };
     });
     this.queue = job.catch(() => undefined);
     return job;
