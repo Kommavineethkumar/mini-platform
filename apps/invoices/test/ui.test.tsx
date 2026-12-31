@@ -250,6 +250,54 @@ describe("the form", () => {
   });
 });
 
+describe("a line that was billed before", () => {
+  const value = (name: string): string => (control(name) as HTMLInputElement).value;
+  const listed = (): string[] => all(".what-row").map((r) => (r.textContent ?? "").replace(/\s+/g, " "));
+  const arrow = (): string | undefined => document.querySelector(".what-row[aria-selected=true]")?.textContent ?? undefined;
+  const begin = async (): Promise<void> => {
+    await run("invoices.create.v1", { client: "Ada", date: "2026-10-01", lines: [{ what: "Logo design", price: 800 }, { what: "Logo sheet", price: 120.5, taxes: [{ name: "VAT", rate: 7 }] }] });
+    await run("invoices.quote.create.v1", { client: "Cy", date: "2026-11-01", lines: [{ what: "Logo animation", price: 400 }] });
+    await open(); await press("New invoice"); await type("Client", "Somebody new");
+  };
+  it("is chosen with the arrow keys and Enter, and brings its price", async () => {
+    await begin();
+    await type("Line 1, description", "l"); await settle(); expect(listed()).toEqual([]);
+    await type("Line 1, description", "lo"); await settle();
+    expect(listed()).toEqual(["Logo animation€400.00", "Logo design€800.00", "Logo sheet€120.50"]);
+    await key("ArrowDown"); await key("ArrowDown"); expect(arrow()).toBe("Logo design€800.00");
+    await key("Enter");
+    expect(value("Line 1, description")).toBe("Logo design"); expect(value("Line 1, price of one in euros")).toBe("800");
+    expect(at()).toBe("Line 1, description"); expect(listed()).toEqual([]);
+    // Enter now does what it always did: on to the next line.
+    await key("Enter"); expect(at()).toBe("Line 2, description");
+  });
+  it("is never in the way of Enter or Escape", async () => {
+    await begin();
+    await type("Line 1, description", "logo"); await settle(); expect(listed()).toHaveLength(3); expect(arrow()).toBeUndefined();
+    await key("Enter");
+    expect(value("Line 1, description")).toBe("logo"); expect(at()).toBe("Line 1, price of one in euros"); expect(listed()).toEqual([]);
+    await type("Line 1, description", "logo d"); await settle(); await key("Escape");
+    expect(listed()).toEqual([]); expect(page()).not.toContain("Leave without saving?");
+    await key("Escape"); expect(page()).toContain("Leave without saving?");
+  });
+  it("brings the tax it had of its own, by a press", async () => {
+    await begin();
+    await type("Line 1, description", "logo s"); await settle();
+    await act(async () => { all(".what-row")[0]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); }); await settle();
+    expect(value("Line 1, price of one in euros")).toBe("120.50"); expect(value("Line 1, VAT in percent")).toBe("7");
+    expect(document.querySelector(".total b")?.textContent).toBe("€128.94");
+    control("Client").focus(); await submit();
+    const { invoices } = await run<{ invoices: { client: string; total: number }[] }>("invoices.list.v1", {});
+    expect(invoices.find((i) => i.client === "Somebody new")?.total).toBe(128.94);
+  });
+  it("is offered in a repeating invoice too", async () => {
+    await run("invoices.create.v1", { client: "Ada", date: "2026-10-01", lines: [{ what: "Studio rent", price: 900 }] });
+    await open({ place: "repeating", new: true });
+    await type("Line 1, description", "rent"); await settle(); await key("ArrowDown"); await key("Enter");
+    expect(value("Line 1, description")).toBe("Studio rent"); expect(value("Line 1, price of one in euros")).toBe("900");
+  });
+});
+
 describe("lines with another rate", () => {
   const VAT = [{ name: "VAT", rate: 20 }], value = (name: string): string => (control(name) as HTMLInputElement).value, total = (): string => document.querySelector(".total b")?.textContent ?? "";
   it("shows nothing of it until somebody asks, and then a box under each line", async () => {

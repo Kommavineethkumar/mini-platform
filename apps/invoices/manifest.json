@@ -13103,6 +13103,99 @@
    }
   },
   {
+   "id": "invoices.lines.v1",
+   "title": "Find what was billed before",
+   "description": "Use this when someone asks what they charged for something before, or wants a line written as it was the last time. Every description that stood on an invoice or a quote, once, with the newest price in one currency.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Words of the description, like logo"
+     },
+     "currency": {
+      "type": "string",
+      "description": "The currency of the prices, like EUR. The usual one without it"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3000
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "currency": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "price": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Of one. Null when it was only billed in another currency"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         },
+         "description": "Only for a line with other taxes than the rest of its paper"
+        },
+        "number": {
+         "type": "string",
+         "description": "Of the invoice or quote it is from"
+        },
+        "date": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "what",
+        "price",
+        "number",
+        "date"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer",
+      "description": "How many fit"
+     }
+    },
+    "required": [
+     "currency",
+     "lines",
+     "count"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "invoices.year.v1",
    "title": "Add up a year of invoices",
    "description": "Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. Drafts and cancelled invoices do not count, and credit notes are taken off on their own day. Use this for a tax return, and say which of the two it is: which one applies is the person's to know.",

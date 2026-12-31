@@ -10,12 +10,14 @@ import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
-import { LINES_MAX, NAME_MAX, type Party, WHAT_MAX } from "./invoice";
+import { LINES_MAX, NAME_MAX, type Party } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, sameIn, toDecimal } from "./money";
+import type { EarlierLine } from "./earlier";
 import { isSeveral, type PastedLine, readPasted } from "./pasted";
 import { inParts, LineRates, MIXED_HINT, MIXED_LABEL, ownTaxes, type OwnRates, type Rate, ratesOf, rateText, taxesIn, wrongRate } from "./LineRates";
 import { api, messageOf, w } from "./shared";
 import { type Priced, sumsOf } from "./sums";
+import { useEarlier, WhatField } from "./WhatField";
 import type { Added, ClientOut, SetupOut } from "./worker";
 
 /** Clients offered under the box while a name is typed. */
@@ -68,7 +70,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
   const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [given, setGiven] = useState(of?.number ?? null), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
   /** One that was not typed is the next free one, also when another invoice is written meanwhile. */
-  const number = given ?? nextNumber;
+  const number = given ?? nextNumber, earlier = useEarlier(code);
   const [me] = useState(setup.details), [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
   const [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
   const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null), extras = useRef<HTMLDivElement>(null), hadTaxes = useRef(taxes);
@@ -159,6 +161,13 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
 
   // ---------------------------------------------------------------- the lines
   const setLine = (key: number, change: Partial<LineText>): void => put(setLines)(lines.map((l) => (l.key === key ? { ...l, ...change } : l)));
+  /** What was billed before, with the price and the tax it had then. A tax that is not on this invoice yet comes along, with 0 % for the other lines. */
+  function putEarlier(l: LineText, was: EarlierLine): void {
+    const added = (was.taxes ?? []).filter((t) => !rates.some((r) => r.name === t.name)).slice(0, Math.max(0, 2 - rates.length)).map((t): Rate => ({ name: t.name, rate: "0" })), all = [...rates, ...added];
+    if (was.taxes) { setMixed(true); if (added.length) { setTaxes(all.length > 1 ? "two" : "one"); if (all[0]) setFirst(all[0]); if (all[1]) setSecond(all[1]); setExtraTaxes([...extraTaxes, ...added.map((t) => t.name)]); } }
+    const own = was.taxes ? ratesOf(was, all.map((r) => ({ name: r.name, rate: 0 }))) : { rates: [] };
+    put(setLines)(lines.map((x) => (x.key === l.key ? { key: l.key, what: was.what, quantity: l.quantity, price: was.price === null ? l.price : inField(minorOf(was.price, code), code), ...own } : x)));
+  }
   function addLine(): void {
     setLines([...lines, blank()]);
     requestAnimationFrame(() => [...(form.current?.querySelectorAll<HTMLElement>('[name="what"]') ?? [])].pop()?.focus());
@@ -317,7 +326,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul ref={rows} role="list">{lines.map((l, i) => (
               <li key={l.key} class="line" data-flip-key={l.key} onKeyDown={(e) => lineKey(e, i)} onPaste={(e) => pasteLines(e, l, i)}>
-                <Field ariaLabel={`Line ${i + 1}, description`} name="what" value={l.what} onInput={(v) => setLine(l.key, { what: v.slice(0, WHAT_MAX) })} placeholder={i === 0 ? "Logo design, June rent, 3 lessons" : undefined} error={err(`what ${l.key}`)} />
+                <WhatField label={`Line ${i + 1}, description`} value={l.what} onInput={(what) => setLine(l.key, { what })} onPick={(was) => putEarlier(l, was)} earlier={earlier} code={code} priced={!!l.price.trim()} placeholder={i === 0 ? "Logo design, June rent, 3 lessons" : undefined} error={err(`what ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} name="price" value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
                 <output class="line-sum" aria-label={`Line ${i + 1}, amount`}>{money(sums.lines[i] ?? 0)}</output>

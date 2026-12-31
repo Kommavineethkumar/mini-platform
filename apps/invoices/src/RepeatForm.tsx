@@ -14,9 +14,11 @@ import { inField, readAmount, readQuantity, readRate, sameIn, type Said, toDecim
 import { filled, hasWords, type Period, periodOf, type Word, wordFor, WORDS } from "./repeat";
 import type { RepeatDid, RepeatInput, RepeatOut } from "./repeatActions";
 import { inParts, LineRates, MIXED_HINT, MIXED_LABEL, ownTaxes, type OwnRates, type Rate, ratesOf, rateText, taxesIn, wrongRate } from "./LineRates";
+import type { EarlierLine } from "./earlier";
 import { endsIn, rhythmOf, RhythmFields, type RhythmText, wrongIn } from "./RhythmFields";
 import { api, messageOf, w } from "./shared";
 import { sumsOf } from "./sums";
+import { useEarlier, WhatField } from "./WhatField";
 import type { ClientOut, SetupOut } from "./worker";
 
 const OFFERED = 5;
@@ -32,8 +34,8 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   const today = dayOf(new Date()), startCode = of?.currency ?? setup.currency.code, keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "", rates: [] }), [start] = useState(() => (of ? taxesIn(of) : { taxes: setup.taxes, extra: [] }));
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? ""), [note, setNote] = useState(of?.note ?? "");
   const [lines, setLines] = useState<LineText[]>(() => (of ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode), ...ratesOf(l, start.taxes) })) : [blank()]));
-  const [code, setCode] = useState(startCode), [rates, setRates] = useState<Rate[]>(() => ratesIn(start.taxes)), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax), [mixed, setMixed] = useState(!!of?.usualTaxes);
-  const itsOwn = (l: LineText) => { const own = mixed ? ownTaxes(l, rates) : undefined; return own ? { taxes: own } : {}; };
+  const [code, setCode] = useState(startCode), [rates, setRates] = useState<Rate[]>(() => ratesIn(start.taxes)), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax), [mixed, setMixed] = useState(!!of?.usualTaxes), [extraTaxes, setExtraTaxes] = useState(start.extra);
+  const earlier = useEarlier(code), itsOwn = (l: LineText) => { const own = mixed ? ownTaxes(l, rates) : undefined; return own ? { taxes: own } : {}; };
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
   const [t, setT] = useState<RhythmText>(() => ({ every: of?.every ?? 1, unit: of?.unit ?? "month", first: of ? of.next ?? today : today, lastDay: false, ends: of?.endOn ? "on" : of?.endAfter ? "after" : "never", endOn: of?.endOn ?? "", endAfter: of?.endAfter ?? 12, dueDays: of?.dueDays ?? setup.dueDays }));
   const [startT] = useState(t), [chosen, setChosen] = useState(false), [period, setPeriod] = useState<Period>(of?.period ?? "begins");
@@ -80,6 +82,13 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
 
   // ---------------------------------------------------------------- the lines and the words that follow the date
   const setLine = (key: number, change: Partial<LineText>): void => put(setLines)(lines.map((l) => (l.key === key ? { ...l, ...change } : l)));
+  /** What was billed before, with the price and the tax it had then. A tax that is not on this repeating invoice yet comes along, with 0 % for the other lines. */
+  function putEarlier(l: LineText, was: EarlierLine): void {
+    const added = (was.taxes ?? []).filter((t) => !rates.some((r) => r.name === t.name)).slice(0, Math.max(0, 2 - rates.length)).map((t): Rate => ({ name: t.name, rate: "0" })), all = [...rates, ...added];
+    if (was.taxes) { setMixed(true); if (added.length) { setRates(all); setExtraTaxes([...extraTaxes, ...added.map((t) => t.name)]); } }
+    const own = was.taxes ? ratesOf(was, all.map((r) => ({ name: r.name, rate: 0 }))) : { rates: [] };
+    put(setLines)(lines.map((x) => (x.key === l.key ? { key: l.key, what: was.what, quantity: l.quantity, price: was.price === null ? l.price : inField(minorOf(was.price, code), code), ...own } : x)));
+  }
   function addLine(): void {
     if (lines.length >= LINES_MAX) return;
     setLines([...lines, blank()]);
@@ -133,7 +142,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
     if (less && off === "amount" && less.value > sums.subtotal) return { at: "discount", text: "That is more than the lines come to." };
     return {
       client, clientAddress: theirs?.address ?? address, clientTaxNumber: theirs?.taxNumber ?? taxNumber, lines: out, discountPercent: less && off === "percent" ? less.value / 1000 : null, discountAmount: less && off === "amount" ? toDecimal(less.value, code) : null,
-      taxes: rates.filter((x) => !(start.extra.includes(x.name) && !partsIn(readRate(x.rate)))).map((x) => ({ name: x.name, rate: partsIn(readRate(x.rate)) / 1000 })), pricesIncludeTax: inclusive, note, currency: code,
+      taxes: rates.filter((x) => !(extraTaxes.includes(x.name) && !partsIn(readRate(x.rate)))).map((x) => ({ name: x.name, rate: partsIn(readRate(x.rate)) / 1000 })), pricesIncludeTax: inclusive, note, currency: code,
     };
   }
   /** Of one that is changed only what was changed here: a new day would count its dates anew. */
@@ -205,7 +214,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul ref={rows} role="list">{lines.map((l, i) => (
               <li key={l.key} class="line" data-flip-key={l.key} onKeyDown={(e) => lineKey(e, i)} onFocusOut={wasAt(l.key)}>
-                <Field ariaLabel={`Line ${i + 1}, description`} name="what" value={l.what} onInput={(v) => setLine(l.key, { what: v.slice(0, WHAT_MAX) })} placeholder={i === 0 ? "Rent, a monthly fee, 4 lessons" : undefined} error={err(`what ${l.key}`)} hint={says(l.what)} />
+                <WhatField label={`Line ${i + 1}, description`} value={l.what} onInput={(what) => setLine(l.key, { what })} onPick={(was) => putEarlier(l, was)} earlier={earlier} code={code} priced={!!l.price.trim()} placeholder={i === 0 ? "Rent, a monthly fee, 4 lessons" : undefined} error={err(`what ${l.key}`)} hint={says(l.what)} />
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} name="price" value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
                 <output class="line-sum" aria-label={`Line ${i + 1}, amount`}>{money(sums.lines[i] ?? 0)}</output>

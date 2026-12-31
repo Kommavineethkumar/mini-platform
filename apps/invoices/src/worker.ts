@@ -11,6 +11,7 @@ import { Credits, creditsBack } from "./creditStore";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
+import { earlierLines, type EarlierOut, fitting } from "./earlier";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { STATE_NAME } from "./words";
@@ -19,8 +20,9 @@ import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "
 import { type RepeatActions, repeatActions } from "./repeatActions";
 import { undoRepeats } from "./repeatStore";
 import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type QuoteSetup, setupOfQuotes } from "./quoteActions";
-import { Quotes, readBack } from "./quoteStore";
-import { change, clients, type Draft, invoice, keepLogo, logo, read, refuse } from "./store";
+import type { Quote } from "./quote";
+import { manyQuotes, Quotes, readBack, readQuotes } from "./quoteStore";
+import { change, clients, type Draft, invoice, keepLogo, logo, manyInvoices, read, refuse } from "./store";
 import type { Tax } from "./sums";
 import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
 
@@ -66,6 +68,7 @@ export type Actions = QuoteActions & CreditActions & {
   "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
   "invoices.setup.v1": { input: Record<string, never>; output: SetupOut };
   "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
+  "invoices.lines.v1": { input: { query?: string; currency?: string; limit?: number }; output: EarlierOut };
   "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
   "invoices.client.forget.v1": { input: { client: string }; output: Did };
   "invoices.year.v1": { input: { year?: number; by?: YearBy; file?: boolean }; output: YearOut };
@@ -75,6 +78,8 @@ export type Actions = QuoteActions & CreditActions & {
 } & RepeatActions & ClientActions;
 
 const LIST_LIMIT = 50, LIST_MAX = 2000;
+/** Texts of lines given at once, and the most papers that are opened for them, the newest first. */
+const EARLIER_MAX = 3000, PAPERS_MAX = 5000;
 const TITLE_MAX = 80;
 const LOGO_MAX = 200_000;
 const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
@@ -428,6 +433,20 @@ export default defineWorker<Actions>({
       const quotes = await setupOfQuotes(ctx, now, code), credits = await setupOfCredits(ctx, d.rows(), now, code), token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}), ...(notes ? { credits: notes.back() } : {}) });
       return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes, notes && credits.creditNotes ? { creditNotes: { ...credits.creditNotes, nextNumber: notes.upcoming() } } : credits), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
+  },
+
+  async "invoices.lines.v1"(input, ctx) {
+    const { query, limit } = input ?? {}, [{ book, rows }, quotes] = await Promise.all([read(ctx, today()), readQuotes(ctx)]), currency = input?.currency === undefined ? book.currency : String(input.currency).trim().toUpperCase();
+    if (!isCurrency(currency)) throw refuse("currency must be a three-letter code in use today, like EUR, INR or USD.");
+    if (query !== undefined && typeof query !== "string") throw refuse("query must be text.");
+    if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1)) throw refuse(`limit must be a whole number from 1 to ${EARLIER_MAX}.`);
+    // One that was called off or replaced may have been wrong; the one in its place says it again.
+    const newest = [...rows.filter((r) => !r.over).map(({ id, date, number }) => ({ id, date, number, quote: false })), ...quotes.rows.filter((q) => !q.over).map(({ id, date, number }) => ({ id, date, number, quote: true }))]
+      .sort((a, b) => (a.date === b.date ? b.number.localeCompare(a.number, undefined, { numeric: true }) : a.date < b.date ? 1 : -1)).slice(0, PAPERS_MAX);
+    const idsOf = (quote: boolean): string[] => newest.filter((p) => p.quote === quote).map((p) => p.id);
+    const papers = new Map<string, Invoice | Quote>([...await manyInvoices(ctx, idsOf(false)), ...await manyQuotes(ctx, idsOf(true))].map((p) => [p.id, p]));
+    const found = fitting(earlierLines(newest.flatMap((p) => papers.get(p.id) ?? []), currency), (query ?? "").slice(0, 200));
+    return { currency, lines: found.slice(0, Math.min(EARLIER_MAX, limit ?? EARLIER_MAX)), count: found.length };
   },
 
   async "invoices.logo.v1"(input, ctx) { return { image: typeof input?.logo === "string" ? await logo(ctx, input.logo) : null }; },

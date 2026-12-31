@@ -7,7 +7,7 @@ import { yearOf } from "./days";
 import { DUE_DAYS_MAX, isObj, listOf } from "./invoice";
 import { canCount, freeFrom, nextAfter, numberKey, upcoming } from "./numbers";
 import { HOLD_DAYS, type Quote, type QuoteRow, quoteRowOf, readQuote, readQuoteRows } from "./quote";
-import { type Draft, getMany, isWhole, oddIn, over, refuse, under, whole } from "./store";
+import { type Draft, getMany, isWhole, many, oddIn, over, refuse, under, whole } from "./store";
 
 const BOOK = "quotebook", QUOTE = "quote:", YEAR = "quotes:";
 const YEAR_MAX = 2000;
@@ -42,6 +42,8 @@ export async function readQuotes(ctx: WorkerCtx): Promise<{ book: QuoteBook; row
   return { book: readBook(wholeBook(values[BOOK])), rows: years.flatMap((y) => readQuoteRows(wholeYear(y))) };
 }
 export const quote = async (ctx: WorkerCtx, id: string): Promise<Quote | null> => readQuote((await getMany(ctx, [QUOTE + id]))[QUOTE + id]);
+
+export const manyQuotes = (ctx: WorkerCtx, ids: readonly string[]): Promise<Quote[]> => many(ctx, QUOTE, ids, readQuote);
 
 interface Back { list: { id: string; was: Quote | null; rev: number | null }[]; next: { was: string; now: string } }
 export function readBack(v: unknown): Back | null {

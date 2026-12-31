@@ -68,6 +68,14 @@ body { margin: 0; overflow: hidden; }
 .lines ul { display: grid; gap: var(--sp-3); }
 .line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5em, auto) var(--icon-hit); align-items: start; gap: var(--sp-2); }
 .line > :first-child { grid-column: 1 / -1; }
+/* What was billed before lies over what is under it, so nothing moves while the person types. */
+.what { position: relative; min-width: 0; }
+.what > .inp { width: 100%; text-overflow: ellipsis; }
+.what-list { position: absolute; inset-inline: 0; top: calc(var(--field-h) + var(--sp-1)); z-index: calc(var(--z-sticky, 1) + 1); padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.what-row { display: flex; align-items: center; gap: var(--sp-3); min-height: max(34px, var(--hit)); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); }
+.what-row > :first-child { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.what-row:hover { background: var(--hover); }
+.what-row[aria-selected="true"] { background: var(--sel); }
 .line-sum { min-height: var(--field-h); display: grid; align-content: center; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .line > .ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
 .line-head { display: none; }

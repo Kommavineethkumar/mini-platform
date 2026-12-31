@@ -98,6 +98,18 @@ export async function read(ctx: WorkerCtx, today: string): Promise<Shelf> {
   return { book: readBook(wholeBook(values[BOOK]), today), rows: years.flatMap((y) => readRows(wholeYear(y))) };
 }
 export const clients = async (ctx: WorkerCtx): Promise<Client[]> => readClients(wholeClients((await getMany(ctx, [CLIENTS]))[CLIENTS]));
+/** How many keys one read may name. */
+const AT_ONCE = 500;
+/** The records with these ids. One that cannot be read is left out. */
+export async function many<T>(ctx: WorkerCtx, prefix: string, ids: readonly string[], reads: (v: unknown) => T | null): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += AT_ONCE) {
+    const part = ids.slice(i, i + AT_ONCE), values = await getMany(ctx, part.map((id) => prefix + id));
+    for (const id of part) { const one = reads(values[prefix + id]); if (one) out.push(one); }
+  }
+  return out;
+}
+export const manyInvoices = (ctx: WorkerCtx, ids: readonly string[]): Promise<Invoice[]> => many(ctx, INVOICE, ids, readInvoice);
 export const invoice = async (ctx: WorkerCtx, id: string): Promise<Invoice | null> => readInvoice((await getMany(ctx, [INVOICE + id]))[INVOICE + id]);
 export const logo = async (ctx: WorkerCtx, id: string): Promise<string | null> => { const v = (await getMany(ctx, [LOGO + id]))[LOGO + id]; return typeof v === "string" ? v : null; };
 /** A logo is kept by itself and never replaced: an invoice that went out keeps the one that was on it. */
