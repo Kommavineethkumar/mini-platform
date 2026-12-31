@@ -198,7 +198,7 @@ function drawOne(c) {
 
   // Everybody is asked about the same things.
   const like = !all.length && j && candidatesOf(j).filter((x) => talksOf(x).length).pop();
-  $("talk-acts").replaceChildren(...(what ? [] : [like && adder(`The same as ${short(like.name)}`, "", "talks", () => { for (const { about, who, place } of talksOf(like)) add("talks", { candidate: c.id, about, who, place }); }, "same"),
+  $("talk-acts").replaceChildren(...(what ? [] : [like && adder(`The same as ${short(like.name)}`, "", "talks", () => { const made = talksOf(like).map(({ about, who, place }) => add("talks", { candidate: c.id, about, who, place })); undoToast(`${count(made.length, "interview")} added`, () => { for (const t of made) if (TABLES.talks.get(t.id)) TABLES.talks.remove(t.id); }); }, "same"),
     adder("Add an interview", "", "talks", () => edit("talks", { given: { candidate: c.id }, title: `An interview with ${c.name}` }), "add-talk")].filter(Boolean)));
   $("talks").replaceChildren(...all.map((t) => {
     const hidden = shut && said(t) && !isMe(t.who);
