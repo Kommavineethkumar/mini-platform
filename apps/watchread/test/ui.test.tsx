@@ -243,6 +243,13 @@ describe("files", () => {
     await press("Add 2 titles"); expect(rows("To watch or read")).toEqual(["Emma", "Dune"]); expect(text()).toContain("Added 2 titles from goodreads.csv.");
     await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
   });
+  it("asks which number is the day only when nothing in the file says it", async () => {
+    await seed("Dune book"); await mount(); await press("More"); await press("Import a list");
+    const ended = () => document.querySelector(".wr-sample tbody tr")?.lastElementChild?.textContent;
+    await file("films.csv", "Title,Kind,Date watched\nHeat,film,3/12/2024"); expect(top()?.textContent).toContain("Dates in this file"); await press("Day first"); expect(ended()).toMatch(/3 Dec|Dec 3/); expect(top()?.textContent).toMatch(/3\/12\/2024 is read as (3 December|December 3)/);
+    await press("Month first"); expect(ended()).toMatch(/12 Mar|Mar 12/); expect(top()?.textContent).toMatch(/3\/12\/2024 is read as (12 March|March 12)/);
+    await file("films.csv", "Title,Kind,Date watched\nHeat,film,3/12/2024\nTampopo,film,3/25/2024"); expect(ended()).toMatch(/12 Mar|Mar 12/); expect(top()?.textContent).not.toContain("Dates in this file");
+  });
   it("puts what a file has up next behind what is up next here, in the file's order", async () => {
     await run("watchread.add.v1", { name: "Mine", kind: "film" }); await run("watchread.upnext.v1", { name: "Mine", to: "last" }); host.clock.advance(1000);
     await bringIn("old.csv", [{ name: "Second", kind: "film", next: 2 }, { name: "None", kind: "film" }, { name: "First", kind: "film", next: 1 }]);

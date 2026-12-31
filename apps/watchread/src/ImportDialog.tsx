@@ -3,15 +3,19 @@ import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButt
 import { useGiven } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
+import { homeDates } from "@mini/types/region";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { bringIn, explain, watchread } from "./api";
-import { dateText } from "./days";
+import { readDay as dayIn } from "@mini/bring/day";
+import { dateText, fullDate } from "./days";
 import { readList, type Said } from "./listFile";
 import { KIND_WORD, type Row, STATE_WORD } from "./rows";
 import { KINDS, Shelf, STATES, TITLES_MAX } from "./title";
 import type { LastImport, Undo } from "./worker";
 
 const SHOWN = 5, LEFT_SHOWN = 100, FILE_MAX = 10 * 1024 * 1024;
+/** Whether people here write the day before the month. */
+const dayFirstHere = (): boolean => { const parts = new Intl.DateTimeFormat(homeDates()).formatToParts(new Date(2026, 1, 3)).map((p) => p.type); return parts.indexOf("day") < parts.indexOf("month"); };
 const titles = (n: number): string => `${n} ${n === 1 ? "title" : "titles"}`;
 
 async function textOf(file: File): Promise<string> {
@@ -25,7 +29,7 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
   const [last, setLast] = useState<LastImport | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const readLast = () => { watchread.call("watchread.import.last.v1", {}).then((r) => setLast(r.last), () => { /* the line is only an offer */ }); };
   useEffect(readLast, []);
-  const read = useMemo(() => (file ? readList(file.text, file.name, said, today) : null), [file, said, today]), list = read && !("help" in read) ? read : null;
+  const read = useMemo(() => (file ? readList(file.text, file.name, { dayFirst: dayFirstHere(), ...said }, today) : null), [file, said, today]), list = read && !("help" in read) ? read : null;
   const fresh = useMemo(() => { const there = new Shelf(rows); return list?.items.filter((g) => !there.find(g)) ?? []; }, [list, rows]);
   const undated = fresh.filter((g) => g.state === "finished" && !g.ended).length;
   const kept = fresh.reduce((n, g) => n + (g.thoughts?.length ?? 0), 0);
@@ -69,6 +73,8 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
             {list.asks.kind && <Select label="These are" value={list.kind} onChange={(kind) => setSaid((s) => ({ ...s, kind }))} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].many }))} />}
             {list.asks.state && <div class="wr-field"><span class="lbl">Put them under</span><Segmented kind="choice" label="Put them under" value={list.state} onChange={(state) => setSaid((s) => ({ ...s, state }))} items={STATES.filter((s) => s !== "underway").map((s) => ({ value: s, label: STATE_WORD[s] }))} /></div>}
           </div>}
+          {list.unsure && <div class="wr-field"><span class="lbl" aria-hidden="true">Dates in this file</span><Segmented kind="choice" label="Dates in this file" value={list.unsure.dayFirst ? "day" : "month"} onChange={(v) => setSaid((s) => ({ ...s, dayFirst: v === "day" }))} items={[{ value: "day", label: "Day first" }, { value: "month", label: "Month first" }]} />
+            <p class="hint">{`${list.unsure.text} is read as ${fullDate(dayIn(list.unsure.text, !!list.unsure.dayFirst) ?? today)}.`}</p></div>}
           <div class="wr-found">
             <p role="status"><b>{adds ? `${titles(adds)} to add.` : "Nothing to add."}</b></p>
             {adds > 0 && <table class="wr-sample">
