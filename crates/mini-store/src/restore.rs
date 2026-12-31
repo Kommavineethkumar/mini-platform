@@ -20,7 +20,7 @@ pub struct RestoreRow<'a> {
 /// What a backup's kv row is next to the row here with the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowState {
-    /// Nothing here has this name.
+    /// Nothing here has this name, or what has it is damaged and cannot be read.
     Missing,
     /// The value here is the same, whatever the times say.
     Same,
@@ -136,7 +136,8 @@ pub(crate) fn read_setting(tx: &Connection, store: &Store, app: Option<&str>, ke
     match app {
         None => {
             let text: Option<String> = tx.prepare_cached("SELECT value FROM settings WHERE key = ?1").map_err(db_err)?.query_row([key], |r| r.get(0)).optional().map_err(db_err)?;
-            text.as_deref().map(from_json).transpose()
+            // One the disk damaged is as good as not set.
+            Ok(text.and_then(|t| from_json(&t).ok()))
         }
         Some(id) => Ok(read_app_settings(tx, store, id)?.get_mut(key).map(Value::take)),
     }
@@ -144,10 +145,11 @@ pub(crate) fn read_setting(tx: &Connection, store: &Store, app: Option<&str>, ke
 
 fn read_app_settings(tx: &Connection, store: &Store, app: &str) -> MiniResult<Value> {
     let mut st = tx.prepare_cached(READ_ROW).map_err(db_err)?;
-    match read_row(&mut st, APP_SETTINGS, app)? {
-        Some((text, _)) => store.kv_value(APP_SETTINGS, app, &text),
-        None => Ok(Value::Object(serde_json::Map::new())),
-    }
+    let here = match read_row(&mut st, APP_SETTINGS, app)? {
+        Some((text, _)) => store.unless_damaged(store.kv_value(APP_SETTINGS, app, &text))?,
+        None => None,
+    };
+    Ok(here.unwrap_or_else(|| Value::Object(serde_json::Map::new())))
 }
 
 /// Write one setting, or take it away.
@@ -174,6 +176,16 @@ pub(crate) fn write_setting(tx: &Connection, store: &Store, app: Option<&str>, k
 }
 
 impl Store {
+    /// `None` for a value here that the disk damaged. A restore is what brings such a value back, so it may stop neither that
+    /// nor the rest. While Mini is locked nothing can be read, and that is an error.
+    pub(crate) fn unless_damaged(&self, read: MiniResult<Value>) -> MiniResult<Option<Value>> {
+        match read {
+            Ok(value) => Ok(Some(value)),
+            Err(e) if !self.protection.is_ready() && !self.protection.is_off() => Err(e),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// Compare a backup's settings with those here, without writing.
     pub fn restore_compare_settings(&self, settings: &[RestoreSetting<'_>]) -> MiniResult<Vec<RowState>> {
         let conn = self.reader();
@@ -212,7 +224,7 @@ impl Store {
                     continue;
                 }
                 let here = match &stored {
-                    Some((text, at)) => Some((self.kv_value_with(&opener, row.namespace, row.key, text)?, *at)),
+                    Some((text, at)) => self.unless_damaged(self.kv_value_with(&opener, row.namespace, row.key, text))?.map(|v| (v, *at)),
                     None => None,
                 };
                 let state = RowState::of(here.as_ref().map(|(v, at)| (v, *at)), row);
@@ -280,7 +292,7 @@ impl Store {
                     continue;
                 }
                 let here = match read_row(&mut read, row.namespace, row.key)? {
-                    Some((text, at)) => Some((self.kv_value_with(&opener, row.namespace, row.key, &text)?, at)),
+                    Some((text, at)) => self.unless_damaged(self.kv_value_with(&opener, row.namespace, row.key, &text))?.map(|v| (v, at)),
                     None => None,
                 };
                 let state = RowState::of(here.as_ref().map(|(v, at)| (v, *at)), row);
@@ -542,6 +554,68 @@ mod tests {
         let old = json!("old");
         apply(&s, vec![row("a", &old, 1)], true, 12);
         assert_eq!(s.kv_get(NS, "a").unwrap(), Some(json!("theirs")));
+    }
+
+    /// A failing disk is when a backup is needed most: the values it damaged come from the backup, and stop nothing else.
+    #[test]
+    fn a_damaged_value_here_does_not_stop_a_restore_and_comes_back_from_the_backup() {
+        let s = Store::open_in_memory().unwrap();
+        for key in ["a", "mine"] {
+            s.kv_set(NS, key, &json!("here")).unwrap();
+        }
+        s.setting_set("theme", &json!("dark")).unwrap();
+        s.kv_set("core:app-settings", "dev.mini.notes", &json!({ "font": "big" })).unwrap();
+        s.conn().execute_batch("UPDATE kv SET value = '\"cut o' WHERE key != 'mine'; UPDATE settings SET value = '\"da'").unwrap();
+        s.kv_cache.clear_all();
+        let (theirs, light) = (json!("theirs"), json!("light"));
+        let rows = || vec![row("a", &theirs, 1), row("mine", &theirs, 1), row("gone", &theirs, 1)];
+        let settings = || vec![RestoreSetting { app: None, key: "theme", value: &light }, RestoreSetting { app: Some("dev.mini.notes"), key: "font", value: &light }];
+        let states = [RowState::Missing, RowState::HereNewer, RowState::Missing];
+        assert_eq!(s.restore_compare(&rows()).unwrap().0, states);
+        assert_eq!(s.restore_compare_settings(&settings()).unwrap(), [RowState::Missing; 2]);
+
+        let input = RestoreInput { kv: rows(), settings: settings(), ..Default::default() };
+        assert_eq!(s.restore_apply(input, &RestoreOptions { now: 10, ..Default::default() }).unwrap().kv, states);
+        assert_eq!(s.kv_get(NS, "a").unwrap(), Some(json!("theirs")));
+        assert_eq!(s.kv_get(NS, "gone").unwrap(), Some(json!("theirs")));
+        assert_eq!(s.kv_get(NS, "mine").unwrap(), Some(json!("here")), "what can be read here stays");
+        assert_eq!(s.setting_get("theme").unwrap(), Some(json!("light")));
+        assert_eq!(s.kv_get("core:app-settings", "dev.mini.notes").unwrap(), Some(json!({ "font": "light" })));
+    }
+
+    #[test]
+    fn a_damaged_way_back_does_not_stop_the_next_restore_and_a_damaged_row_does_not_stop_the_undo() {
+        let s = Store::open_in_memory().unwrap();
+        let v = json!(1);
+        apply(&s, vec![row("a", &v, 1)], false, 10);
+        s.conn().execute("UPDATE kv SET value = '{\"id' WHERE namespace = ?1 AND key LIKE 'm:%'", [UNDO_NS]).unwrap();
+        apply(&s, vec![row("b", &v, 1), row("c", &v, 1)], false, 11);
+        assert_eq!(s.kv_get(NS, "c").unwrap(), Some(json!(1)));
+        assert_eq!(s.restore_undo_records(12).unwrap().len(), 1, "the one that can be read");
+        s.restore_undo_sweep(12).unwrap();
+
+        s.conn().execute("UPDATE kv SET value = '\"cut' WHERE key = 'b'", []).unwrap();
+        let done = undo_last(&s, 12);
+        assert_eq!((done.removed, done.changed), (1, 1));
+        assert!(s.kv_get(NS, "c").unwrap().is_none());
+    }
+
+    /// Locked is not damaged: nothing may be taken for missing then.
+    #[test]
+    fn a_locked_store_is_not_taken_for_a_damaged_one() {
+        let s = Store::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let os = mini_seal::osstore::MemoryKeyStore::new();
+        let keys = mini_seal::Keyring::create(&dir.path().join("keys"), &mini_seal::CreateOptions::new(&protect::STORES), &os).unwrap().unlocked;
+        s.protection().install(&keys).unwrap();
+        s.kv_set(NS, "a", &json!("here")).unwrap();
+        s.protection().set_locked("test");
+        let theirs = json!("theirs");
+        assert!(s.restore_compare(&[row("a", &theirs, 1)]).is_err());
+        let input = RestoreInput { kv: vec![row("a", &theirs, 1)], ..Default::default() };
+        assert!(s.restore_apply(input, &RestoreOptions::default()).is_err());
+        s.protection().install(&keys).unwrap();
+        assert_eq!(s.kv_get(NS, "a").unwrap(), Some(json!("here")));
     }
 
     #[test]
