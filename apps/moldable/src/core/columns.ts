@@ -4,7 +4,8 @@ import { numberInFull } from "./lineScale";
 
 /** With fewer rows than this the table itself says it all. */
 export const COLUMNS_FROM = 5;
-const COLUMNS_MAX = 100;
+/** The most columns that are drawn. A sheet can hold more; which ones to show is then the script's to say. */
+const COLUMNS_MAX = 200;
 export const COLUMN_HEADS = ["Column", "Holds", "Filled", "Lowest", "Typical", "Highest", "Total"] as const;
 
 export interface ColumnRow { cells: string[]; value: unknown[] }
@@ -12,6 +13,19 @@ interface Words { isWhen(x: unknown): boolean; whenSaid(x: unknown): string; sai
 
 const empty = (x: unknown) => x === undefined || x === null || x === "" || (typeof x === "number" && Number.isNaN(x));
 export const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
+
+/**
+ * The names of the fields in all of the records, one that only a late record has too, words first: a record gives the names that are
+ * whole numbers before its others, so a sheet of "Region, 2023, 2024" would begin with the years.
+ */
+export function fieldsOf(records: readonly Record<string, unknown>[]): string[] {
+  const names = new Set<string>();
+  for (const r of records) for (const k of Object.keys(r)) names.add(k);
+  const isNumber = (k: string) => /^(?:0|[1-9]\d*)$/.test(k), all = [...names];
+  return [...all.filter((k) => !isNumber(k)), ...all.filter(isNumber)].slice(0, COLUMNS_MAX);
+}
+/** What a record holds under a name. One without the field "constructor" does not lend what every object has by that name. */
+export const fieldOf = (r: unknown, name: string): unknown => (r !== null && typeof r === "object" && Object.hasOwn(r, name) ? (r as Record<string, unknown>)[name] : undefined);
 
 export function median(sorted: readonly number[]): number {
   const mid = sorted.length >> 1;
@@ -50,10 +64,8 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
 }
 
 export function columnRows(records: readonly Record<string, unknown>[], words: Words): ColumnRow[] {
-  const names = new Set<string>();
-  for (const r of records) for (const k of Object.keys(r)) { if (names.size >= COLUMNS_MAX) break; names.add(k); }
-  return [...names].map((name) => {
-    const value = records.map((r) => r[name]), held = value.filter((x) => !empty(x));
+  return fieldsOf(records).map((name) => {
+    const value = records.map((r) => fieldOf(r, name)), held = value.filter((x) => !empty(x));
     const [holds = "", ...rest] = describe(name, held, words);
     return { value: held, cells: [name, holds, held.length === value.length ? "All" : `${held.length.toLocaleString("en-US")} of ${value.length.toLocaleString("en-US")}`, ...rest] };
   });

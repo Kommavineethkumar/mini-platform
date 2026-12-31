@@ -1,7 +1,7 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
 import { cutBoth } from "./cut";
-import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
+import { COLUMNS_FROM, COLUMN_HEADS, columnRows, fieldOf, fieldsOf } from "./columns";
 import { groupsOf } from "./groups";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
 import type { Running } from "./together";
@@ -119,7 +119,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? plainList(columns).map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
+    : fieldsOf(all.filter(isPlain)).map((c) => [c, (r) => (isPlain(r) && !Object.hasOwn(r, c) ? "" : fieldOf(r, c))]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 

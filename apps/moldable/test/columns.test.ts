@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { COLUMNS_FROM, columnRows, commonest, median } from "../src/core/columns";
+import { parseCsv } from "../src/core/dataFile";
 import { Session } from "../src/core/session";
+import { table } from "../src/core/views";
 
 const ORDERS = [
   { id: 8, day: "2026-03-02", city: "Oslo", total: 108, paid: true, tags: ["a"] },
@@ -49,5 +51,27 @@ describe("the Columns view", () => {
     expect(commonest(["a", "b"])).toEqual({ value: null, different: 2 });
     const words = { isWhen: () => false, whenSaid: String, said: String };
     expect(columnRows([{ x: null }, { x: undefined }], words)[0]?.cells).toEqual(["x", "Nothing", "0 of 2", "", "", "", ""]);
+  });
+});
+
+describe("the columns of a table of records", () => {
+  const tableOf = (v: unknown[]) => { const s = table(v); return s.kind === "table" ? { columns: s.columns, last: s.rows.at(-1)?.cells } : null; };
+
+  it("begin with the words when others are named by a year, as the sheet has them", () => {
+    const rows = parseCsv("Region,City,2023,2024\nNorth,Oslo,1,2\nSouth,Rome,3,4");
+    expect(tableOf(rows)).toEqual({ columns: ["Region", "City", "2023", "2024"], last: ["South", "Rome", "3", "4"] });
+    expect(Object.keys(rowsOf([...rows, ...rows, ...rows]) ?? {}).sort()).toEqual(["2023", "2024", "City", "Region"]);
+    expect(columnRows(rows, { isWhen: () => false, whenSaid: String, said: String }).map((r) => r.cells[0])).toEqual(["Region", "City", "2023", "2024"]);
+  });
+
+  it("are all there: the 25th and later ones, and one that only a late record has", () => {
+    const wide = [Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`c${i}`, i]))];
+    expect(tableOf(wide)?.columns).toHaveLength(60);
+    expect(tableOf([...Array.from({ length: 80 }, (_, n) => ({ n })), { n: 80, refund: 12 }])).toEqual({ columns: ["n", "refund"], last: ["80", "12"] });
+  });
+
+  it("leave a cell empty where the record has no such field, whatever the field is called", () => {
+    expect(tableOf([{ n: 1, constructor: "Ada" }, { n: 2 }])).toEqual({ columns: ["n", "constructor"], last: ["2", ""] });
+    expect(columnRows([{ n: 1, constructor: "Ada" }, { n: 2 }], { isWhen: () => false, whenSaid: String, said: String })[1]?.cells[2]).toBe("1 of 2");
   });
 });
