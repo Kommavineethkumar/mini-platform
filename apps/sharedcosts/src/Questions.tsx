@@ -4,8 +4,9 @@ import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote, Field, useKeepF
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dayInWords } from "./days";
-import { QUESTION_MAX } from "./group";
+import { andWords, QUESTION_MAX } from "./group";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled } from "./shared";
+import { leftFrom } from "./monthly";
 import { useSaving } from "./useSaving";
 import { countWord, paymentWords, questionWords } from "./words";
 
@@ -68,13 +69,18 @@ export function IsItRight(p: Props) {
   );
 }
 
+function leftToo(g: GroupFull, e: EntryOut): string {
+  const { out, still } = leftFrom(g, e), who = out.length ? out : still;
+  return who.length ? `, ${out.length ? "without" : "still with"} ${andWords(who)}, who ${who.length === 1 ? "has" : "have"} left` : "";
+}
+
 /** To everyone who can add costs, once the day of a monthly one has come again. */
 export function CameAgain(p: Props) {
   const { desk, group: g } = p;
   const rows = g.archived ? [] : g.entries.filter((e) => e.next && e.next <= desk.today).map((e): Row => ({ entry: e, words: e.what, more: `${e.what} ${amountIn(p, e)}` }));
   return (
-    <Asked id="again" title={rows.length === 1 ? "Did this cost come again?" : "Did these costs come again?"} one="more cost" rows={rows} open="Look at the last one, or say that it no longer comes every month" answer={{ label: "Add it", title: "Add the next one, paid and split like the last" }} onAnswer={p.onAnswer} onOpen={p.onOpen}>
-      {({ entry, words }) => <>{words} <b class="num">{amountIn(p, entry)}</b> <span class="muted">{entry.next && `for ${dayInWords(entry.next, desk.today)}`}</span></>}
+    <Asked id="again" title={rows.length === 1 ? "Did this cost come again?" : "Did these costs come again?"} one="more cost" rows={rows} open="Look at the last one, or say that it no longer comes every month" answer={{ label: "Add it", title: "Add the next one, paid and split like the last. Somebody who has left is not in one that is split equally" }} onAnswer={p.onAnswer} onOpen={p.onOpen}>
+      {({ entry, words }) => <>{words} <b class="num">{amountIn(p, entry)}</b> <span class="muted">{entry.next && `for ${dayInWords(entry.next, desk.today)}${leftToo(g, entry)}`}</span></>}
     </Asked>
   );
 }

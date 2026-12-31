@@ -141,6 +141,12 @@ describe("the actions", () => {
     expect(more.group.budget).toEqual({ amount: 90_000, spent: 0, left: 90_000, text: "The budget is ₹90,000" });
     await back(more.undo);
     expect(await row()).toMatchObject({ amount: 40_000, each: 10_000, from: trip.from, to: trip.to });
+    // Somebody who has left spends nothing more, so the budget is for those still in.
+    const gone = await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    expect(gone.group.budget).toMatchObject({ amount: 30_000, each: 10_000 });
+    expect([(await row())?.amount, (await run("sharedcosts.insights.v1", { group })).budget?.amount, (await run("sharedcosts.balances.v1", { group })).budget?.amount]).toEqual([30_000, 30_000, 30_000]);
+    await back(gone.undo);
+    expect(await row()).toMatchObject({ amount: 40_000 });
     // Changed again since: an older undo leaves it alone.
     await expect(back(set.undo).then(async () => { await run("sharedcosts.group.update.v1", { group, budget: 5 }); return back(set.undo); })).rejects.toThrow(/changed again since/);
   });

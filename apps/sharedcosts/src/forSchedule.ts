@@ -18,10 +18,12 @@ export function costsAhead(groups: Shown, to: string, today: string): Ahead[] {
     // For who still has to pay. A group of one's own is kept for the others too, so there it stands until nobody has to.
     const settling: Ahead[] = by && (!team || sums.mine < 0) ? [{ kind: "settle", id: `${id}/settle`, name: "Settle up", ...of, date: by }] : [];
     return [...settling, ...entries.flatMap((last): Ahead[] => {
-      if (isPayment(last) || !coming.has(last.id) || (team && ![...last.paid, ...last.of].some(([p]) => p === me))) return [];
+      if (isPayment(last) || !coming.has(last.id)) return [];
+      const next = nextOf(last, people);
+      if (team && ![...next?.paid ?? [], ...next?.of ?? []].some(([p]) => p === me)) return [];
       const out: Ahead[] = [];
       // The first one waits until it is added, so it stands also once its day is over. Of the others only those still ahead count.
-      for (let c = nextOf(last), first = true; c && isDay(c.date) && (first || c.date <= to); c = nextOf({ ...c, at: 0 }), first = false) {
+      for (let c = next, first = true; c && isDay(c.date) && (first || c.date <= to); c = nextOf({ ...c, at: 0 }, people), first = false) {
         if (first || c.date >= today) out.push({ kind: "monthly", id: c.id, name: last.what, ...of, date: c.date });
       }
       return out;
