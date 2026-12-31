@@ -9,6 +9,7 @@
 // open at that hour, with Restore and "Reopen this hour" (state/sidebarHistory.ts, ClosedTabs.tsx). Escape returns to now.
 import "./thread.css";
 import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
+import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, RollingTally, rovingNext, shortcutTitle } from "@mini/kit";
 import { addToSplit } from "../../state/splitAdd";
@@ -56,6 +57,7 @@ import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
 import { GroupMenuHost } from "./GroupMenu";
 import { openTidy } from "./tidyApply";
+import { openRows } from "../../state/openApps";
 import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
@@ -402,7 +404,10 @@ function Ribbon({ hours, at, onScrub, valueText }: { hours: RibbonHour[]; at: nu
   );
 }
 
-export function ThreadList({ onMenu, tabScope, search }: {
+/** Drawn again for what it reads itself, not each time the sidebar around it is: with hundreds of rows that is most of the work. */
+export const ThreadList = memo(ThreadListImpl);
+
+function ThreadListImpl({ onMenu, tabScope, search }: {
   onMenu: (m: MenuAt) => void;
   tabScope?: string;
   search?: { open: boolean; show: () => void; close: () => void };
@@ -463,6 +468,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
   // Notes pane on screen beside the focused one ("which is open in another pane"). A file open in the Editor counts as a note.
   // Not now sets one offer aside and lets the next reason in this order speak, each event and each note beside on its own.
   const sunkRows = tabs && byWeight && gravity ? tabs.sunk.map((r) => r.entry) : null;
+  if (sunkRows) void openRows.value; // `frameById` below tells nobody when a view goes: these rows do
   const shownOffer = sunkRows
     ? firstOffer([
       () => resurfaceOfNote(noteInFront(focused.value), sunkRows, rowPrivate),
