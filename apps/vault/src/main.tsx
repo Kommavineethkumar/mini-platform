@@ -901,11 +901,20 @@ export function App() {
 
   async function deleteNow(some: Item[]) {
     const ids = some.map(item => item.id), name = naming(some), one = some.length === 1;
+    // Several go together: all of them or none.
+    const drop = (some: string[]) => waitingOn(some.length === 1 ? mini.vault.delete(some[0] ?? "") : mini.vault.deleteMany(some));
+    let rest = ids;
     try {
-      // Several go together: all of them or none.
-      await waitingOn(one ? mini.vault.delete(ids[0] ?? "") : mini.vault.deleteMany(ids));
+      try { await drop(ids); } catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== "not_found") throw error;
+        // One of them was deleted somewhere else meanwhile, in Settings or another view of Vault: the others still go.
+        const now = await waitingOn(mini.vault.listStatus());
+        rest = ids.filter(id => now.items.some(item => item.id === id));
+        if (now.locked || rest.length === ids.length) throw error;
+        if (rest.length) await drop(rest);
+      }
       for (const id of ids) { reuse.current?.forget(id); forgetItem(id); gone.add(id); }
-      setSaid(keeps ? `${name} ${one ? "is" : "are"} in Recently deleted.` : `${name} deleted.`);
+      setSaid(!rest.length ? `${name} ${one ? "was" : "were"} deleted already.` : keeps ? `${name} ${one ? "is" : "are"} in Recently deleted.` : `${name} deleted.`);
     } catch (error) {
       setMessage(`${name} ${one ? "is" : "are"} still in your vault. ${refusalMessage(error, `Could not delete ${one ? "it" : "them"}. Check that the vault is unlocked and try again.`)}`);
       for (const id of ids) stays(id);

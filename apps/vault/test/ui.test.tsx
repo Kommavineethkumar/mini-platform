@@ -320,6 +320,18 @@ it("brings an item back and says so when Mini could not delete it", async () => 
   expect(host.textContent).not.toContain("internal");
 });
 
+it("takes an item off the list, without a complaint, when it was deleted somewhere else first", async () => {
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  mock.items = mock.items.filter(item => item.name !== "Bank"); // deleted in Settings meanwhile
+  mock.remove.mockRejectedValueOnce(Object.assign(new Error("no such vault item"), { code: "not_found" }));
+  await act(async () => press("Delete now")); await flush(); await flush();
+  expect(host.querySelector(".mini-banner")).toBeNull();
+  expect(names()).toEqual(["Mail", "Shop"]);
+  expect(host.querySelector('.sr-only[role="status"]')?.textContent).toBe("Bank was deleted already.");
+});
+
 it("shows locked-vault status without item creation and offers Refresh in the banner", async () => {
   mock.locked = true;
   await act(async () => render(<App />, host)); await flush();
