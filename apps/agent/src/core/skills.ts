@@ -20,7 +20,8 @@ const MAX_IN_PROMPT = 100;
 export const SKILL_LINES_BUDGET = 2_400;
 const FULL_SAYS = 200;
 const SHORT_SAYS = 40;
-const MAX_BODY = 60_000;
+/** As much as the host keeps of one skill: a body cut here would be saved cut by the next change to it. */
+const MAX_BODY = 65_536;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const SCOPES: readonly SkillScope[] = ["org", "workspace", "project"];

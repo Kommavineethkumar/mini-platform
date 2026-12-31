@@ -22,7 +22,9 @@ describe("what the host returns", () => {
   it("reads a body and bounds it", () => {
     expect(asSkillBody({ ...sk("a"), body: "steps" })?.body).toBe("steps");
     expect(asSkillBody({ ...sk("a") })).toBeUndefined();
-    expect(asSkillBody({ ...sk("a"), body: "x".repeat(100_000) })?.body.length).toBe(60_000);
+    expect(asSkillBody({ ...sk("a"), body: "x".repeat(100_000) })?.body.length).toBe(65_536);
+    // The host takes a skill of 64 KB: one cut here would be saved cut after a change to its first line.
+    expect(asSkillBody({ ...sk("a"), body: `${"x".repeat(62_000)} last step` })?.body.endsWith("last step")).toBe(true);
   });
 
   it("names where a skill came from for people", () => {
