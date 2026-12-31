@@ -297,6 +297,19 @@ describe("the workout under way", () => {
     expect(numbers()).toEqual(["1", "W", "2", "3", "4"]);
     expect(control(/^Bench press, set 1 done, 40 kg × 10/)).toBeTruthy();
   });
+  it("closes the rest time with Done also while it is still being saved", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 60 });
+    await begin();
+    await press("Bench press, set 1: write down 60 kg × 8"); await press("Rest time after Bench press");
+    const call = shell.call, held: { go?: () => void } = {};
+    shell.call = async (action, input) => { if (action === "workouts.exercise.save.v1") await new Promise<void>((r) => { held.go = r; }); return call?.(action, input); };
+    const s = control("Rest timer") as HTMLSelectElement;
+    await act(async () => { s.value = "180"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await press("Done");
+    held.go?.(); await settle(150);
+    expect(all("[role=dialog]")).toHaveLength(0);
+    expect((await run("workouts.exercise.list.v1", {})).exercises.find((e) => e.name === "Bench press")).toMatchObject({ restSeconds: 180 });
+  });
   it("rests longer after one exercise than after the others, set at the timer or in the exercise's menu", async () => {
     await run("workouts.setup.set.v1", { restSeconds: 60 });
     await begin();

@@ -106,7 +106,7 @@ export function Now({ desk, given, onBack, onFinish, onDiscard, onSettings, onGo
     try {
       const r = await call("workouts.exercise.save.v1", { id: e.id, restSeconds: to }), s = to ?? desk.setup.restSeconds;
       setExercises((m) => new Map(m).set(e.id, r.exercise));
-      setResting(r.exercise);
+      setResting((open) => (open?.id === e.id ? r.exercise : open));
       if (now.current.rest?.ex === e.id) change(({ rest: runs, ...w }) => (runs && s ? { ...w, rest: { ends: runs.ends + (s - runs.seconds) * 1000, seconds: s, ex: e.id } } : w));
       void desk.refresh();
     } catch (err) { setResting(null); desk.fail(err); }
