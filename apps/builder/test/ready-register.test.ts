@@ -152,7 +152,7 @@ describe("the class register", () => {
     const month = day(0).slice(0, 7), n = Number(day(0).slice(8)), other = n === 1 ? 2 : 1;
     const rec = (id: string, at: number, v: object) => JSON.stringify({ ...v, id, createdAt: at, updatedAt: at });
     for (const pick of ["Here", "Away"]) await open(async (at, kept) => {
-      const counts = () => { const last = kept.months.all().sort((a, b) => a.updatedAt - b.updatedAt || b.createdAt - a.createdAt).filter((r) => new RegExp(`^${other} `, "m").test(r.marks)).at(-1); return last?.marks.split("\n")[0]; };
+      const counts = () => { const last = kept.months.all().sort((a, b) => Number(a.updatedAt) - Number(b.updatedAt) || Number(b.createdAt) - Number(a.createdAt)).filter((r) => new RegExp(`^${other} `, "m").test(r.marks)).at(-1); return last?.marks.split("\n")[0]; };
       expect(counts()).toBe(`${other} Away`);
       // A quick computer writes both records in one millisecond.
       let clock = Date.now();
