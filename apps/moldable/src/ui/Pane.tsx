@@ -45,7 +45,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
 
   useEffect(() => {
     let live = true;
-    store.get<string>(`pref:tab:${type}`).then((t) => live && setRemembered(t));
+    store.get<string>(`pref:tab:${type}`).then((t) => live && setRemembered(t)).catch(() => { /* the usual tab, then */ });
     return () => { live = false; };
   }, [store, type]);
 
