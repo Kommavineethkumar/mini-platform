@@ -127,6 +127,8 @@ function stageOf(c) {
 const full = (date) => asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** The same day a year later: 365 days are one too few where a 29 February lies between. */
 const yearOn = (date) => { const d = asDate(date), was = d.getDate(); d.setFullYear(d.getFullYear() + 1); if (d.getDate() !== was) d.setDate(0); return dayOf(d); };
+/** One that went on for years while nobody said so goes on to a day that is still to come. */
+const nextEnd = (date) => { do date = yearOn(date); while (date < today()); return date; };
 const cancelBy = (c) => (c.goesOn === GOES && c.ends ? addDays(c.ends, -(c.notice || 0)) : "");
 const LIVES = ["Tell them we cancel", "Keep or cancel", "It went on", "Ends soon", "Running", "Over"];
 function lifeOf(c) {
@@ -251,7 +253,7 @@ function lifeNext(c) {
   const [title, why, ...acts] = {
     "Tell them we cancel": [`${daysTo(by) < 0 ? "The last day to cancel was" : `Tell ${c.other} by`} ${full(by)}`, `We cancel, and it ends ${full(c.ends)}.`, on("They were told", "primary", () => change(c, { told: today() }, "Told")), on("Copy the notice", "", () => copyText(`To ${c.other}`, () => notice(c))), plan("Keep", "Keep it after all", "quiet")],
     "Keep or cancel": [`Keep or cancel by ${full(by)}`, `Without a word it goes on ${full(c.ends)}.`, plan("Keep", "Keep it"), plan("Cancel", "Cancel it")],
-    "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: yearOn(c.ends), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
+    "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: nextEnd(c.ends), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
   }[life] || [lifeWords(c), c.told ? `We told them ${full(c.told)}.` : by && `${c.plan === "Keep" ? "We keep it. " : ""}Without a word it goes on ${full(c.ends)}.`, c.told ? on("It goes on after all", "quiet", () => change(c, { told: "", plan: "Keep" }, "It goes on")) : by && (c.plan === "Keep" ? plan("Not decided", "Decide again", "quiet") : daysTo(by) >= 0 && plan("Cancel", "Cancel it", "quiet"))];
   return [title, [why, `Signed ${full(c.signedOn)}${c.signedBy ? ` by ${c.signedBy}` : ""}.`].filter(Boolean).join("\n"), [...acts, copy]];
 }

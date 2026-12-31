@@ -36,3 +36,12 @@ it("reminds a month before a contract ends that does not go on by itself", () =>
   await drawn();
   expect((by.win as unknown as { saved(k: string): unknown }).saved("reminders")).toEqual([{ at: +new Date(`${day(30)}T09:00`), text: "It ends in 30 days: Stall (Old Mill)" }]);
 }), 30_000);
+
+it("one that went on for years while nobody said so goes on to a day that is still to come", () => use(page, async (by) => {
+  const id = by.kept.contracts?.add({ ...signed, contract: "Alarm", signedOn: day(-1500), ends: day(-1000) }).id as string;
+  await drawn(); await by.open("contracts", id);
+  await by.press("It went on");
+  await by.fill({});
+  const ends = String(by.kept.contracts?.get(id)?.ends);
+  expect(ends >= day(0) && ends <= day(366)).toBe(true);
+}), 30_000);
