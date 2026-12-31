@@ -388,3 +388,15 @@ it("while one that repeats is planned, says who is away on its first day", async
   expect(looks()).toHaveLength(asked);
   expect(root.querySelector(".propose-clash")?.textContent).toBe("Asha is away tomorrow.");
 });
+
+it("says again that the person is in each week while Focus is never closed, and a refusal is not tried round and round", async () => {
+  const again = () => team.state.writes.filter((w) => w.op === "set" && w.id === "in.p1:me1").length;
+  await plan(); await says("a", "Asha"); await says("me1", "Ben");
+  await mount();
+  for (const week of [1, 2, 3]) { await pass(7 * DAY + MIN); expect(again()).toBe(week); }
+  let asked = 0;
+  Object.defineProperty(team.state, "refuse", { configurable: true, get: () => { asked++; return new Error("No."); } });
+  try { await pass(7 * DAY + MIN); await pass(60 * MIN); } finally { Object.defineProperty(team.state, "refuse", { configurable: true, writable: true, value: undefined }); }
+  expect(again()).toBe(3);
+  expect(asked).toBeLessThan(5);
+});
