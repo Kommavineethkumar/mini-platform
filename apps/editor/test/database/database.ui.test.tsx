@@ -205,6 +205,16 @@ it("with many tables, a search that finds none is read out", async () => {
   const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find a table"]')), said = field.closest(".db-t-find")?.parentElement?.querySelector('.sr-only[role="status"]');
   await act(async () => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(said?.textContent).toBe("No table is called that.");
+  // Enter that ends a word of an input method is no press: it opens nothing.
+  const shows = () => root.querySelector('.db-t-row[aria-current="true"]')?.getAttribute("title") ?? "";
+  await act(async () => { field.value = "table_12"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const enter = (isComposing: boolean) => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing })); });
+  await enter(true);
+  await act(async () => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(shows()).not.toBe("table_12");
+  await act(async () => { field.value = "table_12"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await enter(false);
+  await until(() => expect(shows()).toBe("table_12"));
 });
 
 it("styles nothing that the kit's dialogs are made of", async () => {

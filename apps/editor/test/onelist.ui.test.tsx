@@ -192,6 +192,11 @@ it("a long list can be narrowed down by typing, which changes no tick", async ()
   const field = view()?.querySelector<HTMLInputElement>(".gc-find input") as HTMLInputElement;
   await act(async () => { field.value = "f23"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(rows().map((r) => r.getAttribute("title"))).toEqual(["src/f23.ts"]);
+  // The keyboard is still in the field, so what it finds is told there.
+  const told = () => [...(view()?.querySelectorAll('.sr-only[role="status"]') ?? [])].map((e) => e.textContent).filter(Boolean);
+  expect(told()).toEqual(["1 file found"]);
+  await act(async () => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(told()).toEqual(["No changed file matches “zzz”."]);
   expect(named("Commit 24 files", view() as HTMLElement)).toBeTruthy();
   await key("Escape", field); expect(rows()).toHaveLength(24);
 });

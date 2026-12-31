@@ -157,7 +157,7 @@ function TableList({ s, lists, now, onGo }: { s: DbSession; lists: { main: DbTab
   const main = lists.main.filter(fits), views = lists.views.filter(fits), inside = lists.inside.filter(fits);
   return (
     <>
-      {many && <label class="db-find db-t-find"><Icon name="search" size={14} /><input value={typed} placeholder="Find a table" aria-label="Find a table" spellcheck={false} autocomplete="off" onInput={(e) => setTyped(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && typed) { e.stopPropagation(); setTyped(""); } else if (e.key === "Enter" && main[0]) onGo(main[0].name); }} /></label>}
+      {many && <label class="db-find db-t-find"><Icon name="search" size={14} /><input value={typed} placeholder="Find a table" aria-label="Find a table" spellcheck={false} autocomplete="off" onInput={(e) => setTyped(e.currentTarget.value)} onKeyDown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape" && typed) { e.stopPropagation(); setTyped(""); } else if (e.key === "Enter" && main[0]) onGo(main[0].name); }} /></label>}
       <ul>{main.map(row)}</ul>
       {views.length > 0 && <><h3 class="db-t-h">Views</h3><ul>{views.map(row)}</ul></>}
       {inside.length > 0 && <><button type="button" class="db-t-more" aria-expanded={open || !!typed} onClick={() => setOpen(!open)}><Icon name={open || typed ? "down" : "right"} size={12} />More</button>{(open || !!typed) && <ul>{inside.map(row)}</ul>}</>}

@@ -64,6 +64,7 @@ export function TodosPanel({ desk, snap }: { desk: TodoDesk; snap: Snap }) {
           {!noAges && rows.length > 1 && <Segmented kind="choice" label="Order" items={[{ value: "file", label: "By file" }, { value: "old", label: "Oldest first" }]} value={order} onChange={(o) => { setOrder(o); setAt(null); }} />}</div>
         <div class="fif-status" role="status">{scanned && !reading && rows.length > 0 && <>{countWords(rows)}{picked.length > 0 && <>. {picked.length} ticked</>}{order === "old" && rows.length > MOST_AGES && <>. git was asked about the first {MOST_AGES}</>}{scanned.note && <>. {scanned.note}</>}</>}
           {reading && <>Reading the folder{scanned && scanned.total > 0 ? `, ${scanned.read.toLocaleString("en-US")} of ${scanned.total.toLocaleString("en-US")} files` : ""}…</>}</div>
+        <span class="sr-only" role="status">{!q.trim() || !rows.length ? "" : found.length ? `${found.length.toLocaleString("en-US")} found` : `No to-do matches “${q.trim()}”.`}</span>
         <div ref={list} class="qo-list" id={id} role="listbox" aria-label="To-dos" aria-multiselectable="true">
           {shown.map((r, n) => {
             const name = basename(r.path), head = order === "file" && r.path !== file, s = r.held && desk.stands(r.held.id), line = `line ${r.todo.line.toLocaleString("en-US")}`, said = when(r);

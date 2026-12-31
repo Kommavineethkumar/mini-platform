@@ -109,6 +109,7 @@ export function CameInPane({ between, title, onOpen, onClose }: { between: Betwe
               <ul class="ci-commits">{all.commits.slice(0, 50).map((c) => <li key={c.sha}><span class="w">{c.subject}</span><span class="d">{c.author}, {whenWords(c.at, Date.now())}</span></li>)}{all.commits.length > 50 && <li class="d">and {many(all.commits.length - 50, "more commit")}</li>}</ul>
             </Disclosure>}
             {files.length > FILTER_FROM && <input class="ci-find" type="search" aria-label="Find a file that came in" placeholder="Type part of a file's name" value={q} spellcheck={false} autocomplete="off" onInput={(e) => setQ(e.currentTarget.value)} />}
+            <span class="sr-only" role="status">{!words ? "" : found.length ? `${many(found.length, "file")} found` : `No file matches “${q.trim()}”.`}</span>
             {found.length ? <ul>{found.slice(0, MAX_ROWS).map(row)}</ul> : <p class="ci-none">{words ? `No file matches “${q.trim()}”.` : "The files are the same as before."}</p>}
             {found.length > MAX_ROWS && <p class="ci-none">The first {MAX_ROWS} of {found.length.toLocaleString("en-US")}. Type to find the rest.</p>}
           </div>}

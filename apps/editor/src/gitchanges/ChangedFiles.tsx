@@ -87,6 +87,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
             {files.length > 0 && <>{filesLabel(files.length)}{sum && <> <span class="num"><span class="add">+{sum.added.toLocaleString("en-US")}</span> <span class="del">−{sum.removed.toLocaleString("en-US")}</span></span></>}{checked && <span class="gitc-done">{look.left ? `${done} of ${look.queue.length} looked at` : "All looked at"}</span>}{unsaved && ". Edits you have not saved are not in here."}</>}
             {same > 0 && files.length > 0 && <div>{sameWords(same, first.length > 0)}</div>}
           </div>
+          <span class="sr-only" role="status">{!words || loading ? "" : has ? `${filesLabel(found.length)} found` : `No changed file matches “${q.trim()}”.`}</span>
           {loading && <Waiting class="gitc-wait"><Spinner size={14} color="var(--muted)" label="Reading what changed" /></Waiting>}
           {why && <EmptyPanel size="compact" icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title={why.words}
             action={why.kind === "access" ? { label: "Open in Library", onClick: onLibrary } : why.kind === "failed" ? { label: "Try again", onClick: () => void git.refresh() } : undefined} />}

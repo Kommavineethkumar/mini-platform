@@ -153,6 +153,11 @@ describe("the list", () => {
     expect(said().at(-1)).toMatch(/^here/);
     await act(async () => { field().value = "slots"; field().dispatchEvent(new Event("input", { bubbles: true })); });
     expect(rows()).toHaveLength(2);
+    const told = () => [...(panel()?.querySelectorAll('.sr-only[role="status"]') ?? [])].map(text).filter(Boolean);
+    expect(told()).toEqual(["2 found"]);
+    await act(async () => { field().value = "boatyard"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([rows().length, told()]).toEqual([0, ["No to-do matches “boatyard”."]]);
+    await act(async () => { field().value = "slots"; field().dispatchEvent(new Event("input", { bubbles: true })); });
     await key({ key: "ArrowDown" }, field()); expect(chosen()).toBe(1);
     expect(field().getAttribute("aria-activedescendant")).toBe(rows()[1]?.id);
     await key({ key: "Enter" }, field());
