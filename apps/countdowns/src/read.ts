@@ -24,17 +24,19 @@ const MONTH_DAYS = re(`(?<!\\d(?:st|nd|rd|th)?(?:\\s+of)?\\s+)${MONTH}\\s+${DAY_
 const DAYS_APART = re(`${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}${TO}${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}`);
 const MONTHS_APART = re(`${MONTH}\\s+${DAY_NO}${YEAR}${TO}${MONTH}\\s+${DAY_NO}${YEAR}`);
 /** "25/12" is one day in every country. "24/7" is none. */
-const SLASHED_SHORT = re("(?!24/7)(\\d{1,2})/(\\d{1,2})(?![/.]\\d)");
+const SLASHED_SHORT = re("(?<!\\d[/.])(?!24/7)(\\d{1,2})/(\\d{1,2})(?![/.]\\d)");
+/** "14.3.", with a full stop after the month too, is the day first wherever it is written. */
+const DOTTED = re("(?<!\\d\\.)(\\d{1,2})\\.\\s?(\\d{1,2})\\.(?!\\d)");
 const THE_DAY = re("on\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)|the\\s+(\\d{1,2})(?:st|nd|rd|th)$");
 const LEFT = /^(\d{1,4}|a|an|one)\s+(day|week|month|year)s?\s+(?:until|till)\s+/i;
 /** A weekday said beside its date: "Fri 8 Jan". In "Good Friday 26 March" it is the name. */
 const BESIDE = new RegExp(`(?<!\\b(?:good|black|cyber|easter|super|ash|shrove|palm|holy|maundy|whit|giving)\\s)(?<![\\p{L}\\d])(?:(?:on|next|this)\\s+)?${WEEKDAY.replace("(", "(?:")}[\\s,]*(?=\u0001)|(?<=\u0001)[\\s,]*${WEEKDAY.replace("(", "(?:")}(?![\\p{L}\\d])`, "iu");
 /** Days that are the same every year, when the whole line is their name. */
 const KNOWN: readonly [RegExp, number, number][] = [
-  [/^christmas(?: day)?$/i, 12, 25], [/^christmas eve$/i, 12, 24], [/^new year['’]?s eve$/i, 12, 31], [/^new year(?:['’]?s(?: day)?)?$/i, 1, 1], [/^valentine['’]?s(?: day)?$/i, 2, 14], [/^hallowe['’]?en$/i, 10, 31],
+  [/^christmas(?: day)?$/i, 12, 25], [/^christmas eve$/i, 12, 24], [/^(?:new year['’]?s eve(?: party)?|nye(?: party)?)$/i, 12, 31], [/^new year(?:['’]?s(?: day)?)?$/i, 1, 1], [/^valentine['’]?s(?: day)?$/i, 2, 14], [/^hallowe['’]?en$/i, 10, 31],
 ];
-const SLASHED = re("(\\d{1,2})[/.](\\d{1,2})[/.](\\d{4})");
-const IN = re("in\\s+(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?");
+const SLASHED = re("(?<!\\d[/.])(\\d{1,2})[/.](\\d{1,2})[/.](\\d{4}|\\d\\d)(?![/.]\\d)");
+const IN = re("in\\s+(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?(?:['’]?\\s+time)?");
 const AGO = re("(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?\\s+ago");
 const NEAR = re("(today|tonight|tomorrow|yesterday)");
 const NEXT_WEEKDAY = re(`(?:(?:on|next|this)\\s+)?${WEEKDAY}`);
@@ -42,6 +44,8 @@ const TIME_12 = re("(?:at\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?m\\.?");
 /** "9 - 11 am", "1:30 to 3pm": it counts to where that starts. */
 const HOURS = re("(?:at\\s+|from\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:([ap])\\.?m\\.?)?\\s*(?:-|–|—|to|until|till)\\s*(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*([ap])\\.?m\\.?)?");
 const TIME_24 = re("(?:at\\s+)?(\\d{1,2}):(\\d{2})");
+/** "at 17.30", "at 17h", "at 9h15": only after its "at", for "17.30" alone may be a price or a room. */
+const TIME_AT = re("at\\s+(\\d{1,2})(?:\\.(\\d{2})|\\s?h\\s?(\\d{2})?)");
 const NOON = re("(?:at\\s+)?(noon|midday)");
 const YEARLY = re("every year|each year|yearly|annually|once a year");
 const WEEKLY = re("every week|each week|weekly|once a week"), MONTHLY = re("every month|each month|monthly|once a month");
@@ -72,6 +76,9 @@ function startOf([, h, m, a, h2, m2, b]: readonly (string | undefined)[]): strin
 }
 const pad = (n: number): string => String(n).padStart(2, "0");
 const amount = (s: string): number => (/^\d/.test(s) ? Number(s) : 1);
+
+/** "27" as a year: one to come within twenty years, or else the last century's, as a birthday "14/3/58" is. */
+const fullYear = (y: string, now: number): string => (y.length > 2 ? y : String(Number(y) + (2000 + Number(y) <= now + 20 ? 2000 : 1900)));
 
 /** The first 29 February from the year of `today`, forwards or back. */
 function leapDay(today: string, way: 1 | -1): string {
@@ -129,7 +136,8 @@ export function readLine(line: string, today: string): Read | null {
     [DAY_MONTH, (m) => at(m[3], monthNo(m[2] ?? ""), m[1])],
     [MONTH_DAY, (m) => at(m[3], monthNo(m[1] ?? ""), m[2])],
     // 3/4/2027 is two different days in two countries, so only one that can be read one way counts.
-    [SLASHED, (m) => { const a = Number(m[1]), b = Number(m[2]); return a > 12 || a === b ? at(m[3], b, m[1]) : b > 12 ? at(m[3], a, m[2]) : ""; }],
+    [SLASHED, (m) => { const a = Number(m[1]), b = Number(m[2]), y = fullYear(m[3] ?? "", now); return a > 12 || a === b ? at(y, b, m[1]) : b > 12 ? at(y, a, m[2]) : ""; }],
+    [DOTTED, (m) => at(undefined, Number(m[2]), m[1])],
     [SLASHED_SHORT, (m) => { const a = Number(m[1]), b = Number(m[2]); return a > 12 || a === b ? at(undefined, b, m[1]) : b > 12 ? at(undefined, a, m[2]) : ""; }],
     [LEFT, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
     [IN, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
@@ -151,13 +159,17 @@ export function readLine(line: string, today: string): Read | null {
   else if (hour >= 1 && hour <= 12 && isTime(at12)) { time = at12; take(TIME_12); }
   else if (isTime(at24)) { time = at24; take(TIME_24); }
   else if (take(NOON)) time = "12:00";
+  else { const m = TIME_AT.exec(text), said = `${(m?.[1] ?? "").padStart(2, "0")}:${m?.[2] ?? m?.[3] ?? "00"}`; if (m && isTime(said)) { time = said; take(TIME_AT); } }
   const since = !!take(SINCE);
   const name = tidy(text);
-  const known = date ? undefined : KNOWN.find(([what]) => what.test(name));
-  if (known) date = nextYearly(dayOf(2000, known[1], known[2]), today);
+  // "Christmas 2027" is the one of that year, and keeps it in its name.
+  const [, day = name, ofYear] = /^(.*\S)\s+(20\d\d|21\d\d)$/.exec(name) ?? [], known = date ? undefined : KNOWN.find(([what]) => what.test(day));
+  if (known) date = ofYear ? dayOf(Number(ofYear), known[1], known[2]) : nextYearly(dayOf(2000, known[1], known[2]), today);
   // A year to come that was said means that one alone.
   const usual = !yearly && !every && !!date && !(dated && date >= today) && COMES_ROUND.test(name) && !ONCE.test(name);
   yearly ||= usual;
+  // Known only now that it comes every year: its 29 February is the last one, as above.
+  if (usual && open && date.endsWith("-02-29")) date = leapDay(today, -1);
   let other: string | undefined = begun && !yearly && !every ? begun : undefined;
   if (date && open && !yearly && !every) {
     const year = parts(date)[0], before = date === today ? date : date.endsWith("02-29") ? leapDay(today, -1) : dayInYear(date, year - 1);
