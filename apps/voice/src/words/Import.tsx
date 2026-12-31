@@ -1,7 +1,7 @@
 // Bringing in a list: a file, or lines that were pasted. What would change is said before anything does.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, TextArea } from "@mini/kit";
-import { merged, readList, type AllWords, type Merge } from "./file";
+import { fileProblem, merged, readList, type AllWords, type Merge } from "./file";
 
 const FILE_MAX = 512 * 1024;
 const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : "");
@@ -15,7 +15,7 @@ export function ImportWords({ now, onAdd, onClose }: { now: AllWords; onAdd: (m:
     setErr("");
     if (!f) return;
     if (f.size > FILE_MAX) { setErr("That file is too big for a list of words."); return; }
-    try { const read = await f.text(); if (read.includes("\u0000")) setErr("That is not a text or CSV file."); else setText(read); } catch { setErr("That file could not be read."); }
+    try { const read = await f.text(), why = fileProblem(read); if (why) setErr(why); else setText(read); } catch { setErr("That file could not be read."); }
   };
   const can = !!m && m.added + m.changed > 0;
   const add = async () => { if (!m || !can || busy) return; setBusy(true); setErr(""); const ok = await onAdd(m).catch(() => false); setBusy(false); if (ok) onClose(); else setErr("That could not be saved. Try again."); };
