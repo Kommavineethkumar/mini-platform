@@ -337,6 +337,12 @@ const SELECTION_COUNT_MAX = 500_000;
 const RELIST_AFTER_PARKED_MS = 8_000;
 /** Quiet time after the last watched change before the open files are looked at. */
 const WATCH_SETTLE_MS = 300;
+/** What stands in the place of a file whose text can't be edited here. */
+const tooLarge = (size: number): Partial<Tab> => ({ kind: "large", note: `${(size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+const notText = (text: string | null): Partial<Tab> => ({ kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+const OLD_TEXT: Partial<Tab> = { kind: "binary", old: true, note: "This text is in an older form, so it can’t be edited here. A copy of it can." };
+/** Whether a file that is not UTF-8 is a text from before that all the same. */
+const isOlder = (path: string): Promise<boolean> => (isPicture(basename(path)) ? Promise.resolve(false) : fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false));
 /** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
 const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
   const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
@@ -1022,19 +1028,19 @@ export function App() {
     checkContext();
     if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`), true);
     if (st.kind === "dir") return unavailable(null, new Error(`${path} is a folder.`));
-    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", ...tooLarge(st.size) });
     // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
     let text: string | null;
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
     twice = already();
     if (twice !== undefined) return twice; // opened twice at once
-    const old = text === null && !isPicture(name) && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false);
+    const old = text === null && await isOlder(path);
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", old, note: "This text is in an older form, so it can’t be edited here. A copy of it can." });
-    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...OLD_TEXT });
+    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...notText(text) });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
@@ -1662,6 +1668,15 @@ export function App() {
     else await reload(path, true);
   }, [patchTab, reload]);
 
+  /** An open file became one that can't be edited here: a log that grew, a text that a program wrote as something else. With edits here it is a conflict; without, the tab shows what opening the file would. */
+  const noLongerText = (path: string, instead: Partial<Tab>, mtime: number) => {
+    if (saves.current.has(path)) return;
+    if (isEdited(path)) { patchTab(path, { external: true, mtime }); return; }
+    if (activeRef.current === path) { keepPlace(); setSel(null); }
+    states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); saver.discard(wsRef.current, path);
+    patchTab(path, { ...instead, dirty: false, external: false, apart: false, restored: undefined, mtime });
+  };
+
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
   const checkExternal = useCallback((fresh = false): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
@@ -1681,7 +1696,10 @@ export function App() {
           if (now.gone) patchTab(now.path, { gone: false });
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime && !undone(now)) return;
-          await follow(now.path, await fsx.read(now.path), st.mtime, seq);
+          const text = st.size > MAX_OPEN_BYTES ? null : await fsx.read(now.path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
+          if (text !== null && !looksBinary(text)) { await follow(now.path, text, st.mtime, seq); return; }
+          const instead = st.size > MAX_OPEN_BYTES ? tooLarge(st.size) : text === null && await isOlder(now.path) ? OLD_TEXT : notText(text);
+          if (seq === contextSeq.current) noLongerText(now.path, instead, st.mtime);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
