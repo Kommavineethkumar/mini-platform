@@ -7,15 +7,14 @@ import { use } from "./readyHands";
 
 const saft = { id: "p", name: "Juice", price: 2.5, c: 1, stock: null };
 const sold = (at: Date, total: number) => ({ id: String(+at), at: +at, lines: [{ pid: "p", name: "Juice", price: total, qty: 1, c: 1 }], off: 0, total, pay: "cash", given: null });
-/** The page, with a way to read what stands on its widget. */
-const seen = { ...till, html: till.html.replace("\n</script>\n</body>", '\nwindow.saved = () => JSON.stringify(load("widget", null));\n</script>\n</body>') };
-const widget = (by: { win: unknown }) => (by.win as { saved(): string }).saved();
+/** What stands on its widget. */
+const widget = (by: { saved(key: string): unknown }) => JSON.stringify(by.saved("widget"));
 afterEach(() => { vi.useRealTimers(); });
 
 it("left open overnight, or opened the next morning, has taken nothing yet today", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 18, 0) });
   const seed = { "app:currency": "USD", "app:products": [saft], "app:sales": [sold(new Date(2026, 11, 31, 11, 0), 40)] };
-  await use(seen, async (by) => {
+  await use(till, async (by) => {
     expect(by.text("#headline")).toContain("$40.00 taken today");
     vi.setSystemTime(new Date(2027, 0, 1, 8, 0));
     by.tell(by.win.document as unknown as HTMLElement, "visibilitychange");

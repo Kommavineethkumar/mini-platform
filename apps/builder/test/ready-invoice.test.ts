@@ -6,9 +6,8 @@ import { use } from "./readyHands";
 
 const old = (id: string, no: string, date: string, more: object = {}) => ({ id, no, date, due: date, to: `Customer ${id}`, about: "", lines: [{ what: "Work", qty: 1, price: 100 }], off: 0, tax: 0, note: "", cur: "USD", paid: "", ...more });
 const on = (date: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${date}T12:00`) });
-/** The page, with a way to read what stands on its widget. */
-const seen = { ...invoice, html: invoice.html.replace("\n</script>\n</body>", '\nwindow.saved = () => JSON.stringify(load("widget", null));\n</script>\n</body>') };
-const widget = (by: { win: unknown }) => (by.win as { saved(): string }).saved();
+/** What stands on its widget. */
+const widget = (by: { saved(key: string): unknown }) => JSON.stringify(by.saved("widget"));
 afterEach(() => { vi.useRealTimers(); });
 
 it("begins again at 1 in a new year where the number has its year, and not where it has none", { timeout: 30_000 }, async () => {
@@ -40,7 +39,7 @@ it("leaves no number out when an invoice was begun and nothing was written in it
 it("left open overnight, or opened again another day, says what is due that day, on the widget too", async () => {
   on("2026-12-31");
   const list = [old("1", "A-1", "2026-12-20", { due: "2027-01-01" })];
-  await use(seen, async (by) => {
+  await use(invoice, async (by) => {
     expect(by.text("#headline")).toContain("Due in 1 day");
     vi.setSystemTime(new Date("2027-01-02T09:00"));
     by.tell(by.win.document as unknown as HTMLElement, "visibilitychange");
@@ -48,7 +47,7 @@ it("left open overnight, or opened again another day, says what is due that day,
     expect(widget(by)).toContain("1 day late");
   }, { "app:invoices": list });
   // Begun yesterday with nothing in it: an invoice that is written today is of today, and of this year.
-  await use(seen, async (by) => {
+  await use(invoice, async (by) => {
     expect(widget(by)).toContain("1 day late");
     expect(["#no", "#date"].map((id) => by.every(id)[0]?.value)).toEqual(["2027-001", "2027-01-02"]);
   }, { "app:invoices": [{ ...list[0], no: "2026-014" }, { ...old("2", "2026-015", "2026-12-31", { lines: [{ what: "", qty: 1, price: 0 }] }), to: "" }], "app:current": "2" });
