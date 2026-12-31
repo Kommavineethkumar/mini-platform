@@ -180,6 +180,12 @@ it("does not count the time the computer slept, so a recording left on overnight
   expect(r?.parts.map((p) => [p.ms, p.levels.length])).toEqual([[15_000, 120], [10_000, 80], [15_000, 120]]);
 });
 
+it("names the question of the computer when nobody answered it, and not another app", async () => {
+  const t = await setup({ mic: async () => { throw Object.assign(new Error("The microphone did not answer in time."), { name: "AbortError" }); } });
+  await t.s.call({ op: "start" });
+  expect(t.s.state).toMatchObject({ phase: "off", why: "mic", problem: "The microphone did not open. If your computer asks whether Mini may use it, allow it, then try again." });
+});
+
 it("at the next start closes one that was cut off, and takes the deleted and the expired away whole", async () => {
   const t = await setup(), part = { ms: 1000, mime: "audio/webm", size: 3, levels: "z", text: "done" }, rec = (id: string, live = false) => ({ id, at: 5, live, cut: false, parts: [part], problem: "" });
   for (const id of ["cutoff1", "deleted1", "expired1"]) { t.store.set(keyOf("info", "", id), rec(id, id === "cutoff1")); t.store.set(keyOf("words", "", id, 0), { words: [["a", 0, 1]], exact: true }); if (id !== "expired1") t.store.set(keyOf("sound", "", id, 0), { mime: "audio/webm", audio: "eA==" }); }
