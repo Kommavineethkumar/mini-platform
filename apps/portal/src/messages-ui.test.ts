@@ -36,6 +36,7 @@ const world = vi.hoisted(() => ({
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
   /** Answers "Rename"; it gets the channel and the words. */
+  onGet: null as null | ((id: string) => void),
   onRename: null as null | ((id: string, title: string, was?: string) => Promise<string>),
   /** Answers a read of who is on a project or workspace. */
   onPlace: null as null | ((kind: string, id: string) => Promise<Awaited<ReturnType<typeof import("./portal").scopeMembers>>>),
@@ -70,7 +71,7 @@ vi.mock("./host", async (orig) => {
       if (world.listError) throw world.listError;
       return value;
     },
-    async get(id: string) { call("get", id); const c = convOf(id); if (c.title === "Confirmed mail with failed opening") throw new Error("Could not load conversation"); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
+    async get(id: string) { call("get", id); world.onGet?.(id); const c = convOf(id); if (c.title === "Confirmed mail with failed opening") throw new Error("Could not load conversation"); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
       await world.createGate;
@@ -140,7 +141,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 function reset() {
   world.similarNames = false;
   world.equalNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null; world.onRename = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null; world.onRename = null; world.onGet = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -1678,6 +1679,37 @@ describe("members and links", () => {
     await settle();
     expect(heading()).toBe("# posters");
     expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  const peopleChanged = async (id = "c1") => {
+    await act(async () => { emitPortal("portal.event", { account: "acct", orgId: "org1", action: "conversation.members", targetId: id, detail: { conversation: id } }); await new Promise((r) => setTimeout(r, 450)); });
+    await settle();
+  };
+
+  it("shows who a teammate added to the open channel, and a channel this person was added to, before anybody writes there", async () => {
+    const design = world.convs.find((c) => c.id === "c1")!, kept = world.convs;
+    world.convs = [design];
+    await mount();
+    await open(/^Channel: design/);
+    const had = design.members.length;
+    design.members = [...design.members, "user:dee"] as never;
+    await peopleChanged();
+    expect(root.querySelector(".msg-thread-title")!.textContent).toContain(`${had + 1} members`);
+    world.convs = [design, { ...design, id: "c9", title: "posters", head: 0 }, ...kept.filter((c) => c !== design)];
+    await peopleChanged("c9");
+    expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  it("closes a channel for whoever was taken out of it while it was open", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    expect(items().length).toBeGreaterThan(0);
+    world.convs = world.convs.filter((c) => c.id !== "c1");
+    world.onGet = (id) => { if (id === "c1") throw { code: "forbidden", status: 403, message: "You are not in this conversation.", detail: { code: "not_a_member" } }; };
+    await peopleChanged();
+    expect(button(/^Channel: design/)).toBeUndefined();
+    expect(items()).toEqual([]);
+    expect(root.textContent).toContain("You are not in this conversation");
   });
 
   const on = (...ids: string[]) => ids.map((userId) => ({ userId, name: { amy: "Amy", bea: "Bea Lund", cal: "Cal" }[userId]!, email: `${userId}@acme.test`, role: "member" }));

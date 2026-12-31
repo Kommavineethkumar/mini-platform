@@ -425,7 +425,8 @@ export function Messages() {
       // The last line of a conversation was corrected or taken back: read it again.
       offs.push(mini.on("portal.event", (e: any) => {
         const id = e?.targetId;
-        if (e?.action === "conversation.renamed" && ours(e)) { soon(); return; }
+        // Also when this person was added to one, or taken out of it: it comes into the list, or leaves it.
+        if ((e?.action === "conversation.renamed" || e?.action === "conversation.members") && ours(e)) { soon(); return; }
         if (e?.action !== "message.changed" || !ours(e) || typeof id !== "string") return;
         // The open conversation reads the change itself, and is kept with it.
         if (id !== openIdRef.current) { book.forget(id); setChanges((n) => n + 1); }
@@ -971,6 +972,31 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
     })();
     return () => { live = false; handle.current = null; offs.forEach((f) => f()); h.close(); };
   }, [id, msgs, attempt]);
+  // Somebody was added or taken out: who is in it is read again. Whoever was taken out themselves reads it no more, here or from the copy.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = async () => {
+      timer = undefined;
+      const h = handle.current;
+      try {
+        const c = await msgs.get(id);
+        if (!h || handle.current !== h || !shown.current) return;
+        learn(c.names);
+        setConv(c);
+      } catch (e) {
+        if (!h || handle.current !== h || !isGone(e)) return;
+        kept.forget(id);
+        setMembersOpen(false); setConv(null); setItems([]); setFromKept(null); setError(explain(e)); setStatus("error");
+      }
+    };
+    let off: (() => void) | undefined;
+    try {
+      off = mini.on("portal.event", (e: any) => {
+        if (e?.action === "conversation.members" && e.targetId === id && (!e.account || e.account === s.account)) timer ??= setTimeout(() => void look(), 200);
+      });
+    } catch { /* no host events: it is read when the conversation is opened again */ }
+    return () => { clearTimeout(timer); off?.(); };
+  }, [id, msgs, s.account]);
   useEffect(() => {
     if (status !== "loading") return;
     const timer = setTimeout(() => { const h = handle.current; if (h) void showKept(h); }, s.offline ? 0 : WAIT_MS);
@@ -1708,6 +1734,8 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
 
   const typed = (el: HTMLTextAreaElement) => {
     if (flight.current && !el.value.startsWith(flight.current.draft)) behind.current = false;
+    // Changed after its Enter: it waits for the person again.
+    asked.current = asked.current.filter((a) => el.value.startsWith(a.draft));
     edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
@@ -1736,8 +1764,6 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
       if (at === undefined && held && (snapshot.draft.trimEnd() !== held.draft.trimEnd() || snapshot.items.length > held.items.length))
         asked.current = [...(behind.current ? asked.current : []), { draft: snapshot.draft, items: snapshot.items }];
       return;
-    // Changed after its Enter: it waits for the person again.
-    asked.current = asked.current.filter((a) => el.value.startsWith(a.draft));
     }
     const field = input.current;
     sending.current = true;
@@ -1767,6 +1793,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
     } finally {
       sending.current = false;
       flight.current = undefined;
+      if (!then) asked.current = [];
       setBusyFor(null);
     }
     if (then) void submit(undefined, undefined, then);
@@ -1793,7 +1820,6 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
         }
         e.preventDefault();
         pick(choices[current === query ? active : 0] ?? choices[0]!, current);
-      if (!then) asked.current = [];
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }

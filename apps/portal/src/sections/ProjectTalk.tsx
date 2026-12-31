@@ -63,7 +63,7 @@ function Talk({ row, projectId }: { row: ProjectRow; projectId: string }) {
     try {
       offs.push(mini.on("portal.message.created", soon));
       offs.push(onMissed(s.account, org, later));
-      offs.push(mini.on("portal.event", (e) => { if (e?.action === "conversation.renamed") soon(e); }));
+      offs.push(mini.on("portal.event", (e) => { if (e?.action === "conversation.renamed" || e?.action === "conversation.members") soon(e); }));
       offs.push(mini.onActive?.((on) => { if (on && readAt.current && Date.now() - readAt.current >= STALE_MS) void again.current(); }));
     } catch { /* outside the shell nothing says so */ }
     return () => { clearTimeout(timer); for (const off of offs) off?.(); };

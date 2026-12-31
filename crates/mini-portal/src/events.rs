@@ -2304,6 +2304,30 @@ impl EventHub {
         self.publish_about_message("conversation.renamed", d);
     }
 
+    /// `conversation.members`: somebody was added to a conversation or taken out. It says which one, not who. Whoever is in it
+    /// now hears it, also what was said before they came; and whoever was taken out, for whom it leaves the list.
+    pub fn publish_conversation_members(&self, n: crate::service::messages::PeopleChanged) {
+        let conversation = n.about.conversation_id.clone();
+        let own = n.out.into_iter().map(|owner| Audience::Owner { scope: Box::new(Audience::Org), owner });
+        for audience in std::iter::once(Audience::Conversation(conversation)).chain(own) {
+            // Taken out, they learn nothing more of it: not where it is, nor who did it.
+            let theirs = matches!(audience, Audience::Owner { .. });
+            let d = n.about.clone();
+            self.publish(Draft {
+                org_id: d.org_id,
+                kind: "conversation.members",
+                audience,
+                at: now_ms(),
+                actor_id: (!theirs && !d.actor_id.is_empty()).then_some(d.actor_id),
+                target_kind: std::borrow::Cow::Borrowed("conversation"),
+                target_id: d.conversation_id,
+                workspace_id: d.workspace_id.filter(|_| !theirs),
+                project_id: d.project_id.filter(|_| !theirs),
+                data: d.data,
+            });
+        }
+    }
+
     fn forget_words(&self, org_id: &str, conversation: &str, seq: i64) {
         let bus = self.org_log(org_id);
         let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());

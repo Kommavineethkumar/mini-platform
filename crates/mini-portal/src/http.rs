@@ -3365,7 +3365,20 @@ async fn create_conversation(
     JsonIn(b): JsonIn<messages::ConversationIn>,
 ) -> ApiResult {
     let fed = s.federation().ctx();
-    write!(s, c, |tx, u| messages::create(tx, u, &org, b, &fed))
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| messages::start(tx, &user, &org, b, &fed),
+            move |hub, (answer, news)| {
+                if let Some(news) = news {
+                    hub.publish_conversation_members(news);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 tx_handlers! {
@@ -3531,7 +3544,20 @@ async fn conversation_members_change(
     JsonIn(b): JsonIn<messages::MembersIn>,
 ) -> ApiResult {
     let fed = s.federation().ctx();
-    write!(s, c, |tx, u| messages::members(tx, u, &org, &id, b, &fed))
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| messages::members(tx, &user, &org, &id, b, &fed),
+            move |hub, (answer, news)| {
+                if let Some(news) = news {
+                    hub.publish_conversation_members(news);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {

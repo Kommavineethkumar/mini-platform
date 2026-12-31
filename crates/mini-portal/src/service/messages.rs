@@ -643,6 +643,12 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: ListQ) -> MiniResult
 /// caller's own address becomes a member, and the members they name are only for a channel they start. With federation on,
 /// mail and direct messages may name people outside the org, on this portal or another (`outside_members`).
 pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn, fed: &FedCtx) -> MiniResult<Value> {
+    Ok(start(tx, user, org_key, input, fed)?.0)
+}
+
+/// [`create`], with what to tell the people a new channel starts with: it is in their lists before anybody wrote there. A
+/// direct message says nothing until its first message, and whoever joins an open channel knows it already.
+pub fn start(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn, fed: &FedCtx) -> MiniResult<(Value, Option<PeopleChanged>)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let client_id = clean_client_id(input.client_id)?;
@@ -675,7 +681,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn
                     json!({"conversationId": c.id}),
                 ));
             }
-            return answer(tx, user, &c);
+            return Ok((answer(tx, user, &c)?, None));
         }
     }
     if members.len() > MAX_MEMBERS {
@@ -702,7 +708,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn
             if tx.conversation_add_member(&c.id, &from, now, 0)? {
                 audit(tx, Some(&org.id), Some(user), "conversation.join", "conversation", &c.id, json!({"address": from}))?;
             }
-            return answer(tx, user, &c);
+            return Ok((answer(tx, user, &c)?, None));
         }
     }
     let outside = outside_members(tx, &org, (input.kind, &scope, None), &members, &members, fed)?;
@@ -713,7 +719,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn
     }
     if let Some(key) = &dm_key {
         if let Some(c) = tx.conversation_by_dm_key(&org.id, key)? {
-            return answer(tx, user, &c);
+            return Ok((answer(tx, user, &c)?, None));
         }
     }
     let row = ConversationRow {
@@ -744,7 +750,9 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn
         &row.id,
         json!({"kind": row.kind, "scope": scope_json(&org.id, &row.scope), "members": members.len(), "open": row.open, "outside": outside.len()}),
     )?;
-    answer(tx, user, &row)
+    let news = (row.kind == ConversationKind::Channel && members.len() > 1)
+        .then(|| PeopleChanged { about: draft_of(&row, &user.id, 0, json!({"conversation": row.id})), out: Vec::new() });
+    Ok((answer(tx, user, &row)?, news))
 }
 
 /// `GET /orgs/{org}/conversations/{id}`.
@@ -757,7 +765,7 @@ pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<
 /// in its scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
 /// here too: `403 not_a_member`). Adding a member who is there, or removing one who is not, changes nothing. A direct
 /// message keeps its two members.
-pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<Value> {
+pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<(Value, Option<PeopleChanged>)> {
     let input = MembersIn { add: input.add.into_iter().map(|a| fed.localize(a)).collect(), remove: input.remove.into_iter().map(|a| fed.localize(a)).collect() };
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -823,10 +831,22 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
     for a in &remove {
         tx.conversation_remove_member(&conv.id, a)?;
     }
-    if !add.is_empty() || !remove.is_empty() {
-        audit(tx, Some(&org.id), Some(user), "conversation.members", "conversation", &conv.id, json!({"added": add.len(), "removed": remove.len()}))?;
+    if add.is_empty() && remove.is_empty() {
+        return Ok((answer(tx, user, &conv)?, None));
     }
-    answer(tx, user, &conv)
+    audit(tx, Some(&org.id), Some(user), "conversation.members", "conversation", &conv.id, json!({"added": add.len(), "removed": remove.len()}))?;
+    let now_in = tx.conversation_members(&conv.id)?;
+    let mut out: Vec<String> = remove.iter().filter(|a| a.is_local()).map(|a| a.owner().to_string()).collect();
+    out.retain(|u| !now_in.iter().any(|m| m.address.is_local() && m.address.owner() == u.as_str()));
+    out.dedup();
+    let news = PeopleChanged { about: draft_of(&conv, &user.id, conv.head, json!({"conversation": conv.id})), out };
+    Ok((answer(tx, user, &conv)?, Some(news)))
+}
+
+/// Who is in a conversation changed: told to everyone in it, and to whoever was taken out (`out`), who no longer hears it.
+pub struct PeopleChanged {
+    pub about: MessageDraft,
+    pub out: Vec<String>,
 }
 
 /// Takes somebody who leaves the org, and their bots, out of its channels: back later, perhaps as a guest, they are not in a

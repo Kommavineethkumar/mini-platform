@@ -561,6 +561,36 @@ fn the_creator_or_an_org_admin_changes_members_and_anyone_leaves() {
 }
 
 #[test]
+fn everyone_in_a_channel_hears_who_is_in_it_changed_and_so_does_whoever_was_taken_out() {
+    let p = start();
+    let c = crew(&p);
+    let lena = format!("user:{}", me(&p, &c.lena));
+    let heard = |t: &str| p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), t))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "conversation.members").cloned().collect::<Vec<_>>();
+    // Whoever is put in a new channel hears of it before anybody wrote there.
+    let (id, _) = channel(&p, &c);
+    let members = format!("{}/{id}/members", convs(&c));
+    assert_eq!((heard(&c.priya).len(), heard(&c.lena).len()), (1, 0));
+
+    // Somebody new hears it, though nothing was written yet, and so do the people who were there.
+    p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})));
+    let news = heard(&c.lena).pop().unwrap();
+    assert_eq!((&news["target"]["id"], &news["data"]), (&json!(id), &json!({"conversation": id})));
+    let there = heard(&c.priya).len();
+    // Nobody new, no news.
+    p.ok(p.post(&members, &c.rahul, json!({"add": [lena]})));
+    assert_eq!(heard(&c.priya).len(), there);
+
+    // Taken out, she hears that much and nothing more of it: not where it is, nor who did it. Afterwards it is not her news.
+    p.ok(p.post(&members, &c.rahul, json!({"remove": [lena]})));
+    let news = heard(&c.lena);
+    assert_eq!(news.len(), 1, "{news:?}");
+    assert_eq!(news[0]["data"], json!({"conversation": id}));
+    assert!(news[0]["workspaceId"].is_null() && news[0]["actorId"].is_null(), "{news:?}");
+    assert_eq!(heard(&c.priya).len(), there + 1);
+    assert!(heard(&c.outsider).is_empty());
+}
+
+#[test]
 fn whoever_may_change_who_is_in_a_channel_renames_it_for_everyone() {
     let p = start();
     let c = crew(&p);
