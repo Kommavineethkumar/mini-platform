@@ -813,7 +813,7 @@ pickCurrency.setAttribute("aria-label", "Currency");
 pickCurrency.addEventListener("change", () => {
   const to = pickCurrency.value;
   save("currency", to);
-  for (const t of CASH) for (const r of rows(t)) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
+  for (const t of CASH) for (const r of [...rows(t), ...TABLES[t].archived()]) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
   draw();
 });
 $("currency").append("Amounts are in", pickCurrency);
