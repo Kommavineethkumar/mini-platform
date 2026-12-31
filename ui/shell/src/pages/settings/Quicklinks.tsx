@@ -9,7 +9,11 @@ import { downloadText } from "./slowMomentLive";
 import { openUrl } from "../../state/openUrl";
 import { expandQuicklink, hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
-export interface QuicklinksProps { value: unknown; save: (key: string, value: unknown) => Promise<void> }
+export interface QuicklinksProps {
+  value: unknown; save: (key: string, value: unknown) => Promise<void>;
+  /** What is stored now: another window, or a file of settings, may have changed the list since this page read it. */
+  current?: () => Promise<unknown>;
+}
 
 type Draft = { title: string; url: string; icon?: string };
 /** A row as this editor holds it: its key stays with it while it is edited, so the row that is removed is the one that leaves. */
@@ -43,7 +47,7 @@ export function quicklinkError(d: Draft, all: readonly Draft[]): string | undefi
   return undefined;
 }
 
-export function QuicklinksEditor({ value, save }: QuicklinksProps) {
+export function QuicklinksEditor({ value, save, current }: QuicklinksProps) {
   const [rows, setRows] = useState<Held[]>(() => parseQuicklinks(value).map(held));
   const [status, setStatus] = useState("");
   const pendingName = useRef<{ row: Held; opener: HTMLButtonElement }>();
@@ -67,25 +71,61 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
 
   // What an import added can be taken out again, until something else is changed.
   const [undo, setUndo] = useState<ReadonlySet<string>>();
-  /** `said`: what to say once it is saved, in place of how many there are. Answers whether it is. */
-  const commit = async (next: Held[], inRow = false, said?: string): Promise<boolean> => {
+  /** The rows of the last change, and one save after the other. */
+  const latest = useRef(rows), turn = useRef<Promise<unknown>>();
+  /** What was added or taken out somewhere else since the list was read here comes into the rows, so a save does not undo it. */
+  const follow = async (read: () => Promise<unknown>): Promise<void> => {
+    const there = parseQuicklinks(await read()), was = parseQuicklinks(JSON.parse(stored.current));
+    const text = JSON.stringify(there), has = (list: readonly Quicklink[], x: Quicklink | undefined) => list.some((y) => JSON.stringify(y) === JSON.stringify(x));
+    if (text === stored.current) return;
+    const links = kept.current ?? new Map<string, Quicklink>();
+    // One changed here since stays, also when it was taken out there; a name that is taken here is this one's.
+    const stay = latest.current.filter((d) => { const l = links.get(d.key); return !(l && has(was, l) && !has(there, l) && has([l], link(d))); });
+    const more = there.filter((x) => !has(was, x) && !stay.some((d) => d.title.trim().toLowerCase() === x.title.toLowerCase())).map(held);
+    kept.current = new Map([...links, ...more.map((d) => [d.key, link(d)] as const)]);
+    stored.current = text;
+    if (!more.length && stay.length === latest.current.length) return;
+    const gone = new Set(latest.current.filter((d) => !stay.includes(d)).map((d) => d.key));
+    latest.current = [...stay, ...more];
+    // On the rows as they are by now: the person may be typing in the next one.
+    setRows((r) => [...r.filter((d) => !gone.has(d.key)), ...more]);
+  };
+  /** The list these rows make. One that is not finished counts as `waiting`, with what it had before. */
+  const toSave = (now: readonly Held[]) => {
     const links = new Map(kept.current);
     let waiting = 0;
-    for (const d of next) {
-      if (quicklinkError(d, next)) waiting++;
+    for (const d of now) {
+      if (quicklinkError(d, now)) waiting++;
       else if (d.title.trim() && d.url.trim()) links.set(d.key, link(d));
       else links.delete(d.key);
     }
-    const clean = parseQuicklinks(next.flatMap((d) => links.get(d.key) ?? []));
-    const now = JSON.stringify(clean);
-    if (now === stored.current) { setStatus(waiting && !inRow ? notYet(waiting) : ""); return true; }
-    try {
-      await save(QUICKLINKS_KEY, clean);
-      stored.current = now;
-      kept.current = links;
-      setStatus(said ?? `Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.${waiting && !inRow ? ` ${notYet(waiting)}` : ""}`);
-      return true;
-    } catch { setStatus("Mini could not save quicklinks."); return false; }
+    const clean = parseQuicklinks(now.flatMap((d) => links.get(d.key) ?? []));
+    return { clean, text: JSON.stringify(clean), links, waiting };
+  };
+  /** `said`: what to say once it is saved, in place of how many there are. Answers whether it is. */
+  const commit = (next: Held[], inRow = false, said?: string): Promise<boolean> => {
+    latest.current = next;
+    let over = false;
+    const job = async (): Promise<boolean> => {
+      try {
+        let to = toSave(latest.current);
+        if (current && to.text !== stored.current) { await follow(current); to = toSave(latest.current); }
+        const { clean, text, links, waiting } = to;
+        if (text === stored.current) { setStatus(waiting && !inRow ? notYet(waiting) : ""); return true; }
+        await save(QUICKLINKS_KEY, clean);
+        stored.current = text;
+        kept.current = links;
+        setStatus(said ?? `Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.${waiting && !inRow ? ` ${notYet(waiting)}` : ""}`);
+        return true;
+      } catch { setStatus("Mini could not save quicklinks."); return false; }
+      finally { over = true; }
+    };
+    const run = turn.current ? turn.current.then(job) : job();
+    // One with nothing to save is over at once, and nothing waits for it.
+    if (over) return run;
+    turn.current = run;
+    void run.then(() => { if (turn.current === run) turn.current = undefined; });
+    return run;
   };
   const edit = (i: number, patch: Partial<Draft>) => { setTyping(rows[i]?.key); setUndo(undefined); setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d))); };
   /** Leaving a field, or Return in the address: the address gets its https://, and what is finished is saved. */

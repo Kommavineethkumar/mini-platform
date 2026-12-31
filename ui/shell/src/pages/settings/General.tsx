@@ -11,7 +11,8 @@ import { surfaceAppFor } from "../../state/layoutModeModel";
 import { useAction } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { useCoreSettings } from "./core";
+import { api } from "../../api/client";
+import { getSetting, useCoreSettings } from "./core";
 import { MoreOptions, Setting, SettingGroup, SectionHead, useWanted } from "./SettingsUi";
 import { palettePins } from "../../frame/palette/pins";
 import { launcherSettings } from "../../state/launcherSettings";
@@ -36,6 +37,8 @@ import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
 import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { startTour } from "../../state/welcomeTour";
+
+const storedQuicklinks = async (): Promise<unknown> => getSetting<unknown>(await api.coreSettings(), "palette.quicklinks", []);
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -146,7 +149,7 @@ export function General(props: PageProps) {
                 <div class="ti">Quicklinks</div>
                 <div class="su">Open a site from {formatShortcut("Mod+K")} by name; {"{query}"} searches it.</div>
               </div>
-              <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
+              <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} current={storedQuicklinks} />
             </div>
           </SettingGroup>
           {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
