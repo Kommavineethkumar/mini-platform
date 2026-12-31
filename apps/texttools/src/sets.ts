@@ -14,7 +14,7 @@ export function nameProblem(name: string, others: readonly StepSet[]): string | 
   return same ? `You already have steps called “${same.name}”. Choose another name.` : null;
 }
 /** A step without what says nothing, so that two that do the same are the same. */
-const bare = (s: Step): Step => ({ do: s.do, ...(s.do === "keep" || s.do === "replace" ? { find: s.find ?? "", ...(s.do === "replace" ? { with: s.with ?? "" } : {}), ...(s.wholeWords ? { wholeWords: true } : {}) } : {}) });
+const bare = (s: Step): Step => ({ do: s.do, ...(s.do === "keep" || s.do === "replace" || s.do === "add" ? { find: s.find ?? "", ...(s.do !== "keep" ? { with: s.with ?? "" } : {}), ...(s.wholeWords ? { wholeWords: true } : {}) } : {}) });
 export const sameSteps = (a: readonly Step[], b: readonly Step[]): boolean => JSON.stringify(a.map(bare)) === JSON.stringify(b.map(bare));
 /** "Tidy spaces, Sort A to Z and 2 more". */
 export function stepsLine(steps: readonly Step[], shown = 3): string {

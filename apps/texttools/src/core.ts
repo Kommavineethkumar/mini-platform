@@ -7,9 +7,9 @@ export const TEXT_MAX = 200_000;
 export const STEPS_MAX = 20;
 export const FIND_MAX = 500;
 
-export const STEP_NAMES = ["spaces", "blank", "join", "straight", "curly", "sort", "flip", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace"] as const;
+export const STEP_NAMES = ["spaces", "blank", "join", "straight", "curly", "sort", "flip", "unique", "number", "unmark", "comma", "split", "keep", "add", "sentence", "title", "upper", "lower", "replace"] as const;
 export type StepName = (typeof STEP_NAMES)[number];
-export interface Step { do: StepName; /** What to look for, for `keep` and `replace`. */ find?: string; with?: string; wholeWords?: boolean }
+export interface Step { do: StepName; /** What to look for, for `keep` and `replace`; for `add`, what comes in front of each line. */ find?: string; /** What comes in its place; for `add`, what comes behind each line. */ with?: string; wholeWords?: boolean }
 export type Group = "Tidy" | "Lines" | "Letters";
 
 export interface Tool { do: StepName; title: string; /** One plain line: what comes out. */ sub: string }
@@ -44,6 +44,7 @@ const short = (s: string, max = 24): string => { const all = [...s]; return all.
 export function stepTitle(s: Step): string {
   const find = short(s.find ?? "");
   if (s.do === "keep") return `Only lines with “${find}”`;
+  if (s.do === "add") return `Add ${[s.find && `“${find}” in front`, s.with && `“${short(s.with)}” behind`].filter(Boolean).join(" and ")}`;
   if (s.do === "replace") return `${s.with ? `Replace “${find}” with “${short(s.with)}”` : `Remove “${find}”`}${s.wholeWords ? ", whole words" : ""}`;
   return TITLES.get(s.do) ?? s.do;
 }
@@ -52,7 +53,8 @@ export function stepTitle(s: Step): string {
 export function stepProblem(s: Step): string | null {
   if (!STEP_NAMES.includes(s.do)) return `There is no step called “${short(String(s.do))}”. The steps are: ${STEP_NAMES.join(", ")}.`;
   if ((s.do === "keep" || s.do === "replace") && !s.find) return s.do === "keep" ? "Say which words the lines you keep should have." : "Say what to find.";
-  if ((s.find?.length ?? 0) > FIND_MAX || (s.with?.length ?? 0) > FIND_MAX) return `Keep what you find and what you put there under ${FIND_MAX} characters.`;
+  if (s.do === "add" && !s.find && !s.with) return "Say what to add in front of each line, behind it, or both.";
+  if ((s.find?.length ?? 0) > FIND_MAX || (s.with?.length ?? 0) > FIND_MAX) return `Keep each of the words you give under ${FIND_MAX} characters.`;
   return null;
 }
 
@@ -230,6 +232,7 @@ export function applyStep(t: string, s: Step, lang?: string): string {
     case "comma": return comma(t);
     case "split": return split(t);
     case "keep": { const f = new RegExp(finder(s.find ?? "", s.wholeWords).source, "iu"); return linesOf(t).filter((l) => f.test(l)).join("\n"); }
+    case "add": return mapLines(t, (l) => (l.trim() ? `${s.find ?? ""}${l}${s.with ?? ""}` : l));
     case "sentence": return sentence(t, lang);
     case "title": return title(t, lang);
     case "upper": return upper(t, lang);
