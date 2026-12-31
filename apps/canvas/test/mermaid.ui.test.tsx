@@ -134,6 +134,17 @@ describe("pasting Mermaid onto the board", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("lands beside what is there already, never on top of it", async () => {
+    await mount();
+    expect(await paste(FLOW)).toBe(true);
+    expect(await paste(FLOW)).toBe(true);
+    const made = await boxes();
+    expect(made).toHaveLength(6);
+    for (const [i, a] of made.entries()) for (const b of made.slice(i + 1)) {
+      expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, `${a.text} over ${b.text}`).toBe(false);
+    }
+  });
+
   it("turns a mind map into boxes joined parent to child", async () => {
     await mount();
     expect(await paste("mindmap\n  root((Plan))\n    Build\n    Ship")).toBe(true);

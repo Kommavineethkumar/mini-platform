@@ -51,6 +51,7 @@ import { labelNudged, nudgesLabel } from "./connector";
 import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
+import { clearSpot } from "./clearSpot";
 import { Layout } from "./spatial";
 import { keepStrays } from "./strays";
 import { orderOps, type OrderSide } from "./stacking";
@@ -2360,7 +2361,7 @@ export function App() {
     selection: () => selRef.current, layout: () => store.current, stage: () => stageRef.current,
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
     viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
-    held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { if (thingsHere.current?.paste(data.getData("text/plain"), at)) return true; const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
+    held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { if (thingsHere.current?.paste(data.getData("text/plain"), at)) return true; const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed, true); },
     // Rows and columns become a table. With notes from a list on, pasted cells are notes, as that switch says.
     addTable: (data, at) => {
       if (listNotesOn && !data.getData("text/html")) return false;
@@ -2730,7 +2731,7 @@ export function App() {
     if (missed.length) setToast(missedWords(missed, files.length));
   };
   /** Links pasted or dropped. One address pasted with one shape of words picked that came from nowhere becomes where that shape came from. */
-  const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean): boolean => {
+  const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean, clear = false): boolean => {
     const most = pages.on ? PAGES_MAX : LINKS_MAX;
     if (links.length > most) { setToast(`Canvas takes ${most} links at a time. Paste them in parts.`); return true; }
     const [link] = links, [id, more] = selRef.current, s = id && store.current.doc.get(id);
@@ -2739,9 +2740,9 @@ export function App() {
       if (source && commit([{ op: "update", id, patch: { source } }])) sayDone(`This now opens ${siteOf(link.url)}. Undo takes the link off.`, true);
       return true;
     }
-    if (!pages.on) return putDown(linkCards(links), at, linksWords(links.length));
-    pages.mine(links.flatMap((l) => { const from = linkSource(l); return from?.kind === "page" ? [from.url] : []; }));
-    const done = putDown(pageCards(links), at, pagesWords(links.length)), b = boundsOfAll(store.current, selRef.current), stage = stageRef.current, v = vpRef.current;
+    const cards = (pages.on ? pageCards : linkCards)(links), size = clear && boundsOfAll(new Layout(cards.doc), cards.top), spot = size ? clearSpot(store.current, at, size) : at;
+    if (pages.on) pages.mine(links.flatMap((l) => { const from = linkSource(l); return from?.kind === "page" ? [from.url] : []; }));
+    const done = putDown(cards, spot, (pages.on ? pagesWords : linksWords)(links.length)), b = boundsOfAll(store.current, selRef.current), stage = stageRef.current, v = vpRef.current;
     // All of them in sight, so the person sees what came.
     if (b && stage?.clientWidth && !(b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + stage.clientWidth / v.zoom && b.y + b.h <= v.y + stage.clientHeight / v.zoom)) easeTo(viewToShow(b, stage.clientWidth, stage.clientHeight, v, ZOOM_MIN, 1));
     return done;
@@ -3559,7 +3560,7 @@ export function App() {
   usePageDrop({
     open: !!room && roomBoard === copyBoard && rs.status !== "loading",
     state: () => ({ readOnly, past: past.open, presenting: !!nav.presenting, busy: mode.current.kind !== "idle" }),
-    put: ({ pages, at }) => { putLinks(pages, pastePoint(stageRef.current, vpRef.current, at ?? null), false); },
+    put: ({ pages, at }) => { putLinks(pages, pastePoint(stageRef.current, vpRef.current, at ?? null), false, !at); },
     rows: things.rowsInto, putRows: (rows, at) => things.takeRows(rows, at ? pastePoint(stageRef.current, vpRef.current, at) : null),
   });
   const boardTalk = useBoardAsk({

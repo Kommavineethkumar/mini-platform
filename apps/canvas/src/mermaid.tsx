@@ -17,6 +17,7 @@ import { TEXT_SIZE, type Measure } from "./graph/measure";
 import type { MermaidImportProps } from "./MermaidImport";
 import { lateView } from "./late";
 import { boardMermaid, copyWords, costWords, placeMermaid, readMermaid, type MermaidRead } from "./mermaidBoard";
+import { clearSpot } from "./clearSpot";
 import { frameAt, toLocal, type DocOp, type ParentId, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Pt, Viewport } from "./tools";
@@ -94,15 +95,19 @@ export function useMermaid(host: MermaidHost): Mermaid {
     return { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
   };
 
-  const prepare = (read: Diagram, at: Pt) => {
+  const prepare = (read: Diagram, aim: Pt) => {
     const h = live.current;
     if (!h.ready || h.readOnly) return;
+    let at = aim;
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
     const placeIn = (parent: ParentId) => placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
     const inFrame = placeIn(parent), placed = inFrame.ok && !insideFrame(world.doc, parent, inFrame.bounds) ? placeIn("root") : inFrame;
     if (!placed.ok) { h.say(placed.message, false); return; }
+    // Beside what stands there already, never over it.
+    at = clearSpot(world, aim, placed.bounds);
+    if (at !== aim) { const clear = placeIn("root"); if (clear.ok) return clear; }
     return placed;
   };
   const tellAdded = (h: MermaidHost, read: Diagram, placed: Extract<PlaceResult, { ok: true }>, from = " from Mermaid", later = false) => {
