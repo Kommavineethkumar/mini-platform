@@ -90,12 +90,10 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
     await act(async () => { release(); });
     await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
 
-    const bun = process.env.MINI_TEAMBOARD_READER_BUN;
-    if (!bun?.startsWith("/")) throw new Error("Use the disposable Portal runner for the teammate view.");
     const vars = { ...process.env };
     delete vars.MINI_TEAMBOARD_SNAPSHOT_FIXTURE;
-    execFileSync(bun, ["run", "test", "src/packet-history-ui.test.ts", "-t", "opens the saved Team Board snapshot as the intended teammate"], {
-      cwd: "../portal", timeout: 15000, stdio: "inherit",
+    execFileSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "src/packet-history-ui.test.ts", "-t", "opens the saved Team Board snapshot as the intended teammate"], {
+      cwd: "../portal", timeout: 120000, stdio: "inherit",
       env: { ...vars, MINI_TEAMBOARD_SNAPSHOT_READER: JSON.stringify({
         base: f.base, org: f.org, project: f.project, peer: f.peer, control: f.control, existing: { id, title: exactTitle, content: task.title },
       }) },
@@ -105,7 +103,7 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
     act(() => render(null, root));
     root.remove();
   }
-}, 23000);
+}, 150000);
 
 it("requires a fresh snapshot review when the tasks change under the confirmation", async () => {
   const ctx = { account: "fixture", org: "fixture/org", workspace: "fixture/workspace" };

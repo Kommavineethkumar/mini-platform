@@ -123,6 +123,7 @@ let reviews = 0;
 const host = document.createElement("div");
 document.body.append(host);
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const turns = flush;
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const key = async (k: string, target: Element) => { await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
 function need<T>(v: T | null | undefined, what: string): T {
@@ -485,7 +486,7 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   const scope = { account: "acct", org: `acct/${org}`, workspace: `acct/${ws}` };
   const proposalGoal = "Use a smaller pilot";
   let stored: unknown;
-  let shared = false;
+  let shared = false, asked = 0;
   const request = sdk.mini.portal.request;
   const remote = (method: string, path: string, body: unknown) => new Promise((resolve, reject) => {
     const uri = new URL(`/portal/v1/${path}`, base);
@@ -519,7 +520,8 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
     throw new Error(`Unexpected ${method} ${path}`);
   };
   request.mockImplementation(async (_account: string, method: string, path: string, body: unknown) => {
-    const answer = await (base ? remote(method, path, body) : mocked(method, path, body));
+    asked++;
+    const answer = await (base ? remote(method, path, body) : mocked(method, path, body)).finally(() => { asked--; });
     if (method === "POST" && path.endsWith("/goal-proposals")) {
       stored = answer;
       throw new Error("Lost goal proposal confirmation");
@@ -531,6 +533,9 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
     return answer;
   });
   const { Portfolio } = await import("../src/Portfolio");
+  // A real Portal takes longer to answer than a few turns.
+  const flush = async () => { do await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); while (asked > 0); await turns(); };
+  const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
   const show = async () => {
     await act(async () => { render(h(Portfolio, { ctx: scope }), host); });
     await flush();

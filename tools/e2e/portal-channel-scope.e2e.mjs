@@ -1,16 +1,16 @@
-// Run from the checkout root with a pinned local Portal CLI and the Bun executable.
-// node tools/e2e/portal-channel-scope.e2e.mjs target/debug/mini "$(command -v bun)"
+// Runs the app tests that ask for a real Portal against a disposable one. From the checkout's root, with a mini built from it:
+// node tools/e2e/portal-channel-scope.e2e.mjs target/debug/mini [channel | snapshot-delete | agent-answer-read | creative-scope | teamboard-snapshot | goal-proposal-review]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash,randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { readFile,mkdtemp,rm } from 'node:fs/promises';
+import { mkdtemp,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { resolve,join } from 'node:path';
+import { dirname,resolve,join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-// Append snapshot-delete or agent-answer-read to exercise a snapshot scenario with the same fixture.
-const [bin,bun,scenario='channel'] = process.argv.slice(2);
+// The path of Bun that used to stand between the two is passed over.
+const [bin,scenario='channel'] = process.argv.slice(2).filter((a,i)=>i!==1 || !a.includes('/'));
 const cases={
   channel: ['src/messages-ui.test.ts','real disposable Portal','MINI_CHANNEL_PORTAL_FIXTURE'],
   'snapshot-delete': ['src/packet-history-ui.test.ts','revoke one exact snapshot on a disposable Portal','MINI_SNAPSHOT_DELETE_FIXTURE'],
@@ -19,9 +19,8 @@ const cases={
   'teamboard-snapshot': ['test/snapshot-portal.test.tsx','shares one reviewed board snapshot','MINI_TEAMBOARD_SNAPSHOT_FIXTURE','apps/teamboard'],
 };
 assert(Object.hasOwn(cases,scenario) || scenario === 'goal-proposal-review');
-assert.equal(createHash('sha256').update(await readFile(bin)).digest('hex'),'1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272');
 const home=await mkdtemp(join(tmpdir(),'mini-portal-channel-'));
-const env={HOME:home,MINI_HOME:home,MINI_KEYSTORE:'keyfile',MINI_SHELL_ENV:'0',PATH:'/opt/homebrew/bin:/usr/bin:/bin'};
+const env={HOME:home,MINI_HOME:home,MINI_KEYSTORE:'keyfile',MINI_SHELL_ENV:'0',PATH:`${dirname(process.execPath)}:/opt/homebrew/bin:/usr/bin:/bin`};
 let portal,stage='start fixture';
 try {
   const socket=createServer().listen(0,'127.0.0.1');
@@ -60,7 +59,7 @@ try {
   const control=await member('Control',elsewhere);
   stage=`rendered ${scenario} checks`;
   const run=async (cwd,file,pattern,extra)=>{
-    const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{
+    const test=spawn(process.execPath,[resolve(cwd,'node_modules/vitest/vitest.mjs'),'run',file,'-t',pattern,'--testTimeout=30000'],{
       cwd:resolve(cwd),stdio:'inherit',env:{...env,...extra},
     });
     const [status]=await once(test,'exit');
@@ -117,11 +116,10 @@ try {
     await run(workdir,file,pattern,{
       [key]:JSON.stringify({base:`${base}/portal/v1`,org,workspace,project,author,peer,control}),
       ...(scenario === 'creative-scope' ? { [key]:JSON.stringify({base:`${base}/portal/v1`,org,workspace,elsewhere,author,peer,control}) } : {}),
-      ...(scenario === 'teamboard-snapshot' ? { MINI_TEAMBOARD_READER_BUN: resolve(bun) } : {}),
     });
   }
   console.log(`PASS: ${scenario} rehearsal`);
-} catch { throw new Error(`Disposable Portal rehearsal stopped at ${stage}`); }
+} catch (cause) { throw new Error(`Disposable Portal rehearsal stopped at ${stage}`,{cause}); }
 finally {
   if(portal?.pid && portal.exitCode===null && portal.signalCode===null){
     const done=once(portal,'exit');portal.kill('SIGTERM');

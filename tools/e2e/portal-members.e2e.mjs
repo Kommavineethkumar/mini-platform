@@ -323,8 +323,10 @@ await check("limits: a JSON body over the cap is 413 with a JSON error; a packag
   try { const r = await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { Authorization: `Bearer ${who.op.token}` }, body: form(60 * 1024 * 1024) }); huge = r.status; }
   catch (e) { huge = `reset (${e.cause?.code ?? e.message})`; }
   must(huge === 413 || huge === 400 || String(huge).startsWith("reset"), `60 MB upload gave ${huge}`);
-  // a socket the portal closed on the oversized upload may still sit in the client's pool: retry on a fresh one
-  const small = async (headers) => { for (let i = 0; ; i++) { try { return await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { ...headers, connection: "close" }, body: form(1024) }); } catch (e) { if (i >= 3) throw e; await sleep(200); } } };
+  // Written as one piece: with the form in parts after its headers, the portal has refused it and closed before the last part, and the
+  // client sees that instead of the answer. A socket closed on the oversized upload may still sit in the client's pool: asked again.
+  const whole = new Response(form(1024)), type = whole.headers.get("content-type"), bytes = new Uint8Array(await whole.arrayBuffer());
+  const small = async (headers) => { for (let i = 0; ; i++) { try { return await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { ...headers, "content-type": type }, body: bytes }); } catch (e) { if (i >= 3) throw e; await sleep(200); } } };
   const anon = await small({});
   must(anon.status === 401, `unauthenticated upload: ${anon.status}`);
   const member = await small({ Authorization: `Bearer ${who.Bob.token}` });

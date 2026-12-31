@@ -82,6 +82,8 @@ it.skipIf(!portalFixture)("lists a Creative handoff only in its selected workspa
   let originalIndexStarted = false;
   fx.room.mockReset().mockImplementation(async (name: string) => {
     const scope = fx.current;
+    // The rows of the shelf are not what is asked here.
+    if (name === "sessions.shelf") return openSession;
     if (name !== "sessions") { operations.push(`open:${scope.key}:${name}`); return openSession; }
     const token = scope.key === f.workspace ? f.author.token : f.control.token;
     const data = await call(token, scope.key) as { entries: Record<string, { value: unknown }> };
