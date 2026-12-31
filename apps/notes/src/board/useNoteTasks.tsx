@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useMemo, useRef } from "preact/hooks";
 import { dayOf, type Todo } from "../todos/model";
 import { OnTasks, openOnBoard, useOnBoard } from "../ui/OnTasks";
 import type { Mode, Ref } from "../ui/types";
@@ -45,7 +45,8 @@ export function useNoteTasks({ noteId, createdAt, text, draft, mode, taRef, fixe
   const move = async (run: () => ReturnType<typeof finishThere>) => { const { moved, no } = await run(); if (no) mini.ui.toastError(no); await look(); return moved; };
   const ticked = said && new Set(taskLines(draft).flatMap((l) => (l.done ? [l.line] : [])));
   const open = said && ticked?.size ? [...tasksOnLines(draft, said.on.tasks, said.sent, dayOf(new Date()))].flatMap(([line, t]) => (!t.done && ticked.has(line) ? [t] : [])) : [];
-  const todo = taskLines(text).filter((l) => !l.done), onBoard = said && todo.length ? tasksOnLines(text, said.on.tasks, said.sent, dayOf(new Date())) : null;
+  // `text` stands still while the person types, so a long note is not read through again at each letter.
+  const todo = useMemo(() => taskLines(text).filter((l) => !l.done), [text]), onBoard = said && todo.length ? tasksOnLines(text, said.on.tasks, said.sent, dayOf(new Date())) : null;
   return {
     unsent: todo.filter((l) => !onBoard?.has(l.line)).length,
     ...(lines.draw ? { lineEnd: lines.draw } : {}),
