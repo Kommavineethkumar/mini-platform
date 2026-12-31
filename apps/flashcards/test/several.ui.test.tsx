@@ -128,6 +128,13 @@ describe("finding and ordering", () => {
     const card = (id: string, lapses: number, ease: number) => ({ id, front: id, back: "b", plan: { ...NEW_PLAN, lapses, ease } });
     expect(ordered([card("a", 0, 2.5), card("b", 2, 2.5), card("c", 0, 1.9), card("d", 2, 1.7)], "hard").map((c) => c.id)).toEqual(["d", "b", "c", "a"]);
   });
+  it("puts them A to Z by their number and without looking at capitals, and asks no language anew for every two", () => {
+    const card = (front: string) => ({ id: front, front, back: "b", plan: NEW_PLAN }), asked = vi.spyOn(String.prototype, "localeCompare");
+    try {
+      expect(ordered(["word 10", "Word 2", "étage", "apple"].map(card), "az").map((c) => c.id)).toEqual(["apple", "étage", "Word 2", "word 10"]);
+      expect(asked).not.toHaveBeenCalled();
+    } finally { asked.mockRestore(); }
+  });
 });
 
 describe("a list with the answer first", () => {
