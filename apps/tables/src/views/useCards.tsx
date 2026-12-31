@@ -92,7 +92,7 @@ export function useCards(p: ViewProps, root: RefObject<HTMLElement>, { deck, by,
   const targets = lanes.some((l) => !l.key) || by < 0 ? lanes : [...lanes, { key: "", label: "", name: `No ${column?.name ?? ""}`, rows: [] }];
   return {
     acts, held, movable, adds, put, cannot, add, tell, focusOn: (row) => lookAt(row, true),
-    line: still === "say" && <div class="vb-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so cards can't be moved here.` : !shown.formulas ? `${column?.name ?? "This"} is joined with other rows in Excel there, so its card can't be moved.` : `A formula works out ${column?.name ?? "this"} for that row, so its card can't be moved.`}</span><button type="button" class="vb-link" onClick={() => setStill("said")}>OK</button></div>,
+    line: still === "say" && <div class="vb-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so cards can't be moved here.` : rows.some((r) => shown.joined?.(r, by)) ? `${column?.name ?? "This"} is joined with other rows in Excel there, so its card can't be moved.` : `A formula works out ${column?.name ?? "this"} for that row, so its card can't be moved.`}</span><button type="button" class="vb-link" onClick={() => setStill("said")}>OK</button></div>,
     over: <>
       <span id="rc-keys" class="sr-only">Alt with the left or right arrow key moves it. Shift+F10 has more.</span>
       <span class="sr-only" role="status">{told}</span>
