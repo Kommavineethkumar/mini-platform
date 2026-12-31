@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
-import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, canOpenSection, roleChangeReview, type OrgRole } from "../perms";
+import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, canOpenSection, mayChangeMember, roleChangeReview, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession, type Session } from "../session";
 import { accessChangedFirst, bare, badEmails, fmtDate, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
@@ -166,7 +166,9 @@ export function Members() {
     if (saved) setOpened((o) => (o?.userId === m.userId ? { ...o, role: next } : o));
   };
 
-  const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
+  /** Nobody changes themself here, and only an owner changes an owner. */
+  const mayChange = (m: Member) => m.userId !== s.me.user.id && mayChangeMember(s.role, s.isOperator, m.role);
+  const roleCell = (m: Member) => manage && m.status === "active" && mayChange(m)
     ? <RoleSelect label={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const removeNow = async (m: Member) => {
@@ -174,14 +176,14 @@ export function Members() {
     await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
   };
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
-  const actions = (m: Member) => m.userId === s.me.user.id ? null : (
+  const actions = (m: Member) => !mayChange(m) ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" label={`Reset password of ${m.name || m.email}`} onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
     </span>);
   /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
-  const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
+  const narrowActions = (m: Member) => !mayChange(m) ? null : (
     <span class="portal-rowacts mem-acts">
       {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <MoreMenu label={`More for ${m.name || m.email}`} items={[
@@ -190,7 +192,7 @@ export function Members() {
       ]} />
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
-  const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
+  const restoreButton = (m: Member) => !mayChange(m) ? <span class="muted">Only an owner can restore an owner</span> : <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   /** The links made since this page was opened, by invitation. The portal gives a link once, so a reload forgets them. */
   const [madeLinks, setMadeLinks] = useState<{ generation: typeof inviteGeneration; links: Record<string, MadeLink> }>();
   const links = madeLinks?.generation === inviteGeneration ? madeLinks.links : {};

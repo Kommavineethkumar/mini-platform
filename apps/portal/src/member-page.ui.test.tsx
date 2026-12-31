@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const HOUR = 3_600_000;
-const world = vi.hoisted(() => ({ role: "owner", benRole: "member", setRole: vi.fn(), go: vi.fn(), audit: vi.fn(), approve: vi.fn(), revoke: vi.fn(), badges: vi.fn(), tablet: "pending", phone: "" }));
+const world = vi.hoisted(() => ({ role: "owner", isOperator: false, benRole: "member", setRole: vi.fn(), go: vi.fn(), audit: vi.fn(), approve: vi.fn(), revoke: vi.fn(), badges: vi.fn(), tablet: "pending", phone: "" }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   memberPage: async () => ({ rows: [{ userId: "u1", name: "Uma", email: "u1@x.test", role: "owner", status: "active" }, { userId: "ben", name: "Ben", email: "ben@x.test", role: world.benRole, status: "active" }], nextCursor: null }),
@@ -19,7 +19,7 @@ vi.mock("./portal", async (orig) => ({
     { id: "d3", userId: "u1", name: "Uma's laptop", os: "macos", miniVersion: "1", status: "approved", lastSeenAt: Date.now() }],
 }));
 vi.mock("./session", () => ({ useLive: () => {}, useSession: () => ({
-  account: "acct", people: [], isAdmin: world.role === "owner", role: world.role, nav: { section: "members", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
+  account: "acct", people: [], isAdmin: world.role === "owner" || world.role === "admin", role: world.role, isOperator: world.isOperator, nav: { section: "members", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
   org: { id: "org_1", name: "Acme", role: world.role, workspaces: [] }, nameOf: () => "Someone", go: world.go, refreshBadges: world.badges, reloadPeople: async () => {},
 }) }));
 vi.mock("./sections/BetweenYou", () => ({ BetweenYou: () => null }));
@@ -29,7 +29,7 @@ const { Members } = await import("./sections/Members");
 const { ConfirmHost, ToastHost } = await import("./kitx");
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => {
-  world.role = "owner"; world.benRole = "member"; world.tablet = "pending"; world.phone = "";
+  world.role = "owner"; world.isOperator = false; world.benRole = "member"; world.tablet = "pending"; world.phone = "";
   world.approve.mockImplementation(async () => { world.tablet = "approved"; });
   world.revoke.mockImplementation(async () => { world.tablet = "revoked"; });
   world.audit.mockResolvedValue([{ id: "a1", at: Date.now() - 2 * HOUR }]);
@@ -155,4 +155,22 @@ it("does not take back a role that another admin gave meanwhile: it says which, 
   await vi.waitFor(() => expect(document.body.textContent).toContain("Not done: a teammate changed this first. Ben is an admin now."));
   expect(world.setRole).toHaveBeenCalledExactlyOnceWith("org_1", "ben", "approver", "member");
   await vi.waitFor(() => expect(roles()?.value).toBe("admin"));
+});
+
+/** An admin is not asked to try what the portal refuses them (`guard_owner_removal`, `set_member_role` in service/orgs.rs). */
+it("offers an admin no change to an owner, and no Owner to give; an owner and whoever runs the portal have both", async () => {
+  const open2 = async (role: string, isOperator: boolean, ben: string) => {
+    await act(async () => { render(null, root); });
+    world.role = role; world.isOperator = isOperator; world.benRole = ben;
+    await open("Ben");
+    const row = [...root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("ben@"));
+    return { inRow: [...(row?.querySelectorAll("button, select") ?? [])].length > 0, choices: [...(roles()?.options ?? [])].map((o) => o.value),
+      offboard: [...(sheet()?.querySelectorAll("button") ?? [])].some((b) => b.textContent === "Offboard") };
+  };
+  const none = { inRow: false, choices: [], offboard: false }, all = ["owner", "admin", "approver", "developer", "member", "guest"];
+  expect(await open2("admin", false, "owner")).toEqual(none);
+  expect(sheet()?.textContent).toContain("RoleOwner");
+  expect(await open2("admin", false, "member")).toEqual({ inRow: true, choices: all.slice(1), offboard: true });
+  expect(await open2("owner", false, "owner")).toEqual({ inRow: true, choices: all, offboard: true });
+  expect(await open2("admin", true, "owner")).toEqual({ inRow: true, choices: all, offboard: true });
 });

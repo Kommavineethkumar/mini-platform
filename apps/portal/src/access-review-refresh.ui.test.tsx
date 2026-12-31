@@ -104,3 +104,19 @@ it("leaves the reason box under the keyboard while the rest of the organisation 
     request.mockReset();
   }
 });
+
+it("offers an admin no Remove for an owner in a review of the organisation, as the portal refuses it", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const person = (userId: string, role: string) => ({ userId, name: userId, email: `${userId}@fixture.test`, role, decision: null });
+  const review = { id: "owners", orgId: "org", scopeKind: "org", status: "open", createdAt: 1, title: "Owners too", items: [person("olga", "owner"), person("mo", "member")] };
+  request.mockImplementation(async (_account, _method, path) => (path === "/access-reviews/owners" ? review : { reviews: [review] }));
+  setAccount("fixture");
+  await act(() => render(h(AccessReviews, { org: "org" }), root));
+  const find = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  await vi.waitFor(() => expect(root.textContent).toContain("Owners too"));
+  await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Owners too"))?.click(); });
+  await vi.waitFor(() => expect(find("Keep olga")).toBeTruthy());
+  expect([!!find("Remove olga"), !!find("Remove mo")]).toEqual([false, true]);
+  act(() => render(null, root));
+  root.remove();
+});

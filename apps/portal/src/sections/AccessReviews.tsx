@@ -6,7 +6,7 @@ import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, Who, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes } from "../governance";
-import { ROLE_LABEL, type OrgRole } from "../perms";
+import { ROLE_LABEL, mayChangeMember, type OrgRole } from "../perms";
 import { bare, fmtDate, plural } from "../util";
 import type { AccessReview, AccessReviewItem, ReviewDecision } from "../types";
 import { Rows } from "../moves";
@@ -187,7 +187,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
                   {open && (
                     <span style={{ display: "inline-flex", gap: "var(--sp-2)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => beginDecision(i, "keep")} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
-                      <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => beginDecision(i, "remove")} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
+                      {(r.scopeKind === "workspace" || mayChangeMember(s.role, s.isOperator, i.role)) && <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => beginDecision(i, "remove")} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>}
                     </span>
                   )}
                 </li>

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, Who, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
-import { ROLE_LABEL, can, type OrgRole } from "../perms";
+import { ROLE_LABEL, can, mayChangeMember, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { bare, fmtDate, fmtTime, whenOptions } from "../util";
@@ -54,7 +54,7 @@ export function Offboarding() {
                 <TableRows lead keys={eligible.map((m) => m.userId)}><Table label="Members who can be offboarded" rows={eligible} columns={[
                   { key: "who", title: "Person", render: (m) => narrow ? <div class="portal-cell"><b>{m.name || m.email}</b><span class="muted">{[m.name ? m.email : "", role(m)].filter(Boolean).join(" · ")}</span></div> : <Who name={m.name || m.email} sub={m.email} /> },
                   ...(narrow ? [] : [{ key: "role", title: "Role", width: 130, render: role }]),
-                  { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
+                  { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => !manage ? null : mayChangeMember(s.role, s.isOperator, m.role) ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : <span class="muted">Only an owner can</span> },
                 ]} /></TableRows>
               )}
             </div>

@@ -9,7 +9,7 @@ import { ShowMore } from "../fold";
 import { Async, StatusPill, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { devicesOf, lastActive } from "../lastActive";
 import { waitingWords } from "../sla";
-import { ORG_ROLES, ROLE_LABEL, type OrgRole } from "../perms";
+import { ORG_ROLES, ROLE_LABEL, mayChangeMember, type OrgRole } from "../perms";
 import type { Device, Member, Person } from "../types";
 import { approvedAllWords, sameNameInUse } from "../waitingDevices";
 import { useSession } from "../session";
@@ -32,6 +32,7 @@ export interface MemberManage {
 }
 
 export function MemberPage({ org, member, onClose, onSaved, manage }: { org: string; member: Member; onClose: () => void; onSaved: () => Promise<unknown>; manage?: MemberManage }) {
+  const s = useSession();
   const [id, setId] = useState(member.userId);
   const dir = useResource(() => api.people(org), [org]);
   const people = dir.data ?? [];
@@ -45,17 +46,17 @@ export function MemberPage({ org, member, onClose, onSaved, manage }: { org: str
   const row = manage?.rowOf(person.userId);
   // What was just saved is in the row, or in the person the page was opened with, before the directory has it.
   const role = String(row?.role ?? (person.userId === member.userId ? member.role : person.role) ?? "");
-  const mayChange = !!manage && row?.status === "active" && row.userId !== manage.selfId;
+  const mayChange = !!manage && row?.status === "active" && row.userId !== manage.selfId && mayChangeMember(s.role, s.isOperator, role);
   return <PersonSheet key={person.userId} person={{ ...person, role }} people={people} onOpen={(p) => setId(p.userId)} onClose={onClose}
     onSaved={async () => { await Promise.all([dir.reload(), onSaved()]); }}
     access={manage && <Access org={org} person={person} row={mayChange ? row : undefined} role={role} manage={manage} />}
     leaving={mayChange && row ? <Button onClick={() => manage.onOffboard(row)}>Offboard</Button> : undefined} />;
 }
 
-/** The list of roles. A change is asked about first; after a "no" it goes back to the role the person has. */
+/** The list of roles they can be given: Owner only by an owner. A change is asked about first; after a "no" it goes back to the role the person has. */
 export function RoleSelect({ label, value, width, disabled, onChange }: { label: string; value: string; width: number; disabled: boolean; onChange: (next: string) => Promise<unknown> }) {
-  const [, redraw] = useState(0);
-  return <Select ariaLabel={label} width={width} value={value} disabled={disabled} options={ORG_ROLES.map((r) => ({ value: r as string, label: ROLE_LABEL[r] }))}
+  const s = useSession(), [, redraw] = useState(0);
+  return <Select ariaLabel={label} width={width} value={value} disabled={disabled} options={ORG_ROLES.filter((r) => mayChangeMember(s.role, s.isOperator, r)).map((r) => ({ value: r as string, label: ROLE_LABEL[r] }))}
     onChange={(next) => void onChange(next).finally(() => redraw((n) => n + 1))} />;
 }
 

@@ -43,6 +43,11 @@ export function roleChangeReview(name: string, from: string, to: string): { titl
   return { title, body: gains + loses };
 }
 
+/** Who may change an owner's role, make somebody an owner, or take an owner out: an owner, or whoever runs the portal. The portal refuses anybody else. */
+export const mayChangeOwner = (role: string | undefined, isOperator: boolean) => role === "owner" || isOperator;
+/** The same for one person: anybody who manages members may change those who are not owners. */
+export const mayChangeMember = (role: string | undefined, isOperator: boolean, memberRole: unknown) => memberRole !== "owner" || mayChangeOwner(role, isOperator);
+
 export function isOrgRole(r: unknown): r is OrgRole {
   return typeof r === "string" && (ORG_ROLES as string[]).includes(r);
 }

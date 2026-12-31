@@ -16,7 +16,7 @@ vi.mock("./session", () => ({ useSession: () => ({
 vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string, body?: unknown) => {
   world.calls.push(`${method} ${path.split("?")[0]}`);
   const p = path.split("?")[0];
-  if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya" }), member("priya", "Priya Nair")] };
+  if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya" }), member("priya", "Priya Nair"), member("olga", "Olga Berg", { role: "owner" })] };
   if (p === "/orgs/org/people") {
     if (world.peopleFails) throw { status: 503, message: "down" };
     return { people: [{ userId: "ines", name: "Ines Ferreira", managerUserId: "priya", teams: [{ workspaceId: "w1", name: "Finance", role: "member", lead: false }] }, { userId: "kofi", name: "Kofi", managerUserId: "ines" }] };
@@ -34,6 +34,15 @@ const root = document.body.appendChild(document.createElement("div"));
 afterEach(() => { render(null, root); world.calls.length = 0; world.offboardWrites.length = 0; world.peopleFails = false; });
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
 const preview = () => document.body.querySelector('section[aria-label="What moves"]')?.textContent ?? "";
+
+it("says that only an owner offboards an owner, and offers an admin the others", async () => {
+  setAccount("acct");
+  await act(async () => { render(<Offboarding />, root); });
+  const row = (name: string) => [...root.querySelectorAll("tr")].find((r) => r.textContent?.includes(name));
+  await vi.waitFor(() => expect(row("Ines Ferreira")?.querySelector("button")).toBeTruthy());
+  expect(row("Olga Berg")?.querySelector("button")).toBeNull();
+  expect(row("Olga Berg")?.textContent).toContain("Only an owner can");
+});
 
 async function openSheet() {
   setAccount("acct");
