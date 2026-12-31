@@ -316,10 +316,18 @@ export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void
   return { next: next === list ? undefined : next, answer: undefined };
 }));
 /** Clear history, a time of it, or a project's profile: those closed tabs go, also from a ring that holds something unreadable. */
-onForgetClosed((gone) => closedSerial(() => rewriteRing<void>(false, (list) => {
-  const left = list.filter((r) => !gone(r));
-  return { next: left.length === list.length ? undefined : left, answer: undefined };
-})));
+onForgetClosed(async (gone) => {
+  const taken = await closedSerial(() => rewriteRing<ClosedTab[]>(false, (list) => {
+    const went = list.filter(gone);
+    return { next: went.length ? list.filter((r) => !went.includes(r)) : undefined, answer: went };
+  }));
+  // Undo: each goes back by the time it was closed, but for a tab closed again since.
+  return () => (taken.length ? changeRing((list) => {
+    const there = new Set(list.map((r) => r.tabId ?? ""));
+    const back = taken.filter((r) => !r.tabId || !there.has(r.tabId));
+    return back.length ? [...list, ...back].sort((a, b) => b.closedAt - a.closedAt).slice(0, CLOSED_CAP) : list;
+  }) : Promise.resolve());
+});
 /** The person closed this tab; it is in the list only until its page is gone. */
 export const isClosing = (id: string): boolean => pagesClosing.has(id);
 
