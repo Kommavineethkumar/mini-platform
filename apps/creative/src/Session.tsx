@@ -115,14 +115,14 @@ import { InviteButton, InviteSheet, useInviteLab } from "./InviteSheet";
 import { RemixLine, useRemixLab, type RemixHooks } from "./RemixLine";
 import { downOf, finished, minutesText, newRound, overText, pilesOf, ROUND_ID, ROUND_MINUTES, roundCount, roundOf, withoutDown, type Down, type Pile, type Round } from "./round";
 import { FacePile, RoundBar, useRoundLab, useRoundLive } from "./RoundBar";
-import { PLAN_ID, planOf, type Plan } from "./hostPlan";
+import { goTo, PLAN_ID, planOf, type Plan } from "./hostPlan";
 import { calledLane, HostPlan, useHostPlanLab } from "./SessionPlan";
-import { LEAD_ID, leadOf, type Lead } from "./lead";
+import { LEAD_ID, leading, leadOf, type Lead } from "./lead";
 import { LeadControls, LeadMark, useFollowHostLab } from "./SessionLead";
-import { FLOOR_ID, floorOf, type Floor } from "./floor";
+import { FLOOR_ID, floorOf, handedBack, type Floor } from "./floor";
 import { FloorControls, useGiveFloorLab } from "./SessionFloor";
 import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "./BreakoutGroups";
-import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
+import { breakoutOf, BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
 import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
@@ -195,7 +195,7 @@ import { CARD_GONE, takeLanding } from "./landing";
 import { useKeepCameTo } from "./cameTo";
 import { useLanding, useLooked } from "./WaitingLine";
 import { lateIn, lookedTo, numbered } from "./late";
-import { roomNow, useRoomClock } from "./roomClock";
+import { roomNow, useRoomClock, useRoomTime } from "./roomClock";
 import { lookedAt } from "./waitingFor";
 import { ASK_TO_LOOK, CardLooks, SessionLooks, useAskToLook } from "./CardLooks";
 import { LooksProvider, useLooks } from "./useLooks";
@@ -1903,6 +1903,13 @@ function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: numb
   return <span hidden class="timer-last" data-last={last ? "" : undefined} />;
 }
 
+interface Stage { starts: number; ends: number }
+/** `write` that ends the stage `want`, taken as done when it is refused because somebody else ended it at the same moment. */
+const endingOnce = (write: Promise<unknown>, want: Stage, now: () => Stage | null): Promise<void> => write.then(() => {}, (e: unknown) => {
+  const is = now(), over = want.ends <= roomNow() + COUNT_MS && is !== null && is.starts === want.starts && is.ends <= want.ends + COUNT_MS;
+  if (!over || !(e instanceof CollabConflictError)) throw e;
+});
+
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
 const START_ALONE = "Starting keeps the time and adds a timer.";
 
@@ -2973,13 +2980,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // A planned session that has not started: people gather for it, and the offer passes the wait (even with cards up).
   const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
   // An over warm-up's result stays above the board for a while, then goes by itself.
-  const [, warmTick] = useState(0);
   const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || roomNow() < warmEnd + RESULT_MS);
-  useEffect(() => {
-    if (!warm || warmLive || !warmShown) return;
-    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - roomNow()) + 20);
-    return () => clearTimeout(t);
-  }, [warm, warmEnd, warmLive, warmShown]);
+  useRoomTime(warmShown && !warmLive ? warmEnd + RESULT_MS : null);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   // The session's own lanes (laneItems.ts): their names, colours and order, and where the cards of one that was taken off show.
@@ -5267,13 +5269,29 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     phaseSay.current = setTimeout(() => setSaid(phase === "live" ? SESSION_STARTED_SAID : SESSION_ENDED_SAID), 0);
   }, [running, ended, ready, live]);
 
-  const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
+  // A session that went live before may have ended with someone holding the floor, everyone following the host or its plan half way.
+  // Those were of that time: this one starts with the floor free, nobody led, and the same plan at its beginning.
+  const beginLive = useCallback(() => {
+    const { room: r, live: lv, me: self } = ctxRef.current;
+    if (r && !r.readOnly && lv?.snapshot()?.canStart) {
+      const all = r.entries(), now = roomNow(), had = { floor: floorOf(all), lead: leadOf(all), plan: planOf(all) };
+      const ops = [
+        ...(had.floor?.who ? [{ op: "set" as const, id: FLOOR_ID, value: handedBack(had.floor, self, now) }] : []),
+        ...(had.lead?.on ? [{ op: "set" as const, id: LEAD_ID, value: leading(had.lead, false, self, now) }] : []),
+        ...(had.plan && had.plan.now >= 0 ? [{ op: "set" as const, id: PLAN_ID, value: goTo(had.plan, -1, self, now) }] : []),
+      ];
+      // The session starts without it too: whoever hosts can take the floor back and move the plan as before.
+      if (ops.length > 0) track(r.batch(ops)).catch(() => {});
+    }
+    return lv?.start({ title: opening.title, kind: opening.kind });
+  }, [track, opening.title, opening.kind]);
+  const start = useCallback(() => host(beginLive(), START_FAILED), [host, beginLive]);
 
   // A start that failed says so in the place of the "not started" line, so that notice holds its button; it goes once the start is made.
   const [startingAgain, setStartingAgain] = useState(false);
   const startAgain = (e: MouseEvent) => {
     const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
-    const made = startingAgain ? undefined : ctxRef.current.live?.start({ title: opening.title, kind: opening.kind });
+    const made = startingAgain ? undefined : beginLive();
     if (!made) return;
     setStartingAgain(true);
     made.then((r) => { if (r.ok) setNotice((n) => (n?.text === START_FAILED ? null : n)); }, () => {});
@@ -5338,7 +5356,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const setRound = useCallback((next: Round) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
+    track(endingOnce(r.update(ROUND_ID, next), next, () => roundOf(r.entries()))).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
   const setPlan = useCallback((next: Plan) => {
     const { room: r } = ctxRef.current;
@@ -5367,7 +5385,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const writeBreakout = useCallback<BreakoutWrite>((id, value, failure) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(id, value)).then(() => retried(id, failure), failed(failure, id));
+    const write: Promise<unknown> = r.update(id, value);
+    track<unknown>(value.t === "breakout" ? endingOnce(write, value, () => breakoutOf(r.entries())) : write).then(() => retried(id, failure), failed(failure, id));
   }, [failed, retried, track]);
   // Names off (Labs): one entry of the room, written whole by whoever runs the session. Turning names off first stops
   // sharing which card this person is looking at; everyone else's Creative does the same as soon as it sees the change.
@@ -5439,7 +5458,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const setWarm = useCallback((next: Warmup) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
-    track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
+    track(endingOnce(r.update(WARMUP_ID, next), next, () => warmupOf(r.entries()))).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
   }, [failed, retried, track]);
   // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
   const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id && !looking.has(p.id)).map((p) => ({ id: p.id, name: p.name })), [peers, me.id, looking]);

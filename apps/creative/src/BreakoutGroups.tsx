@@ -12,7 +12,7 @@ import {
 } from "./breakout";
 import { focusLost } from "./keepFocus";
 import type { Board, Entry, Item, Person } from "./model";
-import { roomNow } from "./roomClock";
+import { roomNow, useRoomTime } from "./roomClock";
 import "./breakout.css";
 
 
@@ -23,20 +23,12 @@ export function useBreakoutLab(): boolean {
   return on;
 }
 
-/** The longest a timer may wait: a browser fires a longer one at once. */
-const MAX_WAIT = 2 ** 31 - 1;
-
 /** Whether the tables are on, drawn again only when they start or end: the bar's own clock ticks without the board. */
 export function useBreakoutLive(b: Breakout | null): boolean {
-  const [, tick] = useState(0);
   const now = roomNow();
   const live = breakoutOn(b, now);
   const next = b === null ? null : now < b.starts ? b.starts : now < b.ends ? b.ends : null;
-  useEffect(() => {
-    if (next === null) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - roomNow()) + 20));
-    return () => clearTimeout(t);
-  }, [next]);
+  useRoomTime(next);
   return live;
 }
 
