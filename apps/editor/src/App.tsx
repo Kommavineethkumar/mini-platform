@@ -1710,7 +1710,11 @@ export function App() {
           if (text !== null && !looksBinary(text)) { await follow(now.path, text, st.mtime, seq); return; }
           const instead = st.size > MAX_OPEN_BYTES ? tooLarge(st.size) : text === null && await isOlder(now.path) ? OLD_TEXT : notText(text);
           if (seq === contextSeq.current) noLongerText(now.path, instead, st.mtime);
-        } catch { /* deleted or unreadable: leave the tab as is */ }
+        } catch (e) {
+          // The host would not read what is there now: a file with edits says that it changed. Any other tab stays as it is.
+          const now = seq === contextSeq.current ? desks.tab(t.path) : undefined;
+          if (now && isEdited(now.path) && !now.external && diskUnread(now.name, { error: e })) patchTab(now.path, { external: true });
+        }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights, patchTab, follow, noteFound]);
