@@ -372,3 +372,13 @@ it("says plainly that a page with no text has nothing to rewrite, and offers not
   expect(byText("button", "Change")).toBeUndefined();
   expect(root.querySelector(".rw-drops")).toBeNull();
 });
+
+it.each([[true, "goes to the rewrite's head"], [false, "stays in another part of Mini, where the person went meanwhile"]])("when the rewrite is ready the keyboard (here: %s) %s", async (here) => {
+  await show(condenser("Heat the oven to 160 °C."));
+  must(byText("button", "Rewrite")).focus();
+  const away = vi.spyOn(document, "hasFocus").mockReturnValue(here);
+  try {
+    await rewriteNow();
+    expect(document.activeElement === document.body).toBe(!here);
+  } finally { away.mockRestore(); }
+});

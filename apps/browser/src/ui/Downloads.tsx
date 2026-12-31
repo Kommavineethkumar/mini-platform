@@ -89,7 +89,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     if (!live.current || !restore || list.find(d => d.id === restore.id)?.state !== "cancelled") return;
     cancelFocus.current = undefined;
     const active = document.activeElement;
-    if (restore.row.isConnected && (active === restore.trigger || active === document.body)) {
+    if (restore.row.isConnected && document.hasFocus() && (active === restore.trigger || active === document.body)) {
       restore.row.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]')?.focus();
     }
   }, [list]);
@@ -103,7 +103,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     if (current?.state === "started") return;
     finishFocus.current = undefined;
     if ((current?.state === "completed" || current?.state === "failed") &&
-        !restore.trigger.isConnected && restore.row.isConnected &&
+        !restore.trigger.isConnected && restore.row.isConnected && document.hasFocus() &&
         (document.activeElement === restore.trigger || document.activeElement === document.body)) {
       // The natural result removed Cancel, not the row. Avoid moving to another action (including Remove).
       restore.row.focus({ preventScroll: true });

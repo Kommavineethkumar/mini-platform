@@ -9,6 +9,7 @@ import { Button, Checkbox, Field, IconButton, Segmented, Spinner } from "@mini/k
 import type { Article } from "../core/reader";
 import { keptLine, withRestored, type DroppedPassage, type RewriteCondenser, type RewriteMode, type RewriteSentence, type SourceSentence } from "../core/rewrite";
 import { askAgain, closeRewrite, modelMissing, rewriteFor, runRewrite, setAsk, showOriginal, toggleRestored } from "../rewrite";
+import { focusFell } from "./focusFell";
 import type { ReaderPrefs } from "./Reader";
 
 const MODES: { value: RewriteMode; label: string }[] = [
@@ -55,10 +56,10 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
-  // Recover focus lost when the form went away without taking it from a control the person moved to.
+  // Recover focus lost when the form went away without taking it from a control the person moved to, here or in another part of Mini.
   const status = st?.status;
   useEffect(() => {
-    if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
+    if (prevStatus.current === "working" && status === "ready" && focusFell()) headEl.current?.focus();
     prevStatus.current = status;
   }, [status]);
   const askMode = st?.ask.mode;

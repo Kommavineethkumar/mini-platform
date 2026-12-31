@@ -1,3 +1,4 @@
+import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
 /** Focus was in something that has just gone: it is on the page itself, where the next Tab would start from the top. */
@@ -28,4 +29,18 @@ export function useFocusBack(busy: boolean, to?: () => HTMLElement | null | unde
     const can = back instanceof HTMLElement && back.isConnected && !back.matches(":disabled");
     (can ? back : to?.())?.focus({ preventScroll: true });
   }, [busy]);
+}
+
+/**
+ * "Show more" goes away or down with the rows it brings: the keyboard goes on at the first of `rows` in `box` that was not there
+ * before, not at the top of the list. Call what this returns in that press.
+ */
+export function useGoOn(box: RefObject<HTMLElement>, rows: string): () => void {
+  const had = useRef<ReadonlySet<Element> | null>(null);
+  useLayoutEffect(() => {
+    const was = had.current;
+    had.current = null;
+    if (was) [...(box.current?.querySelectorAll<HTMLElement>(rows) ?? [])].find((r) => !was.has(r))?.focus({ preventScroll: true });
+  });
+  return () => { had.current = new Set(box.current?.querySelectorAll(rows)); };
 }
