@@ -45,8 +45,15 @@ export const saveCollection = (cap: Cap, c: Collection): Promise<unknown> => put
 async function swapIn<T>(cap: Cap, key: string, change: (was: unknown) => T): Promise<T> {
   for (let i = 0; i < 4; i++) {
     const was = await get<unknown>(cap, key), next = change(was);
-    const r = await cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: was === undefined ? { present: false } : { present: true, value: was }, replacement: { present: true, value: next } });
-    if (r?.swapped !== false) return next;
+    try {
+      const r = await cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: was === undefined ? { present: false } : { present: true, value: was }, replacement: { present: true, value: next } });
+      if (r?.swapped !== false) return next;
+    } catch (e) {
+      // A Mini from before that: what is there was read just now, so it is written over at once.
+      if (!/(?:has no operation|unknown capability op).*compareExchange/i.test(String((e as { message?: unknown } | null)?.message))) throw e;
+      await put(cap, key, next);
+      return next;
+    }
   }
   throw new Error("Another window is saving the same thing.");
 }

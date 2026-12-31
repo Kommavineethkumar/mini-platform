@@ -74,3 +74,10 @@ it("a key typed here stays typed when the other window changes the request, and 
   expect(b.find("one")?.req).toMatchObject({ name: "Renamed", signIn: { as: "bearer", secret: S } });
   expect(writes.join("\n")).not.toContain(S);
 });
+it("saves on a Mini that cannot compare before it writes", async () => {
+  const { a, b, host, opened, names } = await two(), cap = host.cap;
+  host.cap = (async (c: string, op: string, args: unknown) => { if (op === "compareExchange") throw new Error("Unknown capability op storage.kv/compareExchange"); return cap(c, op, args); }) as typeof cap;
+  a.change("one", (r) => ({ ...r, name: "First" })); await a.flush();
+  b.change("two", (r) => ({ ...r, name: "Second" })); b.setValue("page", "2"); await b.flush(); await settle();
+  expect([a.state.saveError, b.state.saveError, names(await opened())]).toEqual([undefined, undefined, ["First", "Second"]]);
+});
