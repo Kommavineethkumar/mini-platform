@@ -72,3 +72,18 @@ it("changes nothing in a text that is only read", () => {
   const state = EditorState.create({ doc: "word", extensions: EditorState.readOnly.of(true) });
   for (const command of [bold, toggleLink]) expect(command({ state, dispatch: () => { throw new Error("changed"); } })).toBe(false);
 });
+
+it("makes one pair of words that have some marked already, and never takes the marks of two different pairs", () => {
+  expect(run(bold, "«**one** and **two**»")).toBe("**«one and two»**");
+  expect(run(bold, "**«one** and **two»**")).toBe("**«one and two»**");
+  expect(run(bold, "«one **two** three»")).toBe("**«one two three»**");
+  expect(run(bold, "«__one__ and *two*»")).toBe("**«one and *two*»**");
+  expect(run(bold, "«***one*** two»")).toBe("**«*one* two»**");
+  expect(run(italic, "«*one* and *two*»")).toBe("*«one and two»*");
+  expect(run(italic, "«**one** and *two*»")).toBe("*«**one** and two»*");
+  expect(run(italic, "«**one** and **two**»")).toBe("*«**one** and **two**»*");
+  // Stars that are no marks stay: in code, escaped, or with spaces round them.
+  expect(run(bold, "«a `x**y**z` b \\*\\*c\\*\\* 2 ** 3 ** 4»")).toBe("**«a `x**y**z` b \\*\\*c\\*\\* 2 ** 3 ** 4»**");
+  expect(run(italic, "a_«b»_c")).toBe("a_*«b»*_c");
+  for (const text of ["«**one two** three»", "«**one** two **three** four»"]) { const once = run(bold, text); expect(run(bold, once)).toBe(once.replaceAll("**", "")); }
+});
