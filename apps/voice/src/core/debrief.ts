@@ -108,10 +108,10 @@ function toDo(sentence: string): boolean {
 
 const NOT_NAMES = new Set(["i", "we", "you", "they", "he", "she", "it", "this", "that", "there", "someone", "somebody", "everyone", "everybody", "nobody", "anyone", "team", "which", "who", "what", "then", "also", "and", "so", "but", "that'll", "which'll", "one"]);
 
-const NAME = "([A-Za-z][\\w'’-]*(?: [A-Za-z][\\w'’-]*)?)";
+const NAME = "(\\p{L}[\\p{L}\\p{M}\\w'’-]*(?: \\p{L}[\\p{L}\\p{M}\\w'’-]*)?)", CAPITAL = /^\p{Lu}/u;
 const ASSIGN = /\bassign(?:ed)?\b(.*)$/i;
-const TO_NAME = new RegExp(`\\bto ${NAME}`, "gi");
-const SUBJECT = new RegExp(`^(?:and |then |so |also )?${NAME} (?:will|needs? to|should|is going to|can|to)\\b`, "i");
+const TO_NAME = new RegExp(`\\bto ${NAME}`, "giu");
+const SUBJECT = new RegExp(`^(?:and |then |so |also )?${NAME} (?:will|needs? to|should|is going to|can|to)\\b`, "iu");
 
 /** "I need to", "we should", "let's": how people say a task, and no part of what it is. "We will not …" is left whole. */
 const SAYING = /^(?:(?:and|then|so|also|but)\s+)*(?:(?:i|we)(?:\s+(?:still|also))?\s+(?:(?:will|must|should|need to|have to|has to|got to)|(?:am|are) going to)|(?:i|we)['’](?:ll|m going to|re going to|ve got to)|let['’]?s)\s+(?!not\b|never\b|be\b|have\b|see\b)(?=\S)/i;
@@ -128,13 +128,13 @@ function spokenNames(sentence: string): string[] {
   const add = (raw: string) => {
     const words = raw.split(" ");
     // "assign to Priya next week": keep the first word when the second is not capitalised, to avoid swallowing the sentence.
-    const picked = words.length === 2 && !/^[A-Z]/.test(words[1]) ? [words[0]] : words;
+    const picked = words.length === 2 && !CAPITAL.test(words[1]) ? [words[0]] : words;
     if (!picked.every((w) => NOT_NAMES.has(w.toLowerCase()))) out.push(picked.join(" "));
   };
   // "assign … to NAME": only when the sentence names one person after a "to" (two candidates means we do not guess).
   const rest = ASSIGN.exec(sentence)?.[1];
   if (rest) {
-    const to = [...rest.matchAll(TO_NAME)].map((m) => m[1]).filter((n) => /^[A-Z]/.test(n));
+    const to = [...rest.matchAll(TO_NAME)].map((m) => m[1]).filter((n) => CAPITAL.test(n));
     if (to.length === 1) add(to[0]);
     else if (to.length > 1) return [];
   }
@@ -144,7 +144,7 @@ function spokenNames(sentence: string): string[] {
   return out;
 }
 
-const lc = (s: string) => s.trim().toLowerCase();
+const lc = (s: string) => s.normalize("NFC").trim().toLowerCase();
 
 /** One member, or nobody: a name that fits several people (two Sams) or nobody is left for the person to choose. */
 export function resolveAssignee(sentence: string, members: Member[]): Assignee {
@@ -157,7 +157,7 @@ export function resolveAssignee(sentence: string, members: Member[]): Assignee {
   if (hit.length === 1) return { member: hit[0], heard, note: null };
   if (hit.length > 1) return { member: null, heard, note: `"${heard}" could be ${hit.map((m) => m.name).join(" or ")}: pick one.` };
   if (!members.length) return { member: null, heard, note: `Heard "${heard}": pick a project to match them to a person.` };
-  return { member: null, heard: /^[A-Z]/.test(heard) ? heard : null, note: /^[A-Z]/.test(heard) ? `"${heard}" is not a member of this project.` : null };
+  return { member: null, heard: CAPITAL.test(heard) ? heard : null, note: CAPITAL.test(heard) ? `"${heard}" is not a member of this project.` : null };
 }
 
 export function buildDraft(args: { id: string; transcript: string; today: string; said?: number; members?: Member[]; project?: Project | null }): Draft {
@@ -299,7 +299,7 @@ const NO_NAME = new Set([...NOT_NAMES, "the", "a", "an", "our", "my", "your", "h
 export function taskFor(t: DraftTask): string {
   if (t.assignee.typed !== undefined) return t.assignee.typed;
   const heard = t.assignee.heard ?? "";
-  return /^\p{Lu}/u.test(heard) && !NO_NAME.has(heard.split(" ")[0].toLowerCase()) ? heard : "";
+  return CAPITAL.test(heard) && !NO_NAME.has(heard.split(" ")[0].toLowerCase()) ? heard : "";
 }
 /** `id`: they were picked from the people of the workspace. */
 export function setTaskFor(d: Draft, taskId: string, name: string, id?: string): Draft {

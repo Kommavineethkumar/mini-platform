@@ -80,6 +80,12 @@ describe("debrief draft", () => {
     expect(renameTerm(heard("告诉小王明天来。"), "小王", "小黄").summary.map((l) => l.text)).toEqual(["告诉小黄明天来。"]);
     expect(countTerm(heard("告诉小王明天来。"), "小王")).toEqual({ draft: 1, transcript: 1 });
   });
+  it("hears the whole of a name with an accent in it", () => {
+    const said = (t: string, members: Member[] = []) => resolveAssignee(t, members);
+    expect(said("Assign the poster to Renée.").heard).toBe("Renée");
+    expect(said("José will call the shop.").heard).toBe("José");
+    expect(said("Émilie Côté should book it.", [{ id: "e", name: "Émilie Côté" }]).member?.id).toBe("e");
+  });
   it("names a task by what is to be done, not by how it was said", () => {
     const said: [string, string][] = [
       ["I need to call the van driver tomorrow.", "Call the van driver tomorrow"], ["and then we should book the hall", "Book the hall"], ["Let's ask Ravi", "Ask Ravi"],
