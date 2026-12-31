@@ -61,6 +61,8 @@ export class RecordingService {
   state: RecState = IDLE;
   private mic: PartsRecording | null = null;
   private who = "";
+  /** How often Record was pressed. One that was finished while it was still looking what is kept, and pressed again since, goes no further. */
+  private begun = 0;
   private workspace: string | undefined;
   private info: Info | null = null;
   /** The bytes of the other recordings. */
@@ -119,8 +121,10 @@ export class RecordingService {
     if (who === null) { this.set({ ...IDLE, why: "store", problem: "Voice does not know yet whose recording this would be. Try again in a moment." }); return; }
     this.who = who; this.workspace = this.d.workspace();
     this.set({ ...IDLE, phase: "starting" });
+    const mine = ++this.begun;
     // In turn: the words of its first part may be on their way, and the list that is held from here on has to say that they came.
-    try { await this.inTurn(() => this.take(who, id)); } catch (e) { this.info = null; this.set({ ...IDLE, why: e instanceof Refused ? e.why : "store", problem: said(e) }); return; }
+    try { await this.inTurn(async () => { if (mine === this.begun) await this.take(who, id); }); } catch (e) { if (mine !== this.begun) return; this.info = null; this.set({ ...IDLE, why: e instanceof Refused ? e.why : "store", problem: said(e) }); return; }
+    if (mine !== this.begun) return;
     // Stopped, or the person began to talk to Mini, before it was known what to record into.
     const { phase } = this.state as RecState;
     if (phase !== "starting") { this.info = null; if (phase === "paused") this.set({ ...IDLE, why: this.state.why }); return; }
