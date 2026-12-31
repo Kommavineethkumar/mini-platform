@@ -11,6 +11,7 @@
 //
 // This file imports nothing from the store or the kit (the store imports it, and the store's tests run without a DOM):
 // everything here is a pure function or a small bridge.
+import * as MINI from "@mini/types/appIds";
 import { PIECES_VIEW } from "./pieces";
 import { postWindowOp } from "./windowOps";
 
@@ -493,7 +494,7 @@ export function receiveWindows(raw: unknown, rawMeta?: unknown): boolean {
 }
 
 /** A window that holds only a part of a web page (frame/PieceWindow.tsx): no view opens in it, and it answers for no app. */
-const holdsPiece = (p: PopInfo): boolean => p.appId === "dev.mini.browser" && p.viewId === PIECES_VIEW;
+const holdsPiece = (p: PopInfo): boolean => p.appId === MINI.browser && p.viewId === PIECES_VIEW;
 
 /**
  * Does this shell act on a host `view.open`? Every shell hears the event; exactly one opens the view: the app window

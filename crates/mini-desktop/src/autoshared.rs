@@ -259,7 +259,7 @@ impl Shared {
     /// The Browser's own key `key`, pressed in a page that can't hand it on itself. None for a page the person doesn't see in the Browser.
     #[cfg(any(target_os = "linux", test))]
     pub fn stuck_page_key(&self, page: &str, key: &str) -> Option<ShellCall> {
-        let owner = self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent)?;
+        let owner = self.registry.get(page).filter(|e| e.visible && e.app_id == mini_contract::app_ids::BROWSER && e.store != Store::Agent)?;
         self.forward_shell_keys.then(|| ShellCall { window: owner.window, script: crate::scripts::browser_key_script(key) })
     }
 
@@ -310,7 +310,7 @@ impl Shared {
         });
         self.announce_errors(page, &errors);
         // Only a page the person sees in the Browser speaks for them; the agent's pages never do.
-        let person_page = || self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent);
+        let person_page = || self.registry.get(page).filter(|e| e.visible && e.app_id == mini_contract::app_ids::BROWSER && e.store != Store::Agent);
         if let Some((event, fields)) = peek {
             if let Some(owner) = person_page() {
                 Emitter { sink: self.sink.clone(), app_id: owner.app_id, id: page.into() }.emit(event, fields);
