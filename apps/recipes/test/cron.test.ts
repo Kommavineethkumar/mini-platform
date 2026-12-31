@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { describeSchedule, hostSchedule, nextRuns, scheduleFromArgs, validateSchedule } from "../src/core";
 import { readCron } from "../src/cron";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
 import { scheduleWords } from "../src/routineWords";
 
 const NY = "America/New_York", KOLKATA = "Asia/Kolkata";
@@ -65,4 +67,16 @@ it("is said in plain words where it has some", () => {
   expect(said("0 * * * *")).toEqual(["Every hour", "Every hour"]);
   // What no such words fit, or would promise more than it does.
   for (const text of ["0 9 31 * *", "0 9 * 6 *", "0 9 1 * 1", "*/7 * * * *", "*/10 9-17 * * *", "nonsense"]) expect(said(text), text).toEqual(["Custom schedule", "On its own schedule"]);
+});
+
+it("one kept by the offset of the day it was made gets the device's zone, unless it was made by another clock", async () => {
+  const c = fakeCtx();
+  c.store.set("device", { tzOffsetMinutes: -300, timeZone: NY });
+  const at = Date.UTC(2026, 6, 1), row = (id: string, tzOffsetMinutes: number) => ({ id, kind: "heartbeat", recipeId: "", heartbeat: { conversationId: "c", prompt: "p" }, label: id, inputs: {}, schedule: cron("0 9 * * *"), tzOffsetMinutes, notify: "none", allow: [], enabled: true, createdAt: at, updatedAt: at });
+  c.store.set("routine:rt_here", row("rt_here", -240)); // New York in July
+  c.store.set("routine:rt_far", row("rt_far", 330));
+  const out = await worker["recipes.routines.list.v1"]({} as never, c.ctx) as { routines: { id: string; schedule: { timeZone?: string } }[] };
+  expect(Object.fromEntries(out.routines.map((r) => [r.id, r.schedule.timeZone]))).toEqual({ rt_here: NY, rt_far: undefined });
+  expect(c.store.get("routine:rt_here")).toMatchObject({ schedule: { timeZone: NY }, updatedAt: at });
+  expect(c.store.get("routine:rt_here")).not.toHaveProperty("history");
 });
