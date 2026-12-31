@@ -24,7 +24,7 @@ STATES:
 - Timer: with no routine, a button for a new one and one that brings back the three from the start
 - History: a line that says when a session is kept, and a button to the timer
 - Reopened in the middle of a session: it is there, paused, where it was
-MINI: routines, sessions, chosen, sound, view and run are kept with save(). The widget (minutes on each of the last seven days) is saved with save("widget") from finished sessions only, in tellWidget().
+MINI: routines, sessions, chosen, sound, view and run are kept with save(). The widget (minutes on each of seven days, with the last of them named) is saved with save("widget") from finished sessions only, in tellWidget().
 DONE WHEN:
 1. Choose "Short and fast" and press Start: the ring counts down from 5, then the warm-up starts by itself
 2. Press Pause, wait, and press Carry on: the countdown goes on from the same second
