@@ -1,5 +1,6 @@
 // A list of records summed up by its repeating columns: for each customer, status or yes-or-no, how many rows it has and what its
 // numbers come to. What a pivot table is opened for, with nothing to set. Pure; `views.ts` draws it as the "Groups" view.
+import { fieldsOf } from "./columns";
 import { averageSaid, numberInFull } from "./lineScale";
 
 /** With fewer rows than this the table itself says it all. */
@@ -34,7 +35,7 @@ function kinds(records: readonly Rec[], names: readonly string[], isWhen: (x: un
 
 export function groupsOf(records: readonly Rec[], isWhen: (x: unknown) => boolean): Groups | null {
   if (records.length < GROUPS_FROM) return null;
-  const names = [...new Set(records.slice(0, 200).flatMap((r) => Object.keys(r)))];
+  const names = fieldsOf(records.slice(0, 200));
   const by = kinds(records, names, isWhen);
   if (!by.length) return null;
   const numbers = names.filter((k) => !isId(k) && records.some((r) => typeof r[k] === "number") && records.every((r) => empty(r[k]) || (typeof r[k] === "number" && Number.isFinite(r[k])))).slice(0, NUMBERS_MAX);

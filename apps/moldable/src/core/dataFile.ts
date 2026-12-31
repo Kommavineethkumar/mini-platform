@@ -108,6 +108,8 @@ function records([head = [], ...lines]: string[][], separator = ","): Record<str
   const names: string[] = [], taken = new Set<string>();
   let width = head.length;
   for (const l of lines) width = Math.max(width, l.length);
+  // A line that ends in separators, as sheets often write them, has no more columns for that: one with neither a name nor a cell is left out.
+  while (width > 1 && head.length && !head[width - 1]?.trim() && !lines.some((l) => l[width - 1]?.trim())) width--;
   for (let i = 0; i < width; i++) {
     const base = head[i]?.trim() || `Column ${i + 1}`;
     let name = base;

@@ -67,9 +67,12 @@ export function fieldsOf(records: readonly Record<string, unknown>[]): string[] 
   return [...all.filter((k) => !digits(k)), ...all.filter(digits)].slice(0, COLUMNS_MAX);
 }
 
+/** What a record holds under a name. One without a field "constructor" does not lend what every object has by that name. */
+export const fieldOf = (r: Record<string, unknown>, name: string): unknown => (Object.hasOwn(r, name) ? r[name] : undefined);
+
 export function columnRows(records: readonly Record<string, unknown>[], words: Words): ColumnRow[] {
   return fieldsOf(records).map((name) => {
-    const value = records.map((r) => r[name]), held = value.filter((x) => !empty(x));
+    const value = records.map((r) => fieldOf(r, name)), held = value.filter((x) => !empty(x));
     const [holds = "", ...rest] = describe(name, held, words);
     return { value: held, cells: [name, holds, held.length === value.length ? "All" : `${held.length.toLocaleString("en-US")} of ${value.length.toLocaleString("en-US")}`, ...rest] };
   });
