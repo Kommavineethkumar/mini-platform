@@ -37,12 +37,15 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Put your week or your shopping list in a note, and start, pause or stop a timer for a step while you cook, when you press for it",
+      "reason": "Put your week or your shopping list in a note, write what a shop came to into Spending, and start, pause or stop a timer for a step while you cook, only when you press for it",
       "actions": [
         "notes.create.v1",
         "platform.timer.start.v1",
         "platform.timer.change.v1",
-        "platform.reminder.remove.v1"
+        "platform.reminder.remove.v1",
+        "spending.add.v1",
+        "spending.linked.v1",
+        "spending.linked.update.v1"
       ]
     },
     {
@@ -3299,6 +3302,116 @@
       "preview": {
         "kind": "text",
         "template": "Changes the foods to leave out; Undo puts them back"
+      }
+    },
+    {
+      "id": "cookbook.spending.state.v1",
+      "title": "See if a shop can go into Spending",
+      "description": "Whether what a shop came to can be written into the Spending app, in which currency, or why not.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code of what Spending counts in."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why not."
+          }
+        },
+        "required": [
+          "ready"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.spending.set.v1",
+      "title": "Put what the shop came to into Spending",
+      "description": "Writes the total of a shop for the shopping list into the Spending app as groceries, with today's date, or takes it out again. Use this when the person says what the shop came to. For anything else they paid, use spending.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "A name for this shop, like shop_2026-12-24. The same one is written once; with there false, it says which to take out."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The total, above 0, in Spending's currency, like 42.5."
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount, when it was said: refused when Spending counts in another."
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 400,
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the ticked things it was for, so that Cookbook does not ask about them again."
+          },
+          "there": {
+            "type": "boolean",
+            "description": "False takes it out of Spending. One the person changed there stays."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes what a shop came to into Spending, or takes it out"
       }
     },
     {

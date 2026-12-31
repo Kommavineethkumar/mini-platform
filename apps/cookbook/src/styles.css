@@ -243,6 +243,7 @@ body { color: var(--ink); }
 .add-line:has(> textarea) { align-items: flex-end; }
 .groups { display: grid; gap: var(--sp-5); }
 .groups:empty { display: none; }
+.shop-total { font-size: var(--fs-sm); }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-15); font-size: var(--fs-sm); }
 .group-sum { margin-inline-end: auto; color: var(--ink2); font-size: var(--fs-meta); }
 .groups h2 { font-size: var(--fs-meta); letter-spacing: .01em; color: var(--muted); }

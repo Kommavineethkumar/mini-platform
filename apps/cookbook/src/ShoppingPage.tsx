@@ -16,6 +16,7 @@ import { focusSoon, More, type MoreItem, Words } from "./parts";
 import { type ItemOut, listText, THING_MAX } from "./shopping";
 import { listNote } from "./note";
 import { youGet } from "./shared";
+import { ShopTotal } from "./ShopTotal";
 import { counted } from "./sentences";
 import { here, keep, kept, OPEN } from "./unfinished";
 import type { ListOut } from "./worker";
@@ -173,6 +174,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
           </section>
         ))}
       </div>
+      <ShopTotal list={list} desk={desk} sum={(of) => sumText(of, say)} next={() => entry.current ?? boxOf(stop ?? null)} />
       <p class="sr-only" role="status">{said}</p>
       {dialog === "basics" ? <BasicsDialog desk={desk} onClose={() => setDialog(null)} /> : dialog && <ItemDialog item={dialog} items={items} shop={shop} desk={desk} basics={basics} onClose={() => { const { id } = dialog; setDialog(null); setOpen(null); focusSoon(() => boxOf(id)); }} />}
     </>

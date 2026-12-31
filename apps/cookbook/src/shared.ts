@@ -90,11 +90,12 @@ export function readShared(entries: readonly SharedEntry[]): SharedList {
 
 export const readBought = (entries: readonly SharedEntry[]): Bought[] => entries.flatMap((e) => (isBoughtKey(e.id) && isBought(e.value) ? [{ ...e.value, id: e.id }] : []));
 
+export const YOU_GOT = "You got it";
 /** The list as the page draws it, with who got what. */
 export function sharedOut({ shopping, got, gets }: SharedList, me: string, today: string): ListOut {
   // "added by you" is only true of one's own.
   const said: Shopping = { ...shopping, lines: Object.fromEntries(linesOf(shopping).map((l) => [l.id, { ...l, parts: l.parts.map((p) => (p.who ? { ...p, who: p.who.id === me ? { id: me, name: "you" } : { id: p.who.id, name: cleanName(p.who.name) } } : p)) }])) };
-  const groups = groupsOf(said, today).map((g) => ({ ...g, items: g.items.map((i): ItemOut => { const who = got[i.id], will = gets[i.id]; return who ? { ...i, got: who.id === me ? "You got it" : `${who.name} got it` } : will ? { ...i, gets: will.id === me ? "You get it" : `${will.name} gets it`, mine: will.id === me } : i; }) }));
+  const groups = groupsOf(said, today).map((g) => ({ ...g, items: g.items.map((i): ItemOut => { const who = got[i.id], will = gets[i.id]; return who ? { ...i, got: who.id === me ? YOU_GOT : `${who.name} got it` } : will ? { ...i, gets: will.id === me ? "You get it" : `${will.name} gets it`, mine: will.id === me } : i; }) }));
   const all = linesOf(shopping), left = all.filter(isLeft).length;
   return { groups, left, ticked: all.length - left, text: listText(groups) };
 }
