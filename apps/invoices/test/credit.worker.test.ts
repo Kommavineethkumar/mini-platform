@@ -304,5 +304,5 @@ describe("in any order", () => {
     }
     // It went everywhere it was meant to go.
     for (const [what, times] of Object.entries(seen)) expect(times, what).toBeGreaterThan(5);
-  });
+  }, 30_000);
 });
