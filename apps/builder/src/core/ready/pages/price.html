@@ -407,7 +407,7 @@ for (const id of ["mode-markup", "mode-margin"]) $(id).addEventListener("change"
   const p = now(), mode = e.target.value;
   if (p.mode === mode) return;
   // The same price, said the other way.
-  p.pct = Math.round((mode === "margin" ? (p.pct / (100 + p.pct)) : p.pct / (100 - Math.min(95, p.pct))) * 10000) / 100;
+  p.pct = 100 * (mode === "margin" ? p.pct / (100 + p.pct) : p.pct / (100 - Math.min(95, p.pct)));
   p.mode = mode;
   drawFields();
   touched();
