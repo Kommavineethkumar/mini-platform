@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
+// The list draws itself again for what it reads, not because what is around it is drawn: a change of the entries goes in an `act`.
 const draw = () => act(() => render(h(ThreadList, { onMenu }), root));
 const findRow = (id: string) => root.querySelector<HTMLElement>(`[data-entry="${B}\u001f${id}"]`);
 const rowOf = (id: string) => must(findRow(id), `row ${id}`);
@@ -153,14 +154,14 @@ describe("Kin in Thread + Lens, lab on", () => {
   });
 
   it("the mark on a row that opened 15 tabs counts them all: 15 related", () => {
-    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    act(() => { sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))]; });
     draw();
     expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("15 related");
     expect(btnOf("t1").getAttribute("aria-label")).toContain("15 related");
   });
 
   it("a thread longer than what is listed says 12 of 15 related, and a line for the rest; a short one has no such line", async () => {
-    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    act(() => { sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))]; });
     draw();
     press(btnOf("t1"), "k");
     await Promise.resolve();
@@ -171,7 +172,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
     expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
     press(btnOf("t1"), "K");
-    sidebarEntries.value = ROWS;
+    act(() => { sidebarEntries.value = ROWS; });
     draw();
     press(btnOf("t2"), "k");
     expect(root.querySelector(".rm-kin")).not.toBeNull();
@@ -179,7 +180,7 @@ describe("Kin in Thread + Lens, lab on", () => {
   });
 
   it("Show all 15 lists the whole thread and lights its rows; Show fewer lists 12 again; the keyboard stays on the button", async () => {
-    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    act(() => { sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))]; });
     draw();
     press(btnOf("t1"), "k");
     const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
@@ -214,7 +215,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(rowOf("k0").classList.contains("dim")).toBe(true);
     // A thread that lists everything has no Show all.
     press(btnOf("t1"), "K");
-    sidebarEntries.value = ROWS;
+    act(() => { sidebarEntries.value = ROWS; });
     draw();
     press(btnOf("t2"), "k");
     expect(root.querySelector(".rm-kin")).not.toBeNull();
@@ -235,7 +236,7 @@ describe("Kin in Thread + Lens, lab on", () => {
       tab("p1", { from: [{ rel: "opened", id: "p2" }], lastActiveAt: T - 30_000 }),
       tab("e", { title: "Credit flow", state: { active: true }, from: [{ rel: "opened", id: "p1" }], lastActiveAt: T - 1000 }),
     ];
-    sidebarEntries.value = [...chain.reverse(), ...q, ...r, ...s];
+    act(() => { sidebarEntries.value = [...chain.reverse(), ...q, ...r, ...s]; });
     draw();
     press(btnOf("e"), "k");
     const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
@@ -268,7 +269,7 @@ describe("Kin in Thread + Lens, lab on", () => {
 
   it("lists the thread at the top when its row is not drawn, as the palette's Show kin for this tab does", () => {
     lensByApp.value = { [B]: "stacks" };
-    sidebarEntries.value = ROWS.map((e) => (e.id === "t1" ? e : { ...e, group: { id: "g", title: "Queues" } }));
+    act(() => { sidebarEntries.value = ROWS.map((e) => (e.id === "t1" ? e : { ...e, group: { id: "g", title: "Queues" } })); });
     folded.value = new Set(["thread:grp:g"]);
     draw();
     act(() => { kinShown.value = K("t3"); });
@@ -282,7 +283,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     lensByApp.value = { [B]: "stacks" };
     const chat = (id: string, ago: number, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "chat", title: `Chat ${id}`, lastActiveAt: T - ago, ...extra });
     // Six newer chats fill the stack's rows in sight, so the related one folds away.
-    sidebarEntries.value = [...ROWS, ...Array.from({ length: 6 }, (_, i) => chat(`c${i}`, (i + 1) * 60_000)), chat("old", 3_600_000, { title: "Queue notes", from: [{ rel: "opened", id: "t1" }] })];
+    act(() => { sidebarEntries.value = [...ROWS, ...Array.from({ length: 6 }, (_, i) => chat(`c${i}`, (i + 1) * 60_000)), chat("old", 3_600_000, { title: "Queue notes", from: [{ rel: "opened", id: "t1" }] })]; });
     draw();
     const head = must([...root.querySelectorAll<HTMLButtonElement>(".th-ghead")].find((b) => b.textContent?.includes("Chats and runs")), "chats group");
     if (head.getAttribute("aria-expanded") !== "true") act(() => head.click());
@@ -335,7 +336,7 @@ describe("Kin in Thread + Lens, lab on", () => {
     const first = must(root.querySelector(".rm-kin")?.querySelector<HTMLElement>(".rm-kin-item"), "first relative");
     expect(document.activeElement).toBe(first);
     const g = { id: "g_k", title: "Ring buffers" };
-    sidebarEntries.value = ROWS.map((r) => (r.id === "t9" ? r : { ...r, group: g }));
+    act(() => { sidebarEntries.value = ROWS.map((r) => (r.id === "t9" ? r : { ...r, group: g })); });
     draw();
     expect(root.querySelector(".rm-kin-stack")).toBeNull();
     expect(document.activeElement).toBe(first);

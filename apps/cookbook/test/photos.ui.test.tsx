@@ -79,7 +79,7 @@ describe("the photo of a dish", () => {
   it("is chosen or pasted while the dish is written, and saved with it", async () => {
     await add("Rice"); await open(); await press("Add dish");
     await write("Name", "Dal"); await press(/^More details/);
-    expect(has("Choose a photo")).toBe(true);
+    expect(has("Choose a photo, Photo")).toBe(true);
     await pick("bad.heic", "[data-field=photo] input");
     expect(text()).toContain("This picture cannot be opened here.");
     await pick("one.png", "[data-field=photo] input");
