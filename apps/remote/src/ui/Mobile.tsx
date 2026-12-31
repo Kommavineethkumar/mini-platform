@@ -2,7 +2,7 @@
 import { canSend, LiveOutput } from "./LiveOutput";
 import { PhoneTerminal } from "./PhoneTerminal";
 import type { ComponentChildren } from "preact";
-import { useCallback, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Icon, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { AppGlyph, ConnBanner, ConnPill, Pops } from "./bits";
@@ -38,11 +38,15 @@ import { REMINDER_SET, actionProvided, deviceName } from "../model";
 import { RunningNow, SetTimer } from "./RunningNow";
 import { toPhoneCommand, type ToPhoneWire } from "../tophone";
 import { FromComputer, useFromComputer } from "./FromComputer";
+import { untilWords } from "../phones";
 import { Today } from "./Today";
 import { WentOff, useWentOff } from "./WentOff";
 import { updatesCommand, type UpdatesWire } from "../pageupdates";
 import { PageUpdates, usePageUpdates } from "./PageUpdates";
 import { Kept, forgetWords, wordsOf } from "./kept";
+
+/** How long before its access ends the phone says so. */
+export const ENDS_SOON_MS = 5 * 60_000;
 
 type Tab = "controls" | "buttons" | "needs" | "apps" | "capture" | "hand";
 
@@ -57,6 +61,14 @@ export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: (
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
   const [kept] = useState(() => wordsOf(ctl.source));
   const disconnect = () => { forgetWords(ctl.source); (ctl.source as LinkSource).forget?.(); };
+  // Said a few minutes before, so that nobody is cut off in the middle of something without knowing why.
+  const until = ctl.via === "mini" ? null : (ctl.source as LinkSource).until?.() ?? null;
+  useEffect(() => {
+    const wait = until === null ? -1 : until - ENDS_SOON_MS - Date.now();
+    if (until === null || wait < 0 || wait > 2 ** 31 - 1) return;
+    const t = setTimeout(() => ctl.say(`This phone stays connected until ${untilWords(until, Date.now())}. After that it needs a new code from your computer. What you typed stays here.`, "info"), wait);
+    return () => clearTimeout(t);
+  }, [until, ctl.say]);
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
@@ -185,7 +197,8 @@ export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: (
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
-              <button type="button" class="tb-btn danger m-forget" onClick={disconnect}><Icon name="logout" size={14} />Disconnect this phone</button>
+              <>{until !== null && until > Date.now() && <p class="muted m-until">This phone stays connected until {untilWords(until, Date.now())}.</p>}
+              <button type="button" class="tb-btn danger m-forget" onClick={disconnect}><Icon name="logout" size={14} />Disconnect this phone</button></>
             )}
           </>
         )}
