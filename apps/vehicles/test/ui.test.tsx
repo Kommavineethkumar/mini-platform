@@ -203,9 +203,11 @@ describe("what the page works out by itself", () => {
     await run("vehicles.fill.v1", { odometer: 900, amount: 30, cost: 9000, day: "2025-12-30" });
     await mount();
     expect(figure("Spent in 2026")).toBeUndefined();
+    // Until something is written down in the new year, the one that ended stays in sight.
+    expect(figure("Spent in 2025")).toBe("₹9,000");
     await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 }); await run("vehicles.fill.v1", { odometer: 1400, amount: 30 }); await run("vehicles.work.v1", { what: "Service", cost: 5400.5 });
     await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.vehicles", workspace: "local:ws_1", key: "work:x" }); }); await settle(90);
-    expect(figure("Spent in 2026")).toBe("₹8,400.50₹3,000 on fuel, 1 has no cost");
+    expect(figure("Spent in 2026")).toBe("₹8,400.50₹3,000 on fuel, 1 has no cost"); expect(figure("Spent in 2025")).toBeUndefined();
   });
 
   it("says while the odometer is typed how far it went, and when the number is lower than last time", async () => {
