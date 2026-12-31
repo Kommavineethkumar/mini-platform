@@ -29,7 +29,7 @@ describe("sidebar entries", () => {
     ] as never);
     expect(e.filter((x) => x.from).map((x) => [x.id, x.from])).toEqual([["c2", [{ rel: "forked", id: "c1" }]]]);
   });
-  it("says the shared circuit words under a stopped bot's row, with no new dot", () => {
+  it("says a stopped bot stopped on its row, apart from unread, with the shared circuit words under it", () => {
     const e = chatEntries([
       { id: "stopped", title: "Stopped", updatedAt: 50, bot: true, botHealth: { circuitOpen: true, consecutiveFailures: 5 }, lastStatus: "failed" },
       { id: "fine", title: "Fine", updatedAt: 40, bot: true },
@@ -38,8 +38,11 @@ describe("sidebar entries", () => {
     ] as never);
     const row = (id: string) => must(e.find((x) => x.id === id), id);
     expect(row("stopped").subtitle).toBe(botStateLine({ why: "circuit" }));
-    expect(row("stopped").state?.unread).toBe(false);
-    for (const id of ["fine", "closed", "plain"]) expect("subtitle" in row(id)).toBe(false);
+    expect(row("stopped").state).toMatchObject({ unread: false, badge: "Stopped" });
+    for (const id of ["fine", "closed", "plain"]) { expect("subtitle" in row(id)).toBe(false); expect(row(id).state?.badge).toBeUndefined(); }
+    // Asked to run once more by hand, it works: the row says that, not that it stopped.
+    const again = chatEntries([{ id: "b", title: "Bot", updatedAt: 1, bot: true, botHealth: { circuitOpen: true, consecutiveFailures: 5 }, lastStatus: "running" }] as never);
+    expect(must(again.find((x) => x.id === "b"), "b").state?.badge).toBeUndefined();
   });
   it("says a run failed out of sight until its chat is opened", () => {
     const chat = (over: object) => [{ id: "c", title: "Sort photos", updatedAt: 5, lastRunId: "r", lastStatus: "error", unread: true, ...over }] as never;
