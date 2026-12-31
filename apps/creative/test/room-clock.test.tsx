@@ -136,4 +136,19 @@ describe("a writing round on a computer whose clock is off", () => {
     expect(root.querySelector(".face-pile")?.getAttribute("aria-label")).toContain("1 card face down, from Ben");
     expect(await goes("Ben's quiet idea")).toBe(true);
   });
+  it("is over when it ends on one that learned meanwhile that its clock was ahead", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+    try {
+      const portal = Date.now() - MIN, rows = [round(portal), { id: "c1", value: card("c1", "Ben's quiet idea", portal + 10), at: portal + 10 }];
+      const now = await open(rows), mine = card("c2", "My own idea", Date.now(), me);
+      await now([...rows, { id: "c2", value: mine, at: Date.now(), pending: true }]);
+      await now([...rows, { id: "c2", value: mine, at: portal + 20, seq: 5, by: "me" }]);
+      await act(() => { vi.advanceTimersByTime(3 * MIN - 2000); });
+      expect(root.querySelector(".round-bar")).not.toBeNull();
+      await act(() => { vi.advanceTimersByTime(3000); });
+      expect(root.querySelector(".round-bar")).toBeNull();
+      expect(root.querySelector(".face-pile")).toBeNull();
+      expect(texts()).toContain("Ben's quiet idea");
+    } finally { vi.useRealTimers(); }
+  });
 });

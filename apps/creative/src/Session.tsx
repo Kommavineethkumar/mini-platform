@@ -195,7 +195,7 @@ import { CARD_GONE, takeLanding } from "./landing";
 import { useKeepCameTo } from "./cameTo";
 import { useLanding, useLooked } from "./WaitingLine";
 import { lateIn, lookedTo, numbered } from "./late";
-import { roomNow, useRoomClock } from "./roomClock";
+import { roomNow, useRoomClock, useRoomTime } from "./roomClock";
 import { lookedAt } from "./waitingFor";
 import { ASK_TO_LOOK, CardLooks, SessionLooks, useAskToLook } from "./CardLooks";
 import { LooksProvider, useLooks } from "./useLooks";
@@ -2971,13 +2971,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // A planned session that has not started: people gather for it, and the offer passes the wait (even with cards up).
   const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
   // An over warm-up's result stays above the board for a while, then goes by itself.
-  const [, warmTick] = useState(0);
   const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || roomNow() < warmEnd + RESULT_MS);
-  useEffect(() => {
-    if (!warm || warmLive || !warmShown) return;
-    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - roomNow()) + 20);
-    return () => clearTimeout(t);
-  }, [warm, warmEnd, warmLive, warmShown]);
+  useRoomTime(warmShown && !warmLive ? warmEnd + RESULT_MS : null);
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   // The session's own lanes (laneItems.ts): their names, colours and order, and where the cards of one that was taken off show.
