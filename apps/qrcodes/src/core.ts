@@ -19,14 +19,14 @@ export type Security = (typeof SECURITIES)[number];
 /** What a person fills in. Each kind uses a few of them; all are optional here, and `contentOf` says what is missing. */
 export interface Fields extends EventFields {
   text?: string;
-  network?: string; password?: string; security?: Security;
-  person?: string; company?: string; phone?: string; email?: string; website?: string;
+  network?: string; password?: string; security?: Security; /** A network that does not show its name: a phone has to be told to look for it. */ hidden?: boolean;
+  person?: string; company?: string; phone?: string; email?: string; website?: string; job?: string; address?: string;
   subject?: string; message?: string;
   upi?: string; payee?: string; amount?: string; note?: string;
 }
-export type TextField = Exclude<keyof Fields, "security" | "allDay">;
+export type TextField = Exclude<keyof Fields, "security" | "allDay" | "hidden">;
 const USED: Record<Kind, readonly TextField[]> = {
-  text: ["text"], wifi: ["network", "password"], contact: ["person", "phone", "email", "company", "website"], phone: ["phone"],
+  text: ["text"], wifi: ["network", "password"], contact: ["person", "phone", "email", "company", "website", "job", "address"], phone: ["phone"],
   email: ["email", "subject", "message"], sms: ["phone", "message"], event: ["title", "day", "lastDay", "starts", "ends", "zone", "place"], upi: ["upi", "payee", "amount", "note"],
 };
 
@@ -51,6 +51,7 @@ export function fieldsFor(kind: Kind, given: Fields): Fields {
   if (kind === "wifi") {
     out.security = SECURITIES.find((s) => s === given.security) ?? "wpa";
     if (out.security === "none") delete out.password;
+    if (given.hidden === true) out.hidden = true;
   }
   // Whole days have no times, and an event with times has its end for its last day. The zone is kept, so that the code stays the same wherever it is opened.
   if (kind === "event") {
@@ -90,20 +91,23 @@ const cardText = (v: string) => v.replace(/[\\;,]/g, "\\$&");
 function wifi(f: Fields): string {
   if (!f.network) throw problem("Enter the name of the Wi-Fi network.");
   if (bytes(f.network) > 32) throw problem("A Wi-Fi name is at most 32 characters. Check the name.");
-  if (f.security === "none") return `WIFI:T:nopass;S:${wifiText(f.network)};;`;
+  const hidden = f.hidden ? "H:true;" : "";
+  if (f.security === "none") return `WIFI:T:nopass;S:${wifiText(f.network)};${hidden};`;
   const password = f.password ?? "";
   if (!password) throw problem("Enter the Wi-Fi password, or choose “No password”.");
   if (/[\r\n]/.test(password)) throw problem("The Wi-Fi password has a line break in it. Enter it on one line.");
   if (f.security === "wpa" && !/^(.{8,63}|[\da-f]{64})$/i.test(password)) throw problem("This kind of Wi-Fi password has 8 to 63 characters. Check the password.");
-  return `WIFI:T:${f.security === "wep" ? "WEP" : "WPA"};S:${wifiText(f.network)};P:${wifiText(password)};;`;
+  return `WIFI:T:${f.security === "wep" ? "WEP" : "WPA"};S:${wifiText(f.network)};P:${wifiText(password)};${hidden};`;
 }
 
 function contact(f: Fields): string {
   if (!f.person) throw problem("Enter the person's name.");
-  if (!f.phone && !f.email && !f.website && !f.company) throw problem("Add a phone number, an email address, a company or a website.");
+  if (!f.phone && !f.email && !f.website && !f.company && !f.address) throw problem("Add a phone number, an email address, a company or a website.");
   // The whole name goes in one part: which word is the family name differs from place to place, so it is not guessed.
   return ["BEGIN:VCARD", "VERSION:3.0", `N:;${cardText(f.person)};;;`, `FN:${cardText(f.person)}`,
-    f.company && `ORG:${cardText(f.company)}`, f.phone && `TEL:${dial(f.phone)}`, f.email && `EMAIL:${address(f.email)}`, f.website && `URL:${asLink(f.website) ?? f.website}`,
+    f.company && `ORG:${cardText(f.company)}`, f.job && `TITLE:${cardText(f.job)}`, f.phone && `TEL:${dial(f.phone)}`, f.email && `EMAIL:${address(f.email)}`, f.website && `URL:${asLink(f.website) ?? f.website}`,
+    // As written, in the part for the street: which word is the town differs from place to place.
+    f.address && `ADR:;;${cardText(f.address)};;;;`,
     "END:VCARD"].filter(Boolean).join("\r\n");
 }
 
@@ -160,16 +164,17 @@ export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) 
 /** "example.com/menu" with https:// in front, or null when it is no bare web address. Phones open a link only when it starts so. */
 export function asLink(text: string): string | null {
   const t = text.trim();
-  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?:[/?#]\S*)?$/i.test(t) ? `https://${t}` : null;
+  return /^(?:[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+[a-z]{2,24}(?:[/?#]\S*)?$/iu.test(t) ? `https://${t}` : null;
 }
 
-/** A text that is an email address, a phone number or a UPI ID alone, as the kind of code that does something with it. Order numbers and
- *  dates are left alone: a phone number begins with + here, or has 10 to 12 digits. */
+/** A text that is an email address, a phone number or a UPI ID alone, as the kind of code that does something with it. Order numbers,
+ *  dates and the number of a computer in a network are left alone: a phone number begins with + here, or has 10 to 12 digits. */
 export function asKind(text: string): { kind: "email" | "phone" | "upi"; fields: Fields; words: string } | null {
   const t = text.trim();
   if (/^[^\s@,;:<>"]+@[^\s@,;:<>"/?&]+\.[^\s@,;:<>"/?&.]+$/.test(t)) return { kind: "email", fields: { email: t }, words: "Make it an email code" };
   if (/^[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,64}$/i.test(t)) return { kind: "upi", fields: { upi: t }, words: "Make it a payment code" };
   const digits = t.replace(/\D/g, "").length;
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(t) || /^(?:\d{4}[-.]\d\d?[-.]\d\d?|\d\d?[-.]\d\d?[-.]\d{4})\s/.test(t)) return null;
   return /^\+?[\d\s().-]+$/.test(t) && !t.includes("\n") && digits <= (t.startsWith("+") ? 15 : 12) && digits >= (t.startsWith("+") ? 7 : 10) ? { kind: "phone", fields: { phone: t }, words: "Make it a phone code" } : null;
 }
 

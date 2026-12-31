@@ -12,8 +12,9 @@ describe("what a code says", () => {
   it("gives back what was filled in, for every kind this app makes", () => {
     const all: [Kind, Fields][] = [
       ["text", { text: "https://example.com/menu?a=1+2" }], ["text", { text: "Table 4\nby the window" }],
-      ["wifi", { network: "Home;1, \\\"x\"", password: "a:b;c,d\\e f", security: "wpa" }], ["wifi", { network: "Café", security: "none" }], ["wifi", { network: "Old", password: "12345", security: "wep" }],
+      ["wifi", { network: "Home;1, \\\"x\"", password: "a:b;c,d\\e f", security: "wpa" }], ["wifi", { network: "Café", security: "none" }], ["wifi", { network: "Back room", password: "open;sesame", security: "wpa", hidden: true }], ["wifi", { network: "Old", password: "12345", security: "wep" }],
       ["contact", { person: "Asha Rao, PhD", phone: "+919876543210", email: "asha@example.com", company: "Rao; Sons", website: "https://example.com" }],
+      ["contact", { person: "Ana Ruiz", job: "Doctor; heart, lungs", address: "Calle Mayor, 5; 28013 Madrid" }],
       ["contact", { person: "R\\nD", company: "C:\\new; \\", phone: "112" }],
       ["phone", { phone: "+442079460958" }], ["email", { email: "ana@example.com", subject: "Hi + bye & more", message: "Two\nlines" }], ["sms", { phone: "+15550100", message: "On my way: 5 min?" }],
       ["upi", { upi: "asha@okbank", payee: "Asha & Co", amount: "250", note: "Tea" }], ["upi", { upi: "asha@okbank", payee: "Asha", amount: "99.50" }],
@@ -41,6 +42,16 @@ describe("what a code says", () => {
     // An event of whole days ends on the day before the one it names.
     expect(shown("BEGIN:VEVENT\nSUMMARY:Fair\nDTSTART;VALUE=DATE:20270227\nDTEND;VALUE=DATE:20270301\nEND:VEVENT").facts).toEqual({ Event: "Fair", Starts: "2027-02-27", Ends: "2027-02-28" });
     expect(shown("BEGIN:VEVENT\nSUMMARY:Fair\nDTSTART;VALUE=DATE:20270501\nDTEND;VALUE=DATE:20270501\nEND:VEVENT").facts).toMatchObject({ Ends: "2027-05-01" });
+  });
+  it("keeps the whole text of a code that says more than the form can", () => {
+    const whole = (t: string) => !!meaningOf(t).whole, card = (...l: string[]) => ["BEGIN:VCARD", "VERSION:3.0", "FN:Asha Rao", ...l, "END:VCARD"].join("\r\n");
+    for (const t of [card("TEL:112"), card("TEL:112", "TITLE:Chef", "ADR:;;1 Lake Road;Pune;;;", "NOTE:", "REV:2026"), "WIFI:T:WPA;S:Home;P:12345678;H:true;;", "MECARD:N:Rao,Asha;TEL:123456;ADR:Pune;;", "mailto:a@example.com?subject=Hi", "upi://pay?pa=asha@okbank&pn=Asha&am=10&cu=INR"]) expect(whole(t), t).toBe(false);
+    for (const t of [card("TEL:112", "TEL:113"), card("TEL:112", "NOTE:Rings twice"), card("TEL:112", "BDAY:19900101"), "MECARD:N:Rao,Asha;TEL:123456;TEL:654321;;", "WIFI:T:WPA2-EAP;S:Work;P:12345678;E:PEAP;I:asha;;",
+      "mailto:a@example.com?cc=b@example.com&subject=Hi", "mailto:a@example.com,b@example.com", "smsto:+15550100,+15550101:Hi", "upi://pay?pa=shop@okbank&pn=Shop&am=10&cu=INR&tr=T1&sign=abc", "upi://pay?pa=shop@okbank&am=10"]) expect(whole(t), t).toBe(true);
+    expect(shown("mailto:a@example.com?cc=b@example.com&bcc=c@example.com").facts["Copies to"]).toBe("b@example.com, c@example.com");
+  });
+  it("reads the letters of a card from an old phone", () => {
+    expect(shown("BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;Jos=C3=\r\n=A9 Ruiz;;;\r\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Jos=C3=A9 Ruiz\r\nTEL;CELL:112\r\nADR;ENCODING=QUOTED-PRINTABLE:;;1 Lake Road=0D=0APune;;;;\r\nEND:VCARD").facts).toEqual({ Name: "José Ruiz", Phone: "112", Address: "1 Lake Road Pune" });
   });
   it("reads what other makers write", () => {
     expect(shown("MECARD:N:Rao,Asha;TEL:123456;EMAIL:a@example.com;;")).toMatchObject({ title: "Contact: Asha Rao", facts: { Phone: "123456" } });
