@@ -1152,6 +1152,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       e.preventDefault(); stepHistory(e.key === "ArrowLeft" ? "back" : "forward"); return;
     }
     const mod = e.metaKey || e.ctrlKey;
+    // ⇧⌘G only while the find bar is up: elsewhere it is the shell's.
+    if (!e.altKey && ((e.key === "F3" && !mod) || (mod && e.key.toLowerCase() === "g" && (!e.shiftKey || showFind)))) {
+      e.preventDefault(); if (!e.repeat) findAgain(e.shiftKey); return;
+    }
     if (!mod) return;
     // Mod+Shift+L is the shell's Look panel (the SDK forwards it from this frame); it is no longer "focus the address bar".
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
@@ -1316,21 +1320,31 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     }
   }
 
-  function openFind() {
+  /** The words searched for last in this view, for Find next once the bar is closed. Never a private tab's. */
+  const lastFind = useRef("");
+  /** Find next and Find previous (F3, ⌘G): the next match of the words in the bar, or, with no bar up, of the ones searched for last. */
+  function findAgain(backwards: boolean) {
+    const words = showFind ? findInput.current?.value : "";
+    if (words) { void runFind(words, backwards); return; }
+    if (openFind() && lastFind.current) typeFind(lastFind.current);
+  }
+  /** Whether the find bar is up now. */
+  function openFind(): boolean {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
     // A saved copy open on the Read later page is an article, and brings Reader's own finder.
-    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
-    if (!findIsCurrent()) return;
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return false; }
+    if (!findIsCurrent()) return false;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
-      return;
+      return false;
     }
     if (findView === "rewrite") {
       quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
-      return;
+      return false;
     }
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
+    return true;
   }
   /** Find in all tabs (ui/FindInTabs.tsx), from the word in the find bar when that is open. */
   function openFindInTabs() {
@@ -1378,6 +1392,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
+    if (text && !tab.private) lastFind.current = text;
     try {
       // With the Reader in front, find searches the article shown, not the page behind it.
       const look = (t: string) => (local ? local(t, backwards) : findIn(tab.id, t, backwards));
@@ -2078,8 +2093,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
-          <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
-          <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
+          <IconButton icon="up" label="Previous match" shortcut="Mod+Shift+G" onClick={() => stepFind(true)} disabled={!find.count} />
+          <IconButton icon="down" label="Next match" shortcut="Mod+G" onClick={() => stepFind()} disabled={!find.count} />
           <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <Button size="sm" kind="ghost" class="find-all" title={`Find in all tabs (${formatShortcut("Mod+Alt+F")})`} onClick={openFindInTabs}>In all tabs</Button>
