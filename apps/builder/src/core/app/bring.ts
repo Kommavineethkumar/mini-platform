@@ -489,8 +489,11 @@ export function recordWriter(tools: Tools, kind: string) {
         // What stands beside the fields is the record too: its number, that it is archived, its steps, its place, what was joined into it,
         // and a field that was taken away. Not the clock of whoever wrote a time in a shared one: here it is this person's.
         const plain = (v: unknown) => !v || typeof v !== "object" || Array.isArray(v) || typeof (v as { id?: unknown }).id === "string" || typeof (v as { ref?: unknown }).ref === "string";
-        const fits = (k: string, v: unknown) => v !== undefined && (k === "_auto" ? Array.isArray((v as { did?: unknown } | null)?.did) : k.startsWith("~:") || (!k.startsWith("~at:") && plain(v)));
-        const beside = Object.fromEntries([...tools.aside(r, t), ...(t.hidden ?? []).map((f) => f.name)].filter((k) => fits(k, r[k])).map((k) => [k, r[k]]));
+        // Which spreadsheet it came from (broughtIn.ts), so that an import can still be taken back once the copy is put back.
+        const came = t.fields.some((f) => f.name === "broughtIn") ? [] : ["broughtIn"];
+        const fits = (k: string, v: unknown) => v !== undefined && (came.includes(k) ? typeof (v as { i?: unknown } | null)?.i === "string" : k === "_auto" ? Array.isArray((v as { did?: unknown } | null)?.did) : k.startsWith("~:") || (!k.startsWith("~at:") && plain(v)));
+        const beside = Object.fromEntries([...tools.aside(r, t), ...came, ...(t.hidden ?? []).map((f) => f.name)].filter((k) => fits(k, r[k])).map((k) => [k, r[k]]));
+        if (JSON.stringify(beside).length > 64_000) for (const k of came) delete beside[k];
         if (JSON.stringify(beside).length > 64_000) {
           odd++;
           continue;
