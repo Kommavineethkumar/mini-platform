@@ -31,6 +31,8 @@ describe("findPages", () => {
     expect(labels("invite")).toContain("Members");
     expect(labels("budget")).toContain("AI budgets");
     expect(labels("laptop")).toContain("Devices");
+    // What stands behind a tab or a fold of its page.
+    expect([labels("access review"), labels("sso"), labels("single sign")]).toEqual([["Members"], ["Organisation"], ["Organisation"]]);
   });
 
   it("ranks names above plain words", () => {
