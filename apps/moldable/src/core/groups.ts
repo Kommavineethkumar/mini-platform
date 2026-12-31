@@ -17,12 +17,15 @@ const empty = (x: unknown) => x === undefined || x === null || x === "";
 const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
 const share = (n: number, of: number) => { const p = (n / of) * 100; return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`; };
 
-/** The columns that sort rows into a few kinds: words or yes-or-no, repeating, and not a date or an id. The fewest kinds first, so the short answers are on top. */
+/** A day or a time, but not a month or a financial year ("2026-01", "2025-26"): those are kinds. */
+const isDay = (x: unknown, isWhen: (x: unknown) => boolean) => isWhen(x) && !(typeof x === "string" && x.length === 7);
+
+/** The columns that sort rows into a few kinds: words or yes-or-no, repeating, and not a day or an id. The fewest kinds first, so the short answers are on top. */
 function kinds(records: readonly Rec[], names: readonly string[], isWhen: (x: unknown) => boolean): string[] {
   const found = names.flatMap((k): { k: string; different: number }[] => {
     if (isId(k)) return [];
     const held = records.map((r) => r[k]).filter((x) => !empty(x));
-    if (held.length * 2 < records.length || !held.every((x) => typeof x === "string" || typeof x === "boolean") || held.every(isWhen)) return [];
+    if (held.length * 2 < records.length || !held.every((x) => typeof x === "string" || typeof x === "boolean") || held.every((x) => isDay(x, isWhen))) return [];
     const different = new Set(held).size;
     return different >= 2 && different <= VALUES_MAX && different * 2 <= held.length ? [{ k, different }] : [];
   });

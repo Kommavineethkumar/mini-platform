@@ -8,7 +8,7 @@ const COLUMNS_MAX = 100;
 export const COLUMN_HEADS = ["Column", "Holds", "Filled", "Lowest", "Typical", "Highest", "Total"] as const;
 
 export interface ColumnRow { cells: string[]; value: unknown[] }
-interface Words { isWhen(x: unknown): boolean; whenSaid(x: unknown): string; said(x: unknown): string }
+interface Words { isWhen(x: unknown): boolean; whenKey(x: unknown): string; whenSaid(x: unknown): string; said(x: unknown): string }
 
 const empty = (x: unknown) => x === undefined || x === null || x === "" || (typeof x === "number" && Number.isNaN(x));
 export const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
@@ -38,8 +38,9 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
       : ["Numbers", numberSaid(sorted[0]), numberSaid(median(sorted)), numberSaid(sorted[sorted.length - 1]), numberSaid(total)];
   }
   if (held.every((x) => w.isWhen(x))) {
-    const said = held.map((x) => w.whenSaid(x)).sort();
-    return ["Dates", said[0], "", said[said.length - 1], ""];
+    let first = held[0], last = held[0];
+    for (const x of held) { if (w.whenKey(x) < w.whenKey(first)) first = x; if (w.whenKey(x) > w.whenKey(last)) last = x; }
+    return ["Dates", w.whenSaid(first), "", w.whenSaid(last), ""];
   }
   const kinds = new Set(held.map((x) => typeof x));
   const usual = commonest(held.map((x) => w.said(x)));

@@ -3,6 +3,7 @@
 import { cutBoth } from "./cut";
 import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
 import { groupsOf } from "./groups";
+import { shownDate } from "./shownDate";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
 import type { Running } from "./together";
 
@@ -156,9 +157,13 @@ export function line(items: Iterable<unknown>, value: Fn<number> | Record<string
   };
 }
 
-const DAY = /^\d{4}-\d{2}(?:-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
+// "2025-26" is a financial year, not a month.
+const DAY = /^\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?)?$/;
 const isWhen = (x: unknown): boolean => (x instanceof Date && !Number.isNaN(x.getTime())) || (typeof x === "string" && DAY.test(x));
-const whenSaid = (x: unknown): string => (x instanceof Date ? x.toISOString().slice(0, 10) : String(x));
+/** The whole moment, by which times are put in order and told apart. */
+const whenKey = (x: unknown): string => (x instanceof Date ? String(x.toISOString()) : String(x));
+/** The day, and the time where there is one, as the table shows it: a day made ahead of London is not the day before. */
+const whenSaid = (x: unknown): string => shownDate(whenKey(x)) ?? whenKey(x);
 /** Fewer points than this are read faster as they are. */
 const LINE_FROM = 3;
 const LINES_MAX = 3;
@@ -172,9 +177,9 @@ export function overTime(value: unknown): Extract<ViewSpec, { kind: "line" }> | 
   const keys = Object.keys(v[0] as object);
   const when = keys.find((k) => v.every((r) => isWhen(r[k])));
   if (!when) return undefined;
-  const rows = [...v].sort((a, b) => (whenSaid(a[when]) < whenSaid(b[when]) ? -1 : whenSaid(a[when]) > whenSaid(b[when]) ? 1 : 0));
+  const rows = [...v].sort((a, b) => (whenKey(a[when]) < whenKey(b[when]) ? -1 : whenKey(a[when]) > whenKey(b[when]) ? 1 : 0));
   // One row a moment: with several (an order each), a line would jump between things that do not follow one another.
-  if (new Set(rows.map((r) => whenSaid(r[when]))).size !== rows.length) return undefined;
+  if (new Set(rows.map((r) => whenKey(r[when]))).size !== rows.length) return undefined;
   const size = (k: string) => rows.reduce((most, r) => Math.max(most, Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)), 0);
   const numbers = keys.filter((k) => k !== when && !/(?:^|[_-])id$|Id$/.test(k) && rows.every((r) => r[k] == null || typeof r[k] === "number") && rows.some((r) => typeof r[k] === "number"));
   const first = numbers[0];
@@ -300,7 +305,7 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
     builtin("line", "Line", -10.5, (v) => numbersOnly(v) || overTime(v) !== undefined, (v) => overTime(v) ?? line(v as number[])),
     builtin("spread", "Spread", -10.6, (v) => numbersOnly(v) && v.length >= SPREAD_FROM && new Set(v).size > 1, (v) => ({ kind: "bars", items: spreadOf(plainList(v as number[])) })),
     builtin("counts", "Counts", -10.7, (v) => wordsOnly(v) && countsOf(v) !== null, (v) => ({ kind: "bars", items: countsOf(plainList(v as string[])) ?? [] })),
-    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenSaid, said: str }) })),
+    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows(plainList(v as unknown[]).filter(isPlain), { isWhen, whenKey, whenSaid, said: str }) })),
     builtin("groups", "Groups", -10.9, (v) => arrayOfObjects(v) && groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen) !== null, (v) => {
       const g = groupsOf(plainList(v as unknown[]).filter(isPlain), isWhen);
       return { kind: "table", columns: g?.columns ?? [], groupBy: "Grouped by", rows: g?.rows ?? [] };

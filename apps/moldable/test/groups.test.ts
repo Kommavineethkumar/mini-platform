@@ -31,6 +31,14 @@ describe("groups", () => {
     expect(groupsOf(more, isWhen)!.rows.map((r) => r.group).filter((g, i, all) => g !== all[i - 1])).toEqual(["paid", "customer"]);
   });
 
+  it("groups by a month and by a financial year, which come many times", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ month: `2026-0${1 + (i % 3)}`, year: i % 2 ? "2024-25" : "2025-26", amount: i }));
+    const spec = await new Session().views.viewsFor(rows).find((d) => d.title === "Groups")?.build(rows);
+    expect(spec?.kind === "table" && spec.rows.map((r) => [r.group, r.cells[0], r.cells[3]])).toEqual([
+      ["year", "2024-25", "36"], ["year", "2025-26", "30"], ["month", "2026-03", "26"], ["month", "2026-02", "22"], ["month", "2026-01", "18"],
+    ]);
+  });
+
   it("does not group by dates, ids or words that mostly differ", () => {
     expect(groupsOf(ORDERS.map(({ day, order_id, amount }) => ({ day, order_id, name: `N${order_id}`, amount })), isWhen)).toBeNull();
     expect(groupsOf(ORDERS.slice(0, 3), isWhen)).toBeNull();
