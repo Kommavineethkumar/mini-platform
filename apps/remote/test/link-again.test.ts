@@ -16,7 +16,7 @@ function computer(tokens: string[], code?: string) {
       good.add("fresh");
       return answer(200, { clientToken: "fresh", deviceId: "d2", sessionId: "rs_1", expiresAt: 0, snapshot: snapshot() });
     }
-    const token = (init?.headers as Record<string, string>).Authorization?.slice(7);
+    const token = (init?.headers as Record<string, string> | undefined)?.Authorization?.slice(7);
     if (!good.has(token ?? "")) return answer(401, { error: { message: "This phone is no longer connected." } });
     return url.endsWith("/command") ? answer(200, { ok: true, status: "ok" }) : answer(200, { snapshot: snapshot() });
   });

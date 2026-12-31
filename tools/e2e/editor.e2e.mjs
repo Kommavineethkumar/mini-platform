@@ -170,7 +170,7 @@ try {
     await frame.getByRole("button", { name: "Compare versions" }).click();
     const compare = frame.getByRole("dialog", { name: "Compare disk version and draft" });
     assert.equal(await compare.getByRole("region", { name: "Disk version" }).locator("pre").textContent(), "fn main() {}\n");
-    assert.match(await compare.getByRole("region", { name: "Your draft" }).locator("pre").textContent(), /changed by agent[^]*mine/);
+    assert.match(await compare.getByRole("region", { name: "Your draft" }).locator("pre").textContent(), /changed by agent[\s\S]*mine/);
     await compare.getByRole("button", { name: "Back to draft" }).click();
     await compare.waitFor({ state: "detached" });
     // A save is refused in words: neither version is written over.

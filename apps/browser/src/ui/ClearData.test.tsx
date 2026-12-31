@@ -188,7 +188,7 @@ describe("what Clear will clear", () => {
     await choose("Last 7 days");
     const from = Date.now() - 7 * 86_400_000;
     await press("Clear");
-    const since = (clearData.mock.lastCall?.[0] as { since?: number }).since ?? 0;
+    const since = (clearData.mock.lastCall?.[0] as { since?: number } | undefined)?.since ?? 0;
     expect(Math.abs(since - from)).toBeLessThan(5_000);
     expect(root.textContent).toContain("from the last 7 days.");
   });

@@ -59,7 +59,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a delete made offline does not take awa
     await pa.says("Someone changed a card while you were deleting it, so it is still here.");
     await until("the other card gone at Ben's", () => board.get("two") === undefined);
     await until("Ben's vote back", () => board.get(`v:one:${ben.id}`) !== undefined);
-    expect((board.get("one")?.value as { text: string }).text).toBe("Paper boxes, with a window");
+    expect((board.get("one")?.value as { text: string } | undefined)?.text).toBe("Paper boxes, with a window");
 
     // Both delete the same card in the same moment: neither hears of a problem.
     await pa.press(/^More for Wooden boxes/);

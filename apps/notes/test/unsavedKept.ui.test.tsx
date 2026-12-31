@@ -40,8 +40,6 @@ const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const editor = () => root.querySelector("textarea") as HTMLTextAreaElement;
 const type = (text: string) => act(async () => { const ta = editor(); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
 const stored = async () => (await worker["notes.get.v1"]({ id: at.noteId }, ctx())).note;
-/** The other window saves: the same action, on what it read. */
-const otherWindow = async (change: (text: string) => string) => { await vi.advanceTimersByTimeAsync(5); await worker["notes.update.v1"]({ id: at.noteId, text: change((await stored()).text) }, ctx()); };
 
 beforeEach(async () => {
   vi.useFakeTimers();

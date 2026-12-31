@@ -171,7 +171,7 @@ it("keeps notes that were not sent when the Editor goes away, until they are sen
   await soon(() => expect(named("1 note for the Agent", pane() as HTMLElement)).toBeTruthy());
   await press(named("1 note for the Agent", pane() as HTMLElement));
   await press(named("Send 1 note to the Agent", pane() as HTMLElement));
-  expect((mocks.send.mock.calls[0]?.[0] as { data: { prompt: string } }).data.prompt).toContain("Why not a number?");
+  expect((mocks.send.mock.calls[0]?.[0] as { data: { prompt: string } } | undefined)?.data.prompt).toContain("Why not a number?");
   await soon(() => expect(mocks.kv.get("editor.reviewnotes.v1:ws-git")).toEqual([]));
 });
 

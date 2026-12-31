@@ -88,5 +88,5 @@ it("stops when the project was switched, and says when only the link could not b
 it("keeps the link to a task whose long title would be cut inside an emoji", async () => {
   create.mockResolvedValue({ task: { id: "t1", title: `${"a".repeat(199)}🚀 launch` } });
   expect(await ask()).toEqual({ is: "made", found: false });
-  expect((entries.get(blocker.key)?.value as { title?: string }).title).toBe("a".repeat(199));
+  expect((entries.get(blocker.key)?.value as { title?: string } | undefined)?.title).toBe("a".repeat(199));
 });

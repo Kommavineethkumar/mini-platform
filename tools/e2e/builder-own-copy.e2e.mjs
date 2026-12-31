@@ -11,7 +11,7 @@ const FORM = `<form id="add" class="toolbar">`;
 await run(async () => {
   const { all: [asha, ben, mina] } = await team(["Asha", "Ben", "Mina"]);
   const builder = (p) => p.frame(BUILDER), button = (p, name) => builder(p).getByRole("button", { name, exact: true });
-  const chat = async (p) => (await words(builder(p).getByRole("log"))).replace(/\s+/g, " "), header = (p) => words(builder(p).locator("header").first());
+  const header = (p) => words(builder(p).locator("header").first());
   const box = (p) => builder(p).getByLabel("Ask for a change");
   const says = async (p, text) => { let seen = ""; await until(`${p.name}'s Builder to say "${text}"`, async () => { seen = (await words(builder(p).locator("body"))).replace(/\s+/g, " "); return seen.includes(text); }).catch((e) => { throw new Error(`${e.message}; it says "${seen.slice(0, 1500)}"`); }); };
   const ask = async (p, text, answers = []) => { replies(answers); await box(p).fill(text); await box(p).press("Enter"); };

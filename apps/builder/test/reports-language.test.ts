@@ -101,7 +101,7 @@ describe("the report Mini makes by itself", () => {
 
 describe("the Reports window of an app in another language", () => {
   it.each(["de", "ta", "ar"] as const)("says everything in it: %s", async (code) => {
-    const { say, way, root, press, texts, left, of } = await open(code);
+    const { say, way, root, press, left, of } = await open(code);
     way.click();
     await wait(() => expect(root().querySelector("h2")?.textContent).toBe(say("Reports")));
     expect(left()).toEqual([]);
