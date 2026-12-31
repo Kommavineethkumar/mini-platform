@@ -42,7 +42,7 @@ export const fuelWords = (f: Fuel) => FUEL_WORDS[f];
 export const distanceWord = (d: Distance): string => (d === "km" ? "km" : "miles");
 
 /** Without what counting in fractions leaves behind: 26.740000000000002 is 26.74. Nobody types more than six decimals. */
-const plainly = (n: number): number => { const t = Math.round(n * 1e6) / 1e6; return t || n; };
+export const plainly = (n: number): number => { const t = Math.round(n * 1e6) / 1e6; return t || n; };
 /** 1234567.5 as "1,234,567.5", or "12,34,567.5" beside rupees. Every decimal that was typed stays. */
 export function numberText(n: number, currency = ""): string {
   const [whole = "0", part] = String(plainly(n)).split(".");
