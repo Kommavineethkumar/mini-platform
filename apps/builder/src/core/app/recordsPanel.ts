@@ -754,7 +754,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const stop = tooMany ? `This sheet has more than ${num(cfg.limits.rows)} rows. Split it into smaller ones, and bring them in one after the other.` : rows === 0 ? "There are no rows under the names of the columns." : missing.length > 0 ? cells.needs(t, missing) : "";
     const order = j.order ?? cols.find((c) => c.assumed)?.order ?? "day";
     show("Match the columns", [
-      el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}${j.again ? " The columns go where you sent them last time." : ""}`),
+      el("p", { class: "sub" }, `${j.from ? `${j.from}: ` : ""}${num(rows)} ${are(rows, "row", "rows")}.${j.read.total === undefined ? "" : ` Row ${num(j.read.total)} only adds up the others, so it is left out.`}${j.sheet.wide ? ` Only the first ${cfg.limits.columns} columns are read.` : ""}${j.again ? " The columns go where you sent them last time." : ""}`),
       (j.book.names.length > 1 || io.tables.length > 1) &&
         el("div", { class: "two" },
           j.book.names.length > 1 && el("label", {}, el("span", { class: "sub" }, "Sheet"), choose("Sheet", j.book.names.map((name, value) => ({ label: name || `Sheet ${value + 1}`, value })), j.which, (which) =>

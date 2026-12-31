@@ -7,7 +7,7 @@ every app that has tables: **Records**.
 | Part | Where |
 | --- | --- |
 | A spreadsheet as rows of text: `.xlsx`, `.csv`, pasted cells | `apps/builder/src/core/sheet/read.ts` |
-| The row with the names, and what each column holds | `core/sheet/columns.ts` (API for Builder: `core/sheet/index.ts`) |
+| The row with the names, a last row that only adds up the others (left out, and said), and what each column holds | `core/sheet/columns.ts` (API for Builder: `core/sheet/index.ts`) |
 | Rows into a table, columns to fields, and the copy | `core/app/bring.ts` |
 | What a record says of its spreadsheet, and taking that back later | `core/app/broughtIn.ts` |
 | Records on paper and as a spreadsheet (`builder-app-take-out.md`) | `core/app/takeOut.ts`, `core/app/takeOutPanel.ts` |
