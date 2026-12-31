@@ -426,7 +426,8 @@
                 "currency": {
                   "type": "string",
                   "description": "Like INR"
-                }
+                },
+                "economy": {"type": "string", "description": "How its fuel use is shown: per_unit is distance for each unit, per_100 the units for 100 km or miles, uk_mpg miles per UK gallon. Only when it was chosen", "enum": ["per_unit", "per_100", "uk_mpg"]}
               },
               "required": [
                 "id",
@@ -490,7 +491,7 @@
     {
       "id": "vehicles.get.v1",
       "title": "Look up a vehicle",
-      "description": "Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. Use this when the person asks how far it goes on a litre, when the tyres were changed, or what a service cost.",
+      "description": "Gives everything written down about one vehicle: its fill-ups, work done and papers, with its fuel use and the fuel cost for each km or mile where they can be known. Use this when the person asks how far it goes on a litre or how much it uses, when the tyres were changed, or what a service cost.",
       "input": {
         "type": "object",
         "properties": {
@@ -545,7 +546,8 @@
               "currency": {
                 "type": "string",
                 "description": "Like INR"
-              }
+              },
+              "economy": {"type": "string", "description": "How its fuel use is shown: per_unit is distance for each unit, per_100 the units for 100 km or miles, uk_mpg miles per UK gallon. Only when it was chosen", "enum": ["per_unit", "per_100", "uk_mpg"]}
             },
             "required": [
               "id",
@@ -567,6 +569,10 @@
           "economy": {
             "type": "number",
             "description": "Distance for each unit of fuel, only from full tank to full tank. Left out when it is not known"
+          },
+          "economyText": {
+            "type": "string",
+            "description": "The same with its unit, the way this person reads it, such as 6.6 L/100 km. Say this one"
           },
           "costPerDistance": {
             "type": "number",
@@ -602,6 +608,10 @@
                 "economy": {
                   "type": "number",
                   "description": "Distance for each unit of fuel since the full tank before"
+                },
+                "economyText": {
+                  "type": "string",
+                  "description": "The same with its unit, the way this person reads it. Say this one"
                 },
                 "text": {
                   "type": "string"
@@ -743,6 +753,7 @@
           "withoutCost": {"type": "integer", "description": "How many entries have no cost, so they are not in the sums"},
           "distance": {"type": "number", "description": "How far it was driven, in the vehicle's own unit, where that is known"},
           "economy": {"type": "number", "description": "Distance for each litre, gallon, kg or kWh"},
+          "economyText": {"type": "string", "description": "The same with its unit, the way this person reads it, such as 6.6 L/100 km. Say this one"},
           "pricePerUnit": {"type": "number", "description": "What one litre, gallon, kg or kWh cost on average"},
           "costPerDistance": {"type": "number", "description": "Fuel and work together for each km or mile, where every cost is known"},
           "parts": {
@@ -811,6 +822,15 @@
           "currency": {
             "type": "string",
             "description": "Three letters, like INR"
+          },
+          "economy": {
+            "type": "string",
+            "description": "How its fuel use is shown: per_unit is km/L, mi/gal or km/kWh; per_100 is L/100 km or kWh/100 km; uk_mpg is miles per UK gallon for fuel written down in litres. Left out: the one that is usual for its units and currency. Nothing written down is changed by it",
+            "enum": [
+              "per_unit",
+              "per_100",
+              "uk_mpg"
+            ]
           }
         }
       },

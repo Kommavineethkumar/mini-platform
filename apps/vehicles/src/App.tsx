@@ -9,7 +9,7 @@ import { DeletedDialog, HistoryDialog, StepButtons, useSteps } from "@mini/past"
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
-import { amountText, type Book, distanceText, economyText, type FillRow, type Kind, type PaperRow, type WorkRow } from "./core";
+import { amountText, type Book, distanceText, economyText, type FillRow, isUse, type Kind, type PaperRow, type WorkRow } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
 import { CostsDialog, FillForm, PaperForm, VehicleForm, WorkForm, ImportVehicle } from "./later";
 import { dateText } from "./days";
@@ -153,7 +153,7 @@ export function App() {
 
   const year = today.slice(0, 4), spent = v && book ? spentIn(book, year) : null;
   const figures: { name: string; value: string; sub?: string }[] = v && book ? [
-    ...(book.economy === undefined ? [] : [{ name: v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
+    ...(book.economy === undefined ? [] : [{ name: isUse(v) ? (v.fuel === "kwh" ? "Power used" : "Fuel used") : v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
     ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),
     ...(book.odometer === undefined ? [] : [{ name: "Odometer", value: distanceText(book.odometer, v) }]),
     ...(spent ? [{ name: `Spent in ${year}`, value: sayMoney(spent.all, v.currency), sub: [spent.fuel && spent.work ? `${sayMoney(spent.fuel, v.currency)} on ${v.fuel === "kwh" ? "charging" : "fuel"}` : "", spent.without ? `${spent.without} ${spent.without === 1 ? "has" : "have"} no cost` : ""].filter(Boolean).join(", ") }] : []),
@@ -195,7 +195,7 @@ export function App() {
                 <ListRow size="lg" wrap lead={<KindTile {...fillLook(v.fuel)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
                   meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
               )}>
-                {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
+                {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : `${isUse(v) ? "What it uses" : "How far it goes"} shows after two full ${v.fuel === "kwh" ? "charges" : "tanks"}, with nothing left out between them.`}</p>}
               </Part>
               <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
                 <ListRow size="lg" wrap lead={<KindTile {...workLook(r.what)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />

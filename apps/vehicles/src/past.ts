@@ -1,7 +1,7 @@
 // What Car and bike keeps of its past (developer/version-history.md): every change to a vehicle and to what is written down about it.
 import { keepHistory, type HistoryKind } from "@mini/sdk/history";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { ENTRIES_MAX, fuelWords, numberText, problem, readFill, readPaper, readVehicle, readWork, type Fill, type Fuel, type Paper, type Vehicle, type Work, VEHICLES_MAX } from "./core";
+import { type Economy, ENTRIES_MAX, fuelWords, numberText, problem, readFill, readPaper, readVehicle, readWork, type Fill, type Fuel, type Paper, type Vehicle, type Work, VEHICLES_MAX } from "./core";
 import { dateText, localDay } from "./days";
 import { toDecimal } from "./money";
 
@@ -24,6 +24,7 @@ const vehicle: HistoryKind<Vehicle> = {
   fields: {
     name: { label: "Name" }, kind: { label: "Kind", say: (v?: string) => (v ? v.charAt(0).toUpperCase() + v.slice(1) : "") },
     distance: { label: "Distances in", say: (v?: string) => (v === "mi" ? "Miles" : v ?? "") }, fuel: { label: "Fuel in", say: (v?: Fuel) => (v ? fuelWords(v).many : "") }, currency: { label: "Currency" },
+    economy: { label: "Fuel use shown as", say: (v?: Economy) => (v === "per_100" ? "Used for each 100" : v === "uk_mpg" ? "Miles per UK gallon" : v ? "Distance for each unit" : "") },
   },
   async mayPut(ctx, key, v, there) {
     const others = (await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: "car:", limit: ENTRIES_MAX })).entries.filter((e) => e.key !== key);

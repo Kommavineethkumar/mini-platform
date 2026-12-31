@@ -3,7 +3,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
-import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readAmount, readOdometer, type VehicleRow, type WorkRow } from "./core";
+import { type Book, distanceText, distanceWord, economiesOf, type Economy, economyOf, economyUnit, type FillRow, fuelWords, isUse, type Kind, type PaperRow, rateOf, readAmount, readOdometer, type VehicleRow, type WorkRow } from "./core";
 import { CURRENCIES } from "@mini/types/currencies";
 import { addMonths, isDay } from "./days";
 import { odometerHint, offered } from "./known";
@@ -73,7 +73,7 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
         <Field label={words.many} value={amount} onInput={setAmount} />
         <Field label={costLabel(v)} value={cost} onInput={setCost} hint={rate || undefined} />
       </div>
-      <Checkbox checked={full} onChange={setFull} label={v.fuel === "kwh" ? "Charged to full" : "Filled to the top"} sub={v.fuel === "kwh" ? "How far it goes is worked out from one full charge to the next." : "How far it goes is worked out from one full tank to the next."} />
+      <Checkbox checked={full} onChange={setFull} label={v.fuel === "kwh" ? "Charged to full" : "Filled to the top"} sub={`${isUse(v) ? "What it uses" : "How far it goes"} is worked out from one full ${v.fuel === "kwh" ? "charge" : "tank"} to the next.`} />
       {(book.fills.length > (row ? 1 : 0) || missed) && <Checkbox checked={missed} onChange={setMissed} label="I left out a fill-up before this one" />}
       <DateField label="Date" value={day} max={today} onInput={setDay} />
     </Form>
@@ -144,12 +144,16 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
 
 const KIND_WORDS: { value: Kind; label: string }[] = [{ value: "car", label: "Car" }, { value: "scooter", label: "Scooter" }, { value: "bike", label: "Bike" }];
 
+const WAY_WORDS: Record<Economy, string> = { per_unit: ", more is better", per_100: ", less is better", uk_mpg: " (UK gallons)" };
+
 export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { row?: VehicleRow; currency: string; kind?: Kind; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(row?.name ?? ""), [kind, setKind] = useState<Kind>(row?.kind ?? first), [distance, setDistance] = useState(row?.distance ?? "km"), [fuel, setFuel] = useState(row?.fuel ?? "l"), [code, setCode] = useState(row?.currency ?? currency);
+  // The likeliest for these units until the person picks one.
+  const [picked, setPicked] = useState<Economy>(), ways = economiesOf({ distance, fuel, currency: code }), economy = economyOf({ distance, fuel, currency: code, economy: picked ?? row?.economy });
   const label = (c: (typeof CURRENCIES)[number]) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})`;
-  const read = () => (name.trim() ? details(row, { name, kind, distance, fuel, currency: code }) : "Give it a name, like Swift or Activa.");
+  const read = () => (name.trim() ? details(row, { name, kind, distance, fuel, currency: code, ...(picked === economy ? { economy } : {}) }) : "Give it a name, like Swift or Activa.");
   return (
-    <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>
+    <Form title={row ? "Change vehicle" : "Add vehicle"} typed={[name, kind, distance, fuel, code, picked]} saveLabel={row ? "Save changes" : "Add vehicle"} read={read} {...rest}>
       <Segmented kind="choice" label="Kind" value={kind} onChange={setKind} items={KIND_WORDS} />
       <Field label="Name" value={name} onInput={setName} placeholder={kind === "scooter" ? "Activa" : kind === "bike" ? "Pulsar" : "Swift"} autoFocus />
       <Disclosure title="Units and money" defaultOpen={!!row}>
@@ -158,6 +162,7 @@ export function VehicleForm({ row, currency, kind: first = "car", ...rest }: { r
             <Select label="Distance" value={distance} onChange={setDistance} options={[{ value: "km", label: "Kilometres" }, { value: "mi", label: "Miles" }]} />
             <Select label="What goes in" value={fuel} onChange={setFuel} options={[{ value: "l", label: "Litres" }, { value: "gal", label: "Gallons" }, { value: "kg", label: "Kilograms (gas)" }, { value: "kwh", label: "Electricity (kWh)" }]} />
           </div>
+          {ways.length > 1 && <Select label="Show fuel use as" value={economy} onChange={setPicked} options={ways.map((w) => ({ value: w, label: `${economyUnit({ distance, fuel, currency: code }, w)}${WAY_WORDS[w]}` }))} />}
           <Select label="Money" value={code} onChange={setCode} hint={row ? "Numbers stay as you wrote them. Nothing is converted." : undefined} options={[...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: label(c) }))} />
         </div>
       </Disclosure>

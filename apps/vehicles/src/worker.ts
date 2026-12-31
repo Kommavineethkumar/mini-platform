@@ -23,7 +23,7 @@ export interface Changed { id: string; vehicle: string; text: string; undo: Undo
 export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 export interface Coming { id: string; vehicle: string; what: string; state: DueState; text: string }
 
-interface VehicleIn { id?: string; name?: string; kind?: string; distance?: string; fuel?: string; currency?: string }
+interface VehicleIn { id?: string; name?: string; kind?: string; distance?: string; fuel?: string; currency?: string; economy?: string }
 interface FillIn { id?: string; vehicle?: string; odometer?: number; amount?: number; cost?: number; full?: boolean; missed?: boolean; day?: string; without?: string[] }
 interface WorkIn { id?: string; vehicle?: string; what?: string; day?: string; odometer?: number; cost?: number; note?: string; without?: string[] }
 interface PaperIn { id?: string; vehicle?: string; what?: string; until?: string; atOdometer?: number; without?: string[] }

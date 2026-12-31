@@ -2,7 +2,7 @@
 // taking it back. Each entry it writes says which import it is from until the person changes it. Reading a file is fromFile.ts.
 import { type Found, leftParts } from "@mini/bring/found";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Fill, type Given, makeFill, makePaper, makeVehicle, makeWork, type Paper, problem, rowOf, type Vehicle, type Work, ENTRIES_MAX, VEHICLES_MAX, cleanText } from "./core";
+import { economyOf, type Fill, type Given, makeFill, makePaper, makeVehicle, makeWork, type Paper, problem, rowOf, type Vehicle, type Work, ENTRIES_MAX, VEHICLES_MAX, cleanText } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { toKept } from "./money";
 import { type FileRead, type LeftReason, readFile } from "./fromFile";
@@ -48,7 +48,8 @@ async function see(hands: Hands, i: Partial<FileInput> | undefined, today: strin
   const taken = new Set(cars.map((c) => c.name.toLowerCase())), wanted = cleanText(file.name) || "My vehicle";
   let name = wanted;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${wanted} ${n}`;
-  const vehicle = makeVehicle({ name, distance: file.distance ?? "km", fuel: file.fuel ?? "l", currency: file.currency ?? home }, undefined, `car:${hands.newId()}`, now, home), kept: Kept = { fills: [], works: [], papers: [] };
+  const units = { distance: file.distance ?? "km", fuel: file.fuel ?? "l", currency: file.currency ?? home } as const, own = economyOf({ ...units, economy: file.economy });
+  const vehicle = makeVehicle({ name, ...units, ...(own === economyOf(units) ? {} : { economy: own }) }, undefined, `car:${hands.newId()}`, now, home), kept: Kept = { fills: [], works: [], papers: [] };
   return { file, vehicle, made: true, kept, plan: planImport(file, kept) };
 }
 

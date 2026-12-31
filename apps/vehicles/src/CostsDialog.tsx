@@ -3,7 +3,7 @@
 import { Button, Dialog, EmptyPanel, KindTile, ListRow, RollingFigures, Segmented, Select, textPx, useKeepFocus, useRovingGrid } from "@mini/kit";
 import { SHORT_MONTHS } from "@mini/sdk/days";
 import { useRef, useState } from "preact/hooks";
-import { amountText, type Book, distanceText, economyText, type FillRow, fuelWords, type VehicleRow, type WorkRow } from "./core";
+import { amountText, type Book, distanceText, economyText, economyUnit, type FillRow, fuelWords, isUse, workedText, type VehicleRow, type WorkRow } from "./core";
 import { dateText } from "./days";
 import { fillLook, workLook } from "./looks";
 import { toKept } from "./money";
@@ -26,10 +26,10 @@ export function CostsDialog({ book, today, onFill, onWork, onClose }: { book: Bo
   const full = span.slots.filter((s) => s.fills + s.works > 0), slot = full.find((s) => s.key === picked) ?? full[full.length - 1];
   const show = (key: string) => { setAsked(key); setPicked(undefined); };
   const choices = [...years, ...(years.length > 1 ? [EVERY] : [])].map((y) => ({ value: y, label: y === EVERY ? "All years" : y }));
-  const unit = fuelWords(v.fuel).one, charging = v.fuel === "kwh";
+  const unit = fuelWords(v.fuel).one, charging = v.fuel === "kwh", uses = isUse(v);
   const facts: [string, string][] = [
     ...(span.distance === undefined ? [] : [["Driven", distanceText(span.distance, v)] as [string, string]]),
-    ...(span.economy === undefined ? [] : [[charging ? "On one kWh" : "How far it went", economyText(span.economy, v)] as [string, string]]),
+    ...(span.economy === undefined ? [] : [[uses ? (charging ? "Power used" : "Fuel used") : charging ? "On one kWh" : "How far it went", economyText(span.economy, v)] as [string, string]]),
     ...(span.price === undefined ? [] : [[`Price of one ${unit}`, say(span.price)] as [string, string]]),
     ...(span.perDistance === undefined ? [] : [[`All costs, per ${v.distance === "km" ? "km" : "mile"}`, say(span.perDistance)] as [string, string]]),
   ];
@@ -46,7 +46,7 @@ export function CostsDialog({ book, today, onFill, onWork, onClose }: { book: Bo
           {facts.length > 0 && <dl class="vh-figures">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd class="num">{value}</dd></div>)}</dl>}
           <Bars span={span} v={v} say={say} on={slot.key} onPick={setPicked} />
           <Entries book={book} slot={slot} today={today} say={say} onFill={onFill} onWork={onWork} onYear={at === EVERY ? show : undefined} />
-          <Line title={charging ? "On one kWh, each full charge" : "How far each full tank went"} tone="green" points={span.economies} today={today} say={(n) => economyText(n, v)} />
+          <Line title={uses ? `What each full ${charging ? "charge" : "tank"} used` : charging ? "On one kWh, each full charge" : "How far each full tank went"} more={uses ? "Less is better." : ""} tone="green" points={span.economies} today={today} say={(n) => `${workedText(n)} ${economyUnit(v)}`} />
           <Line title={`Price of one ${unit}`} tone="orange" points={span.prices} today={today} say={say} />
         </>}
       </div>
@@ -103,14 +103,14 @@ function Entries({ book, slot, today, say, onFill, onWork, onYear }: { book: Boo
 }
 
 /** One figure over time. The words say what the line does, so the picture has their text and no controls of its own. */
-function Line({ title, tone, points, today, say }: { title: string; tone: string; points: readonly Point[]; today: string; say: (value: number) => string }) {
+function Line({ title, more = "", tone, points, today, say }: { title: string; /** Said after the words. */ more?: string; tone: string; points: readonly Point[]; today: string; say: (value: number) => string }) {
   const words = lineWords(points, today, say), at = placed(points), first = points[0], last = points[points.length - 1];
   if (!words || !first || !last) return null;
   const path = at.map(({ x, y }, i) => `${i ? "L" : "M"}${(x * 100).toFixed(2)} ${((1 - y) * 100).toFixed(2)}`).join("");
   return (
     <section class="vh-part">
       <h3 class="mini-home-label">{title}</h3>
-      <p>{words}</p>
+      <p>{words}{more && ` ${more}`}</p>
       <div class="vh-line mini-tone" data-tone={tone} role="img" aria-label={`${title}, ${points.length} times from ${dateText(first.day, today)} to ${dateText(last.day, today)}`}>
         <div class="vh-plot">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="vh-under" d={`${path}L100 100L0 100Z`} /><path class="vh-over-line" d={path} /></svg>

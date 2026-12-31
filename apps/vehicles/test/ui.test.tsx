@@ -63,6 +63,29 @@ describe("the first time", () => {
   });
 });
 
+describe("how fuel use is shown", () => {
+  it("is L/100 km for a car in euros, and km/L once that is picked", async () => {
+    const { id } = await run("vehicles.vehicle.v1", { name: "Golf", currency: "EUR" });
+    for (const [odometer, amount, day] of [[1000, 20, "2026-10-01"], [1500, 30, "2026-11-01"]]) await run("vehicles.fill.v1", { odometer, amount, day });
+    await mount();
+    expect(root.querySelector("dl")?.textContent).toContain("Fuel used6 L/100 km");
+    await press("More"); await press("Change this vehicle");
+    const way = field("Show fuel use as") as unknown as HTMLSelectElement;
+    expect([...way.options].map((o) => o.textContent)).toEqual(["L/100 km, less is better", "km/L, more is better"]);
+    expect(way.value).toBe("per_100");
+    // Another window renames it meanwhile: only the choice goes along.
+    await run("vehicles.vehicle.v1", { id, name: "Golf 8" });
+    await type("Show fuel use as", "per_unit"); await press("Save changes", top());
+    expect(root.querySelector("dl")?.textContent).toContain("How far it goes16.7 km/L");
+    expect(host.kv.get(id)).toMatchObject({ name: "Golf 8", economy: "per_unit" });
+  });
+  it("asks nothing where the units leave one way", async () => {
+    await run("vehicles.vehicle.v1", { name: "F150", currency: "USD", distance: "mi", fuel: "gal" });
+    await mount(); await press("More"); await press("Change this vehicle");
+    expect(text()).not.toContain("Show fuel use as");
+  });
+});
+
 describe("with a car", () => {
   beforeEach(async () => { await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }); });
   it("writes down a fill-up and shows how far it goes only once it is known", async () => {

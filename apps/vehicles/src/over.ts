@@ -1,7 +1,7 @@
 // What a vehicle cost, how far a litre went and what a litre cost, over a year or over all of them. It all follows from what is written
 // down already, for the page and for the Agent alike. Pure. Money is in thousandths (money.ts). As in core.ts, a figure that cannot be
 // known is left out: a comparison where a cost is missing, a price with no cost, a distance with one number of the odometer.
-import { type Book, economyText, type FillRow, rateOf, type VehicleRow, type WorkRow } from "./core";
+import { type Book, economySaid, economyShown, type FillRow, isUse, rateOf, type VehicleRow, type WorkRow } from "./core";
 import { addDays, dateText, daysBetween, fullMonth } from "./days";
 import { gone } from "./known";
 import { toKept } from "./money";
@@ -28,7 +28,7 @@ export interface Span {
   distance?: number; economy?: number;
   /** For each litre, and for each km with work and fuel together. */
   price?: number; perDistance?: number;
-  /** How far each full tank went, and what each fill-up cost by the litre, oldest first. */
+  /** How far each full tank went or what it used, as it is shown (economyShown), and what each fill-up cost by the litre, oldest first. */
   economies: Point[]; prices: Point[];
 }
 
@@ -94,7 +94,7 @@ export function spanOf(book: Kept & { vehicle: VehicleRow }, at: string, today: 
     ...(way ? { distance: way.far } : {}), ...(economy === undefined ? {} : { economy }),
     ...(much > 0 && fuel > 0 ? { price: rateOf(fuel, much, currency) } : {}),
     ...(way && way.readings >= READINGS_MIN && !without && fuel + work > 0 ? { perDistance: rateOf(fuel + work, way.far, currency) } : {}),
-    economies: [...fills].sort(byDay).flatMap((f) => (f.economy === undefined ? [] : [{ id: f.id, day: f.day, value: f.economy }])),
+    economies: [...fills].sort(byDay).flatMap((f) => (f.economy === undefined ? [] : [{ id: f.id, day: f.day, value: economyShown(f.economy, book.vehicle) }])),
     prices: paid.flatMap((f) => (f.cost ? [{ id: f.id, day: f.day, value: rateOf(costOf(f), f.amount, currency) }] : [])),
   };
 }
@@ -140,5 +140,5 @@ export function spanSentence(name: string, s: Span, v: VehicleRow, say: (cost: n
   const when = s.key === EVERY ? "in all the years written down" : `in ${s.key}`, count = s.slots.reduce((n, x) => n + x.fills + x.works, 0);
   if (!count) return `Nothing is written down about ${name} ${when}.`;
   if (!s.all) return `${name} has ${several(count, "entry", "entries")} ${when}, and none has a cost.`;
-  return `${name} cost ${say(s.all)} ${when}: ${slotWords(s, v, say)}${s.economy === undefined ? "" : `. It went ${economyText(s.economy, v)}`}.`;
+  return `${name} cost ${say(s.all)} ${when}: ${slotWords(s, v, say)}${s.economy === undefined ? "" : `. It ${isUse(v) ? "used" : "went"} ${economySaid(s.economy, v)}`}.`;
 }

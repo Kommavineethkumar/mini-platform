@@ -3,8 +3,8 @@
 // Their column names are written from memory of each one's export, not checked against a new one. Pure.
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
-import type { Book, Distance, Fuel } from "./core";
-import { cleanText, distanceWord, fuelWords, type Mark, NOTE_MAX, NUMBER_MAX, numberIn, TEXT_MAX } from "./core";
+import type { Book, Distance, Economy, Fuel } from "./core";
+import { cleanText, distanceWord, economyShown, economyUnit, fuelWords, type Mark, NOTE_MAX, NUMBER_MAX, numberIn, TEXT_MAX } from "./core";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { MAX_WHOLE, SCALE } from "./money";
 
@@ -19,7 +19,7 @@ export interface Left { line: number; text: string; reason: LeftReason }
 export interface FileRead {
   from?: string;
   /** What the file says of the vehicle, for a new one. */
-  name?: string; distance?: Distance; fuel?: Fuel; currency?: string;
+  name?: string; distance?: Distance; fuel?: Fuel; currency?: string; /** How this app showed its fuel use. */ economy?: Economy;
   entries: FromEntry[];
   left: Left[];
   dayFirst: boolean;
@@ -34,11 +34,11 @@ export interface FileRead {
 export function bookCsv(b: Book): { csv: string; rows: number } {
   const v = b.vehicle, some = (n: number | undefined): number | string => n ?? "", yes = (on: boolean): string => (on ? "yes" : "no");
   const rows = [
-    ...b.fills.map((f) => [v.name, "Fill-up", f.day, f.odometer, f.amount, some(f.cost), yes(f.full), yes(f.missed), "", "", ""]),
-    ...b.works.map((w) => [v.name, "Work", w.day, some(w.odometer), "", some(w.cost), "", "", w.what, w.note ?? "", ""]),
-    ...b.papers.map((p) => [v.name, "Runs out", p.until ?? "", "", "", "", "", "", p.what, "", some(p.atOdometer)]),
+    ...b.fills.map((f) => [v.name, "Fill-up", f.day, f.odometer, f.amount, some(f.cost), yes(f.full), yes(f.missed), "", "", "", f.economy === undefined ? "" : Math.round(economyShown(f.economy, v) * 100) / 100]),
+    ...b.works.map((w) => [v.name, "Work", w.day, some(w.odometer), "", some(w.cost), "", "", w.what, w.note ?? "", "", ""]),
+    ...b.papers.map((p) => [v.name, "Runs out", p.until ?? "", "", "", "", "", "", p.what, "", some(p.atOdometer), ""]),
   ];
-  const head = ["Vehicle", "Entry", "Date", `Odometer (${v.distance})`, `Fuel (${fuelWords(v.fuel).unit})`, `Cost (${v.currency})`, "Full tank", "One before left out", "What", "Note", `Due at (${v.distance})`];
+  const head = ["Vehicle", "Entry", "Date", `Odometer (${v.distance})`, `Fuel (${fuelWords(v.fuel).unit})`, `Cost (${v.currency})`, "Full tank", "One before left out", "What", "Note", `Due at (${v.distance})`, `Fuel use (${economyUnit(v)})`];
   return { csv: toCsv([head, ...rows]), rows: rows.length };
 }
 
@@ -49,7 +49,7 @@ const NAMES = {
   cost: ["totalcost", "totalprice", "cost", "total", "price", "value"], per: ["pricel", "pricegal", "priceliter", "pricelitre", "pricegallon", "priceperlitre", "priceperliter", "pricepergallon", "unitprice", "volumeprice"],
   full: ["full", "fulltank"], partial: ["partialfuelup", "partial"], missed: ["missed", "missedfuelup", "onebeforeleftout"],
   what: ["costtitle", "what", "title", "service", "typeofservice", "typeofexpense", "expense", "type", "description"], note: ["notes", "note", "observation", "observations"], category: ["costtypeid"], income: ["isincome"],
-  entry: ["entry"], due: ["dueat"], vehicle: ["vehicle", "carname"],
+  entry: ["entry"], due: ["dueat"], use: ["fueluse"], vehicle: ["vehicle", "carname"],
 } as const;
 type Column = keyof typeof NAMES;
 interface Table { cells: string[][]; lines: number[]; keys: string[]; units: string[]; at: Record<Column, number> }
@@ -99,6 +99,8 @@ const YES = /^(?:1|true|yes|y|x)$/i;
 const distanceIn = (unit: string): Distance | undefined => (/^(?:km|kilomet(?:er|re)s?)$/.test(unit) ? "km" : /^(?:mi|miles?)$/.test(unit) ? "mi" : undefined);
 const fuelIn = (word: string): Fuel | undefined => (/^(?:l|lit(?:er|re)s?)$/.test(word) ? "l" : /gal/.test(word) ? "gal" : /^kwh$/.test(word) ? "kwh" : /^kgs?$/.test(word) ? "kg" : undefined);
 
+const economyIn = (unit: string): Economy | undefined => (unit === "mpg" ? "uk_mpg" : /\/100 (?:km|mi)$/.test(unit) ? "per_100" : unit.includes("/") ? "per_unit" : undefined);
+
 // ------------------------------------------------------------------ in: the file
 
 /** `usual`: whether 03/04 is the third of April where the file does not tell. `digits`: the decimals of the currency costs are in. */
@@ -121,6 +123,7 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
     found = true;
     newestFirst ||= own;
     const cell = (r: readonly string[], c: Column): string => { const v = (r[t.at[c]] ?? "").trim(); return own ? unguard(v) : v; };
+    if (own) out.economy = economyIn(t.units[t.at.use] ?? "");
     if (fills) {
       out.distance ??= distanceIn(t.units[t.at.odometer] ?? "") ?? (t.keys.includes("miles") ? "mi" : undefined);
       out.fuel ??= fuelIn(t.units[t.at.amount] ?? "") ?? fuelIn(t.keys[t.at.amount] ?? "");

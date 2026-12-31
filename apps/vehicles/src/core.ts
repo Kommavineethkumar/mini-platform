@@ -10,8 +10,11 @@ export const FUELS = ["l", "gal", "kg", "kwh"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Distance = (typeof DISTANCES)[number];
 export type Fuel = (typeof FUELS)[number];
+/** How its fuel use is shown: how far on one unit ("18 km/L"), how much for 100 km or miles ("5.6 L/100 km"), or miles for each UK gallon of fuel written down in litres. */
+export const ECONOMIES = ["per_unit", "per_100", "uk_mpg"] as const;
+export type Economy = (typeof ECONOMIES)[number];
 
-export interface Vehicle { v: 1; id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string; at: number }
+export interface Vehicle { v: 1; id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string; /** Only when the person chose it: how its fuel use is shown (economyOf). */ economy?: Economy; at: number }
 export interface Fill { v: 1; id: string; day: string; odometer: number; amount: number; /** In thousandths (money.ts). */ cost?: number; full: boolean; /** Fill-ups before this one were not written down. */ missed?: boolean; at: number }
 export interface Work { v: 1; id: string; what: string; day: string; odometer?: number; cost?: number; note?: string; at: number }
 export interface Paper { v: 1; id: string; what: string; until?: string; atOdometer?: number; at: number }
@@ -47,7 +50,7 @@ export function numberText(n: number, currency = ""): string {
   return whole.replace(every, ",") + (part ? `.${part}` : "");
 }
 /** A figure that was worked out: one decimal, and none from 100 on. */
-const worked = (n: number): string => numberText(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+export const workedText = (n: number): string => numberText(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 
 export type Mark = "." | ",";
 /**
@@ -70,10 +73,30 @@ export const readNumber = (text: string): number | null => numberIn(text, (mark)
 export const readOdometer = (text: string): number | null => numberIn(text, () => false);
 export const readAmount = (text: string): number | null => numberIn(text, () => true);
 
-export const economyUnit = (v: VehicleRow): string => `${v.distance}/${FUEL_WORDS[v.fuel].unit}`;
-export const economyText = (n: number, v: VehicleRow): string => `${worked(n)} ${economyUnit(v)}`;
-export const distanceText = (n: number, v: VehicleRow): string => `${numberText(n, v.currency)} ${distanceWord(v.distance)}`;
-export const amountText = (n: number, v: VehicleRow): string => `${numberText(n, v.currency)} ${FUEL_WORDS[v.fuel].unit}`;
+// ------------------------------------------------------------------ how fuel use is shown
+
+type Units = Pick<VehicleRow, "distance" | "fuel" | "currency" | "economy">;
+/** Money of where people say L/100 km. Elsewhere it is km for each litre: India, Japan, Brazil, Denmark and many more. */
+const HUNDREDS = new Set("ALL AMD AUD AZN BAM BGN BYN CAD CHF CNY CZK EUR GBP GEL HUF ISK KZT MDL MKD NOK NZD PLN RON RSD RUB SEK UAH ZAR".split(" "));
+/** The ways that are used for these units, the likeliest first. One alone is no choice. */
+export function economiesOf({ distance, fuel, currency }: Units): Economy[] {
+  if (distance === "mi") return fuel === "l" ? ["uk_mpg", "per_unit"] : fuel === "kwh" ? ["per_unit", "per_100"] : ["per_unit"];
+  if (fuel === "gal") return ["per_unit"];
+  return HUNDREDS.has(currency) ? ["per_100", "per_unit"] : ["per_unit", "per_100"];
+}
+/** The one the person chose, while it fits the units, or else the likeliest. */
+export const economyOf = (v: Units): Economy => { const ways = economiesOf(v); return v.economy && ways.includes(v.economy) ? v.economy : ways[0] ?? "per_unit"; };
+/** Less is better then. */
+export const isUse = (v: Units): boolean => economyOf(v) === "per_100";
+const UK_GALLON = 4.54609;
+export const economyUnit = (v: Units, as = economyOf(v)): string => (as === "uk_mpg" ? "mpg" : as === "per_100" ? `${FUEL_WORDS[v.fuel].unit}/100 ${v.distance}` : `${v.distance}/${FUEL_WORDS[v.fuel].unit}`);
+/** What is worked out is distance for each unit (figures); this is the same as it is shown. */
+export const economyShown = (n: number, v: Units): number => { const as = economyOf(v); return as === "uk_mpg" ? n * UK_GALLON : as === "per_100" ? 100 / n : n; };
+export const economyText = (n: number, v: Units): string => `${workedText(economyShown(n, v))} ${economyUnit(v)}`;
+/** The same for an answer that is read far from the page: a UK gallon is not a US one. */
+export const economySaid = (n: number, v: Units): string => economyText(n, v).replace(/mpg$/, "mpg (UK gallons)");
+export const distanceText = (n: number, v: Units): string => `${numberText(n, v.currency)} ${distanceWord(v.distance)}`;
+export const amountText = (n: number, v: Units): string => `${numberText(n, v.currency)} ${FUEL_WORDS[v.fuel].unit}`;
 /** A cost for each km or litre, in thousandths, rounded to the currency's own decimals (small amounts need them all). */
 export const rateOf = (cost: number, by: number, currency: string): number => { const step = 10 ** (3 - currencyOf(currency).digits); return Math.round(cost / by / step) * step; };
 
@@ -87,7 +110,7 @@ const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !=
 
 export function readVehicle(x: unknown): Vehicle | null {
   if (!isObj(x) || !isText(x.id) || !isText(x.name) || !oneOf(KINDS, x.kind) || !oneOf(DISTANCES, x.distance) || !oneOf(FUELS, x.fuel) || !isCurrency(x.currency)) return null;
-  return { v: 1, id: x.id, name: x.name, kind: x.kind, distance: x.distance, fuel: x.fuel, currency: x.currency, at: Number(x.at) || 0 };
+  return { v: 1, id: x.id, name: x.name, kind: x.kind, distance: x.distance, fuel: x.fuel, currency: x.currency, ...(oneOf(ECONOMIES, x.economy) ? { economy: x.economy } : {}), at: Number(x.at) || 0 };
 }
 const base = (x: Record<string, unknown>) => ({ v: 1 as const, id: String(x.id), at: Number(x.at) || 0 });
 export function readFill(x: unknown): Fill | null {
@@ -154,7 +177,9 @@ export function makeVehicle(i: Given, was: Vehicle | undefined, id: string, at: 
   if (!oneOf(DISTANCES, distance)) throw problem("Distances are in km or in mi (miles).");
   if (!oneOf(FUELS, fuel)) throw problem("Fuel is in l (litres), gal (gallons), kg or kwh.");
   if (!isCurrency(code)) throw problem("Give the currency as its three letters, like INR.");
-  return { v: 1, id: was?.id ?? id, name, kind, distance, fuel, currency: code, at: was?.at ?? at };
+  const ways = economiesOf({ distance, fuel, currency: code });
+  if (given(i.economy) && !oneOf(ways, i.economy)) throw problem(`economy for ${distance} and ${fuel} is ${ways.length > 1 ? `one of ${ways.join(", ")}` : `always ${ways[0]}`}.`);
+  return { v: 1, id: was?.id ?? id, name, kind, distance, fuel, currency: code, ...(oneOf(ECONOMIES, x.economy) ? { economy: x.economy } : {}), at: was?.at ?? at };
 }
 export function makeFill(i: Given, was: Fill | undefined, id: string, at: number, today: string, v: Vehicle): Fill {
   const x = over(asGiven(was), i);
@@ -271,13 +296,13 @@ export const compareDue = (a: { due: Due; what: string }, b: { due: Due; what: s
 
 // ------------------------------------------------------------------ what the answers hold
 
-export interface VehicleRow { id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string }
-export interface FillRow { id: string; day: string; odometer: number; amount: number; cost?: number; full: boolean; missed: boolean; economy?: number; text: string }
+export interface VehicleRow { id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string; /** As in Vehicle: only when it was chosen. */ economy?: Economy }
+export interface FillRow { id: string; day: string; odometer: number; amount: number; cost?: number; full: boolean; missed: boolean; /** Distance for each unit, however it is shown. */ economy?: number; economyText?: string; text: string }
 export interface WorkRow { id: string; what: string; day: string; odometer?: number; cost?: number; note?: string; text: string }
 export interface PaperRow { id: string; what: string; until?: string; atOdometer?: number; state: DueState; text: string }
-export interface Book { vehicle: VehicleRow; summary: string; odometer?: number; economy?: number; costPerDistance?: number; fills: FillRow[]; works: WorkRow[]; papers: PaperRow[] }
+export interface Book { vehicle: VehicleRow; summary: string; odometer?: number; /** Distance for each unit, however it is shown. */ economy?: number; economyText?: string; costPerDistance?: number; fills: FillRow[]; works: WorkRow[]; papers: PaperRow[] }
 
-export const rowOf = ({ id, name, kind, distance, fuel, currency }: Vehicle): VehicleRow => ({ id, name, kind, distance, fuel, currency });
+export const rowOf = (v: Vehicle): VehicleRow => ({ id: v.id, name: v.name, kind: v.kind, distance: v.distance, fuel: v.fuel, currency: v.currency, ...(v.economy ? { economy: v.economy } : {}) });
 export const money = (cost: number, currency: string): string => plainMoney(cost, currency);
 /** Finer than anything that is shown: 15.148 rounded to 15.15 first would read as 15.2 on the page, and 15.1 where it is worked out again. */
 const FINE = 10_000;
@@ -289,16 +314,16 @@ export function paperRows(papers: readonly Paper[], odometer: number | undefined
     .map(({ p, due }) => ({ id: p.id, what: p.what, ...(p.until ? { until: p.until } : {}), ...(p.atOdometer === undefined ? {} : { atOdometer: p.atOdometer }), state: due.state, text: due.text }));
 }
 
-export function bookOf(v: Vehicle, fills: readonly Fill[], works: readonly Work[], papers: readonly Paper[], today: string): Book {
-  const { each, economy, perDistance } = figures(fills, v.currency), odometer = odometerNow(fills, works);
-  const known = [economy === undefined ? "" : economyText(economy, v), perDistance === undefined ? "" : `${money(perDistance, v.currency)} per ${v.distance === "km" ? "km" : "mile"}`, odometer === undefined ? "" : `odometer at ${distanceText(odometer, v)}`].filter(Boolean);
+export function bookOf(car: Vehicle, fills: readonly Fill[], works: readonly Work[], papers: readonly Paper[], today: string): Book {
+  const v = rowOf(car), { each, perDistance, ...worked } = figures(fills, v.currency), economy = worked.economy === undefined ? undefined : round(worked.economy, FINE), odometer = odometerNow(fills, works);
+  const known = [economy === undefined ? "" : economySaid(economy, v), perDistance === undefined ? "" : `${money(perDistance, v.currency)} per ${v.distance === "km" ? "km" : "mile"}`, odometer === undefined ? "" : `odometer at ${distanceText(odometer, v)}`].filter(Boolean);
   return {
-    vehicle: rowOf(v), summary: known.length ? `${v.name}: ${known.join(", ")}` : `${v.name}: nothing worked out yet`,
-    ...(odometer === undefined ? {} : { odometer }), ...(economy === undefined ? {} : { economy: round(economy, FINE) }), ...(perDistance === undefined ? {} : { costPerDistance: toDecimal(perDistance) }),
+    vehicle: v, summary: known.length ? `${v.name}: ${known.join(", ")}` : `${v.name}: nothing worked out yet`,
+    ...(odometer === undefined ? {} : { odometer }), ...(economy === undefined ? {} : { economy, economyText: economySaid(economy, v) }), ...(perDistance === undefined ? {} : { costPerDistance: toDecimal(perDistance) }),
     fills: [...fills].sort((a, b) => newest(a, b) || byDistance(b, a)).map((f) => {
-      const e = each.get(f.id);
+      const far = each.get(f.id), e = far === undefined ? undefined : round(far, FINE);
       return {
-        id: f.id, day: f.day, odometer: f.odometer, amount: f.amount, ...(f.cost === undefined ? {} : { cost: toDecimal(f.cost) }), full: f.full, missed: !!f.missed, ...(e === undefined ? {} : { economy: round(e, FINE) }),
+        id: f.id, day: f.day, odometer: f.odometer, amount: f.amount, ...(f.cost === undefined ? {} : { cost: toDecimal(f.cost) }), full: f.full, missed: !!f.missed, ...(e === undefined ? {} : { economy: e, economyText: economySaid(e, v) }),
         text: [amountText(f.amount, v), f.cost === undefined ? "" : money(f.cost, v.currency), `at ${distanceText(f.odometer, v)}`, f.full ? "" : "not a full tank"].filter(Boolean).join(", "),
       };
     }),
@@ -306,7 +331,7 @@ export function bookOf(v: Vehicle, fills: readonly Fill[], works: readonly Work[
       id: w.id, what: w.what, day: w.day, ...(w.odometer === undefined ? {} : { odometer: w.odometer }), ...(w.cost === undefined ? {} : { cost: toDecimal(w.cost) }), ...(w.note ? { note: w.note } : {}),
       text: [w.what, dateText(w.day, today), w.odometer === undefined ? "" : `at ${distanceText(w.odometer, v)}`, w.cost === undefined ? "" : money(w.cost, v.currency)].filter(Boolean).join(", "),
     })),
-    papers: paperRows(papers, odometer, today, v),
+    papers: paperRows(papers, odometer, today, car),
   };
 }
 
