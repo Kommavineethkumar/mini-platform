@@ -163,12 +163,23 @@ export const plain = (nodes: Inline[]): string => nodes.map((n) =>
 const FENCE = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
 const HEADING = /^ {0,3}(#{1,6})(?:\s(.*))?$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-const ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
+const ITEM = /^( *)([-*+]|\d{1,9}[.)])([ \t]+|$)(.*)$/;
+const CODE = /^(?: {4}| {0,3}\t)/;
 const QUOTE = /^ {0,3}>\s?(.*)$/;
 const SETEXT = /^ {0,3}(=+|-{2,})\s*$/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
-const indentOf = (l: string): number => l.length - l.trimStart().length;
+/** A tab reaches to the next column that is a multiple of four, as wide as the spaces it stands for. */
+const widen = (space: string): string => { let out = ""; for (const c of space) out += c === "\t" ? " ".repeat(4 - out.length % 4) : c; return out; };
+const indentOf = (l: string): number => widen(l.slice(0, l.length - l.trimStart().length)).length;
+/** The line without its first `n` columns of space. A tab that reaches past them leaves its rest as spaces; the ones after it stay tabs. */
+function dedent(l: string, n: number): string {
+  let i = 0, column = 0;
+  for (; i < l.length && column < n && SPACE.test(l[i]); i++) column += l[i] === "\t" ? 4 - column % 4 : 1;
+  return " ".repeat(Math.max(0, column - n)) + l.slice(i);
+}
+/** An item's line with spaces for the tabs around its mark, so that its places can be counted. */
+const spaced = (l: string): string => l.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/, widen);
 /** A line that ends the paragraph before it. A numbered list only does when it starts at 1, so "…in\n2019. Then" stays a paragraph. */
 function startsBlock(l: string): boolean {
   if (FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l) || l.trimStart().startsWith("<!--")) return true;
@@ -251,14 +262,14 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
       continue;
     }
 
-    let m = depth < MAX_DEPTH ? ITEM.exec(line) : null;
+    let m = depth < MAX_DEPTH ? ITEM.exec(spaced(line)) : null;
     if (m && m[1].length <= 3) {
       const base = m[1].length, ordered = /\d/.test(m[2]);
       const list: Block & { t: "list" } = { t: "list", ordered, start: ordered ? Number.parseInt(m[2], 10) : 1, items: [] };
       for (;;) {
         const gap = m[3].length;
         const content = base + m[2].length + (gap === 0 || gap > 4 ? 1 : gap);
-        const body: string[] = [lines[i].slice(content)], from: number[] = [at[i]];
+        const body: string[] = [spaced(lines[i]).slice(content)], from: number[] = [at[i]];
         for (i++; i < lines.length; i++) {
           const l = lines[i], ind = indentOf(l);
           if (!l.trim()) {
@@ -267,8 +278,8 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
             if (k < lines.length && indentOf(lines[k]) >= content) { body.push(""); from.push(at[i]); continue; }
             break;
           }
-          if (ind >= content) { body.push(l.slice(content)); from.push(at[i]); continue; }
-          if (ITEM.test(l)) { if (ind > base) { body.push(l.slice(ind)); from.push(at[i]); continue; } break; }
+          if (ind >= content) { body.push(dedent(l, content)); from.push(at[i]); continue; }
+          if (ITEM.test(spaced(l))) { if (ind > base) { body.push(l.trimStart()); from.push(at[i]); continue; } break; }
           if (startsBlock(l)) break;
           from.push(at[i]);
           body.push(l.trim()); // a paragraph line that was not indented
@@ -280,7 +291,7 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
         list.items.push(one);
         let k = i;
         while (k < lines.length && !lines[k].trim()) k++;
-        const next = k < lines.length ? ITEM.exec(lines[k]) : null;
+        const next = k < lines.length ? ITEM.exec(spaced(lines[k])) : null;
         if (!next || next[1].length > base + 1 || /\d/.test(next[2]) !== ordered || RULE.test(lines[k])) break;
         m = next;
         i = k;
@@ -301,9 +312,9 @@ function blocks(lines: string[], depth: number, at: number[]): Block[] {
       continue;
     }
 
-    if (/^( {4}|\t)/.test(line)) {
+    if (CODE.test(line)) {
       const body: string[] = [];
-      for (; i < lines.length && (/^( {4}|\t)/.test(lines[i]) || !lines[i].trim()); i++) body.push(lines[i].replace(/^( {4}|\t)/, ""));
+      for (; i < lines.length && (CODE.test(lines[i]) || !lines[i].trim()); i++) body.push(dedent(lines[i], 4));
       out.push({ t: "code", lang: "", text: body.join("\n").trimEnd() });
       continue;
     }
