@@ -347,6 +347,29 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
       setColumn(task.column);
     }
   }, [sheet, task, title, notes, due, column, unfinishedTaskText, saving, data.board.personal]);
+  // The rest of the task follows the same way, on every board: who has it, labels, milestone, risk and each custom field on its own.
+  useLayoutEffect(() => {
+    const was = base.current, now: Partial<Task> = {};
+    if (!sheet.open || savingTask.current || task.id !== was.id || task.boardId !== was.boardId) return;
+    /** What the sheet holds is what the task was, or what it is now anyway: nothing of the person's is lost. */
+    const follows = (mine: string, had: string, has: string) => had !== has && (mine === had || mine === has);
+    if (follows(currentAssignee.current, assigneeValue(was), assigneeValue(task))) {
+      now.assignee = task.assignee; now.assigneeLabel = task.assigneeLabel; setAssignee(assigneeValue(task));
+    }
+    if (!composingTaskText.current.has("labels") && follows(parseLabels(currentLabels.current).join("\u0000"), was.labels.join("\u0000"), task.labels.join("\u0000"))) {
+      now.labels = task.labels; setLabels(task.labels.join(", "));
+    }
+    if (follows(currentMilestone.current, was.milestoneId ?? "", task.milestoneId ?? "")) { now.milestoneId = task.milestoneId ?? null; setMilestoneId(task.milestoneId ?? ""); }
+    if (follows(risk, was.risk ?? "", task.risk ?? "")) { now.risk = task.risk; setRisk(task.risk ?? ""); }
+    const said = (v: FieldValue | undefined) => JSON.stringify(v ?? null), had = was.fields ?? {}, has = task.fields ?? {};
+    const other = [...new Set([...Object.keys(had), ...Object.keys(has)])].filter((id) => follows(said(currentValues.current[id]), said(had[id]), said(has[id])));
+    if (other.length) {
+      const take = (from: FieldValues) => { const to = { ...from }; for (const id of other) { const v = has[id]; if (v === undefined) delete to[id]; else to[id] = v; } return to; };
+      now.fields = take(had);
+      currentValues.current = take(currentValues.current); paintValues(currentValues.current);
+    }
+    if (Object.keys(now).length) { base.current = { ...was, ...now }; paintSteps((n) => n + 1); }
+  }, [sheet, task, assignee, labels, milestoneId, risk, values, unfinishedTaskText, saving]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -541,7 +564,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task, baseTask]);
   const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
