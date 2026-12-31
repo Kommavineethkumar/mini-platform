@@ -4,6 +4,7 @@ import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelle
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
+import { type Coming, tellDays } from "./tellAhead";
 import { type Cash, toDecimal } from "@mini/sdk/money";
 import { type PageOut, pageOut, siteOf } from "./pricePage";
 
@@ -31,7 +32,7 @@ export interface BillOut {
   /** Payments that wait to be marked as paid, and what they come to together. */
   waiting: number; waitingAmount: number;
   payMyself: boolean; changesEachTime: boolean; lastDayOfMonth: boolean; freeTrial: boolean;
-  paidWith?: string; note?: string; cancelDaysBefore?: number; cancelBy?: string; ends?: string;
+  paidWith?: string; note?: string; cancelDaysBefore?: number; /** Chosen by the person: days before a payment to be told, 0 for never. */ tellAhead?: number; /** Days ahead the morning reminder says so, chosen or usual. Absent: not ahead. */ toldAhead?: number; cancelBy?: string; ends?: string;
   /** Payments up to the end, for one that ends. */
   paymentsLeft?: number;
   perYear: number;
@@ -68,7 +69,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
   const end = cancelled ? off : b.ends ?? today, last = at ?? (term.once ? paymentsIn(b, term.start, term.start) : paymentsIn(b, addDays(end, -400), end)).pop();
   const amount = last?.amount ?? term.amount;
   const list = prices(b), now = list.filter((p) => p.from <= (at?.date ?? today)).length - 1, before = list[now - 1], present = list[now], after = list[now + 1];
-  const month = monthOf(today), stop = at && !waiting.length ? cancelBy(b, today)?.by : undefined;
+  const ahead = at ? tellDays(b, today) : 0, month = monthOf(today), stop = at && !waiting.length ? cancelBy(b, today)?.by : undefined;
   const left = b.ends && at ? paymentsIn(b, at.date, b.ends).filter((p) => !b.log[p.date]?.paid) : [];
   const group: When = !at ? "over" : waiting.length ? "to-pay" : daysBetween(today, at.date) <= SOON_DAYS ? "soon" : monthOf(at.date) === month ? "month" : "later";
   const when = waiting.length ? waitingWords(waiting, today) : at ? whenText(at.date, today) : cancelled ? `cancelled ${dateText(off, today)}` : b.ends ? `ended ${dateText(b.ends, today)}` : last ? `paid ${dateText(b.log[last.date]?.paid ?? last.date, today)}` : "";
@@ -79,7 +80,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     payMyself: b.manual !== undefined, changesEachTime: !!b.varies, lastDayOfMonth: (term.unit === "month" || term.unit === "year") && (term.day ?? dayOfMonth(term.start)) === 31,
     freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(perYear(term, amount)), cancelled,
     ...(at ? { next: at.date } : {}), ...(b.paidWith ? { paidWith: b.paidWith } : {}), ...(b.note ? { note: b.note } : {}),
-    ...(b.cancelDays === undefined ? {} : { cancelDaysBefore: b.cancelDays }), ...(stop ? { cancelBy: stop } : {}), ...(b.ends ? { ends: b.ends } : {}),
+    ...(b.cancelDays === undefined ? {} : { cancelDaysBefore: b.cancelDays }), ...(b.tell === undefined ? {} : { tellAhead: b.tell }), ...(ahead ? { toldAhead: ahead } : {}), ...(stop ? { cancelBy: stop } : {}), ...(b.ends ? { ends: b.ends } : {}),
     ...(left.length && left.length < LEFT_MAX ? { paymentsLeft: left.length } : {}),
     ...(before && present ? { was: { amount: money(before.amount), until: untilText(present.from, today) } } : {}),
     ...(after ? { becomes: { amount: money(after.amount), from: dateText(after.from, today) } } : {}),
@@ -240,16 +241,19 @@ export function toComeText(o: Pick<Overview, "today" | "toCome">, say: Say): str
 
 /** How near a last day to cancel or the end of a free trial is when the morning reminder says so. */
 const REMIND_DAYS = 3;
-/** The morning reminder. It can be seen by others, so it names no bill and no amount. `team`: the ones of a team that wait for this person. */
-export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions" | "priceChanges">, team: readonly { id: string; by: string }[] = [], questions = 0): string | null {
+/** The morning reminder. It can be seen by others, so it names no bill and no amount. `team`: the ones of a team that wait for this person. `coming`: payments to be told ahead, each once. */
+export function reminderText(o: Pick<Overview, "today" | "bills" | "decisions" | "priceChanges">, team: readonly { id: string; by: string }[] = [], questions = 0, coming: readonly Coming[] = []): string | null {
   const near = (day: string) => daysBetween(o.today, day) <= REMIND_DAYS, pay = o.bills.filter((b) => b.group === "to-pay").length;
   const trials = o.decisions.filter((d) => d.freeTrial && (near(d.by) || near(d.payment))).length, last = o.decisions.filter((d) => !d.freeTrial && near(d.by));
   // A bill with a new price that has to be decided on anyway is said once.
   const prices = o.priceChanges.filter((c) => !o.decisions.some((d) => d.id === c.id && near(d.by)) && near(c.by ?? c.payment)).length;
   // A bill of my own that I share is said once.
   const shared = team.filter((t) => t.by >= o.today && near(t.by) && !last.some((d) => d.id === t.id)).length;
+  // What this morning says of the same bill already is not said twice.
+  const ahead = coming.filter(({ id }) => !o.bills.some((b) => b.id === id && b.group === "to-pay") && !o.decisions.some((d) => d.id === id && (near(d.by) || (d.freeTrial && near(d.payment))))
+    && !o.priceChanges.some((c) => c.id === id && near(c.by ?? c.payment))).length;
   const said = [pay && `${billsWord(pay)} to pay`, trials && (trials === 1 ? "1 free trial ends soon" : `${trials} free trials end soon`), last.length > 0 && `${pay ? last.length : billsWord(last.length)} to keep or cancel soon`,
-    prices && `${times(prices, "new price")} to look at`,
+    prices && `${times(prices, "new price")} to look at`, ahead && `${paymentsWord(ahead)} coming up`,
     shared && `${times(shared, "team subscription")} to keep or cancel soon`, questions && `${times(questions, "question")} from your team`].filter(Boolean);
   return said.length ? andWords(said as string[]) : null;
 }

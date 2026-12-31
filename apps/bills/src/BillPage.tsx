@@ -10,6 +10,7 @@ import { type BillOut, type BillPage as Page, capital, nextText, type PastPaymen
 import { NewPrice, type PriceActs, PricePagePart } from "./PricePagePart";
 import { bills, explain } from "./useBills";
 import { payId } from "./forSchedule";
+import { tellWords } from "./tellAhead";
 import type { Spending } from "./useSpending";
 
 const SHOWN = 6;
@@ -22,7 +23,7 @@ export interface PageActs extends PriceActs {
 
 const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
-export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, onUnlink, onMine, change, watches, ...on }: PageActs & { bill: BillOut; /** A new price that waits for an answer. */ change?: PriceChange; watches: boolean; today: string; version: number; spending: Spending }) {
+export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, onUnlink, onMine, change, watches, reminding, ...on }: PageActs & { bill: BillOut; /** The morning reminder is on. */ reminding: boolean; /** A new price that waits for an answer. */ change?: PriceChange; watches: boolean; today: string; version: number; spending: Spending }) {
   const m = useMoney();
   const [page, setPage] = useState<Page | null>(null);
   const [all, setAll] = useState(false);
@@ -58,6 +59,7 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
     ["So far this year", year && bill.howOften !== "once" && (year.count ? `${say(year.amount, year.estimated)} in ${paymentsWord(year.count)}${counted}` : `Nothing yet${counted}`)],
     ["Free trial", bill.freeTrial && `Until ${dateText(bill.next ?? today, today)}`],
     ["Cancel by", bill.cancelBy && `${dateText(bill.cancelBy, today)}${bill.cancelDaysBefore === undefined ? "" : bill.cancelDaysBefore === 0 ? ", the day of a payment" : bill.cancelDaysBefore === 1 ? ", a day before a payment" : `, ${bill.cancelDaysBefore} days before a payment`}`],
+    ["Tells you ahead", bill.toldAhead && (reminding || bill.tellAhead !== undefined) && `${tellWords(bill.toldAhead)}${reminding ? "" : ", once the morning reminder is on"}`],
     ["Ends", bill.ends && `${dateText(bill.ends, today)}${bill.paymentsLeft ? `, ${paymentsWord(bill.paymentsLeft)} left` : ""}`],
     ["In Spending", bill.intoSpending && (!spending.there ? "Payments wait: Spending is not here now" : spending.ready ? `Each payment since ${dateText(bill.intoSpending, today)}` : spending.why)],
   ] as const).filter(([, v]) => v);

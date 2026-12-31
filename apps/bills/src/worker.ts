@@ -26,6 +26,7 @@ import { type PaydayOut, paydayOut, shortBefore } from "./beforePayday";
 import { changePayday, lastPayday, nextPayday, oftenPaid, type Payday, PAYDAY, type PaydayInput, paydaysIn, paydayText, readPayday, saidPayday, storePayday } from "./payday";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { APP, remind } from "./remind";
+import { type Coming, comingUp, nowTold, readTold, type Told } from "./tellAhead";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type TeamCopy, teamLinks, teamList, type TeamSubs } from "./teamGlance";
@@ -77,6 +78,8 @@ export type Actions = FileActions & {
 const BOOK = "book", KEY = "bill:";
 /** What a bill was before its last changes (steps.ts). */
 const WAS = "was:";
+/** The payments the morning reminder told ahead (tellAhead.ts). */
+const TOLD_AHEAD = "toldahead";
 const GONE_DAYS = 30;
 const DAYS_USUAL = 30;
 const DAYS_MAX = 366;
@@ -425,11 +428,17 @@ export default defineWorker<Actions & OffersData>({
   },
 
   async "bills.remind.v1"(_input, ctx) {
+    let coming: Coming[] = [], told: Told = {};
     const sent = await remind(ctx, async (day) => {
       // What the team's list says must not keep the person from hearing about their own bills.
       const [{ bills, cash, decided }, teams] = await Promise.all([readAll(ctx), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
-      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks === true }, day), 0));
+      told = readTold((await values(ctx, [TOLD_AHEAD]))[TOLD_AHEAD]); coming = comingUp(bills, told, day);
+      const all = overview(bills, cash, decided, day), said = reminderText(all, teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks === true }, day), 0), coming);
+      const [only] = coming;
+      // The notice names nobody, so where it is about one bill alone it opens that one.
+      return said && only && coming.length === 1 && said === reminderText({ ...all, bills: [], decisions: [], priceChanges: [] }, [], 0, coming) ? { text: said, open: { bill: only.id } } : said;
     });
+    if (sent.sent && coming.length) await ctx.cap("storage.kv", "set", { key: TOLD_AHEAD, value: nowTold(told, coming, today()) }).catch(() => {});
     // The payments that go into Spending by themselves go now too. What fails here is tried again when Bills is opened.
     const { bills, cash } = await readAll(ctx);
     await writeDue(ctx, bills, cash, today()).catch(() => {});

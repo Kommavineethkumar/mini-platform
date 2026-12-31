@@ -12,6 +12,7 @@ import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut } from "./outlook";
 import { sayThere } from "./PricePagePart";
 import { inTheirs, pageAddress, type PlanPrice } from "./pricePage";
+import { TELL_CHOICES, tellWords, usualTell } from "./tellAhead";
 import { explain } from "./useBills";
 import type { Spending } from "./useSpending";
 
@@ -24,7 +25,7 @@ const oftenOf = (every: number, unit: Unit): Often => USUAL.find((u) => u === `$
 const planText = (p: PlanPrice): string => `${p.plan ? `${p.plan}, ` : ""}${sayThere(pageAmount(p), p.currency)} ${rhythmText(p.every, p.unit)}${p.each ? " for each person" : ""}`;
 type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith" | "page"; text: string };
 
-export function BillForm({ bill, page, day = "", bills = [], spending, watches, onOpen, onSave, onClose }: { bill?: BillOut; /** What was read on a web page, for a new bill: filled in, to be checked. */ page?: PageBill; /** The day its next payment is on, for a new bill from the calendar. */ day?: string; /** The bills there are, to say when one is there already. */ bills?: readonly BillOut[]; onOpen?: (b: BillOut) => void; spending: Spending; /** There is a Browser that can look at a price page. */ watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, page, day = "", bills = [], spending, watches, reminding, onRemind, onOpen, onSave, onClose }: { bill?: BillOut; /** What was read on a web page, for a new bill: filled in, to be checked. */ page?: PageBill; /** The day its next payment is on, for a new bill from the calendar. */ day?: string; /** The bills there are, to say when one is there already. */ bills?: readonly BillOut[]; onOpen?: (b: BillOut) => void; spending: Spending; /** There is a Browser that can look at a price page. */ reminding?: boolean; /** Turns the morning reminder on. */ onRemind?: () => Promise<void>; watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null), code = m.cash.code;
   // The one price of the page is the bill's. Of several, only the person knows which is theirs.
   const prices = (page?.prices ?? []).map((p) => inTheirs(p, code)), first = prices.length === 1 ? prices[0] : undefined, due = page?.due && inTheirs(page.due, code);
@@ -46,6 +47,7 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
   const [paidWith, setPaidWith] = useState(bill?.paidWith ?? "");
   const [trial, setTrial] = useState(bill?.freeTrial ?? (!!page?.trial && "until" in page.trial));
   const [days, setDays] = useState<number | null>(bill?.cancelDaysBefore ?? null);
+  const [chosenTell, setTell] = useState<number | null>(bill?.tellAhead ?? null), [ringError, setRingError] = useState("");
   const [ends, setEnds] = useState(bill?.ends ?? "");
   const [into, setInto] = useState(!!bill?.intoSpending);
   const [address, setAddress] = useState(bill?.pricePage?.url ?? "");
@@ -63,6 +65,9 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
   const shortEnd = monthly && isDay(next) && next === lastDayOf(monthOf(next)) && dayOfMonth(next) < 31;
   const read = amount === wasAmount ? null : readMoney(amount, m.cash), newAmount = read && "minor" in read ? toDecimal(read.minor, m.cash) : undefined;
   const askPrice = bill !== undefined && newAmount !== undefined && !varies && !bill.changesEachTime && !once;
+  // What is usual for this rhythm, until the person says otherwise.
+  const [many, of] = rhythm.split(" "), usual = !once && usualTell({ every: Number(many) || 1, unit: (of || "month") as Unit, byHand: mine, decides: trial || days !== null }) || 0;
+  const tell = chosenTell ?? usual, tells = TELL_CHOICES.some(([n]) => n === tell) ? TELL_CHOICES : [...TELL_CHOICES, [tell, tellWords(tell)] as const].sort(([a], [b]) => a - b);
   const err = (at: Problem["at"]) => (wrong?.at === at ? wrong?.text : undefined);
   /** Setting one field clears what was said about any. */
   const put = <T,>(set: (v: T) => void) => (v: T) => { setWrong(null); set(v); };
@@ -86,12 +91,12 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
   /** Everything for a new bill, only the differences for one that exists. */
   function values(): FormValues {
     const all: FormValues = {
-      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, ends: ends || null, note, intoSpending: into && !mine, pricePage: priced ? address.trim() || null : undefined,
+      name, amount: newAmount ?? amount, changesEachTime: varies, howOften: rhythm, next, lastDayOfMonth: shortEnd ? lastDay : undefined, payMyself: mine, kind, paidWith, freeTrial: trial, cancelDaysBefore: days, tellAhead: chosenTell, ends: ends || null, note, intoSpending: into && !mine, pricePage: priced ? address.trim() || null : undefined,
     };
     if (!bill) return page?.url ? { ...all, fromPage: page.url } : all;
     const was: FormValues = {
       name: bill.name, amount: wasAmount, changesEachTime: bill.changesEachTime, howOften: bill.howOften === "once" ? "once" : `${bill.every} ${bill.unit}`, next: wasNext, lastDayOfMonth: bill.lastDayOfMonth, payMyself: bill.payMyself, kind: bill.kind,
-      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, ends: bill.ends ?? null, note: bill.note ?? "", intoSpending: !!bill.intoSpending, pricePage: bill.pricePage?.url ?? null,
+      paidWith: bill.paidWith ?? "", freeTrial: bill.freeTrial, cancelDaysBefore: bill.cancelDaysBefore ?? null, tellAhead: bill.tellAhead ?? null, ends: bill.ends ?? null, note: bill.note ?? "", intoSpending: !!bill.intoSpending, pricePage: bill.pricePage?.url ?? null,
     };
     const changed = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== undefined && v !== was[k as keyof BillInput])) as FormValues;
     // Another day that ends a short month has to say again which of the two it means.
@@ -126,7 +131,7 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
     : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
   return (
     <Dialog title={bill ? "Edit bill" : "Add bill"} sub={page ? `Read from ${page.site || "a web page"} on this device. Check it before you add it.` : undefined} width={440} onClose={onClose}
-      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, address, note, price, from, plan]}
+      typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, chosenTell, ends, into, address, note, price, from, plan]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {page && had && <Banner role="note" action={onOpen && <Button size="sm" onClick={() => onOpen(had)}>Open it</Button>}>{hadText}</Banner>}
@@ -166,7 +171,7 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
         {free && !once && <Checkbox checked={trial} onChange={(v) => { put(setTrial)(v); if (v && !next) setNext(free.until); }} label="I am on the free trial" sub={`The page offers ${free.text} free. Nothing is paid before the first payment.`} />}
         {follows && <Checkbox checked={address === watch} onChange={(v) => put(setAddress)(v ? watch : "")} label="Tell me when this price changes" sub={`Bills looks at the page on ${page.site} once a day.`} />}
         <Checkbox checked={mine} onChange={put(setMine)} label="I pay this myself" sub="It stays in sight until you press Paid. Otherwise it counts as paid on its day." />
-        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined)}>
+        <Disclosure title="More details" defaultOpen={!!bill && !!(bill.paidWith || bill.note || bill.ends || bill.freeTrial || bill.intoSpending || bill.pricePage || bill.cancelDaysBefore !== undefined || bill.tellAhead !== undefined)}>
           <div class="bi-form">
             <div class="bi-pair">
               <Select label="Kind" value={kind} onChange={put(setKind)} options={KINDS.map((k) => ({ value: k, label: k }))} />
@@ -178,6 +183,9 @@ export function BillForm({ bill, page, day = "", bills = [], spending, watches, 
               <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" />
               <DateField label="Ends on" value={ends} onInput={put(setEnds)} />
             </div>}
+            <Select label="Tell me before it is paid" value={String(tell)} onChange={(v) => put(setTell)(Number(v))} options={tells.map(([n, label]) => ({ value: String(n), label }))}
+              hint={!tell ? undefined : reminding ? "Once for each payment, in the morning reminder." : <>{"This comes with the morning reminder, which is off. "}<LinkButton size="inline" onClick={() => { setRingError(""); onRemind?.().catch((e: unknown) => setRingError(explain(e))); }}>Turn it on</LinkButton></>} />
+            <ErrorNote error={ringError} />
             {priced && !follows && <Field label="Price page" type="url" value={address} onInput={put(setAddress)} placeholder="https://example.com/pricing" error={err("page")} hint="Bills looks at this public page and tells you when the price changes." />}
             <TextArea label="Note" value={note} onInput={put(setNote)} rows={2} maxLength={NOTE_MAX} placeholder="Customer number, where to cancel" />
           </div>

@@ -15,6 +15,7 @@ const NAME_MAX = 60;
 const PAID_WITH_MAX = 60;
 export const NOTE_MAX = 1000;
 const CANCEL_DAYS_MAX = 365;
+export const TELL_DAYS_MAX = 90;
 /** Payments marked by hand that are kept for one bill: over fifteen years of a weekly one. */
 const LOG_MAX = 800;
 const EVERY_MAX: Record<Unit, number> = { day: 365, week: 104, month: 60, year: 10 };
@@ -51,6 +52,8 @@ export interface Bill {
   paidWith?: string; note?: string;
   /** How many days before a payment is the last day to cancel. */
   cancelDays?: number;
+  /** How many days before a payment the morning reminder says so, chosen by the person; 0 for never (tellAhead.ts). */
+  tell?: number;
   /** No payments after this day. */
   ends?: string;
   /** The day a free trial turns into payments. */
@@ -104,7 +107,7 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
   return {
     v: 1, id: v.id, name: v.name as string, kind: isKind(v.kind) ? v.kind : "Other", scale: cash.scale, terms, log, rev: isAmount(v.rev) ? v.rev : 0,
     ...(v.varies === true ? { varies: true } : {}), ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}),
-    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}), ...(from ? { from } : {}),
+    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...(isAmount(v.tell) && v.tell <= TELL_DAYS_MAX ? { tell: v.tell } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}), ...(from ? { from } : {}),
   };
 }
 
@@ -239,7 +242,7 @@ export function prices(b: Bill): { from: string; amount: number }[] {
 export interface BillInput {
   name?: string; amount?: number | string; changesEachTime?: boolean; howOften?: string; next?: string; lastDayOfMonth?: boolean;
   /** For a new bill whose first payment is on the last day of a shorter month: the day it is paid on in the others, like the 30th in February. */ dayOfMonth?: number;
-  kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
+  kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; /** Days before a payment to be told; 0 for never, null for what is usual. */ tellAhead?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
   /** The address of its public price page. */ pricePage?: string | null;
   /** The address of the page it was added from. */ fromPage?: string | null;
 }
@@ -337,6 +340,11 @@ function withWords(b: Bill, i: BillInput): Bill {
     const n = i.cancelDaysBefore;
     if (n !== null && (!Number.isInteger(n) || n < 0 || n > CANCEL_DAYS_MAX)) throw problem(`The last day to cancel is from 0 to ${CANCEL_DAYS_MAX} days before a payment.`);
     if (n === null) delete next.cancelDays; else next.cancelDays = n;
+  }
+  if (i.tellAhead !== undefined) {
+    const n = i.tellAhead;
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > TELL_DAYS_MAX)) throw problem(`tellAhead is from 0 to ${TELL_DAYS_MAX} days before a payment.`);
+    if (n === null) delete next.tell; else next.tell = n;
   }
   if (i.pricePage !== undefined) {
     if (!i.pricePage) delete next.page;

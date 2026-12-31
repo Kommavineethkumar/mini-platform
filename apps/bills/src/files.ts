@@ -9,7 +9,7 @@ import { readDays } from "@mini/bring/days";
 import type { IcsEvent } from "@mini/bring/ics";
 import { readOften } from "@mini/bring/often";
 import {
-  type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, type Term,
+  type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, TELL_DAYS_MAX, type Term,
 } from "./core";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
@@ -24,7 +24,7 @@ const NAME_MAX = 60;
 // ------------------------------------------------------------------ out
 
 const KEPT = "Kept by Mini";
-const HEADER = ["Name", "Amount", "Currency", "How often", "Next payment", "Last day of month", "Kind", "Changes each time", "I pay it myself", "Free trial", "Paid with", "Cancel days before", "Ends", "Cancelled on", "Note", KEPT];
+const HEADER = ["Name", "Amount", "Currency", "How often", "Next payment", "Last day of month", "Kind", "Changes each time", "I pay it myself", "Free trial", "Paid with", "Cancel days before", "Tell days before", "Ends", "Cancelled on", "Note", KEPT];
 const yes = (on: boolean): string => (on ? "Yes" : "");
 
 /** Everything a person reads of a bill, and one last column with what only Bills needs: earlier prices and marked payments. That its
@@ -35,7 +35,7 @@ export function billsCsv(bills: readonly Bill[], cash: Cash, today: string): str
     const { scale, terms, log, varies, trial, manual, kept } = b;
     return [
       b.name, o.amount, cash.code, o.howOften, o.next ?? "", yes(o.lastDayOfMonth), b.kind, yes(o.changesEachTime), yes(o.payMyself), yes(o.freeTrial),
-      b.paidWith ?? "", b.cancelDays ?? "", b.ends ?? "", o.cancelledOn ?? "", b.note ?? "",
+      b.paidWith ?? "", b.cancelDays ?? "", b.tell ?? "", b.ends ?? "", o.cancelledOn ?? "", b.note ?? "",
       JSON.stringify({ on: today, scale, terms, ...(Object.keys(log).length ? { log } : {}), varies, trial, manual, kept }),
     ];
   });
@@ -85,7 +85,7 @@ const NAMES: Record<Field, readonly string[]> = {
 };
 const MORE = {
   currency: ["currency", "currency code", "ccy"], last: ["last day of month"], kind: ["kind", "category", "type"], varies: ["changes each time"], manual: ["i pay it myself"],
-  trial: ["free trial"], paidWith: ["paid with", "payment method", "paid by"], cancelDays: ["cancel days before"], ends: ["ends"], cancelled: ["cancelled on"], status: ["status", "state", "active"], note: ["note", "notes", "comment"], kept: [KEPT],
+  trial: ["free trial"], paidWith: ["paid with", "payment method", "paid by"], cancelDays: ["cancel days before"], tell: ["tell days before"], ends: ["ends"], cancelled: ["cancelled on"], status: ["status", "state", "active"], note: ["note", "notes", "comment"], kept: [KEPT],
 } as const;
 
 export interface FileChoices { columns?: Partial<Record<Field, number>>; dayFirst?: boolean }
@@ -270,13 +270,14 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (hasCardNumber(paidWith, true) || hasCardNumber(note)) { leave("card"); continue; }
     const kind = KINDS.find((k) => k.toLowerCase() === low(at(cells, extra.kind)));
     const cancelDays = /^\d{1,3}$/.test(at(cells, extra.cancelDays)) ? Math.min(365, Number(at(cells, extra.cancelDays))) : undefined;
+    const tell = /^\d{1,2}$/.test(at(cells, extra.tell)) ? Math.min(TELL_DAYS_MAX, Number(at(cells, extra.tell))) : undefined;
     const ends = days.days[table.rows.length + i];
     const words = { ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}), ...(kind ? { kind } : {}) };
     const flags = { varies: isYes(at(cells, extra.varies)), manual: isYes(at(cells, extra.manual)), trial: isYes(at(cells, extra.trial)), last: isYes(at(cells, extra.last)) };
 
     // A row Bills wrote, with nothing in it changed since: the bill as it was, earlier prices and marked payments too.
     const kept = readKept(at(cells, extra.kept));
-    const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, from: undefined, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
+    const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, from: undefined, ...words, id: newId(), name, cancelDays, tell, ends: ends ?? undefined, rev: 1 }, cash), cash);
     if (same) {
       const was = billOut(same, cash, kept.on);
       if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.howOften === "once") === !!rhythm.once && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies
@@ -291,7 +292,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     try {
       let bill = newBill(newId(), {
         ...words, name, amount: toDecimal(amount, cash), howOften: rhythm.once ? "once" : `${rhythm.every} ${rhythm.unit}`, ...(next ? { next } : {}), ...(flags.varies ? { changesEachTime: true } : {}), ...(flags.manual || (rhythm.once && extra.manual < 0) ? { payMyself: true } : {}),
-        ...(flags.last && next === lastDayOf(monthOf(next ?? "")) ? { lastDayOfMonth: true } : {}), ...(flags.trial && next && next > today ? { freeTrial: true } : {}), ...(cancelDays === undefined ? {} : { cancelDaysBefore: cancelDays }), ...(ends ? { ends } : {}),
+        ...(flags.last && next === lastDayOf(monthOf(next ?? "")) ? { lastDayOfMonth: true } : {}), ...(flags.trial && next && next > today ? { freeTrial: true } : {}), ...(cancelDays === undefined ? {} : { cancelDaysBefore: cancelDays }), ...(tell === undefined ? {} : { tellAhead: tell }), ...(ends ? { ends } : {}),
       }, cash, today);
       const day = due?.day;
       if (day) bill = { ...bill, terms: bill.terms.map((t) => ({ ...t, day })) };

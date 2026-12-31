@@ -544,6 +544,14 @@
                   "type": "integer",
                   "description": "The last day to cancel is this many days before a payment"
                 },
+                "tellAhead": {
+                  "type": "integer",
+                  "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+                },
+                "toldAhead": {
+                  "type": "integer",
+                  "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
+                },
                 "cancelBy": {
                   "type": "string",
                   "description": "The last day to cancel before the next payment that can still be avoided"
@@ -1004,6 +1012,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -2192,6 +2208,15 @@
             "maximum": 365,
             "description": "The last day to cancel, as days before a payment. null takes it away."
           },
+          "tellAhead": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 90,
+            "description": "The morning reminder says that a payment is coming this many days before it, once: 1, 3, 7, 14 or 30 are usual. 0 is never. null goes back to what is usual: 7 for a bill paid by itself every half year or less often, else not ahead. Needs the morning reminder on."
+          },
           "ends": {
             "type": [
               "string",
@@ -2337,6 +2362,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -2749,6 +2782,15 @@
             "maximum": 365,
             "description": "The last day to cancel, as days before a payment. null takes it away."
           },
+          "tellAhead": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 90,
+            "description": "The morning reminder says that a payment is coming this many days before it, once: 1, 3, 7, 14 or 30 are usual. 0 is never. null goes back to what is usual: 7 for a bill paid by itself every half year or less often, else not ahead. Needs the morning reminder on."
+          },
           "ends": {
             "type": [
               "string",
@@ -2894,6 +2936,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -3367,6 +3417,14 @@
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
               },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
+              },
               "cancelBy": {
                 "type": "string",
                 "description": "The last day to cancel before the next payment that can still be avoided"
@@ -3835,6 +3893,14 @@
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
               },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
+              },
               "cancelBy": {
                 "type": "string",
                 "description": "The last day to cancel before the next payment that can still be avoided"
@@ -4291,6 +4357,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -4757,6 +4831,14 @@
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
               },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
+              },
               "cancelBy": {
                 "type": "string",
                 "description": "The last day to cancel before the next payment that can still be avoided"
@@ -5221,6 +5303,14 @@
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
               },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
+              },
               "cancelBy": {
                 "type": "string",
                 "description": "The last day to cancel before the next payment that can still be avoided"
@@ -5684,6 +5774,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -6209,6 +6307,14 @@
               "cancelDaysBefore": {
                 "type": "integer",
                 "description": "The last day to cancel is this many days before a payment"
+              },
+              "tellAhead": {
+                "type": "integer",
+                "description": "Days before a payment the person chose to be told by the morning reminder; 0 for never. Left out: what is usual"
+              },
+              "toldAhead": {
+                "type": "integer",
+                "description": "Days before a payment the morning reminder says so, chosen or usual. Left out: not ahead"
               },
               "cancelBy": {
                 "type": "string",
@@ -7092,7 +7198,7 @@
     {
       "id": "bills.reminder.set.v1",
       "title": "Turn the morning reminder for bills on or off",
-      "description": "Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "description": "Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay, when a payment comes up that is to be told ahead (tellAhead of a bill), and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
       "input": {
         "type": "object",
         "properties": {
@@ -7164,7 +7270,7 @@
     {
       "id": "bills.remind.v1",
       "title": "For Mini's own timer: send the morning reminder",
-      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after. Only Bills itself can run it. To remind the person, use bills.reminder.set.v1.",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person how many bills are to pay, that a payment to be told ahead is coming, and that a free trial or a last day to cancel is near, also for a team subscription they look after. Only Bills itself can run it. To remind the person, use bills.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}

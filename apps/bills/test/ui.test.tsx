@@ -74,6 +74,27 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
 
+describe("being told ahead", () => {
+  it("is a week for a yearly bill until something else is chosen, and offers the reminder it comes with", async () => {
+    await mount();
+    await press("Add bill"); await type("Name", "Insurance"); await type("Amount (₹)", "900"); await press("More details");
+    const tell = () => [...document.querySelectorAll("select")].find((x) => [...(x.labels ?? [])].some((l) => l.textContent === "Tell me before it is paid")) as HTMLSelectElement;
+    const pick = async (el: HTMLSelectElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+    expect(tell().value).toBe("0");
+    const often = [...document.querySelectorAll("select")].find((x) => [...(x.labels ?? [])].some((l) => l.textContent === "How often")) as HTMLSelectElement;
+    await pick(often, "1 year"); await type("Next payment", "2027-03-01");
+    expect(tell().value).toBe("7");
+    expect(dialog()?.textContent).toContain("which is off. Turn it on");
+    await press("Turn it on");
+    expect(dialog()?.textContent).toContain("Once for each payment, in the morning reminder.");
+    expect(schedule.entries.size).toBe(1);
+    const amount = await type("Amount (₹)", "900");
+    await act(async () => { amount.form?.requestSubmit(); }); await settle();
+    expect(await stored()).toMatchObject([{ name: "Insurance", toldAhead: 7 }]);
+    expect((await stored())[0]).not.toHaveProperty("tellAhead");
+  });
+});
+
 describe("first run", () => {
   it("offers one thing to do, and adds a bill with Enter", async () => {
     await mount();
