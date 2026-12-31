@@ -102,6 +102,13 @@ describe("tables", () => {
       .toEqual(["1986-03-14", "1986-03-14", "1986-03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "2004-06-05"]);
     expect(["", "soon", "March 1986", "31/4/1986", "14 Foo 1986", "44000", "29/2/1987"].map((d) => looseDate(d, true, TODAY))).toEqual(Array(7).fill(undefined));
   });
+  it("reads the dates that spreadsheets write: a short year, the day of the week", () => {
+    expect(["14-Mar-86", "14 Mar 86", "Friday, March 14, 1986", "Fri 14 March 1986", "14th of March 1986"].map((d) => looseDate(d, true, TODAY))).toEqual(Array(5).fill("1986-03-14"));
+    expect(["Mar 14", "14-Mar", "5-Jun-04", "March 86", "29-Feb-87"].map((d) => looseDate(d, true, TODAY))).toEqual(["03-14", "03-14", "2004-06-05", undefined, undefined]);
+  });
+  it("says how many birthdays are left empty because they could not be read", () => {
+    expect(readTable("Name,Birthday\nAnn,29/2/1987\nBen,soon\nCy,\nDi,0/0/00\nEve,1 May 1990\n,soon", TODAY)).toMatchObject({ noDay: 2, unnamed: 1 });
+  });
   it("settles the order of day and month from the file, and asks when it cannot", () => {
     const table = (...d: string[]) => `Name,Birthday\n${d.map((x, i) => `P${i},${x}`).join("\n")}`;
     expect(readTable(table("03/04/1980", "25/04/1980"), TODAY, undefined, false)).toMatchObject({ dayFirst: true, people: [{ birthday: "1980-04-03" }, {}] });
@@ -128,6 +135,10 @@ describe("a table of one's own, read back", () => {
     const dates = [...(RAVI.dates ?? []), { title: "Wedding: the big one", date: "06-02", yearly: true }], odd = [{ id: "8", date: "2026-12-01", note: "Later that day: \"yes\"" }];
     expect(readTable(writeTable([{ ...RAVI, notes: [], dates, talks: [...talks, ...odd] }, { name: "Bo", notes: [], gifts: [], promises: [], talks: [] }]), TODAY).people)
       .toEqual([{ ...rest, dates, gifts: strip(gifts), promises: strip(promises), talks: strip([...talks, ...odd]) }, { name: "Bo" }]);
+  });
+  it("keeps both days of a promise that is done, and an apostrophe somebody typed", () => {
+    const p: Whole = { name: "'=Bo", how: "'-ish", notes: [], gifts: [], talks: [], promises: [{ id: "1", text: "Photos", by: "2026-12-01", done: "2026-12-02" }, { id: "2", text: "Call (for once)" }] };
+    expect(readTable(writeTable([p]), TODAY).people).toEqual([{ name: "'=Bo", how: "'-ish", promises: [{ text: "Photos", by: "2026-12-01", done: "2026-12-02" }, { text: "Call (for once)" }] }]);
   });
   it("takes the day of the last talk from any table that has one, and none that is still to come", () => {
     expect(readTable("Name,Last contact\nAnn,25/11/2026\nBen,1 Dec 2026\nCy,2031-01-01\nDi,", TODAY).people).toEqual([{ name: "Ann", talks: [{ date: "2026-11-25" }] }, { name: "Ben", talks: [{ date: "2026-12-01" }] }, { name: "Cy" }, { name: "Di" }]);
