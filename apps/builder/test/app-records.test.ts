@@ -230,6 +230,14 @@ describe("mini.table in the page", () => {
     expect(names()).toEqual(["A2", "B2"]);
   });
 
+  it("takes a number as it is written with a decimal comma, and no sign alone for one", async () => {
+    const a = await app(fakeMini());
+    const kept = (value: unknown) => a.leads.add({ company: "A", value }).value;
+    expect(["12,5", "12,50 €", "1.234,50", "1.234.567,8", "0,125", "-0,5", "−3"].map(kept)).toEqual([12.5, 12.5, 1234.5, 1234567.8, 0.125, -0.5, -3]);
+    expect(["1,234", "₹1,23,456", "$1,234.50", "1,234,567", "1.234", "1 200"].map(kept)).toEqual([1234, 123456, 1234.5, 1234567, 1.234, 1200]);
+    for (const none of ["€", "12,5,5.5.5", "1-2"]) expect(() => kept(none)).toThrow("The value must be a number.");
+  });
+
   it("refuses what does not fit, in a sentence the app can show", async () => {
     const a = await app(fakeMini());
     expect(() => a.leads.add({ company: " " })).toThrow("Give the company of the lead.");
