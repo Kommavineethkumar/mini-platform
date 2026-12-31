@@ -17,7 +17,7 @@ body { margin: 0; overflow: hidden; }
 
 /* ---------------------------------------------------------------- the list */
 .head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
-.sum { flex: 1 1 120px; min-width: 0; display: grid; gap: var(--sp-05); color: var(--muted); }
+.sum { flex: 1 1 120px; min-width: min-content; display: grid; gap: var(--sp-05); color: var(--muted); }
 .waits { color: var(--ink); }
 [data-late] { color: var(--danger-ink); }
 /* There from the start, so that what it says is heard, and takes no room while it says nothing. */

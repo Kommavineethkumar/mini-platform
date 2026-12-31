@@ -123,3 +123,9 @@ it("gives up the widths of a statement's columns on a narrow screen, so no amoun
   // A row of a grid holds both amounts beside each other however long they are; this one breaks between them.
   expect(SCREEN_CSS).toMatch(/\.lines\[data-statement\] tr\{display:flex;flex-wrap:wrap;/);
 });
+
+it("puts New invoice below what is to be paid where both do not fit, and not over the amount", async () => {
+  const { readFileSync } = await import("node:fs"), css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  expect(/^\.head \{([^}]*)\}/m.exec(css)?.[1]).toContain("flex-wrap: wrap");
+  expect(/^\.sum \{([^}]*)\}/m.exec(css)?.[1]).toContain("min-width: min-content");
+});
