@@ -381,7 +381,10 @@
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "platform.reminder.set.v1"
+          "platform.reminder.set.v1",
+          "spending.linked.v1",
+          "spending.income.add.v1",
+          "spending.linked.update.v1"
         ]
       },
       "storage.kv": {}

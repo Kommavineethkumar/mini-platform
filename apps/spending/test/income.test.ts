@@ -235,3 +235,58 @@ describe("files", () => {
     expect(await undo(r.undo)).toMatchObject({ removed: 9600 });
   });
 });
+
+describe("written by another app", () => {
+  const from = (appId: string) => ({ actor: { kind: "app", appId } }) as never, invoices = from("dev.mini.invoices"), other = from("dev.mini.other");
+  async function as<K extends keyof Actions & string>(app: never, action: K, input: Actions[K]["input"]): Promise<Awaited<Actions[K]["output"]>> {
+    const out = await host.run(worker, action, input, app) as Awaited<Actions[K]["output"]>;
+    host.clock.advance(1000);
+    expect(mismatch(JSON.parse(JSON.stringify(out)), manifest.actions.find((a) => a.id === action)?.output), action).toBeNull();
+    return out;
+  }
+  const paid = { key: "payment:p1", currency: "INR", amount: 900, what: "Acorn, invoice 7", date: "2026-12-05" }, at = { key: paid.key, income: true };
+  const refused = (work: Promise<unknown>): Promise<string> => work.then(() => "it went through", (e: Error & { code?: string }) => `${e.code}: ${e.message}`);
+  it("is there once for each key, also after the person moved it to another month", async () => {
+    const { entry, undo: back } = await as(invoices, "spending.income.add.v1", paid);
+    expect(back).toBeDefined();
+    const twice = await as(invoices, "spending.income.add.v1", paid);
+    expect(twice).toEqual({ entry, message: "Acorn, invoice 7 is in Spending already.", already: true });
+    await run("spending.income.update.v1", { id: entry.id, date: "2026-10-30" });
+    expect(await as(invoices, "spending.income.add.v1", paid)).toMatchObject({ already: true, entry: { id: entry.id, date: "2026-10-30" } });
+    expect((await run("spending.income.list.v1", { year: 2026 })).count).toBe(1);
+    // Two at the same moment, and the same key from another app.
+    await Promise.all([1, 2].map(() => host.run(worker, "spending.income.add.v1", { ...paid, key: "payment:p2" }, invoices)));
+    await as(other, "spending.income.add.v1", paid);
+    expect((await run("spending.income.list.v1", { year: 2026 })).count).toBe(3);
+  });
+  it("is refused in another currency, and a key without an app", async () => {
+    expect(await refused(as(invoices, "spending.income.add.v1", { ...paid, currency: "EUR" }))).toBe("conflict: Amounts in Spending are in Indian rupees, so one in another currency cannot be added.");
+    expect(await refusal("spending.income.add.v1", paid)).toContain("forbidden: Only an app");
+    expect(await refusal("spending.linked.update.v1", { ...at, remove: true })).toContain("forbidden: Only an app");
+    expect(kept()).toBe("[]");
+  });
+  it("is seen, changed and taken out only by the app that wrote it, and stays once the person changed it", async () => {
+    await run("spending.income.add.v1", { text: "50000 salary" });
+    const { entry } = await as(invoices, "spending.income.add.v1", paid);
+    expect(await as(invoices, "spending.linked.v1", { income: true, prefix: "payment:" })).toEqual({ currency: "INR", entries: [], income: [{ key: paid.key, id: entry.id, date: "2026-12-05", amount: 900, what: "Acorn, invoice 7", changed: false }] });
+    expect(await as(other, "spending.linked.v1", { income: true, prefix: "" })).toMatchObject({ income: [] });
+    expect(await as(invoices, "spending.linked.v1", { prefix: "" })).toEqual({ currency: "INR", entries: [] });
+    const before = kept();
+    expect(await as(other, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "gone" });
+    expect(await as(invoices, "spending.linked.update.v1", { key: paid.key, remove: true })).toEqual({ result: "gone" });
+    expect(kept()).toBe(before);
+    expect(await as(invoices, "spending.linked.update.v1", { ...at, amount: 950, date: "2026-11-30" })).toEqual({ result: "changed" });
+    expect((await run("spending.income.list.v1", { month: "2026-11" })).entries).toMatchObject([{ id: entry.id, amount: 950 }]);
+    const mine = await run("spending.income.update.v1", { id: entry.id, amount: 1000 });
+    expect(await as(invoices, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "kept" });
+    await undo(mine.undo);
+    expect(await as(invoices, "spending.linked.update.v1", { ...at, remove: true })).toEqual({ result: "removed" });
+    expect((await run("spending.income.list.v1", { year: 2026 })).count).toBe(1);
+  });
+  it("does not come back beside the same one that was written again since", async () => {
+    const { entry } = await as(invoices, "spending.income.add.v1", paid), gone = await run("spending.income.delete.v1", { id: entry.id });
+    const fresh = await as(invoices, "spending.income.add.v1", { ...paid, date: "2026-11-05" });
+    expect(await undo(gone.undo)).toMatchObject({ entry: { id: fresh.entry.id }, message: "Acorn, invoice 7 is in Spending already." });
+    expect((await run("spending.income.list.v1", { year: 2026 })).count).toBe(1);
+  });
+});

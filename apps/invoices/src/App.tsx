@@ -24,7 +24,7 @@ import { clearPrint, pagesFor, printPaper } from "./print";
 import type { QuoteWhere } from "./QuotesView";
 import { RepeatDialog } from "./RepeatDialog";
 import { Repeating, RepeatNews, type RepeatWhere, sayDone } from "./RepeatingView";
-import { api, type Desk, messageOf, saveFile, w, writeBeside } from "./shared";
+import { api, type Desk, messageOf, saveFile, type Undone, w, writeBeside } from "./shared";
 import { statementName, type StatementSheet } from "./statement";
 import { statementHtml } from "./statementPaper";
 import { toSchedule } from "./toSchedule";
@@ -106,8 +106,8 @@ export function App() {
     fail: (e) => tell(messageOf(e), undefined, [], true),
     reload,
   };
-  async function takeBack(d: Did): Promise<void> {
-    try { desk.say((await api.call("invoices.undo.v1", d.undo.input)).message); await reload(); } catch (e) { desk.fail(e); }
+  async function takeBack({ undo }: Undone): Promise<void> {
+    try { desk.say((await (undo.action === "invoices.undo.v1" ? api.call(undo.action, undo.input) : api.call(undo.action, undo.input))).message); await reload(); } catch (e) { desk.fail(e); }
   }
   /** Makes a change outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<Did | Changed>, after?: (d: Did | Changed) => void): Promise<void> => {
@@ -168,6 +168,8 @@ export function App() {
   /** The ones that follow start with what stands on this one. */
   const forNext = (o: InvoiceOut): void => { api.call("invoices.repeat.save.v1", { id: o.repeat?.id, invoice: o.id }).then(async (d) => { sayDone(desk, d); await reload(); }).catch(desk.fail); };
   const toQuote = (to: QuoteWhere): void => { setPlace("quotes"); setQuote(to); page.current?.scrollTo?.(0, 0); };
+
+  const moneyIn = (o: InvoiceOut, payment: string): void => { api.call("invoices.spending.set.v1", { id: o.id, payment }).then(async (r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); await reload(); }).catch(desk.fail); };
 
   /** The quote an invoice was made from. It may be deleted since. */
   const fromQuote = (id: string): void => { api.call("invoices.quote.get.v1", { id }).then(() => toQuote({ at: "one", id }), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? new Error("That quote is not there any more.") : e)); };
@@ -266,7 +268,7 @@ export function App() {
         : where.at === "form" ? <Editor key={where.of?.id ?? `new ${where.turn ?? where.whom?.name ?? ""}`} setup={setup} of={where.of} sent={where.sent} whom={where.whom} onDetails={() => setDialog({ kind: "details" })} onClose={() => (where.of ? toOne(where.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }, where.of && r.invoice.repeat && isRepeating(r.invoice.repeat.id) ? { label: "Use these for the ones that follow", run: () => forNext(r.invoice) } : undefined); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} repeats={repeats?.repeats.map((r) => r.id) ?? []} onRepeat={(of) => setDialog({ kind: "repeat", of })} onRepeating={(id) => toRepeat({ at: "one", id })} onForNext={forNext} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onRemindMe={(of) => setDialog({ kind: "remind", of })} onSent={(o, sent) => void markSent(o, sent)}
-            onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
+            onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onMoneyIn={moneyIn} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={fromQuote} onClient={toClient}
             onCredit={(of) => setDialog({ kind: "credit", of })} onCreditNote={(id) => toCredit(id, where.id)} onGivenBack={(of) => setDialog({ kind: "back", of })} onNotGivenBack={(o, refund) => void attempt(() => api.call("invoices.refund.remove.v1", { id: o.id, refund }))} />
         : where.at === "credit" ? <CreditPage id={where.id} version={shown.version} onBack={() => toOne(where.invoice)} onPrint={(c, logo) => void printSheet(creditSheet(c), logo, c.id)} onCopyText={(c) => void copySheet(creditSheet(c), c.id)} onDelete={(c) => void attempt(() => api.call("invoices.credit.delete.v1", { id: c.id }), () => toOne(where.invoice))} onClient={toClient} />

@@ -1,7 +1,7 @@
 // Storage: `book` (the person's details, the next number, the usual tax), `clients`, one key per invoice (`inv:<id>`), one key per
 // year with a short row of each of its invoices (`year:2026`) that the list, the totals and the widget read instead of opening
 // them, `logo:<id>`, `repeat:<id>` for each repeating invoice
-// (repeatStore.ts), those of quotes (quoteStore.ts) and credit notes (creditStore.ts), and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
+// (repeatStore.ts), those of quotes (quoteStore.ts) and credit notes (creditStore.ts), `moneyin:<payment id>` for a payment that was added to Spending (moneyIn.ts), and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
 // `book` is still what was read, so two changes at the same moment can neither take the same number nor lose each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";

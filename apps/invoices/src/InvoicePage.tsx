@@ -9,6 +9,7 @@ import { isOpen } from "./invoice";
 import { useShown } from "./motion";
 import { PaperView } from "./PaperView";
 import { usePrintKey } from "./printKey";
+import { useMoneyIn } from "./useMoneyIn";
 import { api, messageOf, w } from "./shared";
 import { creditedText, partText, whenText } from "./words";
 
@@ -19,6 +20,8 @@ export interface PageActs {
   onSent: (o: InvoiceOut, sent: boolean) => void;
   onPaid: (o: InvoiceOut) => void;
   onUnpay: (o: InvoiceOut, payment: string) => void;
+  /** Adds a payment to the money that came in, in Spending. */
+  onMoneyIn: (o: InvoiceOut, payment: string) => void;
   onEdit: (o: InvoiceOut) => void;
   onAgain: (o: InvoiceOut, corrected: boolean) => void;
   onCancel: (o: InvoiceOut) => void;
@@ -79,6 +82,7 @@ export function InvoicePage({ id, version, repeats, onGone, ...on }: PageActs & 
   const nexts = !there ? [] : [...(isOpen(o.state) ? ["paid"] : []), ...(o.state === "overdue" ? ["remind"] : []), "print", ...(o.state === "draft" ? ["sent", "edit"] : [])];
   useListMotion(acts, nexts, { selector: ":scope > .btn", view: id, ready: there });
   useEffect(() => { mini.shared?.linkable?.(number ? { key: mineKey(id), title: number } : null); return () => mini.shared?.linkable?.(null); }, [id, number]);
+  const moneyIn = useMoneyIn(there ? o : null);
   const sheet = useMemo(() => o && sheetIn(o), [o]);
 
   // Ctrl or Cmd+P prints the invoice, not the app around it.
@@ -126,12 +130,13 @@ export function InvoicePage({ id, version, repeats, onGone, ...on }: PageActs & 
           <h3 class="group mini-home-label" data-flip-key="payments">Payments</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="card mini-home-list" role="list">{o.payments.map((p) => {
-            const sum = w.full(minorOf(p.amount, o.currency), o.currency);
-            return <li key={p.id} data-flip-key={p.id}><span class="grow">{longDay(p.date)}</span><span class="money">{sum}</span>{!over && <IconButton icon="trash" label={`Remove ${sum} of ${longDay(p.date)}`} onClick={() => on.onUnpay(o, p.id)} />}</li>;
+            const sum = w.full(minorOf(p.amount, o.currency), o.currency), added = moneyIn?.payments.includes(p.id);
+            return <li key={p.id} data-flip-key={p.id}><span class="grow">{longDay(p.date)}</span>{added ? <span class="muted">In Spending</span> : moneyIn?.ready && !over && <LinkButton size="inline" title="Write it down in Spending as money that came in" label={`Add to money in: ${sum} of ${longDay(p.date)}`} onClick={() => on.onMoneyIn(o, p.id)}>Add to money in</LinkButton>}<span class="money">{sum}</span>{!over && <IconButton icon="trash" label={`Remove ${sum} of ${longDay(p.date)}`} onClick={() => on.onUnpay(o, p.id)} />}</li>;
           })}{(o.refunds ?? []).map((p) => {
             const sum = w.full(minorOf(p.amount, o.currency), o.currency);
             return <li key={p.id} data-flip-key={p.id}><span class="grow">{`Given back, ${longDay(p.date)}`}</span><span class="money">{w.full(-minorOf(p.amount, o.currency), o.currency)}</span><IconButton icon="trash" label={`Remove ${sum} given back on ${longDay(p.date)}`} onClick={() => on.onNotGivenBack(o, p.id)} /></li>;
           })}</ul>
+          {moneyIn?.why && !over && <p class="muted plain">{moneyIn.why}</p>}
         </section>
       )}
       {menu && (
