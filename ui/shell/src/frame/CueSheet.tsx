@@ -11,7 +11,7 @@
 // Nothing here acts on its own: every change is a press, and the Agent is only handed a brief as a draft or, on "Draft
 // minutes with the Agent", asked in read mode for lines that wait here to be kept, edited or dropped.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, Portal, useOverlayHold, useExit } from "@mini/kit";
+import { Icon, Portal, useExit, useKeepFocus, useOverlayHold } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -109,6 +109,8 @@ function CueSheetPanel() {
   const roomName = cueRoom.value?.name ?? "";
   const wrap = useRef<HTMLDivElement>(null);
   useExit(wrap);
+  // Many of its buttons take themselves away: "Show step 2", "Back to live", Edit, Drop.
+  useKeepFocus(wrap);
   const opener = useRef<{ button: HTMLElement; room: Room }>();
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   useLayoutEffect(() => {
@@ -124,7 +126,7 @@ function CueSheetPanel() {
   useEffect(() => {
     const close = () => { cueOpen.value = false; (document.querySelector("[data-cuesheet-chip]") as HTMLElement | null)?.focus(); };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
       if ((e.target as Element | null)?.closest?.(".cs-edit")) return; // an edit in a row closes itself first
       e.preventDefault();
       e.stopPropagation();
@@ -332,7 +334,7 @@ function CueDetail({ s, c }: { s: Sheet; c: Cue }) {
       <div class="cs-row">
         <label class="cs-field cs-grow"><span>Step {i + 1}</span>
           <input value={title} maxLength={MAX_TITLE} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} onBlur={() => { if (title.trim() && title !== c.title) renameCue(c.id, title); }}
-            onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) (e.currentTarget as HTMLInputElement).blur(); }} />
         </label>
         {!live && <button type="button" class="cs-quiet" aria-label={`Go to this step: ${c.title}`} onClick={() => { goToCue(i); }}>Go to this step</button>}
       </div>
@@ -443,13 +445,19 @@ function MinuteRow({ m, c, draft }: { m: Minute; c: Cue; draft?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(m.text);
   useEffect(() => { if (!editing) setText(m.text); }, [m.text, editing]);
+  const field = useRef<HTMLInputElement>(null), edit = useRef<HTMLButtonElement>(null), was = useRef(false);
+  // Edit puts the keyboard in the words, and ending the edit puts it back on Edit.
+  useLayoutEffect(() => {
+    if (editing) { field.current?.focus(); field.current?.select(); } else if (was.current) edit.current?.focus({ preventScroll: true });
+    was.current = editing;
+  }, [editing]);
   const save = () => { if (text.trim()) (draft ? editDraftById : editMinuteText)(m.id, text); setEditing(false); };
   return (
     <li data-draft={draft ? "" : undefined}>
       {editing ? (
         <div class="cs-edit cs-row">
-          <input class="cs-grow" aria-label={draft ? "Edit the drafted line" : "Edit the minute"} value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { e.preventDefault(); setEditing(false); } }} />
+          <input ref={field} class="cs-grow" aria-label={draft ? "Edit the drafted line" : "Edit the minute"} value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.isComposing) return; if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") { e.preventDefault(); setEditing(false); } }} />
           {!draft && <SourcePick c={c} value={m.source} label="Where this minute came from" onChange={(o) => linkMinute(m.id, o)} />}
           <button type="button" class="cs-quiet" onClick={save}>Save</button>
         </div>
@@ -459,7 +467,7 @@ function MinuteRow({ m, c, draft }: { m: Minute; c: Cue; draft?: boolean }) {
       {!editing && (
         <span class="cs-acts">
           {draft && <button type="button" class="cs-quiet" onClick={() => { keepDraftById(m.id); announce("Kept. It is a minute now."); }}>Keep</button>}
-          <button type="button" class="cs-quiet" onClick={() => setEditing(true)}>Edit</button>
+          <button ref={edit} type="button" class="cs-quiet" onClick={() => setEditing(true)}>Edit</button>
           <button type="button" class="cs-quiet" onClick={() => { (draft ? dropDraftById : dropMinuteById)(m.id); announce(draft ? "Dropped the drafted line." : "Dropped the minute."); }}>Drop</button>
         </span>
       )}
@@ -479,7 +487,7 @@ function Minutes({ s, c }: { s: Sheet; c: Cue }) {
     <>
       {mine.length > 0 ? <ol class="cs-min" aria-label={`Minutes for ${c.title}`}>{mine.map((m) => <MinuteRow key={m.id} m={m} c={c} />)}</ol> : <p class="cs-note">No minutes for this step yet.</p>}
       <div class="cs-row cs-compose">
-        <input class="cs-grow" aria-label={`Write a minute for ${c.title}`} placeholder="Write a minute…" value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+        <input class="cs-grow" aria-label={`Write a minute for ${c.title}`} placeholder="Write a minute…" value={text} maxLength={MAX_LINE} onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) add(); }} />
         {c.objects.length > 0 && <SourcePick c={c} value={source} label="Where it came from" onChange={setSource} />}
         <button type="button" class="cs-quiet" disabled={!text.trim()} onClick={add}>Add</button>
       </div>

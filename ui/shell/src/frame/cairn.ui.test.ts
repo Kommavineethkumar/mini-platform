@@ -180,6 +180,8 @@ describe("Cairn", () => {
     click(byText(".cn-stone button", "Edit"));
     const input = $(".cn-edit") as HTMLInputElement;
     act(() => { input.value = "Reply to the pricing thread"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })); });
+    expect($(".cn-edit")).toBe(input);
     act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(row().textContent).toContain("Reply to the pricing thread");
 

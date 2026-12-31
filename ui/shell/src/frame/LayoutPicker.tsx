@@ -111,6 +111,7 @@ export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: b
           aria-invalid={error ? "true" : undefined} aria-describedby={error ? errId : undefined}
           onInput={(e) => { setValue((e.currentTarget as HTMLInputElement).value); setError(null); }}
           onKeyDown={(e) => {
+            if (e.isComposing) return;
             if (e.key === "Enter") { e.preventDefault(); save(); }
             else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); }
           }} />

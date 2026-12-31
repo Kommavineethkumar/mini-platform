@@ -289,6 +289,33 @@ describe("with the lab on", () => {
     expect(apps3(layout.value)).toContain(CHECKIN_APP);
   });
 
+  it("Edit puts the keyboard in the minute, and Return, Escape or a press on a button that goes leaves it in the plan", async () => {
+    makeTwoCues();
+    nextCue();
+    const c = must(cueSheet.value?.cues[0]);
+    writeMinute(c.id, "Gold leads.");
+    writeMinute(c.id, "Blue is second.");
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    const at = () => document.activeElement as HTMLElement;
+    const key = (init: KeyboardEventInit) => act(() => { at().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+    act(() => must(byText("Edit")).focus());
+    click(at());
+    expect(at().getAttribute("aria-label")).toBe("Edit the minute");
+    // The Return that ends a word written with an input method is the word's.
+    key({ key: "Enter", isComposing: true });
+    expect(at().getAttribute("aria-label")).toBe("Edit the minute");
+    key({ key: "Enter" });
+    expect(at().textContent).toBe("Edit");
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const drop = must(byText("Drop"));
+    act(() => drop.focus());
+    click(drop);
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(drop.isConnected).toBe(false);
+    expect(at().closest(".cs-min li")?.textContent).toContain("Blue is second.");
+  });
+
   it("hands the brief to the Agent only as a draft in its message box", () => {
     makeTwoCues();
     const c = must(cueSheet.value?.cues[1]);
