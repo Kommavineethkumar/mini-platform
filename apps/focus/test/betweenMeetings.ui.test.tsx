@@ -42,6 +42,18 @@ describe("before a block", () => {
     expect(line()).toBeUndefined();
   });
 
+  it("knows of an event after midnight in the evening, and has the next day's own in a window that stays open", async () => {
+    vi.setSystemTime(at(23, 30));
+    schedule(event("Standup", "09:00"), { title: "Night deploy", start: "2026-06-04T00:10", end: "2026-06-04T00:30" });
+    await mount();
+    expect(host.callsTo(LIST).map((c) => c.input)).toEqual([{ from: "2026-06-03", to: "2026-06-04", limit: 100 }]);
+    expect(line()).toContain("Night deploy");
+    schedule({ title: "Breakfast talk", start: "2026-06-04T09:00", end: "2026-06-04T09:30" });
+    await act(async () => { vi.setSystemTime(new Date(2026, 5, 4, 8, 0)); host.tick(); }); await flush();
+    expect(host.callsTo(LIST).at(-1)?.input).toEqual({ from: "2026-06-04", to: "2026-06-04", limit: 100 });
+    expect(line()).toContain("Breakfast talk starts at");
+  });
+
   it("names an Only me event when Schedule gives the day to Mini's own screens, and keeps its title nowhere", async () => {
     host.state.actions.set(DAY, () => ({ events: [{ title: "Dentist", start: "2026-06-03T11:00", end: "2026-06-03T11:45", mine: true, private: true }], now: "", truncated: false }));
     schedule({ title: "A private event", start: "2026-06-03T11:00", busy: true });

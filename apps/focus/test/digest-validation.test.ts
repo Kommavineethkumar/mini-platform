@@ -187,6 +187,22 @@ describe("aggregate digest", () => {
     expect(week.totals.completed).toBe(7);
     expect(day.streakDays).toBe(75);
   });
+  it("a streak does not shrink when the oldest blocks make room for new ones", async () => {
+    const [before, after, later] = await withTime(async () => {
+      // Five blocks a day for forty days: as many as Focus keeps.
+      const f = fake(), blocks = Array.from({ length: 200 }, (_, i) => new Date(Date.UTC(2026, 2, 9 - 39 + Math.floor(i / 5), 8, (i % 5) * 30)).toISOString());
+      await f.keep("focus.digests", blocks.map((at) => ({ id: at, title: "Write", startedAt: at, completedAt: at, plannedMin: 25, focusedMin: 25, summary: "" })));
+      const was = await f.call("focus.session.digest.v1", { days: 7 });
+      for (let i = 0; i < 6; i++) await finishBlock(f, 25);
+      const now = await f.call("focus.session.digest.v1", { days: 7 });
+      vi.setSystemTime(new Date("2026-03-13T10:00:00Z")); // two days without a block: another run begins
+      await finishBlock(f, 25);
+      return [was, now, await f.call("focus.session.digest.v1", { days: 7 })];
+    });
+    expect(before.streakDays).toBe(40);
+    expect(after.streakDays).toBe(41);
+    expect(later.streakDays).toBe(1);
+  });
   it("counts the day the clocks went forward when the summary is read just after midnight", async () => {
     const prior = process.env.TZ;
     process.env.TZ = "America/New_York";

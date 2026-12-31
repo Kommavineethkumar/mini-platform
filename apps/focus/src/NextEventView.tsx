@@ -16,17 +16,17 @@ export const UNREAD: Day = { events: [], kept: NONE_KEPT };
 /** A time inside a sentence: "11:00 AM" stays on one line. */
 export const timeInLine = (ms: number): string => timeOfDay(ms).replace(/\s/g, "\u00a0");
 
-/** Schedule's answer about the day of `at`; null without Schedule, when it does not answer, and once `current` says it is too late. */
+/** Schedule's answer about the day of `at`, and late in the evening the next one too, which a block may run into; null without Schedule, when it does not answer, and once `current` says it is too late. */
 async function askSchedule(at: number, current: () => boolean): Promise<unknown> {
   // Mini is asked which actions are here first, so a Schedule that is not installed is never asked.
   const ids = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null);
-  const ask = async (action: string) => (current() && ids?.has(action) ? mini.call<unknown>(action, askFor(at)).catch(() => null) : null);
+  const ask = async (action: string) => (current() && ids?.has(action) ? mini.call<unknown>(action, { ...askFor(at), to: askFor(at + AHEAD_MS).from }).catch(() => null) : null);
   return (await ask(DAY_ACTION)) ?? (await ask(EVENTS_ACTION));
 }
 
 /**
  * Today's events of the place in front. `turn` names the block that runs, or that none does, and is undefined until the timer
- * has been read: Schedule is asked when it changes, when Focus is shown again, and as the next event starts. Never on a timer
+ * has been read: Schedule is asked when it changes, when Focus is shown again, as the next event starts and when a new day begins. Never on a timer
  * of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
  */
 export function useDayEvents(turn: string | undefined): Day {
@@ -40,7 +40,9 @@ export function useDayEvents(turn: string | undefined): Day {
     if (current()) setRead({ place, day: { events: eventsOf(answer, !personalPlace(place)), kept: personalPlace(place) ? NONE_KEPT : keptOf(answer) } });
   };
   const on = turn !== undefined;
-  useEffect(() => { if (on) void load(); }, [turn]);
+  // A new day has its own events: a window that stays open over midnight would go on with yesterday's. The page is drawn again by the minute.
+  const today = askFor(Date.now()).from;
+  useEffect(() => { if (on) void load(); }, [turn, today]);
   useEffect(() => {
     if (!on) return;
     const offVisible = mini.on("visibility", (v: boolean) => { if (v) void load(); });

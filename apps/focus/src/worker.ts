@@ -11,6 +11,7 @@ import { changeKey, readKey } from "./store";
 import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSitesOver, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
+import { daysInARow, readRun, RUN_KEY, withPast } from "./daysInARow";
 import { KEPT_BLOCKS } from "./spentTime";
 import { aboutChoices, focusWidget, lengthChoices, minutesText, startChoice } from "./widget";
 import { lastDays } from "./widgetWeek";
@@ -80,7 +81,10 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
-    await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
+    const all = [...log, entry], over = all.slice(0, -KEPT_BLOCKS);
+    // The days go on counting after their blocks have made room, or a long run of days would shrink with every busy one.
+    if (over.length) await set(c, RUN_KEY, withPast(readRun(await get<unknown>(c, RUN_KEY)), over.flatMap(d => { const at = Date.parse(String(d?.completedAt)); return Number.isFinite(at) ? [dayKey(at)] : []; })), i).catch(() => {});
+    await set(c, LOG_KEY, all.slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
 /** A log that cannot be read, or a row of it, is left out here and stays as it is stored: a block can still be started. */
@@ -280,8 +284,9 @@ async function digest(i: Input, c: WorkerCtx) {
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
  // As far back as there are blocks, whatever days were asked for. A day that has none yet does not end it.
- const seen=new Set(log.map(e=>dayKey(Date.parse(e.completedAt)))), on=(back:number)=>seen.has(dayKey(new Date(today.getFullYear(),today.getMonth(),today.getDate()-back).getTime()));
- const newest=on(0) ? 0 : 1; let streakDays=0; while(on(newest+streakDays)) streakDays++;
+ const seen=new Set(log.map(e=>dayKey(Date.parse(e.completedAt)))), near=daysInARow(seen,dayKey(today.getTime()));
+ // Every day Focus still has a block of is in it: it may have begun before them.
+ const streakDays=near && near===seen.size ? daysInARow(seen,dayKey(today.getTime()),readRun(await get<unknown>(c,RUN_KEY).catch(()=>undefined))) : near;
  const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
  return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
