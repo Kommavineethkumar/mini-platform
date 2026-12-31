@@ -53,7 +53,7 @@ import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { clearSpot } from "./clearSpot";
 import { Layout } from "./spatial";
-import { keepStrays } from "./strays";
+import { heldOn, keepStrays } from "./strays";
 import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
 import { movedBy, movedOnly } from "./glideSignal";
@@ -2099,7 +2099,7 @@ export function App() {
   useEffect(() => {
     if (!room) return;
     let wasOffline = room.status === "offline";
-    const strays = keepStrays(room, { layout: () => store.current, idle: () => mode.current.kind === "idle" && !gesture.current, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false) });
+    const strays = keepStrays(room, { layout: () => store.current, idle: () => mode.current.kind === "idle" && !gesture.current, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false), ...(room.scope.kind === "personal" ? {} : heldOn(kvApi(), workspaceNow(), room)) });
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Doc;
