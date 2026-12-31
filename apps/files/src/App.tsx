@@ -1540,7 +1540,9 @@ export function App() {
     open: (file, words) => guard(() => { showItem(file, "file"); if (words) find.at(file, words); }),
     versions: () => openCheckpoints(), wrote: (files) => diskChanged(files, []), undo: () => undoLast.pressed(), back: () => previewPane.current?.focus({ preventScroll: true }),
   });
+  const undoJob = useRef<(id: number) => void>(() => {});
   const undoLast = useUndoLast({
+    job: (id) => undoJob.current(id),
     workspace: itemWorkspace, available: itemsAvailable, run: runItem, heard: story.heard,
     moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
     gone: (item) => followItem(item, null), holdsDraft, changed: (back, gone) => diskChanged(back, gone),
@@ -2225,8 +2227,10 @@ export function App() {
     follow: (from, to) => { story.follow(from, to); followItem(from, to, true); },
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { story.settled(); void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
+    did: (id) => undoLast.did({ kind: "job", id }), undone: undoLast.jobGone,
     focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: (items) => [...look.pickRows(items), ...toProject(items), ...across(items)], pages: pdfPages.fromPicks, table: filesTable.fromPicks, smaller: smallPdf.fromPicks, mark: flags.many, collect: collections.many, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
+  undoJob.current = picking.undoJob;
   const two = useTwoFolders({ // Two folders side by side (twofolders/)
     folder: path, workspace: itemWorkspace, narrow, jobs: picking.jobs, available: itemsAvailable, guard, show: (target, kind) => { start.leave(); showItem(target, kind); }, compareTwo: comparing.pair, keys: () => setKeysOpen(true),
   });
