@@ -255,6 +255,26 @@ describe("the help in the page", () => {
     await win.happyDOM.abort();
   });
 
+  it("reads how full every bar is before it marks the first, so that many bars do not have the page worked out again for each", async () => {
+    const win = new Window({ url: "http://localhost:7561/" }), did: string[] = [], look = win.getComputedStyle.bind(win), mark = win.Element.prototype.setAttribute;
+    win.document.write(`<!doctype html><html><head></head><body><ul>${[0.25, 0.5, 1].map((v) => `<li><strong>Paint ${v}</strong><div class="meter-bar" data-v="${v}"></div></li>`).join("")}</ul></body></html>`);
+    const isBar = (el: unknown) => (el as Element).classList.contains("meter-bar");
+    // A page sets it in its style rules; happy-dom does not read those here.
+    win.getComputedStyle = ((el: Element) => {
+      if (!isBar(el)) return look(el as never);
+      did.push("read");
+      return { getPropertyValue: () => el.getAttribute("data-v") };
+    }) as never;
+    win.Element.prototype.setAttribute = function (name: string, value: string) { if (isBar(this)) did.push("mark"); mark.call(this, name, value); };
+    new Function("window", "document", `${easeBootSource()}`)(win, win.document);
+    win.document.dispatchEvent(new win.Event("DOMContentLoaded"));
+    await new Promise((r) => setTimeout(r, 320));
+    expect(did.lastIndexOf("read")).toBe(2);
+    expect(did.slice(0, 4)).toEqual(["read", "read", "read", "mark"]);
+    expect([...win.document.querySelectorAll(".meter-bar")].map((el) => [el.getAttribute("role"), el.getAttribute("aria-valuenow"), el.getAttribute("aria-label")])).toEqual([["progressbar", "25", "Paint 0.25"], ["progressbar", "50", "Paint 0.5"], ["progressbar", "100", "Paint 1"]]);
+    await win.happyDOM.abort();
+  });
+
   it("names a field by the words before it, and leaves a name that is there alone", async () => {
     const win = await page('<p>Cost</p><input id="c"><input id="d" aria-label="Date">');
     expect(win.document.getElementById("c")?.getAttribute("aria-label")).toMatch(/Cost/);

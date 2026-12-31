@@ -154,8 +154,9 @@ function bootEase(win: Window & typeof globalThis) {
     }
     for (const el of all(".toast")) if (!el.getAttribute("role") && !el.getAttribute("aria-live")) el.setAttribute("role", "status");
     for (const el of all(".form-error,.field-error")) if (!el.getAttribute("role") && !el.getAttribute("aria-live")) el.setAttribute("role", "alert");
-    for (const el of all(".meter-bar")) {
-      const v = Number.parseFloat(el.style.getPropertyValue("--v") || win.getComputedStyle(el).getPropertyValue("--v"));
+    // How full each one is, read before the first is marked: a look asked for after a mark has the page worked out again, for every bar.
+    const bars = all(".meter-bar").map((el) => [el, Number.parseFloat(el.style.getPropertyValue("--v") || win.getComputedStyle(el).getPropertyValue("--v"))] as const);
+    for (const [el, v] of bars) {
       if (el.getAttribute("role") === null && !el.closest("[aria-hidden]")) el.setAttribute("role", "progressbar");
       if (el.getAttribute("role") !== "progressbar" || !Number.isFinite(v) || (el.hasAttribute("aria-valuenow") && !el.hasAttribute("data-ease-v"))) continue;
       el.setAttribute("data-ease-v", "");
