@@ -183,6 +183,12 @@ describe("amounts", () => {
     expect(readAmount("a big bag")).toBeNull();
     expect(readAmount("")).toBeNull();
   });
+  it("reads how British recipes write a lemon, and one of what nobody counts", () => {
+    reads({ "zest and juice 1 lemon": "1 | - | - | lemon | zest and juice", "juice ½ lime": "0.5 | - | - | lime | juice", "1/2 a lemon": "0.5 | - | - | lemon | -", "Pinch of salt": "1 | pinch | - | salt | -", "large handful spinach, chopped": "1 | handful | - | spinach | large, chopped",
+      "small bunch of dill": "1 | bunch | - | dill | small", "5 leaves basil": "5 | leaf | - | basil | -", "2 bay leaves": "2 | - | - | bay leaves | -", "juice": "- | - | - | juice | -" });
+    expect([times("Pinch of salt", 3), times("5 leaves basil", 2), readIngredient("Pinch of salt").text]).toEqual(["3 pinches salt", "10 leaves basil", "Pinch of salt"]);
+  });
+  it("reads the size of a tin wherever it stands", () => reads({ "2 cans (15 oz each) black beans": "2 | can | 15 oz | black beans | -", "one 14-ounce can coconut milk": "1 | can | 14 oz | coconut milk | -", "2 14-oz cans tomatoes": "2 | can | 14 oz | tomatoes | -" }));
   it("leaves out the same amount said again in fluid ounces, and knows the German spoons", () => {
     reads({ "100 ml/3½ fl oz milk": "100 | ml | - | milk | -", "150ml/5 fluid ounces double cream": "150 | ml | - | double cream | -", "2 EL Öl": "2 | tbsp | - | Öl | -", "1 TL Salz": "1 | tsp | - | Salz | -" });
     expect(times("100 ml/3½ fl oz milk", 2)).toBe("200 ml milk");

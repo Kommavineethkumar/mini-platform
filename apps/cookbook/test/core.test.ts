@@ -192,6 +192,13 @@ describe("shopping", () => {
     type(s, "200 g cheese\n8 oz cheese\n1 lb beef\n8 oz beef\n1 kg rice\n1 lb rice\n100 g butter\n1 stick butter");
     expect(texts(s)).toEqual(["Cheese, 427 g", "Beef, 1½ lb", "Rice, 1.46 kg", "Butter, 100 g + 1 stick"]);
   });
+  it("reads back a list that was copied from here, and an amount behind a comma", () => {
+    const s = empty(), back = empty();
+    type(s, "12 eggs\n200 g flour\n1 cup flour\n2 tins (400 g) tomatoes\n3 tins tomatoes\nbasil");
+    type(back, listText(groupsOf(s, "2026-12-31")));
+    expect(texts(back).sort()).toEqual(texts(s).sort());
+    const typed = empty(); type(typed, "Eggs, 12\nmilk, 2 l, bread\nflour, 500 g"); expect(texts(typed)).toEqual(["Eggs, 12", "Milk, 2 l", "Bread", "Flour, 500 g"]);
+  });
   it("reads a number behind a food, and leaves one that is part of a name", () => {
     const s = empty();
     type(s, "eggs 6, tomatoes 3\nEggs 2\nType 55\nVitamin C 1000");
