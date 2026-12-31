@@ -1878,18 +1878,20 @@ never their words.
 | `apps/schedule/src/outcomes.ts` `outcomesOf` (`schedule.meetings.outcomes.v1`) | the same card | asked with `{ from, to }`, at most 31 days; the answer is `{ meetings: [{ event, day, title, decided: [{ id, text, about? }], steps: [{ id, text, due?, task? }] }], incomplete?, problem? }` | `dev.mini.dashboard` and the person alone (`mayAskToday`) | meetings the person was not on or said no to, everybody else's next steps and those ticked off, who said what, notes, links and people. Refused to every other app and every agent. Like the day, it is read by the card alone (`readOutcomes` in `apps/dashboard/src/host.ts`): no tile, pinned action or widget may name it | `apps/schedule/test/outcomes.test.ts`, `apps/dashboard/test/host-day.test.ts` |
 | `apps/dashboard/src/weekReviewState.ts` `write` (`notes.create.v1`) | "Write it up in Notes", the person's press; the card says before it that only they can read the note | `{ text, kind: "note", expectedWorkspace }`: the title "Week of Dec 21", the sentence, and the ticked lines in sight | the person's own notes, on this device | lines that were unticked; folded ones are said as "and 4 more". Made once for a week: a later press reads `notes.get.v1` and opens it, and nothing here ever changes it. Undo is Notes' own (`notes.delete.v1` with the version it had), which Notes refuses once the note was changed | `weekreview.ui.test.tsx` |
 
-## Habits, Flashcards and Focus: a habit that ticks itself
+## Habits, Flashcards, Focus and Workouts: a habit that ticks itself
 
 A habit can be ticked by what was done in another app: "Tick it for me" under More details, when cards were answered in Flashcards or a block
-was finished in Focus, for all of them or only those with some words in their name. Habits asks when it is opened or comes back to the front,
+was finished in Focus, for all of them or only those with some words in their name, or when a workout was finished in Workouts, which tells
+the day and no names. Habits asks when it is opened or comes back to the front,
 and before the evening reminder; there is no timer. It only ever adds: a day someone ticked by hand stays, and what was undone comes back
 only when more is done. Each count is taken once, across windows (`counted`, compare-and-swap).
 
 | Exit (file) | Entry point | What is sent (exact) | To | What stays | Tests |
 |---|---|---|---|---|---|
-| `apps/habits/src/follow.ts` `ASKS` | opening Habits, coming back to it, its reminder | nothing about habits: `flashcards.answered.v1` with `{}`, `focus.digest.list.v1` with `{ sinceDays: 7, limit: 200 }` | Flashcards, Focus | every habit, and which of them follows an app (a shared habit goes to teammates without it) | `apps/habits/test/follow.test.ts`, `ui.test.tsx` |
+| `apps/habits/src/follow.ts` `ASKS` | opening Habits, coming back to it, its reminder | nothing about habits: `flashcards.answered.v1` with `{}`, `focus.digest.list.v1` with `{ sinceDays: 7, limit: 200 }`, `workouts.days.v1` with `{}` | Flashcards, Focus, Workouts | every habit, and which of them follows an app (a shared habit goes to teammates without it) | `apps/habits/test/follow.test.ts`, `ui.test.tsx` |
 | `apps/habits/src/calendar.ts` `eventOf`, `schedule.event.create.v1` | "Add to my Schedule" on a time to do a habit together, once the person is in | `{ title: "<habit> together", date, time, minutes: 30, notes? }`, `notes` the place somebody wrote; the title cut to 120 | Schedule, as an Only me event | who suggested it, who is in, the team, and everything else about the habit | `apps/habits/test/together.ui.test.tsx` |
 | `apps/flashcards/src/worker.ts` `flashcards.answered.v1` | another app asks | for each of the last 7 days: `date`, `answers`, and `decks: [{ id, name, answers }]` | the app that asks | the cards, which ones were answered, and how well they are known | `apps/flashcards/test/worker.test.ts` |
+| `apps/workouts/src/worker.ts` `workouts.days.v1` | another app asks | for each of the last 7 days: `date` and `workouts`, how many were finished | the app that asks | the workouts themselves: exercises, sets, weights, names and notes, and one that is under way | `apps/workouts/test/worker.test.ts` |
 
 ## Voice: read aloud, and what you said goes on
 
