@@ -5,7 +5,7 @@ import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { HistoryActions } from "@mini/sdk/history";
 import { isStill, leftAs } from "@mini/sdk/undo";
-import { allFields, findByName, fromStore, MANY, MAX, newCountdown, problem, restarted, rowOf, rowsOf, sameKey, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
+import { allFields, findByName, fromStore, MANY, MAX, newCountdown, problem, restarted, rowOf, rowsOf, sameKey, stepTicked, toStore, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
 import { countdownDates } from "./forSchedule";
 import { GONE, HERE, past, type Deleted } from "./past";
@@ -41,8 +41,9 @@ export interface Gone { id: string; name: string; when: string }
 
 const values = async (ctx: WorkerCtx, prefix: string): Promise<unknown[]> => (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 1000 })).entries.map((e) => e.value);
 const readAll = async (ctx: WorkerCtx): Promise<Countdown[]> => (await values(ctx, HERE)).flatMap((v) => fromStore(v) ?? []);
-async function readGone(ctx: WorkerCtx): Promise<{ day: string; countdown: Countdown }[]> {
-  return (await values(ctx, GONE)).flatMap((v) => { const d = v as Deleted | null, countdown = fromStore(d?.countdown); return countdown && typeof d?.day === "string" ? [{ day: d.day, countdown }] : []; });
+/** `kept`: how it was stored, to bring it back as it was. */
+async function readGone(ctx: WorkerCtx): Promise<{ day: string; countdown: Countdown; kept: unknown }[]> {
+  return (await values(ctx, GONE)).flatMap((v) => { const d = v as Deleted | null, countdown = fromStore(d?.countdown); return countdown && typeof d?.day === "string" ? [{ day: d.day, countdown, kept: d.countdown }] : []; });
 }
 /** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
@@ -51,7 +52,10 @@ const PHOTO = "photo:", PHOTO_KEEP_MS = 7 * 86_400_000;
 async function sweep(ctx: WorkerCtx): Promise<void> {
   const { keys } = await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: PHOTO });
   if (!keys.length) return;
-  const used = new Set([...(await readAll(ctx)), ...(await readGone(ctx)).map((d) => d.countdown), ...(await past.states(ctx, HERE)) as Countdown[]].map((c) => PHOTO + c.photo));
+  // As they are stored: a countdown that cannot be read here has its picture still, and one that says nothing at all may have any of them.
+  const all = [...(await values(ctx, HERE)), ...(await values(ctx, GONE)).map((d) => (d as Deleted | null)?.countdown), ...(await past.states(ctx, HERE))];
+  if (all.some((c) => typeof c !== "object" || c === null)) return;
+  const used = new Set(all.map((c) => PHOTO + (c as Partial<Countdown>).photo));
   const gone = keys.filter((k) => !used.has(k) && Date.now() - Number.parseInt(k.slice(PHOTO.length, PHOTO.length + 8), 36) > PHOTO_KEEP_MS).slice(0, 100);
   if (gone.length) await ctx.cap("storage.kv", "deleteMany", { keys: gone });
 }
@@ -70,11 +74,11 @@ function changed(was: Countdown, c: Countdown, version: string): Changed {
   const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => JSON.stringify(now[k as keyof Fields]) !== JSON.stringify(before[k as keyof Fields])));
   return { countdown: rowOf(c, Date.now()), ...(version ? { version } : {}), undo: { action: "countdowns.update.v1", input: { id: c.id, ...only(before), expected: leftAs(only(now)) }, title: `Change “${was.name}” back` } };
 }
-/** Writes it over what is stored, with what it was in its history. `was` is what this change was made from: somebody quicker is never written over. */
-async function put(ctx: WorkerCtx, was: Countdown | null, c: Countdown | null): Promise<string> {
+/** `stored`: how one that comes back was kept. Writes it over what is stored, with what it was in its history. `was` is what this change was made from: somebody quicker is never written over. */
+async function put(ctx: WorkerCtx, was: Countdown | null, c: Countdown | null, stored?: unknown): Promise<string> {
   const key = HERE + (c ?? was)?.id, raw = (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value ?? null;
   if (JSON.stringify(fromStore(raw)) !== JSON.stringify(was)) throw problem("This was changed somewhere else just now. Try again.", "conflict");
-  return (await past.change(ctx, [{ key, was: raw, now: c }])).versions[0] ?? "";
+  return (await past.change(ctx, [{ key, was: raw, now: stored ?? (was && c ? toStore(raw, was, c) : c) }])).versions[0] ?? "";
 }
 /** Changes one as it is now. When something else was quicker it is read again and changed as it is by then, so neither is lost. */
 async function change(ctx: WorkerCtx, which: Which | undefined, make: (was: Countdown) => Countdown): Promise<{ was: Countdown; c: Countdown; version: string }> {
@@ -148,11 +152,11 @@ export default defineWorker<Actions & OffersData>({
     return { deleted: all.map(({ day, countdown: { id, name } }) => ({ id, name, when: `Deleted ${day === today ? "today" : dateText(day, today)}` })) };
   },
   async "countdowns.restore.v1"(input, ctx) {
-    const today = localDay(Date.now()), gone = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)).map((d) => d.countdown);
+    const today = localDay(Date.now()), bin = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)), gone = bin.map((d) => d.countdown);
     const c = input?.id ? gone.find((x) => x.id === input.id) : findByName(gone, input?.name ?? "");
     if (!c) throw problem("That countdown was deleted too long ago to bring back.", "not_found");
     room((await readAll(ctx)).length);
-    const version = await put(ctx, null, c);
+    const version = await put(ctx, null, c, bin.find((d) => d.countdown === c)?.kept);
     return { countdown: rowOf(c, Date.now()), version, undo: remove(c) };
   },
   async "countdowns.dates.list.v1"(input, ctx) {
