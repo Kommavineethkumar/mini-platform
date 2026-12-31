@@ -2,7 +2,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
-import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
+import { cellBar, groupName, groupRuns, groupSize, inOrder } from "../core/molds";
 import { columnFoot } from "../core/columnFoot";
 import { shownDate } from "../core/shownDate";
 import { rowsWith } from "../core/tableText";
@@ -100,7 +100,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   const { limit, more } = useLimit();
   const sorted = useMemo(() => {
     if (!sort) return rows;
-    const byCell = [...rows].sort((a, b) => sort.dir * compareCells(a.cells[sort.col] ?? "", b.cells[sort.col] ?? ""));
+    const byCell = inOrder(rows, (r) => r.cells[sort.col] ?? "", sort.dir);
     if (groupBy === undefined) return byCell;
     // A grouped table sorts within each group: the groups keep their order.
     const order = new Map<string, number>();
