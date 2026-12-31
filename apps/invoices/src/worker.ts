@@ -4,7 +4,7 @@ import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
-import { keptAgain, keptAt, nameKey } from "./client";
+import { finder, keptAgain, keptAt, nameKey } from "./client";
 import { type ClientActions, clientActions, partyOf, unkeep, unlast } from "./clientActions";
 import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCreditId, setupOfCredits, stillGivenBack, uncredited } from "./creditActions";
 import { Credits, creditsBack } from "./creditStore";
@@ -99,6 +99,12 @@ async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
 
 const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { change: token }, title: title.slice(0, TITLE_MAX) });
 const same = (r: Pick<Row, "number" | "client">, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
+
+/** What a search of the invoices goes by, the same in the list and on the find screen. The list is still shown where the clients cannot be read. */
+async function searched(ctx: WorkerCtx, query: unknown): Promise<ReturnType<typeof matcher>> {
+  const words = typeof query === "string" ? query.slice(0, 200).trim() : "";
+  return finder(words, words ? await clients(ctx).catch(() => []) : []);
+}
 
 /** The id meant by an id, a number, or a client's name that fits only one invoice, or quote. */
 function pick(rows: readonly Pick<Row, "id" | "number" | "client">[], which: Which | undefined, word: "invoice" | "quote" | "credit note" = "invoice"): string {
@@ -212,7 +218,7 @@ export default defineWorker<Actions>({
     const now = today(), { rows } = await read(ctx, now), { query, state, year, limit } = input ?? {};
     if (state !== undefined && !Object.hasOwn(FILTER, state)) throw refuse(`state must be one of ${Object.keys(FILTER).join(", ")}.`);
     if (year !== undefined && !Number.isInteger(year)) throw refuse("year must be a number like 2026.");
-    const fits = matcher(typeof query === "string" ? query.slice(0, 200) : "");
+    const fits = await searched(ctx, query);
     const found = rows.filter((r) => fits(r) && (state === undefined || FILTER[state](stateOf(r, now))) && (year === undefined || yearOf(r.date) === year)).sort(byUrgency(now));
     const shown = found.slice(0, typeof limit === "number" && limit >= 1 ? Math.min(LIST_MAX, Math.floor(limit)) : LIST_LIMIT);
     return {
@@ -489,7 +495,7 @@ export default defineWorker<Actions>({
 
   async "invoices.launcher.find.v1"(input, ctx) {
     const now = today(), { book, rows } = await read(ctx, now);
-    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now, book.currency);
+    return findScreen(rows.filter(await searched(ctx, input?.query)).sort(byUrgency(now)), rows.length > 0, now, book.currency);
   },
 
   async "invoices.widget.waiting.v1"(_input, ctx) {

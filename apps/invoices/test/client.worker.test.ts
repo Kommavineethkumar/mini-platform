@@ -131,3 +131,18 @@ describe("a client's kept details", () => {
     expect((await get("Lindgren")).address).toBe("");
   });
 });
+
+describe("finding the invoices of a client who is called something else now", () => {
+  const ids = async (query: string): Promise<string[]> => (await run("invoices.list.v1", { query })).invoices.map((i) => i.number).sort();
+  const onScreen = async (query: string): Promise<string> => JSON.stringify(await run("invoices.launcher.find.v1", { query }));
+  it("goes by either name, in the list and on the find screen", async () => {
+    await sent("Lindgren", "2026-12-01"); await run("invoices.client.save.v1", { client: "Lindgren", name: "Harbour Studio" }); await create("Harbour Studio"); await create("Tern");
+    for (const q of ["harbour", "Lindgren", "studio 2026"]) {
+      expect(await ids(q), q).toEqual(["2026-001", "2026-002"]);
+      const screen = await onScreen(q);
+      expect(["2026-001", "2026-002", "2026-003"].map((n) => screen.includes(n)), q).toEqual([true, true, false]);
+    }
+    expect(await ids("harbour 001")).toEqual(["2026-001"]);
+    expect(await ids("tern")).toEqual(["2026-003"]);
+  });
+});
