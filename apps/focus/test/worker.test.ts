@@ -271,7 +271,7 @@ describe("another end for a block, before a meeting", () => {
       await expect(end({ endsAt: 12 }, c)).rejects.toMatchObject({ code: "invalid_input" });
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", minutes: 5 }, c)).rejects.toMatchObject({ code: "invalid_input" });
       await expect(end({ endsAt: "2026-06-03T10:00:30Z" }, c)).rejects.toMatchObject({ code: "conflict" });
-      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict", message: "That time has passed, so the block stays as it is." });
       await expect(end({ endsAt: "2026-06-03T13:30:00Z" }, c)).rejects.toThrow("at most 180 minutes long");
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
