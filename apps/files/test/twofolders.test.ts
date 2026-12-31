@@ -150,6 +150,17 @@ describe("a job", () => {
     expect((await takeBack(out.result, out.trail, watching())).failed).toEqual([]);
     expect(seen(f)).toEqual(before);
   });
+  it("replaces what is there also when its name differs in capitals, and Undo gives it its own name back", async () => {
+    for (const verb of ["copy", "move"] as const) {
+      const f = fakeCtx({ "A/Trip/new.txt": "new", "A/Photo.JPG": "newer", "B/trip/old.txt": "old", "B/photo.jpg": "older" }), before = seen(f);
+      f.dirs.add("A"); // On a disk a folder stays when its last file leaves.
+      const out = await carry(verb, [{ path: "A/Trip", kind: "dir", size: 0, taken: "replace" }, { ...file("A/Photo.JPG"), taken: "replace" }], "B", apiOf(f), watching());
+      expect(out.result).toMatchObject({ failed: [], said: `${verb === "copy" ? "Copied" : "Moved"} 2 items to “B”. 2 were replaced; the old ones are in Trash.` });
+      expect(Object.keys(seen(f)).filter((path) => path.startsWith("B/")).map((path) => path.toLowerCase()).sort()).toEqual(["b/photo.jpg", "b/trip/new.txt"]);
+      expect((await takeBack(out.result, out.trail, watching())).failed).toEqual([]);
+      expect(seen(f)).toEqual(before);
+    }
+  });
   it("never replaces a folder with something from inside it", async () => {
     const f = setup(); f.files.set("A/In/In", { content: "x", kind: "file", mtime: 100 });
     const before = seen(f);
