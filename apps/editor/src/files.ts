@@ -4,6 +4,7 @@ import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import { FILES_KEEPS, IGNORE_DIRS, join, toHostPath } from "./paths";
 import { noteSaved } from "./saved";
+import { FULL, READ_ONLY_DISK } from "./saveFailure";
 
 export const fsx = {
   list: (rel: string) => mini.fs.list(toHostPath(rel)),
@@ -95,11 +96,25 @@ export function isNotText(e: unknown): boolean {
   return x?.code === "invalid_input" && /not valid UTF-8/i.test(x?.message ?? "");
 }
 
+/** Why the computer itself said no, in plain words: a file that is read-only, a disk that is, or a full one. */
+function computerSaid(message: string): string | undefined {
+  if (READ_ONLY_DISK.test(message)) return "It is on a disk that can only be read.";
+  if (FULL.test(message)) return "This computer's disk is full. Free some space on it and try again.";
+  if (/permission denied/i.test(message)) return "This computer does not allow it. The file or its folder may be read-only.";
+  return undefined;
+}
+
 export function explain(e: unknown): string {
-  const x = e as { code?: string; message?: string };
+  const x = e as { code?: string; message?: string }, said = computerSaid(x?.message ?? "");
+  if (said) return said;
   switch (x?.code) {
     case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Library › Installed.";
-    case "forbidden": return `That path is outside your workspace folder. ${x.message ?? ""}`.trim();
+    case "forbidden": {
+      const why = x.message ?? "";
+      if (!why || /outside|no folder is available/i.test(why)) return `That path is outside your workspace folder. ${why}`.trim();
+      if (/only has read access/i.test(why)) return "Editor may only read your files. To save, allow “Open and save files in your workspace folder” for Editor in Library › Installed.";
+      return why.charAt(0).toUpperCase() + why.slice(1); // git's own files, sign-in keys: Mini says which
+    }
     case "not_found": return x.message || "That file or folder does not exist (anymore).";
     case "network_error": return "Can't reach Mini right now. Is it still running?";
     default: return x?.message ?? String(e);

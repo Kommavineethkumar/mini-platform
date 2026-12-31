@@ -53,8 +53,8 @@ const messageOf = (e: unknown): string => {
 
 // The operating system's own words, as Rust's io::Error prints them, on macOS, Linux and Windows.
 // Matched by their words only: the same number means different things on different systems.
-const FULL = /no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
-const READ_ONLY_DISK = /read-only file system|media is write protected/i;
+export const FULL = /no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
+export const READ_ONLY_DISK = /read-only file system|media is write protected/i;
 
 /** Which kind of save failure this is. */
 export function saveFailureKind(error: unknown): SaveFailureKind {
