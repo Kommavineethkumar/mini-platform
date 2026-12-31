@@ -2,7 +2,7 @@
 // out as decimals in the app's currency.
 import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
+import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, monthsOn, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
 import { type Coming, tellDays } from "./tellAhead";
 import { type Cash, toDecimal } from "@mini/sdk/money";
@@ -71,6 +71,8 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
   const list = prices(b), now = list.filter((p) => p.from <= (at?.date ?? today)).length - 1, before = list[now - 1], present = list[now], after = list[now + 1];
   const ahead = at ? tellDays(b, today) : 0, month = monthOf(today), stop = at && !waiting.length ? cancelBy(b, today)?.by : undefined;
   const left = b.ends && at ? paymentsIn(b, at.date, b.ends).filter((p) => !b.log[p.date]?.paid) : [];
+  // One that ends within the year costs what is left of it, and not twelve months of it.
+  const aYear = at && b.ends && b.ends < monthsOn(at.date, 12) ? left.reduce((n, p) => n + p.amount, 0) : perYear(term, amount);
   const group: When = !at ? "over" : waiting.length ? "to-pay" : daysBetween(today, at.date) <= SOON_DAYS ? "soon" : monthOf(at.date) === month ? "month" : "later";
   const when = waiting.length ? waitingWords(waiting, today) : at ? whenText(at.date, today) : cancelled ? `cancelled ${dateText(off, today)}` : b.ends ? `ended ${dateText(b.ends, today)}` : last ? `paid ${dateText(b.log[last.date]?.paid ?? last.date, today)}` : "";
   return {
@@ -78,7 +80,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     estimated: waiting.length ? waiting.some((p) => p.estimated) : !!at?.estimated,
     every: term.every, unit: term.unit, howOften: oftenText(term), waiting: waiting.length, waitingAmount: money(waiting.reduce((n, p) => n + p.amount, 0)),
     payMyself: b.manual !== undefined, changesEachTime: !!b.varies, lastDayOfMonth: (term.unit === "month" || term.unit === "year") && (term.day ?? dayOfMonth(term.start)) === 31,
-    freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(perYear(term, amount)), cancelled,
+    freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(aYear), cancelled,
     ...(at ? { next: at.date } : {}), ...(b.paidWith ? { paidWith: b.paidWith } : {}), ...(b.note ? { note: b.note } : {}),
     ...(b.cancelDays === undefined ? {} : { cancelDaysBefore: b.cancelDays }), ...(b.tell === undefined ? {} : { tellAhead: b.tell }), ...(ahead ? { toldAhead: ahead } : {}), ...(stop ? { cancelBy: stop } : {}), ...(b.ends ? { ends: b.ends } : {}),
     ...(left.length && left.length < LEFT_MAX ? { paymentsLeft: left.length } : {}),

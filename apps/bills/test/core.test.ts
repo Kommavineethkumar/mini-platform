@@ -266,6 +266,13 @@ describe("cancelling in time", () => {
     expect(decisions([kept], INR, "2027-12-25")).toHaveLength(1);
     expect(() => keepBill(make(), TODAY)).toThrow("has no last day to cancel");
   });
+  it("counts what is left of a bill that ends within the year, and not a whole year of it", () => {
+    const year = (x: Partial<BillInput>, today = TODAY) => billOut(newBill("b", { name: "Sofa", amount: 90, howOften: "1 month", next: "2027-01-05", ...x }, INR, TODAY), INR, today).perYear;
+    expect([year({}), year({ ends: "2027-03-05" }), year({ ends: "2027-12-05" }), year({ ends: "2028-06-05" })]).toEqual([1080, 270, 1080, 1080]);
+    // As the months go by there is less of it, and a last yearly payment is one.
+    expect(year({ ends: "2027-03-05" }, "2027-02-01")).toBe(180); expect(year({ howOften: "1 year", ends: "2027-06-01" })).toBe(90);
+    expect(overview([newBill("a", { name: "Sofa", amount: 90, howOften: "1 month", next: "2027-01-05", ends: "2027-03-05" }, INR, TODAY), newBill("b", { name: "Rent", amount: 1000, howOften: "1 month", next: "2027-01-01" }, INR, TODAY)], INR, true, TODAY).perYear).toBe(12270);
+  });
   it("warns before a free trial ends, the day before unless said otherwise", () => {
     const trial = make({ freeTrial: true, next: "2027-01-03" });
     expect(decisions([trial], INR, TODAY)).toMatchObject([{ by: "2027-01-02", freeTrial: true, why: "The free trial ends 3 Jan, then it is paid every month" }]);
