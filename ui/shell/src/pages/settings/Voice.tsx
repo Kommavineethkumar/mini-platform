@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Kbd, ProgressLine, Select, Toggle } from "@mini/kit";
 import { DEFAULT_SHORTCUT, detectPlatform, judge, platformLabels, recordKey, savedShortcutLine, serialize, shortcutLabel } from "@mini/sdk/shortcut";
 import { api } from "../../api/client";
+import { recordingChord } from "../../state/shortcuts";
 import { launchable } from "../../state/store";
 import { listInputs, openLevelMeter } from "../../frame/micCapture";
 import { useAction, useLoad } from "../common/hooks";
@@ -30,11 +31,19 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  // No key runs anything while one is recorded: the shortcut in use now would start Voice under it.
+  useEffect(() => { recordingChord.value = rec; }, [rec]);
+  useEffect(() => () => { recordingChord.value = false; }, []);
   useEffect(() => {
     if (!rec) return;
+    const stop = () => { setRec(false); setNote(""); };
+    // Leaving the row ends it, by Tab or by a press somewhere else, so what is typed there is typed.
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node | null)) stop(); };
     const down = (e: KeyboardEvent) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) { stop(); return; }
       e.preventDefault(); e.stopPropagation();
-      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { setRec(false); setNote(""); return; }
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { stop(); return; }
       const p = recordKey(e);
       if (!p) return;
       const v = judge(p, platform);
@@ -44,7 +53,8 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
       setDraft(serialize(p));
     };
     window.addEventListener("keydown", down, true);
-    return () => window.removeEventListener("keydown", down, true);
+    window.addEventListener("pointerdown", away, true);
+    return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("pointerdown", away, true); };
   }, [rec]);
   const cancel = () => { setDraft(null); setNote(""); };
   // Esc while a new chord waits for Save keeps the old one, as Cancel does.
@@ -61,7 +71,7 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
   };
   const reads = draft ? platformLabels(draft) : null;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
+    <div ref={box} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
       {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <span style={{ display: "inline-flex", gap: "var(--sp-05)" }}>{keyCaps(shortcutLabel(draft ?? value, platform), platform)}</span>}
       {draft ? (
         <>
