@@ -156,7 +156,7 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
         <Button kind={key.trim() ? "primary" : ""} disabled={busy} onClick={() => void saveKey()}>{save.busy ? "Connecting…" : anyway ? "Connect anyway" : "Connect"}</Button>
       </div>
       {save.error && <ErrorNote error={save.error} />}
-      <p class="cm-say">Kept in the vault. The agent never sees it. <LinkButton size="inline" onClick={() => { if (openUrl(KEY_PAGES[kind])) onClose(); }}>Get a key</LinkButton> · <LinkButton size="inline" onClick={() => { onClose(); shellNavigate("settings", { section: "models", row: "add-provider" }); }}>Use another provider</LinkButton></p>
+      <p class="cm-say">A code you copy from an AI service you have an account with. It stays in Mini’s vault. <LinkButton size="inline" onClick={() => { if (openUrl(KEY_PAGES[kind])) onClose(); }}>Get a key</LinkButton> · <LinkButton size="inline" onClick={() => { onClose(); shellNavigate("settings", { section: "models", row: "add-provider" }); }}>Use another AI service</LinkButton></p>
     </section>
   );
   const free = !looking && !ollamaHere(found?.runtimes) && (
@@ -168,7 +168,7 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
     </section>
   );
   return (
-    <Dialog title="Connect a model" sub="A model is what the agent thinks with. One is enough, and you can change it any time." width={520} onClose={onClose} class="cm-dialog"
+    <Dialog title="Connect a model" sub="The agent needs an AI model to answer you. One is enough, and you can change it any time." width={520} onClose={onClose} class="cm-dialog"
       footer={<Button onClick={onClose}>{ready ? "Done" : "Not now"}</Button>}>
       {first === "key" ? <>{byKey}{here}{free}</> : <>{here}{byKey}{free}</>}
     </Dialog>
