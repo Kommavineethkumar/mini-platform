@@ -269,6 +269,30 @@ export const workspaceProjects = (c: PortalClient, ctx: Ctx): Promise<{ id: stri
   c.request<{ projects?: { id: string; name: string }[] }>("GET", `/workspaces/${enc(bare(ctx.workspace))}/projects`)
     .then((r) => (r.projects ?? []).map((p) => ({ id: p.id, name: p.name })));
 
+/** What was sent and never answered, by what it said: its own key, and when. The portal may well have it. */
+const unanswered = new Map<string, { key: string; at: number }>();
+const UNANSWERED_MS = 60 * 60_000, UNANSWERED_MAX = 50;
+/**
+ * Sends something new with a key of its own (`clientId`). Sent again word for word after an answer that was lost, it goes with the
+ * key it had, so the portal answers with the one it made instead of making a second. An older portal takes no notice of it.
+ */
+async function once<T>(path: string, body: object, send: (body: object) => Promise<T>): Promise<T> {
+  const what = `${path} ${JSON.stringify(body)}`, before = unanswered.get(what), now = Date.now();
+  // Taken out while it is on its way: two of the same words sent on purpose, one beside the other, are two.
+  unanswered.delete(what);
+  const key = before && now - before.at < UNANSWERED_MS ? before.key : `tb-${now.toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  try { return await send({ ...body, clientId: key }); }
+  catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "upstream_error" || code === "network_error" || code === "timeout") {
+      const [oldest] = unanswered.keys();
+      if (unanswered.size >= UNANSWERED_MAX && oldest !== undefined) unanswered.delete(oldest);
+      unanswered.set(what, { key, at: now });
+    }
+    throw e;
+  }
+}
+
 export function boardApi(c: PortalClient, ctx: Ctx) {
   const base = () => {
     const b = scopeBase(ctx);
@@ -277,7 +301,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   };
   return {
     board: (f: ListFilter = {}) => c.request<BoardData>("GET", `${base()}/board${qs({ ...f })}`),
-    createTask: (t: NewTask) => c.request<{ task: Task }>("POST", `${base()}/tasks`, t).then((r) => r.task),
+    createTask: async (t: NewTask) => { const path = `${base()}/tasks`; return (await once(path, t, (body) => c.request<{ task: Task }>("POST", path, body))).task; },
     proposals: {
       list: (id) => c.request<Awaited<ReturnType<ProposalTools["list"]>>>("GET", `/tasks/${enc(id)}/edit-proposals`),
       preview: (id, leftId, rightId) => c.request<ProposalPreview>("POST", `/tasks/${enc(id)}/edit-proposals/preview`, { leftId, rightId }),
@@ -444,7 +468,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     /** Clears this person's inbox rows about the comments up to that one; a question or a hand-over stays there until it is answered. */
     readComments: (id: string, upTo: string) => c.request("POST", `/tasks/${enc(id)}/comments/read`, { upTo }),
-    addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
+    addComment: async (id: string, body: string, via?: string, parentId?: string) => { const path = `/tasks/${enc(id)}/comments`; return (await once(path, { body, via, ...(parentId ? {parentId} : {}) }, (said) => c.request<{ comment: Comment }>("POST", path, said))).comment; },
     /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
     decision: (taskId: string) => c.request<DecisionRecord>("GET", `/tasks/${enc(taskId)}/decision`),
     /** Suggests a new version; `baseVersion` is the approved version the writer was looking at. A stale base answers 409. */

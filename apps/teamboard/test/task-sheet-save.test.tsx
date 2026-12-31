@@ -318,7 +318,7 @@ it("does not toggle the same Team Board reaction twice before its first reply", 
     await vi.waitFor(() => expect(react().disabled).toBe(false));
     await act(async () => react().click());
     expect(portal.request.mock.calls.map(([, method, path, body]) => [method, path, body])).toEqual(
-      Array.from({ length: 2 }, () => ["POST", `tasks/${task.id}/comments/fixture-comment/reactions`, { emoji: "👍" }]));
+      Array.from({ length: 2 }, () => ["POST", `tasks/${task.id}/comments/fixture-comment/reactions`, { emoji: "👍", on: true }]));
   } finally { settle(); portal.request.mockReset(); }
 });
 

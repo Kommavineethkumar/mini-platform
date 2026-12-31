@@ -31,7 +31,7 @@ describe("Team Board comment read transport", () => {
     expect(sdk.portal.request.mock.calls).toEqual([
       ["acct_2", "GET", "tasks/task_1", undefined],
       ["acct_2", "GET", `${route}/comment_1`, undefined],
-      ["acct_2", "POST", route, { body: "My reply", via: undefined, parentId: "comment_1" }],
+      ["acct_2", "POST", route, { clientId: expect.any(String), body: "My reply", via: undefined, parentId: "comment_1" }],
     ]);
   });
 });

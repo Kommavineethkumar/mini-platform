@@ -441,7 +441,7 @@ describe("a line kept as a task (Labs)", () => {
     expect(form()?.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
     expect(posts()).toEqual([]);
     await click(form()?.querySelector('button[type="submit"]'));
-    expect(posts().map((c) => [c[2], c[3]])).toEqual([["workspaces/ws1/tasks", { title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) }]]);
+    expect(posts().map((c) => [c[2], c[3]])).toEqual([["workspaces/ws1/tasks", { clientId: expect.any(String), title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) }]]);
     expect(sdk.mini.intents.send).not.toHaveBeenCalled();
     expect(form()).toBeNull();
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Task added.");

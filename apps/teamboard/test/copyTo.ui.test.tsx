@@ -109,7 +109,7 @@ it("copies to another project: what goes is on screen, nobody and no label goes,
   await pick("Website");
   expect(said()).toContain("Everyone in Website sees it.");
   await go();
-  expect(posts).toEqual([["acct", "projects/prj_2/tasks", { title: "Fix the header", notes: NOTES }]]);
+  expect(posts).toEqual([["acct", "projects/prj_2/tasks", { clientId: expect.any(String), title: "Fix the header", notes: NOTES }]]);
   expect(dialog()).toBeNull();
   expect(h.toast).toHaveBeenCalledWith("Copied to Website", "Open it");
   expect(mine(TEAM)).toMatchObject([{ task: "t1", title: "Copied to Website: Fix the header" }]);
@@ -125,7 +125,7 @@ it("sends only what is ticked", async () => {
   await press(box("Due"));
   await pick("Website");
   await go();
-  expect(posts[0]?.[2]).toEqual({ title: "Fix the header", notes: "- [ ] Logo\n- [x] Menu", due: "2020-01-01" });
+  expect(posts[0]?.[2]).toEqual({ clientId: expect.any(String), title: "Fix the header", notes: "- [ ] Logo\n- [x] Menu", due: "2020-01-01" });
 });
 
 it("copies a personal task to a team, says which organisation sees it, and the team's task never says where it came from", async () => {
@@ -135,7 +135,7 @@ it("copies a personal task to a team, says which organisation sees it, and the t
   await pick("Website");
   expect(said()).toContain("Everyone in Website at Acme sees it.");
   await go();
-  expect(posts).toEqual([["acct", "projects/prj_2/tasks", { title: "Fix the header", notes: NOTES }]]);
+  expect(posts).toEqual([["acct", "projects/prj_2/tasks", { clientId: expect.any(String), title: "Fix the header", notes: NOTES }]]);
   expect(mine(MINE)).toMatchObject([{ task: t.id, title: "Copied to Website: Fix the header" }]);
   expect(JSON.stringify(h.request.mock.calls)).not.toContain("local:home");
   expect(JSON.stringify(h.request.mock.calls)).not.toContain(t.id);

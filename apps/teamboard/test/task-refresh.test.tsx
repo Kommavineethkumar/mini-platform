@@ -276,7 +276,7 @@ describe("task sheet comments", () => {
     expect(input.value).toBe(body);
     expect(went?.textContent).toBe("");
     await act(() => post.click());
-    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body, via: undefined, parentId: first.id }]]);
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
     expect(went?.textContent).toBe("Reply posted");
   });
@@ -449,7 +449,7 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
     await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')).click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([
-      ["POST", "/tasks/t1/comments", { body: "My unsent reply to the earlier note", via: undefined, parentId: "earlier" }],
+      ["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: "My unsent reply to the earlier note", via: undefined, parentId: "earlier" }],
     ]);
   });
 
@@ -486,8 +486,7 @@ describe("task sheet comments", () => {
       expect(replyStatus()?.textContent).toContain("Earlier launch note");
     }
     await act(async () => { must(button("Post comment")).click(); await vi.advanceTimersByTimeAsync(0); });
-    expect(writes()).toEqual([["POST", "/tasks/t1/comments", {
-      body: before, via: undefined, ...(action === "Enter" ? { parentId: earlier.id } : {}),
+    expect(writes()).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String),       body: before, via: undefined, ...(action === "Enter" ? { parentId: earlier.id } : {}),
     }]]);
     expect(input().value).toBe("");
     expect(reads(request)).toBe(1);
@@ -537,7 +536,7 @@ describe("task sheet comments", () => {
     expect(root.textContent).toContain("Portal refused the reply");
     expect(input.value).toBe(body);
     expect(root.textContent).toContain("Replying to a comment");
-    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: original.id }]]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body, via: undefined, parentId: original.id }]]);
     await act(() => button("Close")?.click());
     expect(button("Keep editing")).toBeDefined();
     expect(close).not.toHaveBeenCalled();
@@ -594,7 +593,7 @@ describe("task sheet comments", () => {
     expect(input.value).toBe(reply);
     expect(root.textContent).toContain("Replying to a comment");
     await act(() => button("Post comment")?.click());
-    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: reply, via: undefined, parentId: original.id }]]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: reply, via: undefined, parentId: original.id }]]);
   });
 
   it("renders the committed reply only once when refresh wins the race against the post response", async () => {
@@ -618,7 +617,7 @@ describe("task sheet comments", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: sent.body, via: undefined, parentId: original.id }]]);
     expect(named("Reply").disabled).toBe(true);
     expect(named("Cancel reply").disabled).toBe(true);
     await burst();
@@ -650,7 +649,7 @@ describe("task sheet comments", () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: post.body, via: undefined, parentId: undefined }]]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: post.body, via: undefined, parentId: undefined }]]);
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
   });
 
@@ -678,7 +677,7 @@ describe("task sheet comments", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(request.mock.calls.filter(([method]) => method === "POST"))
-        .toEqual([["POST", "/tasks/t1/comments", { body: raw.trim(), parentId: original.id, via: undefined }]]);
+        .toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: raw.trim(), parentId: original.id, via: undefined }]]);
       expect(reads(request)).toBe(1);
       const bodies = [...root.querySelectorAll(".cm-body")].map(row => row.textContent);
       if (outcome === "confirmed") {
@@ -756,7 +755,7 @@ describe("task sheet comments", () => {
     expect(input.value).toBe(`${finished} @${teammate.name} `); // their name in the box, their id in what is sent
     expect(writes()).toEqual([]);
     await act(async () => { post.click(); await vi.advanceTimersByTimeAsync(0); });
-    expect(writes()).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined }]]);
+    expect(writes()).toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body, via: undefined }]]);
     expect(root.querySelector(".cm-body")?.textContent).toBe(`${finished} @${teammate.name}`);
   });
 
@@ -811,7 +810,7 @@ describe("task sheet comments", () => {
         expect(document.activeElement).toBe(title);
       }
       expect(request.mock.calls.filter(([method]) => method === "POST"))
-        .toEqual([["POST", "/tasks/t1/comments", {body: reply.body, via: undefined, parentId: original.id}]]);
+        .toEqual([["POST", "/tasks/t1/comments", { clientId: expect.any(String), body: reply.body, via: undefined, parentId: original.id}]]);
       expect(reads(request)).toBe(1);
     },
   );
@@ -930,7 +929,7 @@ describe("task sheet comments", () => {
     await act(async () => { finish({ comments:[reacted] }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(peer.body);
     expect(root.querySelector('[aria-label="React 👍"]')?.getAttribute("aria-pressed")).toBe("true");
-    expect(react.mock.calls).toEqual([["acct", "POST", "tasks/t1/comments/root/reactions", { emoji:"👍" }]]);
+    expect(react.mock.calls).toEqual([["acct", "POST", "tasks/t1/comments/root/reactions", { emoji:"👍", on: true }]]);
     expect(reads(request)).toBe(3);
   });
 

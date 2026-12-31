@@ -185,7 +185,7 @@ it("makes a task of the answers, that whoever asked follows until it is done", a
   await type("What do you need?", "A logo for the launch");
   await pick("Small");
   await press(button("Send request"));
-  expect(made()).toEqual([{ title: "A logo for the launch", notes: "How big?\nSmall\n\nAsked with the form “Design request”.", column: "todo", assignee: "user:priya" }]);
+  expect(made()).toEqual([{ clientId: expect.any(String), title: "A logo for the launch", notes: "How big?\nSmall\n\nAsked with the form “Design request”.", column: "todo", assignee: "user:priya" }]);
   expect(dialog()?.textContent).toContain("Your request is on the board");
   expect(Object.values(net.stored(REQUESTS))).toMatchObject([{ task: "n1", person: "ana", form: { id: ID, name: "Design request" } }]);
   expect(Object.keys(net.stored("board.follows"))).toEqual(["f:n1:ana"]);

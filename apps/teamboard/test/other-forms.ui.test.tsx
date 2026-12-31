@@ -107,7 +107,7 @@ it("asks another team, whose board gets the task, and follows it there", async (
   expect(said()).toContain("It goes to New and Priya gets it. Everyone who can open the Website board will see your answers, guests and view-only people included.");
   expect(button("See who that is")).toBeUndefined();
   await type("What is the page?", "Prices"); await press(button("Send request"));
-  expect(posts().map((c) => [String(c[2]).replace(/^\//, ""), c[3]])).toEqual([["projects/prj_2/tasks", { title: "Prices", notes: "Asked with the form “New page”.", column: "todo", assignee: "user:priya" }]]);
+  expect(posts().map((c) => [String(c[2]).replace(/^\//, ""), c[3]])).toEqual([["projects/prj_2/tasks", { clientId: expect.any(String), title: "Prices", notes: "Asked with the form “New page”.", column: "todo", assignee: "user:priya" }]]);
   expect(rooms["prj_2/board.requests"]?.["r:new1"]?.value).toMatchObject({ t: "request", task: "new1", person: "ana", form: { id: "form.page-1", name: "New page" } });
   expect(rooms["prj_2/board.follows"]?.["f:new1:ana"]?.value).toMatchObject({ t: "follow", task: "new1", person: "ana" });
   expect(said()).toContain("Your request is on the Website board");

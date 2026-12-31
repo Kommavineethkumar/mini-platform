@@ -73,7 +73,7 @@ describe("portal client: milestones, dependencies, forced moves and approvals", 
     expect(last()).toEqual({ method: "PATCH", path: "/tasks/t1", body: { milestoneId: null, risk: "high", column: "doing", force: true } });
     answer["POST /projects/prj_1/tasks"] = { task: { id: "t9" } };
     await projectApi.createTask({ title: "x", milestoneId: "m1", risk: "low" });
-    expect(last().body).toEqual({ title: "x", milestoneId: "m1", risk: "low" });
+    expect(last().body).toEqual({ clientId: expect.any(String), title: "x", milestoneId: "m1", risk: "low" });
   });
 
   it("asks for, gives and refuses approval, using the task the portal sends back", async () => {

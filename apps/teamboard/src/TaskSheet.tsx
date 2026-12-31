@@ -1011,7 +1011,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     reactionPending.add(key);
     paintReactions(version => version + 1);
     try {
-      await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
+      await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji, on: !comments?.find(c => c.id === id)?.thread?.reactions.some(r => r.emoji === emoji && r.userId === meId) });
     } catch (e) { if (sheet.open) setError(explain(e)); }
     finally {
       reactionPending.delete(key);
