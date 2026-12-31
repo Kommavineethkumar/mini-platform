@@ -55,6 +55,15 @@ describe("a trip in one line", () => {
     ["Area 51 May 3 to 7", ["Area 51", "2027-05-03", "2027-05-07"]],
     ["Area 51 - 3 May", ["Area 51", "2027-05-03", "2027-05-03"]],
     ["Route 31 June 3", ["Route 31", "2027-06-03", "2027-06-03"]],
+    ["Goa friday to sunday", ["Goa", "2026-12-25", "2026-12-27"]],
+    ["Goa from Thu to Sun", ["Goa", "2026-12-24", "2026-12-27"]],
+    ["Goa Wed-Mon", ["Goa", "2026-12-30", "2027-01-04"]],
+    ["Goa from Friday for 3 nights", ["Goa", "2026-12-25", "2026-12-28"]],
+    ["Goa, 3 nights from Friday", ["Goa", "2026-12-25", "2026-12-28"]],
+    ["Goa on Saturday", ["Goa", "2026-12-26", "2026-12-26"]],
+    ["Sunday lunch", ["Sunday lunch", undefined, undefined]],
+    ["Good Friday to Easter Monday", ["Good Friday to Easter Monday", undefined, undefined]],
+    ["Monday club to Oslo", ["Monday club to Oslo", undefined, undefined]],
     ["June and Mark 3 to 7 May", ["June and Mark", "2027-05-03", "2027-05-07"]],
   ])("%s", (line, want) => { expect(read(line)).toEqual(want); });
 

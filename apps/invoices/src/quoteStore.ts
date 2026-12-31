@@ -45,10 +45,13 @@ export const quote = async (ctx: WorkerCtx, id: string): Promise<Quote | null> =
 
 export const manyQuotes = (ctx: WorkerCtx, ids: readonly string[]): Promise<Quote[]> => many(ctx, QUOTE, ids, readQuote);
 
-interface Back { list: { id: string; was: Quote | null; rev: number | null }[]; next: { was: string; now: string } }
+/** What the next quote starts with, as the last one had it. */
+type Usual = Pick<QuoteBook, "days" | "terms" | "pay">;
+const usualOf = ({ days, terms, pay }: Usual): Usual => ({ days, terms, pay });
+interface Back { list: { id: string; was: Quote | null; rev: number | null }[]; next: { was: string; now: string }; usual?: { was: Usual; now: Usual } }
 export function readBack(v: unknown): Back | null {
   if (!isObj(v) || !isObj(v.next)) return null;
-  return { list: listOf(v.list).map((q) => ({ id: String(q.id), was: readQuote(q.was), rev: typeof q.rev === "number" ? q.rev : null })), next: { was: String(v.next.was), now: String(v.next.now) } };
+  return { list: listOf(v.list).map((q) => ({ id: String(q.id), was: readQuote(q.was), rev: typeof q.rev === "number" ? q.rev : null })), next: { was: String(v.next.was), now: String(v.next.now) }, ...(isObj(v.usual) ? { usual: { was: usualOf(readBook(v.usual.was)), now: usualOf(readBook(v.usual.now)) } } : {}) };
 }
 
 /** The quotes a change works on. `write` puts what changed into the step of the draft it was opened with. */
@@ -130,7 +133,7 @@ export class Quotes {
   }
 
   /** How to take this change back, for `Draft.remember`. */
-  back(): Back { return { list: [...this.now].map(([id, q]) => ({ id, was: this.was.get(id) ?? null, rev: q?.rev ?? null })), next: { was: this.bookWas.next, now: this.book.next } }; }
+  back(): Back { return { list: [...this.now].map(([id, q]) => ({ id, was: this.was.get(id) ?? null, rev: q?.rev ?? null })), next: { was: this.bookWas.next, now: this.book.next }, usual: { was: usualOf(this.bookWas), now: usualOf(this.book) } }; }
 
   /** Puts the quotes of a change back as they were, unless one was changed since. Says so when one could not keep its number. */
   async takeBack(back: Back): Promise<string> {
@@ -146,6 +149,7 @@ export class Quotes {
       this.put({ ...was, number, ...(q?.out || was.out ? { out: true as const } : {}) }, number === was.number ? was.rev : undefined);
     }
     if (free) this.book.next = back.next.was;
+    if (back.usual && JSON.stringify(usualOf(this.book)) === JSON.stringify(back.usual.now)) Object.assign(this.book, back.usual.was);
     this.settleNext();
     return renumbered;
   }

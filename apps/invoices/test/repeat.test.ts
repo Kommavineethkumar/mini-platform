@@ -68,6 +68,14 @@ describe("words that follow the date", () => {
     expect(periodIn(["Rent December"], month, "2026-12-01")).toBe("begins");
     expect(periodIn(["Logo"], month, "2026-12-01")).toBeNull();
   });
+  it("lets a year that stands by itself follow where an invoice comes once a year", () => {
+    const year = { start: "2026-03-01", end: "2027-02-28" };
+    expect(following("Hosting 2026, order 2026-014, €2026.50, 2026/27, 2025 - 2026, 2026 – 2027", year)).toBe("Hosting {year}, order 2026-014, €2026.50, 2026/27, 2025 - 2026, 2026 – 2027");
+    expect(following("March 2026 (2026).", year)).toBe("{month} {year} ({year}).");
+    expect(following("Hosting 2026", { start: "2026-03-01", end: "2026-03-31" })).toBe("Hosting 2026");
+    const yearly = every(1, "year", "2026-03-01");
+    expect(["Hosting 2026", "Accounts 2025", "Accounts 2024"].map((t) => periodIn([t], yearly, "2026-03-01"))).toEqual(["begins", "before", null]);
+  });
   it("puts them on the invoice of a date, and takes them back from one that was edited", () => {
     const now = contentOn(month, "2026-02-01");
     expect(now).toMatchObject({ date: "2026-02-01", due: "2026-02-15", lines: [{ what: "Rent for February 2026" }] });

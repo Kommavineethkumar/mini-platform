@@ -6,7 +6,7 @@ import { otherMoney } from "@mini/bring/columns";
 import { NOTE_MAX, type Book, categoryName, type Entry, newestFirst, signed } from "./book";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
-import { oneLine, WHAT_MAX } from "./entryText";
+import { oneLine, ownMarks, WHAT_MAX } from "./entryText";
 import { type Cash, decimalsToShow, readDigits } from "./money";
 import { isOfx, readOfx } from "./ofx";
 import { isQif, readQif } from "./qif";
@@ -70,7 +70,8 @@ function readCells(text: string, between: string): Line[] {
   let cells: string[] = [], cell = "", quoted = false, line = 1, from = 1;
   const endRow = (): void => {
     cells.push(cell);
-    if (cells.some((c) => c.trim())) out.push({ line: from, cells: cells.map((c) => c.trim()) });
+    // ="0123" is how some banks keep a spreadsheet from changing a cell.
+    if (cells.some((c) => c.trim())) out.push({ line: from, cells: cells.map((c) => c.trim().replace(/^="([^"]*)"$/, "$1")) });
     cells = [];
     cell = "";
   };
@@ -81,7 +82,7 @@ function readCells(text: string, between: string): Line[] {
       if (c !== '"') cell += c;
       else if (text.charAt(i + 1) === '"') { cell += '"'; i++; }
       else quoted = false;
-    } else if (c === '"' && !cell.trim() && opensCell(text, i, between)) { quoted = true; cell = ""; }
+    } else if (c === '"' && /^\s*=?$/.test(cell) && opensCell(text, i, between)) { quoted = true; cell = ""; }
     else if (c === between) { cells.push(cell); cell = ""; }
     else if (c === "\n") { endRow(); from = line; }
     else cell += c;
@@ -92,30 +93,35 @@ function readCells(text: string, between: string): Line[] {
 
 // ------------------------------------------------------------------ in: columns
 
-type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note";
+type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note" | "status";
 /** Column names, the best first. A name also counts when the header starts with it ("Amount (INR)"). */
 const NAMES: Record<Column, readonly string[]> = {
-  date: ["transaction date", "txn date", "tran date", "trans. date", "trans date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "buchungsdatum", "buchung", "datum", "fecha", "data contabile", "data operazione", "data", "dato", "dateop", "bokforingsdag", "value date"],
-  what: ["description", "transaction description", "details", "transaction details", "narration", "narrative", "particulars", "transaction remarks", "payee", "merchant", "partner name", "name", "what", "title", "memo", "text", "reference", "verwendungszweck", "vorgang/verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle", "descrizione", "descricao", "naam/omschrijving", "naam tegenpartij", "omschrijving", "tekst"],
-  amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "importo", "valor", "bedrag", "belopp", "beløb", "umsatz", "sum", "value"],
-  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito"],
-  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito"],
+  date: ["transaction date", "txn date", "tran date", "trans. date", "trans date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "buchungsdatum", "buchung", "datum", "fecha", "data contabile", "data operazione", "data", "dato", "dateop", "bokforingsdag", "value date", "日付", "取引日", "お取引日", "年月日", "日期", "交易日期", "거래일", "거래일자", "거래일시"],
+  what: ["description", "transaction description", "details", "transaction details", "narration", "narrative", "particulars", "transaction remarks", "payee", "merchant", "partner name", "name", "what", "title", "memo", "text", "reference", "verwendungszweck", "vorgang/verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle", "descrizione", "descricao", "naam/omschrijving", "naam tegenpartij", "omschrijving", "tekst", "摘要", "内容", "お取引内容", "적요", "내용"],
+  amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "importo", "valor", "bedrag", "belopp", "beløb", "umsatz", "sum", "value", "gross", "金額", "거래금액"],
+  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito", "cargo", "cargos", "uscite", "saida", "saidas", "出金", "出金額", "出金金額", "お支払金額", "支出", "출금", "출금액", "출금금액"],
+  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito", "abono", "abonos", "entrate", "entrada", "entradas", "入金", "入金額", "入金金額", "お預り金額", "收入", "입금", "입금액", "입금금액"],
   kind: ["cr/dr", "dr/cr", "debit/credit", "credit/debit", "soll/haben", "af bij", "af/bij", "type", "transaction type"],
   category: ["category", "kategorie", "categoria", "categorie"],
   currency: ["currency", "ccy", "wahrung", "moneda", "devise"],
   note: ["note", "notes"],
+  status: ["status", "state", "transaction status", "payment status"],
 };
+/** What a status says of a payment that took no money in the end. One that is pending did, or will. */
+const NOT_PAID = /^(?:(?:payment|transaction) )?(?:failed|failure|declined|rejected|reverted|reversed|cancell?ed|voided|expired|unsuccessful)$/i;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** The names as a header is looked at: Korean letters come apart in it too. */
+const KNOWN = Object.fromEntries(Object.entries(NAMES).map(([col, names]) => [col, names.map(plain)])) as Record<Column, string[]>;
 
 function columnsOf(header: readonly string[]): Partial<Record<Column, number>> {
   const cells = header.map((h) => plain(h).replace(/ ?\/ ?/g, "/"));
   const out: Partial<Record<Column, number>> = {};
   const taken = new Set<number>();
   // "Debit/Credit" is one column that says which way the money went, so it is looked for before "Debit".
-  for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note"] as const) {
-    const exact = NAMES[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
-    const starts = NAMES[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b(?! card)`).test(c))).find((i) => i >= 0);
+  for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note", "status"] as const) {
+    const exact = KNOWN[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
+    const starts = KNOWN[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b(?! card)`).test(c))).find((i) => i >= 0);
     const at = exact ?? starts;
     if (at !== undefined) { out[col] = at; taken.add(at); }
   }
@@ -168,10 +174,10 @@ type DateParts = { date: string | null } | { a: number; b: number; year: number 
 
 /** A day as files write it. `03/12/2026` comes back as its parts: which one is the month is a question for the whole file. */
 function dateParts(cell: string): DateParts | null {
-  const t = cell.replace(/[T ]\d{1,2}:\d\d.*$/, "").trim();
+  const t = cell.replace(/,?[T ]\d{1,2}:\d\d.*$/, "").trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? (?=.*\d{4}$)/i, "").replace(/^(\d{1,2})(?:st|nd|rd|th)(?= )|(?<=^[A-Za-z]{3,9}\.? \d{1,2})(?:st|nd|rd|th)(?=,? )/i, "$1");
   // Two digits: 99 has been, and 70 is the first year an entry can be in.
   const full = (y: string): number => (y.length === 2 ? (Number(y) >= 70 ? 1900 : 2000) + Number(y) : Number(y));
-  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t);
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t) ?? /^(\d{4})[年년] ?(\d{1,2})[月월] ?(\d{1,2})[日일]$/.exec(t);
   if (m) return { date: makeDay(Number(m[1]), Number(m[2]), Number(m[3])) };
   m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d\d)$/.exec(t);
   if (m) {
@@ -187,7 +193,7 @@ function dateParts(cell: string): DateParts | null {
 }
 
 /** Words and letters for which way the money went: "S" and "H" are Soll and Haben, "Af" and "Bij" are Dutch, the last are Chinese. */
-const OUT = /^(?:debit|dr|d|soll|s|af|支出)\.?$/i, INTO = /^(?:credit|cr|c|haben|h|bij|收入)\.?$/i;
+const OUT = /^(?:debit|dr|d|expenses?|withdrawals?|outflow|outgoing|(?:money |paid )?out|soll|s|af|支出)\.?$/i, INTO = /^(?:credit|cr|c|income|deposits?|inflow|incoming|(?:money |paid )?in|haben|h|bij|收入)\.?$/i;
 /** Which way the money went, when the cell is only that word. */
 const wayOf = (cell: string): Way | undefined => (OUT.test(cell) ? "debit" : INTO.test(cell) ? "credit" : undefined);
 
@@ -197,10 +203,22 @@ function wayColumn(rows: readonly (readonly string[])[], taken: readonly number[
   return first.findIndex((_c, i) => { const ways = new Set(taken.includes(i) ? [] : rows.map((r) => wayOf(r[i] ?? ""))); return ways.size === 2 && !ways.has(undefined); });
 }
 
+/** An amount without what this currency is called in letters: "120,00 kr", "Rp50.000", "-RM 12.00". */
+function withoutName(cell: string, cash: Cash): string {
+  const t = cell.trim(), low = t.toLowerCase(), { exact, loose } = ownMarks(cash);
+  const from = /^[-+(\s]*/.exec(t)?.[0].length ?? 0, to = t.length - (/[-)\s]*$/.exec(t)?.[0].length ?? 0);
+  for (const m of [...exact, ...loose].map((x) => x.toLowerCase()).sort((a, b) => b.length - a.length)) {
+    if (low.startsWith(m, from) && /^[\s(+-]*[\d.,]/.test(t.slice(from + m.length))) return t.slice(0, from) + t.slice(from + m.length);
+    // "500/-" ends in a mark, not in a minus.
+    for (const at of [t.length, to]) if (low.slice(0, at).endsWith(m) && /\d\s*$/.test(t.slice(0, at - m.length))) return t.slice(0, at - m.length) + t.slice(at);
+  }
+  return t;
+}
+
 /** An amount as files write it: -12.50, (12.50), 12.50-, +5, ₹1,200.00, 40.00 DR. Its sign, when there is one, is kept. 0 is 0. */
 function readSigned(cell: string, cash: Cash): { minor: number; minus: boolean; way?: Way } | null {
   const way = wayOf(/(?:^|[\d\s])(cr|dr)\.?$/i.exec(cell)?.[1] ?? "");
-  const t = cell.replace(/(cr|dr)\.?$/i, "").replace(/−/g, "-").replace(/(?<![\d.,])(rs\.?|[A-Z]{3})(?![A-Za-z])|(?<=\d)\s*[A-Z]{3}$|[\p{Sc}\s]/giu, "");
+  const t = withoutName(cell.replace(/(cr|dr)\.?$/i, "").replace(/−/g, "-"), cash).replace(/(?<![\d.,])(rs\.?|[A-Z]{3})(?![A-Za-z])|(?<=\d)\s*[A-Z]{3}$|[\p{Sc}\s]/giu, "");
   const inside = /^(?:-(.*)|\+(.*)|\((.*)\)|(.*)-)$/.exec(t);
   const digits = (inside ? inside.slice(1).find((g) => g !== undefined) : t) ?? "";
   const minus = !!inside && inside[2] === undefined;
@@ -218,9 +236,9 @@ function inOtherMoney(cell: string, cash: Cash): boolean {
   return (sign !== undefined && !symbol.includes(sign)) || (isCurrency(code) && code !== cash.code) || (dollars !== undefined && dollars !== symbol && !cash.code.startsWith(dollars.slice(0, -1)));
 }
 
-/** The amounts of a file this app made: always a point for the decimals, never a separator for thousands. */
+/** The amounts of a file this app made: a point for the decimals, never a separator for thousands. A spreadsheet that saved it again may have made the point a comma: "12,5". */
 function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
-  const m = /^(-?)(\d{1,10})(?:\.(\d{1,3}))?$/.exec(cell);
+  const m = /^(-?)(\d{1,10})(?:\.(\d{1,3}))?$/.exec(cell.replace(/,(?=\d{1,2}$)/, "."));
   if (!m || /[1-9]/.test((m[3] ?? "").slice(cash.scale))) return null;
   return { minor: Number(m[2]) * 10 ** cash.scale + Number((m[3] ?? "").slice(0, cash.scale).padEnd(cash.scale, "0") || "0"), minus: m[1] === "-" };
 }
@@ -301,12 +319,14 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (unnamed >= 0) col.kind = unnamed;
   if (col.what === undefined) { const at = wordsColumn(data.map((l) => l.cells), Object.values(col)); if (at !== undefined) col.what = at; }
   const words = data.map((l) => cell(l, "kind")).filter(Boolean);
-  const kindColumn = words.length > 0 && words.every((w) => wayOf(w));
+  // Beside "Income" and "Expense" there can be a third word, like "Transfer" or "Fee". Without a minus anywhere, the two still say it.
+  const ways = new Set(words.map(wayOf)), kindColumn = words.length > 0 && (!ways.has(undefined) || (unsigned && ways.has("debit") && ways.has("credit")));
+  const moves = kindColumn && words.some((w) => /^expenses?$/i.test(w));
   const split = col.debit !== undefined;
   // "Amount (USD)" says it for every row.
   const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
   const rows = data.map((l) => ({
-    ...(otherHead ? { skip: "currency" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    ...(otherHead ? { skip: "currency" as const } : !own && NOT_PAID.test(cell(l, "status")) ? { skip: "failed" as const } : moves && /^transfers?$/i.test(cell(l, "kind")) ? { skip: "move" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split || own ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));

@@ -23,7 +23,7 @@ import { clearPrint, pagesFor, printPaper } from "./print";
 import type { QuoteWhere } from "./QuotesView";
 import { RepeatDialog } from "./RepeatDialog";
 import { Repeating, RepeatNews, type RepeatWhere, sayDone } from "./RepeatingView";
-import { api, type Desk, messageOf, saveFile, w } from "./shared";
+import { api, type Desk, messageOf, saveFile, w, writeBeside } from "./shared";
 import { statementName, type StatementSheet } from "./statement";
 import { statementHtml } from "./statementPaper";
 import { toSchedule } from "./toSchedule";
@@ -233,6 +233,7 @@ export function App() {
   const pick = (kind: "details" | "clients" | "year") => (): void => { setMenu(null); setDialog({ kind }); };
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={openMenu} />;
 
+  if (shown) writeBeside(shown.setup.currency.code);
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
   const inTeam = isTeamWorkspace(mini.context), repeating = !!repeats && repeats.repeats.length > 0, any = !!setup && (setup.invoices + setup.quotes.count > 0 || repeating);
   const places = any || place !== "invoices" ? <Places place={place} setPlace={(to) => { tabbed.current = true; leaveClient(); setPlace(to); setWhere({ at: "list" }); setQuote({ at: "list" }); setRepeat({ at: "list" }); }} repeating={repeating} /> : null;

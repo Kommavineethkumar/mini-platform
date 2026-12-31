@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, itemsTotal, type LastSplit, lastSplit, personIn, type Place, shareRest } from "./costs";
 import { dayInWords } from "./days";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
-import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
+import { type Cost, effectsOf, NOTE_MAX, type Split, stillIn, worthOf } from "./group";
 import { ITEMS_MAX } from "./items";
 import { chosenIn, KIND_NAMES, KINDS, usualKind } from "./kinds";
 import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
@@ -34,21 +34,21 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   /** The groups it could be for, when the person picks. */ groups?: { id: string; name: string }[]; onGroup?: (id: string) => void;
   onSave: (fields: CostFields) => Promise<void>; onDelete?: () => void; onClose: () => void;
 }) {
-  const home = g.currency, group = useMemo(() => within(g), [g]);
+  const home = g.currency, group = useMemo(() => within(g), [g]), still = stillIn(group.people);
   const idOf = (name: string | undefined): string | undefined => personCalled(g, name)?.id;
   const typedOf = (list: readonly { person: string; amount: number }[]): Typed => Object.fromEntries(list.map((s) => [idOf(s.person) ?? "", write(s.amount, entry?.currency ?? home)]));
   const [what, setWhat] = useState(entry?.what ?? start?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : start?.amount ?? ""), [date, setDate] = useState(entry?.date ?? start?.date ?? desk.today);
   // A name that is not in the group, or could be two people, leaves the choice as it always starts.
   const idCalled = (name: string | undefined): string | undefined => { const p = name ? personIn(group.people, name) : ""; return typeof p === "string" ? undefined : p.id; };
   /** Only when each of them is in the group: a split that leaves somebody out by mistake is worse than one to change. */
-  const startAmong = (): string[] => { const its = (start?.splitBetween ?? []).map(idCalled); return its.length && its.every((id) => id !== undefined) ? (its as string[]) : group.people.map((p) => p.id); };
-  const startPayer = (): string => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : idCalled(start?.paidBy) ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL;
+  const startAmong = (): string[] => { const its = (start?.splitBetween ?? []).map(idCalled); return its.length && its.every((id) => id !== undefined) ? (its as string[]) : still.map((p) => p.id); };
+  const startPayer = (): string => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : idCalled(start?.paidBy) ?? still.find((p) => p.id === idOf(g.lastPayer ?? undefined))?.id) ?? group.people.find((p) => p.me)?.id ?? SEVERAL;
   const [payer, setPayer] = useState(startPayer);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
   const [split, setSplit] = useState<Way>(entry?.items ? "items" : entry?.split ?? "equally");
   const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : startAmong()));
   const startShares = (): Record<Split, Typed> => {
-    const none = { equally: {}, amounts: {}, percent: {}, parts: Object.fromEntries(group.people.map((p) => [p.id, "1"])) };
+    const none = { equally: {}, amounts: {}, percent: {}, parts: Object.fromEntries(still.map((p) => [p.id, "1"])) };
     const kept = entry?.shares ?? [];
     return !entry?.split || entry.split === "equally" ? none : { ...none, [entry.split]: entry.split === "amounts" ? typedOf(kept.map((s) => ({ person: s.person, amount: s.value }))) : Object.fromEntries(kept.map((s) => [idOf(s.person) ?? "", String(s.value)])) };
   };
@@ -185,7 +185,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
           <Reveal shows={split}>{split === "items" ? (
             <div class="shares">
               {items.map((item, n) => {
-                const name = item.what.trim() || `item ${n + 1}`, wrong = marks(`item.${n}`), all = item.whose.size === group.people.length;
+                const name = item.what.trim() || `item ${n + 1}`, wrong = marks(`item.${n}`), all = still.every((p) => item.whose.has(p.id));
                 return (
                   <fieldset key={item.key} class="item" data-at={`item.${n}`}>
                     <legend class="sr-only">{`Item ${n + 1}`}</legend>
@@ -196,7 +196,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
                     </div>
                     <ChipGroup>
                       {group.people.map((p) => <Chip key={p.id} pressed={item.whose.has(p.id)} onClick={() => inItem(item.key, { whose: new Set(group.people.map((x) => x.id).filter((id) => (id === p.id) !== item.whose.has(id))) })}>{p.name}</Chip>)}
-                      {!all && <Button size="sm" kind="ghost" onClick={() => inItem(item.key, { whose: new Set(group.people.map((p) => p.id)) })}>Everyone</Button>}
+                      {!all && <Button size="sm" kind="ghost" onClick={() => inItem(item.key, { whose: new Set(still.map((p) => p.id)) })}>Everyone</Button>}
                     </ChipGroup>
                   </fieldset>
                 );
@@ -215,9 +215,9 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
               {group.people.map((p) => (
                 <Chip key={p.id} pressed={among.has(p.id)} onClick={() => change(() => setAmong(new Set(group.people.map((x) => x.id).filter((id) => (id === p.id ? !among.has(id) : among.has(id))))))}>{p.name}</Chip>
               ))}
-              {among.size < group.people.length && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set(group.people.map((p) => p.id))))}>Everyone</Button>}
+              {still.some((p) => !among.has(p.id)) && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set(still.map((p) => p.id))))}>Everyone</Button>}
               {/* For one that only a few of many share: they are picked, and not all the others taken out one by one. */}
-              {among.size === group.people.length && among.size >= A_LOT && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set()))}>Pick who</Button>}
+              {among.size >= A_LOT && still.every((p) => among.has(p.id)) && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set()))}>Pick who</Button>}
             </ChipGroup>
           ) : (
             <div class="shares">

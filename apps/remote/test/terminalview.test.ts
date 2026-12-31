@@ -190,6 +190,22 @@ describe("a terminal view", () => {
     expect(viewMessage(lastOf(stale.states))).toMatch(/Ask again/);
   });
 
+  it("goes on waiting when the phone loses its connection before the computer answered, and never says it in the browser's words", async () => {
+    let tries = 0;
+    const { view, states } = run({
+      open: async () => {
+        tries++;
+        if (tries === 2 || tries === 3) throw new TypeError("Load failed");
+        if (tries < 5) throw new TerminalError("pending", "Waiting", 409);
+        return stream([frame("hello", '{"write":false,"start":0,"maxSeconds":900}'), frame("end", '{"reason":"closed"}')]);
+      },
+    });
+    await view.run("t1", false);
+    expect(phases(states)).toEqual(["asking", "waiting", "live", "ended"]);
+    const off = run({ ask: async () => { throw new TypeError("Load failed"); } });
+    await off.view.run("t1", false);
+    expect(viewMessage(lastOf(off.states))).toMatch(/^Can't reach your computer\./);
+  });
   it("reports an ask that fails", async () => {
     const r = run({ ask: async () => { throw new TerminalError("unpaired", "gone", 401); } });
     await r.view.run("t1", false);

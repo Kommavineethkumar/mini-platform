@@ -130,13 +130,17 @@ const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
   return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readMates(o.wants), out: readMates(o.out) }) } : null;
 });
 const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
+/** Whether a booking may end on that day: on a later one, and a flight also the day before. Over the date line it lands before it left, by the calendars of both places. */
+export const endsOn = ({ type, from }: Pick<Booking, "type" | "from">, to: string): boolean => !!from && (to > from || (type === "flight" && to === addDays(from, -1)));
+/** The later of its two days, as the person's own calendar has them. */
+export const lastDayOf = ({ from = "", to = "" }: Pick<Booking, "from" | "to">): string => (to > from ? to : from);
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
   const title = text(o.title);
   if (!title) return null;
-  const from = day(o.from), to = day(o.to), its = readMates(o.for);
+  const from = day(o.from), to = day(o.to), its = readMates(o.for), type = isType(o.type) ? o.type : "other";
   return {
-    id, title, type: isType(o.type) ? o.type : "other",
-    ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
+    id, title, type,
+    ...some({ from, fromTime: from && time(o.fromTime), to: to && endsOn({ type, from }, to) ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
     ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
     ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: its }),
@@ -269,10 +273,13 @@ export function parsePlanLine(typed: string): { text: string; time?: string } {
   return { time: end && dash ? startBefore(s, start.rest.slice(dash[0].length))?.time ?? start.time : start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
 }
 
-/** One typed line as something to pack: "3 socks", "socks x3", "socks (3)". */
+/** "50 ml shampoo" and "1 kg rice" say how much is in it, not how many. */
+const MEASURE = /^\d+\s*(?:m?l|cl|m?g|kg|oz|lbs?|[cm]?m|inch|in|[mg]b|tb|k?wh|mah)\s/i;
+/** One typed line as something to pack: "3 socks", "socks x3", "socks 3x", "socks (3)". */
 export function parsePackLine(typed: string): { name: string; amount: number } {
   const s = line(typed, NAME_MAX, "An item");
-  const m = /^(\d{1,2})\s*(?:x|×)?\s+(\D.*)$/i.exec(s) ?? /^(.*\S)(?:\s+x|\s*×)\s?(\d{1,2})$/i.exec(s) ?? /^(.*\S)\s*\((\d{1,2})\)$/.exec(s);
+  if (MEASURE.test(s)) return { name: s, amount: 1 };
+  const m = /^(\d{1,2})\s*(?:x|×)?\s+(\D.*)$/i.exec(s) ?? /^(.*\S)\s+(\d{1,2})\s?[x×]$/i.exec(s) ?? /^(.*\S)(?:\s+x|\s*×)\s?(\d{1,2})$/i.exec(s) ?? /^(.*\S)\s*\((\d{1,2})\)$/.exec(s);
   if (!m) return { name: written(s), amount: 1 };
   const [name, n] = /^\d/.test(s) ? [m[2], m[1]] : [m[1], m[2]];
   const amount = Number(n);
@@ -334,7 +341,7 @@ export function withBooking(base: Booking, f: BookingFields): Booking {
   if (f.fromTime !== undefined) put("fromTime", parseTime(f.fromTime, "The start time"));
   if (f.toTime !== undefined) put("toTime", parseTime(f.toTime, "The end time"));
   if (!next.from && (next.to || next.fromTime || next.toTime)) throw problem("Give the start day too.");
-  if (next.from && next.to && next.to < next.from) throw problem("It ends before it starts. Change one of the days.");
+  if (next.from && next.to && next.to < next.from && !endsOn(next, next.to)) throw problem("It ends before it starts. Change one of the days.");
   // No check of the times on one day: a flight west can land before it left, by the clocks of both places.
   if (next.to === next.from) delete next.to;
   if (f.code !== undefined) put("code", line(f.code, NAME_MAX, "The booking code"));

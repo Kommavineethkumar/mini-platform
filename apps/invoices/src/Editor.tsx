@@ -70,7 +70,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
   const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? dueAfter(today, usual)), [monthEnd, setMonthEnd] = useState(!other && !!(of ? termsOf(of.date, of.due, usual) : usual).dueEndOfNextMonth), [given, setGiven] = useState(of?.number ?? null), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
   /** One that was not typed is the next free one, also when another invoice is written meanwhile. */
-  const number = given ?? nextNumber, earlier = useEarlier(code);
+  const [ofDay, setOfDay] = useState<{ date: string; number: string } | null>(null), ownNumber = ofDay?.date === date ? ofDay.number : nextNumber, number = given ?? ownNumber, earlier = useEarlier(code);
   const [me] = useState(setup.details), [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
   const [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
   const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null), extras = useRef<HTMLDivElement>(null), hadTaxes = useRef(taxes);
@@ -90,6 +90,14 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   const [opened] = useState(typed);
   useUnsaved(typed !== opened);
   useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client || whom ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
+
+  // One of December that is written in January has a number of the old year. Until it is known the usual one stands there, and saving gives the right one.
+  useEffect(() => {
+    if (of || other || !isDay(date) || date >= today) return;
+    let on = true;
+    api.call("invoices.setup.v1", { date }).then((s) => { if (on) setOfDay({ date, number: s.nextNumber }); }, () => { /* saving says what is wrong */ });
+    return () => { on = false; };
+  }, [date, nextNumber]);
 
   /** Setting one field clears what was said about any. */
   const put = <T,>(set: (v: T) => void) => (v: T): void => { setWrong(null); setError(""); set(v); };
@@ -249,7 +257,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
     if (!number.trim()) return { at: "number", text: `Give it a number, like ${other ? "Q-0001" : "2026-001"}.` };
     return {
       client, clientAddress: address, clientTaxNumber: taxNumber, lines: out, discountPercent: cut && off === "percent" ? cut.value / 1000 : null, discountAmount: cut && off === "amount" ? toDecimal(cut.value, code) : null,
-      taxes: rates.filter((t) => !(extraTaxes.includes(t.name) && !partsIn(readRate(t.rate)))).map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) / 1000 })), pricesIncludeTax: inclusive, date, due, note, currency: code, ...(number.trim() === (of?.number ?? nextNumber) ? {} : { number }),
+      taxes: rates.filter((t) => !(extraTaxes.includes(t.name) && !partsIn(readRate(t.rate)))).map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) / 1000 })), pricesIncludeTax: inclusive, date, due, note, currency: code, ...(number.trim() === (of?.number ?? ownNumber) ? {} : { number }),
     };
   }
   /** Only what was changed here: what another window or the Agent changed meanwhile stays. */

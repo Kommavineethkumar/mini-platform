@@ -122,6 +122,8 @@ export function readDay(text: string, order?: DayOrder): DayRead {
   if (s.length > 60) return { unclear: "date" };
   // A time after the date: 1985-05-04T00:00:00Z, 19850504T000000, 5/4/1985 0:00.
   s = s.replace(/^([\d/.-]{4,10})(?:T|\s+(?=\d{1,2}:)).*$/, "$1");
+  // A spreadsheet's long date has the day of the week in front: "Friday, March 14, 1986".
+  s = s.replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]{0,6}\.?,? +(?=\S)/i, "");
   let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(s);
   if (m) return realDay(Number(m[2]), Number(m[3]), m[1]);
   m = /^--(\d{2})-?(\d{2})$/.exec(s);
@@ -134,7 +136,7 @@ export function readDay(text: string, order?: DayOrder): DayRead {
     return way === "month first" ? realDay(a, b, m[3]) : realDay(b, a, m[3]);
   }
   // 4 May 1990, 4th May, 04-May-90; then May 4, 1990.
-  m = /^(\d{1,2})(?:st|nd|rd|th)?[ .-]{1,2}([a-z]{3,9})\.?(?:[ ,-]{1,2}(\d{4}|\d{2}))?$/i.exec(s);
+  m = /^(\d{1,2})(?:st|nd|rd|th)?[ .-]{1,2}(?:of )?([a-z]{3,9})\.?(?:[ ,-]{1,2}(\d{4}|\d{2}))?$/i.exec(s);
   if (m && MONTH_WORDS[m[2].toLowerCase()]) return realDay(MONTH_WORDS[m[2].toLowerCase()], Number(m[1]), m[3]);
   m = /^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:[ ,]{1,2}(\d{4}))?$/i.exec(s);
   if (m && MONTH_WORDS[m[1].toLowerCase()]) return realDay(MONTH_WORDS[m[1].toLowerCase()], Number(m[2]), m[3]);

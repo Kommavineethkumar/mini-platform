@@ -84,6 +84,16 @@ function linesOf(text: string): Row[] {
   return out.filter((l) => l.text.trim());
 }
 
+/** Rows of a CSV file, as a text editor copies them: `"dog, big",perro`. Only when every line is two cells with one mark between them and one of them is in quotes; otherwise a quotation mark is the person's own. */
+function commaCells(lines: readonly Row[]): Row[] | null {
+  for (const by of [",", ";"]) {
+    const row = new RegExp(`^\\s*(?:"((?:[^"]|"")*)"|([^"${by}]*))\\s*${by}\\s*(?:"((?:[^"]|"")*)"|([^"${by}]*))\\s*$`);
+    const read = lines.map((l) => (l.cells ? null : row.exec(l.text)));
+    if (lines.length > 0 && read.every((m) => m) && read.some((m) => m?.[1] !== undefined || m?.[3] !== undefined)) return lines.map((l, i) => { const m = read[i]; return { ...l, cells: [[1, 2], [3, 4]].map(([q = 0, p = 0]) => m?.[q]?.replace(/""/g, '"') ?? m?.[p] ?? "") }; });
+  }
+  return null;
+}
+
 /** A bullet or a number in front of the lines belongs to the list, not to the cards. */
 const LEAD = /^\s*(?:[-–•*‣◦]|(\d{1,4})[.)])\s+/;
 
@@ -157,7 +167,7 @@ function askedAbove(lines: readonly Row[], mark: Mark | null): Row[] {
 
 /** Read a pasted list. `use` is the mark the person chose; without it the one that splits most lines is taken. */
 export function parseList(text: string, use?: Mark): List {
-  const all = withoutLead(askedAndAnswered(linesOf(text))), plain = all.filter((l) => !l.cells && !hasGaps(l.text));
+  const read = linesOf(text), all = (use ? null : commaCells(read)) ?? withoutLead(askedAndAnswered(read)), plain = all.filter((l) => !l.cells && !hasGaps(l.text));
   const hits = new Map(ORDER.map((mark) => [mark, plain.filter((l) => split(l.text, mark)).length]));
   const oneComma = plain.length > 0 && plain.every((l) => l.text.split(SPLIT.comma).length === 2);
   const marks = ORDER.filter((mark) => hits.get(mark));

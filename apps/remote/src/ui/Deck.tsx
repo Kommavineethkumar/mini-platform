@@ -13,6 +13,7 @@ import { type Answer, answerOf } from "../answer";
 import { PagesSection } from "../pages/PagesSection";
 import type { Pages } from "../pages/usePages";
 import { NeedsList } from "./Requests";
+import { useKept } from "./kept";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
 import { askAgent, focusOnDesktop, launch, newChat, pauseRun, stopRun } from "./TouchBar";
@@ -211,7 +212,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
 
 /** `onClose`: the box was asked for in More, so it opens with the keyboard in it, and Escape in an empty one puts it away. */
 function AskBar({ ctl, context, onClose }: { ctl: RemoteCtl; context?: RemoteAppDescriptor; onClose?: () => void }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useKept("ask", "");
   const box = useRef<HTMLInputElement>(null);
   useNoFiles(box, (words) => ctl.say(words, "info"));
   useEffect(() => {

@@ -2,7 +2,7 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
 import { creditedOf, type Row, byUrgency, isOpen, leftOf, stateOf, waitingOf } from "./invoice";
 import { longDay } from "./days";
-import { joined, plainWriter as w, STATE_NAME, standsText } from "./words";
+import { joined, plainWriterFor, STATE_NAME, standsText, type Writer } from "./words";
 
 const APP = "dev.mini.invoices";
 const WIDGET_ROWS = 8;
@@ -11,8 +11,8 @@ const SCREEN_ROWS = 60;
 const nameOf = (r: Row): string => r.client || "No client yet";
 
 /** Names and amounts are for the person alone: the whole widget is marked private and so is every row. The glance only counts. */
-export function waitingWidget(rows: readonly Row[], today: string): WidgetData {
-  const open = rows.filter((r) => isOpen(stateOf(r, today))).sort(byUrgency(today)), late = open.filter((r) => stateOf(r, today) === "overdue").length;
+export function waitingWidget(rows: readonly Row[], today: string, home = ""): WidgetData {
+  const w = plainWriterFor(home), open = rows.filter((r) => isOpen(stateOf(r, today))).sort(byUrgency(today)), late = open.filter((r) => stateOf(r, today) === "overdue").length;
   const title = "Invoices", glance = { text: late ? `${late} overdue` : open.length ? `${open.length} to be paid` : "None to be paid", icon: "doc" };
   if (!open.length) return { kind: "empty", title, glance, empty: rows.length ? { text: "Nothing is waiting to be paid.", icon: "check" } : { text: "No invoices yet. Open Invoices to write the first one.", icon: "doc" } };
   const items: WidgetItem[] = open.slice(0, WIDGET_ROWS).map((r) => {
@@ -29,7 +29,7 @@ export function waitingWidget(rows: readonly Row[], today: string): WidgetData {
   };
 }
 
-function item(r: Row, today: string): LauncherItem {
+function item(r: Row, today: string, w: Writer): LauncherItem {
   const open: LauncherAction = { do: "open", title: "Open invoice", icon: "right", view: "main", params: { invoice: r.id } }, s = stateOf(r, today);
   return {
     id: r.id, title: `${r.number} · ${nameOf(r)}`, subtitle: standsText(r, today, w), icon: s === "overdue" ? "bell" : "doc", tags: [{ text: w.say(r.total, r.currency) }],
@@ -41,9 +41,10 @@ function item(r: Row, today: string): LauncherItem {
   };
 }
 
-export function findScreen(found: readonly Row[], any: boolean, today: string): LauncherAnswer {
+export function findScreen(found: readonly Row[], any: boolean, today: string, home = ""): LauncherAnswer {
+  const w = plainWriterFor(home);
   return {
-    screen: "list", search: "app", placeholder: "A client or a number", items: found.slice(0, SCREEN_ROWS).map((r) => item(r, today)),
+    screen: "list", search: "app", placeholder: "A client or a number", items: found.slice(0, SCREEN_ROWS).map((r) => item(r, today, w)),
     empty: any ? { title: "No invoice has those words", text: "Try the client's name or the number." } : { title: "No invoices yet", text: "Use “New invoice” to write the first one.", icon: "doc" },
   };
 }

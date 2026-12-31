@@ -1,5 +1,5 @@
 // What is being written on a card of the phone, kept while another tab is on show: the cards of a tab go when it does, and half a
-// message must not go with them. Mobile holds it, in memory only, so it ends with the page. Without one around it, a card keeps its own.
+// message must not go with them. It is held in memory only, so it ends with the page. Without one around it, a card keeps its own.
 import { createContext } from "preact";
 import { useCallback, useContext, useLayoutEffect, useState } from "preact/hooks";
 
@@ -10,6 +10,17 @@ export class KeptWords {
   set(key: string, value: unknown): void { this.#all.set(key, value); for (const f of [...this.#heard]) f(key, value); }
   listen(f: (key: string, value: unknown) => void): () => void { this.#heard.add(f); return () => { this.#heard.delete(f); }; }
 }
+/**
+ * The words of one Remote. They outlast the page for a new code, which stands in place of the cards when the phone's time runs out in the
+ * middle of a sentence. `forget`: the person disconnected this phone themselves, so nothing of theirs stays on it.
+ */
+const bySource = new WeakMap<object, KeptWords>();
+export function wordsOf(source: object): KeptWords {
+  const words = bySource.get(source) ?? new KeptWords();
+  bySource.set(source, words);
+  return words;
+}
+export const forgetWords = (source: object): void => { bySource.delete(source); };
 export const Kept = createContext<KeptWords | null>(null);
 
 /**

@@ -120,11 +120,23 @@ function typedNeed(i: Ingredient, groups: Shopping["groups"]): Need {
   return i.head || need.n || !i.note || KITCHEN.test(i.note) ? need : { ...need, free: i.note };
 }
 
+/** "Eggs, 12" and "flour, 700 g + 1 cup", as a copied list has them: an amount alone belongs to the thing before it. */
+function withAmounts(pieces: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const p of pieces) {
+    const last = out.at(-1), all = p.split(/\s\+\s/);
+    if (last !== undefined && all.every((a) => readAmount(a)) && readIngredient(last).amount === undefined) out.splice(-1, 1, ...all.map((a) => `${a} ${readIngredient(last).item}`)); else out.push(p);
+  }
+  return out;
+}
+/** Without the headings of a list that was copied here: "Dairy and eggs" over "- Milk, 2 l". */
+const withoutGroups = (lines: readonly string[]): string[] => lines.filter((l, i) => !(GROUPS.some((g) => g.name === l.trim()) && /^\s*-\s/.test(lines[i + 1] ?? "")));
+
 /** What the person typed, one thing on each line or with commas between them: "2 onions", "milk, bread and eggs". */
 export function typedNeeds(text: string, groups: Shopping["groups"]): Need[] {
-  return text.split(/\r\n?|\n/).flatMap((line) => {
+  return withoutGroups(text.split(/\r\n?|\n/)).flatMap((line) => {
     // "paneer, cubed" is one thing, "milk, bread, bin bags" are three.
-    const pieces = line.split(/\s*[,;]\s*(?!\d{3}\b)/).filter((p) => p.trim()).flatMap(atAnd);
+    const pieces = withAmounts(line.split(/\s*(?:;|,(?!\d{3}\b))\s*/).filter((p) => p.trim())).flatMap(atAnd);
     return pieces.every((p) => !ONLY_HOW.test(readIngredient(p).item) && (isKnown(p) || !KITCHEN.test(p.trim()) && !WHICH.test(p.trim()))) ? pieces : [line];
   }).map(readIngredient).filter((i) => i.text).map((i) => typedNeed(i, groups));
 }

@@ -89,6 +89,18 @@ describe("a group", () => {
     expect(await refusal("sharedcosts.group.update.v1", { group, currency: "USD" })).toContain("The currency stays as it is once a group has costs.");
     expect((await run("sharedcosts.group.update.v1", { group, currency: "EUR", name: "Goa 2" })).group.name).toBe("Goa 2");
   });
+  it("brings a deleted cost back only in the currency it was written down in", async () => {
+    const group = await goa(["Ana"], "Kyoto", "JPY"), { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 1200 });
+    const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id }), moved = await run("sharedcosts.group.update.v1", { group, currency: "USD" });
+    // 1,200 yen came back as 12 dollars.
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: entry.id })).toBe("That was written down in JPY, and “Kyoto” is in USD now. Change its currency back to JPY first.");
+    const cola = await run("sharedcosts.cost.add.v1", { what: "Cola", amount: 2.5 }), late = await run("sharedcosts.entry.delete.v1", { id: cola.entry.id });
+    expect((await takeBack(late.undo) as { entry: unknown }).entry).toMatchObject({ amount: 2.5, currency: "USD" });
+    await run("sharedcosts.entry.delete.v1", { id: cola.entry.id });
+    await takeBack(moved.undo);
+    expect((await takeBack(gone.undo) as { entry: unknown }).entry).toMatchObject({ amount: 1200, currency: "JPY" });
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: cola.entry.id })).toContain("That was written down in USD");
+  });
   it("is deleted with its costs, comes back whole, and is let go after a week", async () => {
     const group = await goa();
     await run("sharedcosts.cost.add.v1", { what: "Boat", amount: 3000 });
@@ -190,6 +202,17 @@ describe("costs", () => {
     const changed = await run("sharedcosts.cost.update.v1", { id: entry.id, amount: 40, currency: "EUR", rate: 90 });
     expect(changed.entry).toMatchObject({ amount: 40, currency: "EUR", value: 3600 });
     await takeBack(changed.undo);
+    expect(kept()).toEqual(before);
+  });
+  it("go back to another foreign currency with its rate, also when the rate or its way round is the same for both", async () => {
+    await goa();
+    const was = { what: "Fuel", amount: 5000, currency: "JPY", rate: "0.55", rateOtherWay: true }, { entry } = await run("sharedcosts.cost.add.v1", was), before = kept();
+    const other = await run("sharedcosts.cost.update.v1", { id: entry.id, currency: "KRW", rate: "16", rateOtherWay: true });
+    // The way round was lost, and the yen came back at another worth.
+    expect((await takeBack(other.undo) as { entry: unknown }).entry).toMatchObject({ currency: "JPY", rate: "0.55", rateOtherWay: true, value: entry.value });
+    expect(kept()).toEqual(before);
+    const same = await run("sharedcosts.cost.update.v1", { id: entry.id, currency: "KRW", rate: "0.55", rateOtherWay: true });
+    await takeBack(same.undo);
     expect(kept()).toEqual(before);
   });
   it("change field by field, and go back exactly", async () => {
@@ -340,6 +363,31 @@ describe("people", () => {
     await run("sharedcosts.cost.add.v1", { what: "Shop", amount: 10.01, items: [{ what: "Food", amount: 10, for: ["Me", "Ana"] }, { what: "Bag", amount: 0.01, for: ["Me", "Ben", "Carla"] }] });
     for (const person of ["Ben", "Carla"]) expect(await refusal("sharedcosts.person.remove.v1", { group, person })).toContain(`${person} is in 1 entry`);
   });
+  it("leave with what is owed as it is: new costs are split without them unless they are named, until they are back", async () => {
+    const group = await goa(["Ana", "Ben"]);
+    await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
+    await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 30, for: ["Ana", "Me"] });
+    const before = await states(), left = await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    expect(left.message).toBe("Ben has left Goa. New costs are not split with Ben, and what is owed stays. Rent still comes every month with Ben in it: change that too.");
+    expect(await states()).toEqual(before);
+    expect((await run("sharedcosts.balances.v1", {})).people.map((p) => !!p.hasLeft)).toEqual([false, false, true]);
+    const who = async (x: object) => (await run("sharedcosts.cost.add.v1", { what: "Soap", amount: 10, ...x })).entry.shares?.map((s) => s.person);
+    expect(await who({})).toEqual(["Me", "Ana"]);
+    expect(await who({ items: [{ what: "Soap", amount: 10 }] })).toEqual(["Me", "Ana"]);
+    expect(await who({ for: ["Me", "Ben"] })).toEqual(["Me", "Ben"]);
+    // Another name does not bring them back, and a change to an older cost keeps them in it.
+    await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Benno" });
+    const rent = (await run("sharedcosts.costs.list.v1", {})).entries.find((e) => e.what === "Rent");
+    expect((await run("sharedcosts.cost.update.v1", { id: rent?.id ?? "", amount: 960 })).entry.shares).toHaveLength(3);
+    expect(await refusal("sharedcosts.person.save.v1", { group, name: "Dan", hasLeft: true })).toBe("Say in person who has left.");
+    const back = await run("sharedcosts.person.save.v1", { group, person: "Benno", name: "Benno", hasLeft: false });
+    expect(back.message).toBe("Benno is back in Goa and joins new costs again.");
+    expect(await who({})).toEqual(["Me", "Ana", "Benno"]);
+    await takeBack(back.undo);
+    expect(await who({})).toEqual(["Me", "Ana"]);
+    // They were called something else since, so the first undo leaves them as they are.
+    expect(await refusal("sharedcosts.person.save.v1", left.undo.input)).toContain("was changed again since");
+  });
   it("are removed with an undo, but never the last other one", async () => {
     const group = await goa(["Ana", "Ben"]);
     const gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
@@ -347,6 +395,25 @@ describe("people", () => {
     expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Ana" })).toBe("A group needs at least one other person.");
     await takeBack(gone.undo);
     expect(await states()).toHaveLength(3);
+  });
+  it("who had left are still said to have left when their removal is taken back", async () => {
+    const group = await goa(["Ana", "Ben"]);
+    await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    const before = kept(), gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
+    await takeBack(gone.undo);
+    expect(kept()).toEqual(before);
+  });
+  it("are back with a deleted cost that they were in, since it would not add up without them", async () => {
+    const group = await goa(["Ana", "Ben"]), { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 10, items: [{ what: "Tea", amount: 10, for: ["Me", "Ben"] }] });
+    const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id });
+    await run("sharedcosts.person.remove.v1", { group, person: "Ben" });
+    await run("sharedcosts.person.save.v1", { group, name: "Ben" });
+    await run("sharedcosts.cost.add.v1", { what: "Soap", amount: 6 });
+    const back = await takeBack(gone.undo) as { entry: unknown; group: unknown; message: string };
+    expect(back.message).toBe("Brought back Tea, ₹10, in Goa. Ben 2 is back in the group with it.");
+    expect(back.group).toMatchObject({ people: ["Me", "Ana", "Ben", "Ben 2"] });
+    expect(back.entry).toMatchObject({ what: "Tea", shares: [{ person: "Me", part: 5 }, { person: "Ben 2", part: 5 }], items: [{ for: ["Me", "Ben 2"] }] });
+    expect(await states()).toEqual(["You get back ₹9", "Ana owes ₹2", "Ben owes ₹2", "Ben 2 owes ₹5"]);
   });
   it("are never the person again under their own name, and someone else called that is told apart", async () => {
     await run("sharedcosts.myname.set.v1", { name: "Asha" });
