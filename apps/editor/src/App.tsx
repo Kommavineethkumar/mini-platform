@@ -1045,8 +1045,9 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null; // a draft holds only "\n", whatever the file has
-    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
+    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null;
+    // The text the edits began from says it, where the draft has it: a file written again with the same text, or a branch switched there and back, is no change.
+    const changed = restore && (restore.external || (restore.base === undefined ? toMs(restore.mtime) !== toMs(st.mtime) : restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);
     await places;
@@ -1662,7 +1663,8 @@ export function App() {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
-    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) }); }
+    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) });
+      if (free) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } } // its draft no longer says that there is a conflict
     else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime);
       // Another pane that saved it had its own draft under this name until now: this one's is kept again.
       else { patchTab(path, { external: true, mtime }); const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } }
