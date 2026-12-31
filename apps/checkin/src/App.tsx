@@ -17,7 +17,7 @@ import { checkinsMarkdown, ownCheckins } from "./ownCheckins";
 import { pastOwn } from "./pastOwn";
 import { useKeepFocus } from "./keepFocus";
 import { blank, UNREAD, useKeptDraft } from "./keptDraft";
-import { healthCounts, matches, streak, timeAgo } from "./recent";
+import { healthCounts, matches, timeAgo } from "./recent";
 import { diaryWords } from "./spoken";
 import { deleteOwn } from "./deleteOwn";
 import { useLabs } from "./labs";
@@ -34,7 +34,7 @@ import { GateGone, type Gone } from "./GateGone";
 import { putBackMilestone, removeOwnMilestone } from "./ownMilestones";
 import { goOnWithList } from "./listKeys";
 import { NextToTasks } from "./NextToTasks";
-import { dayString } from "./days";
+import { dayString, dayWords as dayOf } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
@@ -76,6 +76,7 @@ import { waitId } from "./waits";
 import { DaysLine } from "./DaysLine";
 import { Earlier } from "./Earlier";
 import { useCheckinDays } from "./useCheckinDays";
+import { useStreak } from "./useStreak";
 import { QuestionFields } from "./QuestionFields";
 import { QuestionsLine } from "./QuestionsLine";
 import { inOrder, saysSomething, type Question } from "./questions";
@@ -100,7 +101,7 @@ import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, wasRefused, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, reachesBack, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, inPlace, reachesBack, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -199,7 +200,7 @@ export function App() {
   const showConfirmedUpdate = (u: Update) => {
     feedWrites.current++;
     weeks.pick(null); setOnlyHealth(null);
-    setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
+    setFeed(f => f?.some(x => x.id === u.id) ? f : inPlace(f ?? [], u));
   };
   const [search, setSearch] = useState(""), [onlyHealth, setOnlyHealth] = useState<Health | null>(null);
   const searchBox = useRef<HTMLDivElement>(null);
@@ -694,7 +695,22 @@ export function App() {
     healthTouched.current = true;
     setHealth(draft.health);
     return true;
+  }, heard: look => {
+    const a = mini.on("storage.changed", (e: unknown) => { const c = e as { workspace?: string; key?: string } | null; if (c?.key && (!c.workspace || c.workspace === ctx.workspace)) look(c.key); });
+    const b = mini.on("visibility", v => { if (v) look(); });
+    return () => { a(); b(); };
+  }, follow: draft => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0 || posting.current) return false;
+    draftRevision.current++;
+    setForm(draft ? { ...empty, done: draft.done, next: draft.next, blockers: draft.blockers, answers: draft.answers, asking: draft.asking, goals: draft.goals } : empty);
+    healthTouched.current = !!draft;
+    setHealth(draft?.health ?? "on_track");
+    return true;
   } });
+  // Words of one's own from an earlier day, posted now, can still count for the day they were written on: midnight came while they
+  // were being written, or Mini was closed over them. In a project the Portal says when something was posted.
+  const writtenOn = personal(ctx) && kept.from !== null && kept.from > 0 && dayString(kept.from) < dayString(Date.now()) ? kept.from : null;
+  const [forThen, setForThen] = useState<number | null>(null), countAt = writtenOn !== null && forThen === writtenOn ? writtenOn : undefined;
   const sharedFeed = !personal(ctx) && !!ctx.project;
   // "Remind me to check in". Its card's Write it opens the form with the draft in it, once the words that were kept are back.
   const [reminding, setReminding] = useState(false), [toWrite, setToWrite] = useState<Context | null>(null);
@@ -713,6 +729,9 @@ export function App() {
     : (plain, glance) => <BlockerLines key={`${key(ctx, "blockers")}:${u.id}`} body={u.body} ctx={ctx} client={client} fresh={feed} glance={glance} plain={plain} />;
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
   const [onScreen, setOnScreen] = useState(true);
+  // "Just now" and "Yesterday" go on with the clock in a window that stays open.
+  const [, setMinute] = useState(0);
+  useEffect(() => mini.activeInterval?.(() => setMinute(n => n + 1), 60_000), []);
   const good = useHighlights({ on: sharedFeed, ctx, client, feed }), thanked = good.news.length > 0;
   const work = useShownWork({ on: sharedFeed, ctx, client, feed }), toShow = useWorkDraft({ ctx, client, work });
   /** The way to add to it stands under one's newest check-in, and in the calendar under each of one's own. */
@@ -752,6 +771,7 @@ export function App() {
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);
   const days = useCheckinDays({ on: sharedFeed, ctx, client, feed, out, refresh: () => { void reload(); } });
+  const inARow = useStreak(ctx, client, feed);
   const waits = !!days.plan || !!round.value;
   useEffect(() => setWaited({ me: way.me, on: waits }), [way.me, waits]);
   const asks = useQuestions({ on: sharedFeed, ctx, client, feed });
@@ -1073,6 +1093,7 @@ export function App() {
         applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
         firstBox();
       }}>Start over</LinkButton></p>}
+      {writtenOn !== null && <Checkbox checked={countAt !== undefined} onChange={yes => setForThen(yes ? writtenOn : null)} label={`Post it for ${dayOf(writtenOn, Date.now())}, when you wrote it`} />}
       {kept.unread && <p class="muted kept-draft" role="status">{UNREAD} <LinkButton onClick={() => void kept.unread?.().catch(() => {})}>Remove the old one</LinkButton></p>}
       {step && <p class="muted kept-draft"><span>{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
@@ -1136,7 +1157,7 @@ export function App() {
             if (!isCurrent()) return;
             let u: Update;
             if (!identity) {
-              u = await post(client, ctx, submitted);
+              u = await post(client, ctx, submitted, countAt);
             } else {
               const journal = checkinJournal(mini.kv, identity);
               const held = await journal.read();
@@ -1223,7 +1244,7 @@ export function App() {
       {sharedFeed && <HandoverList hands={hands} list={hands.below} card />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} away={out} needs={needs} above={sorted.keys} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} work={work} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && inARow >= 2 && <span class="muted streak" role="status">{inARow} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} work={work} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
         {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={reminders.days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
