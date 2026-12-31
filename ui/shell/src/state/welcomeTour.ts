@@ -37,8 +37,8 @@ export const TOUR_CARDS: Partial<Record<Step, TourCard>> = {
     anchors: [".ctx-btn", '[data-mini-region="shell.sidebar.header"]'],
   },
   engine: {
-    title: "The browser engine",
-    line: `Web pages open in the engine picked at first run. ${where("engine")} can change it.`,
+    title: "Web pages",
+    line: `Mini opens web pages itself, in the Browser app. ${where("engine")} changes what it opens them with.`,
     anchors: [],
   },
   apps: {
@@ -48,7 +48,7 @@ export const TOUR_CARDS: Partial<Record<Step, TourCard>> = {
   },
   model: {
     title: "The agent",
-    line: `The agent's button opens it beside what you are doing. ${where("models")} shows the model it uses.`,
+    line: `The agent's button opens it beside what you are doing. ${where("models")} shows the AI model it uses, or connects one.`,
     anchors: ['[aria-label="Open agent panel"]', '[aria-label="Close agent panel"]', '.sidebar [aria-label="Agent"]'],
   },
 };

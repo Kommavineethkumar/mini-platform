@@ -296,7 +296,7 @@ export interface Ctx { start: Start; /** The short way in, which counts no steps
 /** Names of the steps, by path: the same step reads differently when you are joining a portal or setting one up. */
 const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
   me: { workspace: "Workspace", engine: "Browser", apps: "Apps", model: "Model" },
-  org: { workspace: "Workspace", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  org: { workspace: "Workspace", account: "Join", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
   portal: { workspace: "Workspace", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
 };
 
@@ -496,7 +496,7 @@ function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving…" : "Continue"}</Button></>}>
       <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void go()} error={c.name ? problem : undefined} autoFocus />
       <SidebarNote>The name appears at the top of the sidebar as you type.</SidebarNote>
-      <div class="onb-note"><Icon name="lock" size={13} />Everything in a personal workspace stays on this computer.</div>
+      <div class="onb-note"><Icon name="lock" size={13} />What you keep in a personal workspace stays on this computer.</div>
       <ErrorNote error={act.error} />
     </Frame>
   );
@@ -531,7 +531,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     if (direction === "back") c.back(); else c.next();
   };
   return (
-    <Frame title="Pick your starter apps" sub="Every built-in app is picked for you. Untick any you do not want." left={stepText(c)}
+    <Frame title="Pick your starter apps" sub="These are a good start. Untick any you do not want, and add more from the Library at any time." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
         <Button kind="ghost" onClick={() => leave("skip")}>Continue without apps</Button>
@@ -558,7 +558,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
             {rest.length > 0 && <Button kind="ghost" size="sm" icon={all ? "up" : "down"} expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer apps" : `Show ${rest.length} more ${rest.length === 1 ? "app" : "apps"}`}</Button>}
           </>
         )}
-      {entries.length > 0 && <SidebarNote>Picked apps wait in the sidebar with a download mark. Nothing installs until the last step.</SidebarNote>}
+      {entries.length > 0 && <SidebarNote>Picked apps wait in the sidebar with a download mark. Mini adds them at the last step.</SidebarNote>}
     </Frame>
   );
 }
@@ -638,9 +638,9 @@ export function BrowserEngine(c: Ctx) {
         <Button kind="ghost" onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Switching browser…" : pickLabel(chosen?.engine, current)}</Button>
       </>}>
-      {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
+      {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the ways to browse" safe="Nothing was changed." />
         : list.loading && !list.data ? <Loading rows={3} />
-        : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
+        : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="Mini opens web pages with the browser that is built into your system." />
         : (
           <ChoiceGroup class="onb-choices" label="Browser engine">
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
@@ -649,7 +649,7 @@ export function BrowserEngine(c: Ctx) {
             }} />)}
           </ChoiceGroup>
         )}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>Your tabs, history, bookmarks and passwords stay the same whichever you pick.</div>
       <ErrorNote error={act.error} />
       {review && <CombinedReview reviews={[review.review]} onClose={() => {
         if (reviewNow.current !== review) return;
@@ -810,7 +810,7 @@ export function ModelStep(c: Ctx) {
     </div>
   );
   return (
-    <Frame title="Connect a model" sub="A model is what the agent thinks with. Use one Mini found, add a key, or do it later." left={stepText(c)}
+    <Frame title="Connect a model" sub="The agent needs an AI model to answer you. Use one Mini found, add a key from an AI service, or do it later." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Do it later</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section ref={foundBox} class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
@@ -830,7 +830,7 @@ export function ModelStep(c: Ctx) {
               <div data-kind={p.value}>
                 <div class="onb-prov">
                   <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
-                  <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
+                  <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "With a key from your account there"}</span></span>
                   {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                     : open?.kind === p.value ? null
                     : <Button size="sm" label={`${p.value === "ollama" ? "Add local" : "Add key"} for ${p.label}`} onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
@@ -854,7 +854,7 @@ export function ModelStep(c: Ctx) {
             </div>
             <Segmented<AgentMode> kind="choice" label="What it may do on its own" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
           </div>
-          <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
+          <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them. What you ask an online service goes to that service.</div>
         </div>
       </details>
       <div class="onb-note onb-desc"><Icon name="info" size={13} />No model yet? {NO_MODEL_APPS.slice(0, -1).join(", ")} and {NO_MODEL_APPS[NO_MODEL_APPS.length - 1]} work right away without one.</div>
