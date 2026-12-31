@@ -74,6 +74,19 @@ describe("with columns from another table, and Tidy up", () => {
     expect([names(), column(3), column(4), left()]).toEqual([...then, 0]);
   });
 
+  for (const path of ["a.csv", "b.xlsx"]) for (const how of ["save", "restart"]) it(`keeps what was worked out from what was typed in a column of the file that is then taken out (${path}, ${how})`, async () => {
+    const told = (c: number) => column(c).map((t) => t && Number(t));
+    await desk.open(path);
+    desk.typeAll([{ row: 0, col: 2, text: "30" }, { row: 3, col: 0, text: "lime" }, { row: 3, col: 1, text: "2" }, { row: 3, col: 2, text: "4" }]);
+    await add("Spent", "price times stock"); await add("Double", "spent times 2");
+    expect(told(3)).toEqual([33, 0.3, "", 8]);
+    expect(await desk.removeColumn(2)).toBe(true);
+    if (how === "save") expect(await desk.save()).toBe(true);
+    await again(path);
+    expect([names(), told(2), told(3)]).toEqual([["Item", "Price", "Spent", "Double"], [33, 0.3, "", 8], [66, 0.6, "", 16]]);
+    expect(left() === 0).toBe(how === "save");
+  });
+
   it("follows a fix of Tidy up, and is not itself something to tidy", async () => {
     host.put("c.csv", "Item,Price\npear,2\nfig,3\nkiwi,4\nplum,₹450/-\nlime,5\nsloe,6\nyam,7\nleek,8\nmint,9\ndill,1\nbeet,2\n");
     await desk.open("c.csv"); await add("Twice", "price times 2");
