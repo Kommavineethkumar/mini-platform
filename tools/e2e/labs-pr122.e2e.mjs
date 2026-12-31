@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsTab, pressApp, setPanes } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab, openSettingsTab, pressApp, setPanes } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -57,8 +57,11 @@ try {
   };
   const openApp = async (name, p = page) => { await pressApp(p, name); await p.waitForTimeout(1500); };
   const openSettings = async (section) => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText(section, { exact: true }).first().click();
+    await openSettingsTab(page, section, "Privacy and data");
+    // The map waits behind its own line; open it as a person would. (With the switch off there is none to wait for.)
+    await page.locator('[data-testid="touch-across-summary"]').waitFor({ state: "attached", timeout: 2500 }).catch(() => undefined);
+    const closed = page.locator('details:not([open]):has([data-testid="touch-across-summary"]) > summary');
+    for (let n = await closed.count(); n > 0; n--) await closed.first().click();
     await settle(600);
   };
   const openLabs = async () => {
@@ -191,7 +194,8 @@ try {
       await panes(1);
       await openApp("Notes");
       await panes(2);
-      await pressApp(page, "Notes");
+      // From the empty pane's own tiles: the sidebar's button goes to the Notes that is open already.
+      await page.locator(".slot-empty").getByRole("button", { name: "Notes", exact: true }).first().click();
       await settle(2500);
       const fs = await notesFrames();
       assert.equal(fs.length, 2, "Notes is open in both panes");

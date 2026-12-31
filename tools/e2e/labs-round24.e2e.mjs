@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, openLibrary, startRealHost, openLabsTab } from "./lib.mjs";
+import { check, done, snap, openLibrary, openSettingsTab, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -247,7 +247,14 @@ try {
 
   if (wants("recall")) {
     const KEY = "mini.layoutRecall.titles.v1";
-    const privacy = async () => { await page.getByRole("button", { name: "Privacy and data", exact: true }).first().click(); await settle(600); };
+    /** Privacy and data, with the line the layout history waits behind opened. */
+    const privacy = async () => {
+      await openSettingsTab(page, "Privacy and security", "Privacy and data");
+      await settle(1500);
+      const closed = page.locator('details:not([open]):has([data-setting="layout-history-titles"]) > summary');
+      for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+      await settle(400);
+    };
     const titles = page.locator('[data-setting="layout-history-titles"]');
     await check("recall off (as shipped): Privacy shows no layout history and no title switch", async () => {
       await openLabs("recall");
@@ -294,12 +301,8 @@ try {
     };
     const undoRows = () => bar.locator(".pal-list [role='option']").filter({ hasText: /^Undo / });
     const create = async () => {
-      await openBar("Create a note");
-      await bar.locator(".pal-list [role='option']").filter({ hasText: "notes.create.v1" }).first().click();
-      const field = bar.locator(".pal-detail form input, .pal-detail form textarea").first();
-      await field.waitFor();
-      await field.fill(TITLE);
-      await bar.getByRole("button", { name: "Run", exact: true }).click();
+      await openBar(TITLE);
+      await bar.locator(".pal-list [role='option']").filter({ hasText: /^Save a quick note/ }).first().click();
       await until("the note to exist", async () => (await listed()).includes(TITLE));
       await settle(600);
     };

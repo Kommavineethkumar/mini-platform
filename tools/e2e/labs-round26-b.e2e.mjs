@@ -148,11 +148,11 @@ try {
       const before = await desk();
       await inPanel("Start at step 1").click();
       await settle(1200);
-      assert.match(await toastText(), /Step 1: /);
+      assert.match(await toastText(), /Step 1\b/);
       const first = await desk();
       await inPanel("Next step").click();
       await settle(1200);
-      assert.match(await toastText(), /Step 2: /);
+      assert.match(await toastText(), /Step 2\b/);
       const second = await desk();
       assert.equal(first, "Notes", `cue 1 put the first desk back (${first})`);
       assert.equal(second, "Browser", `cue 2 set the second desk (${second})`);
