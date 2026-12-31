@@ -5,7 +5,7 @@
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
 import * as MINI from "@mini/types/appIds";
 import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
-import { cardMasked, numberKind, numberMasked, numbersMasked } from "./stainNumber";
+import { cardMasked, numberKind, numberMasked, numbersMasked, turnsShown } from "./stainNumber";
 import { mcpChange, mcpStart, reachText, type McpChange, type McpStart } from "./mcpConsentWords";
 import { tildePath } from "../pages/settings/pathWords";
 import { askSentence, askingApp } from "./askWords";
@@ -368,8 +368,9 @@ export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRE
  */
 export const shownText = (text: string): string => numbersMasked(safeText(text));
 
-/** Several lines with a card or routing number masked in each (`numbersMasked`), so a line that is only a routing number is read as one. */
-export const linesMasked = (text: string): string => text.split("\n").map(numbersMasked).join("\n");
+/** Several lines with a card or routing number masked in each (`numbersMasked`), so a line that is only a routing number is read as one,
+ *  and a character that turns the text around it as a mark (`turnsShown`). */
+export const linesMasked = (text: string): string => turnsShown(text.split("\n").map(numbersMasked).join("\n"));
 
 /**
  * Round two hundred and twenty-one: a request's detail as the review dialog's "Request details" and the Requests page show
@@ -842,6 +843,23 @@ export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boo
  * back to `cardFromLegacy` for the rest.
  */
 export function cardFor(asked: ApprovalRequest): ApprovalCard {
+  return cardTurnsShown(cardOf(asked));
+}
+
+/** Every word of a card that the call, or whoever asks, has a hand in, with `turnsShown`: what is read is what is there. */
+function cardTurnsShown(c: ApprovalCard): ApprovalCard {
+  const one = <C extends CardCell>(x: C): C => ({ ...x, text: turnsShown(x.text), ...(typeof x.sub === "string" ? { sub: turnsShown(x.sub) } : {}) });
+  return {
+    ...c,
+    title: turnsShown(c.title), what: one(c.what), where: one(c.where), cost: one(c.cost), undo: one(c.undo),
+    ...(typeof c.who?.name === "string" ? { who: { ...c.who, name: turnsShown(c.who.name) } } : {}),
+    ...(typeof c.because?.text === "string" ? { because: { ...c.because, text: turnsShown(c.because.text) } } : {}),
+    ...(c.facts ? { facts: c.facts.map((f) => ({ ...f, title: turnsShown(f.title), lines: f.lines.map(turnsShown) })) } : {}),
+    ...(typeof c.preview?.text === "string" ? { preview: { ...c.preview, text: turnsShown(c.preview.text) } } : {}),
+  };
+}
+
+function cardOf(asked: ApprovalRequest): ApprovalCard {
   // The asking app by name, not by id, wherever the card reads the summary (./askWords.ts).
   const r = asked.actor?.kind === "app" ? { ...asked, summary: askSentence(asked) } : asked;
   const stain = stainOf(r);

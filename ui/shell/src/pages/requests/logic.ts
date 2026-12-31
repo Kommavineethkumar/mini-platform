@@ -2,7 +2,7 @@
 import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, RequestKind, Risk } from "@mini/types";
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
-import { numbersMasked } from "../../state/stainNumber";
+import { numbersMasked, turnsShown } from "../../state/stainNumber";
 import { cardFor, hostCard, isNetAsk, offerLabel, placeOf, saysCost } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
@@ -138,7 +138,7 @@ export function questionOf(r: ApprovalRequest): QuestionView | undefined {
  * `waitFor` are kept, so a pick still answers by the choice's id; what is sent is built from the question as written (`buildAnswer`).
  */
 export function questionShown(q: QuestionView): QuestionView {
-  return { ...q, prompt: numbersMasked(q.prompt), choices: q.choices.map((c) => ({ id: c.id, label: numbersMasked(c.label) })) };
+  return { ...q, prompt: turnsShown(numbersMasked(q.prompt)), choices: q.choices.map((c) => ({ id: c.id, label: turnsShown(numbersMasked(c.label)) })) };
 }
 
 /** What the person typed/picked -> the `answer` body, or the plain-words reason it cannot be sent yet. */
