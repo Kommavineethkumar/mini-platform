@@ -8,7 +8,8 @@ import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
 import { afterFirstScreen } from "./firstScreen";
 import { apps as appsSignal, openCore, failToast, toast } from "./store";
-import { DASHBOARD_APP, placeWidget } from "./widgets";
+import { placeAndTell } from "./widgetPlaced";
+import { DASHBOARD_APP } from "./widgets";
 import { galleryWidgets, type GalleryWidget } from "./widgetsModel";
 
 /** What the Dashboard gets for one Library widget: the declaration fields its catalog draws, nothing else. */
@@ -48,6 +49,6 @@ export async function placeFromDashboard(m: { target: "sidebar" | "gallery"; app
     const listed = await api.widgets();
     const w = galleryWidgets(appsSignal.peek() ?? [], listed, []).find((x) => x.appId === m.app && x.widget === m.widget && x.availability === "installed");
     if (!w) { toast("That widget is not available any more."); return; }
-    toast(await placeWidget({ widget: w, target: "sidebar", size: m.size === "s" ? "s" : "m" }));
+    await placeAndTell({ widget: w, target: "sidebar", size: m.size === "s" ? "s" : "m" });
   } catch (e) { failToast(e); }
 }

@@ -4,12 +4,13 @@
 import { useMemo } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { WidgetData } from "@mini/types";
-import { apps, failToast, toast } from "../../state/store";
+import { apps } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import { widgetsAtAGlance } from "../../state/widgetGlance";
 import { widgetAskedFor, type AskedWidget } from "../../state/widgetAsked";
 import { titleWithChoice } from "../../state/widgetOptions";
-import { placeWidget, sidebarFull, sidebarHere, topbarFull, topbarWidgets, widgetStates } from "../../state/widgets";
+import { placeAndTell } from "../../state/widgetPlaced";
+import { sidebarFull, sidebarHere, topbarFull, topbarWidgets, widgetStates } from "../../state/widgets";
 import { instanceKey, TARGET_LABEL, type SidebarWidget } from "../../state/widgetsModel";
 import { PeekBody } from "../TopbarPeek";
 import { WidgetIcon } from "../widgetIcon";
@@ -57,7 +58,7 @@ function AddIt({ found }: { found: AskedWidget }) {
   const add = () => {
     const sizes = def.sizes ?? ["m"], defaultSize = def.defaultSize ?? "m";
     const widget = { key: `${app}/${def.id}`, appId: app, appName, widget: def.id, title: def.title, description: def.description ?? "", sizes, defaultSize, placements, availability: "installed" as const, needsInput: false };
-    placeWidget({ widget, target: to, size: defaultSize }).then((said) => toast(said, { icon: "check" }), (e) => failToast(e));
+    void placeAndTell({ widget, target: to, size: defaultSize }, "check");
   };
   // The side is narrow, and the widget's name needs the room: the place is in the tip and the spoken name, and the notice says it.
   return <Button size="sm" icon="plus" title={TARGET_LABEL[to]} label={TARGET_LABEL[to]} onClick={add}>Add</Button>;
