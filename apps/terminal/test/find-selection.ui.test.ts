@@ -10,10 +10,11 @@ afterEach(() => { session?.dispose(); session = undefined; });
 async function searched() {
   const host = document.createElement("div"), none = () => {}, results: [number, number][] = [];
   document.body.appendChild(host);
-  const s = session = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom" }, os: "linux", hooks: {
+  const s = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom" }, os: "linux", hooks: {
     onSelection: none, onContextMenu: none, onAskAgent: none, onCopied: none, onExit: none, onFind: none, onFindStep: none, onZoom: none,
     onConfirmPaste: () => Promise.resolve(false), onLink: none, onFindResults: (index, count) => { results.push([index, count]); },
   } });
+  session = s;
   s.show();
   const print = async (text: string) => { await new Promise<void>((done) => { s.term.write(text, done); }); await new Promise((done) => setTimeout(done, 300)); };
   await print("error one\r\nplain words\r\nand more\r\nerror two\r\n");
