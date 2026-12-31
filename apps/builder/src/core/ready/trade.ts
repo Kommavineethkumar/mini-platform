@@ -261,7 +261,7 @@ const contracts: ReadySpec = {
   show: {
     suppliers: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id).filter((c) => c.plan !== "Cancel"), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
     contracts: { lead: js('(r) => (planOf(r) === "Not decided" ? leaf(cancelBy(r), daysTo(cancelBy(r)) <= 30) : mark("", nameOf("suppliers", r.supplier)))'), sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), r.plan === "Cancel" ? `${daysTo(r.renewsOn) < 0 ? "ended" : "ends"} ${dateWords(r.renewsOn)}` : daysTo(renewsOn(r)) < 0 ? `renewed ${dateWords(r.renewsOn)}` : planOf(r) === "Keep" ? `renews ${dateWords(renewsOn(r))}` : `cancel by ${dateWords(cancelBy(r))}`)'),
-      tag: js('(r) => (daysTo(renewsOn(r)) < 0 ? "Date has passed" : planOf(r))'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
+      tag: js('(r) => (daysTo(renewsOn(r)) < 0 && r.plan !== "Cancel" ? "Date has passed" : planOf(r))'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
   },
   pages: {
     suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js("(a, b) => renewsOn(a).localeCompare(renewsOn(b))"), empty: "No contract yet." }] },

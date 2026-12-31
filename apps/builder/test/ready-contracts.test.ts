@@ -23,6 +23,8 @@ it("a contract that was kept goes on a year after its day, and one that nobody d
   }
   expect(row("Alarm")).toContain("Date has passed");
   expect(row("Window cleaning")).toContain(`ended ${said(day(-10))}`);
+  // It ended as it should, so nothing about it is a warning.
+  expect(row("Window cleaning")).not.toContain("Date has passed");
   // Keep, pressed once the day went by, moves it on too.
   await by.open("Alarm");
   await by.pick("Plan", "Keep");
