@@ -352,6 +352,31 @@ describe("people", () => {
     await run("sharedcosts.cost.add.v1", { what: "Shop", amount: 10.01, items: [{ what: "Food", amount: 10, for: ["Me", "Ana"] }, { what: "Bag", amount: 0.01, for: ["Me", "Ben", "Carla"] }] });
     for (const person of ["Ben", "Carla"]) expect(await refusal("sharedcosts.person.remove.v1", { group, person })).toContain(`${person} is in 1 entry`);
   });
+  it("leave with what is owed as it is: new costs are split without them unless they are named, until they are back", async () => {
+    const group = await goa(["Ana", "Ben"]);
+    await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
+    await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 30, for: ["Ana", "Me"] });
+    const before = await states(), left = await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    expect(left.message).toBe("Ben has left Goa. New costs are not split with Ben, and what is owed stays. Rent still comes every month with Ben in it: change that too.");
+    expect(await states()).toEqual(before);
+    expect((await run("sharedcosts.balances.v1", {})).people.map((p) => !!p.hasLeft)).toEqual([false, false, true]);
+    const who = async (x: object) => (await run("sharedcosts.cost.add.v1", { what: "Soap", amount: 10, ...x })).entry.shares?.map((s) => s.person);
+    expect(await who({})).toEqual(["Me", "Ana"]);
+    expect(await who({ items: [{ what: "Soap", amount: 10 }] })).toEqual(["Me", "Ana"]);
+    expect(await who({ for: ["Me", "Ben"] })).toEqual(["Me", "Ben"]);
+    // Another name does not bring them back, and a change to an older cost keeps them in it.
+    await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Benno" });
+    const rent = (await run("sharedcosts.costs.list.v1", {})).entries.find((e) => e.what === "Rent");
+    expect((await run("sharedcosts.cost.update.v1", { id: rent?.id ?? "", amount: 960 })).entry.shares).toHaveLength(3);
+    expect(await refusal("sharedcosts.person.save.v1", { group, name: "Dan", hasLeft: true })).toBe("Say in person who has left.");
+    const back = await run("sharedcosts.person.save.v1", { group, person: "Benno", name: "Benno", hasLeft: false });
+    expect(back.message).toBe("Benno is back in Goa and joins new costs again.");
+    expect(await who({})).toEqual(["Me", "Ana", "Benno"]);
+    await takeBack(back.undo);
+    expect(await who({})).toEqual(["Me", "Ana"]);
+    // They were called something else since, so the first undo leaves them as they are.
+    expect(await refusal("sharedcosts.person.save.v1", left.undo.input)).toContain("was changed again since");
+  });
   it("are removed with an undo, but never the last other one", async () => {
     const group = await goa(["Ana", "Ben"]);
     const gone = await run("sharedcosts.person.remove.v1", { group, person: "Ben" });

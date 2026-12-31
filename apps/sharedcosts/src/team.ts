@@ -46,11 +46,11 @@ function readHead(v: unknown): Head | null {
   const name = isObj(v) ? line(v.name, GROUP_NAME_MAX) : "";
   return isObj(v) && name && isCurrency(v.currency) ? { name, currency: v.currency, archived: v.archived === true, ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}), kept: readKept(v.budget, list(v.plan)[0]) } : null;
 }
-interface TeamPerson { id: string; name: string; pos: number; user?: string; gone: boolean }
+interface TeamPerson { id: string; name: string; pos: number; user?: string; hasLeft?: true; /** Taken out of the group. */ gone: boolean }
 function readPerson(id: string, v: unknown): TeamPerson | null {
   const name = isObj(v) ? line(v.name, NAME_MAX) : "";
   if (!isObj(v) || !name || !/^[\w-]{1,64}$/.test(id)) return null;
-  return { id, name, pos: typeof v.pos === "number" && Number.isFinite(v.pos) ? v.pos : 0, ...(typeof v.user === "string" && v.user ? { user: v.user } : {}), gone: v.gone === true };
+  return { id, name, pos: typeof v.pos === "number" && Number.isFinite(v.pos) ? v.pos : 0, ...(typeof v.user === "string" && v.user ? { user: v.user } : {}), ...(v.hasLeft === true ? { hasLeft: true as const } : {}), gone: v.gone === true };
 }
 
 /** Who is in a group, as its room says it, without the ones taken out. */
@@ -92,7 +92,7 @@ export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unr
   const inUse = new Set(flats.flatMap(named)), kept = all.filter((p) => !p.gone || inUse.has(p.id));
   for (const x of [...inUse].sort()) if (!kept.some((p) => p.id === x)) kept.push({ id: x, name: "Someone", pos: 0, gone: false });
   const people: Person[] = [];
-  for (const p of kept) people.push({ id: p.id, name: freeName(p.name, people.map((x) => x.name)), ...(p.user ? { user: p.user } : {}), ...(p.user && p.user === team.self && !people.some((x) => x.me) ? { me: true as const } : {}) });
+  for (const p of kept) people.push({ id: p.id, name: freeName(p.name, people.map((x) => x.name)), ...(p.user ? { user: p.user } : {}), ...(p.user && p.user === team.self && !people.some((x) => x.me) ? { me: true as const } : {}), ...(p.hasLeft ? { hasLeft: true as const } : {}) });
   if (!people.length) return null;
   const entries = flats.flatMap((o) => readEntry(o, people) ?? []).sort(newestFirst);
   let last: { at: number; payer: string } | null = null;
@@ -120,7 +120,7 @@ function renamed(e: Entry, was: string, now: string): Entry {
 /** A person's own group as everyone may read it: "Me" becomes a person like the others, with a name and `id`. */
 export function toShare({ group, entries }: Whole, self: Teammate, id: string): Whole {
   const me = group.people.find((p) => p.me), others = group.people.filter((p) => p !== me).map((p) => p.name);
-  const people = group.people.map((p): Person => (p === me ? { id, name: freeName(p.name === ME ? line(self.name, NAME_MAX) || "Someone" : p.name, others), user: self.id } : { id: p.id, name: p.name }));
+  const people = group.people.map((p): Person => (p === me ? { id, name: freeName(p.name === ME ? line(self.name, NAME_MAX) || "Someone" : p.name, others), user: self.id } : { id: p.id, name: p.name, ...(p.hasLeft ? { hasLeft: p.hasLeft } : {}) }));
   // They wrote down themselves what they got, so nobody has to ask them.
   const known = (e: Entry): Entry => (isPayment(e) && e.to === id ? { ...e, got: self.id } : e);
   return { group: { ...group, people }, entries: entries.map((e) => (me ? known(renamed(e, me.id, id)) : e)) };
@@ -130,7 +130,7 @@ export function toShare({ group, entries }: Whole, self: Teammate, id: string): 
 export function rowsFor({ group, entries }: Whole, self: Teammate): { id: string; value: Obj }[] {
   return [
     { id: "g", value: headRow(group) },
-    ...group.people.map((p, pos) => ({ id: `p.${p.id}`, value: { v: 1, name: p.name, pos, ...(p.user ? { user: p.user } : {}) } })),
+    ...group.people.map((p, pos) => ({ id: `p.${p.id}`, value: { v: 1, name: p.name, pos, ...(p.user ? { user: p.user } : {}), ...(p.hasLeft ? { hasLeft: true } : {}) } })),
     ...entries.map((e) => ({ id: `e.${e.id}`, value: toRow(e, e.by ?? self) })),
   ];
 }
@@ -140,7 +140,7 @@ export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 
 /** A shared group as a person's own again: whoever they are in it is "Me", and nothing says who the others are in the workspace. */
 export function toOwn({ group, entries }: Whole): Whole {
   const { team: _team, ...rest } = group, me = group.people.find((p) => p.me);
-  const others = group.people.filter((p) => p !== me).map((p): Person => ({ id: p.id, name: p.name }));
+  const others = group.people.filter((p) => p !== me).map((p): Person => ({ id: p.id, name: p.name, ...(p.hasLeft ? { hasLeft: p.hasLeft } : {}) }));
   const own = (e: Entry): Entry => { const { by: _by, got: _got, question: _question, ...kept } = { got: undefined, question: undefined, ...e }; return kept as Entry; };
   const out: Group = { ...rest, people: [{ id: "me", name: ME, me: true }, ...others], ...(me && group.last === me.id ? { last: "me" } : {}) };
   const back = entries.map((e) => own(me ? renamed(e, me.id, "me") : e));
@@ -156,7 +156,7 @@ export interface Change { id: string; was: string | null; value: ((there: Obj) =
 export function reads(id: string, value: unknown): string | null {
   if (value === undefined) return null;
   if (id === "g") return JSON.stringify(readHead(value));
-  if (id.startsWith("p.")) { const p = readPerson(id.slice(2), value); return p && !p.gone ? p.name : null; }
+  if (id.startsWith("p.")) { const p = readPerson(id.slice(2), value); return p && !p.gone ? `${p.name}${p.hasLeft ? ", who has left" : ""}` : null; }
   const o = flat(id.slice(2), value);
   return entryReads(readEntry(o, named(o).map((x) => ({ id: x, name: x }))));
 }
@@ -175,7 +175,7 @@ export function changesFrom(before: Whole, after: Whole, self: Teammate): Change
   for (const p of b.people) {
     const was = a.people.find((x) => x.id === p.id);
     if (!was) out.push({ id: `p.${p.id}`, was: null, value: () => ({ v: 1, name: p.name, pos: Math.floor(b.changed / 1000), ...(p.user ? { user: p.user } : {}) }) });
-    else if (was.name !== p.name) out.push({ id: `p.${p.id}`, was: null, value: (there) => ({ ...there, name: p.name }) });
+    else if (was.name !== p.name || !!was.hasLeft !== !!p.hasLeft) out.push({ id: `p.${p.id}`, was: null, value: (there) => ({ ...there, ...(was.name === p.name ? {} : { name: p.name }), ...(!!was.hasLeft === !!p.hasLeft ? {} : { hasLeft: !!p.hasLeft }) }) });
   }
   // Marked, and kept: a teammate may be writing them into a cost right now (`fromRoom`).
   for (const p of a.people) if (!b.people.some((x) => x.id === p.id)) out.push({ id: `p.${p.id}`, was: null, value: (there) => ({ ...there, gone: true }) });

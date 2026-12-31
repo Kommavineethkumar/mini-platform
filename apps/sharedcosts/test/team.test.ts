@@ -113,6 +113,14 @@ describe("a change", () => {
     const value = rows.find((r) => r.id === `e.${G}.a`)?.value as { cost: unknown[] };
     expect(value.cost).toEqual([{ amount: 9000, paid: [["p_asha", 9000]], split: "equally", of: [["p_asha", 1], ["p_ben", 1], ["p_cara", 1]] }]);
   });
+  it("tells the team who has left and who is back, and takes that along when it is shared and taken back", () => {
+    const [asha, ben, cara] = now.group.people as [Group["people"][number], Group["people"][number], Group["people"][number]], away = { ...ben, hasLeft: true as const };
+    expect(change({ group: { ...now.group, people: [asha, away, cara] } }).map((c) => [c.id, c.value?.({ name: "Benny" })])).toEqual([["p.p_ben", { name: "Benny", hasLeft: true }]]);
+    const left = { ...mine, group: { ...group, people: group.people.map((p) => (p.id === "p_ben" ? { ...p, hasLeft: true as const } : p)) } }, room = read(rowsOf(toShare(left, ASHA, "p_asha")));
+    expect(room.group.people[1]).toEqual({ id: "p_ben", name: "Ben", hasLeft: true });
+    expect(changesFrom(room, now, BEN).map((c) => [c.id, c.value?.({ hasLeft: true })])).toEqual([["p.p_ben", { hasLeft: false }]]);
+    expect(toOwn(room).group.people).toEqual(left.group.people);
+  });
   it("marks a person who is taken out, and names, adds and archives", () => {
     const [asha, ben] = now.group.people as [Group["people"][number], Group["people"][number]];
     const out = change({ group: { ...now.group, archived: true, people: [asha, { ...ben, name: "Benny" }, { id: "p_dan", name: "Dan" }] } });

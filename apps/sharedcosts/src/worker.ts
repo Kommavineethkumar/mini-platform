@@ -13,7 +13,7 @@ import { type BudgetFields, budgetFrom, budgetIn, heldBudget } from "./budgetCha
 import { budgetNews, type BudgetOut, sharedLine } from "./budgetWords";
 import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
+import { andWords, type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, toDecimal } from "./money";
 import { insightsOf, isPeriod, type Period, PERIODS, type Range, rangeFrom } from "./insights";
@@ -60,7 +60,7 @@ export type Actions = FileActions & {
   "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; expected?: Record<string, unknown> } & BudgetFields; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
-  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean; expected?: Record<string, unknown> }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean; /** Whether they moved out or went home, or are back. */ hasLeft?: boolean; expected?: Record<string, unknown> }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
   "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
   "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
@@ -178,6 +178,13 @@ function asked(d: Draft, id: string): { e: Cost; me: string } {
   if (!d.group.team) throw refuse("Only you keep this group, so there is nobody to ask.", "conflict");
   if (!me) throw refuse("Say first who you are in this group.", "conflict");
   return { e, me };
+}
+
+function personAs({ hasLeft: had, ...p }: Person, name: string, hasLeft = !!had): Person { return { ...p, name, ...(hasLeft ? { hasLeft: true as const } : {}) }; }
+/** A cost that comes every month is added like the last one, so with whoever has left. */
+function stillMonthly(d: Draft, id: string, name: string): string {
+  const next = comingUp(d.entries), its = [...new Set(d.entries.flatMap((e) => (!isPayment(e) && next.has(e.id) && [...e.paid, ...e.of].some(([p]) => p === id) ? [e.what] : [])))];
+  return its.length ? `${andWords(its)} still ${its.length === 1 ? "comes" : "come"} every month with ${name} in it: change that too.` : "";
 }
 
 const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry.delete.v1", input: { id: e.id }, title: `Take back ${what}` });
@@ -511,12 +518,17 @@ export default defineWorker<Actions>({
       const was = input.person === undefined ? undefined : person(d, input.person);
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
       // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
-      if (was) asLeft(was.name, input.expected, { name: was.name });
+      if (was) asLeft(was.name, input.expected, { name: was.name, hasLeft: !!was.hasLeft });
+      if (!was && input.hasLeft) throw refuse("Say in person who has left.");
       const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
       const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team))) ?? (d.group.team ? null : ownNameProblem(name, mine));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
-      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: who, name }] };
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? personAs(p, name, input.hasLeft) : p)) : [...d.group.people, { id: who, name }] };
+      if (was && input.hasLeft !== undefined && input.hasLeft !== !!was.hasLeft) {
+        const undo: Undo = { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, hasLeft: !!was.hasLeft, expected: { name, hasLeft: input.hasLeft } }, title: input.hasLeft ? `Put ${name} back` : `${name} has left again` };
+        return groupSaved(d, input.hasLeft ? [`${name} has left ${d.group.name}. New costs are not split with ${name}, and what is owed stays.`, stillMonthly(d, was.id, name)].filter(Boolean).join(" ") : `${name} is back in ${d.group.name} and joins new costs again.`, undo);
+      }
       return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, expected: { name } }, title: `Call ${name} ${was.name} again` })
         : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: who }, title: `Remove ${name}` });
     });

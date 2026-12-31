@@ -2,7 +2,7 @@
 // runs the same function while the person types, so what it shows is what will be kept. Pure.
 import { isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
-import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, sameName, type Share, type Split, SPLITS, worthOf, WHAT_MAX } from "./group";
+import { type Cost, find, type Group, ME, NOTE_MAX, oneLine, type Payment, type Person, sameName, type Share, type Split, SPLITS, stillIn, worthOf, WHAT_MAX } from "./group";
 import { isKind, isStoredKind, KINDS } from "./kinds";
 import { type Item, ITEM_MAX, ITEMS_MAX, sharesOf, sumOf } from "./items";
 import { decimalsToShow, MAX_MINOR, plainMoney, readAmount, readRate, toDecimal } from "./money";
@@ -17,7 +17,7 @@ export interface CostFields {
   /** One person who paid it all; or `paid`, with what each of several paid. */
   paidBy?: string;
   paid?: { person: string; amount: Typed }[];
-  /** Whom it is shared between equally. Everyone without it. */
+  /** Whom it is shared between equally. Everyone who has not left without it. */
   for?: string[];
   split?: Split;
   /** For the other ways to split: each person's number of parts, exact amount or percent. */
@@ -114,7 +114,7 @@ function sharesFrom(f: CostFields, amount: number, code: string, people: readonl
   if (split === "equally") {
     if (f.shares) wrong("for", "Give split as parts, amounts or percent when you give shares.");
     if (f.for !== undefined && !Array.isArray(f.for)) wrong("for", "for is a list of names, like [\"Me\", \"Ana\"].");
-    const of = tidy([...new Set((f.for ?? people.map((p) => p.id)).map((x) => personAt(people, x, "for")))].map((id): Share => [id, 1]), people, "for");
+    const of = tidy([...new Set((f.for ?? stillIn(people).map((p) => p.id)).map((x) => personAt(people, x, "for")))].map((id): Share => [id, 1]), people, "for");
     return of.length ? { split, of } : wrong("for", "Choose at least one person it was for.");
   }
   if (!Array.isArray(f.shares)) wrong("for", "Give each person's share.");
@@ -141,7 +141,7 @@ function itemsFrom(f: CostFields, amount: number, code: string, people: readonly
     if (what.length > ITEM_MAX) wrong(at, `What an item is called can be up to ${ITEM_MAX} characters.`);
     if (!String(i.amount ?? "").trim()) wrong(at, `Type what ${what} cost.`);
     if (i.for !== undefined && !Array.isArray(i.for)) wrong(at, "for is a list of names, like [\"Me\", \"Ana\"].");
-    const whose = [...new Set((i.for ?? people.map((p) => p.id)).map((x) => personAt(people, x, at)))];
+    const whose = [...new Set((i.for ?? stillIn(people).map((p) => p.id)).map((x) => personAt(people, x, at)))];
     return [{ what, amount: amountOf(i.amount, code, at), for: whose.length ? whose : wrong(at, `Choose who had ${what}.`) }];
   });
   if (!items.length) wrong("item.0", "Add what was on the bill, and who had it.");
@@ -235,13 +235,13 @@ export interface LastSplit { what: string; date: string; split: "equally" | "par
  * How the newest cost called `what` was split, so that the next rent goes like the last one. Null when there is none, when it was
  * split by amounts, which are right for that bill alone, or when somebody in it has left the group.
  */
-export function lastSplit(entries: readonly { kind: string; what: string; date: string; split?: Split; shares?: { person: string; value: number }[] }[], what: string, people: readonly Pick<Person, "id" | "name">[]): LastSplit | null {
+export function lastSplit(entries: readonly { kind: string; what: string; date: string; split?: Split; shares?: { person: string; value: number }[] }[], what: string, people: readonly (Pick<Person, "id" | "name"> & { hasLeft?: boolean })[]): LastSplit | null {
   const last = what.trim() ? entries.find((e) => e.kind === "cost" && sameName(e.what, what)) : undefined;
   if (!last?.split || !last.shares || last.split === "amounts") return null;
   const { split } = last, values: Record<string, string> = {};
   for (const s of last.shares) {
     const p = people.find((x) => x.name === s.person);
-    if (!p) return null;
+    if (!p || p.hasLeft) return null;
     values[p.id] = split === "equally" ? "1" : String(s.value);
   }
   return { what: last.what, date: last.date, split, values };
