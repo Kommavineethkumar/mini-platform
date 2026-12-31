@@ -117,7 +117,7 @@ describe("days", () => {
       const t = read(`x ${s} 3pm`);
       expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
     }
-    for (const [s, words] of [["next week", "next week"], ["this weekend", "this weekend"], ["at the end of March", "the end of March"], ["Mar 2-5", "Mar 2-5"], ["in a fortnight", "in a fortnight"], ["in 1 year", "in 1 year"], ["the 5th", "the 5th"]] as const) {
+    for (const [s, words] of [["next week", "next week"], ["this weekend", "this weekend"], ["at the end of March", "the end of March"], ["Mar 2-5", "Mar 2-5"], ["in 1 year", "in 1 year"], ["the 5th", "the 5th"]] as const) {
       expect(read(`Lunch ${s} 3pm`), s).toMatchObject({ title: `Lunch ${s}`, dayNamed: false, notes: [`“${words}” was not read as a day, so check the day.`] });
     }
     for (const s of ["Plan next week 3pm", "Prep for this weekend 3pm", "Review the 5th chapter 3pm", "Year end of term 3pm"]) expect(read(s).notes, s).toEqual([]);
@@ -448,5 +448,47 @@ describe("a series over New Year", () => {
     expect(read("Standup every weekday 9am from 2 January")).toEqual(["Standup", "2027-01-04", "weekdays"]);
     expect(read("Standup weekdays 9am starting Sunday")).toEqual(["Standup", "2027-01-04", "weekdays"]);
     expect(read("Standup every weekday 9am from 5 January")).toEqual(["Standup", "2027-01-05", "weekdays"]);
+  });
+});
+
+describe("days people name in other ways", () => {
+  // New Year's Eve, a Thursday, at half past seven in the evening.
+  const eve = new Date(2026, 11, 31, 19, 30).getTime();
+  const typed = (line: string, now = eve) => readTyped(line, { now, weekStart: 1, names: [], dayFirst: true, several: true });
+  const at = (line: string, now = eve) => { const t = typed(line, now), d = typedDraft(newDraft(now), t); return `${t.title} | ${d.date} ${d.start} ${t.repeat}`; };
+
+  it("reads the day of the month that something comes back on, whatever follows it", () => {
+    expect(at("Every month on the 15th pay the rent")).toBe("pay the rent | 2027-01-15 09:00 monthly");
+    expect(at("Rent every 31st")).toBe("Rent | 2026-12-31 20:00 monthly");
+    expect(at("Rent every 1st of the month 9am")).toBe("Rent | 2027-01-01 09:00 monthly");
+    expect(at("Pay every 5th at 10")).toBe("Pay | 2027-01-05 10:00 monthly");
+    expect(at("Sync every 2nd week")).toBe("Sync | 2026-12-31 20:00 weekly");
+    expect(typed("Every month on the 3rd floor clean")).toMatchObject({ title: "on the 3rd floor clean", day: null });
+  });
+  it("counts weeks from a day", () => {
+    expect(at("Call a week from Friday 3pm")).toBe("Call | 2027-01-08 15:00 none");
+    expect(at("Call Friday week 5pm")).toBe("Call | 2027-01-08 17:00 none");
+    expect(at("Call two weeks from tomorrow")).toBe("Call | 2027-01-15 09:00 none");
+    expect(at("Call in a fortnight")).toBe("Call | 2027-01-14 09:00 none");
+    expect(at("Call in 2 weeks' time 5pm")).toBe("Call | 2027-01-14 17:00 none");
+    expect(at("Fri week review 3pm")).toBe("week review | 2027-01-01 15:00 none");
+    expect(at("Holiday for a week from Friday")).toBe("Holiday for a week | 2027-01-01 09:00 none");
+  });
+  it("takes midnight of today for the one still to come", () => {
+    expect(at("Toast 31 Dec midnight")).toBe("Toast | 2027-01-01 00:00 none");
+    expect(typed("Toast 31/12 midnight").notes).toEqual([]);
+    expect(at("Toast tonight at midnight")).toBe("Toast | 2027-01-01 00:00 none");
+    expect(at("Toast 2 Jan midnight")).toBe("Toast | 2027-01-02 00:00 none");
+  });
+  it("reads a date with dashes, and one with points before a clock time", () => {
+    for (const line of ["Call 2-Jan 5pm", "Call 2-Jan-2027 5pm", "Call 02-01-2027 5pm", "Call 2.1 17:00"]) expect(at(line), line).toBe("Call | 2027-01-02 17:00 none");
+    expect(readLine("Call 02-01-2027 5pm", { now: eve, weekStart: 1, names: [], dayFirst: false })).toMatchObject({ title: "Call", day: new Date(2027, 1, 1).getTime() });
+    expect(typed("Ship 2.1 today")).toMatchObject({ title: "Ship 2.1" });
+    expect(read("Call 02-01-2027 5pm").notes).toEqual(["“02-01-2027” was not read as a day, so check the day."]);
+  });
+  it("takes a weekend for its two days, and says so of a week beside a time", () => {
+    const days = (line: string, now = eve) => { const t = typed(line, now); return [t.title, dayKey(t.day ?? 0), dayKey(t.last ?? 0)]; };
+    expect(days("Hike this weekend")).toEqual(["Hike", "2027-01-02", "2027-01-03"]);
+    expect(days("Hike next weekend")).toEqual(["Hike", "2027-01-09", "2027-01-10"]);
   });
 });

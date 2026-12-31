@@ -231,7 +231,7 @@ function nthWeekday(n: number, weekday: number, from: number): number {
 /** The same day `n` months on, or the last day of a month that has no such day. */
 const addMonths = (day: number, n: number): number => { const d = new Date(day), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
 /** A date in the line that is none, is over or can be read two ways. */
-export const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
+export const UNREAD = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?(?![\\w/:]|\\s+(?:of|cups?|full|done)\\b)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.])|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}-\\d{1,2}-20\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}(?:\\s+20\\d\\d)?)|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:.]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 
 /** Words for another day than today that name none: with a time beside them it would be put on today. "Plan next week 4pm" is what is done then. */
 const OTHER_DAY = new RegExp(`(?<!\\b(?:plan|planning|prep|prepare|review|discuss|about|for|of)\\s+(?:the\\s+)?)(?:\\bnext\\s+(?:week(?:end)?|month|year)|\\bthis\\s+weekend|\\bin\\s+(?:a|an|one|two|three|\\d{1,2})\\s+(?:fortnights?|years?)|\\bon\\s+the\\s+weekend|\\b(?:the\\s+)?end\\s+of\\s+(?:the\\s+(?:week|month|year)|${MONTH})|\\bon\\s+(?:new\\s+year['’]?s|christmas)(?:\\s+(?:day|eve))?|\\b(?:${MONTH})\\s+\\d{1,2}\\s*[-–]\\s*\\d{1,2}(?!\\s*[ap]\\.?m\\b)|\\bthe\\s+\\d{1,2}(?:st|nd|rd|th)(?=\\s*(?:$|${CUT})))${WORD_END}`, "i");
@@ -386,6 +386,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     return DAY;
   });
 
+  // "On the 1st", "the 1st of every month": a day with no month. "The 3rd floor" is no day, so what follows has to end it.
+  const nth = "(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)", ofMonth = `\\s+of(?:\\s+the\\s+month\\b|\\s*${CUT})`;
+  const dayEnds = `(?=\\s*(?:$|[,.;!?${CUT}]|(?:at|for|from|with|in)\\b|@|\\d{1,2}(?:[:.]\\d\\d|\\s*[ap]\\.?m\\b)))`;
   // Repeats. A weekday in one ("every Tuesday") is put back for the day to be read from.
   const often = repeat !== "none";
   /** The weekday of "every Tuesday": where the line says when it starts too, the first of them from there on is its day. */
@@ -399,7 +402,13 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       every = step;
       if (weekday) comesOn = weekdayOf(weekday);
       return weekday ? `on ${weekday}` : CUT;
-    }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday = ""]) => { repeat = "weekly"; comesOn = weekdayOf(weekday); return weekday; });
+    }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday = ""]) => { repeat = "weekly"; comesOn = weekdayOf(weekday); return weekday; })
+      // "Rent every 31st", "every 1st of the month": the day is read below, as it is in "on the 31st".
+      || cut(`\\b(?:every|each)\\s+(?:the\\s+)?(\\d{1,2}(?:st|nd|rd|th))(?:${ofMonth}|${dayEnds})`, ([n = ""]) => {
+        if (nextDate(Number.parseInt(n, 10), today) === null) return null;
+        repeat = "monthly";
+        return ` on the ${n} of the month `;
+      });
   }
 
   // "Every 25 December", "every Jan 1st": once a year on that date, which is read below.
@@ -410,12 +419,15 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     const found: DayRef = { on: "date", month: monthOf(month), date: Number(date), year: year ? Number(year) : null, weekday: weekday ? weekdayOf(weekday) : null };
     return dateFrom(found, today) === null ? null : found;
   };
-  const ofDay = `(?:(${WEEKDAY}),?\\s+)?${BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})${WORD_END}(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
+  const ofDay = `(?:(${WEEKDAY}),?\\s+)?${BEFORE}(\\d{1,2})(?:(?:st|nd|rd|th)?\\s+(?:of\\s+)?|-)(${MONTH})${WORD_END}(?:(?:,?\\s+|-)(20\\d\\d)\\b(?!:))?`;
   const monthFirst = `(?:\\b(${WEEKDAY}),?\\s+)?\\b(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\w:.]|\\s*[ap]\\.?m\\b|\\s*[-–]\\s*\\d)(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
   const iso = `${BEFORE}(20\\d\\d)-(\\d\\d)-(\\d\\d)\\b`;
   // "5.3." and "5.3.2027" are the day first wherever they are written, and their last point tells them from 14.30. "5/3" goes by the
   // person, unless only one way round is a day; "24/7" and "1/2 day" are no dates.
-  const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(20\\d\\d\\b)?(?![\\d.])`;
+  // Before a clock time "5.3 14:00" is one without its last point.
+  const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})(?:\\.(20\\d\\d\\b)?(?![\\d.])|(?=\\s+(?:at\\s+)?\\d{1,2}:\\d\\d\\b))`;
+  // "02-01-2027" goes by the person as "02/01/2027" does. Without its year it is a stretch of numbers.
+  const dashed = `(?:\\b(${WEEKDAY}),?\\s+)?${BEFORE}(\\d{1,2})-(\\d{1,2})-(20\\d\\d)(?![\\w-])`;
   const slashed = `(?:\\b(${WEEKDAY}),?\\s+)?${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d|[23]\\d))?(?![\\w/])${UNITS}`;
   const dateOf = (d: string | undefined, m: string | undefined, year: string | undefined, weekday?: string): DayRef | null => dated(weekday, d, MONTH_INDEX[Number(m) - 1], year?.length === 2 ? `20${year}` : year);
   /** "5/2" one way round or the other: as this person writes it, unless a weekday beside it ("Fri 5/2") is right only for the other. */
@@ -424,9 +436,6 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     const right = (x: DayRef | null | undefined): boolean => x?.on === "date" && x.weekday === new Date(dateFrom(x, today) ?? 0).getDay();
     return other && right(other) && !right(one) ? other : one;
   };
-  // "On the 1st", "the 1st of every month": a day with no month. "The 3rd floor" is no day, so what follows has to end it.
-  const nth = "(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)", ofMonth = `\\s+of(?:\\s+the\\s+month\\b|\\s*${CUT})`;
-  const dayEnds = `(?=\\s*(?:$|[,.;!?${CUT}]|(?:at|for|from|with|in)\\b|@|\\d{1,2}(?:[:.]\\d\\d|\\s*[ap]\\.?m\\b)))`;
   /** Reads a day after `before`, or gives up: dates first, then words for a day, then weekdays. */
   const cutDay = (before: string, put: string, set: (r: DayRef) => void): boolean => {
     const day = (r: DayRef | null): string | null => { if (!r) return null; set(r); return put; };
@@ -436,9 +445,12 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
       || cut(`${before}${ofDay}`, ([w, d, mo, y]) => day(dated(w, d, mo, y)))
       || cut(`${before}${monthFirst}`, ([w, mo, d, y]) => day(dated(w, d, mo, y)))
       || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(dateOf(d, m, y)))
+        || cut(`${before}${dashed}`, ([w, a, b, y]) => day(slashedDay(w, a, b, y)))
         || cut(`${before}${slashed}`, ([w, a, b, y]) => day(slashedDay(w, a, b, y)))))
       || cut(`${before === ON ? "(?:\\b(?:on|starting|beginning|from)\\s+)+" : before}${nth}(?:${ofMonth})?${dayEnds}`, ([n]) => day(ofAnyMonth(n)))
       || cut(`${before}${nth}${ofMonth}`, ([n]) => day(ofAnyMonth(n)))
+      // "Every month on the 15th pay the rent": what comes back every month names its day, whatever follows it.
+      || (before === ON && repeat === "monthly" && cut(`\\bon\\s+${nth}${WORD_END}(?!\\s+(?:floor|level|street|avenue)\\b)`, ([n]) => day(ofAnyMonth(n))))
       || cut(`${before}(?:\\bthe\\s+)?\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
       || cut(`${before}\\b(?:tomorrow|tmrw)${WORD_END}${PART}`, ([p]) => word(1, p))
       || cut(`${before}\\btonight${WORD_END}`, () => word(0, "evening"))
@@ -506,12 +518,12 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (comesOn !== null) cut(`\\b(?:on\\s+)?(${WEEKDAY})${WORD_END}`, ([word = ""]) => (weekdayOf(word) === comesOn ? CUT : null));
   } else if (!cutWeekday(often ? "(?:\\b(?:starting|beginning|from)\\s+(?:on\\s+)?)" : ON, DAY, setDay) && !often) {
     // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.
-    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|months?)))\\b(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
+    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(\\d{1,3}(?:\\.\\d{1,2})?|an?|two|three|half\\s+an)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN}|days?|weeks?|fortnights?|months?)(?:(?:['’]s?)?\\s+time\\b)?))(?![\\w'’])(?!\\s+(?:to|of)\\b)`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, unit = ""]) => {
       const half = /^half/i.test(n), u = unit.toLowerCase();
       const many = half ? 0.5 : count(n);
-      if (/^(?:d|w|mo)/.test(u)) {
+      if (/^(?:d|w|f|mo)/.test(u)) {
         if (!Number.isInteger(many)) return null;
-        ref = { on: "day", at: u.startsWith("mo") ? addMonths(today, many) : addDays(today, many * (u.startsWith("w") ? 7 : 1)) };
+        ref = { on: "day", at: u.startsWith("mo") ? addMonths(today, many) : addDays(today, many * (u.startsWith("w") ? 7 : u.startsWith("f") ? 14 : 1)) };
         return DAY;
       }
       const minutes = many * (hours ?? clockHours ? 60 : 1) + Number(more ?? 0) + (plusHalf ? 30 : 0);
@@ -619,6 +631,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     if (passed(day)) day = addDays(day, 7);
     if (chosen.next && startOfWeek(day, weekStart) === startOfWeek(now, weekStart)) notes.push(`“Next ${longDay.format(day)}” is read as the first one coming. For the one after, type its date.`);
   }
+  // Midnight of today is over the whole day long: "31 Dec midnight", typed that day, is the one still to come.
+  if (day === today && nightOf(day) === today && start === 0 && chosen !== null && repeat === "none") day = addDays(day, 1);
   const unread = chosen === null && start !== null ? (UNREAD.exec(text) ?? OTHER_DAY.exec(text))?.[0] : undefined;
   if (unread) notes.push(`“${unread}” ${NO_DAY}`);
   if (day !== null && day < today) notes.push("That day has already passed.");

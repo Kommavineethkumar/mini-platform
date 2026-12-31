@@ -1,0 +1,1 @@
+minor: Type an event reads more ways to name a day: “every 31st”, “a week from Friday”, “Friday week”, “in a fortnight”, “2-Jan”, “02-01-2027” and “this weekend”, and midnight typed on the day itself is the one still to come
