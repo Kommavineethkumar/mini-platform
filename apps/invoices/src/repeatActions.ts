@@ -200,8 +200,8 @@ export function repeatActions({ blank, count, keepClient, around, pick, newId, u
         if (missing) throw refuse(missing);
         const name = r.template.client.name, due = dueNow(r, now).length;
         if (!was && assists(ctx)) {
-          const same = (x: Repeat): string => JSON.stringify([x.every, x.unit, x.first, x.day, x.endOn, x.endAfter, x.template, x.dueEndOfNextMonth ?? x.dueDays]), there = repeats.all.find((x) => same(x) === same(r));
-          if (there) return { repeat: repeatOut(there, d, now), made: [], message: `An invoice for ${name} repeats like that already.`, already: true, undo: null };
+          const same = (x: Repeat): string => JSON.stringify([x.every, x.unit, x.first, x.day, x.endOn, x.endAfter, x.template, x.dueEndOfNextMonth ?? x.dueDays]), there = repeats.all.find((x) => !x.ended && same(x) === same(r));
+          if (there) return { repeat: repeatOut(there, d, now), made: [], message: `An invoice for ${name} repeats like that already${there.paused && nextOf(there) ? ", but it is paused" : ""}.`, already: true, undo: null };
         }
         if (due > CATCH_UP && !was) throw refuse(`It would make ${due} drafts at once. Choose a later first date.`);
         if (!was || content.client !== undefined || content.clientAddress !== undefined) keepClient(d, asInvoice(r.template, now, 1));
