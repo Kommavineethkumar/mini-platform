@@ -25,3 +25,12 @@ it("Helpers: quarters of an hour are added up as they are, also past midnight", 
   await by.press("Who helped");
   expect(by.text("#thanks")).toContain("1 time \u00b7 3.25 hours");
 }));
+
+it("Branch shifts: hours nobody is planned for stay under Needs somebody when the shift before them is over", () => at("2026-12-31T15:00", shifts, async (by) => {
+  const b = by.kept.branches!.add({ name: "Centre", opens: "07:30", closes: "20:00" });
+  by.kept.shifts!.add({ what: "Open", branch: b.id, who: "Ana Costa", starts: "2026-12-31T07:30", until: "13:30" });
+  await drawn();
+  expect(by.text("#sheet .gap")).toMatch(/^Nobody 1:30/);
+  await by.press("Needs somebody (1)");
+  expect(by.text("#open")).toContain("Nobody is planned at Centre");
+}));
