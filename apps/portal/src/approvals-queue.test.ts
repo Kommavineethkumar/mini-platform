@@ -537,6 +537,9 @@ describe("queue helpers", () => {
     expect(waitingLine({ ...c, listings: 0, devices: 0 }, "known", "agent")).toBe("1 waiting.");
     const none = { listings: 0, agent: 0, devices: 0, joint: 0, project: 0 };
     expect(waitingLine(none)).toBe("Nothing waiting.");
+    // Who asks to join a workspace waits too, beside the queue.
+    expect(waitingLine(none, "known", undefined, 1)).toBe("1 waiting.");
+    expect(waitingLine(c, "known", "devices", 1)).toBe("1 device of 5 waiting.");
     // Nothing is not said before it is known.
     expect(waitingLine(none, "checking")).toBe("Checking what is waiting…");
     expect(waitingLine(c, "checking")).toBe("4 waiting.");
