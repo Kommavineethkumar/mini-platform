@@ -101,3 +101,13 @@ it.each([["Rooms", rooms, "rooms"], ["Shared machines", machines, "machines"]] a
   await by.open("uses", next.id);
   expect(by.text("#one")).toContain("Hall is out of use");
 }));
+
+it("Rooms: a booking over midnight stands under the next day of the week as well, also into the new year", { timeout: 30_000 }, () => use(rooms, async (by) => {
+  const hall = by.kept.rooms?.add({ name: "Hall" }) as Row, d = new Date(), monday = -((d.getDay() + 6) % 7);
+  by.kept.uses?.add({ what: "Party", room: hall.id, starts: `${day(monday + 3)}T22:00`, until: "02:00" });
+  by.kept.uses?.add({ what: "Dinner", room: hall.id, starts: `${day(monday + 5)}T21:00`, until: "00:00" });
+  await by.press("Week");
+  const cells = by.every("#sheet td").slice(1).map((el) => el.textContent ?? "");
+  expect(cells.map((x) => /Party|Dinner/.exec(x)?.[0] ?? "")).toEqual(["", "", "", "Party", "Party", "Dinner", ""]);
+  expect(cells[4]).toMatch(/^Until 2\s?AM/);
+}));
