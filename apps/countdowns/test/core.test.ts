@@ -81,6 +81,8 @@ describe("a line in plain words", () => {
     const at = (line: string) => { const r = read(line); return [r?.name, r?.date]; };
     expect(["Exam 14/3/27", "Dad's birthday 14/3/58", "Exam 14.3.27", "Exam 3/4/27"].map(at)).toEqual([["Exam", "2027-03-14"], ["Dad's birthday", "1958-03-14"], ["Exam", "2027-03-14"], ["Exam 3/4/27", ""]]);
     expect(["Exam 3.4.", "Exam am 14. 3. 9:30", "Version 14.3 party 5 May"].map((l) => at(l)[1])).toEqual(["2027-04-03", "2027-03-14", "2027-05-05"]);
+    // A heading or a number of a version is no day.
+    expect(["1.2. Prices and dates", "Release of 1.2. tomorrow", "Read 3.2. by Friday", "Chapter 2.2.30"].map((l) => at(l)[1])).toEqual(["", "2026-12-25", "2026-12-25", ""]);
   });
   it("reads Christmas and New Year with a year, and an hour written 17h or 17.30", () => {
     const at = (line: string) => { const r = readLine(line, "2026-12-31"); return [r?.name, r?.date, r?.time]; };

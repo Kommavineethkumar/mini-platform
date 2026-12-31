@@ -25,8 +25,8 @@ const DAYS_APART = re(`${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}${TO}${DAY_NO}(?:\
 const MONTHS_APART = re(`${MONTH}\\s+${DAY_NO}${YEAR}${TO}${MONTH}\\s+${DAY_NO}${YEAR}`);
 /** "25/12" is one day in every country. "24/7" is none. */
 const SLASHED_SHORT = re("(?<!\\d[/.])(?!24/7)(\\d{1,2})/(\\d{1,2})(?![/.]\\d)");
-/** "14.3.", with a full stop after the month too, is the day first wherever it is written. */
-const DOTTED = re("(?<!\\d\\.)(\\d{1,2})\\.\\s?(\\d{1,2})\\.(?!\\d)");
+/** "14.3.", with a full stop after the month too, is the day first wherever it is written. Before other words it is a heading: "1.2. Prices". */
+const DOTTED = re("(?<!\\d\\.)(\\d{1,2})\\.\\s?(\\d{1,2})\\.(?=\\s*(?:$|,|at\\b|\\d{1,2}:\\d\\d))");
 const THE_DAY = re("on\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)|the\\s+(\\d{1,2})(?:st|nd|rd|th)$");
 const LEFT = /^(\d{1,4}|a|an|one)\s+(day|week|month|year)s?\s+(?:until|till)\s+/i;
 /** A weekday said beside its date: "Fri 8 Jan". In "Good Friday 26 March" it is the name. */
@@ -136,8 +136,7 @@ export function readLine(line: string, today: string): Read | null {
     [DAY_MONTH, (m) => at(m[3], monthNo(m[2] ?? ""), m[1])],
     [MONTH_DAY, (m) => at(m[3], monthNo(m[1] ?? ""), m[2])],
     // 3/4/2027 is two different days in two countries, so only one that can be read one way counts.
-    [SLASHED, (m) => { const a = Number(m[1]), b = Number(m[2]), y = fullYear(m[3] ?? "", now); return a > 12 || a === b ? at(y, b, m[1]) : b > 12 ? at(y, a, m[2]) : ""; }],
-    [DOTTED, (m) => at(undefined, Number(m[2]), m[1])],
+    [SLASHED, (m) => { const a = Number(m[1]), b = Number(m[2]), y = fullYear(m[3] ?? "", now); /* "2.2.30" may be a chapter. */ if (m[3]?.length === 2 && a <= 12 && m[0].includes(".")) return ""; return a > 12 || a === b ? at(y, b, m[1]) : b > 12 ? at(y, a, m[2]) : ""; }],
     [SLASHED_SHORT, (m) => { const a = Number(m[1]), b = Number(m[2]); return a > 12 || a === b ? at(undefined, b, m[1]) : b > 12 ? at(undefined, a, m[2]) : ""; }],
     [LEFT, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
     [IN, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
@@ -145,6 +144,7 @@ export function readLine(line: string, today: string): Read | null {
     [NEAR, (m) => addDays(today, { today: 0, tonight: 0, tomorrow: 1, yesterday: -1 }[(m[1] ?? "").toLowerCase()] ?? 0)],
     [THE_DAY, (m) => { const d = Number(m[1] ?? m[2]), [y, mo, now] = parts(today); for (let i = d < now ? 1 : 0; d && i < 4; i++) { const day = addMonths(dayOf(y, mo, 1), i).slice(0, 8) + pad(d); if (isDay(day)) return day; } return ""; }],
     [NEXT_WEEKDAY, (m) => addDays(today, (WEEKDAYS.findIndex((d) => d.slice(0, 3).toLowerCase() === (m[1] ?? "").toLowerCase()) - weekdayOf(today) + 7) % 7 || 7)],
+    [DOTTED, (m) => at(undefined, Number(m[2]), m[1])],
   ];
   for (const [what, day] of tries) {
     const m = what.exec(text);
