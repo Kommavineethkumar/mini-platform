@@ -281,7 +281,7 @@ function helpedOnes() {
   }
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
-const hoursWords = (h) => h && count(Math.round(h * 10) / 10, "hour");
+const hoursWords = (h) => h && count(Math.round(h * 100) / 100, "hour");
 /** What was for the same thing goes together, so a whole day can be planned again. */
 function drawHelped() {
   const people = helpedOnes(), over = rows("jobs").filter(isOver).sort((a, b) => inTime(b, a)), groups = partsBy(over, (j) => (j.for ? j.for.trim().toLowerCase() : j.id));

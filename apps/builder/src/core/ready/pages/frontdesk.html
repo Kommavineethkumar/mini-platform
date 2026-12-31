@@ -112,10 +112,10 @@ function isFor(j, date) {
 const partOf = (j) => Math.max(0, DAILY.indexOf(j.part));
 const jobs = () => once("in order", () => rows("jobs").sort((a, b) => partOf(a) - partOf(b) || (a.by || "99").localeCompare(b.by || "99") || a.createdAt - b.createdAt));
 const isLate = (j, date) => !ticksOf(j, date).length && (date < today() || (date === today() && !!j.by && timeOf(new Date()).slice(11) > j.by && (j.demo || timeOf(new Date(j.createdAt)) < `${date}T${j.by}`)));
-/** Takes the job as not done; with `id` only that one's tick, as a teammate may have ticked it too. */
+/** Takes the job as not done; with `id` only that one's tick, as a teammate may have ticked it too. Undo has who did it, and when. */
 function untick(j, date, id) {
   const own = ticksOf(j, date).filter(({ r }) => (!id || r.id === id) && may("edit", "ticks", r.id)).map(({ r }) => [r.id, { days: r.days.split("\n").filter((x) => !x.startsWith(`${date.slice(8)} `)).join("\n") }]);
-  if (own.length) changeAll("ticks", own);
+  if (own.length) changeAll("ticks", own, !id && `Not done: ${short(j.job)}`);
 }
 function tick(j, date) {
   if (ticksOf(j, date).length) return untick(j, date);

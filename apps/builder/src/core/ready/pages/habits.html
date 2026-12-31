@@ -96,8 +96,8 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
     <p class="example" id="example" hidden><span>These are examples with a few made-up weeks. Press one to see what happens.</span><button class="button" type="button" id="own">Start my own</button></p>
     <div class="panel hero" id="hero">
       <div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"></circle><circle class="fill" id="fill" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"></circle></svg><div><strong id="done"></strong><span class="sub">done</span></div></div>
-      <div class="grow"><h2 id="day-name"></h2><div class="week" id="week" role="group" aria-label="The last seven days"></div>
-        <div class="pause"><span class="sub" id="pause-said" hidden></span><button class="button quiet" type="button" id="pause">Take a break</button><button class="button quiet" type="button" id="pause-end" hidden>End the break</button></div></div>
+      <div class="grow"><h2 id="day-name"></h2><div class="week" id="week" role="group" aria-label="Seven days"></div>
+        <div class="pause"><button class="button quiet" type="button" id="earlier">Week before</button><button class="button quiet" type="button" id="later" hidden>Week after</button><span class="sub" id="pause-said" hidden></span><button class="button quiet" type="button" id="pause">Take a break</button><button class="button quiet" type="button" id="pause-end" hidden>End the break</button></div></div>
     </div>
     <div class="habits" id="habits"></div>
     <div class="panel empty" id="none" hidden><h2>What would you like to do more often?</h2><p>Start with one small thing. You can add more later.</p><button class="button primary" type="button" id="first">Add a habit</button></div>
@@ -130,7 +130,7 @@ const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0")
 const at = (day) => new Date(`${day}T12:00`);
 const move = (day, n) => { const d = at(day); d.setDate(d.getDate() + n); return dayOf(d); };
 const today = () => dayOf(new Date());
-const longDay = (day) => (day === today() ? "Today" : day === move(today(), -1) ? "Yesterday" : at(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+const longDay = (day) => (day === today() ? "Today" : day === move(today(), -1) ? "Yesterday" : at(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", ...(day.slice(0, 4) === today().slice(0, 4) ? {} : { year: "numeric" }) }));
 /** The day a week begins on: Monday, so a week is the same for everyone who shares this. */
 const weekOf = (day) => move(day, -((at(day).getDay() + 6) % 7));
 
@@ -224,7 +224,10 @@ function drawDay() {
   $("fill").setAttribute("stroke-dashoffset", String(100 - part * 100));
   $("fill").style.visibility = n ? "visible" : "hidden";
   $("day-name").textContent = own.length && n === own.length ? `${longDay(day)}, all done` : longDay(day);
-  $("week").replaceChildren(...Array.from({ length: 7 }, (_, i) => move(today(), i - 6)).map((d) => {
+  // The seven days up to today, or as many weeks before as the chosen day is back.
+  const weeks = Math.floor(Math.round((at(today()) - at(day)) / 864e5) / 7);
+  $("later").hidden = !weeks;
+  $("week").replaceChildren(...Array.from({ length: 7 }, (_, i) => move(today(), i - 6 - 7 * weeks)).map((d) => {
     const all = habits.filter((h) => live(h, d)), of = all.filter((h) => h.days[d]).length, off = pauseOn(d) && !of;
     return el("button", { type: "button", class: off ? "rest" : null, "aria-pressed": String(d === day), "aria-label": `${longDay(d)}, ${of} of ${all.length} done${pauseOn(d) ? ", on a break" : ""}`, onclick: () => { day = d; draw(); $("week").querySelector('[aria-pressed="true"]').focus(); } },
       el("span", null, at(d).toLocaleDateString(undefined, { weekday: "short" })), el("i", { "data-day": String(at(d).getDate()), style: `--part:${all.length ? Math.round(of / all.length * 100) : 0}` }));
@@ -241,6 +244,9 @@ function drawDay() {
       r.n > 1 ? el("span", { class: "run" }, el("strong", null, String(r.n)), el("span", { class: "sub" }, `${r.words} in a row`)) : "");
   }));
 }
+
+/** What was done more than a week ago can still be ticked, as after a journey. */
+for (const [id, by] of [["earlier", -7], ["later", 7]]) $(id).addEventListener("click", () => { day = move(day, by); draw(); if ($(id).hidden) $("week").querySelector('[aria-pressed="true"]').focus(); });
 
 // ---- A break: ill, or on holiday -------------------------------------------------------------------
 const shortDay = (d) => at(d).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: "numeric" }) });

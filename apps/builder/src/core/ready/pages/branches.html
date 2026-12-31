@@ -100,7 +100,7 @@ const CHECK = {
 //together
 
 // ---- What is where ----
-const said = (n) => written(+n.toFixed(2));
+const said = (n) => written(+n.toFixed(2) || 0);
 const branches = () => once("by age", () => rows("branches").sort((a, b) => a.createdAt - b.createdAt));
 const items = () => once("by kind", () => rows("items").sort((a, b) => a.kind.localeCompare(b.kind) || a.item.localeCompare(b.item)));
 const branchName = (id) => get("branches", id)?.name || "a branch that is gone";
@@ -111,7 +111,8 @@ const seen = () => branches().filter((b) => !here() || b.id === here());
 let now = null;
 function work() {
   const has = new Map(), sent = new Map(rows("moves").map((r) => [r.id, r])), coming = new Map(), lots = new Map(), arrived = new Map(), off = new Map(), taken = new Set();
-  const put = (map, at, n) => map.set(at, (map.get(at) || 0) + n);
+  // 0.3 kg less 0.1 and 0.2 is none, and not a hair below it.
+  const exact = (n) => Math.round(n * 1e6) / 1e6 || 0, put = (map, at, n) => map.set(at, exact((map.get(at) || 0) + n));
   const all = [...rows("moves").map((r) => ({ r })), ...rows("arrivals").map((r) => ({ r, move: sent.get(r.move) }))].sort((a, b) => a.r.createdAt - b.r.createdAt);
   for (const { r, move = r } of all) {
     if (r.source) { if (taken.has(r.source)) continue; taken.add(r.source); }
@@ -120,7 +121,7 @@ function work() {
       if (move === r || arrived.has(move.id)) continue;
       arrived.set(move.id, r);
     } else if (r.what === "Counted") {
-      if (has.has(at)) off.set(r.id, r.amount - has.get(at));
+      if (has.has(at)) off.set(r.id, exact(r.amount - has.get(at)));
       has.set(at, 0);
     }
     put(has, at, came || r.what === "Came in" || r.what === "Counted" ? r.amount : -r.amount);
@@ -129,8 +130,8 @@ function work() {
       lots.set(at, here.sort((x, y) => x.best.localeCompare(y.best)));
     }
     // The lots add up to no more than there is: what went out was of the oldest.
-    let over = here.reduce((n, x) => n + x.n, 0) - has.get(at);
-    for (const x of here) { const n = Math.max(0, Math.min(x.n, over)); x.n -= n; over -= n; }
+    let over = exact(here.reduce((n, x) => n + x.n, 0) - has.get(at));
+    for (const x of here) { const n = Math.max(0, Math.min(x.n, over)); x.n = exact(x.n - n); over = exact(over - n); }
   }
   const way = all.filter(({ r }) => r.what === "Sent" && !arrived.has(r.id)).map(({ r }) => r);
   for (const r of way) put(coming, `${r.item} ${r.to}`, r.amount);

@@ -328,10 +328,10 @@ function tallyOf(g, key) {
 }
 /** The days with a mark for someone who is in the group now, oldest first. */
 const markedDays = (g) => Object.keys(g.days).filter((k) => g.people.some((p) => g.days[k].m[p.id])).sort();
-/** One person over some days: how often each mark, and here out of the days that count. */
+/** One person over some days: how often each mark, and here out of the days that count. A day ahead, marked away for a holiday, is not one yet. */
 function figuresOf(g, p, keys) {
   const t = { h: 0, l: 0, a: 0, e: 0 };
-  for (const k of keys) { const m = g.days[k].m[p.id]; if (m) t[m] += 1; }
+  for (const k of keys) { const m = g.days[k].m[p.id]; if (m && k <= today()) t[m] += 1; }
   return { ...t, here: t.h + t.l, of: t.h + t.l + t.a };
 }
 /** How many times in a row a person was away up to now. An excused day neither counts nor ends it. */
@@ -479,8 +479,8 @@ $("text-close").addEventListener("click", () => closeBox($("text-out")));
 // ---- Past weeks ------------------------------------------------------------------------------
 
 const monthWords = (month) => asDate(`${month}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-/** The marked days of the time that is chosen: some weeks back, one month ("2026-12") or all. */
-const shownDays = (g) => (span.includes("-") ? markedDays(g).filter((k) => k.startsWith(span)) : markedDays(g).filter((k) => k >= (Number(span) ? move(today(), -Number(span)) : "")));
+/** The marked days of the time that is chosen: some weeks up to today, so four of each weekday in four, one month ("2026-12") or all. */
+const shownDays = (g) => (span.includes("-") ? markedDays(g).filter((k) => k.startsWith(span)) : markedDays(g).filter((k) => !Number(span) || (k > move(today(), -Number(span)) && k <= today())));
 const spanWords = (keys) => (span.includes("-") ? monthWords(span) : `${asDate(keys[0]).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} to ${asDate(keys.at(-1)).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`);
 /** For paper: how often each was here, then a list for each month, as a wide one fits on no page. */
 function paper(g, keys) {
@@ -672,7 +672,7 @@ mini.onOpen((r, table) => {
 TABLES.groups.examples([{ id: "choir", name: "Tuesday choir" }]);
 const singers = ["Amina", "Ben", "Chloe", "Daniel", "Elif", "Farid", "Grace", "Hugo", "Ines"];
 TABLES.people.examples(singers.map((name, n) => ({ id: `p${n}`, name, group: "choir", place: n + 1 })));
-const behind = [8, 7, 6, 5, 4, 3, 2, 1].map((i) => [i, move(today(), -Math.round(i * 3.5))]);
+const behind = [8, 7, 6, 5, 4, 3, 2, 1].map((i) => [i, move(today(), 1 - Math.round(i * 3.5))]);
 TABLES.months.examples(singers.flatMap((_, n) => [...new Set(behind.map(([, k]) => k.slice(0, 7)))].map((month) => ({ person: `p${n}`, month,
   marks: behind.filter(([, k]) => k.startsWith(month)).map(([i, k]) => `${Number(k.slice(8))} ${n === 5 && i <= 3 ? "Away" : (n * 3 + i) % 11 === 0 ? "Late" : (n * 5 + i * 3) % 17 === 0 ? "Excused" : (n + i * 7) % 19 === 0 ? "Away" : "Here"}${i === 2 && n === 4 ? ": Left at four" : ""}`).join("\n") }))));
 TABLES.days.examples([{ group: "choir", day: behind[7][1], note: "Began with the new song" }]);

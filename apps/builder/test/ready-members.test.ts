@@ -2,6 +2,7 @@
 // Members and fees as the leaders of a club use it: who has to pay for the term, ticked off as they do.
 import { expect, it } from "vitest";
 import { makeReady } from "../src/core/ready";
+import { day, desk } from "./readyDesk";
 import { openApp } from "./smokeRun";
 
 const drawn = () => new Promise((r) => setTimeout(r, 20));
@@ -183,4 +184,29 @@ it("a tick taken off means not paid, also where the parts came to more than the 
   expect(p.list().join("|")).toMatch(/\$20 came in.*\$20/);
   await p.press("Undo");
   expect(p.text()).toContain("Everybody has paid for Winter");
+}));
+
+// Two leaders at the door, one of them with no connection: both ticks are kept, and the fee came in twice.
+it("counts a fee once that two leaders ticked at once, and one press takes both ticks off", () => desk("members", async (by) => {
+  const term = by.kept.terms!.add({ name: "Winter", starts: day(-3), fee: 40 }), ida = by.kept.members!.add({ name: "Ida Moss", state: "Member", joined: day(-300) });
+  await drawn();
+  await by.press("Fees");
+  const box = () => by.win.document.querySelector('[aria-label="Paid: Ida Moss"]') as unknown as HTMLElement;
+  box().click();
+  await drawn();
+  const mine = by.kept.payments!.all().find((p) => p.member === ida.id) as Record<string, unknown>, { id: _id, createdAt: _at, updatedAt: _then, ...same } = mine;
+  // What the other one's tick keeps, as it comes in.
+  by.kept.payments!.add(same);
+  await by.press("Terms");
+  await by.open("Winter");
+  expect(by.text("main")).toMatch(/Came in\$40Still to come\$0/);
+  expect(by.text("main")).toContain("ticked twice, counts once");
+  // One that somebody writes down beside it is money that came in.
+  by.kept.payments!.add({ member: ida.id, term: term.id, amount: 5, paidOn: day(0) });
+  await drawn();
+  expect(by.text("main")).toMatch(/Came in\$45/);
+  await by.press("Fees");
+  box().click();
+  await drawn();
+  expect(by.kept.payments!.all().filter((p) => p.member === ida.id)).toHaveLength(0);
 }));

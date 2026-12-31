@@ -200,3 +200,14 @@ describe("Matches", () => {
     }, { people: ["Asha Rao"] });
   });
 });
+
+// The heading counted twelve months and the list below it every year, so the two did not agree and nothing said why.
+it("says that what was won and lost is of the last twelve months, once there is more", { timeout: 60_000 }, () => use(async (by) => {
+  by.kept.matches.add({ title: "Harbour v Quay", at: `${day(-20)}T10:00`, state: "On", us: 2, them: 1 });
+  await by.press("Played");
+  expect(by.text("#tally")).toBe("1 won · 0 lost");
+  by.kept.matches.add({ title: "Harbour v Mill", at: `${day(-400)}T10:00`, state: "On", us: 0, them: 1 });
+  await drawn();
+  expect(by.text("#results li")).toContain("Harbour v Mill");
+  expect(by.text("#tally")).toBe("1 won · 0 lost in the last twelve months");
+}));

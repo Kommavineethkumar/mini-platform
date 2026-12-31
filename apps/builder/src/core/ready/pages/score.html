@@ -441,7 +441,7 @@ function drawRace(game) {
     const node = old.get(p.id) || el("div", { class: "lane-row", role: "listitem", "data-id": p.id }, el("div", { class: "lane-name" }), el("strong", { class: "lane-total digits" }), el("div", { class: "track", "aria-hidden": "true" }, el("i"), disc(p, ""), el("b")));
     node.setAttribute("style", colour(p));
     node.toggleAttribute("data-best", best);
-    node.children[0].replaceChildren(el("span", { class: "short" }, p.name), best && el("span", { class: "tag" }, game.ended ? "Won" : "Leads"));
+    node.children[0].replaceChildren(el("span", { class: "short" }, p.name), ...(best ? [el("span", { class: "tag" }, game.ended ? "Won" : "Leads")] : []));
     node.children[1].textContent = show(row.total);
     const [fill, counter, goal] = node.children[2].children;
     fill.style.setProperty("--at", at(row.total));
