@@ -626,6 +626,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 @media (forced-colors: active) { .ed-cmp pre { border: 1px solid CanvasText; } }
 .ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Longer ones: what differs, in a box of its own. */
+.ed-cmp-sum { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.ed-cmp-sum .del { color: var(--danger-ink); }
+.ed-cmp-sum .add { color: var(--ok-ink); }
+.ed.ed-cmp-long { display: block; height: auto; min-height: 0; max-height: 48vh; overflow: auto; background: var(--cover); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.ed.ed-cmp-long > p { margin: 0; padding: var(--sp-25) var(--sp-3); color: var(--muted); }
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }
 
 /* Pre-mended (STA-17): a failed save as the three-part card, above the open file (saveFailure.ts). */

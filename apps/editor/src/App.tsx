@@ -171,6 +171,7 @@ import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine
 const LazyLookSheet = lazyModule(() => import("./codelook/LookSheet").then((m) => m.LookSheet));
 const LazyFilePicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.FilePicture));
 const LazySvgPicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.SvgPicture));
+const LazyDiskCompare = lazyModule(() => import("./DiskCompare").then((m) => m.DiskCompare));
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 /** The same file in another project (Labs, ./desk): loads the first time the two are compared. */
 const LazyTwinDiff = lazyModule(() => import("./desk/TwinDiff").then((m) => m.TwinDiff));
@@ -3860,15 +3861,7 @@ export function App() {
       {diskReview && (
         <Dialog title="Compare disk version and draft" sub={diskReview.path} width={760} onClose={() => setDiskReview(null)}
           footer={<><Button onClick={() => setDiskReview(null)}>Back to draft</Button><Button onClick={saveOver}>Save your draft over it</Button></>}>
-          <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
-          <div class="ed-cmp">
-            <section aria-label="Disk version"><h3>On disk</h3>
-              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
-              <pre tabIndex={0}>{diskShownText}</pre></section>
-            <section aria-label="Your draft"><h3>Your draft</h3>
-              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it */}
-              <pre tabIndex={0}>{diskReview.draft}</pre></section>
-          </div>
+          <LazyDiskCompare disk={diskShownText} draft={diskReview.draft} />
         </Dialog>
       )}
       {together.desk?.snap.dialog && <LazyTogetherDialog desk={together.desk} />}

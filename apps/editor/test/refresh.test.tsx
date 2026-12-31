@@ -287,6 +287,26 @@ it("checks disk contents immediately before saving even when no change was annou
   expect(root.textContent).toContain("Save a copy");
 });
 
+it("shows only what differs between two long versions", async () => {
+  const long = Array.from({ length: 3000 }, (_, i) => `line ${i}`);
+  await click('.trow[title="a.txt"]');
+  disk["a.txt"] = { text: long.join("\n"), mtime: 2 }; await comeBack();
+  await vi.waitFor(() => expect(view().state.doc.lines).toBe(3000));
+  act(() => { view().dispatch({ changes: { from: 6, insert: "\nmine" } }); });
+  await flush();
+  disk["a.txt"] = { text: long.map((l, i) => (i === 2000 ? "theirs" : l)).join("\n"), mtime: 3 };
+  await comeBack();
+  const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await vi.waitFor(() => expect(btn("Compare versions")).toBeTruthy());
+  await act(async () => { btn("Compare versions")?.click(); });
+  const box = () => root.querySelector('[aria-label="What differs between the disk version and your draft"]');
+  await vi.waitFor(() => expect(box()).toBeTruthy());
+  const rows = (kind: string) => [...(box()?.querySelectorAll(`.dr.${kind} .tx`) ?? [])].map((r) => r.textContent);
+  expect([rows("add"), rows("del"), rows("ctx").length < 20]).toEqual([["mine", "line 2000"], ["theirs"], true]);
+  expect(root.querySelector(".ed-cmp-sum")?.textContent).toBe("− 1 line only on disk+ 2 lines only in your draft");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("compares the disk version, then preserves a newer disk change when Save is attempted", async () => {
   await click('.trow[title="a.txt"]');
   act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
