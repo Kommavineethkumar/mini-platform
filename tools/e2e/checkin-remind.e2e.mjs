@@ -1,26 +1,49 @@
-// "Remind me to check in" in Mini's own shell, against the real built packages and host: set it in the dialog, wait for the real
-// minute with Check-ins closed, answer the card at the top of Mini from another workspace, and Later. Takes about two minutes.
-// Written before main had its own reminder: in a workspace of one's own the reminder is now the line under Recent check-ins
-// (apps/checkin/src/OwnReminder.tsx), and this menu row and its card are a project's. Run it against a project, not the local workspace.
+// "Remind me to check in" of a project, in Mini's own shell, with one person on a real Portal: set it in the dialog, wait for the real
+// minute with Check-ins closed, answer the card at the top of Mini from another workspace, and Later. Takes about two minutes. (In a
+// workspace of one's own the reminder is the line under Recent check-ins, apps/checkin/src/OwnReminder.tsx.)
 // Run: node tools/e2e/checkin-remind.e2e.mjs --binary <mini>
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { chromium } from "playwright-core";
+import { chromePath } from "../chrome-path.mjs";
+import { loadTs } from "../team-window.mjs";
+import { argBinary, check, done, snap } from "./lib.mjs";
 
 const APP = "dev.mini.checkin", BOARD = "dev.mini.teamboard", FOCUS = "dev.mini.focus", RUN = "checkin.remind.run.v1";
-const t = await setup();
-const api = async (method, path, body, token = t.host.shellToken) => (await fetch(`${t.host.url}/api/v1${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })).json();
+if (argBinary()) process.env.MINI_E2E_BINARY = argBinary();
+const { team } = await loadTs("tools/e2e/two-people.ts");
+const t = await team({ people: ["Asha"], apps: [BOARD, FOCUS, APP], project: "Launch" });
+const me = t.of("Asha"), HOME = me.context, errors = [];
+const browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
+const api = me.call;
 const act = async (action, input = {}, context) => { const r = await api("POST", "/actions/invoke", { action, input, ...(context ? { context } : {}) }); assert.equal(r.status, "ok", JSON.stringify(r)); return r.output; };
 const until = async (fn, what, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 200)); } };
+/** The project's reminder is called after the project. */
+const ID = HOME.project.split("/").at(-1);
 const two = (n) => String(n).padStart(2, "0");
-const HOME = { workspace: t.host.workspaceId };
 const bar = (page) => page.frames().find((f) => !f.isDetached() && f.url().includes("/apps/dev.mini.island/")) ?? page;
+/** Check-ins in the project, in Mini's own shell. */
+const open = async ({ theme = "light", w = 1100, h = 640 } = {}) => {
+  await api("PUT", "/contexts/active", HOME);
+  await api("PUT", "/settings", { onboarding: { done: true }, appearance: theme });
+  const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, colorScheme: theme });
+  page.setDefaultTimeout(30_000); // long enough for a computer that is busy with other things
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await page.goto(`${me.url}/`);
+  const shown = () => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${APP}/`));
+  const ask = () => api("POST", "/views/open", { appId: APP, viewId: "main" });
+  await ask();
+  // A window that has only just come up is not listening yet: asked once more.
+  await until(async () => shown(), "Check-ins", 4000).catch(ask);
+  const frame = await until(async () => { const f = shown(); return f && (await f.getByRole("button", { name: "More", exact: true }).count()) ? f : null; }, "Check-ins", 30_000);
+  return { page, frame };
+};
 
 try {
-  for (const app of [BOARD, FOCUS, APP]) await t.host.install(app);
   for (const sample of (await act("teamboard.tasks.list.v1")).tasks) await act("teamboard.task.delete.v1", { id: sample.id });
-  for (const title of ["Send the numbers", "Fix the form", "Book the room"]) await act("teamboard.task.create.v1", { title, column: "Done" });
+  for (const title of ["Send the numbers", "Fix the form", "Book the room"]) await act("teamboard.task.create.v1", { title, column: "Done", assignee: "Asha" });
 
-  const { page, frame } = await t.open(APP, { shell: "Check-ins", w: 1100, h: 640, onPage: (p) => p.on("response", async (r) => { if (r.status() >= 400 && process.env.DEBUG) console.log(r.status(), r.url(), r.request().postData()?.slice(0, 300), (await r.text()).slice(0, 400)); }) });
+  const { page, frame } = await open();
   await check("by keyboard: the dialog says the choice back in words", async () => {
     await frame.getByRole("button", { name: "More", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -67,16 +90,16 @@ try {
     await snap(page, "written");
     assert.equal(await bar(page).getByRole("button", { name: "Write it" }).count(), 0, "the card is gone");
   });
-  const fire = () => act(RUN, { id: "own" }, HOME);
+  const fire = () => act(RUN, { id: ID }, HOME);
   await check("Later takes the card away and asks again in an hour", async () => {
     assert.equal((await fire()).shown, true);
     await bar(page).getByText("Time to check in").first().click();
     await bar(page).getByRole("button", { name: "Later" }).first().click();
     await page.getByText(/^Mini asks again at /).waitFor();
     await snap(page, "later");
-    const { token } = await api("POST", `/apps/${APP}/token`);
-    const { schedules } = await api("POST", "/cap/schedule/list", {}, token);
-    const again = schedules.find((s) => s.id === "again.own");
+    const { token } = await api("POST", `/apps/${APP}/token`, { context: HOME });
+    const { schedules } = await (await fetch(`${me.url}/api/v1/cap/schedule/list`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" })).json();
+    const again = schedules.find((s) => s.id === `again.${ID}`);
     assert.ok(Math.abs(again.nextAt - Date.now() - 3_600_000) < 120_000, JSON.stringify(again));
   });
   await check("a focus block holds it until the block ends", async () => {
@@ -104,7 +127,7 @@ try {
   await page.close();
 
   for (const [name, o] of [["dark", { w: 1100, theme: "dark" }], ["narrow", { w: 420 }], ["narrow-dark", { w: 420, theme: "dark" }]]) await check(`looks right: ${name}`, async () => {
-    const { page: p, frame: f } = await t.open(APP, { h: 640, ...o });
+    const { page: p, frame: f } = await open(o);
     await f.getByRole("button", { name: "More", exact: true }).click();
     await snap(p, `menu-${name}`);
     await f.getByRole("menuitem", { name: /^Remind me to check in/ }).click();
@@ -113,5 +136,5 @@ try {
     await snap(p, `dialog-${name}`);
     await p.close();
   });
-} finally { await t.close(); }
-done(t.errors.filter((e) => !/preload/.test(e))); // the shell's own style sheet hint, on every page
+} finally { await browser.close(); await t.end(); }
+done(errors);

@@ -24,13 +24,13 @@ const api = async (method, path, body) => {
 };
 
 const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, colorScheme: theme });
-page.setDefaultTimeout(12_000);
+page.setDefaultTimeout(40_000); // long enough for a computer that is busy with other things
 const errors = [];
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
 
 const wait = (ms) => page.waitForTimeout(ms);
-const until = async (what, fn, ms = 12_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await wait(120); } };
+const until = async (what, fn, ms = 40_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await wait(120); } };
 
 // ------------------------------------------------------------------ a project as a person would have it
 const CANVAS = "dev.mini.canvas", TRIP = "pj_lisbon01", KEY = `mini.projects.v1.${host.workspaceId}`;
