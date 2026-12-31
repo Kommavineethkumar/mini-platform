@@ -63,6 +63,13 @@ describe("the whole list", () => {
     const csv = await file(), before = csv.split("\r\n").map((l, i) => (i === 0 ? l.replace(",Thoughts", "") : l.replace(/,$/, ""))).join("\r\n");
     for (const text of [csv, before]) { const r = readList(text, "x.csv", {}, TODAY); expect("items" in r && r.items[0]).toMatchObject({ name: "Dune" }); expect("items" in r && r.items[0]).not.toHaveProperty("thoughts"); }
   });
+  it("keeps the thoughts of both when two titles have come to have one name", async () => {
+    for (const name of ["Dune", "Heat"]) { await run("watchread.add.v1", { name, kind: "book" }); await run("watchread.thoughts.add.v1", { name, text: `About ${name}`, again: { on: name === "Dune" ? "2026-12-20" : "2026-12-10" } }); }
+    const { titles } = await run("watchread.list.v1", {});
+    await run("watchread.update.v1", { id: titles.find((t) => t.name === "Heat")?.id ?? "", name: "Dune" });
+    const read = readList(await file(), "x.csv", {}, TODAY);
+    expect("items" in read && read.items.map((t) => t.thoughts?.map((x) => x.text))).toEqual([["About Heat", "About Dune"]]);
+  });
   it("goes on where an answer ended", async () => {
     await run("watchread.add.v1", { name: "Dune", kind: "book" });
     for (let i = 0; i < 5; i++) await run("watchread.thoughts.add.v1", { name: "Dune", text: `T${i}` });

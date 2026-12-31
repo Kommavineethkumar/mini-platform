@@ -174,7 +174,10 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     const twin = shelf.find(g);
     if (!twin) { shelf.add(g); out.items.push(g); return; }
     joined++;
-    if (g.thoughts && !twin.thoughts) twin.thoughts = g.thoughts;
+    if (g.thoughts) {
+      const both = [...(twin.thoughts ?? []), ...g.thoughts].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+      twin.thoughts = both.slice(0, THOUGHTS_MAX); thoughtsCut += both.length - twin.thoughts.length;
+    }
     if (twin.state === "finished" && g.state === "finished") {
       const days = [...new Set([...(twin.before ?? []), ...(g.before ?? []), twin.ended, g.ended].filter((d): d is string => !!d))].sort(), last = days.pop();
       if (g.ended && g.ended === last && g.verdict) twin.verdict = g.verdict;
