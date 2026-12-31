@@ -9,8 +9,9 @@ afterEach(() => { vi.useRealTimers(); });
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const settle = () => new Promise((r) => setTimeout(r, 20));
+const there = async (_url: string, _init?: RequestInit) => answer(200, { snapshot: snapshot() });
 function phone() {
-  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer(200, { snapshot: snapshot() }));
+  const fetch = vi.fn(there);
   const env: LinkEnv = { fetch, location: { pathname: "/remote/rs_1", search: "", hash: "" }, storage: [{ getItem: () => JSON.stringify({ clientToken: "held", deviceId: "d1" }), setItem: () => {}, removeItem: () => {} }] };
   const source = createLinkSource({ sessionId: "rs_1", apiBase: "/s/rs_1", via: "direct" }, env);
   return { fetch, source, stop: source.start({ snapshot: () => {}, state: () => {} }) };
@@ -22,8 +23,9 @@ describe("a press that does not get through", () => {
   it("says so in plain words, not the browser's", async () => {
     const t = phone();
     await settle();
-    t.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    t.fetch.mockRejectedValue(new TypeError("Failed to fetch"));
     expect((await press(t.source)).error?.message).toMatch(/^Can't reach your computer\./);
+    t.fetch.mockImplementation(there);
     t.fetch.mockResolvedValueOnce(new Response("<html>Bad gateway</html>", { status: 502 }));
     expect((await press(t.source)).error?.message).toBe("Mini hit a problem on your computer. Try again in a moment.");
     t.stop();
@@ -78,9 +80,10 @@ describe("a press that does not get through", () => {
       () => t.source.send({ op: "invoke_action", action: "notes.list.v1", input: {} }, { workspace: context.workspace }),
     ];
     for (const go of presses) {
-      t.fetch.mockRejectedValueOnce(offline);
+      t.fetch.mockRejectedValue(offline);
       expect((await go()).error?.message).toMatch(/^Can't reach your computer\./);
     }
+    t.fetch.mockImplementation(there);
     const sent = () => t.fetch.mock.calls.filter(([url]) => url.endsWith("/command")).length;
     expect(sent()).toBe(presses.length);
     await t.source.refresh(); // the connection is back
