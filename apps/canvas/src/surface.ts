@@ -4,7 +4,7 @@
 // follows the object (surfaceSteps in @mini/types/oneSurface) and shows where else it lives. Only on a board on this device:
 // a team board would carry the note's words to the team. Pure: no DOM, no host.
 import { edgePos, isBox, type Doc, type Shape, type ShapeId, type Tree } from "./model";
-import { TEXT_SIZE } from "./render";
+import { textHeight } from "./handoff";
 
 export const NOTES_APP = "dev.mini.notes";
 export const CANVAS_APP = "dev.mini.canvas";
@@ -37,8 +37,8 @@ export function surfaceRefusal(s: SurfaceBoardState): string | null {
   return null;
 }
 
-/** How tall a sticky must be for `text`: its lines, never shorter than a sticky. */
-export const stickyHeight = (text: string, h = STICKY_H): number => Math.max(h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8);
+/** How tall a sticky `w` wide must be for `text`: its lines as they wrap, never shorter than a sticky, or than `h` where it has one. */
+export const stickyHeight = (text: string, h = STICKY_H, w = STICKY_W): number => Math.max(h, textHeight(text, w));
 
 /** A new sticky for `text`, centred on canvas point `at`, at the top level of the board and in front of everything. */
 export function stickyShape(doc: Doc, tree: Tree, at: { x: number; y: number }, text: string): Shape {

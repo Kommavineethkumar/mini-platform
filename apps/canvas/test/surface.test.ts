@@ -38,6 +38,10 @@ describe("One surface in Canvas", () => {
     expect(s.parent.id).toBe("root");
     expect(s.parent.pos > "V").toBe(true);
     expect(stickyHeight("x\n".repeat(40))).toBeGreaterThan(STICKY_H);
+    // Lines that wrap take their room too: the last words of the note were cut off at the bottom.
+    const wraps = `${"Water the roses twice a week and the beans once. ".repeat(6)}`;
+    expect(stickyHeight(wraps)).toBeGreaterThan(stickyHeight("Water the roses\n".repeat(6)));
+    expect(stickyHeight(wraps, 0, 440)).toBeLessThan(stickyHeight(wraps, 0, 220));
     const withSticky: Doc = new Map([...doc, ["a:2" as ShapeId, s]]);
     expect(textOfShape(withSticky, "a:2")).toBe("Plan\nfirst line");
     expect(textOfShape(withSticky, "a:1")).toBeUndefined();

@@ -157,7 +157,7 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
       if (st.kind === "seen") { sync.base.set(st.id, textOfShape(doc, st.item) ?? ""); sf.seen(st.id, st.rev); continue; }
       const cur = doc.get(st.item as ShapeId);
       sync.base.set(st.id, st.text); sync.applying.set(st.item, st.text);
-      if (cur && commit([{ op: "update", id: st.item as ShapeId, patch: { text: st.text, h: stickyHeight(st.text, isBox(cur) ? cur.h : 0) } }])) {
+      if (cur && commit([{ op: "update", id: st.item as ShapeId, patch: { text: st.text, h: isBox(cur) ? stickyHeight(st.text, cur.h, cur.w) : stickyHeight(st.text) } }])) {
         sf.seen(st.id, st.rev);
         say("A linked sticky changed in Notes, and here too.");
       } else sync.applying.delete(st.item);
