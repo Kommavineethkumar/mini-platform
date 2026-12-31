@@ -46,6 +46,10 @@ export function purposesOf(e: Placed): readonly Purpose[] {
   return e.category && e.category !== "other" ? ["work"] : [];
 }
 
+/** What an entry is for, in the words of the chips; an entry with no place there keeps its manifest's category. */
+export const purposeWords = (e: Placed): string =>
+  PURPOSES.filter((p) => purposesOf(e).includes(p.value)).map((p) => p.label).join(", ") || (e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other");
+
 /** A short catalogue is read faster than it is divided. */
 export const PURPOSES_FROM = 12;
 

@@ -510,7 +510,7 @@ describe("Library · touch listing", () => {
       const news = q("[data-testid=whats-new]")?.textContent ?? "";
       expect(news).toContain("Talks to the build server.");
       expect(news).not.toContain("Asks for more");
-      expect(q("[data-testid=listing-touch-note]")?.textContent).toContain("Settings shows what it can reach on this computer now, with Revoke.");
+      expect(q("[data-testid=listing-touch-note]")?.textContent).toBe("This is what version 1.3.0 asks for. Settings, below, shows what it can reach now and lets you take that back, or uninstall it.");
     });
 
     it("keeps the old message when the catalogue does not say what it asks for", async () => {
