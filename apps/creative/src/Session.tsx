@@ -3658,8 +3658,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).then(voted, failed(UNVOTE_FAILED, c.id, again));
     },
     addVote(c) {
-      const { room: r, entries, me: self, left: before, used: given, rules: now } = ctxRef.current;
+      const { room: r, entries, me: self, left: before, used: given, rules: now, hold } = ctxRef.current;
       if (!r || r.readOnly || !c.mine) return;
+      if (hold) { setSaid(""); setTimeout(() => setSaid(hold), 0); return; }
       if (before === 0) {
         setNudge((k) => k + 1);
         setSaid("");
@@ -3840,9 +3841,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
     },
     voteMany() {
-      const { room: r, entries, me: self, left: before } = ctxRef.current, chosen = pickedNow.current, first = chosen[0];
+      const { room: r, entries, me: self, left: before, hold } = ctxRef.current, chosen = pickedNow.current, first = chosen[0];
       if (!r || r.readOnly || !first) return;
       const without = chosen.filter((c) => !c.mine), giving = without.length > 0, going = giving ? without : chosen;
+      // Sessions over days: voting is not open yet, for several cards as for one.
+      if (giving && hold) { setSaid(""); setNotice({ text: hold, tone: "ok" }); return; }
       if (giving && before !== null && before < without.length) {
         setSaid("");
         setNotice({ text: tooFewVotes(before, without.length), tone: "ok" });
