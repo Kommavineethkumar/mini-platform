@@ -798,7 +798,12 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   return enqueueHistory(async () => {
     const { was: cur, next } = await changeHistory(workspace, (list) => (pred ? list.filter((h) => !pred(h)) : []));
     history.value = next;
-    await forgetClosed((r) => !pred || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
+    // A page with no visit left is not offered again as a closed tab either, whenever that tab was closed.
+    const page = (h: { url: string; profile?: string }) => `${h.profile ?? ""}\u0000${historyUrlKey(h.url)}`;
+    const both = pred ? [...cur, ...hostHistory.peek()].filter((h) => h.by === "you") : [];
+    const still = new Set(both.filter((h) => !pred?.(h)).map(page));
+    const goes = new Set(both.map(page).filter((k) => !still.has(k)));
+    await forgetClosed((r) => !pred || goes.has(page(r)) || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
     if (!pred) {
       const forgotten = await forgetTrails().then(() => true, () => false);
       try {
