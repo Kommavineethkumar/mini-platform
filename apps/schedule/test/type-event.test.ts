@@ -117,6 +117,10 @@ describe("days", () => {
       const t = read(`x ${s} 3pm`);
       expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
     }
+    for (const [s, words] of [["next week", "next week"], ["this weekend", "this weekend"], ["at the end of March", "the end of March"], ["Mar 2-5", "Mar 2-5"], ["in a fortnight", "in a fortnight"], ["in 1 year", "in 1 year"], ["the 5th", "the 5th"]] as const) {
+      expect(read(`Lunch ${s} 3pm`), s).toMatchObject({ title: `Lunch ${s}`, dayNamed: false, notes: [`“${words}” was not read as a day, so check the day.`] });
+    }
+    for (const s of ["Plan next week 3pm", "Prep for this weekend 3pm", "Review the 5th chapter 3pm", "Year end of term 3pm"]) expect(read(s).notes, s).toEqual([]);
     expect(read("Score 3/4 up").notes).toEqual([]);
     expect(read("x 3pm").notes).toEqual([]);
   });
@@ -399,5 +403,50 @@ describe("the last day of a month, and a weekday of it", () => {
     expect(read("Sync on the second Tuesday of every month", january)).toMatchObject({ title: "Sync", notes: ["Schedule repeats on a date, not on “the second Tuesday of every month”, so this is the next one only."] });
     // Every other Friday is another thing.
     expect(at("Every second Friday review", january)).toEqual(["review", "2027-02-05", "weekly", 0]);
+  });
+});
+
+describe("a day counted from another one", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  it.each([
+    ["Dentist a week from Friday 3pm", "Dentist | 2027-01-08 15:00-16:00"], ["Dentist 6 weeks from today at 9am", "Dentist | 2027-02-11 09:00-10:00"], ["Dentist in two weeks from now 3pm", "Dentist | 2027-01-14 15:00-16:00"],
+    ["Dentist 3 days from tomorrow 10am", "Dentist | 2027-01-04 10:00-11:00"], ["Dentist 2 weeks from 5 January 10am", "Dentist | 2027-01-19 10:00-11:00"], ["Dentist a month from Jan 31 10am", "Dentist | 2027-02-28 10:00-11:00"],
+    ["Dentist a week from tomorrow morning", "Dentist | 2027-01-08 09:00-10:00"],
+    ["Dentist Friday week 3pm", "Dentist | 2027-01-08 15:00-16:00"], ["Dentist Friday in 2 weeks 3pm", "Dentist | 2027-01-15 15:00-16:00"], ["Dentist Tuesday in 2 weeks 3pm", "Dentist | 2027-01-12 15:00-16:00"],
+    ["Fri week review 3pm", "week review | 2027-01-01 15:00-16:00"],
+    // How long something lasts, and a number that counts something else, are left alone.
+    ["Trip for 3 days from Friday", "Trip for 3 days | 2027-01-01 09:00-10:00"], ["Call 5 from the pool Friday 3pm", "Call 5 from the pool | 2027-01-01 15:00-16:00"],
+  ])("%s", (line, is) => expect(form(line, eve)).toBe(is));
+});
+
+describe("how long an event keeps coming back", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  const series = (line: string) => { const t = readLine(line, { now: eve, weekStart: 1, names: [], several: true }); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat, t.until]; };
+  it.each([
+    ["Pills every day at 8pm for 2 weeks", ["Pills", "2026-12-31", "daily", "2027-01-13"]], ["Pills daily at 8am for a week", ["Pills", "2027-01-01", "daily", "2027-01-07"]],
+    ["Gym every Friday 7am for 4 weeks", ["Gym", "2027-01-01", "weekly", "2027-01-28"]], ["Class every Tue and Thu 5pm for eight weeks", ["Class", "2026-12-31", "weekly", "2027-02-24"]],
+    ["Standup every weekday at 9 for the next month", ["Standup", "2027-01-01", "weekdays", "2027-01-31"]], ["Rent on the 31st of every month 9pm for 6 months", ["Rent", "2026-12-31", "monthly", "2027-06-29"]],
+    ["Standup daily for 10 days from 4 January 9am", ["Standup", "2027-01-04", "daily", "2027-01-13"]],
+    // How long each one lasts, or what it is for, is not when the series ends.
+    ["Off site every month for 2 days", ["Off site for 2 days", "", "monthly", ""]], ["Plan every Friday 9am for next year", ["Plan for next year", "2027-01-01", "weekly", ""]],
+    ["Trip on Friday for 2 days", ["Trip for 2 days", "2027-01-01", "none", ""]], ["Gym every Friday 7am for 4 weeks until 5 March", ["Gym for 4 weeks", "2027-01-01", "weekly", "2027-03-05"]],
+  ])("%s", (line, is) => expect(series(line)).toEqual(is));
+});
+
+describe("a series over New Year", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  const read = (line: string) => { const t = readLine(line, { now: eve, weekStart: 1, names: [] }); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat]; };
+  it("comes back every year on the date it names", () => {
+    expect(read("Pay the rates every 30 December 9am")).toEqual(["Pay the rates", "2027-12-30", "yearly"]);
+    expect(read("Every Jan 1st brunch 11am")).toEqual(["brunch", "2027-01-01", "yearly"]);
+    expect(read("Every March 9am")).toEqual(["Every March", "2027-01-01", "none"]);
+  });
+  it("of weekdays begins on one, when the day it starts from is in a weekend", () => {
+    expect(read("Standup every weekday 9am from 2 January")).toEqual(["Standup", "2027-01-04", "weekdays"]);
+    expect(read("Standup weekdays 9am starting Sunday")).toEqual(["Standup", "2027-01-04", "weekdays"]);
+    expect(read("Standup every weekday 9am from 5 January")).toEqual(["Standup", "2027-01-05", "weekdays"]);
   });
 });

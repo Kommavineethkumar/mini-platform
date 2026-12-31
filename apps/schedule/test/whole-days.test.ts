@@ -110,3 +110,13 @@ describe("an event with hours that goes on for days", () => {
     expect(said).toContain("Until 10 AM Camp");
   });
 });
+
+it.each([
+  ["Goa 31/12 - 2/1", true, "Goa 2026-12-31 2027-01-02 none"], ["Goa 12/31 to 1/2", false, "Goa 2026-12-31 2027-01-02 none"], ["Goa 30/12/2026 - 2/1/2027", true, "Goa 2026-12-30 2027-01-02 none"],
+  ["Swim every Tue 2pm 12/1 - 16/3", true, "Swim 2027-01-12 - weekly 2027-03-16"],
+  // Two dates that are no stretch of days are read as before.
+  ["Goa 1/2 - 3/4", true, "Goa 3/4 2027-02-01 - none"],
+])("two dates in figures, over New Year, are the days from one to the other: %s", (line, dayFirst, is) => {
+  const t = readTyped(line, { now: new Date(2026, 11, 31, 14, 23).getTime(), weekStart: 1, names: [], dayFirst, several: true });
+  expect([t.title, dayKey(t.day ?? 0), t.last === undefined ? "-" : dayKey(t.last), t.repeat, t.until].join(" ").trim()).toBe(is);
+});
