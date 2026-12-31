@@ -163,6 +163,23 @@ it("pauses when the microphone is unplugged, says so, and goes on with the next 
   expect(t.s.state).toMatchObject({ phase: "recording", ms: 6000, why: "", problem: "" });
 });
 
+it("does not count the time the computer slept, so a recording left on overnight is still there", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.say();
+  await t.settle();
+  // Six seconds, the lid closed for nine hours, four seconds more. The microphone goes by the clock on the wall.
+  const mic = t.opened.mock.calls[0]?.[0];
+  mic?.onRaw(LOUD); t.tick(6000); mic?.onRaw(LOUD); t.tick(9 * 3_600_000); mic?.onRaw(LOUD); t.tick(4000); mic?.onRaw(LOUD);
+  expect(t.s.state.ms).toBe(25_000);
+  mic?.onPart({ audio: btoa("sound"), mime: "audio/webm", durationMs: 9 * 3_600_000 + 10_000, peak: LOUD });
+  t.say();
+  await t.settle();
+  await t.s.call({ op: "stop" });
+  const [r] = (await shelf(t)).list;
+  expect(r?.parts.map((p) => [p.ms, p.levels.length])).toEqual([[15_000, 120], [10_000, 80], [15_000, 120]]);
+});
+
 it("at the next start closes one that was cut off, and takes the deleted and the expired away whole", async () => {
   const t = await setup(), part = { ms: 1000, mime: "audio/webm", size: 3, levels: "z", text: "done" }, rec = (id: string, live = false) => ({ id, at: 5, live, cut: false, parts: [part], problem: "" });
   for (const id of ["cutoff1", "deleted1", "expired1"]) { t.store.set(keyOf("info", "", id), rec(id, id === "cutoff1")); t.store.set(keyOf("words", "", id, 0), { words: [["a", 0, 1]], exact: true }); if (id !== "expired1") t.store.set(keyOf("sound", "", id, 0), { mime: "audio/webm", audio: "eA==" }); }

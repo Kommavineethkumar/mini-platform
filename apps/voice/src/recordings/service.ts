@@ -53,6 +53,8 @@ export interface ServiceDeps {
 
 /** After this many failures in a row the rest waits for Try again, so a service that is down is not asked for two hours. */
 const GIVE_UP = 2;
+/** The microphone says how loud it is many times a second. When it says nothing for this long, the computer slept, and nothing was recorded. */
+const ASLEEP_MS = 30_000;
 const FULL = "Your recordings fill the room Voice has for them. Delete one you no longer need, then go on.";
 
 export class RecordingService {
@@ -66,6 +68,10 @@ export class RecordingService {
   private since = 0;
   private before = 0;
   private levels: { at: number; v: number }[] = [];
+  /** When the microphone was last heard of, and how long the computer slept: since the microphone opened, and in this part. */
+  private awake = 0;
+  private slept = 0;
+  private sleptInPart = 0;
   private stopFor: "stop" | Why = "stop";
   private idle: Promise<void> = Promise.resolve();
   private freed: () => void = () => {};
@@ -153,7 +159,8 @@ export class RecordingService {
     try {
       const mic = await this.d.mic({ deviceId: this.d.settings().inputDevice, partMs: PART_MS, maxMs: Math.max(1000, MAX_MS - this.before), onRaw: (v) => this.heard(v), onPart: (p) => this.part(p), onEnd: (why, e) => this.ended(why, e) });
       this.mic = mic;
-      this.since = this.d.now();
+      this.since = this.awake = this.d.now();
+      this.slept = this.sleptInPart = 0;
       if (this.levels.length) this.levels = [];
       // Asked to stop while the microphone was opening.
       if (this.stopFor !== "stop" || this.state.phase !== "starting") { mic.stop(); return; }
@@ -169,8 +176,15 @@ export class RecordingService {
     this.set({ ...IDLE, why, problem });
   }
 
+  /** The time without that in which the computer slept. */
+  private clock(): number {
+    const now = this.d.now(), gap = now - this.awake;
+    if (this.awake && gap > ASLEEP_MS) { this.slept += gap; this.sleptInPart += gap; }
+    this.awake = now;
+    return now - this.slept;
+  }
   private heard(v: number) {
-    const now = this.d.now();
+    const now = this.clock();
     this.levels.push({ at: now, v });
     if (this.state.phase !== "recording") return;
     this.state = { ...this.state, ms: this.before + now - this.since };
@@ -193,7 +207,11 @@ export class RecordingService {
     return out.map(levelDigit).join("");
   }
 
-  private part(p: PartClip) {
+  private part(clip: PartClip) {
+    this.clock();
+    // How long a part is goes by the clock on the wall. With a night in it, it would be longer than a recording may be, and not be read again.
+    const p = this.sleptInPart ? { ...clip, durationMs: Math.max(0, clip.durationMs - this.sleptInPart) } : clip;
+    this.sleptInPart = 0;
     const info = this.info, who = this.who, ws = this.workspace, size = Math.floor((p.audio.length * 3) / 4), levels = this.takeLevels(p.durationMs);
     // Nothing in it: a stop pressed right after a part went.
     if (!info || !p.audio || p.durationMs < 150) return;
