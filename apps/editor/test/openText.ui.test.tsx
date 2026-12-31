@@ -447,3 +447,14 @@ it("Save a copy starts with a free name beside the file", async () => {
   expect(host.disk["notes copy 2.txt"]).toBe("one\nmine");
   expect(host.disk["notes copy.txt"]).toBe("older copy\n");
 });
+
+it("a text with no file yet is offered a name made from its title, one that is free", async () => {
+  host.disk["Shopping list.md"] = "older\n";
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"]')?.click(); }); await flush();
+  await share({ text: "milk\n", title: "Shopping list", language: "markdown" });
+  await press("Save");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Shopping list copy.md");
+  await pressDialog("Save draft");
+  expect(host.disk["Shopping list copy.md"]).toBe("milk\n");
+  expect(host.disk["Shopping list.md"]).toBe("older\n");
+});
