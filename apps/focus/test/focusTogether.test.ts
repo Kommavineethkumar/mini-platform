@@ -129,6 +129,10 @@ it("finds the event at that time, the person's own before the team's", () => {
   expect(clashWords(must(during(ev("All hands", "15:00", "16:00"))), clock)).toBe("All hands is on the team schedule at 15:00.");
   expect(during(ev("Not theirs", "15:00", "16:00", { yours: false }), null, ev("Bad", "soon", "later"))).toBeUndefined();
   expect(clashOf(null, true, START, START + 1)).toBeUndefined();
+  // A birthday or a trip has no hour, so it is not "at 00:00", and does not hide what is.
+  const days = { title: "Trip", start: "2026-06-02T00:00", end: "2026-06-05T00:00", yours: true };
+  expect(during(days)).toBeUndefined();
+  expect(during(days, ev("Standup", "15:30", "16:00", { yours: true }))?.title).toBe("Standup");
 });
 
 describe("a plan that was moved", () => {

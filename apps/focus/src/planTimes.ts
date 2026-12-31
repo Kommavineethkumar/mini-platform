@@ -7,7 +7,7 @@
 // they are away: that is said before a plan is sent. A time that the team keeps free of meetings (teamFree.ts) comes before the others.
 import { works, type WorkDays } from "./focusGoal";
 import { cleanName } from "./inFocus";
-import { askFor, localTime } from "./nextEvent";
+import { askFor, isWholeDays, localTime } from "./nextEvent";
 import type { Span } from "./teamFree";
 
 const MIN = 60_000;
@@ -29,9 +29,10 @@ export const daysToAsk = (now: number): { from: string; to: string; limit: numbe
 /** From today until the day of the last plan, a month ahead at most: only who is away is read of the answer, so the events are left out. */
 export const daysToLook = (now: number, last: number): { from: string; to: string; limit: number } => ({ from: askFor(now).from, to: askFor(Math.max(now, Math.min(last, midnight(now, 30)))).from, limit: 1 });
 
+/** Whole days take no hours, as in Schedule itself: a birthday is no reason to find no time. Who is away is said apart. */
 function spanOf(o: Record<string, unknown>): Span[] {
   const start = localTime(o.start), end = localTime(o.end);
-  return start === null ? [] : [{ start, end: Math.max(end ?? start, start + MIN) }];
+  return start === null || (end !== null && isWholeDays(start, end)) ? [] : [{ start, end: Math.max(end ?? start, start + MIN) }];
 }
 /** From the first day to the last, both whole. */
 function daysOf(o: Record<string, unknown>): Span[] {

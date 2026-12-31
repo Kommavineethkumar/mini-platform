@@ -46,6 +46,12 @@ describe("what is on now", () => {
     expect(onNow(eventsOf({ events: [row()] }, true), now)).toBeUndefined();
     expect(onNow(eventsOf({ events: [row({ mine: true })] }, true), now)?.title).toBe("Design review");
   });
+  it("is not a whole day either when the clocks go forward in it, and the day has 23 hours", () => {
+    // Whichever day that is where this runs; where the clocks stay, any day will do.
+    const days = Array.from({ length: 365 }, (_, i) => i + 1), short = days.find((d) => new Date(2026, 0, d + 1).getTime() - new Date(2026, 0, d).getTime() < 24 * 60 * 60_000) ?? 1;
+    const day = (n: number) => `${askFor(new Date(2026, 0, n, 12).getTime()).from}T00:00`;
+    expect(on(new Date(2026, 0, short, 11).getTime(), row({ start: day(short), end: day(short + 1) }))).toBeUndefined();
+  });
   it("is named with its end, and keeps the words of one that Schedule keeps to itself", () => {
     expect(onWords({ title: "Design review", until: at(11, 30) }, timeOf)).toBe("Design review is on until 11:30.");
     expect(onWords({ title: "", until: at(11, 30) }, timeOf)).toBe("Something on your schedule is on until 11:30.");
