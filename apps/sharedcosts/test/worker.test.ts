@@ -204,6 +204,17 @@ describe("costs", () => {
     await takeBack(changed.undo);
     expect(kept()).toEqual(before);
   });
+  it("go back to another foreign currency with its rate, also when the rate or its way round is the same for both", async () => {
+    await goa();
+    const was = { what: "Fuel", amount: 5000, currency: "JPY", rate: "0.55", rateOtherWay: true }, { entry } = await run("sharedcosts.cost.add.v1", was), before = kept();
+    const other = await run("sharedcosts.cost.update.v1", { id: entry.id, currency: "KRW", rate: "16", rateOtherWay: true });
+    // The way round was lost, and the yen came back at another worth.
+    expect((await takeBack(other.undo) as { entry: unknown }).entry).toMatchObject({ currency: "JPY", rate: "0.55", rateOtherWay: true, value: entry.value });
+    expect(kept()).toEqual(before);
+    const same = await run("sharedcosts.cost.update.v1", { id: entry.id, currency: "KRW", rate: "0.55", rateOtherWay: true });
+    await takeBack(same.undo);
+    expect(kept()).toEqual(before);
+  });
   it("change field by field, and go back exactly", async () => {
     await goa();
     const { entry } = await run("sharedcosts.cost.add.v1", { what: "Taxi", amount: 40, currency: "EUR", rate: 90.5, paid: [{ person: "Ana", amount: 10 }, { person: "Me", amount: 30 }], split: "percent", shares: [{ person: "Ana", value: 25 }, { person: "Ben", value: 75 }], note: "airport" });

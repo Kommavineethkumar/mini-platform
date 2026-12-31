@@ -153,7 +153,9 @@ const groupHolds = (g: Group): Record<string, unknown> => ({ name: g.name, curre
  *  after, like a new way to split, they go back together. */
 function whatChanged(before: object, after: object): object {
   const was = Object.entries(before), now = after as Record<string, unknown>, only = (f: object) => Object.fromEntries(Object.entries(f).filter(([k]) => !isStill({ [k]: now[k] }, before)));
-  const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), back = alike ? only(before) : before;
+  const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), some = alike ? only(before) : before;
+  // A rate belongs to its currency, and goes when that changes: one that happens to be the same for both is given again.
+  const back = "currency" in some ? { ...some, ...Object.fromEntries(was.filter(([k]) => k === "rate" || k === "rateOtherWay")) } : some;
   return Object.keys(back).length ? { ...back, expected: leftAs(alike ? only(after) : after) } : before;
 }
 /** The same shares, in whatever order. */
