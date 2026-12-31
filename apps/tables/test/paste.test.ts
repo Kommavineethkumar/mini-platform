@@ -2,6 +2,8 @@
 // What is on the clipboard, read as a table, and what another app may hand over.
 import { describe, expect, it } from "vitest";
 import { MAX, readGiven, readMade } from "../src/made";
+import { markdown } from "../src/out/files";
+import type { OutSheet } from "../src/out/sheets";
 import { readPasted } from "../src/paste";
 import { pasted } from "../src/parts";
 
@@ -12,6 +14,8 @@ describe("cells from the clipboard", () => {
     expect(read("1\t2\n3\t4")).toEqual({ columns: ["", ""], rows: [["1", "2"], ["3", "4"]] });
     expect(read("tea\ncake\npear")).toEqual({ columns: [""], rows: [["tea"], ["cake"], ["pear"]] });
     expect(read("My list\t\nName\tCost\nTea\t4\nCake\t5")).toMatchObject({ title: "My list", columns: ["Name", "Cost"] });
+    // A title may stand in two cells, and both are kept.
+    expect(read("Sales\t2026\t\t\t\nName\tQty\tPrice\tCost\tShop\nTea\t1\t2\t3\tA\nJam\t2\t3\t4\tB")?.title).toBe("Sales 2026");
     expect(read(" \n")).toBeNull();
   });
   it("are read from lines with commas or semicolons, but sentences stay whole", () => {
@@ -35,6 +39,21 @@ describe("a large or an uneven table from the clipboard", () => {
   it("keeps every cell under its own heading where one goes over several rows", () => {
     const html = '<table><tr><th>City</th><th>Year</th><th>People</th></tr><tr><td rowspan="2">Rome</td><td>2024</td><td>10</td></tr><tr><td>2025</td><td>11</td></tr><tr><td>Oslo</td><td rowspan="2">2025</td><td>7</td></tr><tr><td>Bern</td><td>5</td></tr></table>';
     expect(read("City\tYear\tPeople\nRome\t2024\t10\n2025\t11\nOslo\t2025\t7\nBern\t5", html)).toEqual({ columns: ["City", "Year", "People"], rows: [["Rome", "2024", "10"], ["", "2025", "11"], ["Oslo", "2025", "7"], ["Bern", "", "5"]] });
+  });
+});
+describe("a table written in Markdown", () => {
+  it("is read as the table it is, the way Tables itself writes one too", () => {
+    expect(read("| Name | Qty |\n|---|---:|\n| Tea, green | 5 |\n| Jam |  |\n")).toEqual({ columns: ["Name", "Qty"], rows: [["Tea, green", "5"], ["Jam", ""]] });
+    expect(read("Name | Code\n--- | :-:\n**Total** | a\\|b<br>007")).toEqual({ columns: ["Name", "Code"], rows: [["Total", "a|b\n007"]] });
+    const odd = [["What", "Note"], ["a|b \\", "*x* _y_ <br> [z]\nnext"]], sheet = { columns: odd[0].map((name) => ({ name, kind: "text" })), rows: 1, text: (_r: number, c: number) => odd[1][c] };
+    expect(read(markdown(sheet as unknown as OutSheet))).toEqual({ columns: odd[0], rows: [odd[1]] });
+    expect(read("A | B\n- | -\nx | C:\\")?.rows).toEqual([["x", "C:\\"]]);
+    expect(read("| A |\n| - |\n| C:\\\\ |")).toEqual({ columns: ["A"], rows: [["C:\\"]] });
+  });
+  it("stays as it was written where other words stand around it", () => {
+    expect(read("Here it is:\n| Name | Qty |\n|---|---|\n| Tea | 5 |")?.rows).toHaveLength(4);
+    expect(read("a|b\n1|2\n3|4")?.columns).toEqual([""]);
+    expect(read("| Name | Qty |\n|---|---|\n| Tea | 5 | 6 |")?.columns).toEqual([""]);
   });
 });
 describe("a cell of several lines", () => {
