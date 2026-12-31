@@ -163,12 +163,13 @@ if (!Array.isArray(invoices)) invoices = [
   { id: "example", demo: true, no: "2026-014", date: inDays(-3), due: inDays(11), to: "Harbor Coffee", about: "18 Quay Street", lines: [lineOf("Menu design, three pages", 1, 480), lineOf("Photos of the new cakes", 6, 35), lineOf("Printed menus", 40, 2.4)], off: 0, tax: 10, note: "Thank you. It was a pleasure to work with you.", cur: here, paid: "" },
 ];
 const now = () => invoices.find((v) => v.id === currentId) || invoices[0];
-/** The next number: the last one with its last figures one up, "2026-014" to "2026-015". */
+/** The next number: the last one with its last figures one up, "2026-014" to "2026-015". With its year in it, "2027-001" is the first one of a new year. The number of one that nothing was written in is still free. */
 function nextNo() {
-  const last = [...invoices].reverse().find((v) => !v.demo && /\d/.test(v.no));
-  if (!last) return `${new Date().getFullYear()}-001`;
-  let no = last.no;
-  do no = no.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0")); while (invoices.some((v) => v.no === no));
+  const year = today().slice(0, 4), idle = invoices.find((v) => !touchedYet(v) && v.no && v.date.startsWith(year)), last = [...invoices].reverse().find((v) => !v.demo && touchedYet(v) && /\d/.test(v.no));
+  if (idle) return idle.no;
+  if (!last) return `${year}-001`;
+  let no = last.no.replace(/(^|\D)(20\d\d)(\D+)(\d+)(?=\D*$)/, (all, front, y, gap, n) => (y < year && (last.date || "").startsWith(y) ? `${front}${year}${gap}${"0".repeat(n.length)}` : all));
+  do no = no.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0")); while (invoices.some((v) => touchedYet(v) && v.no === no));
   return no;
 }
 function blank() {
