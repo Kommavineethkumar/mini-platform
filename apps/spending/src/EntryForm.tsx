@@ -1,7 +1,8 @@
 // One entry in plain fields. The refund switch and the note wait under "More details", open when one of them is in use.
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Select, SettingRow, TextArea, Toggle } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { EntryOut } from "./answers";
+import { toBelongings } from "./toBelongings";
 import { NOTE_MAX } from "./book";
 import { readMoney } from "./entryText";
 import { sameWords } from "./guess";
@@ -23,6 +24,7 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
   const [note, setNote] = useState(entry.note ?? "");
   const [problem, setProblem] = useState<{ amount?: string; date?: string; other?: string }>({});
   const [busy, setBusy] = useState(false);
+  const [handing, setHanding] = useState(false), [notKept, setNotKept] = useState("");
 
   const fields = [amount, what, category, date, back, note], holds = JSON.stringify(fields), [first] = useState(holds);
   useEffect(() => { onTyped?.(holds !== first); return () => onTyped?.(false); }, [holds !== first]);
@@ -61,6 +63,17 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
     }
   }
 
+  const now = useRef(holds);
+  now.current = holds;
+  /** Belongings has its form open with it, so this one is done, unless something was typed here meanwhile. */
+  async function keep(): Promise<void> {
+    if (handing) return;
+    setHanding(true);
+    setNotKept("");
+    try { if (await toBelongings(entry) && now.current === first) onClose(); } catch (e) { setNotKept(messageOf(e)); }
+    setHanding(false);
+  }
+
   // What was typed is shown as it is understood, since 8.400 means eight thousand four hundred.
   const typed = amount === written ? null : readMoney(amount, money.cash);
   const categories = setup.categories.filter((c) => !c.hidden || c.name === entry.category);
@@ -84,6 +97,9 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
           <div class="fields">
             <SettingRow first title="Money back" sub="A refund: it lowers the total" control={<Toggle on={back} onChange={setBack} label="Money back" />} />
             <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
+            {/* What is saved is handed over, so not while something here is not. */}
+            {!entry.moneyBack && holds === first && <SettingRow title="Something that lasts?" sub="Keep its price, the day you bought it and its warranty" control={<Button size="sm" disabled={busy || handing} onClick={() => void keep()}>Keep it in Belongings</Button>} />}
+            <ErrorNote error={notKept} />
           </div>
         </Disclosure>
         {entry.addedBy && <p class="written-by muted">{`Written here by ${entry.addedBy}. Once you change the amount, the day or the words, it is yours: ${entry.addedBy === "another app" ? "the app" : entry.addedBy} leaves it alone.`}</p>}

@@ -56,14 +56,14 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 };
 
 /** What a new thing's form begins with. */
-export interface Start { /** Only a name to begin with, so the rest stays folded. */ brief?: true; name?: string; place?: string; bought?: string; warrantyMonths?: number; /** Another of these is there already: all of it but what belongs to that one alone, its serial number and its notes. */ like?: ThingRow }
+export interface Start { /** Only a name to begin with, so the rest stays folded. */ brief?: true; name?: string; place?: string; bought?: string; warrantyMonths?: number; price?: number; notes?: string; /** Another app filled it in (fromApp.ts): what the person left half typed in this form earlier stays kept as it is. */ sent?: true; /** Why there is no price. */ noPrice?: string; /** Another of these is there already: all of it but what belongs to that one alone, its serial number and its notes. */ like?: ThingRow }
 
 export function ThingForm({ row, start, places, today, currency, onSave, onClose }: {
   row?: ThingRow; start?: Start; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[], /** The form stays open for the next one. */ again?: boolean) => Promise<void>; onClose: () => void;
 }) {
   const was = row ?? start?.like;
-  const [text, setText] = useState({ name: was?.name ?? start?.name ?? "", place: was?.place ?? start?.place ?? "", maker: was?.maker ?? "", model: was?.model ?? "", serial: row?.serial ?? "", from: was?.from ?? "", notes: row?.notes ?? "", bought: was?.bought ?? start?.bought ?? "" });
-  const [price, setPrice] = useState(was?.price ? String(was.price) : "");
+  const [text, setText] = useState({ name: was?.name ?? start?.name ?? "", place: was?.place ?? start?.place ?? "", maker: was?.maker ?? "", model: was?.model ?? "", serial: row?.serial ?? "", from: was?.from ?? "", notes: row?.notes ?? start?.notes ?? "", bought: was?.bought ?? start?.bought ?? "" });
+  const [price, setPrice] = useState(was?.price ? String(was.price) : start?.price ? String(start.price) : "");
   const [returns, setReturns] = useState(untilOf(was?.returnUntil, was?.returnDays));
   const [warranty, setWarranty] = useState(untilOf(was?.warrantyUntil, undefined, was?.warrantyMonths ?? start?.warrantyMonths));
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -72,12 +72,12 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
   const [opened] = useState({ text, price, returns, warranty }), same = (now: unknown, then: unknown) => !!row && JSON.stringify(now) === JSON.stringify(then);
   const [reading, setReading] = useState(false);
   const [more, setMore] = useState(!!row || (!!start && !start.brief));
-  const kept = useKeptForm(mini, row ? `edit:${row.id}` : "add", text.name.trim(), { ...text, price, returns, warranty }, ({ price, returns, warranty, ...text }) => {
+  const kept = useKeptForm(mini, row ? `edit:${row.id}` : start?.sent ? undefined : "add", text.name.trim(), { ...text, price, returns, warranty }, ({ price, returns, warranty, ...text }) => {
     setText(text); setPrice(price); setReturns(returns); setWarranty(warranty);
     if (Object.entries(text).some(([k, v]) => v && k !== "name" && k !== "place") || price || returns.kind !== "none" || warranty.kind !== "none") setMore(true);
   }, row ? {} : { ...BLANK, price: "", returns: untilOf(), warranty: untilOf() });
   // The photos chosen for a new thing are kept beside the words: "Start over" lets both go.
-  const photosBack = useKeptPictures(!row, !!(start?.name ?? start?.like), pictures, (all) => { setPictures(all); setMore(true); });
+  const photosBack = useKeptPictures(!row && !start?.sent, !!(start?.name ?? start?.like), pictures, (all) => { setPictures(all); setMore(true); });
   const back = { back: kept.back || photosBack, startOver: () => { setPictures([]); kept.startOver(); } };
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
@@ -144,6 +144,7 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
       footer={<><Button onClick={onClose}>{added ? "Close" : "Cancel"}</Button>{!row && <Button disabled={busy || reading} onClick={() => void save(true)}>Add and start another</Button>}<BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={enter}>{row ? "Save changes" : "Add thing"}</BusyButton></>}>
       <form ref={form} class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }} onKeyDown={enterSaves(enter)}>
         <TypedBack kept={back} />
+        {start?.noPrice && !price.trim() && !added && <p class="hint">{start.noPrice}</p>}
         <Field label="What is it" value={text.name} onInput={(v) => { set("name")(v); setAdded(""); if (wrong?.at === "name") setWrong(null); }} error={wrong?.at === "name" ? wrong.message : undefined} placeholder="Washing machine" onEnter={enter} autoFocus />
         {!row && <p class={added ? "hint" : "sr-only"} role="status">{added ? `Added: ${added}` : ""}</p>}
         <div class="bl-field">
