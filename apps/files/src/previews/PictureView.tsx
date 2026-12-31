@@ -1,7 +1,7 @@
 import { Button, EmptyPanel } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
-import { MAX_PICTURE_BYTES, pictureLine, scrollTo } from "./pictures";
+import { MAX_OPEN_BYTES, pictureLine, scrollTo } from "./pictures";
 import { usePicture } from "./usePicture";
 import "./previews.css";
 
@@ -47,7 +47,7 @@ export function PictureView({ path, size, held, edit }: { path: string; size: nu
       <span class="pv-acts">{larger && <Button size="sm" kind="ghost" onClick={() => setActual(!full)}>{full ? "Fit" : "Actual size"}</Button>}
         {edit && <Button size="sm" kind="ghost" onClick={edit}>Edit picture…</Button>}</span></div>
     {state.kind === "waiting" ? <EmptyPanel fill kind="loading" title={`Reading ${name}`} />
-      : state.kind === "failed" ? <EmptyPanel fill icon="image" title={size > MAX_PICTURE_BYTES ? "Too large to show" : "This picture can't be shown"} body={state.message} announce
+      : state.kind === "failed" ? <EmptyPanel fill icon="image" title={size > MAX_OPEN_BYTES ? "Too large to show" : "This picture can't be shown"} body={state.message} announce
         action={state.retry ? { label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) } : undefined} />
       : <div ref={stage} class={`pv-stage${full ? " full" : ""}`}>
         {/* The press lies over the picture rather than around it, so the picture is not drawn anew when the pane's size changes. */}
