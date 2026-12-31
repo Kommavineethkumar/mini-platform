@@ -48,7 +48,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
     <section class="it" aria-labelledby="it-h">
       <div class="lp-h" id="it-h">Describe what you're about to do</div>
       <form class="it-bar" role="search" aria-label="Arrange for what you're doing" onSubmit={(e) => { e.preventDefault(); arrange(); }}>
-        <input id={TILE_FIELD_ID} class="lp-input" type="text" value={text} maxLength={160} autoComplete="off" spellcheck={false}
+        <input id={TILE_FIELD_ID} aria-labelledby="it-h" class="lp-input" type="text" value={text} maxLength={160} autoComplete="off" spellcheck={false}
           placeholder="write the reply while reading the thread" aria-describedby="it-because"
           onInput={(e) => { setText((e.currentTarget as HTMLInputElement).value); setAlt(null); }}
           onKeyDown={(e) => { if (e.key === "Escape" && text) { e.stopPropagation(); setText(""); setAlt(null); } }} />

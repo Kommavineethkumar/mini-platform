@@ -34,6 +34,7 @@ let root: HTMLElement;
 const byText = (text: string) => [...root.querySelectorAll<HTMLElement>("button")].find((e) => e.textContent?.trim() === text);
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
 const field = () => root.querySelector<HTMLInputElement>(`#${TILE_FIELD_ID}`)!;
+const nameOf = (el: Element) => document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent;
 const type = (text: string) => act(() => { const f = field(); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
 const mount = (onDone = () => {}) => act(() => render(h(IntentTileField, { glyph: LayoutGlyph, onDone }), root));
 const shown = () => columns(layout.value).slice(0, layout.value.mode).map((v) => v.appId);
@@ -117,6 +118,11 @@ describe("with the lab off", () => {
 
 describe("with the lab on", () => {
   beforeEach(() => { labIntentTile.value = true; });
+
+  it("the field has the heading's words as its name, not only an example that goes once you type", () => {
+    mount();
+    expect(nameOf(field())).toBe("Describe what you're about to do");
+  });
 
   it("previews the arrangement and its because line without moving anything, and reads the words without calling out", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
