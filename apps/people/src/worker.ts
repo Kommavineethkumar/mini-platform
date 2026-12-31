@@ -417,6 +417,14 @@ const listOf = (v: unknown, name: string): unknown[] => {
 /** A card's photo, as a part of the next one. It never comes from what a view sends as the card. */
 const photoOf = ({ photo }: Pick<Contact, "photo">): Pick<Contact, "photo"> => (photo ? { photo } : {});
 
+/** Every field of a card that this version knows. */
+const KNOWN: Record<keyof Contact, true> = {
+  id: true, name: true, nickname: true, emails: true, phones: true, links: true, addresses: true, company: true, role: true, about: true, tags: true,
+  birthday: true, dates: true, zone: true, starred: true, photo: true, from: true, createdAt: true, updatedAt: true,
+};
+/** What a newer version wrote in a card beside those: it goes along when the card is written again. */
+const beyond = (c: Contact): object => Object.fromEntries(Object.entries(c).filter(([k]) => !Object.hasOwn(KNOWN, k)));
+
 const LOOKUP: keyof Actions = "people.lookup.v1";
 const NOT_SAVED = "Mini could not save this, so nothing was changed.";
 
@@ -444,7 +452,7 @@ const actions: WorkerActions<Actions> = {
     const photos = await keepPhoto();
     const at = timeAfter(old);
     const from = draft.from ?? old.from;
-    const contact: Contact = { ...draft, ...photoOf(photos.length ? { photo: photos[0] } : old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
+    const contact: Contact = { ...beyond(old), ...draft, ...photoOf(photos.length ? { photo: photos[0] } : old), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: at };
     return { contact, change: await withPhotos(ctx, photos, () => commit(ctx, at, `Changed ${nameOf(contact)}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED)) };
   },
 
@@ -540,7 +548,7 @@ const actions: WorkerActions<Actions> = {
       named(old.id, value, `${nameOf(old)}: `);
       const from = draft.from ?? old.from;
       // The photo that is on the card stays: a file adds one only where there is none.
-      steps.push({ id: old.id, before: old, next: { ...draft, ...photoOf(old.photo ? old : { photo: photoIn(value) }), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
+      steps.push({ id: old.id, before: old, next: { ...beyond(old), ...draft, ...photoOf(old.photo ? old : { photo: photoIn(value) }), ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
     }
     const label = `${add.length ? "Imported" : "Updated"} ${people(steps.length)} from ${file}`;
     const photos = steps.flatMap((s) => (s.next?.photo && !s.before?.photo ? [s.next.photo] : []));
@@ -554,7 +562,7 @@ const actions: WorkerActions<Actions> = {
     const draft = cleaned(input.result);
     const at = timeAfter(keep, drop);
     const from = draft.from ?? keep.from;
-    const contact: Contact = { ...draft, ...photoOf(keep.photo ? keep : drop), ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
+    const contact: Contact = { ...beyond(drop), ...beyond(keep), ...draft, ...photoOf(keep.photo ? keep : drop), ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
     const old = await linksWith(ctx, [keep.id, drop.id]);
     const names = (await contactsOf(ctx, [...new Set(old.flatMap((l) => endsOf(l.id)))])).set(keep.id, contact);
     const links = moveLinks(old, drop.id, keep.id, linkHow(at, names));
