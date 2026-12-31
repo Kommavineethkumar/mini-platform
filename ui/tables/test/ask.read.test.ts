@@ -208,6 +208,9 @@ describe("plain words", () => {
     expect(kept("rows where amount is between 50 and 10")).toEqual([b.span("Amount", 10, 50)]);
     expect([kept("amount less than or equal to 10"), kept("rows where amount is greater than or equal to 10"), kept("amount more or equal to 10")]).toEqual([[b.to("Amount", 10)], [b.from("Amount", 10)], [b.from("Amount", 10)]]);
     expect(kept("rows where category is neither food nor travel")).toEqual([b.none("Category", "Food", "Travel")]);
+    for (const w of ["rows where what does not contain lunch", "rows not containing lunch", "what doesn't contain lunch"]) expect(kept(w), w).toEqual([b.none("What", "Lunch")]);
+    expect(kept('rows where what does not contain "gro"')).toEqual([b.none("What", "Groceries")]);
+    expect(kept("rows where what does not contain zebra") ?? []).toEqual([]);
     // Empty or a word is one condition. As two no row holds both.
     expect([kept("rows where category is empty or food"), kept("rows where category is food or empty")]).toEqual([[b.any("Category", "Food", "")], [b.any("Category", "Food", "")]]);
     expect(kept("rows where category is not food or empty")).toEqual([b.none("Category", "Food", "")]);

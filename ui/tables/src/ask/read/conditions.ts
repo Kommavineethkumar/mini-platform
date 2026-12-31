@@ -1,6 +1,6 @@
 // Which rows: what is said of a column, a value on its own, a limit on a number.
 import type { Sheet } from "../../types";
-import { keysOf, NUMBER, wordsOf } from "../cells";
+import { fold, keysOf, NUMBER, wordsOf } from "../cells";
 import { canAdd } from "../fits";
 import { COMMON } from "../lexicon";
 import { plain } from "../line";
@@ -26,12 +26,13 @@ export function readConditions(draft: Draft): void {
 
   line.take(`${intro}${C} (not )?(?:do(?:es)? (not )?)?(?:contains|has|with|says?)(?: the word)? (Q\\d+|V\\d+|\\p{L}+)`, (m, at) => {
     const col = draft.line.ref(m[1], "col"), text = line.ref(m[4], "quote")?.text ?? line.ref(m[4], "value")?.has ?? (line.ref(m[4], "value") ? line.raws[line.marks.indexOf(m[4])] : /^\p{Ll}/u.test(m[4]) && !COMMON.has(m[4]) ? m[4] : undefined);
-    if (m[2] || m[3] || !text || !col) return null;
+    if (!text || !col) return null;
     // "People who had lunch" are not people called Lunch.
     if (/ (has|with) /.test(m[0]) && m[4][0] !== "Q") return null;
     const c = draft.col(m[1]);
     if (c === null) return null;
     partOfWords(draft, c, text, m[4][0] === "Q");
+    if (m[2] || m[3]) return hasNot(draft, at, c, text);
     return draft.where(at, { column: c, is: "has", text });
   });
   line.take(`(?:with |has )?(Q\\d+) in (?:the )?${C}`, (m, at) => { const q = line.ref(m[1], "quote"), c = draft.col(m[2]); return q && c !== null ? draft.where(at, { column: c, is: "has", text: q.text }) : null; });
@@ -40,11 +41,12 @@ export function readConditions(draft: Draft): void {
     if (cols.length !== 1) return null;
     return draft.where(at, { column: cols[0], is: "has", text });
   });
-  line.take(`contains ${V}`, (m, at) => {
-    const v = line.ref(m[1], "value");
-    if (v?.hits.length !== 1) return null;
+  line.take(`(?:do(?:es)? )?(not )?contains ${V}`, (m, at) => {
+    const v = line.ref(m[2], "value");
+    if (v?.hits.length !== 1) return m[1] ? "?" : null;
     const { col, value } = v.hits[0], text = v.has ?? value;
     partOfWords(draft, col, text);
+    if (m[1]) return hasNot(draft, at, col, text);
     return draft.where(at, { column: col, is: "has", text });
   });
 
@@ -102,6 +104,13 @@ export function partOfWords(draft: Draft, col: number, text: string, quoted = fa
   const { folds } = wordsOf(draft.sheet, col), t = text.toLowerCase();
   if (!folds.some((f) => f.includes(t))) draft.doubt = true;
   if (!quoted && folds.some((f) => f.includes(t) && !` ${plain(f).join(" ")} `.includes(` ${plain(t).join(" ")} `))) draft.doubt = true;
+}
+
+/** "Does not contain lunch": not one of the things that do, by their names. Of very many no sentence could say that, and it is better not understood than turned round. */
+function hasNot(draft: Draft, at: number, col: number, text: string): string {
+  const { folds, labels } = wordsOf(draft.sheet, col), t = fold(text), values = labels.filter((_, i) => i > 0 && folds[i].includes(t));
+  if (draft.kind(col) !== "text" || !values.length || values.length > 50) return "?";
+  return draft.where(at, { column: col, is: "none", values });
 }
 
 const N = "(N\\d+)";
