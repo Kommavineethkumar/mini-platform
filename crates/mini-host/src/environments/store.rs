@@ -92,29 +92,38 @@ pub struct Store {
     profile: PathBuf,
     keys: Arc<dyn OsKeyStore>,
     records: Mutex<Vec<Environment>>,
+    /// The file's entries as they were read. One that is no [`Environment`] here (damaged, or written by a newer Mini) is not
+    /// listed and is written back as it was, and so are the fields this Mini does not know.
+    as_read: Vec<Value>,
     /// Set when `environments.json` was malformed and could not be moved aside: nothing may overwrite it.
     write_blocked: Option<String>,
 }
 
 impl Store {
-    /// Reads `<profile>/environments.json`. A missing file is an empty list. A file that cannot be read or parsed is
-    /// renamed to `environments.json.bad` (replacing an older one), logged, and the store starts empty; if even the
-    /// rename fails, the store refuses every write so the bad file is never overwritten.
+    /// Reads `<profile>/environments.json`. A missing file is an empty list. A file that is not a list is renamed to
+    /// `environments.json.bad` (replacing an older one), logged, and the store starts empty; if even the rename fails, the
+    /// store refuses every write so the bad file is never overwritten. So it does for a file that cannot be read now, which
+    /// stays in its place: the next start may read it.
     pub fn load(profile: &Path, keys: Arc<dyn OsKeyStore>) -> Store {
         let path = profile.join(FILE);
         let mut write_blocked = None;
-        let records = match std::fs::read(&path) {
+        let as_read: Vec<Value> = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
                 write_blocked = set_aside(&path, &e.to_string());
                 Vec::new()
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => {
-                write_blocked = set_aside(&path, &e.to_string());
+                tracing::warn!(path = %path.display(), error = %e, "the environments file could not be read; refusing to write it");
+                write_blocked = Some(format!("{} could not be read ({e}); not overwriting it", path.display()));
                 Vec::new()
             }
         };
-        Store { profile: profile.to_path_buf(), keys, records: Mutex::new(records), write_blocked }
+        let records: Vec<Environment> = as_read.iter().filter_map(known).collect();
+        if records.len() < as_read.len() {
+            tracing::warn!(path = %path.display(), left_out = as_read.len() - records.len(), "environments that do not read are kept in the file and not listed");
+        }
+        Store { profile: profile.to_path_buf(), keys, records: Mutex::new(records), as_read, write_blocked }
     }
 
     fn records(&self) -> MutexGuard<'_, Vec<Environment>> {
@@ -267,7 +276,8 @@ impl Store {
     }
 
     fn free_port(&self, records: &[Environment]) -> Option<u16> {
-        PORTS.clone().find(|p| !records.iter().any(|e| e.port == *p))
+        let unlisted = |p: u16| self.as_read.iter().any(|v| v["port"] == p && known(v).is_none());
+        PORTS.clone().find(|p| !records.iter().any(|e| e.port == *p) && !unlisted(*p))
     }
 
     /// Temp file then rename, so a crash never leaves half a file. Holds no secret.
@@ -275,13 +285,30 @@ impl Store {
         if let Some(why) = &self.write_blocked {
             anyhow::bail!("{why}");
         }
+        let mut entries = Vec::with_capacity(records.len());
+        for record in records {
+            let mut entry = self.as_read.iter().find(|v| v["id"] == record.id && known(v).is_some()).cloned().unwrap_or_else(|| json!({}));
+            if let (Some(entry), Value::Object(now)) = (entry.as_object_mut(), serde_json::to_value(record)?) {
+                entry.extend(now);
+            }
+            entries.push(entry);
+        }
+        entries.extend(self.as_read.iter().filter(|v| known(v).is_none()).cloned());
         let path = self.profile.join(FILE);
         let tmp = path.with_extension("json.tmp");
         std::fs::create_dir_all(&self.profile)?;
-        std::fs::write(&tmp, serde_json::to_vec_pretty(records)?)?;
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, &serde_json::to_vec_pretty(&entries)?)?;
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, &path)?;
         Ok(())
     }
+}
+
+/// The entry as an environment this Mini can use.
+fn known(entry: &Value) -> Option<Environment> {
+    Environment::deserialize(entry).ok()
 }
 
 /// Moves a records file that cannot be used to `<file>.bad`. None when that worked; otherwise why writing is unsafe.
@@ -502,6 +529,40 @@ mod tests {
         store.add(&link(port, &host, Scope::Full, true), "Studio").await.unwrap();
         assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
         assert_eq!(Store::load(dir.path(), keys()).list().len(), 1);
+    }
+
+    #[test]
+    fn one_record_that_does_not_read_leaves_the_others_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        let record = |id: &str, name: &str, port: u16| json!({ "id": id, "name": name, "address": "https://studio.test", "scope": "full", "port": port, "lastConnectedAt": null });
+        let mut studio = record("env_1", "Studio", 7430);
+        studio["color"] = json!("green");
+        let mut newer = record("env_2", "Laptop", 7431);
+        newer["scope"] = json!("onlyFiles");
+        let old = record("env_3", "Old", 7432);
+        std::fs::write(&file, json!([studio, newer, old]).to_string()).unwrap();
+
+        let store = Store::load(dir.path(), keys());
+        assert_eq!(store.list().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Studio", "Old"]);
+        assert_eq!(store.free_port(&store.records()), Some(7433), "the port of the one that does not read stays its own");
+        store.touch("env_1", 5);
+        store.remove("env_3").unwrap();
+
+        studio["lastConnectedAt"] = json!(5);
+        let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept, json!([studio, newer]), "what a newer Mini wrote is still there");
+        assert!(!dir.path().join("environments.json.bad").exists());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_now_stays_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        // Reading a folder fails as a disk that does not answer does.
+        std::fs::create_dir(dir.path().join(FILE)).unwrap();
+        let store = Store::load(dir.path(), keys());
+        assert!(store.list().is_empty() && store.write_blocked.is_some());
+        assert!(dir.path().join(FILE).exists());
     }
 
     #[tokio::test]

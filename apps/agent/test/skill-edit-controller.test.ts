@@ -16,14 +16,14 @@ const ALL = [MINE, STARTER, COPY, STARTER_SHADOWED, TEAM, OTHER];
 
 interface Options {
   canSave?: boolean;
-  update?: (arg: { name: string; description: string; body: string }) => unknown;
+  update?: (arg: { name: string; description: string; body: string; was?: string }) => unknown;
   reset?: (arg: { name: string }) => unknown;
   readFails?: boolean;
 }
 
 function setup(o: Options = {}) {
   let skills = [...ALL];
-  const calls = { update: [] as { name: string; description: string; body: string }[], reset: [] as string[], list: 0, read: [] as string[] };
+  const calls = { update: [] as { name: string; description: string; body: string; was?: string }[], reset: [] as string[], list: 0, read: [] as string[] };
   const mini = {
     context: { workspace: "local:w" }, settings: {}, on: () => () => {},
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
@@ -50,7 +50,7 @@ function setup(o: Options = {}) {
         calls.read.push(arg.id);
         if (o.readFails) throw new Error("gone");
         const found = skills.find((s) => s.id === arg.id);
-        return found ? { ...found, body: `1. Steps of ${found.name}.\n2. Then stop.` } : null;
+        return found ? { ...found, hash: `hash of ${found.name}`, body: `1. Steps of ${found.name}.\n2. Then stop.` } : null;
       }
       return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
     },
@@ -143,7 +143,7 @@ describe("Save", () => {
     await c.openSkillEdit("triage");
     const before = calls.list;
     await c.saveSkillEdit('  Sorts "the" inbox: fast  ', "  1. New step.\r\n2. Another.  ");
-    expect(calls.update).toEqual([{ name: "triage", description: "Sorts the inbox - fast", body: "1. New step.\n2. Another." }]);
+    expect(calls.update).toEqual([{ name: "triage", description: "Sorts the inbox - fast", body: "1. New step.\n2. Another.", was: "hash of triage" }]);
     expect(calls.list).toBeGreaterThan(before);
     expect(c.state.skillsSheet.edit).toBeUndefined();
     expect(c.state.skillsSheet.notice).toBe("Saved /triage.");
@@ -179,12 +179,26 @@ describe("Save", () => {
     expect(c.state.skillsSheet.edit).toMatchObject({ phase: "editing", error: "This skill has settings Mini cannot edit here. Edit its file in your skills folder.", steps: "1. Step." });
   });
 
-  it("closes the editor and says the skill is gone when the host no longer has it", async () => {
+  it("keeps the words when the skill is gone by now", async () => {
     const { c } = await opened({ update: () => { throw refusal("not_found", "There is no saved skill with that name.", "not_found"); } });
     await c.openSkillEdit("triage");
     await c.saveSkillEdit("Fine", "1. Step.");
-    expect(c.state.skillsSheet.edit).toBeUndefined();
-    expect(c.state.skillsSheet.error).toBe("That skill is no longer saved.");
+    expect(c.state.skillsSheet.edit).toMatchObject({ phase: "editing", description: "Fine", steps: "1. Step.", error: "That skill is no longer saved. What you wrote is still here to copy." });
+  });
+
+  it("does not write over a skill that was changed after it was opened, until Save is pressed again", async () => {
+    let now = "hash of triage";
+    const { c, calls } = await opened({ update: (arg) => {
+      if (arg.was !== undefined && arg.was !== now) throw refusal("conflict", "This skill was changed somewhere else after you opened it, so it was left as it is.", "changed");
+      return { id: "profile:triage", name: "triage", copied: false };
+    } });
+    await c.openSkillEdit("triage");
+    now = "what the other window saved";
+    await c.saveSkillEdit("Fine", "1. Mine.");
+    expect(c.state.skillsSheet.edit).toMatchObject({ phase: "editing", description: "Fine", steps: "1. Mine.", error: "/triage was changed somewhere else after you opened it. Save again to keep yours, or cancel to keep the other one." });
+    await c.saveSkillEdit("Fine", "1. Mine.");
+    expect(calls.update.map((u) => u.was)).toEqual(["hash of triage", undefined]);
+    expect(c.state.skillsSheet).toMatchObject({ edit: undefined, notice: "Saved /triage." });
   });
 
   it("does nothing while not editing, and ignores a second Save while one is going", async () => {

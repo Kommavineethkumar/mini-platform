@@ -1225,7 +1225,7 @@ async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResul
             "reset" => crate::skills::reset(&state, &call.context, name),
             "remove" => crate::skills::remove(&state, name),
             op => text("description").and_then(|d| {
-                text("body").and_then(|b| if op == "update" { crate::skills::update(&state, &call.context, name, d, b) } else { crate::skills::save(&state, &call.context, name, d, b) })
+                text("body").and_then(|b| if op == "update" { crate::skills::update(&state, &call.context, name, d, b, call.args.get("was").and_then(Value::as_str)) } else { crate::skills::save(&state, &call.context, name, d, b) })
             }),
         };
         match (&done, call.op.as_str()) {
