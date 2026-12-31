@@ -83,6 +83,7 @@ export function ImportDialog({ names, circles, today, onAdd, brought, onClose }:
             <p class="hint">{`${table.unsure.text} is read as ${fullDate(table.unsure.date)}.`}</p>
           </div>
         )}
+        {!!table?.noDay && <p class="hint">{table.noDay === 1 ? "1 birthday could not be read, so it is left empty." : `${table.noDay} birthdays could not be read, so they are left empty.`}</p>}
         {read && <>
           <Select label="Put them in a group" value={circle} onChange={setCircle} width={textPx(200)} options={[{ value: "", label: "No group" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
           {people.length >= SEARCH_FROM && <SearchField label="Search this file" value={query} onInput={setQuery} />}
