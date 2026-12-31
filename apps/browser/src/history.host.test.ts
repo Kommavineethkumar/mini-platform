@@ -281,6 +281,33 @@ describe("the History page", () => {
     expect(text()).not.toContain("Fixture project");
   });
 
+  it("removes all that a search found in one step, older pages it does not show too, after asking", async () => {
+    const start = Date.now() - 900 * 3_600_000;
+    const all = Array.from({ length: 450 }, (_, i) => ({ url: `https://${i % 3 ? "gone" : "stays"}.example/${i}`, title: `Page ${i}`, visitedAt: start + i * 3_600_000 }));
+    hostRows = all.map((h, i) => ({ ...h, id: `h${i}`, actor: { kind: "person" } }));
+    store.set("browser.history", all.map((h) => ({ ...h, by: "you" })));
+    S.history.value = all.map((h) => ({ ...h, by: "you" as const }));
+    await act(() => render(h(HistoryPage, { onOpen: () => {} }), root));
+    await settle();
+    const button = (words: string) => buttons().find((b) => b.textContent === words);
+    expect(button("Remove these pages")).toBeUndefined();
+    const search = root.querySelector<HTMLInputElement>(".hist-search input")!;
+    await act(() => { search.value = "gone.example"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    button("Remove these pages")!.focus();
+    await act(() => button("Remove these pages")!.click());
+    expect(text()).toContain("Remove 300 pages? This can’t be undone.");
+    expect(document.activeElement).toBe(button("Cancel"));
+    await act(() => button("Cancel")!.click());
+    expect(hostRows).toHaveLength(450);
+    await act(() => button("Remove these pages")!.click());
+    await act(() => button("Remove")!.click());
+    await vi.waitFor(async () => { await settle(); expect(text()).toContain("Removed 300 pages from history."); });
+    expect(hostRows).toHaveLength(150);
+    expect(hostRows.every((r) => r.url.includes("stays"))).toBe(true);
+    expect((store.get("browser.history") as { url: string }[]).every((r) => r.url.includes("stays"))).toBe(true);
+    expect(text()).toContain("No matching pages");
+  });
+
   it("Clear history deletes the host's list and the Browser's, in one step", async () => {
     await seed();
     S.history.value = [{ url: "https://old.example/", title: "Old", visitedAt: 1, by: "you" }];
