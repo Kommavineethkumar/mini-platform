@@ -3639,7 +3639,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
           : <span class="who words" title={`Bot · ${who}`}><span>Bot</span> {who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{i === 0 ? `· ${w}` : w}</span>)}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
           : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}
-          {needsPerson && <span title={`${who} can no longer work on this board`}><Pill kind="warn">Needs a new person</Pill></span>}</>}
+          {needsPerson && <span class="t-work" title={`${who} can no longer work on this board`}><Pill kind="warn">Needs a new person</Pill></span>}</>}
         {task.work && <WorkPill work={task.work} />}
         {(targetDate || due || steps || comments > 0 || links > 0 || followed || request || waits) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
