@@ -1,5 +1,5 @@
 // The person's views when Moldable is open in more than one place, or an agent writes one.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Session, type Tool } from "../src/core/session";
 import { keepTools, listTools } from "../src/tools";
 import type { Services, Store } from "../src/services";
@@ -30,6 +30,43 @@ const view = (title: string, says: string) => `defineView({ title: ${JSON.string
 const tool = (id: string, title: string, says: string): Tool => ({ id, title, source: view(title, says), enabled: true });
 const stored = (s: ReturnType<typeof shared>, id: string) => s.data.get(`tool:${id}`) as Tool | undefined;
 const seen = async (session: Session, title: string) => { const v = session.views.viewsFor([1]).find((x) => x.title === title); return v ? (await v.build([1]) as { text: string }).text : undefined; };
+
+describe("views the device could not keep", () => {
+  it("are said to be, stay here, and are written by themselves or on Try again, with a delete too", async () => {
+    vi.useFakeTimers();
+    const s = shared(), set = s.store.set, del = s.store.delete, says: string[][] = [];
+    const wait = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
+    s.data.set("tool:old", tool("old", "Old", "o"));
+    const session = new Session();
+    await session.loadTools(await listTools(s.store));
+    const kept = keepTools(session, s.store, s.onStored);
+    offs.push(kept, () => vi.useRealTimers());
+    kept.onUnsaved((l) => { says.push(l); });
+    const refuse = () => { s.store.set = s.store.delete = async () => { throw new Error("The disk is full"); }; }, take = () => { s.store.set = set; s.store.delete = del; };
+    refuse();
+    await session.saveTool(tool("count", "Count", "mine"));
+    await wait();
+    expect(says.at(-1)).toEqual(["Count"]);
+    // A word that storage changed does not take the unsaved one away.
+    for (const id of ["count", "old"]) s.data.set(`tool:${id}`, tool(id, "Theirs", "theirs"));
+    await set("tool:count", tool("count", "Count", "theirs"));
+    await wait();
+    expect(session.listTools().find((t) => t.id === "count")?.source).toContain('"mine"');
+    take();
+    await wait(5000);
+    expect(stored(s, "count")?.source).toContain('"mine"');
+    expect(says.at(-1)).toEqual([]);
+    refuse();
+    session.removeTool("old");
+    await wait();
+    expect(says.at(-1)).toHaveLength(1);
+    take();
+    kept.again();
+    await wait();
+    expect(s.data.has("tool:old")).toBe(false);
+    expect(says.at(-1)).toEqual([]);
+  });
+});
 
 describe("views in two windows", () => {
   it("a view changed in one is changed in the other, which does not write its older copy back", async () => {

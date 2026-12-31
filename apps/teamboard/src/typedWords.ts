@@ -14,10 +14,12 @@ export interface TypedKv {
   get(key: string, workspace?: string): Promise<unknown>; set(key: string, value: unknown, workspace?: string): Promise<unknown>;
   delete(key: string, workspace?: string): Promise<unknown>; list(prefix: string, workspace?: string): Promise<string[]>;
 }
-export interface TypedStore { read(id: string): Promise<KeptTyped | null>; ids(): Promise<string[]>; write(id: string, words: Typed | null, at: number): Promise<unknown> }
+export interface TypedStore { read(id: string): Promise<KeptTyped | null>; ids(): Promise<string[]>; /** False when it could not be written. */ write(id: string, words: Typed | null, at: number): Promise<unknown> }
 
 /** How long typing rests before it is kept. */
 export const KEEP_AFTER_MS = 600;
+/** When the storage refused them, how long until they are written again. */
+export const KEEP_AGAIN_MS = 5000;
 /** Nobody comes back to words this old. */
 const MAX_AGE = 60 * 86_400_000;
 
@@ -41,7 +43,7 @@ export function typedStore(kv: TypedKv, ctx: Ctx): TypedStore {
     read: async (id) => { await line; return readTyped(await kv.get(prefix + id, ws)); },
     ids: async () => { await line; return (await kv.list(prefix, ws)).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)); },
     // One write after another: words that were saved can't come back after they were cleared away.
-    write: (id, words, at) => { line = line.then(() => (words ? kv.set(prefix + id, { ...words, at }, ws) : kv.delete(prefix + id, ws))).catch(() => {}); return line; },
+    write: (id, words, at) => { line = line.then(() => (words ? kv.set(prefix + id, { ...words, at }, ws) : kv.delete(prefix + id, ws))).then(() => true, () => false); return line; },
   };
 }
 
@@ -53,18 +55,19 @@ export function typedStore(kv: TypedKv, ctx: Ctx): TypedStore {
 export function useTypedWords(store: TypedStore | undefined, id: string, words: Typed | null | undefined, restore: (kept: KeptTyped) => boolean): { from: number | null; done: () => void } {
   const [from, setFrom] = useState<number | null>(null), [read, setRead] = useState(false);
   const put = useRef(restore); put.current = restore;
-  const stored = useRef("null"), closed = useRef(false);
+  const stored = useRef("null"), closed = useRef(false), here = useRef(false);
   const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | null>(null);
   const flush = useCallback(() => { const w = waiting.current; waiting.current = null; if (w) { clearTimeout(w.timer); w.write(); } }, []);
   useEffect(() => {
     if (!store) return;
     let live = true;
+    here.current = true;
     void store.read(id).then((kept) => {
       if (!live) return;
       if (kept) { const { at, ...rest } = kept; stored.current = JSON.stringify(rest); if (put.current(kept)) setFrom(at); }
       setRead(true);
     }, () => {}); // could not be read: nothing is written over it
-    return () => { live = false; flush(); };
+    return () => { live = false; here.current = false; flush(); };
   }, [store, id, flush]);
   const text = words === undefined ? undefined : JSON.stringify(words);
   useEffect(() => { if (text === "null") setFrom(null); }, [text]);
@@ -72,7 +75,16 @@ export function useTypedWords(store: TypedStore | undefined, id: string, words: 
     if (!store || !read || text === undefined || closed.current) return;
     if (waiting.current) { clearTimeout(waiting.current.timer); waiting.current = null; }
     if (text === stored.current) return;
-    const write = () => { stored.current = text; void store.write(id, words ?? null, Date.now()); };
+    const write = () => {
+      const before = stored.current;
+      stored.current = text;
+      void store.write(id, words ?? null, Date.now()).then((kept) => {
+        if (kept !== false || !here.current || closed.current || waiting.current || stored.current !== text) return;
+        // Not kept this time: once more in a while, or when Board is hidden.
+        stored.current = before;
+        waiting.current = { write, timer: setTimeout(flush, KEEP_AGAIN_MS) };
+      });
+    };
     if (text === "null") write(); else waiting.current = { write, timer: setTimeout(flush, KEEP_AFTER_MS) };
   }, [store, id, read, text, flush]);
   useEffect(() => {
@@ -96,7 +108,8 @@ export async function wordsFollow(store: TypedStore, sentAs: (id: string) => str
     const to = sentAs(id);
     if (!to) continue;
     const [kept, there] = await Promise.all([store.read(id), store.read(to)]);
-    if (kept && !there) { const { at, ...words } = kept; await store.write(to, words, at); }
+    // Not kept under its new name: they stay where they are until the next look.
+    if (kept && !there) { const { at, ...words } = kept; if (await store.write(to, words, at) === false) continue; }
     await store.write(id, null, 0);
     went.set(id, to);
   }

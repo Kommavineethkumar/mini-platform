@@ -28,6 +28,12 @@ function makeCtx(modelReply?: string): { ctx: WorkerCtx; store: Map<string, unkn
           store.set(key, structuredClone(args.value));
           return {};
         }
+        if (op === "compareExchange") {
+          const was = args.expected as { present: boolean; value?: unknown };
+          if (store.has(key) !== was.present || JSON.stringify(store.get(key)) !== JSON.stringify(was.value)) return { swapped: false };
+          store.set(key, structuredClone((args.replacement as { value: unknown }).value));
+          return { swapped: true };
+        }
         if (op === "getMany") {
           const out: Record<string, unknown> = {};
           for (const k of (args.keys as string[]) ?? []) {

@@ -55,6 +55,9 @@ export function Tools(p: SurfaceProps) {
     return session.onToolsChange(sync);
   }, [session]);
 
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  useEffect(() => p.services.views?.onUnsaved(setUnsaved), [p.services.views]);
+
   const sharedKey = isViewKey(selectedId) ? selectedId : undefined;
   const view = book?.find(sharedKey);
   const tool = sharedKey ? undefined : tools.find((t) => t.id === selectedId) ?? tools[0];
@@ -161,7 +164,12 @@ export function Tools(p: SurfaceProps) {
       </ul>
     </>
   );
-  if (!tools.length && !team && !sharedKey) return <div ref={root} class="sf sf-tool-start">{start}</div>;
+  const notKept = unsaved.length > 0 && (
+    <Banner tone="danger" layout="bleed" role="alert" action={<Button size="sm" onClick={() => p.services.views?.again()}>Try again</Button>}>
+      Your changes to {unsaved.length === 1 ? `“${unsaved[0]}”` : `${unsaved.length} views`} could not be saved on this device, and are lost when you close Moldable. Moldable goes on trying.
+    </Banner>
+  );
+  if (!tools.length && !team && !sharedKey) return <div ref={root} class="sf sf-tool-start">{notKept}{start}</div>;
 
   const own = (
     <ul ref={list}>
@@ -215,6 +223,7 @@ export function Tools(p: SurfaceProps) {
       </aside>
       <Panel id={sharedKey ?? tool?.id}>
         {said && <Banner tone="danger" layout="bleed" onDismiss={() => { setProblem(""); book?.dismiss(); }}>{said}</Banner>}
+        {notKept}
         {notice && <p role="status" class="sf-muted">{notice}</p>}
         {sharedKey && !view && <ViewMissing key={sharedKey} team={team} onClose={() => setSelectedId(undefined)} />}
         {view && team && (

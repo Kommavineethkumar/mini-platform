@@ -4,6 +4,7 @@ import { type AppMark, markOf, sameMark } from "./appIcon";
 import { packDraft } from "./app/pack";
 import { bothSides, oneOrder } from "./bothSides";
 import { revive } from "./edit";
+import { cannotRead } from "./keptValue";
 import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -11,6 +12,8 @@ import type { Draft } from "./types";
 export interface KvLike {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
+  /** Writes `next` only while `expected` is what is stored (undefined: nothing). Undefined, or no such call, on a host too old for it. */
+  compareExchange?(key: string, expected: unknown, next: unknown): Promise<boolean | undefined>;
 }
 
 export interface ProjectInfo {
@@ -62,7 +65,6 @@ function isProjectInfo(value: unknown): value is ProjectInfo {
 const parseProjects = (raw: unknown): ProjectInfo[] =>
   Array.isArray(raw) ? raw.filter(isProjectInfo) : [];
 
-const cannotRead = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Builder, or a backup, may bring it back.`), { code: "conflict" });
 /** The list for a change. An app is found by its row alone, so a list that cannot be read is not written over, and a row that cannot stays in it (`rest`). */
 function projectsToChange(raw: unknown): { list: ProjectInfo[]; rest: ProjectInfo[] } {
   if (raw !== undefined && raw !== null && !Array.isArray(raw)) throw cannotRead("The list of your apps");
