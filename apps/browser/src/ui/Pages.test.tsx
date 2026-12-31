@@ -3146,7 +3146,7 @@ it("keeps a History row’s saved page text until its deletion is confirmed", as
   const row = { url: "https://row.invalid/page", title: "Fixture row", visitedAt: Date.now(), by: "you" as const, profile: "project-fixture" };
   store.set(key, [row]);
   S.history.value = [row];
-  const retained = vi.spyOn(snapshots(), "forgetPage").mockResolvedValue(undefined);
+  const retained = vi.spyOn(snapshots(), "forgetPages").mockResolvedValue(undefined);
   const save = mini.kv.set.bind(mini.kv);
   let refuse = true;
   const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
@@ -3162,7 +3162,7 @@ it("keeps a History row’s saved page text until its deletion is confirmed", as
     expect(retained).not.toHaveBeenCalled();
     refuse = false;
     await remove();
-    await vi.waitFor(() => expect(retained).toHaveBeenCalledExactlyOnceWith(row.url, row.profile));
+    await vi.waitFor(() => expect(retained).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ url: row.url, profile: row.profile })]));
     expect(store.get(key)).toEqual([]);
   } finally { retained.mockRestore(); write.mockRestore(); }
 });
@@ -3352,7 +3352,7 @@ it.each(["stay on Undo", "move to Search"] as const)("keeps keyboard recovery fo
   await click("Clear history");
   await click("Last hour");
   await click("Delete");
-  expect(store.get(key)).toEqual([]);
+  await vi.waitFor(() => expect(store.get(key)).toEqual([]));
   await vi.waitFor(() => expect(btn("Undo"), root.textContent).toBeDefined());
   const save = mini.kv.set.bind(mini.kv);
   let release!: () => void;
