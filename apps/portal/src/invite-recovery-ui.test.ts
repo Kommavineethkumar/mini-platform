@@ -1312,3 +1312,33 @@ it("gives back what was typed when the sign-in ended meanwhile, once, and never 
   await show();
   expect(emails()).toEqual([]);
 });
+
+it("puts somebody who is in the organisation already in the places that were picked, with one press", async () => {
+  fx.workspaces = [{ id: "ws1", name: "Design", projects: [{ id: "p1", name: "Site" }] }, { id: "ws2", name: "Sales", projects: [] }];
+  let gone = true;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (route === "/me") return me();
+    if (method === "POST" && route === path()) throw new PortalError("conflict", "here@acme.test is already a member.", 409);
+    // In Design already, with a role somebody gave them there.
+    if (method === "POST" && route === "/workspaces/ws1/members") throw Object.assign(new PortalError("conflict", "It changed.", 409), { detail: { code: "access_changed", role: "admin" } });
+    if (method === "POST") return { members: [] };
+    if (route.startsWith("/orgs/org/members")) return { members: gone ? [] : [{ userId: "u7", name: "Hedy", email: "here@acme.test", status: "active" }], nextCursor: null };
+    return { workspaces: fx.workspaces };
+  });
+  await act(() => render(el(), root));
+  await text("Sales");
+  for (const name of ["Design", "Sales", "Site"]) await act(async () => need([...root.querySelectorAll("label")].find((l) => l.textContent?.startsWith(name))?.querySelector("input"), name).click());
+  await fill("here@acme.test");
+  await click("Create invite");
+  await text("Not invited. here@acme.test is already a member.");
+  await vi.waitFor(() => expect(button("Add them to Design, Sales and 1 project")?.disabled).toBe(false));
+  await click("Add them to Design, Sales and 1 project");
+  await text("Not added. They are not here any more. Invite them again.");
+  gone = false;
+  await vi.waitFor(() => expect(button("Add them to Design, Sales and 1 project")?.disabled).toBe(false));
+  await click("Add them to Design, Sales and 1 project");
+  await text("Hedy is in Design, Sales and 1 project now.");
+  expect(posts().slice(1).map(([, , route, body]) => [route, body])).toEqual([
+    ["/workspaces/ws1/members", { userId: "u7", role: "member", from: null }], ["/workspaces/ws2/members", { userId: "u7", role: "member", from: null }], ["/projects/p1/members", { userId: "u7", role: "member", from: null }]]);
+  expect(button("Add them to Design, Sales and 1 project")).toBeUndefined();
+});
