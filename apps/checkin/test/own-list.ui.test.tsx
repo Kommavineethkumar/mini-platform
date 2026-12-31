@@ -3,7 +3,7 @@
 // milestones that are ready by hand in a Mini without the Board.
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { body, box, button, cap, click, LOCAL, local, mount, must, post, reset, root, saveLocal, send, settle, SHARED, state, type } from "./labsHarness";
+import { body, box, button, cap, click, fake, LOCAL, local, mount, must, post, reset, root, saveLocal, send, settle, SHARED, state, type } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
 import { key } from "../src/service";
@@ -77,3 +77,56 @@ it("copies as plain text, without marks and empty parts", () => {
   expect(u("Free text\n## as is")).toBe("Free text\n## as is");
 });
 it("says yesterday for the evening before, though it is hours ago", () => { expect(diaryWords(local(2026, 12, 23, 23), local(2026, 12, 24, 8)).ago).toBe("Yesterday"); });
+
+it("counts days in a row on past the newest 200, from those that were put away", async () => {
+  const day = 86_400_000, noon = local(2026, 12, 24), all = Array.from({ length: 230 }, (_, i) => { const d = new Date(noon); d.setDate(d.getDate() - i); return post(`p${i}`, d.getTime(), body("Something", "", "")); });
+  expect(noon - (all[229]?.createdAt ?? 0)).toBeGreaterThan(228 * day);
+  saveLocal(all.slice(0, 200));
+  state.store.set(key(LOCAL, "updates-past:2026"), all.slice(200, 229));
+  await mount(App);
+  expect(root.querySelector(".streak")?.textContent).toBe("229 days in a row");
+});
+
+it("a window that stays open goes on with the clock: a new check-in is not Just now for ever", async () => {
+  let tick = () => {};
+  Object.assign(fake, { activeInterval: (fn: () => void) => { tick = fn; return () => {}; } });
+  saveLocal([post("a", local(2026, 12, 24, 15, 59), body("Sent the invoice", "", ""))]);
+  await mount(App);
+  vi.setSystemTime(local(2026, 12, 25, 9));
+  await act(async () => { tick(); }); await settle();
+  expect(entries()[0]?.textContent).toContain("Yesterday");
+  Reflect.deleteProperty(fake, "activeInterval");
+});
+
+it("words from last night can be posted for that day, and stand in their place in the list", async () => {
+  const kv = { get: async (k: string) => structuredClone(state.store.get(k)) ?? null, set: async (k: string, v: unknown) => { state.store.set(k, structuredClone(v)); }, delete: async (k: string) => { state.store.delete(k); } };
+  Object.assign(fake, { kv });
+  try {
+    vi.setSystemTime(local(2027, 1, 1, 0, 20));
+    const eve = local(2026, 12, 31, 23, 50);
+    saveLocal([post("night", local(2027, 1, 1, 0, 5), body("Happy new year", "", "")), post("a", local(2026, 12, 30, 15), body("Sent the invoice", "", ""))]);
+    state.store.set(key(LOCAL, "draft"), { done: "Closed the books", next: "", blockers: "", health: "on_track", at: eve });
+    await mount(App);
+    expect(box("Completed").value).toBe("Closed the books");
+    await click("Post it for yesterday, when you wrote it").catch(() => { must([...root.querySelectorAll<HTMLElement>("label")].find(l => l.textContent?.includes("Post it for yesterday")), "choice").querySelector("input")?.click(); });
+    await settle();
+    await click("Post check-in"); await settle();
+    const list = state.store.get(key(LOCAL, "updates")) as { id: string; createdAt: number; body: string }[];
+    expect(list.map(u => u.createdAt)).toEqual([local(2027, 1, 1, 0, 5), eve, local(2026, 12, 30, 15)]);
+    expect(entries()[1]?.textContent).toContain("Closed the books");
+    expect(root.querySelector(".streak")?.textContent).toBe("3 days in a row");
+    expect(root.textContent).not.toContain("Post it for");
+    // The next one is of its own day again.
+    await type("Completed", "Slept in"); await click("Post check-in"); await settle();
+    expect((state.store.get(key(LOCAL, "updates")) as { createdAt: number }[])[0]?.createdAt).toBe(local(2027, 1, 1, 0, 20));
+  } finally { Reflect.deleteProperty(fake, "kv"); }
+});
+
+it("words from earlier today are simply posted", async () => {
+  Object.assign(fake, { kv: { get: async (k: string) => state.store.get(k) ?? null, set: async () => {}, delete: async () => {} } });
+  state.store.set(key(LOCAL, "draft"), { done: "Half", next: "", blockers: "", health: "on_track", at: local(2026, 12, 24, 9) });
+  await mount(App);
+  expect(box("Completed").value).toBe("Half");
+  expect(root.textContent).not.toContain("Post it for");
+  Reflect.deleteProperty(fake, "kv");
+});

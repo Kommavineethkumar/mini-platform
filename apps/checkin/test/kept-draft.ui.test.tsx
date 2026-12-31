@@ -29,7 +29,7 @@ const show = async (ctx: Context) => { await act(async () => render(<Probe ctx={
 const type = async (w: Partial<Words>) => { await act(async () => setForm({ ...form, ...w })); };
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 24, 10)); });
-afterEach(() => { act(() => render(null, host)); store.clear(); hold = undefined; vi.useRealTimers(); });
+afterEach(() => { act(() => render(null, host)); store.clear(); heard.clear(); hold = undefined; vi.useRealTimers(); });
 
 it("brings the words back after the view is gone, even ones typed a moment before", async () => {
   await show(one);
@@ -132,4 +132,50 @@ it("a stored form with no words in it stands in nobody's way", async () => {
   await type({ done: "Tuesday" });
   await settle(KEEP_AFTER_MS);
   expect((store.get(draftKey(one)) as KeptDraft).done).toBe("Tuesday");
+});
+
+// ---------------------------------------------------------------- two windows
+const heard = new Set<(key?: string) => void>();
+const shared: DraftKv = {
+  get: kv.get,
+  set: async (key, value) => { store.set(key, value); queueMicrotask(() => { for (const f of [...heard]) f(key); }); },
+  delete: async (key) => { store.delete(key); queueMicrotask(() => { for (const f of [...heard]) f(key); }); },
+};
+interface Pane { form: Words; health: Health; set(w: Partial<Words>): void }
+const panes: Record<string, Pane> = {};
+function PaneOf({ name }: { name: string }) {
+  const [words, paint] = useState<Words>(none), [health, setHealth] = useState<Health>("on_track");
+  const put = (d: KeptDraft | null) => { paint(d ? { done: d.done, next: d.next, blockers: d.blockers } : none); setHealth(d?.health ?? "on_track"); return true; };
+  panes[name] = { form: words, health, set: (w) => paint({ ...words, ...w }) };
+  useKeptDraft({ ctx: one, owner: "", kv: shared, form: words, health, restore: put, heard: (look) => { heard.add(look); return () => { heard.delete(look); }; }, follow: put });
+  return null;
+}
+const both = async () => { await act(async () => render(<><PaneOf name="a" /><PaneOf name="b" /></>, host)); await settle(); };
+const write = async (name: string, w: Partial<Words>) => { await act(async () => panes[name]?.set(w)); };
+
+it("two windows show one draft: what is typed in one is in the other, and posted in one it is gone from both", async () => {
+  await both();
+  await write("a", { done: "A long list" });
+  await settle(KEEP_AFTER_MS);
+  expect(panes.b?.form.done).toBe("A long list");
+  await write("b", { next: "And what comes next" });
+  await settle(KEEP_AFTER_MS);
+  expect(panes.a?.form).toEqual({ done: "A long list", next: "And what comes next", blockers: "" });
+  await write("b", none);
+  await settle();
+  expect(panes.a?.form).toEqual(none);
+  expect(store.size).toBe(0);
+});
+
+it("words of its own stay in a window when the other one posts, and are kept", async () => {
+  await both();
+  await write("a", { done: "First" });
+  await settle(KEEP_AFTER_MS);
+  // Typed here in the moment the other window posts.
+  await write("a", { done: "First, and more" });
+  await write("b", none);
+  await settle();
+  expect(panes.a?.form.done).toBe("First, and more");
+  await settle(KEEP_AFTER_MS);
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("First, and more");
 });
