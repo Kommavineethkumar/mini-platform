@@ -141,7 +141,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     // Where the old path leads must be kept with it: nothing moves when that cannot be.
     await updateHome(kv, ws, (h) => h);
     const records = await api.library(30).then((r) => r.documents, () => []);
-    const place = records.find((r) => r.path === from) ?? await keptRecord(from, ws).catch(() => undefined), here = records.find((r) => r.path === to);
+    const place = records.find((r) => r.path === from) ?? await keptRecord(from, ws).catch(() => undefined), here = records.find((r) => r.path === to) ?? (open ? undefined : await keptRecord(to, ws).catch(() => undefined));
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
     // Some of what is kept stayed: the old path is still where its own details are.
@@ -158,7 +158,9 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
       if (place.rotation) session.setRotation(place.rotation);
       if (page > 1) session.goto(page);
     }
-    if (place) await api.forget(from).catch(() => { /* its row says itself that the file is gone */ });
+    // Found by the person before it was opened there ("Find it"): it opens at that page, and stands where it stood in the list.
+    const put = place && !open && !here ? await api.putBack({ ...place, path: to }, Math.max(0, records.findIndex((r) => r.path === from))).then(() => true, () => false) : false;
+    if (place && (open || here || put)) await api.forget(from).catch(() => { /* its row says itself that the file is gone */ });
     setMoves((n) => n + 1);
     if (carried.pin) deps.current.pinsChanged();
     if (!carried.left) deps.current.left(from);
@@ -171,7 +173,9 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
         await passed?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
         if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
-        if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);
+        const shown = session.state.path === to;
+        if (put && !shown) await api.forget(to).catch(() => undefined);
+        if ((put ? place?.page ?? 0 : page) > 1 && shown && session.state.page === (put ? place?.page : page)) session.goto(1);
         setMoves((n) => n + 1);
         if (carried.pin) deps.current.pinsChanged();
       },

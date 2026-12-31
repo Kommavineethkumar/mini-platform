@@ -359,6 +359,50 @@ describe("a PDF that was renamed", () => {
     expect(host.querySelector("h1")?.textContent).toBeTruthy();
     expect(quotesAt("archive/walls.pdf")).toHaveLength(3);
   });
+  /** The document of the test before is open still, and its last line may only now be written. */
+  const fresh = async () => { await open({ path: "plants.pdf" }); await flush(); fx.kv.delete(homeKey("ws-a")); };
+  it("is found from the screen that could not open it, and then opens where the person was in it", async () => {
+    await fresh();
+    await known();
+    rename("papers/paper.pdf", "archive/walls.pdf");
+    await act(async () => { must(fx.listeners.get("params"))({ path: "papers/paper.pdf" } as never); });
+    await settled(() => expect(byText("Find it", host)).toBeTruthy());
+    await press(byText("Find it", host));
+    await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+    await press(byText("Use this one"));
+    await ready();
+    expect(stub.props?.view.page).toBe(4);
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["archive/walls.pdf", 4]));
+    expect(fx.records.some((r) => r.path === "papers/paper.pdf")).toBe(false);
+    await undo();
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["papers/paper.pdf", 4]));
+  });
+  it("keeps the page reached at the PDF's new path when it is found from All PDFs, and not where one was read already", async () => {
+    await fresh();
+    fx.kv.set(key("plants.pdf"), writeStudy(three(), "Plants"));
+    await known();
+    rename("papers/paper.pdf", "archive/walls.pdf");
+    const find = async () => {
+      await more("Study this PDF");
+      await settled(() => expect(byText("All PDFs")).toBeTruthy());
+      await press(byText("All PDFs"));
+      await settled(() => expect(label("Find it: A paper")).toBeTruthy());
+      await press(label("Find it: A paper"));
+      await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+      await press(byText("Use this one"));
+    };
+    await find();
+    await settled(() => expect(fx.records.map((r) => [r.path, r.page])).toContainEqual(["archive/walls.pdf", 4]));
+    await undo();
+    await settled(() => expect(fx.records.map((r) => r.path)).toContain("papers/paper.pdf"));
+    expect(fx.records.map((r) => r.path)).not.toContain("archive/walls.pdf");
+    fx.records.push({ path: "archive/walls.pdf", page: 2, pages: 5, progress: 0.25, title: "" });
+    await press(label("Find it: A paper"));
+    await settled(() => expect(document.querySelector(".find-pdf-same")).toBeTruthy());
+    await press(byText("Use this one"));
+    await settled(() => expect(fx.records.map((r) => r.path)).not.toContain("papers/paper.pdf"));
+    expect(fx.records.find((r) => r.path === "archive/walls.pdf")?.page).toBe(2);
+  });
 });
 
 describe("another PDF under the name of one that was marked", () => {
