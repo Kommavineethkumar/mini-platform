@@ -77,7 +77,7 @@ function confirmsSuggestion(reply: unknown, taskId: string, authorId: string, pr
 }
 
 /** The record of a task labelled "Decision". */
-type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[];
+type RecordProps = { task: Task; api: BoardApi; meId: string; today: string; people: Person[]; tasks: Task[];
   draftDirty?: { current: boolean }; maySubmitDraft?: () => boolean;
 };
 
@@ -85,7 +85,7 @@ export function DecisionRecordPanel(p: RecordProps) {
   return <DecisionRecordView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.meId])} {...p} />;
 }
 
-function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySubmitDraft }: RecordProps) {
+function DecisionRecordView({ task, api, meId, today, people, tasks, draftDirty, maySubmitDraft }: RecordProps) {
   const [rec, setRec] = useState<DecisionRecord | null>(null);
   const confirmedVersion = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,6 +238,8 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const unavailable = read.status !== "ready";
 
   const cur = rec.current;
+  // By the person's own day: the portal's `reviewDue` goes by the day in UTC, and counts the date itself.
+  const reviewDue = !!cur?.reviewDate && cur.reviewDate <= today;
   const currentVersion = cur?.version ?? null;
   const draftNeedsBaseReview = !!draft && draft.baseVersion !== currentVersion;
   const canCheckDraft = !!draftVisit.current && currentDraftVisit(draftVisit.current);
@@ -260,7 +262,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         <Button size="sm" disabled={busy} onClick={() => void load("record")}>Check current decision</Button>}
       {unavailable && <div><span class="muted">Last confirmed decision record. </span>{readStatus}</div>}
       {cur
-        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate && fullDay(cur.reviewDate)} has passed. Revisit this decision.</span>}</div>
+        ? <div class={`approval ok${reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{reviewDue && cur.reviewDate && <span>{cur.reviewDate === today ? "The review date is today" : `Review date ${fullDay(cur.reviewDate)} has passed`}. Revisit this decision.</span>}</div>
         : <EmptyPanel size="inline" icon={null} class="tb-flush" title={unavailable ? "No approved version in the last confirmed record." : "No version has been approved yet."} />}
 
       {rec.versions.length > 0 && (

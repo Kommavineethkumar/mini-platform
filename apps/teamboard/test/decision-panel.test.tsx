@@ -98,12 +98,24 @@ const api = (o: Record<string, unknown> = {}) => ({
   ...o,
 });
 const showRecord = async (a: ReturnType<typeof api>, meId = "rahul") => {
-  await act(async () => { render(h(DecisionRecordPanel, { task: decision, api: a as never, meId, people: people as never, tasks: [decision, workA, workB] }), host); });
+  await act(async () => { render(h(DecisionRecordPanel, { task: decision, api: a as never, meId, today: "2027-01-05", people: people as never, tasks: [decision, workA, workB] }), host); });
   await flush();
 };
 const text = () => host.textContent ?? "";
 
 describe("the decision record on a decision task", () => {
+  it("says by the person's own day that a review date has come or passed, not by the portal's", async () => {
+    const due = async (reviewDate: string, reviewDue: boolean) => {
+      render(null, host);
+      await showRecord(api({ decision: async () => { const current = { ...v2, reviewDate, reviewDue }; return record({ current, versions: [current, v1] }); } }));
+      return text();
+    };
+    expect(await due("2027-01-04", true)).toContain("Review date Jan 4, 2027 has passed.");
+    // Here it is still the evening before, or already the day itself, whatever day it is in UTC.
+    expect(await due("2027-01-05", false)).toContain("The review date is today.");
+    expect(await due("2027-01-06", true)).not.toContain("Revisit this decision");
+  });
+
   it("shows the version that applies now, the superseded history and the work reviewed under the old version", async () => {
     await showRecord(api());
     expect(text()).toContain("Applies now · version 2");
@@ -123,7 +135,7 @@ describe("the decision record on a decision task", () => {
       decision: { taskId: "next", title: nextTask.title, workspaceId: "ws1", projectId: "p1" },
       current: next, versions: [next], reviewedWork: [],
     })) });
-    const panel = (task: Task) => h(DecisionRecordPanel, { task, api: a as never, meId: "rahul", people: people as never, tasks: [decision, nextTask] });
+    const panel = (task: Task) => h(DecisionRecordPanel, { task, api: a as never, meId: "rahul", today: "2027-01-05", people: people as never, tasks: [decision, nextTask] });
     await act(async () => { render(panel(decision), host); });
     await vi.waitFor(() => expect(a.decision).toHaveBeenCalledWith("dec"));
     await act(async () => { render(panel(nextTask), host); });
@@ -362,7 +374,7 @@ it.each(["account", "same account returns", "org", "task"] as const)("retires an
       decision: { taskId: next.id, title: next.title, workspaceId: next.workspaceId, projectId: next.projectId },
       current: nextVersion, versions: [nextVersion], reviewedWork: [],
     })) });
-    await act(() => { render(h(DecisionRecordPanel, { task: next, api: nextApi as never, meId: "rahul", people: people as never, tasks: [next] }), host); });
+    await act(() => { render(h(DecisionRecordPanel, { task: next, api: nextApi as never, meId: "rahul", today: "2027-01-05", people: people as never, tasks: [next] }), host); });
   } else {
     await act(() => {
       switchImpactScope(change === "org" ? { ...scopedHost, org: "other_org" } :
@@ -408,7 +420,7 @@ it("can explicitly remove selected decision evidence that is no longer on the bo
   const a = api({ decision: vi.fn(async () => record({ current, versions: [current] })) });
   const show = async (tasks: Task[]) => {
     await act(() => render(h(DecisionRecordPanel, {
-      task: decision, api: a as never, meId: "rahul", people: people as never, tasks,
+      task: decision, api: a as never, meId: "rahul", today: "2027-01-05", people: people as never, tasks,
     }), host));
     await flush();
   };

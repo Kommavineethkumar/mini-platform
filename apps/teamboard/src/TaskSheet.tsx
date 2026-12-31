@@ -1424,7 +1424,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
           {linkedWork}
 
           {!data.board.personal && (isDecision(task)
-            ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks}
+            ? <DecisionRecordPanel task={task} api={api} meId={meId} today={today} people={data.people} tasks={data.tasks}
               draftDirty={decisionDraftDirty} maySubmitDraft={() => sheet.open && !currentDiscard.current} />
             : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} offline={!!talk?.offline} />)}
 
