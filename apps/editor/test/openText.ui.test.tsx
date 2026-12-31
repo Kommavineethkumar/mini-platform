@@ -382,3 +382,15 @@ it("always has a draft of the unsaved text while the file is renamed", async () 
   expect(drafts()).toEqual([["plan.txt", "one\nmine"]]);
   expect(seen.has(0)).toBe(false);
 });
+
+/** Mini was closed while another program wrote the file. */
+const whileClosed = async (file: string, now: string) => { await wait(700); act(() => render(null, root)); await flush(); outside(file, now); await act(async () => { render(<App />, root); }); await flush(); };
+
+it("saves a draft from before a restart over the disk version too, once both were compared", async () => {
+  await open("notes.txt"); await type("mine");
+  await whileClosed("notes.txt", "theirs\n");
+  expect(root.textContent).toContain("changed on disk");
+  await press("Compare versions"); await pressDialog("Save your draft over it");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  expect(root.textContent).not.toContain("changed on disk");
+});
