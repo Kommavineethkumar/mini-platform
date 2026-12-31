@@ -17,7 +17,8 @@
 //! A change sends the owning app `fs.changed {watchId, path, changes: [{name?, kind}]}` with `kind` one of `created`,
 //! `modified`, `removed`. A folder reports the entry `name`; a file reports a change of itself (no `name`). Changes
 //! within one [`DEBOUNCE_MS`] window arrive as one event. Watches end on `unwatch` or when the host process ends; each
-//! app may hold [`MAX_WATCHES`].
+//! app may hold [`MAX_WATCHES`]. An app that holds that many first loses those of pages that are gone: a page that crashed
+//! ended none, so a watch that names its `window` and `load` takes the place of the ones an earlier load of that window left.
 //!
 //! The host itself watches folders through the same hub ([`FolderWatch`], for "when a file arrives"). Such a watch only says
 //! "look again": the host reads [`folder_files`] and decides. It belongs to no app, so it takes none of an app's watches.
@@ -46,10 +47,27 @@ pub const MAX_FOLDER_ENTRIES: usize = 20_000;
 
 type Snap = BTreeMap<String, (u64, Option<i64>, bool)>;
 
+/// The page that asked for a watch, as the shell named it to the app: the window it is in, and which load of that window.
+struct Page {
+    window: String,
+    load: String,
+}
+
+impl Page {
+    fn of(args: &Value) -> Option<Page> {
+        let word = |k: &str| opt_str(args, k).filter(|s| !s.is_empty() && s.len() <= 128).map(str::to_string);
+        Some(Page { window: word("window")?, load: word("load")? })
+    }
+    /// `self` is in an earlier load of the window that `now` is in: a window has one load at a time.
+    fn replaced_by(&self, now: &Page) -> bool {
+        self.window == now.window && self.load != now.load
+    }
+}
+
 /// Who hears of a change.
 enum Sink {
     /// An app's `watch`: the owning app gets `fs.changed`.
-    App { owner: String, shown: String, env: Arc<dyn HostEnv> },
+    App { owner: String, shown: String, page: Option<Page>, env: Arc<dyn HostEnv> },
     /// The host's own [`FolderWatch`].
     Host(Arc<dyn Fn() + Send + Sync>),
 }
@@ -176,7 +194,7 @@ fn worker() {
             if !changes.is_empty() {
                 w.last = now_snap;
                 match &w.sink {
-                    Sink::App { owner, shown, env } => {
+                    Sink::App { owner, shown, env, .. } => {
                         let ev = Event::new(
                             "fs.changed",
                             json!({ "watchId": watch_id(id), "path": shown, "changes": changes }),
@@ -254,8 +272,9 @@ pub(super) fn start(
     owner: &str,
     path: PathBuf,
     shown: &str,
+    args: &Value,
 ) -> MiniResult<Value> {
-    let id = add(Sink::App { owner: owner.to_string(), shown: shown.to_string(), env }, path)?;
+    let id = add(Sink::App { owner: owner.to_string(), shown: shown.to_string(), page: Page::of(args), env }, path)?;
     Ok(json!({ "watchId": watch_id(id), "pollMs": POLL_MS }))
 }
 
@@ -270,9 +289,21 @@ fn add(sink: Sink, path: PathBuf) -> MiniResult<u64> {
     let id = next_id();
     let first = snapshot(&path, sink.is_host());
     let h = hub();
+    // Dropped after the lock is let go, as in [`stop`].
+    let _gone: Vec<Watch>;
     {
         let mut st = lock(&h.state);
-        if let Sink::App { owner, .. } = &sink {
+        if let Sink::App { owner, page, .. } = &sink {
+            let full = st.watches.values().filter(|w| w.sink.owned_by(owner)).count() >= MAX_WATCHES;
+            // A page that crashed ended none of its watches. The page its window shows now takes their place.
+            _gone = match page {
+                Some(now) if full => {
+                    let left = |w: &Watch| matches!(&w.sink, Sink::App { owner: o, page: Some(p), .. } if o == owner && p.replaced_by(now));
+                    let ids: Vec<u64> = st.watches.iter().filter(|(_, w)| left(w)).map(|(n, _)| *n).collect();
+                    ids.iter().filter_map(|n| st.watches.remove(n)).collect()
+                }
+                _ => Vec::new(),
+            };
             if st.watches.values().filter(|w| w.sink.owned_by(owner)).count() >= MAX_WATCHES {
                 return Err(MiniError::new(
                     ErrorCode::Conflict,

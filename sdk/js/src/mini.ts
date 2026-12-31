@@ -271,6 +271,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * placeholder: the host refuses a header that disagrees with the token's view.
    */
   let claimedInstance: string | undefined;
+  /** The window this document is in, as the shell said it (`host.fs` `watch`). */
+  let shownIn: { id: string; load: string } | undefined;
   let readyPromise: Promise<InitInfo> | null = null;
   /** The layout editor wired to this document's bridge (none in standalone mode or without a DOM). */
   let layoutEdit: LayoutEditConnection | null = null;
@@ -1067,6 +1069,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       const sharedKey = sharedKeyOf(init.view.params);
       if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
+      shownIn = opts.standalone ? undefined : init.window;
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
       // A token can be over although the shell renews it in time: the computer slept. The shell sends the new one as `token` (`wire`) before it answers.
       const shell = opts.standalone ? null : bridge;
@@ -1439,7 +1442,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     actions: { list: (only?: ActionsWanted) => http().request<any[]>("GET", actionsPath(only)), ...actionDid },
 
     kv: kvApi,
-    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb), onResync),
+    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb), onResync, () => shownIn),
     /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
     /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */

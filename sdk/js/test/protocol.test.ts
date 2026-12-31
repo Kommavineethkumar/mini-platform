@@ -15,6 +15,10 @@ describe("message validation", () => {
     for (const bad of [null, undefined, "init", 1, [], {}, { type: "init" }, { mini: 2, type: "init" }, { mini: 1 }, { mini: 1, type: 5 }, { mini: 1, type: "x", id: 3 }, { mini: 1, type: "x", re: {} }]) expect(isEnvelope(bad)).toBe(false);
   });
   const good = { mini: 1 as const, type: "init", ...INIT };
+  it("takes the window a frame is in and the load of it, and nothing half said", () => {
+    expect(parseInit({ ...good, window: { id: "b1", load: "l1", more: 1 } } as never)).toMatchObject({ ok: true, init: { window: { id: "b1", load: "l1" } } });
+    for (const window of [undefined, "b1", { id: "b1" }, { id: 1, load: "l1" }]) expect(parseInit({ ...good, window } as never)).not.toHaveProperty("init.window");
+  });
   it("parses a valid init and trims the host url", () => {
     const r = parseInit({ ...good, hostUrl: "http://127.0.0.1:7410/" } as never);
     expect(r.ok && r.init.hostUrl).toBe("http://127.0.0.1:7410");

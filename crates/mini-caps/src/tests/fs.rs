@@ -1011,6 +1011,25 @@ async fn host_watches_take_none_of_an_apps_own() {
 }
 
 #[tokio::test]
+async fn a_window_that_loads_again_takes_over_the_watches_its_crashed_page_left() {
+    let f = fx();
+    let watch = |window: &str, load: &str| f.call("watch", json!({ "path": ".", "window": window, "load": load }));
+    let other = watch("v2", "p1").await.unwrap()["watchId"].clone();
+    let mut left = Vec::new();
+    for n in 1..16 {
+        left.push(watch("v1", &format!("p{n}")).await.unwrap()["watchId"].clone());
+    }
+    // Another window cannot know that those pages are gone, and a load keeps its own.
+    assert_eq!(watch("v3", "p1").await.unwrap_err().detail.unwrap()["reason"], "too_many_watches");
+    let last = left.pop().unwrap();
+    let mine = watch("v1", "p15").await.unwrap()["watchId"].clone();
+    let gone = left.into_iter().map(|id| (id, false));
+    for (id, there) in gone.chain([other, last, mine].map(|id| (id, true))) {
+        assert_eq!(f.call("unwatch", json!({ "watchId": id })).await.unwrap()["stopped"], there);
+    }
+}
+
+#[tokio::test]
 async fn an_id_from_an_earlier_run_of_mini_names_no_watch_of_this_one() {
     let f = fx();
     let id = f.call("watch", json!({"path": "."})).await.unwrap()["watchId"].as_str().unwrap().to_string();

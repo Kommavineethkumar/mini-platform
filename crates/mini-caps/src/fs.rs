@@ -266,7 +266,7 @@ fn run(call: CapCall) -> MiniResult<Value> {
                 return Err(MiniError::not_found("nothing to watch at that path"));
             }
             let owner = app_id_of(&call);
-            watch::start(call.env.clone(), &owner, path, raw)
+            watch::start(call.env.clone(), &owner, path, raw, args)
         }
         "rename" => {
             roots.require_write()?;

@@ -113,3 +113,13 @@ it("tries once more when Mini is not ready yet, and not after the watch was ende
   stop(); h.setDown(false); await vi.advanceTimersByTimeAsync(10_000);
   expect(h.live.size).toBe(0);
 });
+
+it("names its window and the load of it with a watch, so the host can tell what a crashed page left", async () => {
+  const cap = vi.fn(async (_c: string, _op: string, _args: Record<string, unknown>) => ({ watchId: "fsw_1" }));
+  let shownIn: { id: string; load: string } | undefined = { id: "b1~2", load: "l1" };
+  const fs = makeFs({ cap, fetch: vi.fn() } as never, () => () => {}, undefined, () => shownIn);
+  await fs.watch(DIR, () => {});
+  shownIn = undefined;
+  await fs.watch(DIR, () => {});
+  expect(cap.mock.calls.map((c) => c[2])).toEqual([{ path: DIR, window: "b1~2", load: "l1" }, { path: DIR }]);
+});

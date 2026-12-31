@@ -96,6 +96,7 @@ import { readSettings, takePrefetchedSettings } from "./settingsPush";
 import { topBar } from "../state/bars";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { tailWatchMessage, tailWatched } from "../state/pointerTailStore";
+import { windowLoad } from "../state/windowLoad";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
@@ -717,8 +718,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             teamSent = teamWire(team);
             liveTold = liftsUnderShield();
             const movedKeys = appKeysFor(a.id);
+            const shownIn = windowLoad();
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold, remindsDue: true,
+              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold, remindsDue: true, ...(shownIn ? { window: shownIn } : {}),
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}), ...(maybeNewTo(a) ? { newcomer: true } : {}) },
               context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), ...(movedKeys.length ? { appKeys: movedKeys } : {}), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({

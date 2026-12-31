@@ -4,6 +4,8 @@
 
 /** Past this many windows the last number is shared. */
 const MAX = 8;
+/** The number that more than one window can have. */
+export const LAST_SLOT = `~${MAX}`;
 let slot: string | Promise<string> | undefined;
 
 function take(locks: LockManager, n: number): Promise<string> {

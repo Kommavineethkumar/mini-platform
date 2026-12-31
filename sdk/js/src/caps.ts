@@ -322,8 +322,12 @@ const changesOf = (raw: unknown): FsChange[] => (Array.isArray(raw) ? raw : []).
 });
 /** A watch that could not be set up again (Mini is still starting) is tried once more after this long. */
 const REWATCH_MS = 3000;
-/** `onBack`: calls back when Mini was away and answers again (`mini.onResync`). */
-export const makeFs = (c: CapCaller, events: FsEventSource, onBack?: (cb: () => void) => () => void): Fs => {
+/**
+ * `onBack`: calls back when Mini was away and answers again (`mini.onResync`). `shownIn`: the window this page is in and which load
+ * of it, so that the host can tell which watches an earlier load left when it crashed.
+ */
+export const makeFs = (c: CapCaller, events: FsEventSource, onBack?: (cb: () => void) => () => void, shownIn?: () => { id: string; load: string } | undefined): Fs => {
+  const startWatch = (path: string) => { const w = shownIn?.(); return c.cap<{ watchId: string }>("host.fs", "watch", { path, ...(w ? { window: w.id, load: w.load } : {}) }); };
   function read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   function read(path: string, opts: { offset: number; length: number; encoding?: "utf8" | "base64" }): Promise<FsReadRange>;
   async function read(path: string, opts?: { encoding?: "utf8" | "base64"; offset?: number; length?: number }): Promise<string | FsReadRange> {
@@ -344,7 +348,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource, onBack?: (cb: () => 
     const off = events("fs.changed", (e) => { if (id === null) early.push(e); else if (e.watchId === id) deliver(e); });
     const unwatch = (watchId: string) => c.cap("host.fs", "unwatch", { watchId }).catch(() => {});
     try {
-      const r = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
+      const r = await startWatch(path);
       id = r.watchId;
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
@@ -356,7 +360,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource, onBack?: (cb: () => 
       if (was !== null) await unwatch(was); // only the connection was lost: that one still counts
       if (ended || mine !== turn) return;
       try {
-        const { watchId } = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
+        const { watchId } = await startWatch(path);
         if (ended || mine !== turn) { void unwatch(watchId); return; }
         id = watchId;
       } catch { if (!ended && mine === turn && !last) retry = setTimeout(() => void again(true), REWATCH_MS); return; }

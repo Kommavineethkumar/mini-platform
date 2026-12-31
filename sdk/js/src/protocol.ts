@@ -75,7 +75,7 @@ export interface InitInfo {
   /** Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. */
   collab?: CollabScope;
   /** True when the shell multiplexes host events over the postMessage bridge (`events.sub` / `host.event`). */
-  eventMux?: boolean;
+  /** The window the frame is in, and which load of it (`host.fs` `watch`). */ window?: { id: string; load: string }; eventMux?: boolean;
 }
 
 /**
@@ -282,6 +282,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
     if (!c.ok) return bad(`init.${c.problem}`);
     collab = c.scope;
   }
+  const w = m.window;
   return {
     ok: true,
     init: {
@@ -295,6 +296,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       settings,
       ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
       ...(collab ? { collab } : {}),
+      ...(isRecord(w) && typeof w.id === "string" && typeof w.load === "string" ? { window: { id: w.id, load: w.load } } : {}),
       ...(m.eventMux === true ? { eventMux: true } : {}),
       ...(Array.isArray(m.appKeys) ? { appKeys: m.appKeys as AppKeyMove[] } : {}), // each is checked where it is used (mini.ts)
     },
