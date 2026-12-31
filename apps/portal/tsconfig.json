@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["vite/client"] },
-  "include": ["src", "*.ts"]
+  "include": ["src", "*.ts", "../reader/src/env.d.ts"]
 }
