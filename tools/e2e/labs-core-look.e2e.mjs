@@ -31,8 +31,8 @@ const invoke = (action, input) => api("POST", "actions/invoke", { action, input,
 
 /** What a person could not read, name, reach or press, on the page as it stands. Runs in the page. */
 function look() {
+  const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const ink = (c) => {
-    const cv = (window.__look ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
     cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1);
     const d = cv.getImageData(0, 0, 1, 1).data;
     return [d[0], d[1], d[2], d[3] / 255];

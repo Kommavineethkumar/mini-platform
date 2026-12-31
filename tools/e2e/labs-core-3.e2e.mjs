@@ -57,7 +57,7 @@ const settings = async (tab) => {
   if (tab === "Tools for the agent") {
     // Go straight to Tools. Opening Agent first mounts Access and runs its deliberate 400 capability probe.
     await page.getByRole("combobox", { name: "Search settings" }).fill(tab);
-    await page.getByRole("option").filter({ hasText: tab }).first().click();
+    await page.locator("#set-found").getByRole("row").filter({ hasText: tab }).first().click();
     await page.getByRole("tab", { name: tab, exact: true, selected: true }).waitFor();
     return;
   }
@@ -171,18 +171,34 @@ try {
     },
   });
 
-  // wipe: the palette offers the wipe, and running it lands on the other theme.
+  // wipe: the palette's "Dark mode" (found by the lab's own words too) brings the other theme in behind a line.
+  const theme = () => page.evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"));
+  /** Turn the theme from the palette, and say whether a line swept it in. */
+  const flipTheme = async (words) => {
+    const before = await theme();
+    await page.evaluate(() => {
+      window.__swept = false;
+      const o = new MutationObserver(() => { if (document.documentElement.hasAttribute("data-theme-wipe")) { window.__swept = true; o.disconnect(); } });
+      o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme-wipe"] });
+    });
+    await closeOverlays();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator(".palette input[role='combobox']").fill(words);
+    await option("Dark mode").first().waitFor({ timeout: 8000 });
+    await page.keyboard.press("Enter");
+    await until("the theme to change", async () => (await theme()) !== before, 8000);
+    await until("the line to be gone", async () => !(await shown("html[data-theme-wipe]")), 8000);
+    await closeOverlays();
+    return page.evaluate(() => window.__swept);
+  };
   await lab("wipe", {
-    present: async () => (await paletteHas("Sweep to dark theme")) || (await paletteHas("Sweep to light theme")),
+    present: () => flipTheme("Dark mode"),
     act: async () => {
-      const theme = () => page.evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"));
       const before = await theme();
-      await paletteRun(before === "dark" ? "Sweep to light theme" : "Sweep to dark theme");
-      await until("the theme to change", async () => (await theme()) !== before, 5000);
+      expect(await flipTheme(before === "dark" ? "Sweep to light theme" : "Sweep to dark theme"), "no line swept the new theme in");
       await snap("labs-wipe-after");
-      const mid = await theme();
-      await paletteRun(mid === "dark" ? "Sweep to light theme" : "Sweep to dark theme");
-      await until("the theme to change back", async () => (await theme()) === before, 5000);
+      expect(await flipTheme(before === "dark" ? "Sweep to dark theme" : "Sweep to light theme"), "no line swept the theme back in");
+      expect((await theme()) === before, "the theme did not come back");
     },
   });
 
@@ -260,11 +276,11 @@ try {
   // glide: holding Control and tapping Tab pulls back to the overview; letting go lands.
   await lab("glide", {
     present: async () => {
-      // Glide needs two views to glide between: two panes, Settings in one and the dashboard in the other.
+      // Glide needs two views to glide between: two panes, Settings in one and the Library in the other.
       await closeOverlays();
       await setPanes(page, 2); await sleep(500);
-      const empty = page.getByText("Open something here", { exact: true });
-      if (await empty.count()) { await empty.first().locator("xpath=..").getByRole("button", { name: "Library" }).click(); await sleep(800); }
+      const library = page.locator(".slot-empty").getByRole("button", { name: "Library", exact: true });
+      if (await library.count()) { await library.first().click(); await sleep(800); }
       return paletteHas("Glide between apps");
     },
     act: async () => {
@@ -276,9 +292,8 @@ try {
       const open = await shown("[data-testid='glide']");
       await snap("labs-glide-overview");
       await page.keyboard.up("Control");
-      await sleep(600);
       expect(open, "Control+Tab did not open the overview");
-      expect(!(await shown("[data-testid='glide']")), "the overview stayed open after Control was let go");
+      await until("the overview to land and go once Control is let go", async () => !(await shown("[data-testid='glide']")), 3000);
     },
   });
 

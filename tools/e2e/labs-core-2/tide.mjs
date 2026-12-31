@@ -5,6 +5,8 @@ import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./li
 const s = await boot();
 const { page } = s;
 const wait = (ms) => page.waitForTimeout(ms);
+/** Rest the pointer on the notice the way a person can: a plain one lets the pointer through to the app under it, all but its Dismiss. */
+const pointAt = () => page.locator(".mini-toast button").first().hover();
 const toastCount = () => page.locator(".mini-toast").count();
 const lineCount = () => page.locator(".tide").count();
 
@@ -41,7 +43,7 @@ await run("tide", s, [
   ["Tide on: a toast shows its countdown and stays while pointed at, then goes once the pointer leaves", async () => {
     await raise();
     assert((await page.locator(".mini-toast .tbar").count()) > 0, "no countdown bar on a toast with Tide on");
-    await page.locator(".mini-toast").first().hover(); // waits until it has settled in its place
+    await pointAt(); // waits until it has settled in its place
     await wait(6500);
     assert((await toastCount()) > 0, "the toast timed out while the pointer was on it");
     await shot(page, "tide-on-hover");
@@ -134,7 +136,7 @@ await run("tide", s, [
   ["Tide off: plain toast, no countdown, and it too stays while pointed at", async () => {
     await raise();
     assert((await page.locator(".mini-toast .tbar").count()) === 0, "countdown bar with Tide off");
-    await page.locator(".mini-toast").first().hover();
+    await pointAt();
     await wait(6500);
     assert((await toastCount()) > 0, "the toast went from under the pointer");
     await page.mouse.move(5, 5);

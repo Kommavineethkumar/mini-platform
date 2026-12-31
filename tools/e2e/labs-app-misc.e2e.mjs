@@ -34,6 +34,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The words of one element as the page holds them, with the spacing folded. */
 const seen = async (locator) => ((await locator.textContent()) ?? "").replace(/\s+/g, " ").trim();
 
+/** A shortcut as the kit writes it off a Mac (platform.ts): Ctrl, then Alt, then Shift, then the key. */
+const keysHere = (s) => {
+  const parts = s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓").split("+"), key = parts.pop();
+  return [...["Ctrl", "Alt", "Shift"].filter((m) => parts.includes(m)), key].join("+");
+};
 /** The registry as the shell declares it: read from the source so a lab added later is checked without editing this file. */
 const TOLD = readFileSync(join(root, "ui/shell/src/state/labsTold.ts"), "utf8");
 const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?=(?: {4}\/\/[^\n]*\n)* {4}id: ")/).slice(1).map((entry) => {
@@ -44,7 +49,7 @@ const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").spli
   const said = (field) => {
     const body = new RegExp("\\n {4}get " + field + "\\(\\) \\{ return (`[^\\n]*`); \\},").exec(row)?.[1];
     return body && new Function("formatShortcut", "keyWord", "isApplePlatform", "hyperKeys", "osOf", "platformKind", "dockName", "keyClick", `return ${body};`)(
-      (s) => s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓"), (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux", () => "the app launcher", (s) => `${s.replace("Mod", "Ctrl")}-click`);
+      keysHere, (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux", () => "the app launcher", (s) => `${s.replace("Mod", "Ctrl")}-click`);
   };
   const text = (field) => said(field) ?? JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
   return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), comesWith: /\n {4}comesWith: "([^"]+)"/.exec(row)?.[1], kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };
@@ -144,7 +149,7 @@ async function labsPage(s) {
     for (const id of ["stain", "pond", LABS.at(-1).id]) {
       const about = row(id).getByRole("button", { name: `About ${lab(id).name}` });
       await about.click();
-      assert.equal(await about.getAttribute("aria-expanded"), "true");
+      await until(`${id}: its sentence to open`, async () => (await about.getAttribute("aria-expanded")) === "true");
       assert.equal((await seen(page.locator(`[data-setting="lab-${id}"] [role=tooltip]`))), lab(id).sentence);
       await about.click();
     }
@@ -246,7 +251,7 @@ async function labsPage(s) {
     for (const id of ["pond", "river", "policyread"]) {
       const search = page.getByRole("combobox", { name: "Search settings" });
       await search.fill(lab(id).name);
-      const hit = page.getByRole("option").filter({ hasText: lab(id).name }).first();
+      const hit = page.locator("#set-found").getByRole("row").filter({ hasText: lab(id).name }).first();
       await hit.waitFor();
       await hit.click();
       await row(id).waitFor();

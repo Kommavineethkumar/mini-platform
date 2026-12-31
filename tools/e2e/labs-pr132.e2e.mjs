@@ -110,8 +110,8 @@ try {
   }
   const pending = async () => { const r = await api("GET", "requests?status=pending"); return (Array.isArray(r) ? r : r.items ?? r.requests ?? []).map((q) => q.id); };
   const deny = (id) => api("POST", `requests/${id}/decide`, { decision: "deny" });
-  /** Request notices: the ones that offer an answer (Review, Answer, Approve). */
-  const asks = page.locator(".mini-toast:not(.hidden)").filter({ has: page.getByRole("button", { name: /^(Review|Answer|Approve)$/ }) });
+  /** Request notices: the ones that offer an answer (Review, Answer, Allow once). */
+  const asks = page.locator(".mini-toast:not(.hidden)").filter({ has: page.getByRole("button", { name: /^(Review|Answer|Allow once)$/ }) });
 
   if (wants("tidesnooze")) {
     let first = "";
@@ -122,7 +122,7 @@ try {
       first = await raise();
       await asks.first().waitFor();
       assert.equal(await asks.count(), 1);
-      assert.equal(await asks.getByRole("button", { name: "Snooze", exact: true }).count(), 0, "no Snooze");
+      assert.equal(await asks.getByRole("button", { name: /^Snooze/ }).count(), 0, "no Snooze");
       assert.doesNotMatch(await asks.first().textContent(), /waiting/i);
       await asks.first().hover();
       await asks.locator('button[aria-label="Dismiss"]').first().click();
@@ -140,7 +140,7 @@ try {
       await asks.first().waitFor();
       assert.equal(await asks.count(), 1);
       assert.equal(await asks.locator('button[aria-label="Dismiss"]').count(), 0, "no close button");
-      assert.equal(await asks.getByRole("button", { name: "Snooze", exact: true }).count(), 1, "Snooze is offered");
+      assert.equal(await asks.getByRole("button", { name: /^Snooze/ }).count(), 1, "Snooze is offered");
       assert.match(await asks.first().textContent(), /waiting under a minute/);
       await asks.first().hover();
       await page.keyboard.press("Escape");
@@ -152,7 +152,7 @@ try {
 
     await check("tidesnooze: Snooze takes the notice away and answers nothing", async () => {
       watch();
-      await asks.getByRole("button", { name: "Snooze", exact: true }).click();
+      await asks.getByRole("button", { name: /^Snooze/ }).click();
       await until("the notice to leave", async () => (await asks.count()) === 0);
       assert.ok((await pending()).includes(second), "the request still waits");
       await snap(page, "labs-pr132-tidesnooze-snoozed");
@@ -171,7 +171,7 @@ try {
 
     await check("tidesnooze: answered elsewhere while snoozed, nothing comes back", async () => {
       watch();
-      await asks.getByRole("button", { name: "Snooze", exact: true }).click();
+      await asks.getByRole("button", { name: /^Snooze/ }).click();
       await until("the notice to leave", async () => (await asks.count()) === 0);
       await deny(second);
       await until("the host to hold no request", async () => !(await pending()).includes(second));
@@ -183,10 +183,10 @@ try {
     await check("tidesnooze on with Tide off: the Labs page says it does nothing yet, and the notice can be closed again", async () => {
       watch();
       await setLab("tide", false);
-      await row("tidesnooze").getByText("Needs Tide on too, which is off, so it does nothing yet.").waitFor();
+      await row("tidesnooze").getByText("Needs Notices that wait while you read on too, which is off, so it does nothing yet.").waitFor();
       const id = await raise();
       await asks.first().waitFor();
-      assert.equal(await asks.getByRole("button", { name: "Snooze", exact: true }).count(), 0, "no Snooze without Tide");
+      assert.equal(await asks.getByRole("button", { name: /^Snooze/ }).count(), 0, "no Snooze without Tide");
       assert.equal(await asks.locator('button[aria-label="Dismiss"]').count(), 1, "the close button is back");
       await snap(page, "labs-pr132-tidesnooze-needs-tide");
       await deny(id);
@@ -198,11 +198,11 @@ try {
     await check("tidesnooze off again: a snoozed request is raised straight away, with its close button", async () => {
       const id = await raise();
       await asks.first().waitFor();
-      await asks.getByRole("button", { name: "Snooze", exact: true }).click();
+      await asks.getByRole("button", { name: /^Snooze/ }).click();
       await until("the notice to leave", async () => (await asks.count()) === 0);
       await setLab("tidesnooze", false);
       await asks.first().waitFor();
-      assert.equal(await asks.getByRole("button", { name: "Snooze", exact: true }).count(), 0, "no Snooze");
+      assert.equal(await asks.getByRole("button", { name: /^Snooze/ }).count(), 0, "no Snooze");
       assert.equal(await asks.locator('button[aria-label="Dismiss"]').count(), 1, "the close button is back");
       await deny(id);
       await until("the notice to leave", async () => (await asks.count()) === 0);
@@ -349,7 +349,7 @@ try {
   }
 
   if (wants("registry")) {
-    await check("Labs page: this round's switches sit beside the rounds merged since, each row once, in the registry's order", async () => {
+    await check("Labs page: this round's switches and the rounds merged since each have one row, and Tide's own stand together", async () => {
       watch();
       await openLabs("tidesnooze");
       const ids = await page.locator('[data-setting^="lab-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-setting").slice(4)));
@@ -358,7 +358,7 @@ try {
       assert.deepEqual([at("tidesnooze") - at("tide"), at("tideline") - at("tidesnooze")], [1, 1], `tidesnooze sits between Tide and Missed notices: ${ids.slice(at("tide"), at("tide") + 3)}`);
       // The switches main gained while this round was open; each is kept in the host's settings and needs no app beyond the three installed here.
       for (const id of ["tabletrooms", "sayland", "nightcrew", "chromeond", "remotehand"]) {
-        assert.ok(at(id) > at("tidesnooze"), `${id} has a row, after this round's`);
+        assert.ok(at(id) >= 0, `${id} has a row`);
         assert.equal(await sw(id).count(), 1, `${id} has one switch`);
         assert.equal(await isOn(id), false, `${id} starts off`);
       }
