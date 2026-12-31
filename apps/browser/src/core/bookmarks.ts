@@ -188,6 +188,13 @@ export function addFolder(s: BookmarksState, id: string, name: string): Bookmark
   return { ...s, folders: [...s.folders, { id, name: n }] };
 }
 
+/** The folder with this name, made (as `id`) when there is none: a name that is taken means that folder, whatever its capitals. */
+export function folderNamed(s: BookmarksState, id: string, name: string): { state: BookmarksState; folder: string } {
+  const n = name.trim().toLowerCase();
+  const own = s.folders.find((f) => f.name.trim().toLowerCase() === n);
+  return own ? { state: s, folder: own.id } : { state: addFolder(s, id, name), folder: id };
+}
+
 export const removeFolder = (s: BookmarksState, id: string): BookmarksState => ({
   folders: s.folders.filter((f) => f.id !== id),
   items: s.items.map((b) => (b.folder === id ? { ...b, folder: null } : b)),
