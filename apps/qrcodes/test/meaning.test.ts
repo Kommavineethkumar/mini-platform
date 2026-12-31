@@ -50,6 +50,10 @@ describe("what a code says", () => {
       "mailto:a@example.com?cc=b@example.com&subject=Hi", "mailto:a@example.com,b@example.com", "smsto:+15550100,+15550101:Hi", "upi://pay?pa=shop@okbank&pn=Shop&am=10&cu=INR&tr=T1&sign=abc", "upi://pay?pa=shop@okbank&am=10"]) expect(whole(t), t).toBe(true);
     expect(shown("mailto:a@example.com?cc=b@example.com&bcc=c@example.com").facts["Copies to"]).toBe("b@example.com, c@example.com");
   });
+  it("takes the quotation marks that some makers put around a Wi-Fi name off, and leaves those of the name", () => {
+    expect(meaningOf('WIFI:S:"Home";T:WPA;P:"12345678";;').fields).toMatchObject({ network: "Home", password: "12345678" });
+    expect(meaningOf('WIFI:S:"My \\"café\\"";T:WPA;P:12345678;;').fields.network).toBe('My "café"'); expect(meaningOf('WIFI:S:\\"Home\\";T:nopass;;').fields.network).toBe('"Home"');
+  });
   it("reads the letters of a card from an old phone", () => {
     expect(shown("BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;Jos=C3=\r\n=A9 Ruiz;;;\r\nFN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Jos=C3=A9 Ruiz\r\nTEL;CELL:112\r\nADR;ENCODING=QUOTED-PRINTABLE:;;1 Lake Road=0D=0APune;;;;\r\nEND:VCARD").facts).toEqual({ Name: "José Ruiz", Phone: "112", Address: "1 Lake Road Pune" });
   });

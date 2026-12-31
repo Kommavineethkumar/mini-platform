@@ -61,11 +61,14 @@ export function fieldsFor(kind: Kind, given: Fields): Fields {
   return out;
 }
 
-/** A number a phone can dial. */
+/** The zero of each script that people write phone numbers in, from Arabic to Thai, and the wide ones of a Japanese keyboard. */
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xe50, 0xff10];
+const plainDigits = (s: string): string => s.replace(/\p{Nd}/gu, (c) => { const at = c.codePointAt(0) ?? 0, zero = ZEROS.find((z) => at >= z && at < z + 10); return zero === undefined ? c : String(at - zero); });
+/** A number a phone can dial. The (0) in +44 (0)20 is for calls within the country: behind the country code it reaches nobody. */
 function dial(v: string | undefined): string {
   const raw = line(v);
   if (!raw) throw problem("Enter a phone number.");
-  const kept = raw.replace(/[\s().\-/]/g, "");
+  const kept = plainDigits(raw).replace(/^((?:\+|00)[\d\s]+)\(0\)/, "$1").replace(/[\s().\-/]/g, "");
   if (!/^\+?[\d*#]{2,20}$/.test(kept)) throw problem("Enter the phone number in digits, like +44 20 7946 0958.");
   return kept;
 }

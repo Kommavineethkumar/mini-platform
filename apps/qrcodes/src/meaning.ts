@@ -15,10 +15,11 @@ function asked(q: string): Map<string, string> {
   for (const part of q.split("&")) { const at = part.indexOf("="), key = decoded(at < 0 ? part : part.slice(0, at)).toLowerCase(); if (key && !out.has(key)) out.set(key, at < 0 ? "" : decoded(part.slice(at + 1))); }
   return out;
 }
-/** "T:WPA;S:Home\;1;;" in its parts: a mark behind a backslash belongs to the words. */
-function marked(body: string): Map<string, string> {
+/** "T:WPA;S:Home\;1;;" in its parts: a mark behind a backslash belongs to the words. `quoted`: some makers put a Wi-Fi name in quotation marks,
+ *  which are none of it; those of a name itself stand behind a backslash. */
+function marked(body: string, quoted = false): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [, key = "", value = ""] of body.matchAll(/([A-Za-z]+):((?:\\[\s\S]|[^;\\])*)(?:;|$)/g)) if (!out.has(key.toUpperCase())) out.set(key.toUpperCase(), value.replace(/\\([\s\S])/g, "$1"));
+  for (const [, key = "", value = ""] of body.matchAll(/([A-Za-z]+):((?:\\[\s\S]|[^;\\])*)(?:;|$)/g)) if (!out.has(key.toUpperCase())) out.set(key.toUpperCase(), (quoted ? value.replace(/^"((?:\\[\s\S]|[^"\\])*)"$/, "$1") : value).replace(/\\([\s\S])/g, "$1"));
   return out;
 }
 
@@ -47,7 +48,7 @@ function link(text: string, u: URL): Meaning {
   return { kind: "text", title: `A link to ${u.hostname.replace(/^www\./, "")}`, facts: facts(["Site", u.host], ["Address", text]), warnings: linkWarnings(u), fields: { text }, link: u.href };
 }
 function wifi(text: string): Meaning | null {
-  const p = marked(text.slice(5)), network = p.get("S");
+  const p = marked(text.slice(5), true), network = p.get("S");
   if (!network) return null;
   const type = (p.get("T") ?? "").toUpperCase(), password = p.get("P") ?? "", security: Security = !password || type === "NOPASS" ? "none" : type === "WEP" ? "wep" : "wpa";
   const hidden = /^true$/i.test(p.get("H") ?? ""), whole = beyond(p, "T S P H") || !/^(?:|NOPASS|WEP|WPA|WPA2|WPA\/WPA2)$/.test(type);
