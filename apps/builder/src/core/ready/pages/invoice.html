@@ -55,6 +55,9 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
 .sums .all { padding-top: 8px; margin-top: 3px; border-top: 1.5px solid var(--ink); font-size: 19px; font-weight: 700; }
 .stamp { position: absolute; inset-block-start: 118px; inset-inline-end: 34px; padding: 4px 16px; border: 3px solid var(--stamp); border-radius: 8px; color: var(--stamp); font-size: 22px; font-weight: 700; transform: rotate(-9deg); opacity: .82; }
 @container (max-width: 430px) { .goods .each { display: none; } .goods :is(th, td):first-child { min-width: 7em; } .stamp { inset-block-start: 24px; font-size: 17px; } }
+#part-form { display: grid; gap: 14px; }
+.part-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.part-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; }
 
 /* All of them. */
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
@@ -118,7 +121,7 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
         </section>
       </form>
       <div class="holder">
-        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button>
+        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button><button class="button quiet" type="button" id="part">A part was paid</button>
           <button class="button quiet" type="button" id="copy">Use again</button><button class="button quiet" type="button" id="drop">Remove</button></div>
         <article class="sheet" id="sheet" aria-label="The invoice as your customer sees it"></article>
       </div>
@@ -132,6 +135,9 @@ textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
   </section>
   <p class="unseen" id="said" aria-live="polite"></p>
 </main>
+<dialog class="dialog" id="parts" aria-labelledby="part-title"><form id="part-form" novalidate><h2 id="part-title">A part was paid</h2><p class="sub" id="part-left"></p><ul class="part-list" id="part-list"></ul>
+  <div class="pair"><label class="label">How much came in<input class="field number" id="part-sum" inputmode="decimal" autocomplete="off"></label><label class="label">On which day<input class="field" type="date" id="part-date"></label></div>
+  <p class="form-error" id="part-error" role="alert" hidden></p><div class="toolbar"><button class="button primary" type="submit">Add it</button><button class="button quiet" type="button" id="part-close">Close</button></div></form></dialog>
 <dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this message</h2><textarea class="field" id="text-box" rows="8" readonly aria-label="A friendly reminder"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
 
 <script>
@@ -181,17 +187,20 @@ function sumOf(v) {
   const goods = round(each.reduce((n, x) => n + x, 0)), off = round(goods * Math.min(100, v.off || 0) / 100), tax = round((goods - off) * (v.tax || 0) / 100);
   return { each, goods, off, tax, all: round(goods - off + tax) };
 }
+/** What came in for it in parts, and what is still to come. An invoice from before there were parts has none. */
+const cameIn = (v) => { const unit = 10 ** digitsOf(v.cur); return Math.round((v.got || []).reduce((n, g) => n + g.amount * unit, 0)) / unit; };
+const leftOf = (v) => { const unit = 10 ** digitsOf(v.cur); return v.paid ? 0 : Math.max(0, Math.round((sumOf(v).all - cameIn(v)) * unit) / unit); };
 /** Paid, late or waiting, in words a person says. */
 function stateOf(v) {
   if (v.paid) return { is: "paid", words: `Paid on ${said(v.paid)}` };
-  const n = v.due ? between(today(), v.due) : 1;
-  if (v.due && n < 0) return { is: "late", words: `${count(-n, "day", "days")} late` };
-  return { is: "open", words: !v.due ? "Waiting" : n === 0 ? "Due today" : `Due in ${count(n, "day", "days")}` };
+  const n = v.due ? between(today(), v.due) : 1, part = cameIn(v) ? `${money(cameIn(v), v.cur)} came in. ` : "";
+  if (v.due && n < 0) return { is: "late", words: `${part}${count(-n, "day", "days")} late` };
+  return { is: "open", words: part + (!v.due ? "Waiting" : n === 0 ? "Due today" : `Due in ${count(n, "day", "days")}`) };
 }
 /** Sums by currency, as invoices in two currencies do not add up. */
-function together(list) {
+function together(list, of = (v) => sumOf(v).all) {
   const by = {};
-  for (const v of list) by[v.cur] = (by[v.cur] || 0) + sumOf(v).all;
+  for (const v of list) by[v.cur] = (by[v.cur] || 0) + of(v);
   const sums = Object.entries(by).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   return sums.length ? sums.map(([cur, n]) => money(n, cur)).join(" and ") : money(0, now().cur);
 }
@@ -226,7 +235,7 @@ function keep() {
   save("me", me);
   // Only invoices the person wrote are on the widget.
   const open = invoices.filter((v) => !v.demo && !v.paid && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
-  save("widget", open.length ? { value: together(open), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(sumOf(v).all, v.cur) })) } : null);
+  save("widget", open.length ? { value: together(open, leftOf), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(leftOf(v), v.cur) })) } : null);
 }
 /** After a change by the person the example is theirs. */
 function touched() {
@@ -241,18 +250,20 @@ function before() { const all = () => JSON.stringify({ invoices, currentId }), w
 // ---- The sheet --------------------------------------------------------------------------------
 const pair = (word, value, name) => (value ? [el("dt", { class: name }, word), el("dd", { class: name }, value)] : []);
 function drawSheet() {
-  const v = now(), s = sumOf(v), state = stateOf(v), lines = v.lines.map((l, i) => [l, s.each[i]]).filter(([l]) => l.what.trim() || l.price);
+  const v = now(), s = sumOf(v), state = stateOf(v), lines = v.lines.map((l, i) => [l, s.each[i]]).filter(([l]) => l.what.trim() || l.price), some = v.paid ? [] : v.got || [];
   $("mine-name").textContent = me.name || "your name";
   $("sheet").replaceChildren(
     el("div", { class: "top" }, el("div", null, el("h2", null, me.name || "Your name"), el("p", { class: "quiet-ink" }, me.about)), el("div", null, el("p", { class: "word" }, "Invoice"), el("dl", { class: "facts" }, pair("Number", v.no), pair("Date", said(v.date)), pair("Pay by", said(v.due))))),
     el("div", null, el("p", { class: "quiet-ink" }, "For"), el("p", null, el("strong", null, v.to || "Your customer")), el("p", null, v.about)),
     el("table", { class: "goods" }, el("thead", null, el("tr", null, el("th", { scope: "col" }, "What"), el("th", { scope: "col" }, "How many"), el("th", { scope: "col", class: "each" }, "Each"), el("th", { scope: "col" }, "Together"))),
       el("tbody", null, lines.length ? lines.map(([l, sum]) => el("tr", null, el("td", null, l.what || "Something"), el("td", null, written(l.qty) || "0"), el("td", { class: "each" }, money(l.price, v.cur)), el("td", null, money(sum, v.cur)))) : el("tr", null, el("td", { colspan: 4 }, "Add what it is for, and it shows here.")))),
-    el("dl", { class: "sums" }, s.off || s.tax ? pair("Sum", money(s.goods, v.cur)) : [], s.off ? pair(`Discount, ${written(v.off)}%`, `−${money(s.off, v.cur)}`) : [], s.tax ? pair(`Tax, ${written(v.tax)}%`, money(s.tax, v.cur)) : [], pair("To pay", money(s.all, v.cur), "all")),
+    el("dl", { class: "sums" }, s.off || s.tax ? pair("Sum", money(s.goods, v.cur)) : [], s.off ? pair(`Discount, ${written(v.off)}%`, `−${money(s.off, v.cur)}`) : [], s.tax ? pair(`Tax, ${written(v.tax)}%`, money(s.tax, v.cur)) : [], pair(some.length ? "In all" : "To pay", money(s.all, v.cur), some.length ? "" : "all"),
+      some.flatMap((g) => pair(`Paid on ${said(g.date)}`, `−${money(g.amount, v.cur)}`)), some.length ? pair("Still to pay", money(leftOf(v), v.cur), "all") : []),
     me.pay ? el("div", null, el("p", { class: "quiet-ink" }, "How to pay"), el("p", null, me.pay)) : "",
     v.note ? el("p", { class: "quiet-ink" }, v.note) : "",
     v.paid ? el("span", { class: "stamp" }, "Paid") : "");
   $("paid").textContent = v.paid ? "Not paid after all" : "Mark as paid";
+  $("part").hidden = !!v.paid || !(leftOf(v) > 0);
   $("headline").textContent = `${v.no || "No number"}${v.to ? ` for ${v.to}` : ""}. ${state.words}.`;
 }
 function check() {
@@ -336,7 +347,7 @@ $("new").addEventListener("click", fresh);
 $("own").addEventListener("click", () => { const undo = before(); invoices = invoices.filter((v) => !v.demo); if (!invoices.length) currentId = null; fresh(); undoToast("Example removed", undo); });
 $("copy").addEventListener("click", () => {
   const v = now(), days = v.due && v.date ? Math.max(0, between(v.date, v.due)) : 14;
-  const twin = { ...JSON.parse(JSON.stringify(v)), id: uid(), date: today(), due: inDays(days), paid: "" };
+  const twin = { ...JSON.parse(JSON.stringify(v)), id: uid(), date: today(), due: inDays(days), paid: "", got: [] };
   delete twin.demo;
   twin.no = nextNo();
   open(twin, true);
@@ -351,14 +362,56 @@ $("drop").addEventListener("click", () => {
   draw();
   undoToast(`${v.no || "Invoice"} removed`, undo);
 });
+/** Paid in full, or not after all. With parts, the rest is one more part, and taking it back takes the last one back. */
 function pay(v) {
-  const undo = before();
-  v.paid = v.paid ? "" : today();
+  const undo = before(), some = (v.got ||= []), rest = leftOf(v);
+  if (v.paid) { if (some.length) some.pop(); v.paid = ""; } else { if (some.length && rest) some.push({ id: uid(), date: today(), amount: rest }); v.paid = today(); }
   if (v.demo) delete v.demo;
   keep();
   draw();
-  undoToast(v.paid ? `${v.no || "Invoice"} is paid` : `${v.no || "Invoice"} is not paid yet`, undo);
+  undoToast(v.paid ? `${v.no || "Invoice"} is paid` : some.length ? `${v.no || "Invoice"}: ${money(rest || leftOf(v), v.cur)} still to come` : `${v.no || "Invoice"} is not paid yet`, undo);
 }
+/** A deposit, or a payment in parts: how much came in and when. The last one makes it paid. */
+function drawParts() {
+  const v = now(), some = v.got || [];
+  $("part-left").textContent = `${money(leftOf(v), v.cur)} of ${money(sumOf(v).all, v.cur)} is still to come.`;
+  $("part-list").replaceChildren(...some.map((g) => el("li", { class: "part-row" }, el("span", null, said(g.date)), el("strong", null, money(g.amount, v.cur)), el("button", { class: "button quiet", type: "button", "aria-label": `Take back ${money(g.amount, v.cur)} from ${said(g.date)}`, onclick: () => {
+    const undo = before();
+    v.got = some.filter((x) => x !== g);
+    touched();
+    drawAll();
+    drawParts();
+    $("part-sum").focus();
+    undoToast(`${money(g.amount, v.cur)} taken back`, undo);
+  } }, "Take back"))));
+  $("part-list").hidden = !some.length;
+}
+const openBox = (box) => { if (box.showModal) box.showModal(); else box.setAttribute("open", ""); };
+$("part").addEventListener("click", () => {
+  $("part-sum").value = "";
+  $("part-date").value = today();
+  $("part-error").hidden = true;
+  drawParts();
+  openBox($("parts"));
+  $("part-sum").focus();
+});
+$("part-close").addEventListener("click", () => $("parts").close());
+$("part-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = now(), unit = 10 ** digitsOf(v.cur), typed = read($("part-sum").value), amount = Math.round((typed || 0) * unit) / unit, left = leftOf(v);
+  const wrong = !$("part-sum").value.trim() || !amount ? "Type how much came in, like 200 or 200.50." : amount > left ? `That is more than is still to come, ${money(left, v.cur)}.` : "";
+  $("part-error").hidden = !wrong;
+  $("part-error").textContent = wrong;
+  $("part-sum").setAttribute("aria-invalid", String(!!wrong));
+  if (wrong) return $("part-sum").focus();
+  const undo = before(), date = $("part-date").value || today();
+  (v.got ||= []).push({ id: uid(), date, amount });
+  if (amount === left) v.paid = date;
+  $("parts").close();
+  touched();
+  drawAll();
+  undoToast(v.paid ? `${v.no || "Invoice"} is paid` : `${money(amount, v.cur)} came in, ${money(leftOf(v), v.cur)} still to come`, undo);
+});
 $("paid").addEventListener("click", () => pay(now()));
 $("print").addEventListener("click", async () => {
   const v = now();
@@ -369,20 +422,20 @@ $("print").addEventListener("click", async () => {
 });
 /** A friendly line to send when one is late. */
 async function remind(v) {
-  const text = `Hello ${v.to || "there"},\n\nInvoice ${v.no} from ${said(v.date)} over ${money(sumOf(v).all, v.cur)} was due on ${said(v.due)}, and I have not seen the payment yet. Could you have a look? If it is on its way already, thank you.\n${me.pay ? `\n${me.pay}\n` : ""}\nKind regards\n${me.name}`;
+  const text = `Hello ${v.to || "there"},\n\nInvoice ${v.no} from ${said(v.date)} over ${money(sumOf(v).all, v.cur)} was due on ${said(v.due)}, and ${cameIn(v) ? `${money(leftOf(v), v.cur)} of it is still to come` : "I have not seen the payment yet"}. Could you have a look? If it is on its way already, thank you.\n${me.pay ? `\n${me.pay}\n` : ""}\nKind regards\n${me.name}`;
   let done = false;
   try { await navigator.clipboard.writeText(text); done = true; } catch { done = false; }
   if (done) { undoToast("Reminder copied. Paste it into a mail."); return; }
   $("text-box").value = text;
-  if ($("text-out").showModal) $("text-out").showModal(); else $("text-out").setAttribute("open", "");
+  openBox($("text-out"));
   $("text-box").select();
 }
 $("text-close").addEventListener("click", () => $("text-out").close());
 
 // ---- All of them ----------------------------------------------------------------------------------
 function drawAll() {
-  const year = today().slice(0, 4), open = invoices.filter((v) => !v.paid), late = open.filter((v) => stateOf(v).is === "late"), paid = invoices.filter((v) => v.paid.startsWith(year));
-  $("figures").replaceChildren(...[["Still to be paid", open, false], ["Late", late, late.length > 0], [`Paid in ${year}`, paid, false]].map(([word, list, hot]) => el("div", { class: "panel figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
+  const year = today().slice(0, 4), open = invoices.filter((v) => !v.paid), late = open.filter((v) => stateOf(v).is === "late"), inYear = (v) => (v.got?.length ? cameIn({ ...v, got: v.got.filter((g) => g.date.startsWith(year)) }) : v.paid.startsWith(year) ? sumOf(v).all : 0), paid = invoices.filter((v) => inYear(v) > 0 || v.paid.startsWith(year));
+  $("figures").replaceChildren(...[["Still to be paid", open, false, leftOf], ["Late", late, late.length > 0, leftOf], [`Paid in ${year}`, paid, false, inYear]].map(([word, list, hot, of]) => el("div", { class: "panel figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list, of)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
   const q = $("find").value.trim().toLowerCase();
   const list = invoices.filter((v) => (only === "all" || stateOf(v).is === only || (only === "open" && !v.paid)) && `${v.to} ${v.no} ${v.lines.map((l) => l.what).join(" ")}`.toLowerCase().includes(q)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.no.localeCompare(a.no));
   $("find-bar").hidden = invoices.length < 2 && !q && only === "all";

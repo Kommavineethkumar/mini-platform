@@ -14,10 +14,11 @@ FEATURES:
 - The next number comes by itself, and a customer from before brings the address along
 - Use again makes a new invoice with the same lines from today
 - Paid, waiting and late, with a friendly reminder to copy for a late one
+- A deposit or a payment in parts: how much came in on which day, and what is still to pay, also on the sheet
 - 29 currencies, and sums by currency when there are several
 RULES:
 - A line is how many x price each, rounded to the currency. The discount comes off the sum, then tax goes on what is left.
-- An invoice is late from the day after its pay by date until it is marked as paid.
+- An invoice is late from the day after its pay by date until it is marked as paid. The part that completes the sum marks it.
 - The next number is the last own number with its last figures one up.
 STATES:
 - Invoice: opens with one example invoice, marked as one. Without lines the sheet says to add what it is for.
