@@ -79,12 +79,14 @@ const LOOK_NODES = 500;
 // --- reading cells ---------------------------------------------------------------------------------------------------------
 const lower = (s: string): string => s.trim().toLowerCase();
 
+// "Room 5", "Item 45" and "12%" are dates to Date.parse (a May, a 1945, a December), so words need a month by its name, and digits a day written out.
+const DATE_LIKE = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/i;
 /** The calendar day of a cell as `YYYY-MM-DD`, or undefined when the cell is not a date. */
 export function dayOf(cell: string): string | undefined {
   const s = cell.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  if (!/\d/.test(s) || /^-?\d+(\.\d+)?$/.test(s)) return undefined;
+  if (!/\d/.test(s) || !DATE_LIKE.test(s)) return undefined;
   const t = Date.parse(s);
   return Number.isNaN(t) ? undefined : localDay(new Date(t));
 }
@@ -115,15 +117,19 @@ export function passes(test: CellTest, cell: string | undefined, today: Date): b
   }
 }
 
-/** Two cells in order: dates as dates, numbers as numbers (however they are written), then text. */
-export function compareCells(a: string, b: string): number {
-  const da = dayOf(a), db = dayOf(b);
-  // Two times of one day, as in a log: by the clock, where both are written so that the later one reads higher.
-  if (da && db) { const [x, y] = da === db && a.trim().startsWith(da) && b.trim().startsWith(da) ? [a.trim(), b.trim()] : [da, db]; return x < y ? -1 : x > y ? 1 : 0; }
-  const na = numberOf(a), nb = numberOf(b);
-  if (na !== undefined && nb !== undefined) return na - nb;
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+const alphabet = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+interface ReadCell { cell: string; day?: string; n?: number }
+const readCell = (cell: string): ReadCell => ({ cell, day: dayOf(cell), n: numberOf(cell) });
+function compareRead(a: ReadCell, b: ReadCell): number {
+  if (a.day && b.day) return a.day < b.day ? -1 : a.day > b.day ? 1 : a.cell === b.cell ? 0 : Date.parse(a.cell) - Date.parse(b.cell) || 0;
+  if (a.n !== undefined && b.n !== undefined) return a.n - b.n;
+  return alphabet.compare(a.cell, b.cell);
 }
+/** Two cells in order: dates as dates (and by the time of day, when they have one), numbers as numbers (however they are written), then text. */
+export const compareCells = (a: string, b: string): number => compareRead(readCell(a), readCell(b));
+/** Rows in the order of one cell of each, which is read once: a hundred thousand rows are compared some millions of times. */
+export const inOrder = <T>(rows: readonly T[], cellOf: (row: T) => string, dir: 1 | -1): T[] =>
+  rows.map((row) => ({ row, key: readCell(cellOf(row)) })).sort((a, b) => dir * compareRead(a.key, b.key)).map((x) => x.row);
 
 // --- groups ----------------------------------------------------------------------------------------------------------------
 /** Groups in order: by their value (dates, numbers, then text, as a sort would), with an empty value last. */
