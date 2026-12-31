@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
 import { conversion, readRoom, type CanvasRoom } from "../src/collab";
 import { boardEdits } from "../src/edits";
-import { removeOps, validShape, type BoxShape, type DocOp, type ShapeId } from "../src/model";
+import { moveOps, removeOps, validShape, type BoxShape, type DocOp, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { keepStrays } from "../src/strays";
 import { rect } from "./fixtures/boards";
@@ -55,5 +55,25 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what was deleted, undone and put into a
     expect(asha.doc().get(B)).toMatchObject({ x: 50, text: "Asha's" });
     expect(asha.doc().get(C)).toMatchObject({ x: 2020, y: 220, text: "Ben's" });
     for (const p of [asha, ben]) { expect(p.failed).not.toHaveBeenCalled(); expect(p.incomplete).not.toHaveBeenCalled(); }
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("two frames put into each other, one of them without a connection, stay where they were dropped", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [CANVAS], project: "Launch" });
+  try {
+    const asha = await board(await t.of("Asha").mini(CANVAS)), ben = await board(await t.of("Ben").mini(CANVAS));
+    const frame = (x: number) => rect({ kind: "frame", x, y: 500, w: 400, h: 400 });
+    const put = (p: typeof asha, id: ShapeId, dx: number) => p.edits.commit(moveOps(new Layout(p.doc()), [id], dx, 20, true));
+    asha.edits.commit([add(F, frame(1000)), add(A, rect({ parent: { id: F, pos: "V" }, x: 5, y: 6 })), add(G, frame(2000))]);
+    await until("the board at Ben's", () => ben.doc().size === 3 && !ben.waits());
+    await t.of("Ben").offline();
+    await until("Ben offline", () => ben.room.status === "offline");
+    put(ben, G, -950);
+    await until("Ben's frame put away", () => ben.doc().get(G)?.parent.id === F);
+    put(asha, F, 1050);
+    await until("Asha's frame put away", () => asha.doc().get(F)?.parent.id === G && !asha.waits());
+    await t.of("Ben").online();
+    await until("one frame on the board, for both", () => [asha, ben].every((p) => p.doc().get(G)?.parent.id === "root" && p.doc().get(F)?.parent.id === G && !p.waits()), 30_000);
+    for (const p of [asha, ben]) expect(p.doc().get(G)).toMatchObject({ x: 1050, y: 520 });
   } finally { await t.end(); }
 }, 120_000);
