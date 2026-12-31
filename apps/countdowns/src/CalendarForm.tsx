@@ -48,10 +48,11 @@ export function CalendarForm({ file, rows, onSave, onClose }: { file: Brought; /
     </>}>
       <div class="cd-form">
         {list.length > SEARCH_FROM && <SearchField label="Search these events" placeholder="Search" value={query} onInput={(q) => { setQuery(q); setMost(SHOWN); }} />}
+        <p class="sr-only" role="status">{!want.length ? "" : fits.length ? `${plural(fits.length, "event")} found` : "Nothing here fits."}</p>
         {open.length > 1 && <div><Button size="sm" onClick={() => pick(open.map((x) => x.at), !every)}>{every ? "Choose none" : want.length ? `Choose these ${open.length}` : `Choose all ${open.length}`}</Button></div>}
         {fits.length > 0 ? <ul class="cd-pasted" aria-label="Events in the file">{fits.slice(0, most).map((x) => (
           <li key={x.at}><Checkbox checked={!x.had && chosen.has(x.at)} disabled={x.had} onChange={(on) => pick([x.at], on)} label={x.fields.name} sub={x.had ? "In your list already" : `${preview(x.fields)}${x.next ? " · only the next time" : ""}`} /></li>
-        ))}</ul> : <p class="muted" role="status">Nothing here fits.</p>}
+        ))}</ul> : <p class="muted">Nothing here fits.</p>}
         {fits.length > most && <div><Button size="sm" onClick={() => setMost(most + SHOWN)}>{`Show ${Math.min(SHOWN, fits.length - most)} more of ${fits.length - most}`}</Button></div>}
         {over > 0 && coming.length > 0 && <Checkbox checked={past} onChange={(on) => { setPast(on); if (!on) pick(all.filter((x) => x.over).map((x) => x.at), false); }} label={`Show ${over} that ${over === 1 ? "has" : "have"} passed too`} sub="One that you add counts up from its day" />}
         {file.left > 0 && <p class="muted">{`${plural(file.left, "event")} left out: over, cancelled, or without a name or day.`}</p>}

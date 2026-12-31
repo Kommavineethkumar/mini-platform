@@ -270,6 +270,17 @@ describe("a calendar file", () => {
     try { await primary(); await primary(); } finally { proto.scrollIntoView = was; }
     expect(seen).toEqual([expect.stringContaining("Up to 100 go in at once"), expect.stringContaining("Up to 100 go in at once")]);
   });
+  it("says how many events a search leaves, and that nothing fits", async () => {
+    const heard = () => [...(dialog()?.querySelectorAll('[role="status"]') ?? [])].map((e) => e.textContent).filter(Boolean);
+    await mount(); await choose(events(...["Exam maths", "Exam art", "Trip", "Concert", "Fair", "Race", "Party", "Dentist", "Show"].map((n): [string, string] => [n, "20270314"])));
+    const region = dialog()?.querySelector('[role="status"]');
+    expect(heard()).toEqual([]);
+    const search = async (q: string) => { const el = dialog()?.querySelector<HTMLInputElement>('input[aria-label="Search these events"]') as HTMLInputElement; await act(async () => { el.value = q; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    await search("exam"); expect(heard()).toEqual(["2 events found"]);
+    await search("zebra"); expect(heard()).toEqual(["Nothing here fits."]);
+    // The same place all along: words that come together with their place are not read out.
+    expect(dialog()?.querySelector('[role="status"]')).toBe(region);
+  });
   it("brings in the events that are chosen, keeps yearly ones yearly, and goes back with one Undo", async () => {
     await mount(); expect(nameOf(button("Add from a calendar file…"))).toBeTruthy();
     await choose(events(["Mum", "19600203", "FREQ=YEARLY"], ["Exam", "20270314"], ["Class", "20260105", "FREQ=WEEKLY;BYDAY=MO,WE"], ["Moved in", "20150606"], ["", "20270101"]));
@@ -292,4 +303,16 @@ describe("a calendar file", () => {
   it("says in words that a file is no calendar", async () => {
     await mount(); await choose("name,day", "days.csv"); expect(dialog()).toBeNull(); expect(document.body.textContent).toContain("This is not a calendar file.");
   });
+});
+
+it("a change that cannot be saved leads to the box that is wrong", async () => {
+  await add("Exam 14 March 2027");
+  await mount();
+  await edit("Exam");
+  const here = () => { const el = document.activeElement as HTMLInputElement; return [el.labels?.[0]?.textContent, el.getAttribute("aria-invalid"), document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent]; };
+  await type("Name", ""); await primary();
+  expect(here()).toEqual(["Name", "true", "Give it a name, like “Exam”."]);
+  await type("Name", "Exam"); expect(document.activeElement?.hasAttribute("aria-invalid")).toBe(false);
+  await type("Day", ""); await primary();
+  expect(here()).toEqual(["Day", "true", expect.stringContaining("Say the day too")]);
 });

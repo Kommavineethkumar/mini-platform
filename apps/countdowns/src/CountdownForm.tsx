@@ -1,7 +1,7 @@
 // Adding is one line, read as it is typed and shown before it is saved. Changing one shows its fields. The options are the same in both.
 import { sayDate } from "@mini/sdk/days";
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, RollingFigures, TextArea, TimeField, useFieldId } from "@mini/kit";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { NOTE_MAX, TONES, type Fields, type Every, type Row, type Tone } from "./core";
 import { fullDate, localDay } from "./days";
 import { pastedLines, type Line } from "./pasted";
@@ -41,6 +41,9 @@ export function CountdownForm({ row, line: startLine = "", day = "", onTyped, on
     try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   const save = () => void run(() => onSave(fields));
+  // What is missing is said of its own box, which has the keyboard then.
+  const form = useRef<HTMLFormElement>(null), missing = !row || !error ? "" : !name.trim() ? "name" : !date ? "date" : "";
+  useEffect(() => { if (error) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [error]);
   function paste(e: ClipboardEvent) {
     // Into words that stand there already it is one of them, and the line takes it as it is.
     const lines = onPasted && !row && !line.trim() ? pastedLines(e.clipboardData?.getData("text/plain") ?? "", today) : null;
@@ -67,10 +70,10 @@ export function CountdownForm({ row, line: startLine = "", day = "", onTyped, on
       <Button onClick={onClose}>Cancel</Button>
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{row ? "Save changes" : "Add"}</BusyButton>
     </>}>
-      <form class="cd-form" onPaste={paste} onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && !e.isComposing && !e.repeat) { e.preventDefault(); save(); } }}>
+      <form ref={form} class="cd-form" onPaste={paste} onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && !e.isComposing && !e.repeat) { e.preventDefault(); save(); } }}>
         {row ? <>
-          <Field label="Name" value={name} onInput={setName} autoFocus />
-          <div class="cd-two"><DateField label="Day" value={date} onInput={setDate} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
+          <Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} autoFocus invalid={missing === "name"} describedBy={errorId} />
+          <div class="cd-two"><DateField label="Day" value={date} onInput={(v) => { setDate(v); setError(""); }} invalid={missing === "date"} describedBy={errorId} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
         </> : <>
           <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder={`Exam ${sayDate(14, "March")}`} autoFocus invalid={!!error} describedBy={errorId} />
           {(read ? !read.date : !!day) && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}

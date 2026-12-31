@@ -37,7 +37,7 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps:
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [row.id]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.repeat && !(e.target as HTMLElement | null)?.closest?.("input, textarea, [role=dialog]")) { e.preventDefault(); onBack(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.repeat && !(e.target as HTMLElement | null)?.closest?.("input:not([type=checkbox]), textarea, [role=dialog]")) { e.preventDefault(); onBack(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack]);
