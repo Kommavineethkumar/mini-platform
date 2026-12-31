@@ -114,12 +114,17 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   };
   const PERS: readonly ReportPer[] = ["day", "week", "month", "year"];
   const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-  const num = (n: number) => plain.format(n);
+  const num = (n: number) => plain.format(Math.abs(n) < 0.005 ? 0 : n);
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const two = (n: number) => String(n).padStart(2, "0");
-  const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const dayKey = (d: Date) => `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
   // At noon: a day with a change of the clocks is still one day.
-  const dateOf = (key: string) => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7) || 1) - 1, Number(key.slice(8, 10) || 1), 12);
+  const dateOf = (key: string) => {
+    const d = new Date(2000, 0, 1, 12);
+    // Not by `new Date(26, …)`, which is 1926: a year typed as "26" is kept as 0026.
+    d.setFullYear(Number(key.slice(0, 4)), Number(key.slice(5, 7) || 1) - 1, Number(key.slice(8, 10) || 1));
+    return d;
+  };
   const plus = (key: string, days: number) => {
     const d = dateOf(key);
     d.setDate(d.getDate() + days);
@@ -333,10 +338,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     if (!part.of) return { value: rows.length, many: rows.length };
     const of = part.of;
     const given = rows.map((r) => (r as Record<string, unknown>)[of]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-    const sum = given.reduce((n, v) => n + v, 0);
-    if (part.average) return { value: given.length > 0 ? sum / given.length : null, many: given.length };
-    // Cents add up to whole cents.
-    return { value: Math.round(sum * 1e6) / 1e6, many: given.length };
+    // Cents add up to whole cents, and what cancels out to 0 and not to "-0".
+    const sum = Math.round(given.reduce((n, v) => n + v, 0) * 1e6) / 1e6 + 0;
+    return { value: !part.average ? sum : given.length > 0 ? sum / given.length : null, many: given.length };
   };
 
   const binOf = (day: string, per: ReportPer): string => {
@@ -454,7 +458,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       const to = when ? [when.to, [last, today].sort()[1] as string].sort()[0] as string : day === ADDED && today > last ? today : last;
       const long = Math.round((dateOf(to).getTime() - dateOf(from).getTime()) / 86_400_000) + 1;
       // In steps so small that they come to thousands the latest would find no place: such a stretch is told in larger ones.
-      const per = (part.per === "day" && long > 4000) || (part.per === "week" && long > 28_000) ? "month" : part.per ?? (long <= 31 ? "day" : long <= 183 ? "week" : long <= 1100 ? "month" : "year");
+      const per = part.per && part.per !== "year" && long > 120_000 ? "year" : (part.per === "day" && long > 4000) || (part.per === "week" && long > 28_000) ? "month" : part.per ?? (long <= 31 ? "day" : long <= 183 ? "week" : long <= 1100 ? "month" : "year");
       const bins = new Map<string, AppRecord[]>();
       for (let b = binOf(from, per), n = 0, end = binOf(to, per); b <= end && n < 5000; b = nextBin(b, per), n++) bins.set(b, []);
       for (const [d, r] of dated) bins.get(binOf(d, per))?.push(r);
@@ -557,7 +561,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   /** One result as lines of cells, for the file and the table on the screen. */
   const lines = (r: ReportResult): (string | number)[][] => {
-    const cell = (v: number | null) => (v === null ? "" : Math.round(v * 100) / 100);
+    const cell = (v: number | null) => (v === null ? "" : Math.round(v * 100) / 100 + 0);
     const { across } = r;
     if (!across) return [[r.split, r.measure], ...r.rows.map((x) => [x.long ?? x.label, cell(x.value)])];
     // The last row and the last column say what the others come to; of an average, the average of all.
@@ -577,7 +581,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     };
     const out: (string | number)[][] = [[title], [words]];
     const figures = results.filter((r) => !r.split);
-    if (figures.length > 0) out.push([], ...figures.map((r) => [r.title, r.total === null ? "" : Math.round(r.total * 100) / 100]));
+    if (figures.length > 0) out.push([], ...figures.map((r) => [r.title, r.total === null ? "" : Math.round(r.total * 100) / 100 + 0]));
     for (const r of results) if (r.split) out.push([], [r.title], ...lines(r));
     return `\ufeff${out.map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
   };
