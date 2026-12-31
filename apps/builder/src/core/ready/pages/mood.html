@@ -233,7 +233,9 @@ const two = (n) => String(n).padStart(2, "0");
 const keyOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const dateOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
 const written = (date, how) => new Intl.DateTimeFormat(undefined, how).format(date);
-const longDate = (key) => written(dateOf(key), { weekday: "long", day: "numeric", month: "long" });
+/** The year only of a day that is not of this one. */
+const yearOf = (key) => (key.slice(0, 4) === todayKey().slice(0, 4) ? {} : { year: "numeric" });
+const longDate = (key) => written(dateOf(key), { weekday: "long", day: "numeric", month: "long", ...yearOf(key) });
 const todayKey = () => keyOf(new Date());
 const startOfMonth = (key) => { const d = dateOf(key); return new Date(d.getFullYear(), d.getMonth(), 1); };
 /** The first day of the week where the person lives: 0 is Sunday. */
@@ -361,7 +363,7 @@ function drawCounts() {
   const noted = keys.filter((k) => days[k].note).slice(0, 60);
   $("said-panel").hidden = !noted.length;
   $("said").replaceChildren(...noted.map((k) => make("li", {}, make("button", { class: "said", type: "button", "aria-label": `${longDate(k)}, ${MOODS[days[k].mood].word}: ${days[k].note}`, press: () => openDay(k) },
-    faceOf(days[k].mood), make("span", { text: days[k].note }), make("small", { text: written(dateOf(k), { day: "numeric", month: "short" }) })))));
+    faceOf(days[k].mood), make("span", { text: days[k].note }), make("small", { text: written(dateOf(k), { day: "numeric", month: "short", ...yearOf(k) }) })))));
 }
 
 // ---- Changes --------------------------------------------------------------------------------
@@ -450,9 +452,10 @@ function saveTags(event) {
   $("tag-editor").close();
   draw();
   undoToast(gone.length ? `${gone.length === 1 ? `The tag ${gone[0]}` : `${gone.length} tags`} removed` : "Tags saved", () => {
-    // Only the tags go back: a face chosen since then stays.
-    tags = before.tags;
-    for (const k of Object.keys(before.days)) if (days[k]) days[k].tags = before.days[k].tags;
+    // Only these names go back: a face, a tag or a day added since then stays.
+    const was = new Map([...now].map(([old, name]) => [name, old]));
+    tags = [...before.tags, ...tags.filter((t) => !names.includes(t) && !before.tags.includes(t))];
+    for (const [k, d] of Object.entries(days)) d.tags = [...new Set([...d.tags.map((t) => was.get(t) || t), ...(before.days[k]?.tags || []).filter((t) => gone.includes(t))])];
     save("tags", tags);
     keep();
     draw();
@@ -526,6 +529,8 @@ function newDay() {
   const now = todayKey();
   if (now === today || Date.now() - wrote < 90000) return;
   if (chosen === today) { chosen = now; shownMonth = startOfMonth(now); }
+  // On New Year's morning the squares go on to the new year, unless an older one is open.
+  if (shownYear === dateOf(today).getFullYear()) shownYear = dateOf(now).getFullYear();
   today = now;
   draw();
 }

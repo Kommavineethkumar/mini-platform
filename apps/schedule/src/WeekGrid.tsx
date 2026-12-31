@@ -13,7 +13,7 @@ import {
 } from "./model";
 import { dropAt, folded, movedItem, stepAt, type PutAt } from "./appDates";
 import { isTimed, itemTime, overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
-import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
+import { barsOf, fromTo, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
 import { iconFor, kindSaid } from "./about";
@@ -508,7 +508,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
     const size = sizeOf(height, scale);
     const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === occ.id;
     const people = 1 + v.attendees.length;
-    const time = rangeLabel(v.start, v.end, hour12);
+    const time = fromTo(v, hour12);
     const who = turnout?.(occ);
     const asks = !!who?.asks && status !== "past";
     const cant = who?.mine?.answer === "no";

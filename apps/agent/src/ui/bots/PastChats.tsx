@@ -8,6 +8,7 @@ import { stampText } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { replyText } from "../copy";
 import { Markdown } from "../markdown";
+import { runFailure } from "../runFailure";
 import { Confirm } from "./Confirm";
 import { LoadFailed } from "./LoadFailed";
 import { BotTurn } from "./Thread";
@@ -17,7 +18,7 @@ import { pastChatLine, pastChatTitle } from "./pastChatWords";
 /** How a turn ended when that needs saying: it failed, stopped, was interrupted, or left no words. */
 function endedLine(run: Run | undefined, name: string, replied: boolean): string {
   if (!run) return "This reply is unavailable in this past chat.";
-  if (run.status === "error") return `${name}'s run failed: ${run.error ?? "unknown error"}`;
+  if (run.status === "error") return `${name}'s run failed: ${runFailure(run)?.text ?? run.error ?? "unknown error"}`;
   if (run.status === "interrupted") return replied
     ? "This run was interrupted. The saved reply may be incomplete."
     : "This run was interrupted before it left a written reply.";

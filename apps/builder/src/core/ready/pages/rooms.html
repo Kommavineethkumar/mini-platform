@@ -141,8 +141,8 @@ function stateOf(r) {
     return on ? { is: "In use", on, last } : over ? { is: DIRTY, over } : { is: READY, last };
   });
 }
-/** Whether a room is out of use at a time. */
-const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
+/** Whether a room is out of use at a time: from the day somebody said so, not before. */
+const isOut = (r, at) => { const s = r && stateOf(r); return !!s && s.is === OUT && at >= +new Date(`${dayOf(new Date(s.last.createdAt))}T00:00`) && (!s.last.back || at < +new Date(`${s.last.back}T00:00`)); };
 const isFree = (r, a, z, but) => !isOut(r, a) && !inRoom(r.id, a, z, but).length;
 /** Why a booking cannot be, with the rooms that are free then. The `along` move with it, so they are not in its way. */
 function taken(u, but, along) {
@@ -238,13 +238,14 @@ function hoursOf(list) {
   for (const u of list) { a = Math.min(a, dayIs(u) < day ? 0 : new Date(from(u)).getHours()); z = Math.max(z, to(u) >= +asDate(day) + 12 * 3600000 ? 24 : Math.ceil((to(u) - at(0)) / 3600000)); }
   return { a, z, left: (ms) => Math.min(100, Math.max(0, (100 * (ms - at(a))) / ((z - a) * 3600000))) };
 }
-function block(u, at) {
-  const bad = to(u) > Date.now() && whyWrong(u), el = named(button("", "press", () => open("uses", u.id), `use ${at ? "day" : "week"} ${u.id}`), `${roomName(u.room)}: ${inWords(u)}${u.who ? `, ${u.who}` : ""}${bad ? `. ${bad}` : ""}`);
+/** `at`: where it stands in the hours of a day. Without it, in a week: `d` is the day it stands under, which may be the one it goes on into. */
+function block(u, at, d) {
+  const bad = to(u) > Date.now() && whyWrong(u), el = named(button("", "press", () => open("uses", u.id), `use ${at ? "day" : `week ${d}`} ${u.id}`), `${roomName(u.room)}: ${inWords(u)}${u.who ? `, ${u.who}` : ""}${bad ? `. ${bad}` : ""}`);
   el.className = `use${bad ? " wrong" : ""}${to(u) <= Date.now() ? " over" : ""}`;
   el.title = el.getAttribute("aria-label");
   el.style.setProperty("--hue", hueOf(u.room));
   if (at) { el.style.left = `${at.left(from(u))}%`; el.style.right = `${100 - at.left(to(u))}%`; }
-  el.append(...(at ? [make("strong", "", u.what), make("span", "", line(times(u), u.who))] : [make("strong", "", times(u)), make("span", "", line(u.what, u.who))]));
+  el.append(...(at ? [make("strong", "", u.what), make("span", "", line(times(u), u.who))] : [make("strong", "", d === dayIs(u) ? times(u) : `Until ${brief(to(u))}`), make("span", "", line(u.what, u.who))]));
   return el;
 }
 function drawDay() {
@@ -287,7 +288,7 @@ function drawWeek() {
   const dates = week(), list = rows("uses").filter((u) => dates.includes(dayIs(u))).sort(byStart);
   $("week-name").textContent = dates.includes(today()) ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
   $("sheet-head").replaceChildren(make("th", "", "Room"), ...dates.map((d) => make("th", "", named(button(written(asDate(d), { weekday: "short", day: "numeric" }), "press", () => { day = d; show("day"); }, `day ${d}`), `Open ${dateWords(d)}`))));
-  $("sheet").replaceChildren(...upTo("week", rooms(), (r) => make("tr", "", make("td", "", named(button(r.name, "press", () => open("rooms", r.id), `week ${r.id}`), `Open ${r.name}`)), ...dates.map((d) => { const some = list.filter((u) => u.room === r.id && dayIs(u) === d); return make("td", "", some.length ? some.map((u) => block(u)) : make("span", "sub", isOut(r, +new Date(`${d}T12:00`)) ? OUT : "\u2013")); }))));
+  $("sheet").replaceChildren(...upTo("week", rooms(), (r) => make("tr", "", make("td", "", named(button(r.name, "press", () => open("rooms", r.id), `week ${r.id}`), `Open ${r.name}`)), ...dates.map((d) => { const some = usesOf(r.id).filter((u) => dayIs(u) === d || (dayIs(u) === addDays(d, -1) && to(u) > +new Date(`${d}T00:00`))).sort(byStart); return make("td", "", some.length ? some.map((u) => block(u, null, d)) : make("span", "sub", isOut(r, +new Date(`${d}T12:00`)) ? OUT : "\u2013")); }))));
   $("again").disabled = !list.length;
 }
 

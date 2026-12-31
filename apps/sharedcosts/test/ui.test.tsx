@@ -368,6 +368,18 @@ describe("a cost", () => {
 });
 
 describe("a cost that comes every month", () => {
+  it("says before and after it is added what becomes of somebody in it who has left", async () => {
+    const group = await goa(["Ana", "Ben"], "Flat");
+    await run("cost.add", { group, what: "Rent", amount: 900, date: "2026-11-20", monthly: true });
+    await run("cost.add", { group, what: "Net", amount: 90, date: "2026-11-20", monthly: true, paidBy: "Ben" });
+    await run("person.save", { group, person: "Ben", name: "Ben", hasLeft: true });
+    await open();
+    expect(lines(".who .pay-who").sort()).toEqual(["Net ₹90 for today, still with Ben, who has left", "Rent ₹900 for today, without Ben, who has left"]);
+    await press("Add it: Net ₹90");
+    expect(told()).toContain("Ben has left and is still in it: change it if that is not right.");
+    await press("Add it: Rent ₹900");
+    expect(told()).toContain("It is split without Ben, who has left.");
+  });
   it("is offered again from its day on, one month at a time, and says when the next one comes", async () => {
     await goa(["Ana"], "Flat");
     await open();

@@ -43,7 +43,7 @@ import { LimitDialog } from "./LimitDialog";
 import { type Limit, maySetLimit } from "./limit";
 import { teamCsv, teamText } from "./teamFile";
 import { TeamHead, TeamList } from "./TeamList";
-import { isLong, needsMe, type Row, subKey, type Told, yearly } from "./teamSubs";
+import { countedFrom, isLong, needsMe, type Row, subKey, type Told, yearly } from "./teamSubs";
 import { asksMe, type WishRow } from "./wishes";
 import { WishPage } from "./WishPage";
 import { bills, explain, useBills } from "./useBills";
@@ -371,7 +371,9 @@ export function App() {
     told(start ? `${team} pays for ${t.name.trim()} now` : `Saved: ${t.name.trim()}`, back, start ? { sub: "You look after it until someone else does." } : undefined);
   }
   async function shareSub(t: Told, bill?: BillOut) {
-    const { key, back } = await subs.share(t, bill?.id);
+    // Next on 28 February though it is paid on the 30th: the team goes back to the 30th too.
+    const day = bill && !t.last && t.next === bill.next && t.every === bill.every && t.unit === bill.unit ? (await bills.call("bills.bill.v1", { id: bill.id })).usualDay : undefined;
+    const { key, back } = await subs.share(day ? { ...t, start: countedFrom(t, day, today) } : t, bill?.id);
     setDialog(null);
     told(`${bill ? "Shared" : "Added"}: ${t.name.trim()}`, back, { sub: `Everyone in ${team} sees it.`, show: () => openTeams(key) });
   }

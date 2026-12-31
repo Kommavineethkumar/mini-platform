@@ -263,8 +263,14 @@ function keep() {
   // Only timers the person started are here.
   const next = timers.filter((t) => t.end).sort((a, b) => a.end - b.end)[0];
   save("widget", next ? { value: timeOf(next.end), label: `${next.name} is ready`, caption: timers.length > 1 ? count(timers.length, "timer", "timers") : lengthOf(next.total) } : null);
+  remind();
   cue();
   stayOn();
+}
+/** What Mini says when this app is closed: a timer that is ready, and a dish to start. */
+function remind() {
+  const dishes = meal.own ? meal.dishes.filter((d) => !d.began).map((d) => ({ at: startOf(d), text: `Time to start ${d.name}` })) : [];
+  save("reminders", [...timers.filter((t) => t.end).map((t) => ({ at: t.end, text: `${t.name} is ready` })), ...dishes].filter((x) => x.at > Date.now()).sort((a, b) => a.at - b.at));
 }
 function start(name, sec, end) {
   wakeSound();
@@ -389,7 +395,7 @@ function drawFavs() {
 // ---- Ready together ----
 const startOf = (d) => (d.began ? d.began : meal.eat - d.sec * 1000);
 const inOrder = () => [...meal.dishes].sort((a, b) => startOf(a) - startOf(b));
-function keepMeal() { meal.own = true; save("meal", meal); cue(); drawMeal(); tickMeal(); }
+function keepMeal() { meal.own = true; save("meal", meal); remind(); cue(); drawMeal(); tickMeal(); }
 function drawMeal() {
   const d = new Date(meal.eat);
   if (document.activeElement !== $("eat")) $("eat").value = `${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -399,7 +405,7 @@ function drawMeal() {
     const lane = make("div", { class: "lane-of", "aria-hidden": "true" }, make("i"), make("em"));
     lane.style.setProperty("--from", (((startOf(x) - first) / whole) * 100).toFixed(1));
     return make("li", { "data-on": !!x.began, "data-id": x.id }, make("b", { text: x.name }, make("small", { text: `${lengthOf(x.sec)}, ${x.began ? "began" : "start"} at ${timeOf(startOf(x))}` })), lane,
-      make("div", { class: "does" }, x.began ? make("button", { class: "button quiet", type: "button", "aria-label": `${x.name} has not started`, text: "Not yet", press: () => { x.began = 0; keepMeal(); $("meal-go").focus({ preventScroll: true }); } }) : make("button", { class: "button", type: "button", "aria-label": `Start ${x.name} now`, text: "Start", press: () => begin(x) }),
+      make("div", { class: "does" }, x.began ? make("button", { class: "button quiet", type: "button", "aria-label": `${x.name} has not started`, text: "Not yet", press: () => notYet(x) }) : make("button", { class: "button", type: "button", "aria-label": `Start ${x.name} now`, text: "Start", press: () => begin(x) }),
         make("button", { class: "button quiet", type: "button", "aria-label": `Remove ${x.name}`, text: "Remove", press: () => dropDish(x) })));
   }));
   $("bars").dataset.first = first;
@@ -427,11 +433,20 @@ function tickMeal() {
 /** Starts a dish: it is marked as begun, and gets a timer of its own. */
 function begin(d) {
   d.began = Date.now();
-  start(d.name, d.sec);
+  d.timer = start(d.name, d.sec).id;
   keepMeal();
   const next = $("meal-go").hidden ? $("d-name") : $("meal-go");
   next.focus({ preventScroll: true });
   undoToast(`${d.name} is on, with a timer`);
+}
+/** Started by mistake: the timer it got goes with it. */
+function notYet(d) {
+  timers = timers.filter((t) => t.id !== d.timer);
+  d.began = 0;
+  keep();
+  keepMeal();
+  draw();
+  $("meal-go").focus({ preventScroll: true });
 }
 function dropDish(d) {
   const at = meal.dishes.indexOf(d);

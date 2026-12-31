@@ -21,7 +21,7 @@ RULES:
 - Ends at = now + time left in all. Later or earlier than planned = that time against the start + all planned minutes
 - Cost = people x rate for an hour x hours that ran; a pause costs nothing
 - Under half a minute more or less than planned is on time
-- The time is worked out from the clock of the device, so it is right after the page has slept. When the app was closed for more than half an hour, the meeting is paused where it was last seen
+- The time is worked out from the clock of the device, so it is right after the page has slept. When the app was closed, or the computer slept, for more than half an hour, the meeting is paused where it was last seen
 STATES:
 - Meeting: with no agenda, a button to write one
 - Agendas: with none, a button that brings back the three from the start

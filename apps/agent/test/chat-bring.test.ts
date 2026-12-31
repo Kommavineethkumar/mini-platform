@@ -313,6 +313,22 @@ describe("Controller.attachChat", () => {
     expect(await reason(pending)).toBeUndefined();
     expect(c.state.attachments).toEqual([]);
   });
+  it("stays out of the message box of another chat opened while it was read", async () => {
+    const c = make();
+    await save(c, conv(), [run()]);
+    await save(c, conv({ id: "c2", title: "Other" }, [{ kind: "run", id: "i", runId: "r2", at: AT }]), [run({ id: "r2", conversationId: "c2" })]);
+    const read = c.store.getConversation.bind(c.store);
+    let free!: () => void;
+    const gate = new Promise<void>((r) => { free = r; });
+    c.store.getConversation = async (id, ...rest) => { if (id === "c1") await gate; return read(id, ...rest); };
+    const pending = c.attachChat("c1");
+    expect(await c.open("c2")).toBe(true);
+    free();
+    expect(await reason(pending)).toBeUndefined();
+    expect(c.state.conv?.id).toBe("c2");
+    expect(c.state.attachments).toEqual([]);
+    c.dispose();
+  });
   it("does not put the brought chat's runs into the runs this view shows", async () => {
     const c = make();
     await save(c, conv(), [run()]);

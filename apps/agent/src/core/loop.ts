@@ -1597,6 +1597,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     !isSub && !opts.look &&
     p.emit({ type: "island", state, text, progress: state === "working" || state === "needs" ? { done: toolSteps(), total: maxSteps } : undefined });
   island("working", `${run.title} · starting`);
+  /** The steps that wait on the person now: looks that go side by side can each ask, and one answer leaves the others open. */
+  const asking = new Set<Step>();
+  const asks = (step: Step) => { asking.add(step); run.status = "waiting"; };
+  const answered = (step: Step) => { if (asking.delete(step)) run.status = asking.size ? "waiting" : "running"; };
+  const goesOnIsland = () => asking.size ? island("needs", `${run.title} · waiting for you`) : island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
 
   // ---- tools
   let actions: ActionInfo[] = [];
@@ -2415,7 +2420,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
     thinkSeg = undefined;
-    run.status = "waiting";
+    asks(step);
     await saveRun();
     island("needs", q.waitFor ? `${run.title} · waiting for you` : `${run.title} · has a question`);
     try {
@@ -2424,7 +2429,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.request = id;
         saveRunSoon();
       }, signal);
-      run.status = "running";
+      answered(step);
       step.endedAt = now();
       if (res.status === "answered") {
         step.status = "ok";
@@ -2438,10 +2443,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.error = "Nobody answered in time.";
       }
       await saveRun();
-      island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+      goesOnIsland();
       return { step, res };
     } catch (e) {
-      run.status = "running";
+      answered(step);
       step.endedAt = now();
       if (signal?.aborted) {
         step.status = "stopped";
@@ -2486,12 +2491,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await saveRun();
       return res(JSON.stringify({ surfaceId: shown.surfaceId, status: "shown" }));
     }
-    run.status = "waiting";
+    asks(step);
     await saveRun();
     island("needs", `${run.title} · waiting for you`);
     try {
       const outcome = await waitFor(shown.surfaceId, signal);
-      run.status = "running";
+      answered(step);
       step.endedAt = now();
       if (outcome.status === "acted") {
         const label = pressedLabel(shown, outcome.dataModel, outcome.sourceComponentId);
@@ -2503,10 +2508,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.error = "You closed it without choosing.";
       }
       await saveRun();
-      island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+      goesOnIsland();
       return outcome.status === "acted" ? res(actedResult(shown.surfaceId, outcome, outcome.dataModel)) : res("The person closed it without choosing. Carry on without it, or ask in plain text.", true);
     } catch (e) {
-      run.status = "running";
+      answered(step);
       step.endedAt = now();
       if (signal?.aborted) {
         step.status = "stopped";
@@ -4424,7 +4429,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.status = "waiting";
         step.request = res.request;
         step.requestExpiresAt = res.expiresAt;
-        run.status = "waiting";
+        asks(step);
         // Where the time went (labs): a wait starts here, once; a long-poll round that times out keeps the same wait open.
         if (!step.waits) step.waits = [];
         const waits = step.waits;
@@ -4441,7 +4446,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (w.status === "pending") continue; // long-poll timed out; keep waiting
         const open = step.waits?.[step.waits.length - 1];
         if (open && open.to === undefined) open.to = now();
-        run.status = "running";
+        answered(step);
         step.status = "running";
         // Who settled it, as the host's request record names them; nothing when it does not say (an expiry has nobody).
         if (w.decidedBy && w.status !== "expired") step.resolvedBy = w.decidedBy;
@@ -4474,14 +4479,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           };
         }
         await saveRun();
-        island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+        goesOnIsland();
       }
     } catch (e) {
+      answered(step);
       if (e instanceof StopError || signal?.aborted) {
         const waiting = step.status === "waiting";
         step.status = "stopped";
         step.endedAt = now();
-        run.status = "running";
         // Stopping the wait does not withdraw the request: the host may still run the action if someone approves it. An
         // approval that reached the stop is called not run only on the host's word (`approval === "not_run"`).
         if (waiting) {
@@ -4826,6 +4831,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     step.status = "error";
     step.error = "Still waiting for a decision.";
+    answered(step);
     await saveRun();
     return { type: "tool_result", toolUseId: tu.id, content: "No decision was made in time.", isError: true };
   };

@@ -5,6 +5,8 @@ import { act } from "preact/test-utils";
 import { host } from "./labHost";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
+const save = vi.hoisted(() => ({ csv: [] as string[] }));
+vi.mock("@mini/bring/save", async (original) => ({ ...(await original<object>()), saveCsv: (_name: string, text: string) => { save.csv.push(text); return true; } }));
 const { App } = await import("../src/App");
 
 const LIST = "focus.digest.list.v1";
@@ -29,6 +31,14 @@ it("is not there without a finished block, and reads nothing until it is opened"
   expect(host.callsTo(LIST).map((c) => c.input)).toEqual([{ sinceDays: 15, limit: 200, expectedWorkspace: "local:one" }]);
   expect(rows()).toEqual([["Spec", "25 min · 1 block"]]);
   expect(root.querySelector(".spent-say")?.textContent).toBe("25 min in 1 block so far this week, and none last week.");
+});
+
+it("exports every block Focus has, also one from last year", async () => {
+  const old = new Date(2025, 11, 31, 9).toISOString();
+  host.store().set("focus.digests", [{ ...done("Report", 50, 1), id: old, startedAt: old, completedAt: old }, done("Spec", 25, 10)]);
+  await mount(); await press("Where your time went"); await press("Export all blocks as CSV");
+  expect(save.csv.at(-1)?.trim().split(/\r?\n/).slice(1)).toEqual([expect.stringContaining("2026-06-10,09:00,Spec"), expect.stringContaining("2025-12-31,09:00,Report")]);
+  expect(root.querySelector(".spent-body [role=status]")?.textContent).toBe("Saved 2 blocks.");
 });
 
 it("shows this week and last week, and copies either as text", async () => {

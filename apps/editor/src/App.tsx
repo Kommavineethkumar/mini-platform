@@ -329,7 +329,7 @@ const BRING_BACK = "Bring back";
 const UNDO_RENAME = "Undo";
 /** The same, on the line that says the edits not saved were taken out. */
 /** Files with unsaved edits brought back at the start beside the remembered tabs. */
-const MOST_LEFT = 20, LEFT_MS = 30 * 86_400_000;
+const MOST_LEFT = 20, /** and how many are looked at for them */ MOST_READ = 200, LEFT_MS = 30 * 86_400_000;
 const EDITS_BACK = "Bring edits back";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
@@ -935,12 +935,15 @@ export function App() {
   const workBack = async () => {
     const ws = wsRef.current, seq = contextSeq.current;
     // With projects each has a list of its own, and brings its files back when it is gone to.
-    const left = desks.word || desks.idNow() !== null || folderTaken() || takenRef.current.includes(STORAGE_CAP) ? [] : (await store.files(ws).catch(() => [])).filter((p) => !desks.tab(p)).slice(0, MOST_LEFT);
+    const left = desks.word || desks.idNow() !== null || folderTaken() || takenRef.current.includes(STORAGE_CAP) ? [] : (await store.files(ws).catch(() => [])).filter((p) => !desks.tab(p)).slice(0, MOST_READ);
+    let back = 0; // only what comes back counts: many texts from long ago must not stand in the way of a newer one
     for (const path of left) {
+      if (back === MOST_LEFT) break;
       const t = await loadTabRecord(path, seq, true).catch(() => null);
       if (!live(seq)) return;
       if (!t || tabsRef.current.some((x) => x.path === path)) continue;
       if (!t.dirty || Date.now() - (t.restored ?? 0) > LEFT_MS) { states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); continue; } // it reads as the file does, or is from long ago: that one shows when its file is opened
+      back++;
       tabsRef.current = [...tabsRef.current, t]; setTabs(tabsRef.current);
       if (activeRef.current === null) activate(path, undefined, true);
     }

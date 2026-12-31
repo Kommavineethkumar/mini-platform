@@ -284,6 +284,20 @@ describe("a cost that comes every month", () => {
     expect(await list()).toEqual([["2026-11-30", "2026-12-31"], ["2026-10-31", undefined]]);
     await takeBack(undo);
   });
+  it("is split without whoever has left when it is split equally, and says so when they stay in it", async () => {
+    const group = await goa(["Ana", "Ben"], "Flat"), add = async (x: object) => (await run("sharedcosts.cost.add.v1", { amount: 900, date: "2026-11-01", monthly: true, what: "Rent", ...x })).entry.id;
+    const rent = await add({}), net = await add({ what: "Net", split: "parts", shares: [{ person: "Me", value: 1 }, { person: "Ben", value: 2 }] }), power = await add({ what: "Power", paidBy: "Ben" });
+    const left = await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
+    // Only those it would have to guess at are still to be changed.
+    expect(left.message).toMatch(/stays\. (Net and Power|Power and Net) still come every month with Ben in it: change that too\.$/);
+    const next = async (id: string) => { const r = await run("sharedcosts.cost.again.v1", { id }); return [r.entry.shares?.map((s) => [s.person, s.part]), r.message]; };
+    expect(await next(rent)).toEqual([[["Me", 450], ["Ana", 450]], "Added Rent, ₹900, 1 December, in Flat. It is split without Ben, who has left."]);
+    expect(await next(net)).toEqual([[["Me", 300], ["Ben", 600]], "Added Net, ₹900, 1 December, in Flat. Ben has left and is still in it: change it if that is not right."]);
+    expect(await next(power)).toEqual([[["Me", 300], ["Ana", 300], ["Ben", 300]], "Added Power, ₹900, 1 December, in Flat. Ben has left and is still in it: change it if that is not right."]);
+    // Without anybody left to split it with, it is as it was.
+    const own = await add({ what: "Gym", for: ["Ben"] });
+    expect((await next(own))[0]).toEqual([["Ben", 900]]);
+  });
   it("is no payment, and none is added to a group that is put away", async () => {
     const group = await goa(["Ana"], "Flat"), { entry } = await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
     const { entry: paid } = await run("sharedcosts.payment.add.v1", { from: "Me", to: "Ana", amount: 5 });
@@ -368,7 +382,7 @@ describe("people", () => {
     await run("sharedcosts.cost.add.v1", { what: "Rent", amount: 900, monthly: true });
     await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 30, for: ["Ana", "Me"] });
     const before = await states(), left = await run("sharedcosts.person.save.v1", { group, person: "Ben", name: "Ben", hasLeft: true });
-    expect(left.message).toBe("Ben has left Goa. New costs are not split with Ben, and what is owed stays. Rent still comes every month with Ben in it: change that too.");
+    expect(left.message).toBe("Ben has left Goa. New costs are not split with Ben, and what is owed stays.");
     expect(await states()).toEqual(before);
     expect((await run("sharedcosts.balances.v1", {})).people.map((p) => !!p.hasLeft)).toEqual([false, false, true]);
     const who = async (x: object) => (await run("sharedcosts.cost.add.v1", { what: "Soap", amount: 10, ...x })).entry.shares?.map((s) => s.person);

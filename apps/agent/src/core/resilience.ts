@@ -47,7 +47,9 @@ export const hostTries = (err: unknown): number => { const n = detailOf(err)?.at
 export const neverReached = (err: unknown): boolean => detailOf(err)?.unreachable === true;
 
 const RATE_LIMIT = /rate[_\s-]?limit|too many requests|quota exceeded|\b429\b/i;
-const CONTEXT_OVERFLOW = /context[_\s-]?length|context[_\s-]?window|maximum context|too[_\s-]?long|prompt is too long|input.{0,40}max_tokens|max_tokens.{0,40}(exceed|too large|input)|exceeds? the model'?s? (?:maximum|limit)/i;
+/** One request over the whole limit of a minute (OpenAI, Groq): it comes back the same however long anybody waits, until it is smaller. */
+export const TOO_LARGE_FOR_ACCOUNT = /request too large for\b.{0,200}\btokens per (?:min|day)/i;
+const CONTEXT_OVERFLOW = /context[_\s-]?length|context[_\s-]?window|context[_\s-]?size|context limit|maximum context|maximum number of tokens allowed|(?<!\b(?:took|taken|taking|takes) )too[_\s-]?long|prompt is too long|input.{0,40}max_tokens|max_tokens.{0,40}(exceed|too large|input)|exceeds? the model'?s? (?:maximum|limit)/i;
 const AUTH = /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication|invalid[_\s-]?api[_\s-]?key|permission[_\s-]?denied/i;
 const INVALID = /invalid[_\s-]?(input|request|argument)|bad[_\s-]?request|\b400\b/i;
 const TRANSIENT = /\b5\d\d\b|timed?[_\s-]?out|timeout|model_idle_timeout|network|econnreset|econnrefused|etimedout|socket hang up|fetch failed|upstream[_\s-]?error|stream ended early|overloaded|unavailable|temporar(il)?y|connection (reset|closed|error)/i;
@@ -59,6 +61,7 @@ const ATTACHMENT_REJECTED = /\b(?:images?|attachments?|files?|pdfs?|documents?|m
 export function classifyError(err: unknown): ErrorClass {
   const { message, code, status } = factsOf(err);
   const text = `${code} ${message}`;
+  if (TOO_LARGE_FOR_ACCOUNT.test(text)) return "context_overflow";
   if (status === 429 || RATE_LIMIT.test(text)) return "rate_limit";
   if (CONTEXT_OVERFLOW.test(text)) return "context_overflow";
   if (status === 401 || status === 403 || AUTH.test(text)) return "auth";

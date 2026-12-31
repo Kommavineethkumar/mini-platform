@@ -539,7 +539,7 @@ describe("Bot · past-chats", () => {
       await profile(c, id);
       await click(labelled(`Read ${QUESTION}`));
       await settle();
-      expect(document.querySelector(".bot-past-ended")?.textContent).toBe("Scout's run failed: model offline");
+      expect(document.querySelector(".bot-past-ended")?.textContent).toBe("Scout's run failed: Mini could not reach the AI service. Check your internet connection, then try again.");
     });
 
     it.each([

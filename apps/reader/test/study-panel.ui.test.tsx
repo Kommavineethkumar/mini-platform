@@ -107,3 +107,14 @@ it("Copy takes the card the keyboard is on, and in the person's own words it is 
   await press("c", { ctrlKey: true });
   expect(copyOne).toHaveBeenCalledTimes(1);
 });
+
+it("the excerpts of one PDF can be saved as a table, with their chapters, as those of several can", async () => {
+  const saveTable = vi.spyOn(share, "saveTable");
+  await draw(cards(2));
+  await act(async () => { host.querySelector<HTMLElement>('[aria-label="More for these excerpts"]')?.click(); });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Save as a CSV file"));
+  expect(item).toBeDefined();
+  await act(async () => { item?.click(); });
+  expect(saveTable.mock.calls[0]?.[0]).toMatchObject([{ title: "A", path: "a.pdf", chapters: [{ excerpts: [{ quote: "Passage 1" }, { quote: "Passage 2" }] }] }]);
+  saveTable.mockRestore();
+});

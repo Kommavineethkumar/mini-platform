@@ -128,9 +128,10 @@ function tick(table, r) {
 }
 /** Says so, with Undo of [[before, after]]. */
 function ticked(table, done, what, word = SHOW[table].tickWord) {
-  undoToast(`${word}: ${what}`, () => {
-    if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
-  });
+  undoToast(`${word}: ${what}`, () => takeBack(table, done));
+}
+function takeBack(table, done) {
+  if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
 
 // ---- Colours and pictures ----
@@ -172,9 +173,9 @@ function leaf(date, late) {
 }
 //#end
 //#ring
-/** A share from 0 to 1, as a ring. */
+/** A share from 0 to 1, as a ring. It is full only once all of it is done. */
 function ring(share) {
-  const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
+  const part = share < 1 ? Math.min(99, Math.round(Math.max(0, share) * 100)) : 100;
   const el = make("span", `ring${part === 100 ? " full" : ""}`, make("span", "digits", String(part)));
   el.setAttribute("role", "img");
   el.setAttribute("aria-label", `${part}% done`);
@@ -224,7 +225,8 @@ function steps(table, r) {
   const { field, less, more } = SHOW[table].steps;
   const n = r[field] || 0;
   const step = (sign, words, by) => {
-    const el = button(sign, "step", () => change(table, r.id, { [field]: Math.max(0, n + by) }));
+    // 2.3 kg less 1 is 1.3, and not 1.2999999999999998.
+    const el = button(sign, "step", () => change(table, r.id, { [field]: Math.max(0, Number((n + by).toFixed(6))) }));
     el.title = words;
     el.setAttribute("aria-label", `${words}: ${titleOf(table, r)}`);
     el.dataset.key = `${words} ${r.id}`;
@@ -384,10 +386,8 @@ function drawBoard(name, v) {
     columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
     onMove: (id, column) => {
-      const to = { [v.by]: column }, was = TABLES[v.table].get(id), back = { ...to, ...AFTER[v.table]?.(to, was) };
-      for (const f in back) back[f] = was[f] ?? null;
-      change(v.table, id, to);
-      return () => TABLES[v.table].update(id, back);
+      const was = TABLES[v.table].get(id), now = change(v.table, id, { [v.by]: column });
+      return () => takeBack(v.table, [[was, now]]);
     },
     fixed: (r) => !mini.can("edit", v.table, r.id),
     onOpen: (id) => openRecord(v.table, id),
@@ -410,8 +410,14 @@ function drawMonth(name, v) {
     onDay: mini.can("add", v.table) && ((date) => edit(v.table, null, v.day(date))),
     onMove: (id, values) => {
       const wrong = CHECK[v.table]?.({ ...TABLES[v.table].get(id), ...values }, id);
-      if (wrong) undoToast(wrong);
-      return !wrong && change(v.table, id, values);
+      if (wrong) { undoToast(wrong); return false; }
+      const was = TABLES[v.table].get(id), now = change(v.table, id, values), shown = monthShown;
+      return () => {
+        const held = box.contains(document.activeElement);
+        monthShown = shown;
+        takeBack(v.table, [[was, now]]);
+        if (held) box.querySelector(`[data-k^="i:"][data-k$=":${id}"]`)?.focus();
+      };
     },
     fixed: (r) => !mini.can("edit", v.table, r.id),
     onMonth: (m) => { monthShown = m; draw(); },
@@ -813,7 +819,7 @@ pickCurrency.setAttribute("aria-label", "Currency");
 pickCurrency.addEventListener("change", () => {
   const to = pickCurrency.value;
   save("currency", to);
-  for (const t of CASH) for (const r of rows(t)) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
+  for (const t of CASH) for (const r of [...rows(t), ...TABLES[t].archived()]) if (!r.demo && r.currency !== to) TABLES[t].update(r.id, { currency: to });
   draw();
 });
 $("currency").append("Amounts are in", pickCurrency);

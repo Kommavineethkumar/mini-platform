@@ -23,7 +23,7 @@ RULES:
 STATES:
 - Timers: with none, two cold rings and a line on how to start
 - Ready together: with no dishes, a line on what to add
-MINI: timers, favourites, meal, sound and view are kept with save(). The widget (what is ready next, and when) is saved with save("widget") from timers the person started only, in keep().
+MINI: timers, favourites, meal, sound and view are kept with save(). The widget (what is ready next, and when) is saved with save("widget") from timers the person started only, in keep(). What is ready, and which dish to start, is told by Mini when the app is closed: save("reminders") in remind().
 DONE WHEN:
 1. Press "5 min" and then "Tea": two rings run at the same time, each with its own time
 2. Press Pause on one, then "Go on": it goes on with the time that was left

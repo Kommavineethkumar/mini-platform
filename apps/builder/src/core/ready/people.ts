@@ -72,7 +72,7 @@ const rota: ReadySpec = {
   views: {
     week: { kind: "list", label: "Next 7 days",
       top: js('() => rows("shifts").length > 0 && make("div", "", weekStrip((date) => [...new Set(rows("shifts").filter((r) => day(r.starts) === date).sort((a, b) => !!a.person - !!b.person).map((r) => nameOf("people", r.person)))], "No shifts"), nextWeek())'),
-      about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7"),
+      about: "every shift from today on, day by day", table: "shifts", keep: js("(r) => goesOn(r) || (daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7)"),
       search: js('(r) => [r.shift, nameOf("people", r.person), r.notes]'), filters: { Person: js('(r) => nameOf("people", r.person) || "Nobody yet"') }, sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
       empty: ["No shifts this week", "Add one, or press a day under Month."] },
     open: { kind: "list", label: "Needs somebody", about: "coming shifts that nobody has yet", table: "shifts", keep: js("isOpen"), search: js("(r) => [r.shift, r.notes]"), sort: js('byDate("starts")'), group: js("(r) => dayGroup(r.starts)"),
@@ -86,18 +86,20 @@ const rota: ReadySpec = {
   },
   pages: {
     people: { figures: js('(r) => [["Next 7 days", hoursWords(total(coming(r), (s) => s.hours)), count(coming(r).length, "shift", "shifts")], ["This month", hoursWords(total(linked("shifts", "person", r.id).filter((s) => day(s.starts).slice(0, 7) === today().slice(0, 7)), (s) => s.hours)), "all shifts"]]'),
-      facts: ["phone"], texts: ["canWork"], lists: [{ table: "shifts", by: "person", sort: js('newestFirst("starts")'), empty: "No shifts yet." }] },
+      facts: ["phone"], texts: ["canWork"], lists: [{ table: "shifts", by: "person", stays: true, sort: js('newestFirst("starts")'), empty: "No shifts yet." }] },
   },
   tones: { "Nobody yet": "hot" },
   hues: { "Nobody yet": HUE.red },
   headline: js(`() => {
   const open = rows("shifts").filter(isOpen).length;
-  const now = rows("shifts").filter((r) => r.person && day(r.starts) === today()).map((r) => nameOf("people", r.person));
+  const now = rows("shifts").filter((r) => nameOf("people", r.person) && (day(r.starts) === today() || goesOn(r))).map((r) => nameOf("people", r.person));
   return line(now.length ? \`Today: \${few([...new Set(now)])}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
 }`),
   helpers: js(`const isOpen = (r) => !nameOf("people", r.person) && daysTo(day(r.starts)) >= 0;
-const hoursWords = (n) => count(Math.round(n * 10) / 10, "hour", "hours");
+const hoursWords = (n) => count(Math.round(n * 100) / 100, "hour", "hours");
 const endOf = (r) => new Date(new Date(r.starts).getTime() + r.hours * 3600000);
+/** A night shift from the day before that is not over yet. */
+const goesOn = (r) => day(r.starts) < today() && endOf(r) > new Date();
 const times = (r) => \`\${clock(r.starts)} to \${clock(endOf(r))}\`;
 /** The shifts a person has from today to the seventh day. */
 const coming = (person) => linked("shifts", "person", person.id).filter((r) => daysTo(day(r.starts)) >= 0 && daysTo(day(r.starts)) < 7);
@@ -130,7 +132,7 @@ const clash = (v, id) => v.person && linked("shifts", "person", v.person).find((
   return other ? \`\${nameOf("people", v.person)} already has \${other.shift} then, \${times(other)}.\` : "";
 }`) },
   widget: js(`(own) => {
-  const next = own("shifts").filter((r) => day(r.starts) >= today()).sort(byDate("starts"));
+  const next = own("shifts").filter((r) => day(r.starts) >= today() || goesOn(r)).sort(byDate("starts"));
   return next.length
     ? { label: "Next shifts", items: next.map((r) => glance(r.shift, line(nameOf("people", r.person) || "Nobody yet", times(r)), day(r.starts), "shifts", r.id)) }
     : { label: "Next shifts", value: "None", caption: "No shifts are coming" };
@@ -157,7 +159,7 @@ const clash = (v, id) => v.person && linked("shifts", "person", v.person).find((
   plan: {
     who: "Someone who fills shifts: a shop, a café, a club or a group of volunteers.",
     features: ["Add, edit and remove shifts and people, with Undo", "See the next 7 days by day, and a month on a calendar; press a day to add a shift", "See the shifts that nobody has yet", "Open a person to see their hours and all their shifts", "Filter by person"],
-    rules: ["A person cannot have two shifts at the same time", "Hours: the sum of the hours of a person's shifts in the next 7 days, today included"],
+    rules: ["A person cannot have two shifts at the same time", "Removing a person leaves their shifts: the coming ones then need somebody", "Hours: the sum of the hours of a person's shifts in the next 7 days, today included"],
     widget: "the next shifts with who has them", doneWhen: ["Choosing a person for a shift takes it off Needs somebody and adds its hours to that person"],
   },
 };
@@ -259,7 +261,7 @@ const guests: ReadySpec = {
   },
   pages: {
     guests: { quick: ["reply"], facts: ["howMany", "table", "food", "contact", "arrived"], texts: ["notes"] },
-    tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
+    tables: { figures: js('(r) => [["Seated", heads(seated(r)), "people"], ...(r.seats === null ? [] : [["Seats left", Math.max(0, r.seats - heads(seated(r))), `of ${r.seats}`]])]'), facts: [], texts: [], lists: [{ table: "guests", by: "table", stays: true, sort: js('byName("name")'), empty: "Nobody sits here yet." }] },
   },
   tones: { "Too many": "hot" },
   hues: { Coming: HUE.green, "No answer yet": HUE.amber, "Not coming": HUE.grey, Full: HUE.green },
@@ -274,6 +276,8 @@ const heads = (records) => total(records, people);
 const isComing = (r) => r.reply === "Coming";
 const seated = (table) => linked("guests", "table", table.id).filter((r) => r.reply !== "Not coming");`),
   fresh: { guests: js('() => ({ howMany: 1, ...(view === "door" ? { reply: "Coming", arrived: true } : {}) })'), tables: js("() => ({ seats: 8 })") },
+  after: { guests: js('(v, was) => (v.arrived && !was.arrived ? { reply: "Coming" } : {})') },
+  check: { guests: js('(v) => (typeof v.howMany === "number" && (v.howMany < 1 || v.howMany % 1) ? "Give how many they are as a whole number, 1 or more." : "")'), tables: js('(v) => (v.seats < 0 ? "Give the seats, or leave it empty." : "")') },
   widget: js(`(own) => {
   const all = own("guests");
   return { label: "Coming", progress: { value: heads(all.filter(isComing)), max: Math.max(1, heads(all)) }, caption: \`\${heads(all.filter((r) => r.reply === "No answer yet"))} still to answer\` };
@@ -309,7 +313,7 @@ const members: ReadySpec = {
   tables: {
     members: { one: "member", many: "members", title: "name", fields: { name: "text!", group: "text", state: "choice: Member | Trying it out | Left", phone: "text", email: "email", family: "text", joined: "date", ownFee: "number", notes: "long" }, labels: { family: "Parent or carer", ownFee: "Fee, if not the usual one" } },
     terms: { one: "term", many: "terms", title: "name", fields: { name: "text!", starts: "date!", fee: "number", currency: "text" }, labels: { starts: "First day" } },
-    payments: { one: "payment", many: "payments", title: "how", fields: { member: "link!: members", term: "link!: terms", amount: "number!", paidOn: "date", how: "text", part: "yesno" }, labels: { how: "How it was paid", part: "Only a part, the rest comes later" } },
+    payments: { one: "payment", many: "payments", title: "how", fields: { member: "link!: members", term: "link!: terms", amount: "number!", paidOn: "date", how: "text", part: "yesno", ticked: "yesno" }, labels: { how: "How it was paid", part: "Only a part, the rest comes later" } },
   },
   main: "members",
   views: {
@@ -323,7 +327,7 @@ const members: ReadySpec = {
     members: { lead: js("(r) => face(r.name)"), sub: js('(r) => (view === "fees" ? line(r.group, r.family, term() && !isPaid(r) && gotOf(r) > 0 && `${money(gotOf(r))} came in`) : line(r.group, r.phone || r.email))'), tag: js('(r) => (r.state === "Member" ? "" : r.state)'), side: js('(r) => (view === "fees" && term() && !isPaid(r) ? money(leftOf(r)) : "")'),
       done: js("(r) => isPaid(r)"), tick: js("pay"), ticks: true, tickWord: "Paid", tickOn: "fees" },
     terms: { lead: js("(r) => ring(paidFor(r).length / payers(r).length || 0)"), sub: js('(r) => line(`from ${dateWords(r.starts)}`, r.fee !== null && money(r.fee))'), side: js("(r) => `${paidFor(r).length} of ${payers(r).length} paid`") },
-    payments: { title: js('(r, from) => (from === "terms" ? nameOf("members", r.member) : nameOf("terms", r.term))'), sub: js('(r, from) => line(!from && nameOf("members", r.member), dateWords(r.paidOn), r.how, r.part && "a part")'), side: js("(r) => money(r.amount)") },
+    payments: { title: js('(r, from) => (from === "terms" ? nameOf("members", r.member) : nameOf("terms", r.term))'), sub: js('(r, from) => line(!from && nameOf("members", r.member), dateWords(r.paidOn), r.how, r.part && "a part", twice(r) && "ticked twice, counts once")'), side: js("(r) => money(r.amount)") },
   },
   pages: {
     members: { sub: js("(r) => r.group"), quick: ["state"], facts: ["phone", "email", "family", "joined", "ownFee", ["Has paid for", js('inOrder().filter((t) => isPaid(r, t)).map((t) => t.name).join(", ")')], ["Has to pay for", js('inOrder().filter((t) => t.starts <= soon() && owes(r, t)).map((t) => t.name).join(", ")')]], texts: ["notes"],
@@ -368,7 +372,9 @@ const who = (is) => rows("members").filter(is);
 const paidFor = (t) => who((r) => isPaid(r, t));
 const toPay = (t) => who((r) => owes(r, t));
 const payers = (t) => who((r) => isPaid(r, t) || owes(r, t));
-const cameIn = (t) => total(linked("payments", "term", t.id), (p) => p.amount);
+/** Two leaders who tick the same member at once both keep a payment. The first one counts. */
+const twice = (p) => p.ticked && linked("payments", "member", p.member).some((x) => x.ticked && x.term === p.term && (x.createdAt - p.createdAt || (x.id < p.id ? -1 : 1)) < 0 && x.id !== p.id);
+const cameIn = (t) => total(linked("payments", "term", t.id), (p) => (twice(p) ? 0 : p.amount));
 /** A tick under Fees is a payment of the fee as it is now, or of what is left of it. Taken off, what settled it goes. */
 function pay(r) {
   const all = TABLES.payments;
@@ -379,7 +385,7 @@ function pay(r) {
     for (const p of had) all.remove(p.id);
     return undoToast(\`Not paid: \${short(r.name)}\`, () => { for (const p of had) all.restore(p); });
   }
-  let p = { member: r.id, term: term().id, amount: leftOf(r), paidOn: today() };
+  let p = { member: r.id, term: term().id, amount: leftOf(r), paidOn: today(), ticked: true };
   // Of an example it is one too.
   if (r.demo) all.examples([p = { ...p, id: \`try\${Date.now()}\` }]); else p = all.add(p);
   undoToast(\`Paid: \${short(r.name)}\`, () => all.remove(p.id));
@@ -400,6 +406,7 @@ function termBar() {
 }`),
   fresh: { members: js("() => ({ joined: today() })"), terms: js("() => ({ starts: today(), fee: term()?.fee ?? null })"),
     payments: js('(given) => { const t = TABLES.terms.get(given.term) || term(), m = TABLES.members.get(given.member); return { term: t?.id, amount: m && t ? leftOf(m, t) || feeOf(m, t) : t?.fee ?? null, paidOn: today() }; }') },
+  own: { payments: ["ticked"] },
   check: { payments: js('(v) => (v.amount < 0 ? "Give an amount of zero or more." : "")'), members: js('(v) => (v.ownFee < 0 ? "Give a fee of zero or more." : "")'), terms: js('(v) => (v.fee < 0 ? "Give a fee of zero or more." : "")') },
   widget: js(`(own) => {
   const t = term();

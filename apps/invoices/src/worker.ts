@@ -4,7 +4,7 @@ import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
-import { keptAgain, keptAt, nameKey } from "./client";
+import { finder, keptAgain, keptAt, nameKey } from "./client";
 import { type ClientActions, clientActions, partyOf, unkeep, unlast } from "./clientActions";
 import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCreditId, setupOfCredits, stillGivenBack, uncredited } from "./creditActions";
 import { Credits, creditsBack } from "./creditStore";
@@ -100,6 +100,12 @@ async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
 const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { change: token }, title: title.slice(0, TITLE_MAX) });
 const same = (r: Pick<Row, "number" | "client">, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
 
+/** What a search of the invoices goes by, the same in the list and on the find screen. The list is still shown where the clients cannot be read. */
+async function searched(ctx: WorkerCtx, query: unknown): Promise<ReturnType<typeof matcher>> {
+  const words = typeof query === "string" ? query.slice(0, 200).trim() : "";
+  return finder(words, words ? await clients(ctx).catch(() => []) : []);
+}
+
 /** The id meant by an id, a number, or a client's name that fits only one invoice, or quote. */
 function pick(rows: readonly Pick<Row, "id" | "number" | "client">[], which: Which | undefined, word: "invoice" | "quote" | "credit note" = "invoice"): string {
   const { id, number } = which ?? {};
@@ -149,6 +155,19 @@ function blank(d: Draft, now: string, day = now): Invoice {
   };
 }
 const around = (d: Draft, id: string) => ({ clients: d.clients, dueDays: d.book.dueDays, ...monthEndIn({ ...d.book }), used: d.used(id) });
+
+/** The invoices for one of these new clients that were there, as they are, before `undone` was written. None where the client has other details since. */
+async function fromBefore(d: Draft, ctx: WorkerCtx, newClients: readonly string[], undone: readonly Invoice[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const name of newClients) {
+    const key = numberKey(name), its = undone.find((i) => numberKey(i.client.name) === key), now = d.clients.find((c) => numberKey(c.name) === key);
+    if (!its || !now || JSON.stringify(partyOf(now)) !== JSON.stringify(partyOf(its.client))) continue;
+    const taken = new Set(undone.map((i) => i.id)), ids = d.rows().filter((r) => numberKey(r.client) === key).map((r) => r.id);
+    for (const id of ids) if (taken.has(id)) out.add(id);
+    for (const inv of await manyInvoices(ctx, ids.filter((id) => !taken.has(id)))) if (inv.rev < its.rev) out.add(inv.id);
+  }
+  return out;
+}
 
 /** Takes the mark "replaced" off the one this took the place of. */
 async function unreplace(d: Draft, by: Invoice): Promise<void> {
@@ -212,7 +231,7 @@ export default defineWorker<Actions>({
     const now = today(), { rows } = await read(ctx, now), { query, state, year, limit } = input ?? {};
     if (state !== undefined && !Object.hasOwn(FILTER, state)) throw refuse(`state must be one of ${Object.keys(FILTER).join(", ")}.`);
     if (year !== undefined && !Number.isInteger(year)) throw refuse("year must be a number like 2026.");
-    const fits = matcher(typeof query === "string" ? query.slice(0, 200) : "");
+    const fits = await searched(ctx, query);
     const found = rows.filter((r) => fits(r) && (state === undefined || FILTER[state](stateOf(r, now))) && (year === undefined || yearOf(r.date) === year)).sort(byUrgency(now));
     const shown = found.slice(0, typeof limit === "number" && limit >= 1 ? Math.min(LIST_MAX, Math.floor(limit)) : LIST_LIMIT);
     return {
@@ -339,10 +358,12 @@ export default defineWorker<Actions>({
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
       let renumbered = "", made = 0;
+      const undone: Invoice[] = [];
       const free = d.book.next === back.next.now, quotes = readBack(back.quotes), credits = creditsBack(back.credits), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
         if ((inv?.rev ?? null) !== rev) throw refuse(`${inv?.number ?? was?.number ?? "The invoice"} was changed since, so this can no longer be taken back.`, "conflict");
+        if (inv) undone.push(inv);
         if (!was) {
           if (!inv) continue;
           remove(d, inv);
@@ -370,8 +391,9 @@ export default defineWorker<Actions>({
       }
       if (back.kept) unkeep(d, back.kept);
       if (back.last) unlast(d, back.last);
-      // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
-      const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
+      // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now. An invoice from
+      // before it does not count: they were not kept then either, so they had been removed.
+      const old = await fromBefore(d, ctx, back.newClients, undone), inUse = new Set([...d.rows().filter((r) => !old.has(r.id)).map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
       if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));
       if (back.setup) { const { next, ...setup } = back.setup; delete d.book.dueEndOfNextMonth; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = keptAgain(d.clients, back.client);
@@ -489,7 +511,7 @@ export default defineWorker<Actions>({
 
   async "invoices.launcher.find.v1"(input, ctx) {
     const now = today(), { book, rows } = await read(ctx, now);
-    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now, book.currency);
+    return findScreen(rows.filter(await searched(ctx, input?.query)).sort(byUrgency(now)), rows.length > 0, now, book.currency);
   },
 
   async "invoices.widget.waiting.v1"(_input, ctx) {

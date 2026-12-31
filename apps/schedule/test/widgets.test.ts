@@ -245,6 +245,13 @@ describe("the Join button on Up next", () => {
     expect(joins(none)).toEqual([]);
   });
 
+  it("a birthday or a trip is not one of the next two events, and nobody is in it until midnight", () => {
+    const trip = stored("trip", { title: "Trip", start: at(4, 0), end: at(7, 0) }), next = stored("n", { title: "Review", start: at(5, 11), end: at(5, 12) });
+    const w = islandsWidget([trip, next], NOW);
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["Review", "2 hours free before the next event"]]);
+    expect(islandsWidget([trip], NOW).kind).toBe("empty");
+  });
+
   it("leaves the empty widget and the glance as they were", () => {
     const empty = nextWidget([], NOW);
     expect(empty.items).toBeUndefined();

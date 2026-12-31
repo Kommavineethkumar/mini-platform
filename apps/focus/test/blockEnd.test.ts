@@ -28,6 +28,20 @@ describe("when a block really ended", () => {
     expect(endsWithin({ ...a, id: "not a time" }, [], at(12))).toBeNull();
   });
 
+  it("takes a time that comes twice, the night the clocks go back, as the one that fits", () => {
+    const prior = process.env.TZ;
+    try {
+      for (const [zone, began, ended, now, typed] of [
+        ["America/New_York", "2026-11-01T01:40:00-04:00", "2026-11-01T01:15:00-05:00", "2026-11-01T01:30:00-05:00", "01:15"],
+        ["Australia/Lord_Howe", "2026-04-05T01:50:00+11:00", "2026-04-05T01:45:00+10:30", "2026-04-05T01:50:00+10:30", "01:45"],
+      ] as const) {
+        process.env.TZ = zone;
+        const range = must(endsWithin(block(Date.parse(began), 25), [], Date.parse(now)));
+        expect(endAsTyped(typed, range)).toBe(Date.parse(ended));
+      }
+    } finally { if (prior === undefined) delete process.env.TZ; else process.env.TZ = prior; }
+  });
+
   it("moves the minutes with the end, and what a pause took off stays off", () => {
     const paused = block(at(10), 50, 31);
     expect(minutesWith(paused, at(11, 5))).toBe(46);

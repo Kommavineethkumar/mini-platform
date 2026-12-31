@@ -229,8 +229,11 @@ export const LONG_BREAK_MIN = 15;
 function BreakDial(props: { until: number; minutes: number; onEnd: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
-    const end = setTimeout(props.onEnd, Math.max(0, props.until - Date.now()));
+    let over = false;
+    const settle = () => { if (over) return; over = true; props.onEnd(); };
+    // As for a block: a tick after the computer's sleep that finds the end has passed ends the break as well.
+    const stopTick = mini.activeInterval(() => { setNow(Date.now()); if (Date.now() >= props.until) settle(); }, 1000);
+    const end = setTimeout(settle, Math.max(0, props.until - Date.now()));
     return () => { stopTick(); clearTimeout(end); };
   }, [props.until]);
   const seconds = Math.max(0, Math.ceil((props.until - now) / 1000));

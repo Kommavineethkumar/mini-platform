@@ -561,7 +561,31 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   }
 }
 
-export async function discardInterruptedRun(store: AgentStore, runId: string): Promise<Run> {
+/** The helpers a discarded run had started end with it: nobody else ends their records, and nobody waits for what they asked. */
+async function endHelpers(store: AgentStore, root: Run, endedAt: number): Promise<string[]> {
+  const ended = new Set([root.id]), listed = await store.listRuns().catch(() => []);
+  const below = async (starter: Run): Promise<void> => {
+    // A helper gets its place in the list of runs a while after it starts: until then only its starter's record names it.
+    const started = [
+      ...starter.steps.flatMap((s) => [s.subRunId, ...(s.children ?? []).map((c) => c.subRunId)]), ...(starter.childJobs ?? []).map((j) => j.runId),
+      ...listed.flatMap((r) => (r.parentRunId === starter.id ? [r.id] : [])),
+    ];
+    for (const id of started) {
+      if (!id || ended.has(id)) continue;
+      const run = await store.getRun(id).catch(() => undefined);
+      if (!run || (run.status !== "running" && run.status !== "waiting")) continue;
+      ended.add(id);
+      const steps = run.steps.map((s) => s.status === "running" || s.status === "waiting" ? { ...s, status: "stopped" as const, endedAt, error: "Interrupted before its result was recorded." } : s);
+      await store.saveRun({ ...run, status: "stopped", reason: "stopped", endedAt, steps }).catch(() => undefined);
+      await below(run);
+    }
+  };
+  await below(root);
+  return [...ended];
+}
+
+/** `p`: the host, which then takes the run's open requests and questions out of the ones that wait for the person. */
+export async function discardInterruptedRun(store: AgentStore, runId: string, p?: Pick<AgentPlatform, "endTask">): Promise<Run> {
   const cas = store.kv.compareExchange?.bind(store.kv);
   if (!cas) throw new Error("Atomic storage is required to discard a run safely.");
   const run = await store.getRun(runId);
@@ -584,6 +608,7 @@ export async function discardInterruptedRun(store: AgentStore, runId: string): P
   if (!await cas(K.run(runId), run, next)) throw new Error("This run changed before it could be discarded.");
   await dropPictures(store.kv, runId).catch(() => undefined);
   await publishStatus(store, next);
+  for (const id of await endHelpers(store, run, endedAt)) await p?.endTask?.(id).catch(() => undefined);
   return next;
 }
 

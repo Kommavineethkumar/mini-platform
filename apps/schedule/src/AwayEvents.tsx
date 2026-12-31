@@ -6,6 +6,7 @@ import { Button, Icon, Popover } from "@mini/kit";
 import { dayLabel } from "./freeTime";
 import { MINUTE, clock, dayFromKey, dayKey, rangeLabel, type Span } from "./model";
 import { thenSaid, type AwayItem } from "./otherPlaces";
+import { fromTo } from "./wholeDays";
 
 export type OpenAway = (item: AwayItem, at: { x: number; y: number }) => void;
 const colour = (i: AwayItem) => ({ "--place": i.place.color });
@@ -23,7 +24,7 @@ const said = (i: AwayItem, when: string, clash: string | undefined) => `${i.titl
 export function AwayBlock({ item: i, size, day, now, hour12, clash, stop, onOpen }: {
   item: AwayItem; size: "xs" | "sm" | "md"; day: string; now: number; hour12: boolean; clash: string | undefined; stop: Record<string, unknown>; onOpen: OpenAway | undefined;
 }) {
-  const time = rangeLabel(i.start, i.end, hour12);
+  const time = fromTo(i, hour12);
   return (
     <button type="button" class={`ev-body away${past(i, now)}`} style={colour(i)} data-away={i.key} {...stop} aria-haspopup="dialog" aria-label={said(i, `${day}, ${time}`, clash)}
       title={clash ?? `${i.title} · ${i.place.name}`} onClick={(e) => onOpen?.(i, under(e))}>
@@ -36,8 +37,8 @@ export function AwayBlock({ item: i, size, day, now, hour12, clash, stop, onOpen
 
 export function AwayMonthRow({ item: i, day, now, hour12, clash, tabIndex, onOpen }: { item: AwayItem; day: number; now: number; hour12: boolean; clash: string | undefined; tabIndex: number; onOpen: OpenAway | undefined }) {
   return (
-    <button type="button" class={`month-ev away${past(i, now)}`} style={colour(i)} data-away={i.key} tabIndex={tabIndex} aria-haspopup="dialog" aria-label={said(i, rangeLabel(i.start, i.end, hour12), clash)}
-      title={clash ?? `${rangeLabel(i.start, i.end, hour12)} · ${i.title} · ${i.place.name}`} onClick={(e) => onOpen?.(i, under(e))}>
+    <button type="button" class={`month-ev away${past(i, now)}`} style={colour(i)} data-away={i.key} tabIndex={tabIndex} aria-haspopup="dialog" aria-label={said(i, fromTo(i, hour12), clash)}
+      title={clash ?? `${fromTo(i, hour12)} · ${i.title} · ${i.place.name}`} onClick={(e) => onOpen?.(i, under(e))}>
       <Dot />{i.start >= day && <span class="when">{clock(i.start, hour12)}</span>}<span class="t">{i.title}</span>{clash && <ClashMark words={clash} />}
     </button>
   );

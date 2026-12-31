@@ -276,7 +276,7 @@ function drawPlayed() {
   const over = rows("matches").filter((m) => isOver(m) && inTeam(m)).sort((a, b) => inTime(b, a)), year = over.filter((m) => isOn(m) && daysTo(dayIn(m)) > -366), known = year.filter((m) => m.us != null), won = known.filter((m) => m.us > m.them).length, even = known.filter((m) => m.us === m.them).length;
   $("results-box").hidden = !over.length;
   $("played-none").hidden = over.length > 0;
-  $("tally").textContent = known.length ? line(`${won} won`, even && `${even} even`, `${known.length - won - even} lost`) : "Played";
+  $("tally").textContent = known.length ? line(`${won} won`, even && `${even} even`, `${known.length - won - even} lost`) + (over.some((m) => isOn(m) && m.us != null && !year.includes(m)) ? " in the last twelve months" : "") : "Played";
   $("results").replaceChildren(...upTo("over", over, (m) => make("li", "item", make("div", "grow", nameOf("matches", m, m.title), make("p", "sub", line(dateWords(dayIn(m)), !team && m.team, m.place, !isOn(m) && "called off"))),
     m.us != null ? make("span", `score ${m.us > m.them ? "good" : ""}`, `${m.us} : ${m.them}`) : isOn(m) && named(changer("Write the result", "", "matches", m.id, () => edit("matches", { id: m.id, title: "The result" }), `result ${m.id}`), `Write the result: ${m.title}`))));
   const games = new Map();
