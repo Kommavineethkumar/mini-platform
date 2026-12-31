@@ -136,9 +136,9 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
   }
   // Not read yet (the app's own list comes a moment later): saying "calendar" now and "reminder" next would move under the press.
   if (set && set.input === undefined) return null;
-  const event = q.repeat || !q.title ? undefined : find(EVENT_CREATE);
+  const event = q.repeat ? undefined : find(EVENT_CREATE);
   if (!event) return null;
-  return row("reminder", `Add a reminder to your calendar: ${clip(q.title, 40)} · ${when}`, "bell", {
+  return row("reminder", `Add a reminder to your calendar: ${clip(q.title, 40) || "say what"} · ${when}`, "bell", {
     ...base, action: event, input: { title: q.title.slice(0, 120), date: dateValue(q.at), time: timeValue(q.at), minutes: REMINDER_EVENT_MINUTES },
     made: `Added “${clip(q.title, 60)}” to your calendar for ${whenSaid(q.at, now)}.`,
     lines: [...q.notes, `Adds a ${REMINDER_EVENT_MINUTES} minute event. ${event.appName || "Schedule"} tells you just before it starts, if its reminders are on.`],

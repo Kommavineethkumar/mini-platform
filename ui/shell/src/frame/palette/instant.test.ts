@@ -23,6 +23,12 @@ describe("more units", () => {
 });
 
 describe("what more an answer says", () => {
+  it("says feet and inches, and hours and minutes, before the other units", () => {
+    expect(more("178 cm in ft")[0]).toBe("Feet and inches: 5 ft 10 in");
+    expect(more("178 cm")[0]).toBe("Feet and inches: 5 ft 10 in");
+    expect(more("200 min in hours")[0]).toBe("Hours and minutes: 3 h 20 min");
+    for (const q of ["120 min in h", "5 km to mi", "5 ft 10 in", "20 cm in ft"]) expect(more(q).join(), q).not.toMatch(/ and (?:inches|minutes)/);
+  });
   it("gives a length in the other units, nearest in kind and size first", () => {
     const l = more("5 km to mi");
     expect(l[1]).toBe("Feet: 16,404 ft");

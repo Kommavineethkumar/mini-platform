@@ -377,12 +377,6 @@ describe("calculate: sizes and lengths said in two units", () => {
     expect(said("3h 20m in minutes")).toBe("200 min");
     for (const q of ["5 ft 14 in", "5 ft 10 in kg", "2h 45m", "5.5 ft 3 in"]) expect(calculate(q), q).toBeNull();
   });
-  it("says feet and hours in two units beside the decimal", () => {
-    expect(calculate("178 cm in ft")?.detail).toBe("178 cm in ft · about 5 ft 10 in");
-    expect(calculate("200 min in hours")?.detail).toBe("200 min in h · 3 h 20 min");
-    expect(calculate("90 minutes to hours")?.detail).toBe("90 min in h · 1 h 30 min");
-    expect(calculate("120 min in h")?.detail).toBe("120 min in h");
-  });
   it("knows a few more units, and never takes 1st for a weight", () => {
     for (const [q, a] of [["10 nautical miles to km", "18.52 km"], ["2 tonnes in kg", "2,000 kg"], ["1 quart to ml", "946.352946 ml"], ["5 stone in lb", "70 lb"]] as const) expect(said(q), q).toBe(a);
     for (const q of ["1st", "21st", "5 t"]) expect(calculate(q), q).toBeNull();

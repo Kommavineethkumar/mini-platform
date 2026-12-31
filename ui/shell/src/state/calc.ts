@@ -268,13 +268,12 @@ function parsePair(q: string): CalcResult | null {
   }
   return null;
 }
-/** Feet and hours as people say them, beside the decimal: "5 ft 10 in" for 5.8399 ft. Empty when the decimal is whole. */
-function inTwo(v: number, label: string): string {
-  const [per, small] = label === "ft" ? [12, "in"] : label === "h" ? [60, "min"] : [0, ""], a = Math.abs(v);
-  if (!per || a >= 10_000 || a < 1 || Number.isInteger(Number(a.toFixed(6)))) return "";
-  const parts = Math.round(a * per), big = Math.floor(parts / per), rest = parts % per;
-  const about = Math.abs(parts / per - a) > 1e-6 ? "about " : "";
-  return ` · ${about}${v < 0 ? "-" : ""}${formatNumber(big)} ${label}${rest ? ` ${rest} ${small}` : ""}`;
+/** Feet and hours as people say them: 5.84 ft is "5 ft 10 in". Null when the decimal is whole, or too small or large to say so. */
+export function inTwo(v: number, label: "ft" | "h"): string | null {
+  const per = label === "ft" ? 12 : 60;
+  if (!(v >= 1 && v < 1000) || Number.isInteger(Number(v.toFixed(6)))) return null;
+  const parts = Math.round(v * per), rest = parts % per;
+  return `${Math.floor(parts / per)} ${label}${rest ? ` ${rest} ${label === "ft" ? "in" : "min"}` : ""}`;
 }
 
 function parseConversion(q: string): CalcResult | null {
@@ -298,7 +297,7 @@ function parseConversion(q: string): CalcResult | null {
     kind: "unit", value: out,
     display: `${formatNumber(out)}${sp(toLabel)}`,
     copy: `${formatNumber(out, false)}${sp(toLabel)}`,
-    detail: `${formatNumber(n)}${sp(from.label)} in ${toLabel}${inTwo(out, toLabel)}`,
+    detail: `${formatNumber(n)}${sp(from.label)} in ${toLabel}`,
     unit: { n, from: from.label, to: toLabel },
   };
 }
