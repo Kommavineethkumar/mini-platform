@@ -19,3 +19,13 @@ it("shows a night shift until it is over, also after midnight and into the new y
   expect(by.rows().join()).not.toContain("Evening");
   expect(JSON.stringify(by.saved("widget"))).toContain("Night at the door");
 }));
+
+it("adds up quarters of an hour as they are", () => at("2026-12-31T08:00", async (by) => {
+  const ana = by.kept.people!.add({ name: "Ana Costa" });
+  by.kept.shifts!.add({ shift: "Desk", person: ana.id, starts: "2026-12-31T09:00", hours: 7.25 });
+  await by.press("People");
+  expect(by.rows().join()).toContain("7.25 hours");
+  by.kept.shifts!.add({ shift: "Desk", person: ana.id, starts: "2027-01-01T09:00", hours: 7.5 });
+  await drawn();
+  expect(by.rows().join()).toContain("14.75 hours");
+}));

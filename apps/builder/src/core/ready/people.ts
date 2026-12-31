@@ -96,7 +96,7 @@ const rota: ReadySpec = {
   return line(now.length ? \`Today: \${few([...new Set(now)])}\` : "Nobody works today", open > 0 && \`\${count(open, "shift needs", "shifts need")} somebody\`);
 }`),
   helpers: js(`const isOpen = (r) => !nameOf("people", r.person) && daysTo(day(r.starts)) >= 0;
-const hoursWords = (n) => count(Math.round(n * 10) / 10, "hour", "hours");
+const hoursWords = (n) => count(Math.round(n * 100) / 100, "hour", "hours");
 const endOf = (r) => new Date(new Date(r.starts).getTime() + r.hours * 3600000);
 /** A night shift from the day before that is not over yet. */
 const goesOn = (r) => day(r.starts) < today() && endOf(r) > new Date();
