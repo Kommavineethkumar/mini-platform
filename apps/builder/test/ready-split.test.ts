@@ -29,3 +29,16 @@ it("another currency picked by mistake costs no cents: they are back with the ri
   await by.press("Costs");
   expect(by.text("#costs .sum")).toBe("$24|$10.50");
 }, trip([{ id: "1", what: "Lunch", amount: 1050, by: "a", for: ["a", "b"], own: { a: 435, b: 615 }, date: "2026-05-01" }, { id: "2", what: "Fuel", amount: 2025, by: "a", for: ["a", "b", "c"], date: "2026-05-01" }])));
+
+it("a cost that is typed stays while somebody is added", () => use(split, async (by) => {
+  by.type("#what", "Dinner");
+  by.type("#amount", "90");
+  await by.press("People");
+  by.type("#person", "Dev");
+  await by.send("#add-person");
+  await by.press("Costs");
+  expect([by.every("#what")[0]?.value, by.every("#amount")[0]?.value]).toEqual(["Dinner", "90"]);
+  await by.send("#form");
+  expect(by.text("#costs .cost")).toContain("Ana paid, for everyone");
+  expect(by.text("#scale .sum")).toBe("gets $67.50|owes $22.50|owes $22.50|owes $22.50");
+}, trip([])));

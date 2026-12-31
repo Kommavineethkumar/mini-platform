@@ -295,6 +295,11 @@ function clearForm() {
   for (const f of [$("what"), $("amount")]) f.removeAttribute("aria-invalid");
   drawPicks(g.people.some((p) => last && p.id === last.by) ? last.by : g.people[0] && g.people[0].id, g.people.map((p) => p.id));
 }
+/** The people or their names are others now. A cost that is being written stays, and is for `more` too. */
+function newFaces(more = []) {
+  if (!$("what").value.trim() && !$("amount").value.trim()) clearForm();
+  else drawPicks(picked("by")[0] || (now().people[0] || {}).id, [...picked("for"), ...more]);
+}
 function change(c) {
   changing = c.id;
   $("what").value = c.what;
@@ -407,12 +412,12 @@ function drawPeople() {
   const g = now();
   $("title").value = g.name;
   $("currency").value = g.cur;
-  $("people").replaceChildren(...(g.people.length ? g.people.map((p) => el("div", { class: "person" }, face(p), el("input", { class: "field", value: p.name, maxlength: 40, "aria-label": `Name of ${p.name}`, onchange: (e) => { const name = e.target.value.trim(); if (name) { p.name = name; touched(); clearForm(); } else e.target.value = p.name; } }), cross(`Remove ${p.name}`, () => {
+  $("people").replaceChildren(...(g.people.length ? g.people.map((p) => el("div", { class: "person" }, face(p), el("input", { class: "field", value: p.name, maxlength: 40, "aria-label": `Name of ${p.name}`, onchange: (e) => { const name = e.target.value.trim(); if (name) { p.name = name; touched(); newFaces(); } else e.target.value = p.name; } }), cross(`Remove ${p.name}`, () => {
     if (g.costs.some((c) => c.by === p.id || c.for.includes(p.id))) { undoToast(`${p.name} is part of a cost. Change or remove those first.`); return; }
     const undo = before();
     g.people = g.people.filter((x) => x !== p);
     touched();
-    clearForm();
+    newFaces();
     $("person").focus();
     undoToast(`${p.name} removed`, undo);
   }))) : [el("p", { class: "sub" }, "Nobody yet. Add yourself first.")]));
@@ -431,10 +436,11 @@ $("add-person").addEventListener("submit", (e) => {
   e.preventDefault();
   const g = now(), names = $("person").value.split(",").map((n) => n.trim()).filter(Boolean);
   if (!names.length) { $("person").focus(); return; }
+  const all = !changing && picked("for").length === g.people.length, were = g.people.length;
   for (const name of names) g.people.push({ id: uid(), name: name.slice(0, 40), tone: Math.max(-1, ...g.people.map((p) => p.tone)) + 1 });
   $("person").value = "";
   touched();
-  clearForm();
+  newFaces(all ? g.people.slice(were).map((p) => p.id) : []);
   $("person").focus();
   $("said").textContent = `${names.join(", ")} added`;
 });
