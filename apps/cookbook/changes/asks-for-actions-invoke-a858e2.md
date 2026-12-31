@@ -1,1 +1,1 @@
-minor: Asks for actions.invoke
+minor: Write what the shop came to into Spending
