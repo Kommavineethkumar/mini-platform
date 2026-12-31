@@ -10,6 +10,7 @@ import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
 import { andList } from "../core/touch";
+import { numberAt } from "../core/app/history";
 import { planForPeople } from "../core/app/planread";
 import { putBackAsk } from "../core/app/keepPrompt";
 import { problemWords } from "../core/app/problemWords";
@@ -449,10 +450,10 @@ function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number;
 }
 
 /** What the next change does to the versions after the one on screen: they leave the chat and stay in History, and this says so before it is sent. */
-export function goingLine(head: number, count: number): string | null {
-  const from = head + 2;
-  if (head < 0 || from > count) return null;
-  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} stays` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} stay`} in History.`;
+export function goingLine(now: number, count: number): string | null {
+  const from = now + 1;
+  if (now < 1 || from > count) return null;
+  return `Your next change starts from version ${now}. ${from === count ? `Version ${count} stays` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} stay`} in History.`;
 }
 
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
@@ -471,7 +472,7 @@ function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: numbe
       {open && (
         <ol class="bd-earlier-list">
           {turns.map((t, i) => (
-            <EarlierTurn key={t.id} turn={t} n={i + 1} open={shown.has(t.id)} onToggle={() => toggle(t.id)} view={() => view(i)} />
+            <EarlierTurn key={t.id} turn={t} n={numberAt({ turns }, i)} open={shown.has(t.id)} onToggle={() => toggle(t.id)} view={() => view(i)} />
           ))}
         </ol>
       )}
@@ -680,13 +681,13 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     // Only a new key fills the box again; the words in it are the person's from then on.
   }, [fillKey, boxRef]);
   const folded = foldedTurns(turns.length, head);
-  const going = running ? null : goingLine(head, turns.length);
+  const going = running ? null : goingLine(numberAt({ turns }, head), numberAt({ turns }, lastIndex));
   /** Turn `i` in full, with the questions asked after it. */
   const turnAt = (i: number): ComponentChildren => {
     const turn = turns[i];
     if (!turn) return null;
     return [
-      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
+      <TurnView key={turn.id} turn={turn} version={numberAt({ turns }, i)} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
         running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix} onFixLeft={onFixLeft}
         onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
         onReuse={() => fill({ ask: splitPointed(turn.ask).said, why: "" })}
@@ -735,7 +736,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const dockLog = !docked ? null : (
     <>
       {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && !cutOff && !waiting && (
-        <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
+        <DockedTurn turn={turns[head] ?? last} version={numberAt({ turns }, turns[head] ? head : lastIndex)} count={numberAt({ turns }, lastIndex)} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
       {/* Said over the app too: something people put in would no longer show. */}
@@ -886,7 +887,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       {apart && (
         <div class="bd-thread-news" role="status">
           {fresh && last && !running && !failedNow && !planQuestion && !unsent && !cutOff && !waiting && head === lastIndex && (
-            <DockedTurn turn={last} version={lastIndex + 1} count={turns.length} newest first={lastIndex === 0} onShowChanges={onShowChanges}
+            <DockedTurn turn={last} version={numberAt({ turns }, lastIndex)} count={numberAt({ turns }, lastIndex)} newest first={lastIndex === 0} onShowChanges={onShowChanges}
               {...(where && last.sha === where.sha ? { where } : {})} onClose={() => { setFresh(false); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} closing={{ icon: "x", label: "Dismiss" }} />
           )}
         </div>
