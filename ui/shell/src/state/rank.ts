@@ -109,7 +109,8 @@ export function asciiMask(s: string): number {
 }
 
 // How well a name (a title, a keyword) holds a typed word. An exact word beats a beginning, and so on down.
-const EXACT = 100, START = 80, WORD = 62, JOINED = 58, INSIDE = 45;
+// A whole word of it ("tab" in "New tab") a little before the beginning of a longer one ("New table").
+const EXACT = 100, START = 80, WHOLE = 66, WORD = 62, JOINED = 58, INSIDE = 45;
 /** Two letters are inside half the titles there are. */
 const INSIDE_SHORT = 12;
 /** Initials ("gtw" for "Go to workspace"): of the title from its start, of words in a row further on, and with words left out or letters between. */
@@ -167,13 +168,14 @@ function nameScore(token: string, t: string, tokenHasSep: boolean, words?: reado
   if (t.startsWith(token)) return START;
   let pos = t.indexOf(token);
   if (pos < 0) return words && token.length >= 4 && !tokenHasSep && joinedStart(token, words) ? JOINED : 0;
+  let part = 0;
   if (!tokenHasSep) {
     while (pos >= 0) {
-      if (pos === 0 || isSep(t[pos - 1])) return WORD;
+      if (pos === 0 || isSep(t[pos - 1])) { if (pos + token.length === t.length || isSep(t[pos + token.length])) return WHOLE; part = WORD; }
       pos = t.indexOf(token, pos + 1);
     }
   }
-  return token.length < 3 ? INSIDE_SHORT : INSIDE;
+  return part || (token.length < 3 ? INSIDE_SHORT : INSIDE);
 }
 const titleScore = (token: string, t: string, hasSep: boolean, words = partsOf(t)): number => nameScore(token, t, hasSep, words) || initials(token, words);
 
@@ -551,7 +553,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
     // (of "Collection: Build and code" the object is all that follows the colon, so "code" is still the Editor)
     const label = i.title.lastIndexOf(": ");
-    if (!page && tailNeedle && t.endsWith(tailNeedle) && (label < 0 || norm(i.title.slice(label + 2)).trim() === q)) return 2;
+    // (and what "Activity by task" is sorted by is not its object)
+    if (!page && tailNeedle && t.endsWith(tailNeedle) && !t.endsWith(` by${tailNeedle}`) && (label < 0 || norm(i.title.slice(label + 2)).trim() === q)) return 2;
     // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
     // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
     // (no title word begins with it then, so only the words of state/otherWords.ts go before it)

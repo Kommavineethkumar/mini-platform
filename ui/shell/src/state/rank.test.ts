@@ -20,7 +20,13 @@ describe("palette ranking", () => {
     expect(tokenScore("notes.open", "dev.notes.open")).toBe(45);
     expect(tokenScore("notes.open", "dev.notes:open")).toBe(0);
     const mixed = it_("n", "app", "Café notes", "Draft", ["notes", "final"]);
-    expect(scoreItem(mixed, "NOTES final")).toBe(62 + 60 + 2);
+    expect(scoreItem(mixed, "NOTES final")).toBe(66 + 60 + 2);
+  });
+  it("puts a whole word before the beginning of a longer one", () => {
+    expect(tokenScore("tab", "New tab")).toBeGreaterThan(tokenScore("tab", "New table"));
+    expect(tokenScore("tab", "New table, new tab")).toBe(tokenScore("tab", "New tab"));
+    expect(tokenScore("term", "Terminal")).toBeGreaterThan(tokenScore("term", "Short term"));
+    expect(rankItems([it_("1", "action", "New table"), it_("2", "action", "New tab")], "new tab")[0].title).toBe("New tab");
   });
 
   it("prefix beats substring, exact beats prefix", () => {
