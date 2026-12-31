@@ -1,6 +1,7 @@
 // Comments on the text (labs, `labsNoteComments`), the part that holds it together: the room the team's comments are kept in,
 // opened only while the switch is on and a shared note is on screen; which of them are about this note and where their words
 // are in it now (anchor.ts); what is being written; and the writes. The panel (CommentsPanel.tsx) draws from what this returns.
+import { useUnsaved } from "@mini/kit";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { mentionToken, type Person } from "@mini/sdk/conversations";
 import { userAddress } from "@mini/types";
@@ -111,6 +112,10 @@ function explain(e: unknown): string {
 
 /** A suggestion being written holds words of its own, not only the ones it started with. */
 const newWording = (c: Compose): boolean => c.suggest && cleaned(c.wording, c.about.quote) !== c.about.quote;
+/** How each entry read when the change to it began: only another wording is something to lose. */
+const editedFrom = new Map<string, string>();
+/** Whether anything typed here is in this page alone, whichever note is open now. */
+const holdsWords = (): boolean => [...composing.values()].some((c) => !!c.draft.text.trim() || newWording(c)) || [...replies.values()].some((d) => !!d.text.trim()) || [...edits].some(([key, d]) => d.text !== editedFrom.get(key));
 
 export function useTextComments({ notes, noteId, draft, text, mode, blocked, fixed, draftRef, composition, onInput, flush, taRef, previewRef, announce, jump, onJumped }: {
   /** The room of the team's notes, when those are what is on screen: null for the person's own notes and a personal copy. */
@@ -170,6 +175,8 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, fix
   const here = useMemo(() => (blocked ? threads.map((thread) => ({ thread, at: null })) : m.inOrder(threads.map((thread) => ({ thread, at: locate(text, thread.about), ...(thread.suggest !== undefined ? { fit: fitOf(text, thread.about, thread.suggest) } : {}) })))), [threads, text, blocked]);
 
   const composeKey = `${scopeKey}|${noteId}`, compose = scopeKey && noteId ? composing.get(composeKey) ?? null : null;
+  // Mini asks before it quits over them, and does not drop this page while it is out of sight.
+  useUnsaved(holdsWords());
   const composeAt = useMemo(() => (compose ? locate(text, compose.about) : null), [compose?.about, text]);
   const ready = readable && room?.status !== "loading", canWrite = ready && !room?.readOnly;
 
@@ -422,7 +429,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, fix
       return ok;
     },
     editing: (n) => edits.get(n.key) ?? null,
-    edit: (n, d) => { if (d && n.mine) edits.set(n.key, d); else edits.delete(n.key); changed(); },
+    edit: (n, d) => { if (d && n.mine) { if (!edits.has(n.key)) editedFrom.set(n.key, d.text); edits.set(n.key, d); } else edits.delete(n.key); changed(); },
     saveEdit: async (n) => {
       const d = edits.get(n.key);
       if (!n.mine || !d || m.roomLeft(d) < 0) return false;

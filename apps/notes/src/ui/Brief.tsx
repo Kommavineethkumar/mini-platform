@@ -2,6 +2,7 @@
 // `useBrief` holds which brief is open and the edit being made in it; `useBriefPanel` loads the panel's code when first
 // needed; `BriefSlot` draws it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useUnsaved } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { BriefArrangement, BriefRoom, Section } from "../brief";
@@ -33,12 +34,16 @@ export function useBrief(ctx: typeof mini.context, scope: CollabScope | null) {
   const [briefOwner, setBriefOwner] = useState<string | null>(null);
   const briefOpen = briefOwner === briefIdentity;
   const briefEdits = useRef(new Map<string, BriefEdit>());
+  /** An edit of a section that was not saved, also while the brief is closed: Mini asks before it quits over it. */
+  const [briefTyped, setBriefTyped] = useState(false);
+  useUnsaved(briefTyped);
   const rememberBriefEdit = (previous: BriefEdit, next: BriefEdit | null) => {
     if (next && (next.heading !== next.base?.heading || next.body !== next.base?.body)) {
       briefEdits.current.set(briefIdentity, next);
     } else if (briefEdits.current.get(briefIdentity) === previous) {
       briefEdits.current.delete(briefIdentity);
     }
+    setBriefTyped(briefEdits.current.size > 0);
   };
   const [briefShare, setBriefShare] = useState<{ title: string; text: string; also?: string[] } | null>(null);
   const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
