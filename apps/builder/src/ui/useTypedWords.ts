@@ -12,6 +12,8 @@ export interface TypedWords {
 
 /** How long typing rests before the words are written. */
 export const KEEP_AFTER_MS = 600;
+/** When the storage refused them, how long until they are written again. */
+export const KEEP_AGAIN_MS = 5000;
 
 /**
  * The words typed and not sent, by place (core/typedWords.ts). Only the places changed here are written, on what is kept then, so two
@@ -20,25 +22,30 @@ export const KEEP_AFTER_MS = 600;
 export function useTypedWords(store: TypedStore | undefined): TypedWords {
   const book = useRef<TypedBook>({}), changes = useRef(new Map<string, string>()), read = useRef(!store);
   const before = useRef<TypedBook>({});
-  const line = useRef<Promise<void>>(Promise.resolve()), timer = useRef<ReturnType<typeof setTimeout>>();
+  const line = useRef<Promise<void>>(Promise.resolve()), timer = useRef<ReturnType<typeof setTimeout>>(), here = useRef(false);
   const [, setRead] = useState(false);
   const write = useRef(() => {});
   write.current = () => {
-    clearTimeout(timer.current);
+    clearTimeout(timer.current); timer.current = undefined;
     if (!store || !read.current || changes.current.size === 0) return;
     const now = changes.current;
     changes.current = new Map();
-    line.current = line.current.then(async () => { await store.set(withTyped(readTyped(await store.get(), Date.now()), now, Date.now())); }).catch(() => {});
+    line.current = line.current.then(async () => { await store.set(withTyped(readTyped(await store.get(), Date.now()), now, Date.now())); }).catch(() => {
+      // Not kept this time: once more in a while, with what is typed until then, or when Builder is hidden.
+      for (const [key, text] of now) if (!changes.current.has(key)) changes.current.set(key, text);
+      if (here.current) timer.current ??= setTimeout(() => write.current(), KEEP_AGAIN_MS);
+    });
   };
   useEffect(() => {
     if (!store) return;
     let live = true;
+    here.current = true;
     // Words typed before this is read are newer.
     const done = (kept: TypedBook) => { if (!live) return; before.current = Object.fromEntries(Object.entries(kept).filter(([key]) => !changes.current.has(key))); book.current = withTyped(kept, changes.current, Date.now()); read.current = true; setRead(true); write.current(); };
     store.get().then((raw) => done(readTyped(raw, Date.now())), () => { /* unreadable: nothing is written over it */ });
     const flush = () => write.current(), hidden = () => { if (document.visibilityState === "hidden") flush(); };
     addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
-    return () => { live = false; removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); flush(); };
+    return () => { live = false; here.current = false; removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); flush(); };
   }, [store]);
   const words = useRef<TypedWords>({
     of: (key) => book.current[key]?.text,
