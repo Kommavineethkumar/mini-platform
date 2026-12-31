@@ -114,13 +114,25 @@ export const list = (items: Iterable<unknown>, label?: Fn<unknown>, detail?: Fn<
   rows: [...items].map((v) => ({ label: str(label ? label(v) : v), detail: detail ? str(detail(v)) : undefined, value: v })),
 });
 
+/** The most columns a table takes from its records by itself. */
+const COLUMNS_MAX = 100;
+/** The names every record has between them, in the order they are met: a field of the last one only is a column too. */
+function fieldsOf(rows: readonly unknown[]): string[] {
+  const names = new Set<string>();
+  for (const r of rows) {
+    if (names.size >= COLUMNS_MAX) break;
+    if (isPlain(r)) for (const k of Object.keys(r)) names.add(k);
+  }
+  return [...names].slice(0, COLUMNS_MAX);
+}
+
 /** `columns`: names of properties, or an object `{ Title: row => cell }`. */
 export function table(rows: Iterable<unknown>, columns?: string[] | Record<string, Fn<unknown>>): ViewSpec {
   const all = [...rows];
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? plainList(columns).map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
+    : fieldsOf(all).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 
