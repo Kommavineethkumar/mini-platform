@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The frame's keys for full screen and for AltGr: F11 on Windows and Linux (and not on a Mac), and AltGr typing left alone.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -13,6 +13,8 @@ let root: HTMLElement | undefined;
 function unmount() {
   if (root) { const el = root; root = undefined; act(() => render(null, el)); el.remove(); }
 }
+// The first load of the whole frame is most of the time here, on a busy machine more than a test has.
+beforeAll(async () => { await import("./Frame"); vi.resetModules(); }, 120_000);
 afterEach(() => {
   unmount();
   vi.unstubAllGlobals();
