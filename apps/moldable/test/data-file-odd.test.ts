@@ -49,6 +49,11 @@ describe("a CSV", () => {
     expect(parseCsv("sep=1,b\n2,3")).toEqual([{ "sep=1": 2, b: 3 }]);
   });
 
+  it("whose lines end in separators has no columns without a name or a cell for it", () => {
+    expect(parseCsv("a,b,,\n1,2,,\n3,4,,")).toEqual([{ a: 1, b: 2 }, { a: 3, b: 4 }]);
+    expect(parseCsv("a,,\n1,,x\n2,,")).toEqual([{ a: 1, "Column 2": "", "Column 3": "x" }, { a: 2, "Column 2": "", "Column 3": "" }]);
+  });
+
   it("from an old Mac has its rows, and a lone return in another file stays in its cell", () => {
     expect(parseCsv('a,b\r1,"x\ry"\r3,4')).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
     expect(parseCsv("a,b\n1,x\ry\n3,4")).toEqual([{ a: 1, b: "x\ry" }, { a: 3, b: 4 }]);
