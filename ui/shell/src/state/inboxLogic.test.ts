@@ -198,7 +198,9 @@ describe("inbox rows", () => {
     expect(whenText(100_000, 100_000)).toBe("just now");
     expect(whenText(0, 5 * 60_000)).toBe("5 min ago");
     expect(whenText(0, 3 * 3600_000)).toBe("3 h ago");
-    expect(whenText(0, 30 * 3600_000)).toBe("Yesterday");
+    // Days are counted by the calendar: after midnight, the night before last is not yesterday.
+    const days = (d: number, h: number, at = new Date(2026, 11, 24, 8)) => whenText(new Date(2026, 11, d, h).getTime(), at.getTime());
+    expect([days(23, 2), days(22, 23), days(18, 23), days(23, 1, new Date(2026, 11, 24, 23))]).toEqual(["Yesterday", "2 days ago", "6 days ago", "Yesterday"]);
     // An older one is a date as people write it, with the year only when it is another year's.
     const at = new Date(2026, 11, 3, 9).getTime();
     expect(whenText(at, new Date(2026, 11, 24, 9).getTime())).toMatch(/^(3 Dec|Dec 3)$/);

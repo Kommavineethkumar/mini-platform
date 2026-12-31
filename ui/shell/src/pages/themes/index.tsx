@@ -1,11 +1,11 @@
 // Themes: every theme pack as a whole window, in a row, scaled down. Mini (no pack) comes first, then the packs that ship with Mini,
 // the installed ones and the person's own. The tabs under the row are the keyboard's way to the same thing as a click on a
-// neighbour; Use writes through `choosePack` (swept in by the Theme wipe lab when it is on), the light/dark segment through the shell's existing setting, and nothing else.
+// neighbour; Use writes through `choosePack` (swept in by the Theme wipe lab when it is on), the light/dark/system segment through the shell's existing setting, and nothing else.
 import { useOverlayHold } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { NO_PACK_PREVIEW } from "../../state/packPreview";
 import { focusOrigin, releaseFocus, returnFocus } from "../../frame/focusReturn";
-import { closeView, layout, resolvedTheme } from "../../state/store";
+import { closeView, layout, resolvedTheme, themePref, type ThemePref } from "../../state/store";
 import { switchPack, switchTheme } from "../../state/themeWipeShell";
 import { PACK_STRENGTHS, packStrength, setPackStrength, type PackStrength } from "../../state/packStrength";
 import { effectiveLook } from "../../state/glass";
@@ -23,6 +23,8 @@ const STOPS = 'button:not([disabled]):not([tabindex="-1"])';
 const ABOVE = '[aria-modal="true"], [role="dialog"], .mini-menu, .palette, .toasts';
 
 const GLASS_WHY = "Liquid Glass draws its own colour under this theme.";
+/** The three choices of Settings › Appearance, so a person whose Mini follows the system can go back to that here. */
+const THEMES: readonly { value: ThemePref; label: string }[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
 const STRENGTH_LABEL: Record<PackStrength, string> = { low: "Low", medium: "Medium", high: "High" };
 
 export function ThemesPage({ toast }: PageProps) {
@@ -115,9 +117,8 @@ export function ThemesPage({ toast }: PageProps) {
     <section ref={desk} class="th-desk" aria-label="Themes" style={{ "--below": `${below}px` }}>
       <header class="th-top">
         <h1>Themes</h1>
-        <fieldset class="th-seg" aria-label="Light or dark">
-          <button type="button" aria-pressed={mode === "light"} onClick={() => switchTheme("light")}>Light</button>
-          <button type="button" aria-pressed={mode === "dark"} onClick={() => switchTheme("dark")}>Dark</button>
+        <fieldset class="th-seg" aria-label="Light, dark or system">
+          {THEMES.map((t) => <button type="button" key={t.value} aria-pressed={themePref.value === t.value} onClick={() => switchTheme(t.value)}>{t.label}</button>)}
         </fieldset>
         {inUsePack && <fieldset class="th-seg" aria-label="Strength" aria-describedby={glassHides ? "th-strength-why" : undefined} title={glassHides ? GLASS_WHY : undefined} disabled={glassHides}>
           {PACK_STRENGTHS.map((v) => (

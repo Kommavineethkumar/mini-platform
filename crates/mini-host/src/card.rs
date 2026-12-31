@@ -397,6 +397,7 @@ pub(crate) fn host_of(v: &str) -> Option<String> {
         _ => host,
     };
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let host = crate::dispatch::real_host(v, &host).unwrap_or(host);
     (!host.is_empty() && !host.contains(char::is_whitespace)).then_some(host)
 }
 
@@ -1440,10 +1441,10 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     };
     let guest = match (&r.actor, kind) {
         (Actor::External { agent_id, .. }, ActionKind::Guest) if r.via.as_deref() == Some("mcp") => {
-            crate::guest::pane_prefix(&action).map(|prefix| mini_contract::card::CardGuest {
+            crate::guest::pane_pattern(r.app_id.as_deref().unwrap_or_default(), &action).map(|pattern| mini_contract::card::CardGuest {
                 agent_id: agent_id.clone(),
                 pane: app.clone(),
-                pattern: format!("{prefix}.*"),
+                pattern,
                 verb: if what.text.contains(" read in ") { "read".into() } else { "edit".into() },
                 session: r.task.clone(),
                 session_started_at: r.detail["sessionStartedAt"].as_i64().or_else(|| r.task.as_ref().map(|_| r.created_at)),

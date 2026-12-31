@@ -169,6 +169,9 @@ const placesOf = (here: MakeHere): Maker[] => (here.places ?? []).map((p) => ({
 /** What follows "new" ("new note Groceries", "new file todo.md"); null when it is not how the line begins. "Create a note" is an
  *  action's own name, which its own row answers. */
 export function readNew(typed: string): string | null {
+  // "Note: buy milk" is how a person labels a line; a file or a folder with a colon after it is as often a search.
+  const labelled = /^\s*(note|chat|snippet)\s*:\s*(\S[\s\S]*?)\s*$/i.exec(typed);
+  if (labelled) return `${labelled[1]} ${labelled[2]}`;
   const m = /^\s*new(?:\s+(\S[\s\S]*?))?\s*$/i.exec(typed);
   return m ? (m[1] ?? "") : null;
 }

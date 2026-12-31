@@ -1,11 +1,12 @@
 // The theme wipe (state/themeWipe.ts) on the shell: the store's light/dark preference and the theme pack in use, each shown
 // without saving while the line sweeps and saved (setTheme, or choosePack with its layout) when it ends on the new side.
 // It also keeps the short list of themes used most recently, which is where holding both Shift keys goes.
-import { effect } from "@preact/signals";
+import { effect, untracked } from "@preact/signals";
 import { liveLayout } from "../pages/settings/packSetters";
 import { choosePack } from "./packLayout";
+import { notePackSidebar, type SidebarHooks } from "./packSidebar";
 import { recordingChord } from "./shortcuts";
-import { resolvedTheme, setTheme, systemTheme, themePref, type ThemePref } from "./store";
+import { resolvedTheme, setTheme, sidebarCollapsed, sidebarHidden, systemTheme, themePref, toast, type ThemePref } from "./store";
 import { packById, themePackPref } from "./themePack";
 import { holdWipe, notePoint, wipeRunning, wipeToPack, wipeToTheme, wireWipeKeys, type ThemeHooks } from "./themeWipe";
 
@@ -25,6 +26,12 @@ export function noteRecentTheme(id: string | null): void {
   try { localStorage.setItem(RECENT_THEMES_LS, JSON.stringify(next.map((x) => x ?? ""))); } catch { /* private mode */ }
 }
 
+const sidebar: SidebarHooks = {
+  now: () => (sidebarHidden.peek() ? "hidden" : sidebarCollapsed.peek() ? "rail" : "full"),
+  put: liveLayout.sidebar,
+  tell: (text, putBack) => { toast(text, { icon: "sidebar", ttl: 10_000, action: "Put it back", onAction: putBack }); },
+};
+
 /** Mini's own look, when no pack is chosen. */
 const MINI = { name: "Mini" };
 
@@ -40,7 +47,10 @@ export const shellThemeHooks: ThemeHooks = {
     // A pack can bring its own frame, which Preact draws on its next turn: hold the picture until then.
     return new Promise<void>((r) => setTimeout(r, 0));
   },
-  savePack: (id) => { if (choosePack(id, liveLayout)) noteRecentTheme(id); },
+  savePack: (id) => {
+    if (id === null || packById(id)) notePackSidebar(id, sidebar);
+    if (choosePack(id, liveLayout)) noteRecentTheme(id);
+  },
   packInfo: (id) => {
     if (id === null) return MINI;
     const p = packById(id);
@@ -80,5 +90,12 @@ export function wireThemeWipe(): void {
   effect(() => {
     const id = themePackPref.value;
     if (!wipeRunning() && readRecentThemes()[0] !== id) noteRecentTheme(id);
+  });
+  // The pack in use went with its app: Mini is in its own look again, and the sidebar has the same way back.
+  let worn: string | null = null;
+  effect(() => {
+    const id = themePackPref.value, here = !!packById(id);
+    if (id && id === worn && !here) untracked(() => notePackSidebar(null, sidebar));
+    worn = here ? id : null;
   });
 }

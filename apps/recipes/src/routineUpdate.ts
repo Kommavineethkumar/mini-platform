@@ -19,7 +19,7 @@
 // Pure: worker.ts reads, writes and tells the host.
 import {
   type Creator, type Recipe, type Routine, type RoutineCreateInput, type ScheduleForm,
-  APP_ID, effectiveZone, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
+  APP_ID, type PersonClock, effectiveZone, hasSchedule, hasTimeOfDay, isHeartbeat, modeForCreator, offsetFor, resolveInputs, resolveTz, scheduleFromArgs, validZone, zoneOffsetAt,
 } from "./core";
 import { monthStep } from "./calendar";
 import { fillFor } from "./events";
@@ -93,12 +93,12 @@ export function newTimes(was: ScheduleForm, a: Record<string, unknown>): Schedul
   try { return scheduleFromArgs(args); } catch (e) { throw bad((e as Error).message); }
 }
 
-export interface Clocked { schedule: ScheduleForm; tz: number; /** No zone was known, so the times are UTC. */ guessed: boolean }
+export interface Clocked { schedule: ScheduleForm; tz: number; /** Nobody gave a zone and no view recorded one, so the times go by the computer's clock. */ guessed: boolean }
 /**
  * The times by the right clock. The zone given, else the one the routine has by the time of day it had, else the device's, as for a
  * new routine. `form`: the new times, or undefined when only the zone changes.
  */
-export function clocked(r: Pick<Routine, "schedule" | "tzOffsetMinutes">, form: ScheduleForm | undefined, a: Pick<RoutineUpdateInput, "timeZone" | "tzOffsetMinutes">, device: { timeZone?: unknown; tzOffsetMinutes?: unknown } | null, now: number): Clocked {
+export function clocked(r: Pick<Routine, "schedule" | "tzOffsetMinutes">, form: ScheduleForm | undefined, a: Pick<RoutineUpdateInput, "timeZone" | "tzOffsetMinutes">, device: PersonClock, now: number): Clocked {
   const { timeZone: _z, ...plain } = form ?? r.schedule;
   const calendar = hasTimeOfDay(plain), clock = calendar || plain.kind === "cron";
   const zone = a.timeZone || undefined, offset = a.tzOffsetMinutes ?? undefined;
@@ -107,18 +107,18 @@ export function clocked(r: Pick<Routine, "schedule" | "tzOffsetMinutes">, form: 
   if (offset !== undefined && !(typeof offset === "number" && Number.isFinite(offset))) throw bad("tzOffsetMinutes is minutes east of UTC, like 330.");
   if (offset !== undefined && !clock) throw bad("A time zone goes with a time of day, like daily 08:30.");
   const keeps = !clock || hasTimeOfDay(r.schedule) || (!calendar && r.schedule.kind === "cron");
-  const iana = zone ?? (offset !== undefined ? undefined : keeps ? effectiveZone(r.schedule) : validZone(device?.timeZone) ? device.timeZone : undefined);
-  if (iana && calendar) return { schedule: { ...plain, timeZone: iana }, tz: zoneOffsetAt(iana, now), guessed: false };
+  const iana = zone ?? (offset !== undefined ? undefined : keeps ? effectiveZone(r.schedule) : device.timeZone);
+  if (iana && calendar) return { schedule: { ...plain, timeZone: iana }, tz: zoneOffsetAt(iana, now), guessed: zone === undefined && !keeps && device.source === "computer" };
   if (offset === undefined && keeps) return { schedule: plain, tz: clock ? offsetFor(r.schedule, r.tzOffsetMinutes, now) : r.tzOffsetMinutes, guessed: false };
   const from = resolveTz(offset, device);
-  return { schedule: plain, tz: from.tz, guessed: from.source === "assumed-utc" };
+  return { schedule: plain, tz: from.tz, guessed: offset === undefined && device.source === "computer" };
 }
 
 /**
  * The routine as the change leaves it (its `updatedAt` aside), or an error in words. `recipe`: the one it runs, needed only for new
  * inputs. Whether `who` may is asked first, so that a refusal does not depend on the rest being right.
  */
-export function updated(r: Routine, input: RoutineUpdateInput, o: { who: Creator; recipe?: Recipe | undefined; device: { timeZone?: unknown; tzOffsetMinutes?: unknown } | null; now: number }): { routine: Routine; guessed: boolean } {
+export function updated(r: Routine, input: RoutineUpdateInput, o: { who: Creator; recipe?: Recipe | undefined; device: PersonClock; now: number }): { routine: Routine; guessed: boolean } {
   const a = input as unknown as Record<string, unknown>;
   if (r.note) throw fail("forbidden", "This is the schedule of a recipe note. Only the person can change it, in Notes.", r.id);
   const other = Object.keys(a).find((k) => a[k] !== undefined && !FIELDS.has(k));

@@ -48,7 +48,7 @@ describe("Activity's details sheet", () => {
     expect(sheet()?.textContent).toContain("2 times in the last 90 days, 1 did not work.");
     await press("Show them in the list");
     expect(sheet()).toBeNull();
-    expect(root.querySelector<HTMLInputElement>('input[placeholder="Search activity"]')?.value).toBe("Create a note");
+    expect(root.querySelector<HTMLInputElement>('input[placeholder="Search activity"]')?.value).toBe('"Create a note"'); // these words as they stand, not each on its own
     expect(root.querySelectorAll("tbody tr")).toHaveLength(2);
   });
   it("copies the words the sheet shows", async () => {

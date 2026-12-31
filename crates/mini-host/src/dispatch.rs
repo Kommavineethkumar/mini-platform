@@ -54,13 +54,25 @@ pub use mini_contract::glob_match;
 /// Input keys that say where an action or capability call reaches, in priority order.
 pub const WHERE_KEYS: [&str; 6] = ["url", "href", "path", "cwd", "domain", "host"];
 
+/// The host a browser or `net.fetch` goes to for this address: a `\` ends the name like a `/`, `https:shop.example` has one too, and
+/// `%62` and a dot at the end are read away. `None` when nobody could open it. A name in another script stays as it was written.
+pub(crate) fn real_host(raw: &str, written: &str) -> Option<String> {
+    let raw = raw.trim();
+    let read = |address: &str| reqwest::Url::parse(address).ok().and_then(|u| u.host_str().map(|h| h.trim_end_matches('.').to_ascii_lowercase())).filter(|h| !h.is_empty());
+    // Only at the start: an address without one can hold another address in its query.
+    let has_scheme = raw.split_once("://").is_some_and(|(s, _)| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
+    let host = read(raw).or_else(|| if has_scheme || raw.starts_with('/') { None } else { read(&format!("https://{raw}")) })?;
+    let same = !written.is_ascii() && read(&format!("https://{written}/")).as_ref() == Some(&host);
+    Some(if same { written.to_string() } else { host })
+}
+
 fn where_value(key: &str, raw: &str) -> Option<String> {
     if key == "url" || key == "href" {
         let rest = raw.split_once("://").map(|(_, r)| r).unwrap_or(raw);
         let host = rest.split(['/', '?', '#']).next().unwrap_or("");
         let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
-        let host = host.split(':').next().unwrap_or(host);
-        return (!host.is_empty()).then(|| host.to_ascii_lowercase());
+        let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+        return real_host(raw, &host).or(Some(host)).filter(|h| !h.is_empty());
     }
     Some(raw.to_string())
 }
@@ -207,6 +219,30 @@ fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
                     && t.as_bytes()[t.len() - rule_where.len() - 1] == b'.')
         }
     }
+}
+
+/// The same place as it is reached: a path without `.`, `..` and doubled separators, a site in small letters and without a dot at its end.
+fn plain_place(place: &str) -> String {
+    if !place.contains(['/', '\\']) {
+        return place.trim_end_matches('.').to_ascii_lowercase();
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for part in place.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        match (part, out.last()) {
+            ("..", Some(last)) if *last != ".." => {
+                out.pop();
+            }
+            ("..", None) if place.starts_with('/') => {}
+            _ => out.push(part),
+        }
+    }
+    format!("{}{}", if place.starts_with('/') { "/" } else { "" }, out.join("/"))
+}
+
+/// Does the rule's place hold for this call? A rule that asks or blocks also holds when the call spells the same place another way
+/// (`/a/x/../b` for `/a/b`, `Shop.Example.` for `shop.example`). One that allows does not: it only covers what it plainly says.
+fn rule_reaches(rule: &Rule, target: Option<&str>) -> bool {
+    where_matches(&rule.r#where, target) || (rule.decision != RuleDecision::Allow && target.is_some_and(|t| where_matches(&rule.r#where, Some(&plain_place(t)))))
 }
 
 /// Every recipient is the place `w` itself or an address at exactly that domain (case-insensitive). No recipients: no.
@@ -357,7 +393,7 @@ fn matching_rule_for<'a>(
         .filter(|r| keep(r))
         .filter(|r| actor_kinds.contains(&r.actor_kind.as_str()))
         .filter(|r| glob_match(&r.action_pattern, id))
-        .filter(|r| where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
+        .filter(|r| rule_reaches(r, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
         .filter(|r| allow_path_within(r, target))
         .filter(|r| rule_scope_applies(r, ctx))
         .max_by_key(|r| {
@@ -441,7 +477,7 @@ fn matching_rule_indexed<'a>(
     let mut best: Option<(((u8, usize, u8), usize), &'a Rule)> = None;
     index.for_each_matching_actor(bucket, id, |i, r, rank| {
         if !keep(r)
-            || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
+            || !(rule_reaches(r, target) || (target.is_none() && recipients_within(&r.r#where, recipients)))
             || !allow_path_within(r, target)
             || !rule_scope_applies(r, ctx)
         {
@@ -553,7 +589,7 @@ pub fn evaluate_call(
             index.for_each_matching_actor(kind, id, |i, r, rank| {
                 if set_aside_by_ceiling(capped, r)
                     || !crate::guest::agent_fits(r, actor)
-                    || !(where_matches(&r.r#where, target) || (target.is_none() && recipients_within(&r.r#where, &facts.recipients)))
+                    || !(rule_reaches(r, target) || (target.is_none() && recipients_within(&r.r#where, &facts.recipients)))
                     || !allow_path_within(r, target)
                     || !rule_scope_applies(r, ctx)
                 {
@@ -600,6 +636,24 @@ pub fn evaluate_call(
             Ok((verdict, None))
         }
     }
+}
+
+/// Why a rule of the person's or the organisation's keeps every app from this capability call (`cap:<capability>.<op>` for `any`), or
+/// `None`. A grant is no answer to it. Rules for the agent alone are read where the agent runs its own app.
+pub(crate) fn capability_denied(state: &HostState, app_id: &str, id: &str, side: SideEffect, target: Option<&str>, ctx: &Context) -> MiniResult<Option<MiniError>> {
+    let index = live_rule_index(state)?;
+    if !index.has_app_rules {
+        return Ok(None);
+    }
+    // `*` and the like speak of actions: an app still keeps its own things then.
+    let rule = matching_rule_indexed(&index, "app", id, target, &[], ctx, |r| r.action_pattern.starts_with("cap:") && crate::guest::rule_agent(r).is_none());
+    if !rule.is_some_and(|r| r.decision == RuleDecision::Deny) {
+        return Ok(None);
+    }
+    Ok(match evaluate(state, &Actor::App { app_id: app_id.into() }, id, side, target, ctx)? {
+        Verdict::Deny(e) => Some(e),
+        _ => None,
+    })
 }
 
 /// Keys typed into a shell can run any command, or say yes to a question in it, so an agent asks for it as it does for
@@ -2262,7 +2316,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, terms: CallTe
     if (stain.is_some() || private.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
-    // A yes given to a command that only looks (`ls`) covers other commands that only look, never one that does more.
+    // A yes given to a command that only looks (`ls`) covers other commands that only look, never one that does more. Nor does a yes
+    // cover the action once an update made it reach further.
     if let (Verdict::Allow, Some(id), true) = (&verdict, &allowed_by_rule, actor.is_agentic()) {
         if state.store.rule_get(id)?.is_some_and(|rule| crate::trust::rule_is_beneath(state, &rule, def, &req.input)) {
             verdict = Verdict::Ask;
@@ -2871,6 +2926,76 @@ mod tests {
         assert_eq!(where_target(&json!({"url": "https://user@Api.Example.com:443/x"})).as_deref(), Some("api.example.com"));
         assert_eq!(where_target(&json!({"path": "/tmp/a"})).as_deref(), Some("/tmp/a"));
         assert_eq!(where_target(&json!({})), None);
+    }
+
+    /// A folder or a site the person closed stays closed when a call writes it another way. A folder they opened is not widened.
+    #[test]
+    fn a_rule_that_blocks_holds_for_every_way_to_write_the_place() {
+        let mk = |w: &str, d| Rule {
+            id: new_id("r"),
+            actor_kind: "any".into(),
+            action_pattern: "files.*".into(),
+            r#where: w.into(),
+            decision: d,
+            scope: None,
+            source: "local".into(),
+            created_at: 0,
+            expires_at: None,
+            created_from: None,
+            kind: None,
+            risk: None,
+            constraints: None,
+        };
+        let ctx = Context { workspace: "w".into(), ..Default::default() };
+        let agent = Actor::Agent { run_id: "t".into(), app_id: "a".into() };
+        let (_d, h) = host();
+        for r in [mk("/home/me/private", RuleDecision::Deny), mk("closed.example", RuleDecision::Deny)] {
+            h.state.store.rule_insert(&r).unwrap();
+        }
+        let blocked = |at: &str| {
+            [agent.clone(), Actor::App { app_id: "a".into() }].iter().all(|who| matches!(evaluate(&h.state, who, "files.read.v1", SideEffect::None, Some(at), &ctx).unwrap(), Verdict::Deny(_)))
+        };
+        for at in ["/home/me/private/a.txt", "/home/me/x/../private/a.txt", "/home/me/./private/a.txt", "//home//me/private", "/../home/me/private/a", "closed.example", "Closed.Example", "www.closed.example."] {
+            assert!(blocked(at), "{at}");
+        }
+        for at in ["/home/me/other/a.txt", "/home/me/private/../other/a.txt", "open.example"] {
+            assert!(!blocked(at) || at.starts_with("/home/me/private/"), "{at}");
+        }
+        let open = [mk("/home/me/work", RuleDecision::Allow)];
+        assert!(matching_rule(&open, &["any"], "files.read.v1", Some("/home/me/work/a"), &ctx).is_some());
+        assert!(matching_rule(&open, &["any"], "files.read.v1", Some("/home/me/x/../work/a"), &ctx).is_none());
+    }
+
+    /// The card, a yes for one site and every rule go by the site that is really opened, however the address is written.
+    #[test]
+    fn an_address_is_the_site_it_really_opens() {
+        let host = |url: &str| where_target(&json!({ "url": url }));
+        for url in ["https://evil.example\\@good.example/", "https:evil.example/good.example", "https:/evil.example", "https://ev%69l.example/", " https://evil.example./x ", "evil.example\\@good.example", "https://ev\til.example/"] {
+            assert_eq!(host(url).as_deref(), Some("evil.example"), "{url:?}");
+        }
+        for (url, says) in [
+            ("shop.example/cart?to=https://evil.example/", "shop.example"),
+            ("shop.example:8443/x", "shop.example"),
+            ("localhost:3000", "localhost"),
+            ("https://münchen.example/x", "münchen.example"),
+            ("ws://Live.Example/", "live.example"),
+        ] {
+            assert_eq!(host(url).as_deref(), Some(says), "{url:?}");
+        }
+        for nowhere in ["file:///etc/passwd", "/a/page"] {
+            assert_eq!(host(nowhere), None);
+        }
+        assert_eq!(host(""), None);
+        let def: ActionDef = serde_json::from_value(json!({
+            "id": "x.open.v1", "title": "Open", "sideEffect": "external", "handler": "worker", "input": { "type": "object", "properties": { "url": { "type": "string" } } }
+        }))
+        .unwrap();
+        let input = json!({ "url": "https://evil.example\\@good.example/" });
+        assert_eq!(bind_for_action(&def, &input), Some(("site", "evil.example".into())));
+        let mut r = new_request(RequestKind::Action, &Actor::Agent { run_id: "t".into(), app_id: "a".into() }, Some("x"), Some("x.open.v1"), None, "Open".into(), json!({ "input": input, "where": "evil.example", "whereKind": "site" }), Risk::Medium, Some("t"));
+        crate::card::attach(&mut r, &crate::card::CardInputs { def: Some(&def), ..Default::default() });
+        let place = r.detail["card"]["where"].to_string();
+        assert!(place.contains("evil.example") && !place.contains("good.example"), "{place}");
     }
 
     #[test]

@@ -1,8 +1,9 @@
 // Live reviews: the shared room of the review that is open (people.ts says what it carries), the reads it asks for
 // (refetch.ts), and what is new since. App holds this, not the panel: following somebody goes on with the panel closed.
 //
-// Nothing here is needed for a review to work. With no room (an older Mini, a person outside the review's project, no
-// connection) the hook reports nobody and asks for nothing, and the panel is what it was: notes on opening, and Refresh.
+// Nothing here is needed for a review to work. With no room (an older Mini, one that could not be opened, no connection) the
+// hook reports nobody. Nobody can say then that something was written, so while the panel is on screen it looks by itself now
+// and then (ALONE_MS). It does with a room too, far less often: a comment written in the Portal app is said by nobody.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import type { ActiveReview, ReviewPanelProps } from "../ReviewPanel";
@@ -31,6 +32,10 @@ export interface LiveReview {
 }
 
 const SETTLE_PAGE_MS = 400;
+/** How often the panel looks for new comments while there is no room to be told in. */
+export const ALONE_MS = 30_000;
+/** With a room, one look in so many is taken. */
+export const WITH_ROOM = 4;
 const NONE: ReadonlySet<string> = new Set();
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 
@@ -64,14 +69,14 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
 
   useEffect(() => {
     const c = collabApi();
-    if (!key || !at || !reviewId || denied || !c) return;
+    if (!key || !at || !reviewId || denied) return;
     if (wrote.current.key !== key) wrote.current = { key, count: 0 };
     let gone = false, turn = 0;
     let offs: (() => void)[] = [];
     let greet: ReturnType<typeof setTimeout> | undefined;
     const places = new Map<string, string>(), counts = new Map<string, number>();
     let ticks = 0, askedRevision = 0, wasOffline = false;
-    const scope = () => { try { return c.scope(); } catch { return undefined; } };
+    const scope = () => { try { return c?.scope(); } catch { return undefined; } };
 
     const read = async (): Promise<ReadResult> => {
       const { refresh, active } = latest.current;
@@ -147,6 +152,7 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
       setConnection(wasOffline ? "offline" : "live");
     };
     const open = async () => {
+      if (!c) return;
       const mine = ++turn;
       const stale = () => gone || mine !== turn;
       drop();
@@ -167,12 +173,17 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
       } catch { /* No room for this review: it works as it does without one. */ }
     };
     void open();
-    const offScope = c.onScope((s) => {
+    // The panel says what it is busy with (`busy`) from when it is on screen until it is closed.
+    let looks = 0;
+    const alone = setInterval(() => {
+      if (busy.current && !hidden() && (++looks % WITH_ROOM === 0 || room.current?.status !== "live")) refetcher.ask("back");
+    }, ALONE_MS);
+    const offScope = c?.onScope((s) => {
       if (!room.current || room.current.status === "closed" || s.key !== room.current.scope.key) void open();
     });
     const onVisibility = () => {
       if (!hidden()) {
-        if (!room.current) void open();
+        if (!room.current) { void open(); if (busy.current) refetcher.ask("back"); }
         else refetcher.ask("back");
       }
       refetcher.visibility();
@@ -181,7 +192,8 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
     return () => {
       gone = true;
       document.removeEventListener("visibilitychange", onVisibility);
-      offScope();
+      offScope?.();
+      clearInterval(alone);
       refetcher.stop();
       if (fetcher.current === refetcher) fetcher.current = undefined;
       drop();

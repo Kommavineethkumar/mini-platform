@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { formatShortcut, enterWord } from "@mini/kit";
 import { Launcher } from "./Launcher";
-import { apps, focusedId, layout, winH, winW } from "../state/store";
+import { apps, focusedId, layout, paletteOpen, paletteSeed, winH, winW } from "../state/store";
 import { launcher, launcherDrag, arrangeFor } from "../state/launcher";
 import { must } from "../testSupport";
 
@@ -72,8 +72,8 @@ it("while searching, the result Return opens is marked and said once, and no mat
   const said = () => [...root.querySelectorAll('[role="status"], [aria-live]')].map((el) => el.textContent);
   expect(root.querySelector(".lc-row[data-default]")).toBeNull();
   search("zzqx");
-  expect(root.querySelector(".lc-empty")?.textContent).toContain('Nothing matches "zzqx".');
-  expect(said()).toEqual(['Nothing matches "zzqx".']);
+  expect(root.querySelector(".lc-empty")?.textContent).toContain('No app matches "zzqx".');
+  expect(said()).toEqual([`No app matches "zzqx". ${enterWord()} searches all of Mini.`]);
   search("gam");
   const marked = [...root.querySelectorAll<HTMLElement>(".lc-row[data-default]")];
   expect(marked.map((r) => r.dataset.app)).toEqual(["c"]);
@@ -115,4 +115,28 @@ it("keeps Shift+Down in the launcher search without forwarding it to the app", (
   expect(arrangeFor.value).toBeNull();
   key(field, { key: "ArrowDown" });
   expect(document.activeElement).toBe(root.querySelector('.lc-grid[data-group="results"] .lc-row[data-app="a"] .lc-open'));
+});
+
+it("what is no app is looked for in all of Mini, with Return or its button", () => {
+  const search = (q: string) => act(() => { input().value = q; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  search(" weather ");
+  key(input(), { key: "Enter" });
+  expect([launcher.open.value, paletteOpen.value, paletteSeed.value]).toEqual([false, true, "weather"]);
+  paletteOpen.value = false; paletteSeed.value = "";
+  act(() => { launcher.show(); });
+  search("12 x 4");
+  const all = [...root.querySelectorAll<HTMLButtonElement>(".lc-empty button")].find((b) => b.textContent?.startsWith("Search all of Mini"));
+  act(() => must(all, "search all").click());
+  expect([paletteOpen.value, paletteSeed.value]).toEqual([true, "12 x 4"]);
+  paletteOpen.value = false; paletteSeed.value = "";
+});
+
+it("a letter typed on a tile goes on in the search field, and Space and the shortcuts stay with the tile", () => {
+  const tile = must(root.querySelector<HTMLElement>('.lc-row[data-app="b"] .lc-open'), "tile");
+  tile.focus();
+  key(tile, { key: " " });
+  key(tile, { key: "k", altKey: true });
+  expect(document.activeElement).toBe(tile);
+  key(tile, { key: "g" });
+  expect(document.activeElement).toBe(input());
 });

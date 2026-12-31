@@ -1927,7 +1927,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
           c.attachBotMention(bot.id);
           return arg.slice(whole ? bot.title.length : word.length).trim();
         }
-        case "memory": await c.openMemory(); return true;
+        case "memory": await c.openMemory(undefined, arg); return true;
         case "prompts": await c.prompts.open(); return true;
         case "tasks":
           if (onTasks) onTasks(); else openView(c, { view: "tasks", slot: "full-page" });

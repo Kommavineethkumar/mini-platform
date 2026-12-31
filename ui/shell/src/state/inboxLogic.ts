@@ -235,10 +235,11 @@ export function whenText(at: number, now: number): string {
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
-  const d = Math.round(h / 24);
+  // By the calendar, not by 24 hours: on Thursday morning, Tuesday night is two days ago and not yesterday.
+  const day = new Date(at), today = new Date(now), midnight = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const d = Math.max(1, Math.round((midnight(today) - midnight(day)) / 86_400_000));
   if (d === 1) return "Yesterday";
   if (d < 7) return `${d} days ago`;
-  const day = new Date(at), today = new Date(now);
   return day.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 }
 

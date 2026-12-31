@@ -17,9 +17,9 @@ const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 // The host kv: one map that outlives unmount/mount, and refuses a call whose expectedWorkspace is not the current one (as the host does).
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
-  const check = (ws?: string) => { if (ws !== ctx.workspace) throw new Error("storage.kv workspace changed; retry in the original workspace"); };
+  const check = (ws?: string) => { if (kvHost.away) throw Object.assign(new Error("Mini is not answering."), { code: "network_error" }); if (ws !== undefined && ws !== ctx.workspace) throw new Error("storage.kv workspace changed; retry in the original workspace"); };
   return {
-    data, fail: false,
+    data, fail: false, away: false,
     get: vi.fn(async (k: string, ws?: string) => { if (kvHost.fail) throw new Error("kv unavailable"); check(ws); return data.get(`${ws}|${k}`); }),
     set: vi.fn(async (k: string, v: unknown, ws?: string) => { if (kvHost.fail) throw new Error("kv unavailable"); check(ws); data.set(`${ws}|${k}`, v); }),
     delete: vi.fn(async (k: string, ws?: string) => { check(ws); data.delete(`${ws}|${k}`); }),
@@ -55,7 +55,7 @@ beforeAll(async () => { await loadEditorCore(); });
 beforeEach(async () => {
   delete viewNow.instance; delete viewNow.params;
   delete settings["general.reopenWindowsAndTabs"];
-  localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a"; kvHost.data.clear(); kvHost.fail = false;
+  localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a"; kvHost.data.clear(); kvHost.fail = false; kvHost.away = false;
   disk = { "a.txt": "a\n", "b.txt": "line1\nline2\nline3\nline4\n", "c.txt": "c\n" };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => {
@@ -174,6 +174,49 @@ it("a kv failure leaves the editor working with no restore", async () => {
   expect(tabNames().join(" ")).toContain("c.txt");
   expect(warn).toHaveBeenCalled();
   warn.mockRestore();
+});
+
+it("a list that could not be read while Mini starts is kept, and its files open once Mini answers", async () => {
+  await click('.trow[title="b.txt"]'); await click('.trow[title="a.txt"]');
+  hide(); await flush(); unmount();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  kvHost.away = true;
+  await mount();
+  expect(tabNames()).toEqual([]);
+  kvHost.away = false;
+  hide(); await flush(); // the empty strip is what this view would write
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["b.txt", "a.txt"], active: "a.txt" });
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["a.txt"]), { timeout: 5000 });
+  await vi.waitFor(() => expect(tabNames().join(" ")).toMatch(/b\.txt.*a\.txt/));
+  warn.mockRestore();
+});
+
+it("a list that could not be read for another reason is not written over by an empty strip", async () => {
+  await click('.trow[title="a.txt"]');
+  hide(); await flush(); unmount();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  kvHost.fail = true;
+  await mount();
+  hide(); await flush();
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt"] });
+  warn.mockRestore();
+});
+
+it("a remembered file Mini gave no answer for comes back with the others once it answers", async () => {
+  await click('.trow[title="b.txt"]'); await click('.trow[title="a.txt"]');
+  hide(); await flush(); unmount();
+  const real = mocks.stat.getMockImplementation()!;
+  let away = true;
+  mocks.stat.mockImplementation(async (p: string) => { if (away && p.endsWith("a.txt")) throw Object.assign(new Error("Mini is not answering."), { code: "network_error" }); return real(p); });
+  await mount();
+  await vi.waitFor(() => expect(tabNames().join(" ")).toContain("b.txt")); // what could be read is there meanwhile
+  hide(); await flush();
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["b.txt", "a.txt"], active: "a.txt" });
+  away = false;
+  await vi.waitFor(() => expect(tabNames().join(" ")).toMatch(/b\.txt.*a\.txt/), { timeout: 5000 });
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["a.txt"])); // in front again, since nothing else was picked
+  hide(); await flush();
+  expect((kvHost.data.get(slot("ws-a")) as { paths: string[] }).paths.sort()).toEqual(["a.txt", "b.txt"]);
 });
 
 it("a late restore does not close or displace tabs the user opened meanwhile", async () => {

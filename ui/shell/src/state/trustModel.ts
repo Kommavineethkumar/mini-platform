@@ -1286,7 +1286,8 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   const lead = l.decision === "allow" ? "Let" : l.decision === "ask" ? "Ask before" : "Never let";
   // A guest's connection, and a guest's pane scope (TRUST-HOST.md Part 5): "Let Claude Code edit in Notes".
   if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
-  const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
+  // `notes.*`, or one made app or connected tool: `local.crm.*`, `mcp.github.*`.
+  const pane = /^(?:(?:local|mcp)\.)?([a-z0-9_-]+)\.\*$/i.exec(l.action);
   if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
   // One own-network address, or a saved key to one server (net_ask.rs): the place is what the yes is about.
   const at = l.whereLabel === "Anywhere" ? "" : l.whereLabel;

@@ -12,6 +12,7 @@ vi.mock("../../api/client", async (original) => {
   return { ...m, api: {
     ...m.api,
     rules: vi.fn(async () => []),
+    policyIn: vi.fn(async () => ({ org: null, role: null, policy: {} })), // what the organisation lets the agent do: nothing said here
     portal: vi.fn(async () => ({})), // "Members share their own apps" asks each account's Portal; this one does not have it
     requests: vi.fn(async () => []),
     sessions: vi.fn(async () => []),

@@ -155,6 +155,20 @@ export function moveTab(tabs: Tab[], from: number, to: number): Tab[] {
   return next;
 }
 
+/** The pane beside `id` that takes its space when it goes: the nearest one of the other half of its split. */
+function heir(l: Layout, id: string): string | null {
+  if (l.kind === "pane") return null;
+  if (l.a.kind === "pane" && l.a.id === id) return panes(l.b)[0] ?? null;
+  if (l.b.kind === "pane" && l.b.id === id) return panes(l.a).at(-1) ?? null;
+  return heir(l.a, id) ?? heir(l.b, id);
+}
+
+/** The tab with what is left of its panes. Down to one, it no longer types into all of them: a later split would, unasked. */
+function left(t: Tab, layout: Layout, focus: string): Tab {
+  const { broadcast, ...rest } = t;
+  return { ...rest, ...(broadcast && layout.kind === "split" ? { broadcast } : {}), layout, focus };
+}
+
 /** Close one pane; a tab whose last pane closes goes away. Focus moves to the pane that took its place. */
 export function closePane(tabs: Tab[], id: string): Tab[] {
   const out: Tab[] = [];
@@ -162,8 +176,7 @@ export function closePane(tabs: Tab[], id: string): Tab[] {
     if (!panes(t.layout).includes(id)) { out.push(t); continue; }
     const layout = remove(t.layout, id);
     if (!layout) continue;
-    const focus = t.focus === id ? (panes(layout)[0] ?? "") : t.focus;
-    out.push({ ...t, layout, focus });
+    out.push(left(t, layout, t.focus === id ? heir(t.layout, id) ?? panes(layout)[0] ?? "" : t.focus));
   }
   return out;
 }
@@ -182,7 +195,7 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
     if (!layout) continue;
     const ids = panes(layout);
     for (const x of ids) seen.add(x);
-    out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
+    out.push(left(t, layout, ids.includes(t.focus) ? t.focus : ids[0]!));
   }
   for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
   return out;
@@ -221,23 +234,24 @@ export function readTabs(raw: unknown): Tab[] {
 }
 
 /** What is needed to start a shell again where a pane's session was. */
-export interface Place { cwd: string; name?: string }
+export interface Place { cwd: string; name?: string; /** The profile it was started with, by its id; none for the default one. */ profile?: string }
 
 // `__proto__` is refused: assigning it on a plain object would replace the object's prototype instead of adding a key.
 const isKey = (id: string): boolean => id.length > 0 && id.length < 200 && id !== "__proto__";
-const place = (cwd: unknown, name: unknown): Place | null =>
+const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length < 200;
+const place = (cwd: unknown, name: unknown, profile: unknown): Place | null =>
   typeof cwd === "string" && cwd.length > 0 && cwd.length < 4096
-    ? { cwd, ...(typeof name === "string" && name.length > 0 && name.length < 200 ? { name } : {}) }
+    ? { cwd, ...(short(name) ? { name } : {}), ...(short(profile) ? { profile } : {}) }
     : null;
 
-/** Validate stored places: string keys under 200 chars, `cwd` a non-empty string under 4096, `name` a string under 200. */
+/** Validate stored places: string keys under 200 chars, `cwd` a non-empty string under 4096, `name` and `profile` under 200. */
 export function readPlaces(raw: unknown): Record<string, Place> {
   const out: Record<string, Place> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [id, v] of Object.entries(raw as Record<string, unknown>).slice(0, 512)) {
     if (!isKey(id) || !v || typeof v !== "object") continue;
     const o = v as Record<string, unknown>;
-    const p = place(o.cwd, o.name);
+    const p = place(o.cwd, o.name, o.profile);
     if (p) out[id] = p;
   }
   return out;
@@ -266,7 +280,7 @@ export function keepPlaces(prev: Record<string, Place>, sessions: { id: string; 
     if (!isKey(id) || Object.hasOwn(out, id)) continue;
     const s = listed.get(id);
     // A listed session that reports no folder (yet) keeps what was remembered for it.
-    const p = (s && place(s.cwd, s.customName)) ?? (Object.hasOwn(prev, id) ? prev[id] : undefined);
+    const was = Object.hasOwn(prev, id) ? prev[id] : undefined, p = (s && place(s.cwd, s.customName, was?.profile)) ?? was;
     if (p) out[id] = p;
   }
   return out;

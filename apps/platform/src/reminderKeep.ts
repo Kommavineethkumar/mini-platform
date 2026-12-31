@@ -97,12 +97,22 @@ export function passed(k: Kept, shown: number, now: number, here: InZone): Kept 
 /** Set again with the same repeat, so what was done to its next time still holds. */
 const sameRepeat = (a: Kept, b: Kept): boolean => a.every === b.every && a.daily === b.daily && String(a.days) === String(b.days) && !a.again && !b.again;
 /**
+ * Only its words changed, so what was done to its next time still holds: one that was put off comes when it was put off to, and one
+ * that was done before its time does not come again today. Days apart also keep the day they stand at.
+ */
+function stands(k: Kept, was: Kept, now: number): Kept {
+  if (was.at === undefined || was.at <= now) return k;
+  // Every month or year: the same moment again means nobody chose another, so the day it was put off to is not its day.
+  if (k.again) return was.again?.repeats === k.again.repeats && k.at === was.at ? { ...k, again: was.again, ...(was.from === undefined ? {} : { from: was.from }) } : k;
+  return k.at === undefined && sameRepeat(k, was) ? { ...k, at: was.at, ...(was.from === undefined ? {} : { from: was.from }) } : k;
+}
+/**
  * `k` as it is set again over `was`. With `skip` its next time (`due`, when the host has one) is left out, and a skip that still
  * stands is kept; without it, one that was left out is back.
  */
 export function skipping(k: Kept, was: Kept | null, skip: boolean, due: number | null, now: number, here: InZone): Kept {
   const held = was && sameRepeat(k, was) ? was : null, left = held?.skip !== undefined && held.skip > now ? held.skip : null;
-  if (!skip) return left !== null && k.every ? { ...k, at: left, from: left } : k;
+  if (!skip) return left !== null ? (k.every ? { ...k, at: left, from: left } : k) : was ? stands(k, was, now) : k;
   if (left !== null) return { ...k, at: held?.at, from: held?.from, skip: left };
   const shown = k.at ?? (held ? held.at ?? due : null) ?? nextOf(k, now, now, here) ?? now;
   const next = passed(held?.from === undefined ? k : { ...k, from: held.from }, shown, now, here) ?? k;

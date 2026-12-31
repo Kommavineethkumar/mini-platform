@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 import { api, type DataProtectionStatus, type RetentionView } from "../../api/client";
 import { Privacy, needsCare } from "../settings/Privacy";
 import { useLockScreen } from "../../frame/LockScreen";
+import { COMMANDS } from "../../frame/commands";
 import { protection } from "../../state/lock";
+import { confirmDlg } from "../../state/store";
 import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
@@ -107,6 +109,53 @@ describe("Privacy and data: lock and auto-lock", () => {
     expect(set).toHaveBeenCalledWith({ idleMinutes: 15 });
     await click(root.querySelector('[role="switch"]') ?? undefined);
     expect(set).toHaveBeenCalledWith({ onSleep: true });
+  });
+  it("asks before it locks with nothing to open it again, and says it where Mini locks by itself", async () => {
+    const lock = vi.spyOn(api, "dpLock").mockResolvedValue(ready({ state: "locked", reason: "user_locked" }));
+    await mountPrivacy(ready({ recovery: { acknowledged: false, fingerprint: "8F2A" }, autoLock: { idleMinutes: 0, onSleep: true, custom: true } }));
+    expect(text(root)).toContain("Save your recovery key or add a passphrase first");
+    expect(root.querySelector("[data-lock-stuck]")).not.toBeNull();
+    await click(button("Lock now"));
+    expect(lock).not.toHaveBeenCalled();
+    expect(text()).toContain("Lock with nothing to open it?");
+    await click(button("Cancel"));
+    expect(text()).not.toContain("Lock with nothing to open it?");
+    await click(button("Lock now")); await click(button("Lock anyway"));
+    expect(lock).toHaveBeenCalledExactlyOnceWith("manual");
+  });
+  it("Lock Mini in the command bar asks the same, and locks at once when something can open it", async () => {
+    const lock = vi.spyOn(api, "dpLock").mockResolvedValue(ready({ state: "locked", reason: "user_locked" }));
+    protection.value = ready({ recovery: { acknowledged: false } } as never);
+    COMMANDS.lockMini?.();
+    expect(lock).not.toHaveBeenCalled();
+    expect(confirmDlg.value?.confirm).toBe("Lock anyway");
+    void confirmDlg.value?.run();
+    expect(lock).toHaveBeenCalledTimes(1);
+    confirmDlg.value = null;
+    for (const s of [ready(), ready({ recovery: { acknowledged: false }, hasPassphrase: true } as never), ready({ recovery: { acknowledged: false }, touchId: { available: true, enabled: true, canUnlock: true } } as never)]) {
+      protection.value = s;
+      COMMANDS.lockMini?.();
+      expect(confirmDlg.value).toBeNull();
+    }
+    expect(lock).toHaveBeenCalledTimes(4);
+    await settle();
+  });
+  it("a passphrase that was typed and cancelled is not there the next time", async () => {
+    await mountPrivacy(ready());
+    await click(button("Add passphrase"));
+    await type(field("New passphrase"), "half a thought");
+    const row = must(field("New passphrase")?.closest(".set-group"));
+    await click([...row.querySelectorAll("button")].find((b) => b.textContent === "Cancel"));
+    await click(button("Add passphrase"));
+    expect((field("New passphrase") as HTMLInputElement).value).toBe("");
+  });
+  it("a period that could not be kept shows the one that is", async () => {
+    await mountPrivacy(ready());
+    vi.spyOn(api, "dpAutoLock").mockRejectedValue(new Error("Mini could not save it."));
+    const sel = root.querySelector("select") as HTMLSelectElement;
+    await act(() => { sel.value = "15"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(sel.value).toBe("0");
   });
   it("with a passphrase the hint names it", async () => {
     await mountPrivacy(ready({ hasPassphrase: true }));

@@ -3088,7 +3088,7 @@ describe("Clear history keyboard review", () => {
   const row = { id: "keyboard-history", url: "https://history.fixture.invalid/", title: "Saved fixture visit", visitedAt: Date.now() - 2 * 86_400_000 };
 
   it.each([
-    { stage: "open range picker", prefix: [], activate: "Clear history", target: "Everything" },
+    { stage: "open range picker", prefix: [], activate: "Clear history", target: "Last 7 days" },
     { stage: "open confirmation", prefix: ["Clear history"], activate: "Everything", target: "Cancel" },
     { stage: "cancel range picker", prefix: ["Clear history"], activate: "Cancel", target: "Clear history" },
     { stage: "cancel confirmation", prefix: ["Clear history", "Everything"], activate: "Cancel", target: "Clear history" },
@@ -3245,6 +3245,7 @@ it.each(["Last hour", "Today"])("keeps the text from an unconfirmed History rang
 it.each([
   { pick: "Last hour", phrase: "from the last hour", host: 12 },
   { pick: "Today", phrase: "from today", host: 0 },
+  { pick: "Last 7 days", phrase: "from the last 7 days", host: 0 },
 ])("confirms clearing $pick without reporting the preview as a deletion count", async ({ pick, phrase, host }) => {
   const now = new Date(2026, 11, 13, 12, 0).getTime();
   const time = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -3270,7 +3271,7 @@ it.each([
     await click("Delete");
     const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").join(" ");
     await vi.waitFor(() => expect(status()).toMatch(/(?:Deleted|Cleared) .+\./));
-    const since = pick === "Last hour" ? now - 3_600_000 : new Date(2026, 11, 13).getTime();
+    const since = pick === "Last hour" ? now - 3_600_000 : pick === "Last 7 days" ? now - 7 * 86_400_000 : new Date(2026, 11, 13).getTime();
     expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([
       ["POST", "/api/v1/data/clear-browsing", { since }],
     ]);
@@ -3278,7 +3279,8 @@ it.each([
     expect(!!btn("Undo")).toBe(host === 0);
     const confirmation = status();
     expect(confirmation).toContain(`Cleared history ${phrase}.`);
-    expect(confirmation).not.toMatch(/\b\d+\b/);
+    // No count of what went: the range itself may hold a number ("the last 7 days").
+    expect(confirmation.replace(phrase, "")).not.toMatch(/\b\d+\b/);
   } finally { time.mockRestore(); forget.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
 });
 

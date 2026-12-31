@@ -203,18 +203,20 @@ export function groupByDay(entries: HistoryEntry[], now = Date.now()): { day: nu
 
 // ---------------------------------------------------------------- BRW-18: delete a range, ⌘Y
 
-export type HistoryRange = "hour" | "today" | "all";
+export type HistoryRange = "hour" | "today" | "week" | "all";
 export const HISTORY_RANGES: { value: HistoryRange; label: string }[] = [
   { value: "hour", label: "Last hour" },
   { value: "today", label: "Today" },
+  { value: "week", label: "Last 7 days" },
   { value: "all", label: "Everything" },
 ];
-const PHRASE: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", all: "" };
+const PHRASE: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", week: "from the last 7 days", all: "" };
 
-/** Where a range starts (visits at or after it go): an hour ago, local midnight, or the beginning. */
+/** Where a range starts (visits at or after it go): an hour ago, local midnight, seven times 24 hours ago (as Settings, Privacy and data counts them), or the beginning. */
 export function rangeStart(range: HistoryRange, now = Date.now()): number {
   if (range === "hour") return now - 3_600_000;
   if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  if (range === "week") return now - 7 * 86_400_000;
   return Number.NEGATIVE_INFINITY;
 }
 

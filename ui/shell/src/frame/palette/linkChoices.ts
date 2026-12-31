@@ -52,9 +52,16 @@ function linkAmong(typed: string): string | null {
   }
   return found.size === 1 ? [...found][0] ?? null : null;
 }
+/** Endings that are a site's and not a file's: "notes.md" and "main.rs" are files. */
+const SITE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|edu|gov|io|dev|ai|co|info|news|in|uk|de|fr|es|it|nl|be|ch|at|se|no|dk|fi|ie|eu|ca|au|nz|jp|br)(?::\d{2,5})?(?:[/?#]\S*)?$/i;
+/** This computer or one beside it, which seldom has a certificate. */
+const NEAR = /^(?:localhost|127\.0\.0\.1|(?:10|172|192)(?:\.\d{1,3}){3})(?::\d{2,5}(?:[/?#]\S*)?|\/\S*)$/i;
+/** An address typed as people type it: "example.com", "localhost:3000". Only alone in the field. */
+const bareAddress = (typed: string): string | null => { const t = typed.trim(); return NEAR.test(t) ? selectionUrl(`http://${t}`) : SITE.test(t) ? selectionUrl(`https://${t}`) : null; };
+
 /** A link alone, a job and a link, or the one link among other words. */
 export function readLink(typed: string): LinkAsk | null {
-  const alone = selectionUrl(typed);
+  const alone = selectionUrl(typed) ?? bareAddress(typed);
   if (alone) return { url: alone, job: null, rest: "" };
   const m = /^\s*(snooze|watch|get)\s+(\S+)(?:\s+(\S[\s\S]*?))?\s*$/i.exec(typed), url = m ? selectionUrl(m[2] ?? "") : null;
   if (url && m) return { url, job: (m[1] ?? "").toLowerCase() as "snooze" | "watch" | "get", rest: m[3] ?? "" };

@@ -1,0 +1,1 @@
+minor: A stopped shell starts again with its profile, so a server connects again. Paths in the output open the right file and line, also over two rows. Pasted lines and snippets wait for your Enter, and a shell shown in two places fits the one you look at

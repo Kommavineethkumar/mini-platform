@@ -439,7 +439,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const [type, setType] = useState<MemoryType>("fact");
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [kind, setKind] = useState<Kind>("all");
-  const [find, setFind] = useState("");
+  const [find, setFind] = useState(m.find ?? "");
   useSlashFind("Find a remembered item");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
@@ -503,6 +503,13 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     setTab(focusTab(focusItem));
     setKind("all");
   }, [focusItem?.id]);
+  // `/memory <words>`: the notes that hold them, also when the sheet was open already.
+  useEffect(() => {
+    if (!m.find) return;
+    setFind(m.find);
+    setKind("all");
+    setTab("items");
+  }, [m.find]);
   const items = m.open && available ? m.items : [];
   const checks = memoryChecks(items);
   const live = items.filter((i) => i.status === "active" && i.type !== "episode" && !i.struck);
@@ -700,7 +707,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
               })}
             </fieldset>
           )}
-          {live.length > 3 && (
+          {(live.length > 3 || !!find) && (
             <Field value={find} onInput={setFind} icon="search" placeholder="Find a note" ariaLabel="Find a remembered item"
               trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           )}

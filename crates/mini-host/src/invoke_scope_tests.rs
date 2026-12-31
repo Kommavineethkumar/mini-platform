@@ -155,3 +155,41 @@ async fn the_catalogue_is_still_listed_whole() {
     let ids: Vec<&str> = v["actions"].as_array().unwrap().iter().filter_map(|a| a["id"].as_str()).collect();
     assert!(ids.contains(&"keeper.kept.list.v1") && ids.contains(&"keeper.secret.list.v1"));
 }
+
+/// "Any / cap:actions.invoke.list / deny" is a rule about every app. A grant given earlier, the person's own press and an agent that
+/// runs the app's action do not lift it, and a rule about actions does not take what an app was allowed away.
+#[tokio::test]
+async fn a_rule_that_keeps_apps_from_a_capability_holds_for_every_call() {
+    let fx = setup(json!({}), json!({}));
+    let deny = |id: &str, pattern: &str, source: &str| {
+        let rule = mini_contract::Rule {
+            id: id.into(),
+            actor_kind: "any".into(),
+            action_pattern: pattern.into(),
+            r#where: "*".into(),
+            decision: RuleDecision::Deny,
+            scope: None,
+            source: source.into(),
+            created_at: 1,
+            expires_at: None,
+            created_from: None,
+            kind: None,
+            risk: None,
+            constraints: None,
+        };
+        fx.host.state.store.rule_insert(&rule).unwrap();
+    };
+    let list = |who: Actor| caps::call(&fx.host.state, who, READER.into(), Some(here()), "actions.invoke", "list", json!({}));
+    let callers = [Actor::App { app_id: READER.into() }, Actor::User, Actor::Agent { run_id: "run_1".into(), app_id: KEEPER.into() }];
+    deny("r_actions", "*", "local");
+    deny("r_elsewhere", "cap:actions.invoke.*", "org:org9");
+    for who in callers.clone() {
+        let r = list(who.clone()).await.map(|_| ());
+        assert!(r.is_ok(), "neither rule is about this call by {who:?}: {r:?}");
+    }
+    deny("r_list", "cap:actions.invoke.list", "local");
+    for who in callers {
+        let e = list(who.clone()).await.map(|_| ()).expect_err(&format!("{who:?}"));
+        assert_eq!((e.code, e.detail.unwrap()["rule"].as_str()), (ErrorCode::DeniedByRule, Some("r_list")), "{who:?}");
+    }
+}

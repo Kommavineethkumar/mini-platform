@@ -11,7 +11,7 @@ import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHo
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
-import { openCore, winH, winW } from "../state/store";
+import { openCore, openWorkspaceSearch, winH, winW } from "../state/store";
 import { offerFor, updateOffers, updateReview, wireUpdates } from "../state/updates";
 import { focusIsLost } from "../pages/common/keepPlace";
 import { UpdateAllButton } from "../pages/library/UpdateAllButton";
@@ -42,7 +42,7 @@ function Group({ id, title, rows, hint, tile }: GroupProps) {
 function searchSaid(q: string, results: LauncherApp[] | null): string {
   if (!results) return "";
   const [top] = results;
-  if (!top) return `Nothing matches "${q.trim()}".`;
+  if (!top) return `No app matches "${q.trim()}". ${enterWord()} searches all of Mini.`;
   return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. ${enterWord()} opens ${top.app.manifest.name}.`;
 }
 
@@ -139,6 +139,8 @@ export function Launcher() {
   const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
   const defaultId = g.results && first ? first.app.id : null;
   const shown = g.results ? g.results.length : installed;
+  /** What is no app may be a setting, a note or a sum ("weather", "12 x 4"): the same words, looked for everywhere. */
+  const searchAll = () => { close(); openWorkspaceSearch(typed.current.trim()); };
   const arranging = arrangeFor.value;
   const drag = launcherDrag.value;
   useLocalFlip(g.pinned.map((r) => r.app.id), root, { selector: PINNED_TILES });
@@ -248,6 +250,10 @@ export function Launcher() {
     } else if (e.key === "Enter" && e.target === input.current) {
       e.preventDefault();
       if (first) open(first);
+      else if (g.results) searchAll();
+    } else if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && (e.target as HTMLElement).closest?.(".lc-open")) {
+      // A letter typed on a tile goes on with the search: the field has the focus before the letter lands.
+      input.current?.focus();
     } else if (arrow && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey) {
       // Alt+Shift+Arrow: move the focused pin one place.
       const at = rowOf(document.activeElement);
@@ -288,7 +294,13 @@ export function Launcher() {
         <section class="lc-body" id="lc-body" style={g.results && held.current ? { boxSizing: "border-box", flexBasis: `${held.current}px` } : undefined} aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
-              : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
+              : (
+                <div class="lc-empty">
+                  <span>No app matches "{q.trim()}".</span>
+                  <Button size="sm" kind="primary" shortcut="Enter" onClick={searchAll}>Search all of Mini</Button>
+                  <Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button>
+                </div>
+              )
           ) : installed === 0 ? (
             <div class="lc-empty"><Icon name="grid" size={22} />No apps are installed in this workspace.<Button size="sm" onClick={() => { close(); openCore("library"); }}>Open the Library</Button></div>
           ) : (

@@ -13,6 +13,7 @@ import { runCommand } from "./commands";
 import { findShortcuts, NewWorkspaceDialog, ShortcutsSheet } from "./Overlays";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
+import { recentWorkspaces } from "../state/workspaceRecent";
 
 const tree = (ws: string) => ({
   local: [{ id: "ws-a", name: "Personal" }, { id: "ws-b", name: "Atlas" }],
@@ -152,6 +153,7 @@ describe("the switcher menu", () => {
     { active: "a", mixed: false, first: "G", next: "H", target: { workspace: "ws-h" } },
     { active: "e", mixed: true, first: "C", next: "D", target: { account: "acct-a", org: "org-a", workspace: "ws-d", project: undefined } },
   ])("focuses the first newly revealed workspace and switches only on selection ($active, mixed: $mixed)", async ({ active, mixed, first, next, target }) => {
+    recentWorkspaces.value = [];
     const workspaces = [..."ABCDEFGH"].map((letter) => ({ id: `ws-${letter.toLowerCase()}`, name: `Workspace ${letter}`, projects: [] }));
     const account = (id: string, org: string, list: typeof workspaces) => ({
       id, user: { id: `user-${id}`, email: `${id}@fixture.test` },
@@ -181,6 +183,17 @@ describe("the switcher menu", () => {
     await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
     expect(close).toHaveBeenCalledTimes(1);
     expect(api.setActive).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it("shows the workspaces used last before More…, wherever they are in the list", () => {
+    const local = [..."ABCDEFGHIJ"].map((letter) => ({ id: `ws-${letter.toLowerCase()}`, name: `Workspace ${letter}` }));
+    const at = (workspace: string) => { contexts.value = { local, accounts: [], active: { workspace } } as never; };
+    recentWorkspaces.value = [];
+    at("ws-c"); at("ws-j"); at("ws-f");
+    act(() => render(h(WorkspaceMenu, { x: 0, y: 0, onClose: vi.fn() }), root));
+    const shown = [...document.querySelectorAll('[role="menuitem"] .t')].map((b) => b.firstChild?.textContent).filter((t) => t?.startsWith("Workspace "));
+    expect(shown).toEqual(["C", "F", "G", "H", "I", "J"].map((l) => `Workspace ${l}`));
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain("4 more workspaces");
   });
 
   it("offers Next and Previous workspace with their keys, and a press switches and toasts", async () => {

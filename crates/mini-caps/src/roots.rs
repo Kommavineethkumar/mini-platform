@@ -357,6 +357,12 @@ impl Roots {
         self.profile.as_ref().is_some_and(|profile| under(profile, p))
     }
 
+    /// Where Mini's profile folder lies in `p` (canonical), when `p` holds it.
+    pub fn profile_within(&self, p: &Path) -> Option<PathBuf> {
+        let rel: PathBuf = self.profile.as_ref().filter(|_| self.holds_profile(p))?.components().skip(p.components().count()).collect();
+        (!rel.as_os_str().is_empty()).then_some(rel)
+    }
+
     /// The root `p` lies in: the innermost one when they nest.
     pub fn holding(&self, p: &Path) -> Option<&Path> {
         self.roots.iter().filter(|r| p.starts_with(r)).max_by_key(|r| r.components().count()).map(PathBuf::as_path)

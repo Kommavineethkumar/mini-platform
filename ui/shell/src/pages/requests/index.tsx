@@ -252,7 +252,7 @@ type PillKind = ReturnType<typeof statusPill>["kind"];
  * request's "expires in") and compared with what it showed (`sameRowWords`), so a row is drawn again only when one of these changes.
  */
 interface RowWords {
-  lead: RowLeadView; title: string; summary: string; stain?: string; when: string;
+  lead: RowLeadView; title: string; summary: string; /** What exactly, where many ask with the same words: "Run: git status". */ exact?: string; stain?: string; when: string;
   pill: { kind: PillKind; text: string; icon?: string }; risk?: { pill: PillKind; label: string };
 }
 
@@ -264,6 +264,7 @@ function rowWords(r: ApprovalRequest, names: Record<string, string>, now: number
     lead: rowLead(r, names),
     title: rowTitle(r, names),
     summary: summaryShown(r),
+    exact: exactAsk(r),
     // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
     stain: r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainOn) : undefined,
     when: r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : clock(r.decidedAt ?? r.createdAt),
@@ -277,9 +278,22 @@ const sameLead = (a: RowLeadView, b: RowLeadView): boolean =>
   : a.kind === "agent" ? b.kind === "agent" && a.seed === b.seed && a.name === b.name
   : b.kind === "kind" && a.icon === b.icon;
 
+/** The card's own first line for a waiting action, when it says more than the summary does. Read once for each read of the request. */
+const exacts = new WeakMap<ApprovalRequest, string>();
+function exactAsk(r: ApprovalRequest): string | undefined {
+  if (r.status !== "pending" || r.kind !== "action") return undefined;
+  let what = exacts.get(r);
+  if (what === undefined) {
+    what = cardFor(r).what.text.replace(/\s+/g, " ").trim();
+    if (summaryShown(r).toLowerCase().includes(what.toLowerCase())) what = "";
+    exacts.set(r, what);
+  }
+  return what || undefined;
+}
+
 /** Round two hundred and ninety-two: whether a row would show the same as it did. */
 function sameRowWords(a: RowWords, b: RowWords): boolean {
-  return a.title === b.title && a.summary === b.summary && a.stain === b.stain && a.when === b.when
+  return a.title === b.title && a.summary === b.summary && a.exact === b.exact && a.stain === b.stain && a.when === b.when
     && a.pill.kind === b.pill.kind && a.pill.text === b.pill.text && a.pill.icon === b.pill.icon
     && a.risk?.pill === b.risk?.pill && a.risk?.label === b.risk?.label && sameLead(a.lead, b.lead);
 }
@@ -300,6 +314,7 @@ const Row = memo(function Row({ id, w, selected, stop, pick }: { id: string; w: 
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
         <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{w.summary}</span>
+        {w.exact && <span class="req-row-exact" title={w.exact}>{w.exact}</span>}
         {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>

@@ -50,5 +50,5 @@ export function settleRegion(stored: unknown, firstRun: boolean, save: (r: Regio
 }
 
 /** The person's own choice. What is already drawn follows once it is opened again. */
-export function chooseRegion(next: Region): void { use(next); keep(next); }
+export function chooseRegion(next: Region | null): void { use(next); keep(next); }
 export { REGION_KEY };

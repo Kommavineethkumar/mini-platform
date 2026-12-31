@@ -56,8 +56,8 @@ describe("the launcher's rows in Shortcuts", () => {
     expect(rowWantsKey.value).toBeNull();
     expect(document.activeElement).toBe(recBox());
     expect(rows().map((r) => r.dataset.cmd)).toEqual([`row:${FIND}`]);
-    act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", key: "J", shiftKey: true, bubbles: true, cancelable: true, ...mod })); }); await flush();
-    expect(shortcutPrefs.value.overrides).toEqual({ [`row:${FIND}`]: { key: "Mod+Shift+J" } });
+    act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyO", key: "O", shiftKey: true, bubbles: true, cancelable: true, ...mod })); }); await flush();
+    expect(shortcutPrefs.value.overrides).toEqual({ [`row:${FIND}`]: { key: "Mod+Shift+O" } });
     expect(rows()[0].dataset.cmd).toBe(`row:${FIND}`);
   });
 

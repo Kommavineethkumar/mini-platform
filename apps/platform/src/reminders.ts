@@ -157,7 +157,7 @@ function wanted(input: SetInput, now: number): Kept {
   const words = text(input.text, "The reminder text", 300), length = input.timer === undefined ? undefined : bounded(input.timer, 5, 1, 1440) * MIN;
   if (input.at && input.inMinutes !== undefined) throw coded("invalid_input", "Say when only once: at or inMinutes.");
   const own = input.inMinutes === undefined ? (length !== undefined && !input.at ? now + length : null) : now + bounded(input.inMinutes, 5, 1, 1440) * MIN;
-  const at = own ?? reminderAt(input.at, now);
+  const at = own ?? reminderAt(input.at, now, input.repeats === "year");
   if (at !== null && (input.every || input.daily)) throw coded("invalid_input", "Say when only once: at, every or daily.");
   if (length !== undefined && (at === null || input.repeats)) throw coded("invalid_input", "A timer runs once.");
   const again = reminderAgain(input, at), about = readAbout(input.about);

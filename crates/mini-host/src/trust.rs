@@ -342,12 +342,21 @@ fn rule_line_risk(state: &HostState, rule: &Rule, kind: ActionKind) -> Risk {
     }
 }
 
-/// Was this lasting yes given to a command that does less than the one this call runs? Only for a rule made from a request,
+/// Was this lasting yes given for less than this call does? An update can make an action reach further than when the person said yes
+/// (one that changed a note now sends it), and a yes to one command is none to a riskier one. The second only for a rule made from a request,
 /// also once that request is no longer kept: a line made in Settings says that it covers any command, and is asked about as
 /// high risk there.
 pub(crate) fn rule_is_beneath(state: &HostState, rule: &Rule, def: &mini_contract::ActionDef, input: &Value) -> bool {
     let kind = rule.kind.unwrap_or_else(|| trust_model::kind_of_action(&rule.action_pattern, None));
     let from_request = rule.created_from.as_ref().is_some_and(|o| o.request_id.is_some());
+    // A rule for a whole pane keeps the risk it was given at (`guest::pane_covers`).
+    if from_request && rule.action_pattern == def.id {
+        let asked = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref()).and_then(|id| state.store.request_get(id).ok().flatten());
+        let shown = asked.and_then(|r| serde_json::from_value::<mini_contract::SideEffect>(r.detail["sideEffect"].clone()).ok());
+        if shown.is_some_and(|shown| def.side_effect > shown) {
+            return true;
+        }
+    }
     kind == ActionKind::Run && from_request && trust_model::command_call_risk(def, input) > rule_line_risk(state, rule, kind)
 }
 

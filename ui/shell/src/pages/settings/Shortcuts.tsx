@@ -12,6 +12,9 @@ import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Select, Toggle,
 import { labHyper } from "../../state/labs";
 import * as MINI from "@mini/types/appIds";
 import { launcherApps } from "../../state/launcher";
+import { shortcut as talkShortcut } from "../../frame/voice/hostState";
+import { parseAccelerator } from "../../frame/voice/shortcut";
+import { voiceAvailable } from "../../frame/voice/start";
 import {
   activeBindings, mapButtonHeld, mapKeepLit, recordingChord, rowWantsKey, saveShortcutPrefs, shortcutOs, shortcutPrefs,
 } from "../../state/shortcuts";
@@ -121,6 +124,14 @@ function Keys({ chord, os, id, shown }: { chord: string | null; os: Os; /** Whic
   if (!chord) return <span ref={ref} class="muted sc-none">No key</span>;
   return <span ref={ref} class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
 }
+
+/** The keys that start Voice, its own setting. They are heard before every other key, so no action can have them. Null without Voice. */
+const talkChord = (os: Os): string | null => {
+  const p = voiceAvailable() ? parseAccelerator(talkShortcut.value, os === "mac") : null;
+  const c = p && chordFromEvent({ key: "", code: p.code, ctrlKey: p.ctrl, altKey: p.alt, shiftKey: p.shift, metaKey: p.meta }, os);
+  return c ? canonical(c, os) : null;
+};
+const talkSaid = (chord: string, os: Os) => `${formatChord(chord, os)} starts Voice. Change that in Settings, Voice.`;
 
 const EVERYWHERE = "";
 const MINI_ONLY = "mini";
@@ -253,6 +264,11 @@ export function Shortcuts(props: PageProps) {
     const key = eventKey(e);
     const chord = rec.slot === "hyper" ? (key ? `Hyper+${key}` : null) : chordFromEvent(e, os, false);
     if (!chord) return;
+    if (canonical(chord, os) === talkChord(os)) {
+      const m = `${talkSaid(chord, os)} Press another.`;
+      setRec({ ...rec, message: m, taken: undefined, wanted: chord }); say(m);
+      return;
+    }
     const c = checkChord(chord, rec.cmd, rec.slot, shortcutPrefs.peek().overrides, opts);
     if (c.kind === "ok") finish(rec, c.chord);
     else if (c.kind === "same") { setRec(null); say(`${formatChord(c.chord, os)} is already its key.`); }
@@ -308,7 +324,7 @@ export function Shortcuts(props: PageProps) {
   /** Mini's own action on a chord: it works in every app, so an app cannot have the key. */
   const miniOn = (chord: string) => { const b = list.find((x) => x.chord === chord); return b && titleOf(b.cmd); };
   const runsOf = (chord: string) => (catalog ?? []).filter((e) => chordsOf(e.cmd).includes(chord));
-  const saidOf = (chord: string) => lookText(chord, runsOf(chord).map(nameOf), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
+  const saidOf = (chord: string) => chord === talkChord(os) ? talkSaid(chord, os) : lookText(chord, runsOf(chord).map(nameOf), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
   const byWords = new Set(catalog ? findActions(catalog, q, keyText) : []);
   const found = pressed ? runsOf(pressed) : (catalog ?? []).filter((e) => byWords.has(e) || keysMatch(q, chordsOf(e.cmd), os));
   const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: e.fixed || !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
@@ -349,7 +365,7 @@ export function Shortcuts(props: PageProps) {
     const hk = bindingOf(prefs.overrides, e.cmd, "hyper", opts);
     const changed = !!prefs.overrides[e.cmd], hyperHere = hyper && !e.app;
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
-    const alt = rec?.cmd === e.cmd && rec.slot === "key" && rec.wanted ? freeChords(e.cmd, e.title, rec.wanted, prefs.overrides, opts) : [];
+    const alt = rec?.cmd === e.cmd && rec.slot === "key" && rec.wanted ? freeChords(e.cmd, e.title, rec.wanted, prefs.overrides, opts).filter((c) => c !== talkChord(os)) : [];
     const recHere = rec?.cmd === e.cmd ? rec : null;
     const had = recHere?.slot === "hyper" ? hk : key;
     return (

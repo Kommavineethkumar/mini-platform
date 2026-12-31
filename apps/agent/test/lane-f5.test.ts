@@ -79,6 +79,20 @@ describe("the person's time zone for what the agent schedules", () => {
     expect(await run({ label: "x" })).not.toHaveProperty("tzOffsetMinutes");
     expect(await run({ label: "x" }, { tzOffsetMinutes: 0 })).toMatchObject({ tzOffsetMinutes: 0 });
   });
+  it("gives the zone's name too where it is taken, so the hour stays when the clocks change", async () => {
+    const named = { ...routine, input: { type: "object", properties: { label: { type: "string" }, tzOffsetMinutes: { type: "number" }, timeZone: { type: "string" } } } };
+    const call = async (input: unknown, act: typeof routine = named) => {
+      const p = new FakePlatform({ actions: [act], script: [[tool("t1", act.id.replaceAll(".", "__"), input), done("tool_use")], [text("ok"), done()]] });
+      await runTurn(p, { text: "go", options: opts({ tzOffsetMinutes: 60, timeZone: "Europe/Berlin" }) });
+      return p.invocations[0].input as Record<string, unknown>;
+    };
+    expect(await call({ label: "x" })).toMatchObject({ tzOffsetMinutes: 60, timeZone: "Europe/Berlin" });
+    expect(await call({ label: "x", timeZone: "Asia/Tokyo" })).toMatchObject({ timeZone: "Asia/Tokyo" });
+    expect(await call({ label: "x", tzOffsetMinutes: -300 })).not.toHaveProperty("timeZone");
+    expect(await call({ label: "x" }, routine)).not.toHaveProperty("timeZone");
+    // A new name for a routine must not move it to another clock, or be refused because it has no time of day.
+    expect(await call({ label: "x" }, { ...named, id: "recipes.routine.update.v1" })).toEqual({ label: "x" });
+  });
   it("does not add it to actions that take no time zone", async () => {
     const p = new FakePlatform({ actions: [notesCreate], script: [[tool("t1", "notes__create__v1", { text: "a" }), done("tool_use")], [text("ok"), done()]] });
     await runTurn(p, { text: "note", options: opts({ tzOffsetMinutes: 60 }) });

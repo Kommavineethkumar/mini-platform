@@ -18,7 +18,7 @@ import { saveFailureCard, saveFailureKind, type SaveFailureCard } from "./saveFa
 import { savedWords, toSave } from "./saveAll";
 import { diskUnread } from "./diskUnread";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
-import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
+import { CORE_FAILED, EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
 import { tickIn, usePreviewLinks } from "./usePreviewLinks";
@@ -308,6 +308,8 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
+/** Mini did not answer at all: that says nothing of the file. */
+const noAnswer = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "network_error";
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
@@ -500,8 +502,10 @@ export function App() {
   const mounted = useRef(true);
   /** Counts the times a tab was asked for (a click, an open, a hand-off), so a result that lands late can tell whether it is still the newest wish. */
   const picks = useRef(0);
-  /** The editor chunk failed while the remembered tabs were coming back: they are still owed, and the stored list is left alone until then. */
+  /** Mini gave no answer, or the editor chunk failed, while the remembered tabs were coming back: they are still owed, and the stored list is left alone until then. */
   const restoreOwed = useRef(false);
+  /** While tabs are owed: stops the quiet asking whether Mini answers again. */
+  const owedWait = useRef<(() => void) | undefined>(undefined);
   /** Hand-offs that arrived while the editor chunk could not be loaded. Their text exists nowhere else, so they wait here for the next load that works. */
   const owedDrafts = useRef<unknown[]>([]);
   /** Whether work begun under workspace sequence `seq` may still change what is shown: not after a workspace switch, nor once the app is gone. */
@@ -995,7 +999,7 @@ export function App() {
       const draft = await store.load(wsRef.current, path);
       checkContext();
       if (!draft) {
-        if (error && !silent) throw error;
+        if (error && (!silent || noAnswer(error))) throw error;
         return fallback;
       }
       const core = loadedEditorCore() ?? await coreLoad;
@@ -1104,6 +1108,23 @@ export function App() {
   /** What the panels that find things know of the workspace's projects (Labs, ./desk). */
   const finding = useFinding(desks, openFile);
 
+  /** The remembered tabs could not all be read: the stored list stays as it is, and they come back by themselves once Mini answers. */
+  const oweTabs = () => {
+    const pick = picks.current;
+    restoreOwed.current = true;
+    owedWait.current ??= whenBack(() => mini.kv?.get("mini.editor.reach"), () => {
+      if (!restoreOwed.current) return; // another try is under way
+      restoreOwed.current = false;
+      void loadDir("");
+      void act.current.restoreTabs(picks.current !== pick).then(() => {
+        if (restoreOwed.current) return;
+        setError((said) => (said === CORE_FAILED ? null : said));
+        return act.current.workBack();
+      }).catch(() => {});
+    }, (cb) => mini.onResync?.(cb));
+  };
+  const oweNoTabs = () => { restoreOwed.current = false; owedWait.current?.(); owedWait.current = undefined; };
+  useEffect(() => () => owedWait.current?.(), []);
   /**
    * Reopen the tabs remembered for the current workspace (a newer unsaved draft still comes back as a draft). A file
    * deleted or turned into a folder since is skipped quietly if it has no draft. Loads the active tab immediately and the
@@ -1111,6 +1132,7 @@ export function App() {
    */
   const restoreTabs = useCallback(async (keepFront: boolean) => {
     const seq = contextSeq.current;
+    let away = false; // Mini gave no answer for one of the files
     const pick = picks.current, turn = desks.turn();
     /** Not after another project was gone to: that one's files come instead, and these when it is gone back to. */
     const still = () => live(seq) && turn === desks.turn();
@@ -1118,12 +1140,13 @@ export function App() {
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
     /** The front file's cursor as the tabs remember it, with the lines that were on screen when they were kept for that same line. */
     const frontAt = (path: string, s: Pos): Pos => { const kept = left.of(path), moved = shifted.current.get(path), line = moved && moved.was === s.line ? moved.now : s.line; return { line, column: s.column, top: kept?.line === line ? kept?.top : undefined }; };
-    const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
+    const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; if (noAnswer(e)) away = true; return null; };
     try {
       const kept = desks.remembered();
       void lastWork.open(wsRef.current, kept);
       const s = await kept; // host kv: async, may fail (then nothing is restored)
-      if (!s || !still()) return;
+      if (!still()) return;
+      if (!s) { away = notReached(openTabs.failure(wsRef.current, desks.idNow())); return; }
       const seen = new Set<string>();
       const orderedPaths = s.paths.map((p) => { try { return relPath(p, true); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
       const activeTarget = !keepFront && s.active ? (() => { try { return relPath(s.active, true); } catch { return ""; } })() : "";
@@ -1178,8 +1201,8 @@ export function App() {
       if (!(e instanceof EditorCoreError)) throw e;
       // The remembered files are all still there; only the editor is missing. They stay owed, and the stored list is not
       // written over with the empty strip (`restoring` stays set) until a later load brings them back.
-      if (still()) { restoreOwed.current = true; setError(explain(e)); }
-    } finally { if (still()) { if (!restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } desks.arrived(); } }
+      if (still()) { oweTabs(); setError(explain(e)); }
+    } finally { if (still()) { if (away) oweTabs(); if (!restoreOwed.current) { oweNoTabs(); restoring.current = false; setRestored((n) => n + 1); } desks.arrived(); } }
   }, [activate, loadTabRecord, openTabs, revealInTree]);
 
   /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
@@ -2949,7 +2972,7 @@ export function App() {
       keepPlace(); void left.flush(); lastWork.flush();
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
-      restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
+      oweNoTabs(); owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
       code.leave();
       contextSeq.current++;
       setDraftProblems(new Map());

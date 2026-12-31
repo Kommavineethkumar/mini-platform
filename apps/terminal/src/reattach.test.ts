@@ -40,6 +40,7 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   const parsed: (() => void)[] = [];
   let deferWrites = false;
   const term = {
+    buffer: { active: { type: "normal" } },
     cols: 80, rows: 24,
     onResize: () => ({ dispose() {} }),
     write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); if (deferWrites) { if (cb) parsed.push(cb); } else cb?.(); },

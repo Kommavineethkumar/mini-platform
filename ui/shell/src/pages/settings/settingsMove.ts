@@ -40,6 +40,7 @@ const regionName = (v: unknown): string => {
   return [new Intl.DisplayNames(["en"], { type: "region" }).of(r.country) ?? r.country, Object.keys(r).length > 1 ? "with your own clock or week" : ""].filter(Boolean).join(", ");
 };
 
+const COUNTRY = "more/region", NO_COUNTRY = "";
 const CANNOT_UNDO = "Undo cannot bring that back.";
 /** Mini's own settings that delete something when they are turned off (`loses` in the launcher's settingRows.ts). */
 const EMPTIES: Readonly<Record<string, string>> = {
@@ -60,7 +61,8 @@ export async function gatherSettings(file: readonly FileSetting[] = []): Promise
   const here = new Map<string, HereSetting>(), add = (h: HereSetting) => { here.set(h.id, h); };
 
   for (const s of settingsToKeep(facts, keys)) add({ id: `mini/${s.id}`, part: sectionPath(s.section) ?? "General", title: s.title, value: s.value, text: (v) => s.text(v as never), takes: (v) => typeof v !== "object" && s.takes(v), set: (v) => s.set(v as never), loses: (v) => (v === "off" ? EMPTIES[s.id] : undefined) });
-  if (region.value) add({ id: "more/region", part: "General", title: "Country", value: { ...region.value }, text: regionName, takes: (v) => !!parseRegion(v), set: async (v) => { const r = parseRegion(v); if (!r) return false; await saveSetting(REGION_KEY, r); chooseRegion(r); return true; } });
+  // A Mini that goes by its computer's language has none to save, and still takes the one in a file; NO_COUNTRY is the way back from that.
+  if (region.value || file.some((s) => s.id === COUNTRY)) add({ id: COUNTRY, part: "General", title: "Country", value: region.value ? { ...region.value } : NO_COUNTRY, text: regionName, takes: (v) => !!parseRegion(v), set: async (v) => { const r = parseRegion(v); if (!r && v !== NO_COUNTRY) return false; await saveSetting(REGION_KEY, r ?? null); chooseRegion(r ?? null); return true; } });
   add({ id: "more/quicklinks", part: "General", title: "Quicklinks", value: parseQuicklinks(readSetting<unknown>(core, "palette.quicklinks", [])), text: quicklinksText, takes: (v) => Array.isArray(v) && parseQuicklinks(v).length === v.length, set: async (v) => { await saveSetting("palette.quicklinks", parseQuicklinks(v)); return true; } });
 
   for (const a of on) {

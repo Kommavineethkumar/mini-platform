@@ -103,7 +103,7 @@ describe("Activity's line for an event that is not a request", () => {
 
   it("but the search reads the log as written, and Export JSON keeps it as written", () => {
     const list = events();
-    expect(applyFilter(list, { actor: "all", app: "", q: "4242 4242 4242 4242 for", range: "90d" }).map((e) => e.id)).toEqual(["1"]);
+    expect(applyFilter(list, { actor: "all", app: "", q: "\"4242 4242 4242 4242 for\"", range: "90d" }).map((e) => e.id)).toEqual(["1"]);
     const body = exportPayload(list, {}).body;
     expect(body).toContain("Paid card 4242 4242 4242 4242 for the ferry");
     expect(body).toContain("Read routing 021000021 for payroll");

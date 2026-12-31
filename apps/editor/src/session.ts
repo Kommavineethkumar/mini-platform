@@ -7,6 +7,7 @@
 // localStorage is moved to kv on first read. Only files from the workspace folder are remembered: a draft tab (text handed
 // over from another app) has no file to reopen, and its text is not kept here. Reopening goes through the normal open path,
 // so a file deleted since is simply skipped, and a newer unsaved draft still comes back as a draft.
+// A list that could not be read is not one that is empty: `failure` says so, and nothing open is not written over it.
 //
 // A project's files kept together (Labs, ./desk) have an entry of their own beside the workspace's: `desk` is the project's id,
 // and null, the files open outside any project, is the workspace's entry as it always was. An empty desk is kept as empty, so a
@@ -66,6 +67,8 @@ export class SessionStore {
   private writes = new Map<string, Promise<void>>();
   private failed = new Set<string>();
   private reads = new Map<string, Set<SessionRead>>();
+  /** Entries whose last read failed, and why: what they hold is not known, so an empty strip is no reason to forget it. */
+  private unread = new Map<string, unknown>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private delay: number;
   private log: (msg: string, err: unknown) => void;
@@ -80,6 +83,7 @@ export class SessionStore {
   save(workspace: string, open: OpenSession | null, desk: string | null = null): void {
     if (!this.kv) return;
     const key = sessionKey(workspace, desk), s = open ?? (desk === null ? null : nothingOpen());
+    if (open) this.unread.delete(key); else if (this.unread.has(key)) return;
     // A get can answer after this state has already been written and left both write queues.
     for (const read of this.reads.get(key) ?? []) read.latest = s;
     this.pending.set(key, { workspace, desk, s });
@@ -103,6 +107,9 @@ export class SessionStore {
       }, `could not save the open tabs of ${ws}`);
     }
   }
+
+  /** Why the last read of this entry failed, or undefined when it did not. */
+  failure(workspace: string, desk: string | null = null): unknown { return this.unread.get(sessionKey(workspace, desk)); }
 
   async confirmed(workspace: string, required: readonly string[] = [], desk: string | null = null): Promise<boolean> {
     const key = sessionKey(workspace, desk);
@@ -156,7 +163,7 @@ export class SessionStore {
     if (read.latest !== undefined) return read.latest;
     if (this.pending.has(key)) return this.pending.get(key)?.s ?? null; // newer than anything stored
     let stored: unknown;
-    try { stored = await kv.get(key, workspace); } catch (e) { this.log(`could not read the open tabs of ${workspace}`, e); return read.latest ?? null; }
+    try { stored = await kv.get(key, workspace); this.unread.delete(key); } catch (e) { if (read.latest === undefined) this.unread.set(key, e ?? new Error("unread")); this.log(`could not read the open tabs of ${workspace}`, e); return read.latest ?? null; }
     if (read.latest !== undefined) return read.latest; // even a completed save must beat the old read
     if (desk !== null) return stored === undefined || stored === null ? null : readSession(stored) ?? nothingOpen();
     if (stored !== undefined && stored !== null) { this.dropLegacy(key); return readSession(stored); }

@@ -34,6 +34,7 @@ describe("what leads", () => {
     // the word people have for it
     ["web", "Browser"], ["todo", "Board"], ["code", "Editor"], ["build and code", "Collection: Build and code"], ["shell", "Terminal"], ["command line", "Terminal"], ["pdf", "Reader"], ["password", "Vault"], ["timer", "Focus"], ["pomodoro", "Focus"],
     ["meeting", "Schedule"], ["meetings", "Schedule"], ["calendar", "Schedule"], ["preferences", "Settings"], ["screenshot", "Capture an area of the screen"], ["whiteboard", "Canvas"], ["invoice", "Invoices"], ["wifi", "Make a QR code"], ["brainstorm", "Creative"], ["retro", "Creative"], ["retrospective", "Creative"], ["workshop", "Creative"], ["vote", "Creative"], ["sticky notes", "Creative"], ["dark mode", "Settings · Appearance › Look"],
+    ["task", "Board"], ["tasks", "Board"], ["photos", "Files"], ["pictures", "Files"], ["docs", "Files"], ["excel", "Tables"], ["spreadsheet", "Tables"], ["budget", "Spending"], ["expenses", "Spending"], ["contacts", "People"], ["write", "Notes"],
     // one slip
     ["calender", "Schedule"], ["setings", "Settings"], ["settigns", "Settings"], ["terminl", "Terminal"], ["termnial", "Terminal"], ["broswer", "Browser"], ["browserr", "Browser"], ["rbowser", "Browser"], ["preferances", "Settings"],
     ["recipies", "Recipes"], ["schedual", "Schedule"], ["libary", "Library"], ["pasword", "Vault"], ["ntoes", "Notes"],

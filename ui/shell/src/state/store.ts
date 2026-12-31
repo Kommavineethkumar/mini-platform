@@ -1,3 +1,4 @@
+import { eventTaps } from "./eventTaps";
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
@@ -29,7 +30,7 @@ import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, absorb, closeSlot, closeView as lClose, columnSlots, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
-  applyPreset, insertView, setDockSpan, swapColumns, type Preset,
+  applyPreset, insertView, setDockHeight, setDockSpan, swapColumns, weights, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { canUndoLayout, emptyHistory, hiddenAfterRestore, popLayout, pushLayout, restoreDefaultLayout, sameLayout, type LayoutHistory } from "./layoutHistory";
@@ -863,6 +864,13 @@ export function flushSave(going?: unknown) {
   (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).then(() => { layoutUnsaved = false; }, (e) => { layoutUnsaved = true; console.warn("[mini] could not save layout", e); });
 }
 
+/** The pane in front, by workspace on this device: a start or a reload brings it back in front, and in a narrow window it is the one that shows. */
+const frontPaneKey = (ws: string) => `mini.frontPane.${ws}`;
+if (!isRuntimeWindow && !isAuxiliaryWindow) effect(() => {
+  const id = focusedId.value, ws = activeWorkspaceId.value;
+  if (ws && findItem(layout.value, id)) ls.set(frontPaneKey(ws), id);
+});
+
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
 function pushRecents(closed: ViewItem[]) {
   const fresh = closed.filter((c) => !(c.appId === CORE && c.viewId === "onboarding"));
@@ -875,6 +883,7 @@ function pushRecents(closed: ViewItem[]) {
 }
 
 function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | null) {
+  const after = besideGone(layout.peek(), next, focusedId.peek());
   batch(() => {
     layout.value = next;
     if (closed.length) {
@@ -884,9 +893,15 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
       titles.value = t;
     }
     if (focus) focusedId.value = focus;
-    else if (!findItem(next, focusedId.value)) focusedId.value = columns(next)[0]?.id ?? null;
+    else if (!findItem(next, focusedId.value)) focusedId.value = after;
   });
   scheduleSave();
+}
+/** What is in front once the view in front is gone: the pane that stood before it, else the one after it, else the first. */
+function besideGone(before: ShellLayout, next: ShellLayout, gone: string | null): string | null {
+  const slots = columnSlots(before), at = slots.findIndex((c) => c?.id === gone);
+  const near = at < 0 ? [] : [...slots.slice(0, at).reverse(), ...slots.slice(at + 1)];
+  return near.find((c) => c && findItem(next, c.id))?.id ?? columns(next)[0]?.id ?? null;
 }
 
 export function focusView(id: string) {
@@ -1115,6 +1130,8 @@ export function openView(req: OpenRequest): string | null {
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || !!held);
   if (req.appId !== CORE) noteFrameAsk(r.id);
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
+  // A pane made the full page: more panes again brings back the ones beside it (`setMode`).
+  if (slot === "full-page" && r.closed.length && findItem(layout.peek(), r.id)) folded = { ws: activeWorkspaceId.peek(), before: layout.peek(), left: paneIds(r.layout) };
   commit(r.layout, r.closed, r.id);
   // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
   if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
@@ -1342,7 +1359,7 @@ export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
 /** A pane the person closed: what it showed, the workspace and column it was in, and whether another pane showed the same. */
-interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean }
+interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean; /** The columns as they stood, for its share of the width. */ cols?: readonly ViewItem[] }
 /** The panes closed in this window, the newest last, for `reopenPane`. Not kept: the next start brings its own layout back. */
 export const closedPanes = signal<readonly ClosedPane[]>([]);
 const CLOSED_MAX = 10;
@@ -1350,7 +1367,7 @@ const showsSame = (l: ShellLayout, i: ViewItem) => l.items.some((x) => x.id !== 
 function noteClosed(before: ShellLayout, closed: readonly ViewItem[]) {
   const ws = activeWorkspaceId.peek(), slots = columnSlots(before);
   const fresh = closed.filter((i) => !isOtherItem(i) && !(i.appId === CORE && i.viewId === "onboarding"))
-    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item) }));
+    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item), cols: columns(before) }));
   if (fresh.length) closedPanes.value = [...closedPanes.peek(), ...fresh].slice(-CLOSED_MAX);
 }
 /** The closed pane `reopenPane` would bring back now: of this workspace, its app still here, and not back already some other way. */
@@ -1366,27 +1383,69 @@ export function reopenPane(): string | null {
   const { item, index } = c, l = layout.peek();
   const params = restingParams(item.appId, item.params), what = { appId: item.appId, viewId: item.viewId, ...(params === undefined ? {} : { params }) };
   const newInstance = showsSame(l, item);
-  if (item.slot !== "pane") return openView({ ...what, slot: item.slot, newInstance }) && itemTitle(item).app;
+  if (item.slot !== "pane") return batch(() => {
+    const id = openView({ ...what, slot: item.slot, newInstance });
+    if (id && item.slot === "dock" && item.size) commit(setDockHeight(layout.peek(), item.size), [], id);
+    return id && itemTitle(item).app;
+  });
   const slots = columnSlots(l), n = columns(l).length;
   const at = slots.includes(null) ? { column: slots[index] === null ? index : slots.indexOf(null) } : n && n < maxPanes.peek() ? { index: Math.min(index, n) } : {};
-  return openView({ ...what, slot: "pane", newInstance, ...at }) && itemTitle(item).app;
+  return batch(() => {
+    const id = openView({ ...what, slot: "pane", newInstance, ...at });
+    const now = layout.peek(), size = id && columns(now).length > n ? sizeAgain(c, columns(now).filter((x) => x.id !== id)) : undefined;
+    if (size) commit({ ...now, items: now.items.map((i) => (i.id === id ? { ...i, size } : i)) }, [], id);
+    return id && itemTitle(item).app;
+  });
 }
-export function setMode(mode: Mode) {
-  const r = lSetMode(layout.value, mode, focusedId.peek());
-  noteClosed(layout.peek(), r.closed);
-  commit(r.layout, r.closed);
+/** The width a pane comes back at beside `others`: its own while they kept theirs, else the share of the row it had. */
+function sizeAgain({ item, cols = [] }: ClosedPane, others: readonly ViewItem[]): number | undefined {
+  if (!cols.some((c) => c.size)) return undefined;
+  if (item.size && others.every((o) => cols.find((c) => c.id === o.id)?.size === o.size)) return item.size;
+  const was = weights([...cols]), sum = was.reduce((a, b) => a + b, 0), own = was[cols.findIndex((c) => c.id === item.id)];
+  return own && sum > own ? (own / (sum - own)) * weights([...others]).reduce((a, b) => a + b, 0) : undefined;
+}
+/** The panes as they stood before there were fewer of them, and which ones were left: more panes again brings the others back, as they were. */
+let folded: { ws: string; before: ShellLayout; left: string } | null = null;
+const paneIds = (l: ShellLayout) => columns(l).map((i) => i.id).join("\n");
+/** `now` with the panes that went out of sight at `before` back in their columns. One that was closed since, or shows elsewhere here, stays away. */
+function unfold(before: ShellLayout, now: ShellLayout): ShellLayout {
+  const waits = (i: ViewItem) => available(i) && !now.items.some((x) => x.appId === i.appId && x.viewId === i.viewId && !findItem(before, x.id))
+    && (i.appId === CORE || hooks.reuseFrame(i.appId, i.viewId, i.id) === i.id);
+  const panes = columns(before).flatMap((i) => {
+    const here = findItem(now, i.id);
+    return here ? [{ ...here, size: i.size, ...(i.col === undefined ? {} : { col: i.col }) }] : waits(i) ? [i] : [];
+  });
+  return { ...now, mode: before.mode, items: [...panes, ...now.items.filter((i) => i.slot !== "pane")] };
+}
+/**
+ * Show this many columns. More of them again after fewer brings back the panes that went, while nothing else was opened or closed there
+ * meanwhile. `empty`: the caller fills the new column itself.
+ */
+export function setMode(mode: Mode, empty = false) {
+  const now = layout.peek(), ws = activeWorkspaceId.peek();
+  const was = folded?.ws === ws && folded.left === paneIds(now) ? folded : null;
+  const r = lSetMode(was && !empty && mode > now.mode ? unfold(was.before, now) : now, mode, focusedId.peek());
+  const closed = r.closed.filter((i) => findItem(now, i.id)), before = was && !empty ? was.before : now;
+  folded = columns(r.layout).length < columns(before).length ? { ws, before, left: paneIds(r.layout) } : null;
+  noteClosed(now, closed);
+  commit(r.layout, closed);
 }
 /** The empty column `index` goes, and the panes beside it take its room. */
 export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
 /** A swap must not put the displaced view in a slot it does not declare. */
 const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
-export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
+export function moveItem(id: string, to: MoveTarget) { rearrange(moveView(layout.value, id, to, canHold)); }
 export function setLayout(next: ShellLayout) { commit(next); }
 
 // ---- Layout undo (state/layoutHistory.ts). Only arrangement changes record; resizes, opens and closes do not.
 export const layoutHistory = signal<LayoutHistory>(emptyHistory);
 /** Remember the arrangement on screen before an arrangement change, so `undoLayout` can return to it. */
 export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
+/** Show the views in another order or place, as one step to undo. A move that changed nothing leaves none: Undo would seem to do nothing. */
+function rearrange(next: ShellLayout, focus?: string) {
+  if (!sameLayout(next, layout.peek())) recordLayout();
+  commit(next, [], focus);
+}
 export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
 /** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
 /**
@@ -1491,8 +1550,8 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
 /** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
-export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value, canHold), [], id); }
-export function swapItems(i: number, j: number) { recordLayout(); commit(swapColumns(layout.value, i, j)); }
+export function insertItem(id: string, index: number) { rearrange(insertView(layout.value, id, index, maxPanes.value, canHold), id); }
+export function swapItems(i: number, j: number) { rearrange(swapColumns(layout.value, i, j)); }
 /** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
 export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
@@ -2215,7 +2274,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     titles.value = nextTitles;
     layout.value = l;
     layoutHistory.value = emptyHistory;
-    focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
+    focusedId.value = findItem(l, isRuntimeWindow ? focusedId.peek() : ls.get<string | null>(frontPaneKey(ws), null))?.id ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
   if (isSwitch) {
@@ -2436,7 +2495,7 @@ function shownHere(ev: MiniEvent): boolean {
 }
 
 /** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
-export const eventTaps = new Set<(ev: MiniEvent) => void>();
+export { eventTaps };
 
 export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed") {

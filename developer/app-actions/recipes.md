@@ -616,7 +616,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | `cron` | string | Five fields, minute hour day month weekday, like 0 9 * * 1-5. Only when the others do not fit. |
 | `notify` | "none", "toast", "island", "when-needed" | What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting. |
 | `mode` | "read", "ask", "full" | For a chat: the most the agent may do in a run. ask at most when an agent or an app makes the routine. |
-| `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses UTC and says so in the answer. |
+| `tzOffsetMinutes` | number | Minutes east of UTC for the schedule (India +330). If you leave it out, Mini uses the device's time zone; if it does not know it, it uses this computer's clock and says so in the answer. |
 | `enabled` | boolean | false to make it paused. On when left out. |
 | `triggerOnEvent` | string | Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its budget), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine. |
 | `after` | object | With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row. |
@@ -643,7 +643,7 @@ const out = await ctx.invoke("recipes.routine.create.v1", {});
 | --- | --- | --- |
 | `routine` | object |  |
 | `schedule` | object or null | Mini's own record of when it runs. Left out while it waits to be switched on. |
-| `timeZone` | object | The time zone the schedule uses and where it came from: given, device or assumed-utc. |
+| `timeZone` | object | The time zone the schedule uses and where it came from: given, device, or computer (the clock of the computer Mini runs on). |
 | `note` | string |  |
 | `undo` | object | How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press. |
 

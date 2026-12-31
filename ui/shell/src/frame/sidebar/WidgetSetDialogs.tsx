@@ -30,7 +30,7 @@ function NameDialog({ set }: { set?: MySet }) {
   return (
     <Dialog title={set ? "Rename set" : "Keep these widgets as a set"} sub={set ? undefined : "Your sidebar's widgets, in this order and look, to show again in one press."} width={420} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={save}>{set ? "Rename" : "Keep"}</Button></>}>
-      <div ref={box}><Field label="Name" value={name} placeholder="Work, Home, a project" onInput={(v) => { setName(v.slice(0, MY_SET_NAME_MAX)); setErr(""); }} autoFocus onEnter={save} /></div>
+      <div ref={box}><Field label="Name" value={name} placeholder="Work, Home, a project" maxLength={MY_SET_NAME_MAX} onInput={(v) => { setName(v.slice(0, MY_SET_NAME_MAX)); setErr(""); }} autoFocus onEnter={save} /></div>
       <ErrorNote error={err} />
     </Dialog>
   );

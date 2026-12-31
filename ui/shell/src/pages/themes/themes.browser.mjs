@@ -87,7 +87,7 @@ async function galleryUnit(width, height) {
     const next = packs[1];
     check(`${width}px gallery tabs follow the list`, JSON.stringify(tabs.map((t) => t.name)) === JSON.stringify(want), () => `tabs ${tabs.map((t) => t.name)}, list ${want}`);
     check(`${width}px gallery has one tab stop`, tabs.filter((t) => t.tabindex === 0).length === 1 && tabs[0].selected === 'true', () => JSON.stringify(tabs));
-    // The header holds Light/Dark, Strength and Done in one row at every window size, with nothing pushed past the edge.
+    // The header holds Light/Dark/System, Strength and Done in one row at every window size, with nothing pushed past the edge.
     // Mini's own look has nothing to tint, so the group is not there; with a theme in use it is, and it fits.
     check(`${width}px Strength is not offered for Mini's own look`, await page.evaluate(() => document.querySelector('fieldset[aria-label="Strength"]') === null), () => 'the group is shown with no theme in use');
     await page.evaluate(async () => { (await import('/src/state/themePack.ts')).themePackPref.value = 'night'; });
@@ -118,6 +118,8 @@ async function galleryUnit(width, height) {
       return { below: parseFloat(desk.style.getPropertyValue('--below')), top: document.querySelector('.th-info').getBoundingClientRect().top - desk.getBoundingClientRect().top };
     });
     check(`${width}px the info block sits under the row`, Math.abs(geo.top - geo.below) <= 2, () => `top ${geo.top}, below ${geo.below}`);
+    const cover = await page.evaluate(() => { const r = document.querySelector('.th-desk').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, window.innerWidth, window.innerHeight]; });
+    check(`${width}px the desk covers the whole window`, cover[0] === 0 && cover[1] === 0 && cover[2] === cover[4] && cover[3] === cover[5], () => `left, top, width, height, window: ${cover}`);
     // Negative control: a key that is no arrow leaves the middle window alone.
     await page.keyboard.press('x');
     check(`${width}px negative control: a letter moves nothing`, (await frameOf()).pack === next.id, () => 'the middle pack changed');
