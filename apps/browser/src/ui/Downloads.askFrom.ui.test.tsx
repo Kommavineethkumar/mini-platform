@@ -128,12 +128,12 @@ const onTab = { id: "t1", url: PAGE, private: false, agent: false };
 const onPage = { wvId: "w1", loading: false };
 
 describe("canRetry", () => {
-  it("offers Try again only for a failed row whose page is still open and unchanged", () => {
-    expect(canRetry(failedRow("a.zip"), onTab, onPage)).toBe(true);
+  it("offers Try again for a failed or cancelled row whose page is still open and unchanged", () => {
+    for (const state of ["failed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(true);
   });
 
-  it("gives no retry for started, completed or cancelled rows", () => {
-    for (const state of ["started", "completed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
+  it("gives no retry for started or completed rows", () => {
+    for (const state of ["started", "completed"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
   });
 
   it("gives no retry when the organisation blocked the download", () => {
@@ -254,7 +254,7 @@ describe("Try again on a failed download", () => {
 
   it("shows Try again only on a retryable failed row", async () => {
     expect(await shows(failedRow("a.zip"))).toBe(1);
-    for (const over of [{ state: "completed" as const, path: "/x/a.zip" }, { state: "cancelled" as const }, { state: "started" as const }, { blocked: true }, { url: "blob:https://files.example/1" }]) {
+    for (const over of [{ state: "completed" as const, path: "/x/a.zip" }, { state: "started" as const }, { blocked: true }, { url: "blob:https://files.example/1" }]) {
       expect(await shows(failedRow("a.zip", over)), JSON.stringify(over)).toBe(0);
     }
     tabsState.value = { tabs: [] };
@@ -281,6 +281,14 @@ describe("Try again on a failed download", () => {
     expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/a.zip");
     expect(live.downloads.value.map((d) => d.name)).toEqual(["b.zip"]);
     expect(control).not.toHaveBeenCalled();
+  });
+
+  it("starts a cancelled download again, and its old row makes room for the new one", async () => {
+    live.downloads.value = [failedRow("a.zip", { state: "cancelled" }), failedRow("b.zip")];
+    await mount();
+    await press(buttons()[0]);
+    expect(navigate).toHaveBeenCalledWith("w1", "https://files.example/a.zip");
+    expect(live.downloads.value.map((d) => d.name)).toEqual(["b.zip"]);
   });
 
   it("says the Browser sent the page on, once, before the engine is told", async () => {

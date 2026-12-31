@@ -124,6 +124,9 @@ it("a size just under a megabyte is never shown as 1000.0 KB", () => {
   expect(statusLine(row(999_950), 0)).toBe("1.0 MB");
   expect(statusLine(row(999_999), 0)).toBe("1.0 MB");
   expect(statusLine(row(1_000_000), 0)).toBe("1.0 MB");
+  expect(statusLine(row(999_900_000), 0)).toBe("999.9 MB");
+  expect(statusLine(row(999_950_000), 0)).toBe("1.0 GB");
+  expect(statusLine(row(4_700_000_000), 0)).toBe("4.7 GB");
 });
 
 const RLO = "\u202e";
