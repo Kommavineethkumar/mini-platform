@@ -402,6 +402,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     }) || cut(`\\b(?:on\\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)day)s${WORD_END}`, ([weekday = ""]) => { repeat = "weekly"; comesOn = weekdayOf(weekday); return weekday; });
   }
 
+  // "Every 25 December", "every Jan 1st": once a year on that date, which is read below.
+  if (repeat === "none") cut(`\\b(?:every|each)\\s+(?=(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})|(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?)${WORD_END})`, () => { repeat = "yearly"; return ""; });
+
   const dated = (weekday: string | undefined, date: string | undefined, month: string | undefined, year: string | undefined): DayRef | null => {
     if (!date || !month) return null;
     const found: DayRef = { on: "date", month: monthOf(month), date: Number(date), year: year ? Number(year) : null, weekday: weekday ? weekdayOf(weekday) : null };

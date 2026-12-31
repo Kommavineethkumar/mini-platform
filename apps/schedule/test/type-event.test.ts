@@ -434,3 +434,14 @@ describe("how long an event keeps coming back", () => {
     ["Trip on Friday for 2 days", ["Trip for 2 days", "2027-01-01", "none", ""]], ["Gym every Friday 7am for 4 weeks until 5 March", ["Gym for 4 weeks", "2027-01-01", "weekly", "2027-03-05"]],
   ])("%s", (line, is) => expect(series(line)).toEqual(is));
 });
+
+describe("a series over New Year", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  const read = (line: string) => { const t = readLine(line, { now: eve, weekStart: 1, names: [] }); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat]; };
+  it("comes back every year on the date it names", () => {
+    expect(read("Pay the rates every 30 December 9am")).toEqual(["Pay the rates", "2027-12-30", "yearly"]);
+    expect(read("Every Jan 1st brunch 11am")).toEqual(["brunch", "2027-01-01", "yearly"]);
+    expect(read("Every March 9am")).toEqual(["Every March", "2027-01-01", "none"]);
+  });
+});
