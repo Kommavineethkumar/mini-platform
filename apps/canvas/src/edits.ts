@@ -165,10 +165,15 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     const at = acknowledged.get(id), entry = room.get(id);
     return at === "waits" ? !!entry && (!!entry.pending || entry.by === room.scope.self?.id) : at === entry?.seq;
   };
-  /** Which of these writes wait on this device for the portal. */
+  /** The last write of each shape from here. */
+  const newest = new Map<string, CanvasWrite>();
+  /**
+   * Which of these writes wait on this device for the portal. One that a later write of the same shape took over, before it was put
+   * away, goes with that one: without a connection it is no less kept, though the room only tells of the last.
+   */
   const waiting = (part: CanvasWrite[]): CanvasWrite[] => {
-    const kept = new Set((room.waiting?.() ?? []).map((w) => `${w.op} ${w.id}`));
-    return kept.size ? part.filter((op) => kept.has(`${op.op} ${op.id}`)) : [];
+    const kept = new Set((room.waiting?.() ?? []).map((w) => `${w.op} ${w.id}`)), away = room.status === "offline" && !!room.waiting;
+    return part.filter((op) => kept.has(`${op.op} ${op.id}`) || (away && newest.get(op.id) !== op));
   };
   // Keep only the shapes touched by this step. A later edit to an unrelated property may survive undo.
   const expected = new WeakMap<DocOp[], Map<ShapeId, Shape>>();
@@ -179,6 +184,9 @@ export function boardEdits(room: CanvasRoom, board: Board) {
   const changed = () => board.changed(history.undo.length, history.redo.length);
   const writable = () => board.current() && !room.readOnly;
   let generation = 0;
+  /** What was done while a step with a frame in it was still being saved, part after part: written right after it. */
+  const later: ((go: boolean) => void)[] = [];
+  const goOn = (go: boolean) => { while (later.length && !(go && staged)) later.shift()?.(go); };
   // This controller lives as long as the open room. A replacement at the same address
   // may reuse every shape and sequence number, so no previous inverse is still safe.
   room.subscribe("replaced", () => {
@@ -188,6 +196,8 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     staged = extendable = false;
     requested.length = 0;
     acknowledged.clear();
+    newest.clear();
+    goOn(false);
     if (board.current()) { changed(); board.replaced?.(); }
   });
 
@@ -242,6 +252,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       return;
     }
     const parts = stages(writes, before, t.doc);
+    for (const op of writes) newest.set(op.id, op);
     const started = generation;
     pending++;
     if (parts.length > 1) staged = true;
@@ -268,6 +279,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
             const op = part[i];
             if (!op) throw new Error("Unexpected Canvas edit acknowledgement.");
             confirmed.add(op.id); kept.add(op.id);
+            if (newest.get(op.id) === op) newest.delete(op.id);
             if (op.op === "del") acknowledged.delete(op.id);
             else acknowledged.set(op.id, seq);
           };
@@ -285,7 +297,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (part.some((op) => !kept.has(op.id))) break;
         }
       } catch (e) { error = e; }
-      if (started !== generation || !board.current()) return "unconfirmed";
+      if (started !== generation || !board.current()) { if (started === generation) goOn(false); return "unconfirmed"; }
       pending--;
       if (parts.length > 1) staged = false;
       const complete = kept.size === writes.length;
@@ -300,9 +312,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           const missing = writes.map((op) => op.id).filter((id) => !kept.has(id));
           board.incomplete({ confirmed: kept.size, missing });
         }
+        if (!staged) goOn(true);
         return "unconfirmed";
       }
       if (dir && stayed) board.kept?.(dir, stayed);
+      if (!staged) goOn(true);
       const next = pending ? undefined : requested.shift();
       if (next) travel(next);
       return confirmed.size === writes.length ? "confirmed" : "waiting";
@@ -358,11 +372,14 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     }
   }
 
-  function begin(ops: DocOp[], extend: boolean, revision?: EditRevision, receipt?: { current?: EditReceipt }) {
+  function begin(ops: DocOp[], extend: boolean, revision?: EditRevision, receipt?: { current?: EditReceipt }): Promise<"confirmed" | "waiting" | "unconfirmed"> | undefined {
     if (!writable() || !ops.length) return;
-    if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
+    // An exact edit of one revision is made now or not at all.
+    if (staged && revision) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
     requested.length = 0;
-    return start(board.prepare ? board.prepare(ops) : ops, extend, undefined, revision, receipt);
+    const write = () => start(board.prepare ? board.prepare(ops) : ops, extend, undefined, revision, receipt);
+    if (!staged) return write();
+    return new Promise((done) => { later.push((go) => { const saving = go && writable() ? write() : undefined; if (saving) saving.then(done); else done("unconfirmed"); }); });
   }
   function commit(ops: DocOp[], extend = false, onSettled?: (receipt: EditReceipt | null) => void) {
     const receipt: { current?: EditReceipt } | undefined = onSettled ? {} : undefined;
@@ -391,6 +408,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       if (!writes.length) return false;
       parts = stages(writes, before, t.doc);
     } catch { return false; }
+    for (const part of parts) for (const op of part) newest.set(op.id, op);
     const started = generation, done = new Set<ShapeId>();
     pending++; staged = true;
     try {
@@ -401,6 +419,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (started !== generation || !op) return;
           done.add(op.id);
           if (op.op === "del") acknowledged.delete(op.id); else acknowledged.set(op.id, seq);
+          if (newest.get(op.id) === op) newest.delete(op.id);
         } });
         for (const op of waiting(part)) {
           if (done.has(op.id)) continue;
@@ -409,10 +428,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
         }
       }
     } catch { /* someone else was first, or it was refused: the next look at the board sees what is there */ }
-    if (started !== generation || !board.current()) return false;
+    if (started !== generation || !board.current()) { if (started === generation) goOn(false); return false; }
     pending--; staged = false;
     for (const op of t.applied) if (done.has(op.id)) follow(op, before.get(op.id), t.doc.get(op.id));
-    const next = requested.shift();
+    goOn(true);
+    const next = pending ? undefined : requested.shift();
     if (next) travel(next);
     return done.size > 0;
   }
