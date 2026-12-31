@@ -657,8 +657,12 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
   const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-  // A live session, what an event is for and where it came from are not in a calendar file, and whose clock a series keeps is not always, so they are not a difference.
-  const plain = ({ live: _live, about: _about, from: _from, zone: _zone, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  // A live session, what an event is for, the start a day plan gave it and where it came from are not in a calendar file, and whose clock a series keeps is not always, so they are not a difference.
+  // Nor is another way to keep the same: a place in the first line of the notes, "every 1", days left out in another order.
+  const plain = (e: ScheduleEvent) => {
+    const { live: _live, about: _about, plan: _plan, from: _from, zone: _zone, ...rest } = e;
+    return JSON.stringify(sorted({ ...rest, ...splitWhere(e), repeat: e.repeat ?? "none", every: e.every ?? 1, skipped: [...(e.skipped ?? [])].sort() }));
+  };
   return plain(a) === plain(b);
 };
 

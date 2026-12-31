@@ -317,6 +317,18 @@ describe("what an import would add", () => {
     expect(third.changed.map((e) => e.id)).toEqual(["single"]);
   });
 
+  it("knows an event of its own file again, whichever way it is kept here", () => {
+    const kept: ScheduleEvent[] = [
+      event({ plan: on(2024, 2, 5, 9) }), event({ repeat: "none" }), event({ notes: "Where: Room 4\nBring the keys" }),
+      event({ repeat: "weekly", every: 1, skipped: ["2024-02-26", "2024-02-12"] }),
+    ];
+    for (const value of kept) expect(planImport(read(toIcs([{ id: "e", value }], { now: NOW })).events, () => value), JSON.stringify(value)).toEqual({ add: [], same: 1, changed: [] });
+    // Another place, or another day left out, is a difference.
+    for (const [a, b] of [[event({ where: "Room 4" }), event({ where: "Room 5" })], [event({ repeat: "weekly", skipped: ["2024-02-12"] }), event({ repeat: "weekly" })]] as const) {
+      expect(planImport([{ id: "e", value: a }], () => b).changed).toHaveLength(1);
+    }
+  });
+
   it("reads an all-day repeating event that starts on the day the clocks go back", () => {
     for (const [zone, day, next] of [["America/New_York", "20261101", "20261102"], ["Europe/Berlin", "20261025", "20261026"]] as const) {
       inZone(zone, () => {
