@@ -77,7 +77,7 @@ await Promise.all(Array.from({ length: LANES }, async () => {
     if (here.why) { left.push(`${at}: ${here.why}`); continue; }
     const there = here.ok ? here : await runMixed(app, name, older, "older");
     if (there.ok) { console.log(`passed  ${at}${here.ok ? "" : "  (in the older version's words)"}`); continue; }
-    const plain = await run(app, name, {});
+    const plain = await run(app, name, { MINI_E2E_MIX: "newer" });
     (plain.ok ? faults : broken).push(at);
     console.log(`${plain.ok ? "FAILED " : "failed without an older teammate too "} ${at}${plain.ok ? `\n${here.said}` : ""}`);
   }
