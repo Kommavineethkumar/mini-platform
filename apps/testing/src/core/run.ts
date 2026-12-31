@@ -39,9 +39,10 @@ const b64Size = (s: string): number => Math.max(0, Math.floor((s.length * 3) / 4
 /** A pair of surrogates is four bytes: two for each half. */
 const utf8Size = (s: string): number => { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 || (c >= 0xd800 && c < 0xe000) ? 2 : 3; } return n; };
 
+/** A mark some servers put before their text says how it is written, and is no part of it: JSON after one is JSON. */
 export function answerOf(a: WireAnswer, tookMs: number): Answer {
   return {
-    status: a.status, url: a.url, headers: a.headers ?? {}, ...(a.bodyBase64 !== undefined ? { base64: a.bodyBase64 } : { text: a.body ?? "" }),
+    status: a.status, url: a.url, headers: a.headers ?? {}, ...(a.bodyBase64 !== undefined ? { base64: a.bodyBase64 } : { text: (a.body ?? "").replace(/^\uFEFF/, "") }),
     ms: Math.round(a.elapsedMs ?? tookMs), size: a.size ?? (a.bodyBase64 !== undefined ? b64Size(a.bodyBase64) : utf8Size(a.body ?? "")), redirects: a.redirects ?? [],
   };
 }

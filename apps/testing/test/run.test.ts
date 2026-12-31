@@ -40,6 +40,12 @@ describe("one request", () => {
   });
 });
 
+it("reads the JSON of a server that puts a mark before its text", async () => {
+  const r = newReq({ url: "https://a.test", checks: [{ id: "c", on: "body", op: "is", path: ["name"], kind: "text", value: "Ada" }], keeps: [{ id: "k", name: "id", path: ["id"] }] });
+  const o = await runOne(r, () => undefined, deps(() => ({ ...ok({}), body: '\ufeff{"id":7,"name":"Ada"}' })));
+  expect([o.state, o.kept]).toEqual(["passed", [{ name: "id", value: "7" }]]);
+});
+
 describe("a collection", () => {
   const chain = () => newCollection("Orders", [
     newReq({ name: "Create order", method: "POST", url: "https://a.test/orders", checks: [status(201)], keeps: [{ id: "k", name: "id", path: ["id"] }] }),
