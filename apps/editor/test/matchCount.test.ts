@@ -58,9 +58,11 @@ test("with none in this file, a button looks for the same words in all of them",
   expect(button()?.textContent).toBe("Look in all files");
   button()?.click();
   expect(look).toHaveBeenCalledExactlyOnceWith("total");
-  // A pattern is read by this bar only, and one letter is too little to look for everywhere.
-  ask("t.tal", true);
-  expect(button()).toBeNull();
+  // A pattern goes on as one, just as it was written.
+  ask(" t.tal", true);
+  button()?.click();
+  expect(look).toHaveBeenLastCalledWith(" t.tal", { caseSensitive: false });
+  // One letter is too little to look for everywhere.
   ask("z");
   expect(button()).toBeNull();
   view.destroy();

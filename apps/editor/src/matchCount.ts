@@ -11,12 +11,12 @@ const NONE = "No matches";
 /** Typing in a long file does not count again on every key. */
 const SETTLE_MS = 120;
 
-/** Looks for a text in every file of the folder. Without one, the bar only says that there is none here. */
-export const lookInAllFiles = Facet.define<(text: string) => void>();
-/** What to look for in all files: nothing for a pattern, which only this bar reads, or for less than Find in files takes. */
+/** Looks for a text, or a pattern, in every file of the folder. Without one, the bar only says that there is none here. */
+export const lookInAllFiles = Facet.define<(text: string, pattern?: { caseSensitive: boolean }) => void>();
+/** What to look for in all files: nothing for less than Find in files takes. */
 export function lookFor(state: EditorState): string {
-  const q = getSearchQuery(state), text = q.search.trim();
-  return q.valid && !q.regexp && text.length > 1 && state.facet(lookInAllFiles).length ? text : "";
+  const q = getSearchQuery(state), text = q.regexp ? q.search : q.search.trim();
+  return q.valid && text.length > 1 && state.facet(lookInAllFiles).length ? text : "";
 }
 
 export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): string {
@@ -67,7 +67,10 @@ export const matchCount = ViewPlugin.fromClass(class {
     if (had) return;
     const b = document.createElement("button");
     b.type = "button"; b.className = "cm-button cm-look-all"; b.textContent = "Look in all files";
-    b.addEventListener("click", () => { const text = lookFor(this.view.state); if (text) this.view.state.facet(lookInAllFiles)[0]?.(text); });
+    b.addEventListener("click", () => {
+      const { state } = this.view, text = lookFor(state), { regexp, caseSensitive } = getSearchQuery(state), look = state.facet(lookInAllFiles)[0];
+      if (text) { if (regexp) look?.(text, { caseSensitive }); else look?.(text); }
+    });
     count.after(b);
   }
   destroy() { clearTimeout(this.timer); }

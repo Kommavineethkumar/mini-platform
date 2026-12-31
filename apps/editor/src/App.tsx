@@ -698,7 +698,7 @@ export function App() {
     onQuickOpen: () => { void openQuick(); },
     onFormat: () => { formatDocument(); },
     marks: () => isMarkdownPath(activeRef.current ?? ""),
-    onFindAll: (text: string) => act.current.openFind(text),
+    onFindAll: (text: string, pattern?: { caseSensitive: boolean }) => act.current.openFind(text, undefined, pattern),
     onNoComment: () => { const t = tabsRef.current.find((x) => x.path === activeRef.current); mini.ui.toast(`${t ? kindLabel(t.name, t.lang) : "This kind of file"} has no comments`); },
     onTurned: (_v: EditorView, to: Indent) => { if (activeRef.current) indents.now()?.choose(activeRef.current, to); },
     onFilled: (v: EditorView) => { const t = tabsRef.current.find((x) => x.path === activeRef.current); if (t) indents.now()?.again(t.path, v.state.doc.toString(), t.lang); },
@@ -2106,11 +2106,13 @@ export function App() {
     return true;
   };
 
-  /** `text`: what another app asks to find (`find.text`); else what is selected, or the last search. */
-  const openFind = (text?: string, folder?: string) => {
+  /** `text`: what another app or the file's find bar asks to find (`find.text`), as a `pattern` or not; else what is selected, or the last search. */
+  const openFind = (text?: string, folder?: string, pattern?: { caseSensitive: boolean }) => {
     const v = view.current, m = v?.state.selection.main;
     const picked = v && m && !m.empty && activeRef.current && modeRef.current === "edit" ? v.state.sliceDoc(m.from, m.to) : "";
     setQuick(false); setParts(null);
+    // A pattern of the file's own find bar goes on as one.
+    if (text && pattern) findPlace.current = { query: text, regex: true, ...pattern };
     if (text) { setAskMenu(null); setMoreMenu(null); setFindTurn((n) => n + 1); setFindIn(null); setFind(text); return; }
     const words = picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current;
     // Back for the next result: in the folder the last one was looked for in.
