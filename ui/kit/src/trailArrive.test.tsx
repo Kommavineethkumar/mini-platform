@@ -126,6 +126,13 @@ describe("TrailArrive", () => {
     expect(overlay()).toBeTruthy();
     expect(region()).toBeNull();
   });
+
+  it("draws no line where the app's own note says the same words, and still lands and rings the thing", () => {
+    show({ arrival: arrival(), line: false });
+    expect(overlay()?.querySelector(".mini-trail-arrive-line")).toBeNull();
+    expect(overlay()?.querySelector(".mini-trail-arrive-ring")).toBeTruthy();
+    expect(region()?.textContent).toBe("From Canvas: Launch board");
+  });
 });
 
 describe("trailArrive.css", () => {

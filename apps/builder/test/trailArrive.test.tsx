@@ -49,7 +49,10 @@ describe("Arrive where you were sent, in Builder (Labs, Trail)", () => {
     await settle();
     await f.params(sending("arrive0001a"));
     expect(document.querySelector(".mini-trail-arrive")?.getAttribute("data-from")).toBe("canvas");
-    expect(line()?.getAttribute("title")).toBe("From Canvas · Launch board");
+    expect(document.querySelector(".mini-trail-arrive-ring")).toBeTruthy();
+    // The note over the box says it already: no second line over that note.
+    expect(root.querySelector(".bd-start-origin")?.textContent).toContain("Launch board");
+    expect(line()).toBeNull();
     expect(said()).toBe("From Canvas: Launch board");
     // The ring sits where the prompt box is; the box keeps the words and the focus Start gives it.
     expect(document.querySelector(".bd-start-box")).toBeTruthy();
@@ -57,12 +60,12 @@ describe("Arrive where you were sent, in Builder (Labs, Trail)", () => {
 
     // A reload: a new Builder, the same view params. The hand-off was taken already, so nothing plays.
     render(null, root);
-    expect(line()).toBeNull();
+    expect(document.querySelector(".mini-trail-arrive")).toBeNull();
     const again = fakeHost({ labsTrail: true }, seen);
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: again.host }), root); });
     await settle();
     await again.params(sending("arrive0001a"));
-    expect(line()).toBeNull();
+    expect(document.querySelector(".mini-trail-arrive")).toBeNull();
     expect(said()).toBe("");
   });
 
@@ -72,7 +75,7 @@ describe("Arrive where you were sent, in Builder (Labs, Trail)", () => {
     await settle();
     await f.params(sending("arrive0002b"));
     expect(root.querySelector(".bd-start-origin")?.textContent).toContain("From Canvas: Launch board");
-    expect(line()).toBeNull();
+    expect(document.querySelector(".mini-trail-arrive")).toBeNull();
     expect(promptArrived({ id: "x", from: "canvas", title: "Launch board" }, false)).toBeNull();
     expect(promptArrived({ id: "x", from: "creative", title: "Spring launch", quiet: true }, true)).toBeNull();
   });

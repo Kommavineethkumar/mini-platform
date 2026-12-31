@@ -48,6 +48,8 @@ export interface TrailArriveProps {
   edge?: boolean;
   /** Say the line to screen readers (default). False where the app already says the same words in its own notice. */
   announce?: boolean;
+  /** Draw the line (default). False where the app's own note with the same words stands right there: the thing still lands and is ringed. */
+  line?: boolean;
 }
 
 /** How long the line stays, from the landing to its fade: long enough to read a place's name twice. */
@@ -189,13 +191,13 @@ export function TrailArrive(p: TrailArriveProps): JSX.Element | null {
       data-leaving={now.leaving ? "" : undefined} aria-hidden="true">
       <div ref={at} class="mini-trail-arrive-at">
         <div class="mini-trail-arrive-ring" />
-        <div ref={tag} class="mini-trail-arrive-tag">
+        {p.line !== false && <div ref={tag} class="mini-trail-arrive-tag">
           <span class="mini-trail-arrive-line" title={trailArriveWords(now.a)}>
             <Icon name={TRAIL_APP_ICON[now.a.from]} size={12} />
             <span class="mini-trail-arrive-app">{`From ${TRAIL_APP_NAME[now.a.from]}`}</span>
             {oneLine(now.a.place) && <span class="mini-trail-arrive-place">{oneLine(now.a.place)}</span>}
           </span>
-        </div>
+        </div>}
       </div>
     </div>
   );
