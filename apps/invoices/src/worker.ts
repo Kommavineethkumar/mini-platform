@@ -23,7 +23,7 @@ import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type 
 import type { Quote } from "./quote";
 import { manyQuotes, Quotes, readBack, readQuotes } from "./quoteStore";
 import { change, clients, type Draft, invoice, keepLogo, logo, manyInvoices, read, refuse } from "./store";
-import type { Tax } from "./sums";
+import { sumsOf, type Tax } from "./sums";
 import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
 
 /** This app's own action that takes a change back, for the launcher's and the widget's Undo. */
@@ -156,12 +156,14 @@ async function unreplace(d: Draft, by: Invoice): Promise<void> {
   if (old?.over?.by?.id === by.id) { const { over: _over, ...rest } = old; d.put(rest); }
 }
 
-/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency. */
+/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency and come to no less. */
 async function replacedBy(d: Draft, inv: Invoice): Promise<Invoice | null> {
   const old = inv.corrects && !inv.sent ? await d.get(inv.corrects.id) : null;
   if (!old || old.over) return null;
   uncredited(old);
   if (old.payments.length && old.currency !== inv.currency) throw refuse(`${plainMoney(paidOf(old), old.currency)} is paid on ${old.number}, and ${inv.number} is in another currency. Remove what was paid from ${old.number}, then write it down on ${inv.number} in ${currencyOf(inv.currency).name}.`, "conflict");
+  const paid = paidOf(old), total = sumsOf(inv).total;
+  if (paid > total) throw refuse(`${plainMoney(paid, old.currency)} is paid on ${old.number}, and ${inv.number} comes to only ${plainMoney(total, inv.currency)}. Delete ${inv.number} and make a credit note for ${old.number} instead: it says what is to be given back.`, "conflict");
   return old;
 }
 function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {

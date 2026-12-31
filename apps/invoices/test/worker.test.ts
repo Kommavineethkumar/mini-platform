@@ -291,6 +291,17 @@ describe("sent, paid, corrected, cancelled", () => {
     await run("invoices.payment.remove.v1", { id: o.id, payment: paid.invoice.payments[0]?.id ?? "" });
     expect((await run("invoices.sent.v1", { id: copy.id })).invoice).toMatchObject({ total: 350, paid: 0, left: 350 });
   });
+  it("never loses sight of money when the corrected copy comes to less than was paid", async () => {
+    const o = await sent();
+    await run("invoices.paid.v1", { id: o.id, amount: 90 });
+    const copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice, less = (price: number) => run("invoices.update.v1", { id: copy.id, set: { lines: [{ what: "Poster", price }] } });
+    await less(60);
+    const said = "€90 is paid on 2026-001, and 2026-002 comes to only €60. Delete 2026-002 and make a credit note for 2026-001 instead: it says what is to be given back.";
+    expect(await refusal("invoices.sent.v1", { id: copy.id })).toBe(said);
+    expect(await refusal("invoices.paid.v1", { id: copy.id })).toBe(said);
+    await less(90);
+    expect((await run("invoices.sent.v1", { id: copy.id })).invoice).toMatchObject({ state: "paid", paid: 90, left: 0 });
+  });
   it("puts the old one back when its corrected copy is deleted", async () => {
     const o = await sent(), copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice;
     await run("invoices.sent.v1", { id: copy.id });
