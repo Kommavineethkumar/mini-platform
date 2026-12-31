@@ -1,11 +1,11 @@
 // The other apps Cookbook works with, and only on a person's press: Notes, for the week or the shopping list as a note there,
-// Recipes, to have that note made every week, and Mini's own timers, for a step. Each is offered only while it is installed and on in this workspace, and everything
+// Recipes, to have that note made every week, Spending, for what the shop came to, and Mini's own timers, for a step. Each is offered only while it is installed and on in this workspace, and everything
 // else is the same without it.
 import { mini } from "@mini/sdk";
 import { openRoutine, recipesHere } from "@mini/sdk/recipe-offer";
 import { useEffect, useState } from "preact/hooks";
 
-const NOTES = "dev.mini.notes", TIMERS = "dev.mini.platform";
+const NOTES = "dev.mini.notes", SPENDING = "dev.mini.spending", TIMERS = "dev.mini.platform";
 const APPS = "/api/v1/apps?context=current";
 
 async function hasApp(id: string): Promise<boolean> {
@@ -24,6 +24,10 @@ const hasTimers = (): Promise<boolean> => hasApp(TIMERS);
 /** Whether the shopping list can be put in a note every week: that is Recipes' to do, and it writes in Notes. */
 export const useEveryWeek = (): boolean => useHere(canEveryWeek);
 const canEveryWeek = (): Promise<boolean> => recipesHere(mini, [NOTES]);
+
+/** Whether a total can go into Spending. The worker writes it there (spending.ts). */
+export const useSpendingHere = (): boolean => useHere(hasSpending);
+const hasSpending = (): Promise<boolean> => hasApp(SPENDING);
 
 function useHere(ask: () => Promise<boolean>): boolean {
   const [there, setThere] = useState(false);

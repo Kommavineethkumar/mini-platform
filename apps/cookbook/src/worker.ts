@@ -38,6 +38,8 @@ import {
   BASICS_MAX, capital, changeLine, findLines, type GroupOut, groupsOf, isLeft, type ItemOut, itemOut, type Line, lineText, linesOf, listText, needsOf, type Put, put, takeOut, THING_MAX, typedNeeds,
 } from "./shopping";
 import { isPhoto, THUMB_MAX, URL_MAX } from "./photos";
+import { SPENT, withoutThing } from "./shopTotals";
+import { keyOf, putTotal, type SpendingState, stateOf as spendingState, takeTotalOut } from "./spending";
 import { change, keepPhoto, noPhoto, read, refuse, type State, takeBack } from "./store";
 import { tonightText } from "./tonight";
 import { toBuy, type ToBuyOut } from "./toBuy";
@@ -84,6 +86,8 @@ export type Actions = {
   "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: { message: string; /** Null: it was so already. */ undo: Undo | null; item: ItemOut; left: number } };
   "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string; from?: string; cost?: number | null; currency?: string }; output: Said & { item: ItemOut } };
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
+  "cookbook.spending.state.v1": { input: Record<string, never>; output: SpendingState };
+  "cookbook.spending.set.v1": { input: { key: string; amount?: number; currency?: string; items?: string[]; there?: boolean }; output: Said };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
   "cookbook.pantry.get.v1": { input: Record<string, never>; output: { things: ThingOut[]; always: string[]; maybe: string[] } };
@@ -568,7 +572,7 @@ export default defineWorker<Actions>({
   async "cookbook.shopping.tick.v1"(input, ctx) {
     const ticked = input?.ticked !== false;
     let already = false;
-    const { out } = await change(ctx, { shopping: true }, (s) => {
+    const { out } = await change(ctx, { shopping: true, ...(ticked ? {} : { beside: [SPENT] }) }, (s) => {
       let l: Line | undefined = input?.id === undefined ? undefined : s.shopping.lines[input.id];
       if (!l && input?.id === undefined) {
         const name = textOf(input?.name, "name", 200), all = findLines(s.shopping, name), waiting = all.filter((x) => isLeft(x) === ticked), hits = waiting.length ? waiting : all;
@@ -580,6 +584,7 @@ export default defineWorker<Actions>({
       const { ticked: was, ...rest } = l, next: Line = ticked ? { ...rest, ticked: was ?? Date.now() } : rest;
       already = isLeft(l) !== ticked;
       s.shopping.lines[l.id] = next;
+      if (!ticked) s.beside[SPENT] = withoutThing(s.beside[SPENT], l.id);
       return { item: itemOut(next, today(), s.shopping.known), left: left(s) };
     }, false);
     return { ...out, message: ticked ? `Ticked ${out.item.name}. ${out.left ? `${counted(out.left, "thing")} left.` : "That was the last one."}` : `${out.item.name} is back on the list.`,
@@ -615,6 +620,15 @@ export default defineWorker<Actions>({
     });
     const [first] = out.gone, message = input.everything ? "Emptied the shopping list." : out.gone.length === 1 ? `Took ${first} off the list.` : `Took ${out.gone.length} ${input.ticked ? "ticked " : ""}things off the list.`;
     return { removed: out.gone.length, left: out.left, message, ...undoOf(undo, `Put ${out.gone.length === 1 ? first : `${out.gone.length} things`} back on the list`) };
+  },
+
+  async "cookbook.spending.state.v1"(_input, ctx) { return spendingState(ctx); },
+
+  async "cookbook.spending.set.v1"(input, ctx) {
+    const key = keyOf(input?.key);
+    if (input.there === false) return { message: await takeTotalOut(ctx, key) };
+    const { said, message } = await putTotal(ctx, key, input, today());
+    return { message, undo: { action: "cookbook.spending.set.v1", input: { key, there: false }, title: `Take ${said} out of Spending` } };
   },
 
   async "cookbook.basics.get.v1"(_input, ctx) { return { items: (await read(ctx)).basics }; },
