@@ -177,6 +177,9 @@ export function bufferTail(buf: { length: number; getLine(i: number): { isWrappe
   return lastLines(out.join("\n"), n);
 }
 
+/** A web address in the output: the web-links addon's own pattern, and with it a pair of brackets inside the address (`/wiki/Rust_(language)`), where the addon stops. The star of bold Markdown after it is not of it. */
+const WEB_ADDRESS = /(?:https?|HTTPS?):\/\/(?:[^\s"'!*(){}|\\^<>`]|\([^\s"'!*(){}|\\^<>`]*\))*(?:[^\s"':,.!?*{}|\\^~[\]`()<>]|\([^\s"'!*(){}|\\^<>`]*\))/;
+
 let webglMod: Promise<typeof import("@xterm/addon-webgl")> | null = null;
 const loadWebgl = () => (webglMod ??= import("@xterm/addon-webgl"));
 let searchMod: Promise<typeof import("@xterm/addon-search")> | null = null;
@@ -490,7 +493,7 @@ export class LiveSession {
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
-    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
+    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }, { urlRegex: WEB_ADDRESS }));
     this.term.open(this.el);
     // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
     this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
