@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { withChanges } from "../src/file/index";
 import type { FileSheet, Work } from "../src/types";
-import { usesOf } from "../src/work/index";
+import { read, usesOf, withDigits, workWords } from "../src/work/index";
 import { round } from "../src/work/reckon";
 import { orders, sheetFrom } from "./workSheet";
 
@@ -30,6 +30,16 @@ describe("sums", () => {
     expect(gives(math("plus", AMOUNT, RATE))).toEqual(["$1,659.84", "$209.90", "$84.00", ""]);
     expect(gives(math("times", AMOUNT, RATE))).toEqual(["$177.84", "$10.00", "$9.00", ""]);
     expect(gives(math("times", RATE, { n: 50, percent: true }, 1))).toEqual(["6.0%", "2.5%", "6.0%", "4.0%"]);
+  });
+  it("takes a bare number put on a percentage or taken off it for one too", () => {
+    const cells = { column: (c: number) => s.columns[c], key: s.key.bind(s), text: s.text.bind(s) };
+    const asked = (words: string): [string, string[]] => { const w = withDigits(read(s, words).work as Work, cells, () => [0, 1, 2, 3]); return [workWords(w, cells.column), gives(w)]; };
+    expect(asked("rate minus 5")).toEqual(["Rate minus 5%", ["7%", "0%", "7%", "3%"]]);
+    expect(asked("rate + 1.5")).toEqual(["Rate plus 1.5%", ["13.5%", "6.5%", "13.5%", "9.5%"]]);
+    expect(asked("100 - rate")).toEqual(["100% minus Rate", ["88%", "95%", "88%", "92%"]]);
+    // Times is no more and no less of it.
+    expect(asked("rate times 2")[0]).toBe("Rate times 2");
+    expect(asked("price minus 5")[0]).toBe("Price minus 5");
   });
   it("never shows what a computer leaves behind the point", async () => {
     const t = await sheetFrom("a,b\n0.1,0.2\n1.005,1\n-2.5,2.5\n3,0.7\n");
