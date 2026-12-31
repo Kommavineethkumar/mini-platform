@@ -148,6 +148,23 @@ describe("the class register", () => {
       expect(at.one("#day-note")?.value).toBe("Trip to the lake, with a substitute");
     });
   });
+  it("settles a day without turning the mark that counts on another day into the other one", { timeout: 60_000 }, async () => {
+    const month = day(0).slice(0, 7), n = Number(day(0).slice(8)), other = n === 1 ? 2 : 1;
+    const rec = (id: string, at: number, v: object) => JSON.stringify({ ...v, id, createdAt: at, updatedAt: at });
+    for (const pick of ["Here", "Away"]) await open(async (at, kept) => {
+      const counts = () => { const last = kept.months.all().sort((a, b) => a.updatedAt - b.updatedAt || b.createdAt - a.createdAt).filter((r) => new RegExp(`^${other} `, "m").test(r.marks)).at(-1); return last?.marks.split("\n")[0]; };
+      expect(counts()).toBe(`${other} Away`);
+      // A quick computer writes both records in one millisecond.
+      let clock = Date.now();
+      const still = vi.spyOn(Date, "now").mockImplementation(() => { clock += 0.001; return Math.floor(clock); });
+      try { await at.press(`Ana: ${pick}`); } finally { still.mockRestore(); }
+      expect([pick, counts()]).toEqual([pick, `${other} Away`]);
+      await at.press("Clear the day");
+      await at.press("Undo");
+      expect([pick, counts()]).toEqual([pick, `${other} Away`]);
+    }, { [SEEDED_KEY]: "1", "tb:groups:g": rec("g", 5, { name: "Class 4" }), "tb:people:a": rec("a", 5, { name: "Ana", group: "g", place: 1 }),
+      "tb:months:1": rec("1", 6, { person: "a", month, marks: `${other} Here\n${n} Here` }), "tb:months:2": rec("2", 7, { person: "a", month, marks: `${other} Away\n${n} Away` }) });
+  });
   it("takes a person or a group away with everything about them, and Undo brings all of it back", { timeout: 60_000 }, async () => {
     await open(async (at, kept) => {
       await own(at, "Bo\nAna");

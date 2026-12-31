@@ -298,6 +298,8 @@ const back = (steps) => () => {
 const canMark = (p) => { const r = monthsOf(p.id, day.slice(0, 7))[0]; return r ? may("edit", "months", r.id) : may("add", "months"); };
 /** A month as it is kept: a line for each day. */
 const writeMonth = (said) => Object.keys(said).sort().map((k) => `${Number(k.slice(8))} ${said[k].m ? WORD[said[k].m] : "Not marked"}${said[k].n ? `: ${said[k].n}` : ""}`).join("\n");
+/** Until the clock goes on: of two records written in one millisecond the other one would count from here on. */
+const tick = () => { for (let n = 0, at = Date.now(); at === Date.now() && n < 1e6; n++); };
 /** Writes what is said of a person on the open day; { m, n } with nothing in it takes the line away. */
 function say(p, { m, n }) {
   const month = day.slice(0, 7), records = monthsOf(p.id, month), text = (n || "").replace(/\s+/g, " ").trim();
@@ -308,7 +310,7 @@ function say(p, { m, n }) {
   const each = records.map((r) => [r, readMonths([r])]), open = records.length > 1 && each.some(([, said]) => Object.keys(said).some((k) => k !== day && said[k].m && each.some(([, x]) => x[k]?.m && x[k].m !== said[k].m)));
   if (open) {
     const mine = each.filter(([r]) => may("edit", "months", r.id));
-    return mine.flatMap(([r, said], i) => { if (i < mine.length - 1) delete said[day]; const marks = i < mine.length - 1 ? writeMonth(said) : put(said); return marks === r.marks && i < mine.length - 1 ? [] : [change("months", r.id, { marks })]; });
+    return mine.flatMap(([r, said], i) => { if (i < mine.length - 1) delete said[day]; const marks = i < mine.length - 1 ? writeMonth(said) : put(said); if (i) tick(); return marks === r.marks && i < mine.length - 1 ? [] : [change("months", r.id, { marks })]; });
   }
   // The first one keeps all of it from here on.
   const marks = put(readMonths(records)), [first, ...more] = records.sort((a, b) => a.createdAt - b.createdAt);
