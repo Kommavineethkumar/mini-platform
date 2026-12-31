@@ -68,6 +68,16 @@ it("makes a link with the cursor where the address goes, or where its words go, 
   expect(run(toggleLink, "«one\ntwo»")).toBe("«one\ntwo»");
 });
 
+it("takes the mark off words in the middle of a longer marked text, and leaves the rest of it marked", () => {
+  expect(run(bold, "**one «two» three**")).toBe("**one** «two» **three**");
+  expect(run(bold, "**one tw|o three**")).toBe("**one** tw|o **three**");
+  expect(run(bold, "**«one» two**")).toBe("«one» **two**");
+  expect(run(bold, "a __one «two»__ b")).toBe("a __one__ «two» b");
+  expect(run(italic, "*one «two» three*")).toBe("*one* «two» *three*");
+  expect(run(italic, "**one «two» three**")).toBe("**one *«two»* three**");
+  expect(run(bold, "**one** «two» **three**")).toBe("**one** **«two»** **three**");
+});
+
 it("takes a link off from any of its words, whatever its address holds, and never puts one link inside another", () => {
   expect(run(toggleLink, "see [the pl|an](https://a.example) now")).toBe("see «the plan» now");
   expect(run(toggleLink, "[a](x) and [the «plan» b](y)")).toBe("[a](x) and «the plan b»");

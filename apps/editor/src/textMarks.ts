@@ -62,6 +62,20 @@ function marked(text: string, part: Part, mark: TextMark): [Part, Part] | null {
   return null;
 }
 
+/** For words in the middle of a longer pair: what ends it before them and opens it again after them. Null when they stand in none. */
+function parted(state: EditorState, text: string, part: Part, mark: TextMark): ChangeSpec[] | null {
+  const line = state.doc.lineAt(part.from), c = (at: number) => text[at];
+  const pair = pairsIn(text, line.from, line.to, mark).find(([open, close]) => open.to <= part.from && close.from >= part.to);
+  if (!pair) return null;
+  const [open, close] = pair, sign = text.slice(open.from, open.to);
+  // Three together are two marks in one: which of them ends here is not for this to say.
+  if ([open, close].some((m) => c(m.from - 1) === sign[0] || c(m.to) === sign[0])) return null;
+  let { from, to } = part;
+  while (/\s/.test(c(from - 1) ?? "")) from--;
+  while (/\s/.test(c(to) ?? "")) to++;
+  return [from === open.to ? open : { from, insert: sign }, to === close.from ? close : { from: to, insert: sign }];
+}
+
 /** The same marks inside words that get them as a whole: they go, because a page would end the outer pair at the first of them. */
 function within(text: string, part: Part, mark: TextMark): Part[] {
   let { from, to } = part;
@@ -100,7 +114,7 @@ export const toggleMark = (mark: TextMark): StateCommand => ({ state, dispatch }
       }
       return range.empty ? { changes: { from: head, insert: sign + sign }, range: EditorSelection.cursor(head + n) } : { range };
     }
-    const off = parts.map((p) => marked(text, p, mark));
+    const off = parts.map((p): ChangeSpec[] | null => marked(text, p, mark) ?? parted(state, text, p, mark));
     const changes: ChangeSpec[] = off.every((m) => m)
       ? off.flatMap((m) => m ?? [])
       : parts.flatMap((p, i) => (off[i] ? [] : [{ from: p.from, insert: sign }, ...within(text, p, mark), { from: p.to, insert: sign }]));
