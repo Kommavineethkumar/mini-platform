@@ -450,6 +450,8 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
     // Resume: each runs or is queued once, at once
     t.host().background().resume();
     until("the held windows to run on resume", 30, || list(&t.env(), "fired").len() == 2).await;
+    // A firing is noted before what it leads to is written down, which on a busy computer can take a while.
+    until("the run and the item to be written down", 30, || !t.of("runs", "t-run").is_empty() && !t.of("queue", "t-wait").is_empty()).await;
     settle().await;
     assert_eq!(t.of("runs", "t-run").len(), 1);
     assert_eq!((t.of("runs", "t-wait").len(), t.of("queue", "t-wait").len()), (0, 1));
@@ -461,11 +463,11 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
     settle().await;
     assert_eq!(list(&t.env(), "fired").len(), 2);
     // a pause that runs out by itself releases what it held too, within a minute
-    t.host().background().pause_ms(1_500).await;
-    let e = t.entry("bt.run").await;
-    let n = e["nextAt"].as_i64().unwrap();
+    // (asked for before the pause: on a busy computer the pause could be over by the time the answer came)
+    let n = t.entry("bt.run").await["nextAt"].as_i64().unwrap();
+    let over = t.host().background().pause_ms(5_000).await;
     assert_eq!(t.host().run_schedules(n + 500).await, 0, "paused");
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    until("the pause to run out", 30, || now_ms() > over + 100).await;
     // A look now stands in for the minute tick. The host's own tick may have come just before it and left it nothing to run:
     // either way what the pause held runs, and once.
     t.host().run_schedules(now_ms()).await;

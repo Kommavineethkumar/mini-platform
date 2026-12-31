@@ -3223,6 +3223,30 @@ mod tests {
         g.iter().find(|ix| Arc::ptr_eq(&ix.apps, &apps) && ix.workspace == ctx.workspace && ix.project == ctx.project && ix.org == ctx.org).cloned()
     }
 
+    /// A call is checked before it reaches its app. When the app went in between, or is going, the worker never runs it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_let_in_before_its_app_was_removed_does_not_run() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let a = app("com.acme.notes", &["notes.list.v1"], user(), "file", true);
+        let run = || async { unless_removed(st, &a, Box::pin(async { Ok(1) })).await };
+        assert_eq!(run().await.unwrap_err().detail.unwrap()["reason"], "removed", "it was never there, or went");
+        st.store.app_upsert(&a).unwrap();
+        assert_eq!(run().await.unwrap(), 1);
+        st.removing.lock().unwrap().insert(a.id.clone());
+        assert_eq!(run().await.unwrap_err().detail.unwrap()["reason"], "removing");
+        st.removing.lock().unwrap().clear();
+
+        // The removal began between the look and the worker hearing of the call: it is given up, not left to outlive its app.
+        let (st2, id) = (st.clone(), a.id.clone());
+        let starting = Box::pin(async move {
+            st2.removing.lock().unwrap().insert(id);
+            std::future::pending::<MiniResult<()>>().await
+        });
+        let e = tokio::time::timeout(Duration::from_secs(5), unless_removed(st, &a, starting)).await.expect("the call outlived its app").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    }
+
     #[test]
     fn the_action_index_answers_exactly_what_the_scan_answered() {
         let (_d, h) = host();
