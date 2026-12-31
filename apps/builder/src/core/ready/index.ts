@@ -91,7 +91,7 @@ const LISTS: readonly ReadyApp[] = [
   { id: "contracts", name: "Suppliers and contracts", group: "Work", find: "vendors renewal cancel notice subscriptions agreement expiry", icon: "bank",
     text: "A list of our suppliers and contracts. Keep each supplier with who to call, and each contract with its cost a year, the day it renews, the days of notice and the signed papers. Work out the last day to cancel, show what to decide in the next 90 days, let me choose keep or cancel, and remind me a week before that day.",
     has: ["The last day to cancel each contract, worked out", "What to decide in the next 90 days, with reminders", "A page for each supplier with who to call"],
-    next: ["Show what we pay each month", "Move the date on a year when I keep a contract", "Add who in the team looks after each supplier"] },
+    next: ["Show what we pay each month", "Tell me two weeks before the last day to cancel", "Add who in the team looks after each supplier"] },
   { id: "rota", name: "Shift rota", group: "Team", find: "volunteers schedule roster staff hours shifts cover", icon: "clock",
     text: "A shift rota for my team. Keep each person with their phone and when they can work, and each shift with its start, hours and who has it. Show the next 7 days day by day, a month calendar, the shifts nobody has yet, and the hours each person has. Do not let one person have two shifts at the same time.",
     has: ["The next 7 days, copied to next week with one press", "Shifts that still need somebody", "The hours each person has"],

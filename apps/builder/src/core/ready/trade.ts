@@ -221,20 +221,20 @@ const contracts: ReadySpec = {
   },
   main: "contracts",
   views: {
-    next: { kind: "list", label: "To decide", about: "contracts to keep or cancel within 90 days, the soonest first", table: "contracts", keep: js("(r) => r.plan === \"Not decided\" && daysTo(cancelBy(r)) <= 90 && daysTo(r.renewsOn) >= 0"), search: js('(r) => [r.contract, nameOf("suppliers", r.supplier)]'),
+    next: { kind: "list", label: "To decide", about: "contracts to keep or cancel within 90 days, the soonest first", table: "contracts", keep: js("(r) => planOf(r) === \"Not decided\" && daysTo(cancelBy(r)) <= 90 && daysTo(renewsOn(r)) >= 0"), search: js('(r) => [r.contract, nameOf("suppliers", r.supplier)]'),
       sort: js("(a, b) => cancelBy(a).localeCompare(cancelBy(b))"), group: js('(r) => (daysTo(cancelBy(r)) < 0 ? "Too late to cancel" : daysTo(cancelBy(r)) <= 30 ? "Next 30 days" : "Next 90 days")'), empty: ["Nothing to decide now", "A contract shows here 90 days before the last day to cancel it."] },
-    contracts: { kind: "list", label: "Contracts", about: "every contract by the day it renews", table: "contracts", search: js('(r) => [r.contract, nameOf("suppliers", r.supplier), r.notes]'), filters: { Plan: js("(r) => r.plan") }, order: { Plan: ["Not decided", "Keep", "Cancel"] },
-      sort: js('byDate("renewsOn")'), empty: ["No contracts yet", "Add one with the day it renews and the days of notice."] },
+    contracts: { kind: "list", label: "Contracts", about: "every contract by the day it renews", table: "contracts", search: js('(r) => [r.contract, nameOf("suppliers", r.supplier), r.notes]'), filters: { Plan: js("(r) => planOf(r)") }, order: { Plan: ["Not decided", "Keep", "Cancel"] },
+      sort: js("(a, b) => renewsOn(a).localeCompare(renewsOn(b))"), empty: ["No contracts yet", "Add one with the day it renews and the days of notice."] },
     suppliers: { kind: "list", label: "Suppliers", about: "everyone you buy from and what they cost a year", table: "suppliers", search: js("(r) => [r.name, r.whatFor, r.contact, r.email, r.notes]"), sort: js('byName("name")'), empty: ["No suppliers yet", "Add who you buy from, then their contract."] },
   },
   show: {
     suppliers: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
-    contracts: { lead: js('(r) => (r.plan === "Not decided" ? leaf(cancelBy(r), daysTo(cancelBy(r)) <= 30) : mark("", nameOf("suppliers", r.supplier)))'), sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), daysTo(r.renewsOn) < 0 ? `renewed ${dateWords(r.renewsOn)}` : r.plan === "Cancel" ? `ends ${dateWords(r.renewsOn)}` : r.plan === "Keep" ? `renews ${dateWords(r.renewsOn)}` : `cancel by ${dateWords(cancelBy(r))}`)'),
-      tag: js('(r) => (daysTo(r.renewsOn) < 0 ? "Date has passed" : r.plan)'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
+    contracts: { lead: js('(r) => (planOf(r) === "Not decided" ? leaf(cancelBy(r), daysTo(cancelBy(r)) <= 30) : mark("", nameOf("suppliers", r.supplier)))'), sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), r.plan === "Cancel" ? `${daysTo(r.renewsOn) < 0 ? "ended" : "ends"} ${dateWords(r.renewsOn)}` : daysTo(renewsOn(r)) < 0 ? `renewed ${dateWords(r.renewsOn)}` : planOf(r) === "Keep" ? `renews ${dateWords(renewsOn(r))}` : `cancel by ${dateWords(cancelBy(r))}`)'),
+      tag: js('(r) => (daysTo(renewsOn(r)) < 0 ? "Date has passed" : planOf(r))'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
   },
   pages: {
-    suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js('byDate("renewsOn")'), empty: "No contract yet." }] },
-    contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], ["Renews", dateWords(r.renewsOn), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.yearlyCost === null ? [] : [["Costs", money(r.yearlyCost), "a year"]])]'),
+    suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js("(a, b) => renewsOn(a).localeCompare(renewsOn(b))"), empty: "No contract yet." }] },
+    contracts: { sub: js('(r) => nameOf("suppliers", r.supplier)'), quick: ["plan"], acts: js('(r) => (planOf(r) !== r.plan ? [["Keep it another year", { renewsOn: renewsOn(r) }]] : [])'), figures: js('(r) => [["Last day to cancel", dateWords(cancelBy(r)), daysTo(cancelBy(r)) < 0 ? "has passed" : count(daysTo(cancelBy(r)), "day left", "days left")], [r.plan === "Cancel" ? "Ends" : "Renews", dateWords(renewsOn(r)), r.daysOfNotice ? `${count(r.daysOfNotice, "day", "days")} of notice` : "no notice needed"], ...(r.yearlyCost === null ? [] : [["Costs", money(r.yearlyCost), "a year"]])]'),
       facts: [], texts: ["signedPaper", "notes"] },
   },
   tones: { "Date has passed": "hot" },
@@ -243,21 +243,33 @@ const contracts: ReadySpec = {
   const cost = total(rows("contracts").filter((r) => r.plan !== "Cancel"), (r) => r.yearlyCost);
   return line(count(rows("contracts").length, "contract", "contracts"), cost > 0 && \`\${money(cost)} a year\`);
 }`),
-  helpers: js(`/** The last day to say no: the day it renews less the days of notice. */
+  // A contract that is kept goes on by itself, so nothing is written on its day: nobody may have the app open then. What is kept is the day
+  // the decision was for. `renewsOn` reads the next one from it, and a new decision is written with that day (`after`).
+  helpers: js(`/** The day it renews next. One that was kept goes on a year at a time, and one from a 29 February comes back to that day. */
+function renewsOn(r) {
+  if (r.plan !== "Keep" || r.renewsOn >= today()) return r.renewsOn;
+  const [y, m, d] = r.renewsOn.split("-").map(Number), on = (year) => dayOf(new Date(year, m - 1, Math.min(d, new Date(year, m, 0).getDate())));
+  const now = asDate(today()).getFullYear();
+  return on(now) >= today() && now > y ? on(now) : on(Math.max(now, y) + 1);
+}
+/** One that was kept is to decide again once the last day to cancel comes near. */
+const planOf = (r) => (r.plan === "Keep" && renewsOn(r) !== r.renewsOn && daysTo(cancelBy(r)) <= 90 ? "Not decided" : r.plan);
+/** The last day to say no: the day it renews less the days of notice. */
 function cancelBy(r) {
-  const d = asDate(r.renewsOn);
+  const d = asDate(renewsOn(r));
   d.setDate(d.getDate() - (r.daysOfNotice || 0));
   return dayOf(d);
 }`),
   fresh: { contracts: js("() => ({ daysOfNotice: 30 })") },
+  after: { contracts: js("(v, was) => (v.plan && was.plan && v.plan !== was.plan && (v.renewsOn ?? was.renewsOn) === was.renewsOn && renewsOn(was) !== was.renewsOn ? { renewsOn: renewsOn(was) } : {})") },
   check: { contracts: js('(v) => (v.daysOfNotice < 0 || v.daysOfNotice > 730 ? "Give the days of notice as a number up to 730." : "")') },
   widget: js(`(own) => {
-  const next = own("contracts").filter((r) => r.plan === "Not decided" && r.renewsOn >= today()).sort((a, b) => cancelBy(a).localeCompare(cancelBy(b)));
+  const next = own("contracts").filter((r) => planOf(r) === "Not decided" && renewsOn(r) >= today()).sort((a, b) => cancelBy(a).localeCompare(cancelBy(b)));
   return next.length
     ? { label: "Last day to cancel", items: next.map((r) => glance(r.contract, nameOf("suppliers", r.supplier), cancelBy(r), "contracts", r.id)) }
     : { label: "Contracts", value: String(own("contracts").length), caption: "Nothing to decide" };
 }`),
-  reminders: js(`(own) => own("contracts").filter((r) => r.plan === "Not decided").map((r) => {
+  reminders: js(`(own) => own("contracts").filter((r) => r.plan === "Not decided" || renewsOn(r) !== r.renewsOn).map((r) => {
   const week = asDate(cancelBy(r));
   week.setDate(week.getDate() - 7);
   return { date: dayOf(week), set: r.updatedAt, text: \`\${line(r.contract, nameOf("suppliers", r.supplier))}: the last day to cancel is \${dateWords(cancelBy(r))}\` };
@@ -280,8 +292,8 @@ function cancelBy(r) {
   plan: {
     who: "Someone who looks after what a small business, club or home pays for on a contract.",
     features: ["Add, edit and remove suppliers and contracts, with Undo", "See which contracts to keep or cancel soon, with the last day to cancel", "Open a contract to decide, read its dates and keep the signed papers with it", "Open a supplier for who to call and all their contracts", "Search everything, and filter by what was decided"],
-    rules: ["The last day to cancel: the day it renews less the days of notice", "To decide: not decided, with that day within 90 days", "The cost a year leaves out what will be cancelled"],
-    widget: "the last days to cancel, soonest first", doneWhen: ["A contract that renews in 40 days with 30 days of notice says 10 days left to cancel"],
+    rules: ["The last day to cancel: the day it renews less the days of notice", "To decide: not decided, with that day within 90 days", "A contract that is kept goes on a year after the day it renews, and is to decide again when the next last day to cancel comes near", "The cost a year leaves out what will be cancelled"],
+    widget: "the last days to cancel, soonest first", doneWhen: ["A contract that renews in 40 days with 30 days of notice says 10 days left to cancel", "Setting a contract whose date has passed to Keep moves it to the next year"],
   },
 };
 
