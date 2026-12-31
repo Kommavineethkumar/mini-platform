@@ -163,6 +163,15 @@ describe("with a car", () => {
     await press("Save changes", top());
     expect(rows()[0]).toContain("377 days left · 5 Jan 2028");
   });
+  it("keeps the end of the month when it goes on by half a year twice", async () => {
+    await mount();
+    await press("Road tax"); await type("Last day", "2027-08-31");
+    await press("6 months on", top()); expect(field("Last day").value).toBe("2028-02-29");
+    await press("6 months on", top()); expect(field("Last day").value).toBe("2028-08-31");
+    await press("1 year on", top()); expect(field("Last day").value).toBe("2029-08-31");
+    // Another day that is typed is where it goes on from.
+    await type("Last day", "2028-02-29"); await press("6 months on", top()); expect(field("Last day").value).toBe("2028-08-29");
+  });
   it("offers the odometer for a service, not for insurance", async () => {
     await mount();
     await press("Next service");
