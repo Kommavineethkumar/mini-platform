@@ -26,9 +26,9 @@ export function totalWaiting(c: QueueCounts): number {
   return QUEUE_KINDS.reduce((n, k) => n + c[k], 0);
 }
 
-/** The line under the title. While other kinds wait too, it says how many of them the list shows: "1 listing of 5 waiting." Requests to rejoin a project are read separately, so until they are known it never says "nothing". */
-export function waitingLine(c: QueueCounts, project: "known" | "checking" | "failed" = "known", shown?: QueueKind): string {
-  const n = totalWaiting(c), part = shown && c[shown] > 0 && c[shown] < n ? `${plural(c[shown], ...KIND_NOUN[shown])} of ` : "";
+/** The line under the title. While other kinds wait too, it says how many of them the list shows: "1 listing of 5 waiting." Requests to rejoin a project are read separately, so until they are known it never says "nothing". `beside`: how many people ask to join a workspace, who stand beside the queue. */
+export function waitingLine(c: QueueCounts, project: "known" | "checking" | "failed" = "known", shown?: QueueKind, beside = 0): string {
+  const n = totalWaiting(c) + beside, part = shown && c[shown] > 0 && c[shown] < n ? `${plural(c[shown], ...KIND_NOUN[shown])} of ` : "";
   const words = n > 0 ? `${part}${n} waiting.` : "";
   if (project === "failed") return `${words} Requests to rejoin a project could not be checked.`.trim();
   return words || (project === "checking" ? "Checking what is waiting…" : "Nothing waiting.");

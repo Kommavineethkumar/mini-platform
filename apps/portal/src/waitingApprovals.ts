@@ -5,9 +5,12 @@ import { jointTitle, jointToDecide, listingTitle, oldestFirst, pendingDevices, r
 import { can } from "./perms";
 import type { JointRun } from "./jointRun";
 import type { AgentRequest, Device, Listing } from "./types";
+import { workspaceAccess, type AccessRequest } from "./workspaceAccess";
 
 export interface WaitingApprovals {
   agent: AgentRequest[]; listings: Listing[]; devices: Device[]; joint: JointRun[]; project: api.ProjectAccessToDecide[];
+  /** People who ask to join a workspace. On the Approvals page they stand above the queue, not in it. */
+  workspace: AccessRequest[];
   /** The kinds that could not be read just now. */
   failed: QueueKind[];
 }
@@ -17,18 +20,20 @@ export async function readWaiting(org: string, account: string, role: string): P
   const failed: QueueKind[] = [];
   const some = async <T>(kind: QueueKind, read: () => Promise<T[]>): Promise<T[]> => { try { return await read(); } catch { failed.push(kind); return []; } };
   const manage = can(role, "members.manage");
-  const [agent, listings, devices, joint, project] = await Promise.all([
+  const [agent, listings, devices, joint, project, workspace] = await Promise.all([
     some("agent", () => api.agentRequests(org, "pending")), some("listings", () => api.pendingListings(org)),
     manage ? some("devices", () => api.devices(org)) : [], some("joint", () => api.jointRuns(account, org)), some("project", () => api.projectAccessToDecide(org, account)),
+    // The page says itself when these cannot be read, and an older Portal has none.
+    workspaceAccess(account, org).then((a) => a.toDecide, () => []),
   ]);
-  return { agent, listings, devices: pendingDevices(devices, manage), joint: jointToDecide(joint), project, failed };
+  return { agent, listings, devices: pendingDevices(devices, manage), joint: jointToDecide(joint), project, workspace, failed };
 }
 
 export const waitingCounts = (w: WaitingApprovals): QueueCounts =>
   ({ agent: w.agent.length, listings: w.listings.length, devices: w.devices.length, joint: w.joint.length, project: w.project.length });
 
 /** The one number: everything that waits, of every kind. */
-export const waitingTotal = (w: WaitingApprovals): number => totalWaiting(waitingCounts(w));
+export const waitingTotal = (w: WaitingApprovals): number => totalWaiting(waitingCounts(w)) + w.workspace.length;
 
 /** What waits, one plain line each: who, and what they asked for. The longest waiting first. */
 export function waitingLines(w: WaitingApprovals, nameOf: (id: string) => string): string[] {
@@ -37,6 +42,7 @@ export function waitingLines(w: WaitingApprovals, nameOf: (id: string) => string
     ...w.listings.map((l) => ({ at: l.requestedAt, text: `${requesterName(l, nameOf)} wants to add ${listingTitle(l)} to the catalog` })),
     ...w.devices.map((d) => ({ at: d.createdAt, text: `${d.ownerName ?? nameOf(d.userId)} wants to use a new device, ${d.name}` })),
     ...w.project.map((r) => ({ at: r.createdAt, text: `${r.requester} wants back into ${r.projectName}` })),
+    ...w.workspace.map((r) => ({ at: r.createdAt, text: `${r.requester} wants to join ${r.workspaceName}` })),
     ...w.joint.map((r) => ({ text: `A run with partners: ${jointTitle(r)}` })),
   ];
   return oldestFirst(rows, (r) => r.at).map((r) => r.text);

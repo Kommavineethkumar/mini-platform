@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WaitingApprovals } from "./waitingApprovals";
 
-const fx = vi.hoisted(() => ({ island: vi.fn(), devices: vi.fn(), failJoint: false }));
+const fx = vi.hoisted(() => ({ island: vi.fn(), devices: vi.fn(), failJoint: false, joining: undefined as unknown[] | undefined }));
 const now = 1_700_000_000_000;
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
@@ -17,6 +17,7 @@ vi.mock("./portal", async (orig) => ({
   jointRuns: async () => { if (fx.failJoint) throw new Error("no such route"); return []; },
   projectAccessToDecide: async () => [{ id: "p1", projectId: "p", projectName: "Launch", requester: "Kofi", requesterId: "u2", createdAt: now - 10 }],
 }));
+vi.mock("./workspaceAccess", () => ({ workspaceAccess: async () => { if (!fx.joining) throw new Error("no such route"); return { available: [], mine: [], toDecide: fx.joining }; } }));
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   return { ...real, hostStatus: async () => ({}), mini: { on: () => () => {}, visible: true, onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {}, ui: { island: fx.island } } };
@@ -27,7 +28,7 @@ const { readWaiting, waitingLines, waitingTotal } = await import("./waitingAppro
 const { ApprovalsRow } = await import("./sections/WhatNeedsMe");
 
 const root = document.createElement("div");
-beforeEach(() => { document.body.append(root); fx.failJoint = false; fx.devices.mockReset().mockResolvedValue([{ id: "d1", userId: "u3", ownerName: "Ada", name: "MacBook", status: "pending", createdAt: now - 5 }, { id: "d2", status: "approved" }]); });
+beforeEach(() => { document.body.append(root); fx.failJoint = false; fx.joining = undefined; fx.devices.mockReset().mockResolvedValue([{ id: "d1", userId: "u3", ownerName: "Ada", name: "MacBook", status: "pending", createdAt: now - 5 }, { id: "d2", status: "approved" }]); });
 afterEach(() => { act(() => render(null, root)); root.remove(); fx.island.mockClear(); });
 
 it("the badge and the topbar count every kind that waits, as the Approvals page does", async () => {
@@ -36,6 +37,13 @@ it("the badge and the topbar count every kind that waits, as the Approvals page 
   act(() => render(<Boot />, root));
   await vi.waitFor(() => expect(badges).toMatchObject({ approvals: 5, devices: 1, catalog: 0, members: 3 }));
   expect(fx.island).toHaveBeenLastCalledWith("admin", "5 approvals");
+});
+
+it("counts and names whoever asks to join a workspace, who stands beside the queue", async () => {
+  fx.joining = [{ id: "w1", workspaceId: "ws", workspaceName: "Design", requester: "Ola", requesterId: "u9", createdAt: now - 20 }];
+  const w = await readWaiting("acme", "acct", "admin");
+  expect(waitingTotal(w)).toBe(6);
+  expect(waitingLines(w, () => "Someone")[0]).toBe("Ola wants to join Design");
 });
 
 it("leaves out a kind that cannot be read and names it, and never reads devices for someone who cannot decide on them", async () => {
@@ -55,7 +63,7 @@ it("says who and what for the two that waited longest, then how many more", asyn
 });
 
 it("with one or two waiting there is no more to count, and with no words only the count shows", () => {
-  const one: WaitingApprovals = { agent: [{ id: "a", userId: "u1", summary: "Send the invoice", createdAt: 1 } as never], listings: [], devices: [], joint: [], project: [], failed: [] };
+  const one: WaitingApprovals = { agent: [{ id: "a", userId: "u1", summary: "Send the invoice", createdAt: 1 } as never], listings: [], devices: [], joint: [], project: [], workspace: [], failed: [] };
   act(() => render(<ul><ApprovalsRow count={1} lines={waitingLines(one, () => "Mina")} /></ul>, root));
   expect([...root.querySelectorAll(".pt-need-body > *")].map((e) => e.textContent)).toEqual(["1 approval is waiting", "Mina's agent: Send the invoice"]);
   act(() => render(<ul><ApprovalsRow count={7} /></ul>, root));
