@@ -30,6 +30,7 @@ import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, sn
 import { homeRequests } from "../state/homeShown";
 import { entries } from "../state/sidebar";
 import { requestRowKeys } from "../state/attention";
+import { askedIn, inWords } from "../state/askedIn";
 import { keyOf } from "../state/sidebarModel";
 import { onScreenKeys } from "../state/threadModel";
 import { columnSlots, sidePanelOf } from "../state/layout";
@@ -254,7 +255,9 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       const soon = cells && !seen.reduced ? expiryText(now, r.expiresAt) : undefined;
       // Tide: only the press moves focus; nothing is answered and the toast stays (frame/tideAskGoTo.ts).
       const goTo = go ? [{ label: go.label, kind: "ghost" as const, run: () => { askGoToPress(r.id); } }] : [];
-      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? "", r === front ? more : ""].filter(Boolean).join(" · ");
+      // Which of the Agent's chats or bots asks: several can at once (state/askedIn.ts).
+      const from = seen.reduced ? "" : inWords(askedIn(r, side, now)).replace(/^i/, "I");
+      const line2 = [from, sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? "", r === front ? more : ""].filter(Boolean).join(" · ");
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
@@ -793,7 +796,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         }}>Choose for how long…</Button>}
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
-      <ApprovalCardBody card={saysTeamPlace(card, r, contexts.value)} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
+      <ApprovalCardBody card={saysTeamPlace(card, r, contexts.value)} from={askedIn(r)} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

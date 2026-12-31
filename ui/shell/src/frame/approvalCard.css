@@ -6,6 +6,7 @@
 
 .ac-top { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }
 .ac-who { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.ac-from { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 /* A guest (TRUST-HOST.md Part 5): the violet ring and badge the kit's approval card gives a guest; the ink stays --ink2 on the
    private wash, since --private is a fill. */
 .approval-card.guest { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-shadow); }

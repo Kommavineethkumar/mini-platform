@@ -13,6 +13,7 @@
 // opens the full card. Under "Requests wait for an answer" (labs.tidesnooze) it also offers Snooze, which only takes the
 // request's toast away for a while, as everywhere else; the row stays. While someone else may be looking (Glance-safe)
 // a row says only who is asking and offers Review. Nothing here answers, hides, snoozes or times a request by itself.
+import { askedIn, inWords } from "../state/askedIn";
 import { agentAskerName } from "../state/requestLapsed";
 import type { ApprovalRequest } from "@mini/types";
 import { Button, Icon } from "@mini/kit";
@@ -68,7 +69,8 @@ export function askerName(a: ApprovalRequest["actor"]): string {
 /** The small line under a request: who and what kind (or only the kind while someone else may be looking), how long it
  *  has waited, and when it expires once that is near. */
 export function askMeta(r: ApprovalRequest, now: number, reduced: boolean, kindOnly?: string): string {
-  const who = reduced ? kindOnly ?? "" : `${askerName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+  const from = reduced ? "" : inWords(askedIn(r, undefined, now));
+  const who = reduced ? kindOnly ?? "" : `${askerName(r.actor)}${from && ` ${from}`} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
   const soon = reduced ? undefined : expiryText(now, r.expiresAt);
   return [who, waitText(now - asMs(r.createdAt)), soon ?? ""].filter(Boolean).join(" · ");
 }

@@ -1,6 +1,7 @@
 // The approval card (TRUST-SPEC.md section 5): one card for every request, four cells in a fixed order (What, Where,
 // Cost, Undo), a risk edge with a word, the exact thing in a preview, and only the buttons the matrix allows.
 // The card never takes focus by itself; the review dialog does, and puts it on Don't allow at high risk.
+import { inWords } from "../state/askedIn";
 import "./approvalCard.css";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
@@ -355,7 +356,7 @@ export function CardWarnings({ card }: { card: ApprovalCard }) {
  * `places`: the notes and files the Agent had put each marked value into, with an Open for each (Labs Stain on, round one
  * hundred and sixteen).
  */
-export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, places }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines; places?: StainPlacesOnCard }) {
+export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, places, from }: { card: ApprovalCard; /** The chat or bot that asks (state/askedIn.ts). */ from?: string; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines; places?: StainPlacesOnCard }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -363,6 +364,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, pla
     <div class={`approval-card risk-${card.risk}${card.who.kind === "external" ? " guest" : ""}`} role="group" aria-label={card.title} data-mini-approval="">
       <div class="ac-top">
         <span class={`ac-who ${card.who.kind}`}>{who}</span>
+        {from && <span class="ac-from">{inWords(from)}</span>}
         {riskLabel && <span class="ac-class">{riskLabel}</span>}
         <span style={{ flex: 1 }} />
         <span class={`ac-risk ${card.risk}`}>{RISK_WORD[card.risk]}</span>

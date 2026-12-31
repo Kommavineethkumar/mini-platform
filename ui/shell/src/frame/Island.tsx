@@ -1,6 +1,7 @@
 // The shell's built-in island (S5, CONTRACT § 5 and § 3.11): the presenter of last resort. It shows the same ordered activities the
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
+import { askedIn, inWords } from "../state/askedIn";
 import { useMemo, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope } from "@mini/kit";
@@ -224,6 +225,8 @@ function Card() {
    *  be looking, as the text above). It only shows; the row's buttons are the same. */
   const stainLab = stainLabOn.value;
   const stainOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : requestStainHint(r, stainLab));
+  /** Which of the Agent's chats or bots asks (state/askedIn.ts). */
+  const fromText = (r: ApprovalRequest) => { const from = inWords(askedIn(r)); return from ? <span class="muted"> {from}</span> : null; };
   const soonText = (r: { expiresAt?: number | null }) => {
     const soon = labTide.value ? expiryText(Date.now(), r.expiresAt) : undefined;
     return soon ? <span class="muted"> · {soon}</span> : null;
@@ -253,7 +256,7 @@ function Card() {
           <div class="isl-need" key={r.id} data-tide-answer={quick ? "" : undefined}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="isl-need-body">
-              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}{away && <span class="muted"> · Snoozed</span>}</span>
+              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && fromText(r)}{!seen.reduced && soonText(r)}{away && <span class="muted"> · Snoozed</span>}</span>
               {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
               {hint && <IslandStainCopies r={r} />}
