@@ -288,6 +288,21 @@ describe("Comments to the Agent, switched on", () => {
     expect(pill()).toBeNull();
   });
 
+  it("sending the queue leaves what another pane queued since this one read it", async () => {
+    await mount(true);
+    await enterComments();
+    const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me"), saved = () => readQueue(kv.store.get(key)).map((a) => a.text);
+    await comment(150, 120, "Bigger", { metaKey: true });
+    const theirs = enqueue(readQueue(kv.store.get(key)), { shape: HEADING, kind: "text", label: "Event heading", rect: { x: 100, y: 100, w: 200, h: 40 } }, "From the other pane", "peer", 2);
+    await kv.set(key, storedQueue(must(theirs)));
+    await click(pill());
+    await click(button("Send 1 checked to the Agent"));
+    expect(launched().params.prompt).toContain("Bigger");
+    await tick();
+    expect(saved()).toEqual(["From the other pane"]);
+    expect(pill()?.textContent).toBe("1 annotation");
+  });
+
   it.each(["competing pane", "uncertain receipt", "full queue"] as const)("keeps private Canvas annotations during a %s", async race => {
     await mount(true);
     await enterComments();
