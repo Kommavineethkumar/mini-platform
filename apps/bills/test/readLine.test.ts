@@ -46,7 +46,7 @@ describe("a bill in one line", () => {
     ["Rent 1200 first of the month", { name: "Rent", amount: 1200, howOften: "1 month", next: "2027-01-01" }],
     ["Cleaner 60 on fridays", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
     ["Cleaner 60 every fri", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
-    ["Council tax 140 for 10 months", { name: "Council tax for 10 months", amount: 140, howOften: "1 month", next: "2027-01-24" }],
+    ["Council tax 140 for 10 months", { name: "Council tax", amount: 140, howOften: "1 month", next: "2027-01-24", ends: "2027-10-24" }],
     ["Loan 250 until June 2027", { name: "Loan until June 2027", amount: 250, howOften: "1 month", next: "2027-01-24" }],
   ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
   it("takes the day after “until” for its end, never for the next payment", () => {
@@ -57,6 +57,26 @@ describe("a bill in one line", () => {
     expect(r.ok && readingText(r)).toBe("every month, next on 24 January 2027, until 31 December 2027");
     expect(help("Loan 250 until 30 feb 2027")).toBe("Write a day that is in the calendar, like 5 March.");
     expect(help("Loan 250 on 5 june until 3 jan")).toBe("It ends before its next payment, on 5 June 2027. Write a later end, or the day of the next payment.");
+  });
+  it("ends after as many payments, or as long, as the line says", () => {
+    const on = (line: string, today = TODAY) => { const r = readBillLine(line, USD, today); if (!r.ok) throw new Error(r.help); return paymentsIn(newBill("b", r.bill, USD, today), today, "2032-12-31").map((p) => p.date); };
+    expect(on("Loan 250 on the 31st for 12 payments")).toHaveLength(12); expect(on("Loan 250 on the 31st for 12 payments").at(-1)).toBe("2027-11-30");
+    expect(on("Loan 250 for 12 months", "2026-12-31")).toEqual(["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30", "2027-05-31", "2027-06-30", "2027-07-31", "2027-08-31", "2027-09-30", "2027-10-31", "2027-11-30", "2027-12-31"]);
+    expect(on("Course 40 every 2 weeks for three months from 5 jan")).toEqual(["2027-01-05", "2027-01-19", "2027-02-02", "2027-02-16", "2027-03-02", "2027-03-16", "2027-03-30"]);
+    expect(on("Sofa 90 monthly on the 5th for 3 instalments")).toEqual(["2027-01-05", "2027-02-05", "2027-03-05"]);
+    expect(bill("Music 10 free for 3 months")).not.toHaveProperty("ends");
+  });
+  it("knows more ways to say how often", () => {
+    const often = (line: string) => { const b = bill(line); return [b.name, b.howOften]; };
+    expect(["Milk 2 every day", "Milk 2 a day", "Paper 1 per day"].map(often)).toEqual([["Milk", "1 day"], ["Milk", "1 day"], ["Paper", "1 day"]]);
+    expect(["Tax 80 semi-annually", "Tax 80 biannual", "Magazine 5 every five weeks", "Water 60 every one month"].map(often)).toEqual([["Tax", "6 month"], ["Tax", "6 month"], ["Magazine", "5 week"], ["Water", "1 month"]]);
+    expect(bill("Rent 900 end of month")).toMatchObject({ name: "Rent", next: "2026-12-31" }); expect(bill("Rent 900 on the first")).toMatchObject({ name: "Rent", next: "2027-01-01" });
+    expect(bill("Rent 900 on the first floor")).toMatchObject({ name: "Rent on the first floor" });
+  });
+  it("asks instead of taking for every month what is not, and never takes the number of payments for the amount", () => {
+    expect(help("Lunch 8 every weekday")).toContain("weekends");
+    for (const s of ["Loan 250 x 12", "Loan 12 x 250", "Loan $250 x12"]) expect(help(s), s).toBe("Write what one payment is, and how many there are like “for 12 payments”.");
+    expect(bill("Xbox 2x controller 15")).toMatchObject({ name: "Xbox 2x controller", amount: 15 });
   });
   it("leaves words alone that only look like a day", () => {
     expect(bill("Sun cream club 20")).toMatchObject({ name: "Sun cream club", howOften: "1 month" });
