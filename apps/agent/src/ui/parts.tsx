@@ -1297,11 +1297,16 @@ export interface RunActor { name: string; face: ComponentChildren; line: string 
  */
 /** A run in the chat that draws its own streamed tokens: it listens to just this run (`subscribeRun`), so a token redraws
  * this message and not the thread, the chat list or the composer around it. */
-export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function LiveRunBody(props: { runId: string; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+  const { runId, c, ...rest } = props;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => c.subscribeRun(runId, () => redraw(undefined)), [c, runId]);
   const run = c.state.runs[runId];
-  return run ? <RunBody run={run} c={c} {...rest} /> : null;
+  // Drawn again with the props it had: by a token of its own, not by the thread, which draws it for every other change.
+  const drawn = useRef<{ props: unknown; run?: Run }>({ props: undefined });
+  const wordsOnly = drawn.current.props === props && !!run && drawn.current.run?.steps === run.steps && drawn.current.run.status === run.status;
+  drawn.current = { props, run };
+  return run ? <RunBody run={run} c={c} {...rest} wordsOnly={wordsOnly} /> : null;
 }
 
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
@@ -1420,8 +1425,18 @@ function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boo
   return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
 }
 
-export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, undo, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, undo, shareAnswer, wordsOnly }: { run: Run; c: Controller; compact?: boolean; by?: RunActor; /** Only the words it is writing changed since it was drawn last. */ wordsOnly?: boolean } & RunHooks) {
   const groups = groupSegments(run);
+  // A token leaves the steps as they are: each block is the one drawn before, or a run of some hundred steps would draw them all on every frame.
+  const blocks = useRef(new Map<number, { steps: Step[]; block: ComponentChildren }>());
+  if (!wordsOnly) blocks.current.clear();
+  const stepsBlock = (at: number, steps: Step[], draw: () => ComponentChildren) => {
+    const was = blocks.current.get(at);
+    if (was && was.steps.length === steps.length && was.steps.every((x, i) => x === steps[i])) return was.block;
+    const block = draw();
+    blocks.current.set(at, { steps, block });
+    return block;
+  };
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
   const waiting = run.steps.find((s) => s.status === "waiting");
@@ -1477,7 +1492,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
             ? <FlowingReply text={run.comparing ? withoutBlock(g.text, true) : g.text} writing={run.status === "running" && i === groups.length - 1} />
             // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
             : <ReplyWithTable run={run} text={run.comparing ? withoutBlock(g.text, false) : g.text} c={c} words={(t) => <ZoomedReply text={t} />} />}</div>
-        ) : (
+        ) : stepsBlock(i, g.steps, () => (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
@@ -1487,7 +1502,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
             {/* The card of a list of changes says that they were made, or that the person said no. */}
             <AnsweredLines lines={g.steps.flatMap((st) => (st.together ? [] : answeredLine(st) ?? []))} />
           </>
-        ),
+        )),
       )}
       <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
