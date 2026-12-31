@@ -12,11 +12,16 @@
 //! Whenever the mapped header differs from the last `PRAGMA data_version`-verified header (or if `-shm`
 //! is not mapped/initialized), the caller falls back to `PRAGMA data_version` and only caches the new
 //! header if it did not change across the `PRAGMA` check, preserving exact linearizable coherence.
+//!
+//! A file opened here is not closed before the database is. SQLite's locks belong to the process: closing any descriptor of
+//! the file lets go of all of them, and then another program that opens the database takes it for unused and empties the index
+//! under this one, with the saves in it (<https://www.sqlite.org/howtocorrupt.html>, 2.2).
 
 #[cfg(unix)]
 mod unix_impl {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
+    use std::fs::File;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{fence, AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
     use std::sync::Mutex;
@@ -30,6 +35,8 @@ mod unix_impl {
         map_ptr: AtomicPtr<u8>,
         /// Retired mappings kept alive until `Drop` so concurrent lock-free readers never see unmapped pages.
         retired: Mutex<Vec<usize>>,
+        /// The `-shm` files opened so far, the one in use last. See the note on closing above.
+        files: Mutex<Vec<File>>,
         /// Serializes `mmap` setup and seqlock header publication.
         update_lock: Mutex<()>,
         /// Seqlock protecting `verified` + `valid` (odd = write in progress).
@@ -69,6 +76,7 @@ mod unix_impl {
                 shm_path: PathBuf::from(shm_os),
                 map_ptr: AtomicPtr::new(std::ptr::null_mut()),
                 retired: Mutex::new(Vec::new()),
+                files: Mutex::new(Vec::new()),
                 update_lock: Mutex::new(()),
                 seq: AtomicU64::new(0),
                 valid: AtomicBool::new(false),
@@ -88,43 +96,33 @@ mod unix_impl {
             if !again.is_null() {
                 return again;
             }
-            let ptr = Self::mmap_shm(&self.shm_path);
+            let ptr = self.mmap_shm();
             if !ptr.is_null() {
                 self.map_ptr.store(ptr, Ordering::Release);
             }
             ptr
         }
 
-        fn mmap_shm(path: &Path) -> *mut u8 {
-            let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
-                return std::ptr::null_mut();
+        fn mmap_shm(&self) -> *mut u8 {
+            let mut files = self.files.lock().unwrap_or_else(|p| p.into_inner());
+            let same = |f: &File| {
+                let (Ok(open), Ok(there)) = (f.metadata(), std::fs::metadata(&self.shm_path)) else { return false };
+                (open.dev(), open.ino()) == (there.dev(), there.ino())
             };
-            unsafe {
-                let fd = libc::open(cpath.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
-                if fd < 0 {
-                    return std::ptr::null_mut();
-                }
-                let mut st: libc::stat = std::mem::zeroed();
-                let ok = libc::fstat(fd, &mut st) == 0 && st.st_size >= WALINDEX_MAP_BYTES as libc::off_t;
-                let ptr = if ok {
-                    let mapped = libc::mmap(
-                        std::ptr::null_mut(),
-                        WALINDEX_MAP_BYTES,
-                        libc::PROT_READ,
-                        libc::MAP_SHARED,
-                        fd,
-                        0,
-                    );
-                    if mapped == libc::MAP_FAILED {
-                        std::ptr::null_mut()
-                    } else {
-                        mapped.cast::<u8>()
-                    }
-                } else {
-                    std::ptr::null_mut()
-                };
-                libc::close(fd);
-                ptr
+            if !files.last().is_some_and(same) {
+                let Ok(file) = File::open(&self.shm_path) else { return std::ptr::null_mut() };
+                files.push(file);
+            }
+            let Some(file) = files.last() else { return std::ptr::null_mut() };
+            if !file.metadata().is_ok_and(|m| m.len() >= WALINDEX_MAP_BYTES as u64) {
+                return std::ptr::null_mut();
+            }
+            // SAFETY: a new read-only mapping of an open file that is at least this long.
+            let mapped = unsafe { libc::mmap(std::ptr::null_mut(), WALINDEX_MAP_BYTES, libc::PROT_READ, libc::MAP_SHARED, file.as_raw_fd(), 0) };
+            if mapped == libc::MAP_FAILED {
+                std::ptr::null_mut()
+            } else {
+                mapped.cast::<u8>()
             }
         }
 
@@ -207,7 +205,7 @@ mod unix_impl {
                     retired.push(old as usize);
                 }
             }
-            let fresh = Self::mmap_shm(&self.shm_path);
+            let fresh = self.mmap_shm();
             if !fresh.is_null() {
                 self.map_ptr.store(fresh, Ordering::Release);
             }

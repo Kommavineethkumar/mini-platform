@@ -267,3 +267,54 @@ fn a_file_that_is_no_database_is_refused_with_its_reason_and_stays() {
     assert_eq!(e.detail.unwrap()["reason"], "database_damaged");
     assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 8192]);
 }
+
+/// The other program of the test below: it opens the database, looks, and closes it, as `mini doctor` does.
+#[test]
+fn another_program_looks() {
+    let Ok(path) = std::env::var("MINI_LOOK_TEST_DB") else { return };
+    let conn = Connection::open(path).unwrap();
+    let seen = conn.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get::<_, i64>(0));
+    println!("LOOKED {seen:?}");
+}
+
+fn look_from_another_program(path: &Path) {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "durability_tests::another_program_looks", "--nocapture"])
+        .env("MINI_LOOK_TEST_DB", path)
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("LOOKED"), "{out:?}");
+}
+
+/// Another program may only start the journal's index (`-shm`) again when nobody has it open. Mini's own look at that file
+/// must not let go of the lock that says so.
+#[test]
+fn a_program_that_looks_during_a_save_takes_no_earlier_save_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mini.db");
+    let s = Store::open(&path).unwrap();
+    for n in 0..20 {
+        s.kv_set(NS, &format!("n{n:02}"), &json!("x".repeat(3000))).unwrap();
+    }
+    for round in 0..2 {
+        {
+            let mut conn = s.conn();
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+            tx.execute("INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, '1', 5)", params![NS, format!("later{round}")]).unwrap();
+            look_from_another_program(&path);
+            tx.commit().unwrap();
+        }
+        assert_eq!(saves(&path), 21 + round);
+        assert_eq!(s.kv_list(NS, "").unwrap().len() as i64, 21 + round);
+        // This looks at the index afresh.
+        s.checkpoint().unwrap();
+        for n in 0..20 {
+            s.kv_set(NS, &format!("n{n:02}"), &json!("y".repeat(3000))).unwrap();
+        }
+    }
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    for n in 0..20 {
+        assert_eq!(s.kv_get(NS, &format!("n{n:02}")).unwrap(), Some(json!("y".repeat(3000))));
+    }
+}
