@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The ready-made apps for one person, used on days that go otherwise than planned (readyHands.ts).
 import { afterEach, expect, it, vi } from "vitest";
+import notices from "../src/core/ready/pages/notices";
 import price from "../src/core/ready/pages/price";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
@@ -64,3 +65,13 @@ it("Room planner: what is said to overlap can be pressed in another layout too, 
   by.every("#notes button")[0]?.click();
   expect(by.text("#chosen-is")).toBe("Box x");
 }, { "app:rooms": [ROOM] }));
+it("Notices: one that is over can be corrected", async () => {
+  on("2026-12-31T10:00:00");
+  await use(notices, async (by) => {
+    const old = by.kept.notices!.add({ title: "Partty", until: "2026-12-20", round: 1 });
+    await by.open("notices", old.id);
+    await by.press("Change Partty");
+    await by.fill({ title: "Party" });
+    expect(by.kept.notices!.get(old.id)).toMatchObject({ title: "Party", until: "2026-12-20" });
+  });
+});

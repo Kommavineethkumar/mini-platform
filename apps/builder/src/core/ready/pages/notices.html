@@ -64,7 +64,7 @@ const MOMENTS = { notices: { until: "date" } };
 const CHECK = {
   notices: (v) => {
     const all = choices(v);
-    return v.answers && all.length < 2 ? "Write two answers or more, with commas between them. Leave it empty when nobody has to answer." : all.length > 8 ? "Eight answers are enough. Take some away." : v.until && v.until < today() ? "That day is over already. Leave it empty when the notice should stay." : "";
+    return v.answers && all.length < 2 ? "Write two answers or more, with commas between them. Leave it empty when nobody has to answer." : all.length > 8 ? "Eight answers are enough. Take some away." : v.until && v.until < today() && v.until !== editing.opened?.until ? "That day is over already. Leave it empty when the notice should stay." : "";
   },
 };
 
@@ -102,6 +102,8 @@ const myself = () => me() || "Me";
 const mineOf = () => rows("readers").filter((r) => (r.demo ? same(r.who, myself()) : isMine(r))).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
 const myLines = () => once("my lines", () => new Map(mineOf().flatMap((r) => [...lines(r)])));
 const myLine = (n) => { const l = myLines().get(n.id); return l?.round >= roundOf(n) ? l : null; };
+/** What one answered, while it is still one of the answers: they may have been written anew. */
+const myAnswer = (n) => choices(n).find((a) => same(a, myLine(n)?.answer));
 const canSay = () => may("add", "readers");
 /** Whoever may only look keeps what they have read to themselves. */
 const quietly = () => load("read", {});
@@ -129,7 +131,7 @@ let opened = "";
 const wrote = (n) => { const d = dayOf(new Date(n.createdAt)); return d === today() ? `today, ${clock(n.createdAt)}` : nearly(d); };
 const stays = (n) => n.until && `up until ${nearly(n.until)}`;
 function answersOf(n, ...more) {
-  const all = choices(n), said = myLine(n)?.answer, mineToo = canSay();
+  const all = choices(n), said = myAnswer(n), mineToo = canSay();
   if (!all.length) return [];
   return [make("div", "acts", ...all.map((a) => {
     const times = readBy(n).filter((r) => same(r.answer, a)).length, el = needs(button(a, "", () => say([[n, same(said, a) ? "" : a]], same(said, a) ? "Your answer is taken back" : `You said ${short(a)}`), `say ${n.id} ${a}`), "add", "readers");
@@ -149,14 +151,14 @@ function whoPart(n) {
 /** For a chat or a mail, also for people who do not use this app. */
 const asText = (n, left) => [left && `${listed(left)}, please look at this in Notices${choices(n).length ? " and answer it" : ""}:`, n.title, n.words, choices(n).length && `Please answer: ${choices(n).join(", ")}`].filter(Boolean).join("\n\n");
 function card(n) {
-  const fresh = isFresh(n), read = readBy(n), left = notYet(n).length, isOpen = opened === n.id, said = myLine(n), asks = choices(n).length > 0, before = fresh && (myLines().has(n.id) || quietly()[n.id]);
+  const fresh = isFresh(n), read = readBy(n), left = notYet(n).length, isOpen = opened === n.id, asks = choices(n).length > 0, before = fresh && (myLines().has(n.id) || quietly()[n.id]);
   const h = make("h3", "", nameOf("notices", n, n.title, changed)), all = read.length + left;
   const more = button(all ? (teammates().length < 2 ? `Read by ${read.length}` : left ? `${read.length} of ${all} have read it` : all === 1 ? `${read[0].who} has read it` : `All ${all} have read it`) : "Who has read it", "press", () => { opened = isOpen ? "" : n.id; redraw(); }, `who ${n.id}`);
   const done = named(button("I have read it", asks ? "quiet" : "primary", () => say([[n]], `Read: ${short(n.title)}`), `read ${n.id}`), `I have read it: ${n.title}`);
   more.setAttribute("aria-expanded", String(isOpen));
   const el = make("article", "panel notice", make("div", "top", face(byOf(n)), make("div", "", h, make("p", "sub", line(byOf(n), wrote(n), stays(n)))), fresh ? make("span", "tag new", before ? "Changed" : "New") : n.pin && make("span", "tag", "At the top")),
     n.words && make("div", "note", mini.long(n.words)), ...answersOf(n, fresh && done), !asks && fresh && done,
-    make("div", "foot", more, !fresh && asks && !isMine(n) && canSay() && !said?.answer && make("span", "", "You have not answered yet"), talkOf(n)), isOpen && whoPart(n));
+    make("div", "foot", more, !fresh && asks && !isMine(n) && canSay() && !myAnswer(n) && make("span", "", "You have not answered yet"), talkOf(n)), isOpen && whoPart(n));
   el.toggleAttribute("data-new", fresh);
   el.dataset.notice = n.id;
   return el;
@@ -223,7 +225,7 @@ const widget = (own) => {
   return { label: "Notices", value: String(first.length), caption: first.length ? "for you to read" : all.length ? "You have read everything" : "Nothing is up now", items: (first.length ? first : all).slice(0, 5).map((n) => ({ title: n.title, subtitle: byOf(n), table: "notices", record: n.id })) };
 };
 /** On the last day of a question that one has not answered. */
-const reminders = (own) => own("notices").filter((n) => !isOver(n) && n.until && choices(n).length && !isMine(n) && canSay() && !myLine(n)?.answer).map((n) => ({ at: +new Date(`${n.until}T09:00`), text: `Today is the last day to answer: ${n.title}` }));
+const reminders = (own) => own("notices").filter((n) => !isOver(n) && n.until && choices(n).length && !isMine(n) && canSay() && !myAnswer(n)).map((n) => ({ at: +new Date(`${n.until}T09:00`), text: `Today is the last day to answer: ${n.title}` }));
 // A page that stays open takes a notice down once its last day is over.
 let date = today();
 setInterval(() => { if (date !== today() && !document.querySelector("dialog[open]")) { date = today(); redraw(); } }, 60000);

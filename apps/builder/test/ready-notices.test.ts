@@ -137,4 +137,14 @@ describe("Notices", () => {
       expect(left.filter((x) => /^(Change|Take|Put|Yes|No|New)/.test(x ?? ""))).toEqual([]);
     }, { people: ["Vic"], can: false });
   });
+
+  it("asks for an answer again when the answers were written anew", () => use(async (by) => {
+    const n = by.kept.notices.add({ title: "Party", answers: "Yes, No", by: "Tom Reed", round: 1 });
+    await drawn();
+    await by.press("Yes: Party");
+    expect(by.text(".foot")).not.toContain("You have not answered yet");
+    (by.kept.notices as unknown as { update(id: string, v: object): void }).update(n.id, { answers: "On Friday, On Saturday" });
+    await drawn();
+    expect(by.text(".foot")).toContain("You have not answered yet");
+  }, { people: ["Ana Costa", "Tom Reed"] }));
 });
