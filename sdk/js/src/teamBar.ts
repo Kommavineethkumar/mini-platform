@@ -201,7 +201,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
  */
 export function saysMe(text: string, me: string, others: readonly string[] = []): boolean {
   let t = text.toLowerCase();
-  const full = plainName(me), letter = /[\p{L}\p{N}]/u;
+  const full = plainName(me), letter = /[\p{L}\p{M}\p{N}]/u;
   const at = (what: string, from = 0) => { for (let i = t.indexOf(what, from); i >= 0; i = t.indexOf(what, i + 1)) if (!letter.test(t[i - 1] ?? "") && !letter.test(t[i + what.length] ?? "")) return i; return -1; };
   const has = (what: string) => at(what) >= 0;
   const without = (names: readonly string[]) => { for (const name of names) for (let i = at(name); i >= 0; i = at(name, i + 1)) t = `${t.slice(0, i)} ${t.slice(i + name.length)}`; };
