@@ -25,6 +25,7 @@ import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/grav
 import { firstOffer, noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotesBeside } from "../../state/gravityFront";
 import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
+import { focusItsFrame } from "../focusReturn";
 import { labGravity, labKin } from "../../state/labs";
 import { isOtherItem } from "../../state/otherWorkspaceModel";
 import { pageIcon, pageTitle } from "../../state/pages";
@@ -190,10 +191,12 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
   const toolbar = f ? toolbarStates.value[f.id] : undefined;
   const create = toolbar?.items.find((item) => item.id === "menu:newTab");
   const downloads = toolbar?.items.find((item) => item.id === "downloads");
-  const press = (id: string) => {
+  const press = (id: string, from?: Element) => {
     if (!f) return;
     sidebarSheet.value = false;
     void toolbarCall(f.id, "toolbar.item", { id });
+    // What opens has keys of its own (Escape closes it, / searches it): a frame may not take the keyboard from the button pressed here.
+    if (from) focusItsFrame(f.id, from);
   };
   const newTab = (e: MouseEvent) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else if (create) press(create.id); };
   const newTabTitle = create && `${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`;
@@ -211,12 +214,12 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
           </button>
           {children}
           {toolbar.menu.filter((a) => a.id === "menu:history" || a.id === "menu:bookmarks").map((a) => (
-            <button key={a.id} type="button" class="sb-ib" aria-label={a.label} title={a.label} disabled={a.disabled} onClick={() => press(a.id)}>
+            <button key={a.id} type="button" class="sb-ib" aria-label={a.label} title={a.label} disabled={a.disabled} onClick={(e) => press(a.id, e.currentTarget)}>
               <Icon name={a.icon ?? "list"} size={15} />
             </button>
           ))}
           {downloads && <button type="button" class="sb-ib" aria-label={downloads.title} title={downloads.title} disabled={downloads.disabled}
-            data-dot={downloads.dot} onClick={() => press(downloads.id)}><Icon name={downloads.icon} size={15} /></button>}
+            data-dot={downloads.dot} onClick={(e) => press(downloads.id, e.currentTarget)}><Icon name={downloads.icon} size={15} /></button>}
         </div>
       ) : compact && v.appId && (
         <div class="th-app">

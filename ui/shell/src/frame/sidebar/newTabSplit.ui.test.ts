@@ -58,3 +58,19 @@ describe("New tab button in the sidebar", () => {
     expect(call.fn).toHaveBeenCalledWith("bv", "toolbar.item", { id: "menu:newTab" });
   });
 });
+
+it("the keyboard goes along to what History, Bookmarks and Downloads open, so Escape closes it and / searches it", async () => {
+  toolbarStates.value = { bv: { items: [{ id: "menu:newTab", title: "New tab", icon: "plus" }, { id: "downloads", title: "Downloads", icon: "download" }],
+    menu: [{ id: "menu:history", label: "History" }, { id: "menu:bookmarks", label: "Bookmarks" }] } } as never;
+  act(() => render(h(ThreadHeader, { compact: true }), root));
+  const frame = document.createElement("iframe"); frame.dataset.item = "bv"; document.body.appendChild(frame);
+  try {
+    for (const [name, id] of [["History", "menu:history"], ["Bookmarks", "menu:bookmarks"], ["Downloads", "downloads"]]) {
+      const b = root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+      b?.focus();
+      act(() => { b?.click(); });
+      expect(call.fn).toHaveBeenLastCalledWith("bv", "toolbar.item", { id });
+      await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+    }
+  } finally { frame.remove(); }
+});

@@ -3215,7 +3215,12 @@ function onEvent(e: WebviewEvent) {
   }
   if (["navigated", "loaded", "loading", "progress"].includes(e.event) && !loads.accepts(tabId, e.loadVersion)) return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
-  if (!tab) return;
+  if (!tab) {
+    // Closed a moment ago, its page on the way out: a small file can be there by then.
+    const from = e.event === "download" && downloadPages.get(e.id)?.tab;
+    if (from) onDownload(e, from);
+    return;
+  }
   const pending = pendingCommits.get(tabId);
   if (pending?.destWvId === e.id) {
     if (e.event === "loadError" || e.event === "closed") {

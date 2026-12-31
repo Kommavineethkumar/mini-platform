@@ -1343,6 +1343,22 @@ describe("pop-ups, downloads, prompts", () => {
     expect(saidText(live)).toContain("film.mp4 downloaded");
   });
 
+  it("a small file that is there just as its tab goes is not said to have failed", async () => {
+    const live = await L();
+    hush(live); live.downloads.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const event = { type: "webview.event", id: "wv1", event: "download", downloadId: "g1", url: "https://a.example/note.txt", suggestedFilename: "note.txt" };
+    emit({ ...event, state: "started" });
+    // The tab is off the list, its page not let go yet.
+    let said = false;
+    const stop = S.tabs.subscribe((s) => { if (!said && !s.tabs.some((t) => t.id === "a")) { said = true; emit({ ...event, state: "completed", path: "/dl/note.txt" }); } });
+    await S.dispatch({ type: "close", id: "a" });
+    await vi.waitFor(() => expect(P.pages.value.a).toBeUndefined());
+    stop();
+    expect(live.downloads.value).toMatchObject([{ state: "completed", path: "/dl/note.txt" }]);
+  });
+
   describe("an address that turns out to be a file", () => {
     const file = "https://a.example/film.zip";
     const started = { type: "webview.event", event: "download", state: "started", url: file };
