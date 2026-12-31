@@ -189,6 +189,8 @@ describe("splitting one", () => {
     expect(page()).toContain("₹900 left");
     await send();
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Give this part an amount");
+    // The box that is wrong has the keyboard, and its name says which part it is.
+    expect([document.activeElement, document.activeElement?.getAttribute("aria-invalid")]).toEqual([amount(2), "true"]);
     await choose(2, "Gifts");
     await press("Give the rest to Gifts");
     expect([amount(2).value, document.activeElement]).toEqual(["900", amount(2)]);
@@ -214,6 +216,7 @@ describe("splitting one", () => {
     expect(page()).toContain("₹100 too much");
     await send();
     expect(page()).toContain("Choose a category for part 2.");
+    expect([document.activeElement?.getAttribute("aria-label"), document.activeElement?.getAttribute("aria-invalid")]).toEqual(["Category of part 2", "true"]);
     await choose(2, "Fun"); await choose(3, "Home"); await send();
     expect(page()).toContain("The parts come to ₹100 more than ₹2,400.");
     await press("Take out part 3"); await press("Give the rest to Fun");
