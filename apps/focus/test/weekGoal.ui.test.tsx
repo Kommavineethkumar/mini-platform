@@ -46,6 +46,8 @@ describe("a goal for the week", () => {
     await mount();
     expect(line()).toBe("Set a goal for the week");
     await press("Set a goal for the week");
+    // Nothing takes the place of the last 7 days before there is a goal.
+    expect(root.querySelector(".week")).not.toBeNull();
     expect(root.querySelector(".goal-form")?.textContent).toContain("Last week it was 5 h 40 min.");
     expect(root.querySelector<HTMLInputElement>(HOURS)?.value).toBe("5.5");
     await write(HOURS, "8");

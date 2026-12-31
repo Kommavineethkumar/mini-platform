@@ -986,8 +986,9 @@ export function App() {
   const whole = shownBefore.current === "timer" || showing === "timer", nowhere = useRef<HTMLElement>(null);
   useMakesRoom(whole ? nowhere : stage, showing, ":scope > .done-row");
   // The bars say the week's total themselves, so the line above them leaves it out.
-  // The opened goal draws the week itself.
-  const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
+  // The opened goal draws the week itself, once there is one: while it is being set, the last 7 days stand by it.
+  const goalWeekShown = goalLab && goal.open && goal.goal !== null && goal.spent !== null;
+  const showWeek = !active && !hoursLab && !goalWeekShown && weekBars(week).length > 0;
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history" || (!active && !!fixEnd.last && fixEnd.at === "list");
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
@@ -1123,7 +1124,7 @@ export function App() {
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
       {dayStats.streak > 1 && <span class="stat streak"><b>{dayStats.streak}</b> days in a row</span>}
-      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && !showWeek && !(goalView && goal.open) && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
+      {dayStats.streak > 1 && dayStats.minutesWeek > dayStats.minutesToday && !showWeek && !goalWeekShown && <span class="stat"><b>{minutesShort(dayStats.minutesWeek)}</b> in the last 7 days</span>}
     </p>}
     {goalAt === "below" && goalView}
     {/* When you focus best (labs) draws the days itself, so only one chart shows. */}
