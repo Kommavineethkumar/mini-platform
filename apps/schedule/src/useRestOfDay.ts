@@ -176,14 +176,11 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   // The launcher, or Focus on the person's press, opens the panel. A restored window comes back with what it was opened with, so one
   // that was dealt with is remembered (sentIn.ts).
   const [asked, setAsked] = useState(false);
-  const labOn = useRef(a.on);
-  labOn.current = a.on;
   useEffect(() => {
     try {
       return mini.onViewParams(async (p, h) => {
         if (h?.resume || p?.restOfDay !== true || (p.at !== undefined && !askedNow(p.at, Date.now()))) return;
         if (h?.initial) {
-          if (!labOn.current) return;
           const key = handoffKey(mini.view?.instance, p);
           const list = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).then((r) => readDone(r?.value), (): string[] => []);
           if (list.includes(key)) return;

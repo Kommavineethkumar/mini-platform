@@ -356,6 +356,21 @@ it("says where to turn it on when the launcher asks for it with the switch off",
   expect(root.textContent).toContain("Move the rest of the day is off. Turn it on in Settings › Advanced › Labs, then try again.");
 });
 
+it("says so in a Schedule that the launcher opened for it, once", async () => {
+  lab.settings = {};
+  await start();
+  await handOver({ restOfDay: true }, { initial: true });
+  await settle();
+  const off = "Move the rest of the day is off.";
+  expect(root.textContent).toContain(off);
+  // The same window, restored later with what it was opened with, does not say it again.
+  await act(async () => render(null, root));
+  await start();
+  await handOver({ restOfDay: true }, { initial: true });
+  await settle();
+  expect(root.textContent).not.toContain(off);
+});
+
 it("in a narrow pane is a sheet, and Cancel gives it back untouched", async () => {
   await tearDown();
   setUp(on(7, 10, 40), 360);
