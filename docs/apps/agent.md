@@ -22,6 +22,10 @@ The rail reads the conversation, not the page, so messages the thread has not mo
 
 How it is built: [agent-search](../design/agent-search.md).
 
+## Deleting a chat
+
+`Delete…` in a chat's menu asks first. The chat then goes from every list and search at once, and a line under the chat list offers **Undo** for 20 seconds, in every open window. Undo brings the chat back as it was, but does not start a run again that the deletion stopped. When the time is over, or you close the line, the chat and what you ticked in the question are removed for good, also if Mini was closed in between. A bot's, a mail thread's and a task's chat go at once, as their question says. The code is `leaveConversation` and `claimLeaving` in `apps/agent/src/core/store.ts`, and `deleteChat` in `src/ui/controller.ts`; the tests are `test/chat-delete-undo.test.ts` and `test/chat-delete-undo.ui.test.tsx`.
+
 ## Looking back at earlier chats
 
 The model can look back at the person's earlier chats with two of the Agent's own tools, `agent.conversations.search.v1` (find chats by the words in them, and by a day or a stretch of days with `since` and `until`; a date is a whole day in the person's own time zone) and `agent.conversations.read.v1` (read the newest turns of one chat). They are offered whenever the Agent's own memory tools are, and a chat with Memory off leaves them out with the others.

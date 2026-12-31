@@ -67,6 +67,7 @@ describe("Porthole: what the card says", () => {
     expect(statusLine(run([step({ id: "w", title: "Send mail · to x", status: "waiting" })]))).toBe("Asking to send mail");
     expect(statusLine(run([step({ id: "q", virtual: "ask", status: "waiting" })]))).toBe("Asking you something");
     expect(statusLine(run([step({ id: "m", kind: "model", status: "running" })]))).toBe("Thinking");
+    expect(statusLine(run([], { status: "error", error: "<html><title>502 Bad Gateway</title></html>" }))).toBe("Ended: The AI service is busy right now.");
     expect(statusLine(run([step({ id: "a" }), step({ id: "b" })], { status: "done" }))).toBe("Done in 2 steps");
     expect(statusLine(run([step({ id: "a" })], { status: "done" }))).toBe("Done in 1 step");
     expect(statusLine(run([], { status: "done" }))).toBe("Done");

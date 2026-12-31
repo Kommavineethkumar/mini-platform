@@ -1,6 +1,7 @@
 // The live preview of where a run is working (Porthole.tsx; Labs › Porthole follows it through every app). After a
 // reference Vinny shared of an agent's background task shown in chat. This file is the pure part: what the card says,
 // read from the run the Agent already keeps. Nothing here acts, and the live picture only reads the run's own Browser tab.
+import { failureLine } from "../core/run-failure";
 import type { Run, Step } from "../core/types";
 import { imageFromOutput } from "./images";
 import { stepName } from "./shadesModel";
@@ -55,7 +56,12 @@ export function statusLine(run: Run): string {
   }
   if (p === "stopped") return "You stopped it";
   if (run.status === "interrupted") return "Interrupted";
-  if (p === "failed") return run.error ? `Ended: ${run.error.replace(/\s+/g, " ").slice(0, 80)}` : "Ended with an error";
+  if (p === "failed") {
+    if (!run.error) return "Ended with an error";
+    const why = failureLine(run.error).replace(/\s+/g, " ");
+    // A line has room for one sentence: what went wrong comes first, what to do about it is in the chat.
+    return `Ended: ${(why.length > 80 ? why.split(/(?<=\.) /)[0] : why).slice(0, 80)}`;
+  }
   if (run.takenOver) return "You have the tab; it waits until you hand it back";
   if (run.pause) return run.pause.money ? "Paused at its spending limit" : "Paused at its token budget";
   if (run.paused) return "Paused";
