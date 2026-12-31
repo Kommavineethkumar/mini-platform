@@ -3595,6 +3595,8 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
   const targetDate = !week && completed && isDay(task.due) && !off("due") ? task.due : null;
   const who = assigneeName(task);
   const quietOwner = off("person") || (personal && !task.assignee && !task.assigneeLabel);
+  // Taken off the board, or only looking at it now: the task would wait for them unseen.
+  const holder = assignedUserId(task), needsPerson = canWrite && !personal && !completed && !!holder && people.length > 0 && !people.some((p) => p.id === holder);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
@@ -3636,7 +3638,8 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
         {isBotTask(task) ? /^(a )?bot$/i.test(who) ? <span class="who">{who}</span>
           : <span class="who words" title={`Bot · ${who}`}><span>Bot</span> {who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{i === 0 ? `· ${w}` : w}</span>)}</span>
           : /^\S{15}/.test(who) ? <span class="who" title={who}><span class="sr-only">Assigned to </span>{who}</span>
-          : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}</>}
+          : <span class="who words" title={who}>{who !== "Unassigned" && <span class="sr-only">Assigned to </span>}{who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{w}</span>)}</span>}
+          {needsPerson && <span title={`${who} can no longer work on this board`}><Pill kind="warn">Needs a new person</Pill></span>}</>}
         {task.work && <WorkPill work={task.work} />}
         {(targetDate || due || steps || comments > 0 || links > 0 || followed || request || waits) && <span class="t-when">
           {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
