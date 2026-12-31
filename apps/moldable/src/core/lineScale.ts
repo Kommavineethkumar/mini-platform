@@ -19,16 +19,26 @@ export function scaleOf(values: readonly (number | null)[], wanted = 4): Scale {
   const step = roundStep((hi - lo) / wanted);
   const from = Math.floor(lo / step + 1e-9), to = Math.ceil(hi / step - 1e-9);
   // Counted in whole steps, so 0.1 three times is 0.3 and not 0.30000000000000004.
-  const ticks = Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)));
+  const ticks = Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(15)));
   return { min: ticks[0], max: ticks[ticks.length - 1], ticks };
 }
 
-/** Every digit that counts, for a figure to read rather than a mark on a scale: 1234567.5 is "1,234,567.5", 245.60000000000002 is "245.6". */
-export const numberInFull = (n: number): string => Number(n.toPrecision(12)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+/** Every digit that counts, for a figure to read rather than a mark on a scale: 1234567.5 is "1,234,567.5", 245.60000000000002 is "245.6". A whole number keeps all of its digits. */
+export const numberInFull = (n: number): string => (Number.isSafeInteger(n) ? n : Number(n.toPrecision(15))).toLocaleString("en-US", { maximumFractionDigits: 6 });
 
 /** 1200 is "1,200", 1200000 is "1.2M", 0.30000000000000004 is "0.3". */
 export function numberSaid(n: number): string {
   const size = Math.abs(n);
   if (size >= 1e6) return `${Number((n / (size >= 1e9 ? 1e9 : 1e6)).toPrecision(4))}${size >= 1e9 ? "B" : "M"}`;
   return Number(n.toPrecision(6)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
+/**
+ * Marks that stand together, each as short as they can be told apart: from 1,234,500 to 1,234,900 every one is "1.235M" in short, so
+ * they are said in full. Numbers too small to be read either way are as a script writes them ("2.5e-9").
+ */
+export function numbersSaid(numbers: readonly number[]): string[] {
+  const apart = new Set(numbers).size;
+  for (const say of [numberSaid, numberInFull]) { const all = numbers.map(say); if (new Set(all).size === apart) return all; }
+  return numbers.map((n) => String(Number(n.toPrecision(15))));
 }

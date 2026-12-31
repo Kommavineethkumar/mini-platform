@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { numberSaid, scaleOf } from "../src/core/lineScale";
+import { numberInFull, numberSaid, numbersSaid, scaleOf } from "../src/core/lineScale";
 import { buildPeek, peekView } from "../src/core/peek";
 import { specToText } from "../src/core/render";
 import { Views, isSpec, line, overTime, preview, type ViewSpec } from "../src/core/views";
@@ -55,6 +55,14 @@ describe("the scale", () => {
     for (const v of [[5, 5], [0, 0], [-2], [], [null]]) { const s = scaleOf(v); expect(s.max).toBeGreaterThan(s.min); expect(s.ticks.length).toBeLessThan(8); }
   });
   it("says numbers short", () => { expect([1200, 1_234_567, 0.1 + 0.2, 2e9, -5].map(numberSaid)).toEqual(["1,200", "1.235M", "0.3", "2B", "-5"]); });
+  it("says a figure with every digit it has, and without a computer's own", () => {
+    expect([1_767_225_600_123, 9_007_199_254_740_991, 245.60000000000002, 0.1 + 0.2, -1234567.5].map(numberInFull)).toEqual(["1,767,225,600,123", "9,007,199,254,740,991", "245.6", "0.3", "-1,234,567.5"]);
+  });
+  it("says marks that lie close together in full, so that no two are the same", () => {
+    expect(numbersSaid(scaleOf([1_234_500, 1_234_900]).ticks)).toEqual(["1,234,500", "1,234,600", "1,234,700", "1,234,800", "1,234,900"]);
+    expect(numbersSaid([0, 500_000, 1_000_000])).toEqual(["0", "500,000", "1M"]);
+    for (const close of [[1.7e12, 1.7e12 + 5e5], [0, 1e-9], [100_000.1, 100_000.4], [1e15, 1e15 + 40]]) { const { ticks } = scaleOf(close); expect(new Set(numbersSaid(ticks)).size).toBe(ticks.length); }
+  });
 });
 
 describe("the drawing", () => {
@@ -85,6 +93,13 @@ describe("the drawing", () => {
     expect(pick).toHaveBeenCalledExactlyOnceWith(sales[2], "2026-03-03");
     act(() => { svg.dispatchEvent(new PointerEvent("pointerleave")); });
     expect(root.querySelector(".mo-tip")).toBeNull();
+  });
+  it("says the very number under the pointer, and marks that tell the scale", () => {
+    draw(line([1_234_510, 1_234_890, 1_234_700]) as Line);
+    const svg = root.querySelector("svg")!;
+    expect(svg.getAttribute("aria-label")).toContain("from 1,234,510 to 1,234,700");
+    act(() => { svg.dispatchEvent(new PointerEvent("pointermove", { clientX: 0, bubbles: true })); });
+    expect([...root.querySelectorAll(".mo-tip text")].map((t) => t.textContent)).toEqual(["1", "1,234,510"]);
   });
   it("draws a list of hundreds of thousands of numbers, alone or by date", async () => {
     const many = Array.from({ length: 200_000 }, (_, i) => i % 700);

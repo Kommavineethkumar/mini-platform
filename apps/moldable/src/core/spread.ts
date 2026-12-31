@@ -1,5 +1,5 @@
 // How a list of numbers is spread: how many fall in each range, as bars. Pure; `views.ts` draws it as the "Spread" view.
-import { numberSaid, scaleOf } from "./lineScale";
+import { numbersSaid, scaleOf } from "./lineScale";
 
 /** Fewer numbers than this are read faster as they are. */
 export const SPREAD_FROM = 10;
@@ -10,9 +10,13 @@ const RANGES = 8;
 export interface Range { label: string; n: number; value: number[] }
 export function spreadOf(numbers: readonly number[]): Range[] {
   const different = [...new Set(numbers)].sort((a, b) => a - b);
-  if (different.length <= EACH_MAX) return different.map((d) => { const value = numbers.filter((x) => x === d); return { label: numberSaid(d), n: value.length, value }; });
+  if (different.length <= EACH_MAX) {
+    const said = numbersSaid(different);
+    return different.map((d, i) => { const value = numbers.filter((x) => x === d); return { label: said[i], n: value.length, value }; });
+  }
   const { ticks } = scaleOf(numbers, RANGES);
-  const ranges = ticks.slice(1).map((to, i): Range => ({ label: `${numberSaid(ticks[i])} to ${numberSaid(to)}`, n: 0, value: [] }));
+  const said = numbersSaid(ticks);
+  const ranges = ticks.slice(1).map((_, i): Range => ({ label: `${said[i]} to ${said[i + 1]}`, n: 0, value: [] }));
   for (const x of numbers) {
     // A number on an edge belongs to the range it begins; the last range keeps its own end.
     let i = ticks.findIndex((t) => t > x) - 1;

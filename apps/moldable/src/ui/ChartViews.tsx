@@ -2,7 +2,7 @@
 // the keyboard and a screen reader, so the SVG itself is a single labelled image.
 import { cut } from "../core/cut";
 import { useId, useMemo, useState } from "preact/hooks";
-import { numberInFull, numberSaid, scaleOf } from "../core/lineScale";
+import { numberInFull, numbersSaid, scaleOf } from "../core/lineScale";
 import { layeredLayout, squarify } from "../core/layout";
 import type { ViewSpec } from "../core/views";
 import type { Inspect } from "./BasicViews";
@@ -85,7 +85,8 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
   const nameW = one ? 14 : Math.min(120, 16 + Math.max(...series.map((s) => Math.min(s.name.length, 14))) * 7);
   const [W, H, top, foot] = [560, small ? 132 : 220, 12, 24];
   const scale = useMemo(() => scaleOf(series.flatMap((s) => s.values), small ? 2 : 4), [series, small]);
-  const left = 12 + Math.max(...scale.ticks.map((t) => numberSaid(t).length)) * 7;
+  const marks = numbersSaid(scale.ticks);
+  const left = 12 + Math.max(...marks.map((m) => m.length)) * 7;
   const [plotW, plotH] = [W - left - nameW, H - top - foot];
   const x = (i: number) => left + (points.length < 2 ? plotW / 2 : (i / (points.length - 1)) * plotW);
   const y = (n: number) => top + plotH - ((n - scale.min) / (scale.max - scale.min)) * plotH;
@@ -101,7 +102,7 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
     const box = e.currentTarget.getBoundingClientRect(), px = ((e.clientX - box.left) / (box.width || 1)) * W;
     return Math.max(0, Math.min(points.length - 1, Math.round(((px - left) / plotW) * (points.length - 1))));
   };
-  const said = (n: number | null | undefined) => (n == null ? "none" : `${numberSaid(n)}${unit ? ` ${unit}` : ""}`);
+  const said = (n: number | null | undefined) => (n == null ? "none" : `${numberInFull(n)}${unit ? ` ${unit}` : ""}`);
   const first = points[0], last = points[points.length - 1], here = at === null ? undefined : points[at];
   const tip = here ? [here.label, ...series.map((s) => (one ? said(s.values[at!]) : `${s.name}  ${said(s.values[at!])}`))] : [];
   const tipW = Math.max(0, ...tip.map((t) => t.length * 6.6)) + 16, tipX = at === null ? 0 : x(at) + 10 + tipW > W ? x(at) - 10 - tipW : x(at) + 10;
@@ -110,9 +111,9 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
       aria-label={`Line chart, ${points.length} points${first && last ? `, ${first.label} to ${last.label}` : ""}. ${series.map((s) => `${one ? "" : `${s.name} `}from ${said(s.values[0])} to ${said(s.values[s.values.length - 1])}`).join(", ")}.`}
       onPointerMove={(e) => setAt(nearest(e))} onPointerLeave={() => setAt(null)}
       onClick={(e) => { const p = points[nearest(e)]; if (p) onInspect(p.value, p.label); }}>
-      {scale.ticks.map((t) => <g key={t}>
+      {scale.ticks.map((t, i) => <g key={t}>
         <line class={t === 0 ? "mo-base" : "mo-gridline"} x1={left} x2={left + plotW} y1={y(t)} y2={y(t)} />
-        <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{numberSaid(t)}</text>
+        <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{marks[i]}</text>
       </g>)}
       {first && <text class="mo-svg-text mo-faint" x={left} y={H - 6}>{cut(first.label, 16)}</text>}
       {last && points.length > 1 && <text class="mo-svg-text mo-faint" x={left + plotW} y={H - 6} text-anchor="end">{cut(last.label, 16)}</text>}
