@@ -137,7 +137,7 @@ export function RuntimeSwitcher() {
           ))}
         </div>
         {!peers.length && <div class="rsw-note">No other windows yet. Open a pane in its own window to start one.</div>}
-        {note && <div class="rsw-note" role="status">{note}</div>}
+        <div role="status" style={{ display: "contents" }}>{note && <div class="rsw-note">{note}</div>}</div>
         <div class="rsw-foot">
           <Button size="sm" icon="popout" disabled={!canDetach} onClick={detach}>Open this pane in a new window</Button>
           <Button size="sm" icon="window" disabled={!canMerge} onClick={mergeAll}>Bring all windows here</Button>

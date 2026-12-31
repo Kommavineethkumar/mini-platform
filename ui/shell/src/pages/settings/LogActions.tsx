@@ -48,7 +48,7 @@ export function LogActions() {
         }}>Copy last 200 lines</Button>
         </div>
       </div>
-      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{note}</div> : null}
+      <div role="status">{note && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{note}</div>}</div>
       <ErrorNote error={act.error} />
     </>
   );

@@ -18,7 +18,7 @@ import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
 import { folderSetup } from "../state/workspaceFolder";
-import { assertiveText, politeText } from "../state/announce";
+import { LiveRegions } from "./LiveRegions";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
 import { canDoSheet } from "../state/canDoStore";
@@ -229,16 +229,6 @@ function AppAsksMount() {
 function RulesMount() {
   useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); wireRecordDue(); wireAdd(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
-}
-
-/** The two always-present live regions `announce()` writes to (state/announce.ts). */
-function LiveRegions() {
-  return (
-    <>
-      <div class="sr-only" data-live="polite" role="status" aria-live="polite" aria-atomic="true">{politeText.value}</div>
-      <div class="sr-only" data-live="assertive" role="alert" aria-live="assertive" aria-atomic="true">{assertiveText.value}</div>
-    </>
-  );
 }
 
 /** The search bar broke: it closes, and the keyboard goes back to where the person was. */

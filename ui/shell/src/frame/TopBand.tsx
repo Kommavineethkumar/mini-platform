@@ -468,8 +468,9 @@ export function TopBand() {
       {/* First in the group, so nothing in it moves when a tab starts to play. */}
       {playerOn.value && !voiceUp && <PlayerPill />}
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
-      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself."><Spinner size={10} color="currentColor" label="" />Reconnecting…</span>}
-      {connection.value === "online" && hostQuiet.value && <span class="conn host-quiet" role="status" title="What you do now waits until Mini answers. This goes away by itself.">Mini is not answering</span>}
+      {/* Said by state/hostSaid.ts, which is there before the words are. */}
+      {connection.value === "reconnecting" && <span class="conn" title="Mini on this computer is not answering. This window connects again by itself."><Spinner size={10} color="currentColor" label="" />Reconnecting…</span>}
+      {connection.value === "online" && hostQuiet.value && <span class="conn host-quiet" title="What you do now waits until Mini answers. This goes away by itself.">Mini is not answering</span>}
       <OfflineChip />
       <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}

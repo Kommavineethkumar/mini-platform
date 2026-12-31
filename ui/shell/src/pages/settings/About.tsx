@@ -188,7 +188,7 @@ export function VersionRow({ deps = realBuildDeps }: { deps?: BuildDeps }) {
     try { await deps.copy(reportText(facts, os, engine, shell.filter((l) => l.label !== "Engine"))); setSaid(`Copied. ${NOTHING_PERSONAL}`); } catch { setSaid("Mini could not copy to the clipboard."); }
   };
   return (
-    <Setting id="about-version" title="Version" sub={<>{versionLine(facts)}{said && <span role="status" style={{ display: "block" }}>{said}</span>}</>}
+    <Setting id="about-version" title="Version" sub={<>{versionLine(facts)}{/* There before it has words, or they are not read out. */}<span role="status" style={{ display: "block" }}>{said}</span></>}
       control={<Button icon="copy" onClick={() => void copy()}>Copy details for a report</Button>} />
   );
 }
