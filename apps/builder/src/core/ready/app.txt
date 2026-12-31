@@ -128,9 +128,10 @@ function tick(table, r) {
 }
 /** Says so, with Undo of [[before, after]]. */
 function ticked(table, done, what, word = SHOW[table].tickWord) {
-  undoToast(`${word}: ${what}`, () => {
-    if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
-  });
+  undoToast(`${word}: ${what}`, () => takeBack(table, done));
+}
+function takeBack(table, done) {
+  if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
 }
 
 // ---- Colours and pictures ----
@@ -384,10 +385,8 @@ function drawBoard(name, v) {
     columns: keeps(v.table).words(v.by), records: all, by: v.by,
     title: (r) => titleOf(v.table, r), sub: (r) => v.sub(r),
     onMove: (id, column) => {
-      const to = { [v.by]: column }, was = TABLES[v.table].get(id), back = { ...to, ...AFTER[v.table]?.(to, was) };
-      for (const f in back) back[f] = was[f] ?? null;
-      change(v.table, id, to);
-      return () => TABLES[v.table].update(id, back);
+      const was = TABLES[v.table].get(id), now = change(v.table, id, { [v.by]: column });
+      return () => takeBack(v.table, [[was, now]]);
     },
     fixed: (r) => !mini.can("edit", v.table, r.id),
     onOpen: (id) => openRecord(v.table, id),
