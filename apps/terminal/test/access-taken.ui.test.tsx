@@ -91,13 +91,13 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); });
 
-it("holds every pane, shows one calm banner and says the running shell keeps running", async () => {
+it("holds every pane, shows one calm banner and says the running shell was stopped", async () => {
   await say(["host.pty"]);
   expect(fx.panes[0]?.holds).toEqual([true]);
   const text = need(banner()).textContent ?? "";
   expect(text).toContain("The Terminal can no longer run commands here.");
   expect(text).toContain("What ran stays on screen; you can start again once access comes back.");
-  expect(text).toContain("The shell that was running keeps running on this computer.");
+  expect(text).toContain("The shell that was running was stopped, with what ran in it.");
   expect(root.querySelectorAll('[role="status"].access-taken, [data-access-taken]').length).toBe(1);
   // The session and its tab stay.
   expect(root.querySelectorAll('[role="tab"]').length).toBe(1);
@@ -125,7 +125,7 @@ it("starts nothing, closes nothing and asks the host nothing while taken, and sa
   expect(closed).toEqual({ closed: false });
   expect(fx.kill).not.toHaveBeenCalled();
   expect(root.querySelectorAll('[role="tab"]').length).toBe(1);
-  expect(banner()?.textContent).toContain("That session was not closed, so it keeps running. You can close it once access comes back.");
+  expect(banner()?.textContent).toContain("That session was not closed. You can close it once access comes back.");
   expect(root.querySelector(".banner")).toBeNull(); // no raw refusal beside it
 
   // Nothing above asked the host for its sessions: it would only refuse.

@@ -6,12 +6,10 @@
 // The one grant the Terminal depends on is `host.pty` (manifest: "Run shell sessions"). Its `storage.kv` is automatic: the map
 // offers no revoke for it and the host never checks a grant for it, so it is not followed here.
 //
-// What the host does when `host.pty` is taken back (crates/mini-host/src/api.rs `delete_grant`, ws.rs `pty`): it deletes the
-// grant and nothing else. A shell that is running keeps running, and a socket that is already open stays open; only new
-// calls and new sockets are refused. So the Terminal ends nothing and says so: it closes its own sockets, sends nothing to
-// any shell, starts nothing, and keeps every screen and its scrollback as it was. Once access comes back it reconnects to the
-// shells that are still running (the host sends what they printed meanwhile) and the person can start new sessions again;
-// nothing is started by itself.
+// What the host does when `host.pty` is taken back (crates/mini-host/src/apps.rs `access_taken`): it ends the shells of the
+// Terminal, as it does when the app is turned off, and refuses new calls and sockets. So the Terminal says that they were
+// stopped, sends nothing, starts nothing, and keeps every screen and its scrollback as it was. Once access comes back the
+// person can start new sessions; nothing is started by itself.
 //
 // This module is what the Terminal makes of the word, pure so it is tested without a host. It only follows what the person
 // did on the map: it never asks for access, never grants it and never changes a grant. The one thing it offers is a way to
@@ -43,16 +41,14 @@ export interface TakenBanner {
 
 /**
  * The one banner the Terminal shows once the person took back its shells. Undefined while it still has them. `running` is
- * how many shells were running when it last knew: the host does not end them, so the banner says they keep running.
+ * how many shells were running when it last knew: the host stopped them, and someone who left a long job there has to know.
  */
 export function ptyTakenBanner(taken: readonly string[], running: number, held?: Held | null): TakenBanner | undefined {
   if (!taken.includes(PTY_CAP)) return undefined;
-  const still = running > 0
-    ? ` ${running === 1 ? "The shell that was running keeps" : "The shells that were running keep"} running on this computer. Nothing you type reaches ${running === 1 ? "it" : "them"}, and what ${running === 1 ? "it prints" : "they print"} shows here once access comes back.`
-    : "";
+  const stopped = running > 0 ? ` ${running === 1 ? "The shell that was running was" : "The shells that were running were"} stopped, with what ran in ${running === 1 ? "it" : "them"}.` : "";
   return {
     title: "The Terminal can no longer run commands here",
-    body: `What ran stays on screen; you can start again once access comes back.${still} You can allow it again on the Terminal's page in the Library.`,
+    body: `What ran stays on screen; you can start again once access comes back.${stopped} You can allow it again on the Terminal's page in the Library.`,
     ...(held ? { held: heldLine(held) } : {}),
   };
 }
@@ -61,7 +57,7 @@ export function ptyTakenBanner(taken: readonly string[], running: number, held?:
 export function heldLine(held: Held): string {
   switch (held) {
     case "start": return "No new session was started. You can start one once access comes back.";
-    case "close": return "That session was not closed, so it keeps running. You can close it once access comes back.";
+    case "close": return "That session was not closed. You can close it once access comes back.";
     case "rename": return "The session keeps its name. You can rename it once access comes back.";
     case "run": return "Nothing was run. You can run the command again once access comes back.";
     case "paste": return "Nothing was pasted. Typing works again once access comes back.";

@@ -29,20 +29,20 @@ describe("the banner", () => {
     expect(ptyTakenBanner([], 3)).toBeUndefined();
   });
 
-  it("says what stays and that the host keeps running shells running, without pretending they ended", () => {
+  it("says what stays and that the shells were stopped, as the host does with them", () => {
     const none = ptyTakenBanner([PTY_CAP], 0);
     expect(none?.title).toBe("The Terminal can no longer run commands here");
     expect(none?.body).toBe("What ran stays on screen; you can start again once access comes back. You can allow it again on the Terminal's page in the Library.");
-    expect(ptyTakenBanner([PTY_CAP], 1)?.body).toContain("The shell that was running keeps running on this computer. Nothing you type reaches it, and what it prints shows here once access comes back.");
+    expect(ptyTakenBanner([PTY_CAP], 1)?.body).toContain("The shell that was running was stopped, with what ran in it.");
     const two = ptyTakenBanner([PTY_CAP], 2)?.body ?? "";
-    expect(two).toContain("The shells that were running keep running on this computer. Nothing you type reaches them, and what they print shows here once access comes back.");
-    expect(two).not.toMatch(/ended|stopped|killed/);
+    expect(two).toContain("The shells that were running were stopped, with what ran in them.");
+    expect(two).not.toMatch(/keep running|keeps running/);
   });
 
   it("says why a press did nothing", () => {
     expect(ptyTakenBanner([PTY_CAP], 1, "start")?.held).toBe(heldLine("start"));
     expect(heldLine("start")).toBe("No new session was started. You can start one once access comes back.");
-    expect(heldLine("close")).toBe("That session was not closed, so it keeps running. You can close it once access comes back.");
+    expect(heldLine("close")).toBe("That session was not closed. You can close it once access comes back.");
     expect(heldLine("rename")).toBe("The session keeps its name. You can rename it once access comes back.");
     expect(heldLine("paste")).toBe("Nothing was pasted. Typing works again once access comes back.");
     expect(ptyTakenBanner([PTY_CAP], 1)?.held).toBeUndefined();
