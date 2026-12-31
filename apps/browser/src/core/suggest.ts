@@ -3,7 +3,7 @@ import { looksLikeJob } from "./jobs";
 import type { SiteScope } from "./siteSearch";
 import type { TeamFind } from "./teamFind";
 import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
+import { hostOf, parseInput, parseUrl, readableAddress, readableUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "job" | "site" | "team";
 export interface Suggestion {
@@ -147,7 +147,8 @@ export function addrOf(url: string, owner?: Tab | Bookmark): Addr {
   const lowHost = host.toLowerCase();
   const path = parsed ? (parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname) : "";
   const key = parsed ? lowHost + path + parsed.search : url;
-  const addr = { key, matchKey: key.toLowerCase(), host, lowHost };
+  // Matched as it is read and typed ("bücher.de/straße"); `key` stays as the engine writes it.
+  const addr = { key, matchKey: readableAddress(key).toLowerCase(), host, lowHost: unicodeHost(lowHost) };
   if (owner) {
     const lowTitle = owner.title.toLowerCase();
     addrs.set(owner, { url, addr, title: owner.title, lowTitle, hay: `${lowTitle}\0${addr.matchKey}` });
@@ -328,7 +329,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     const meta = ownerMetaOf(t);
     const sc = scoreOf(toks, joined, meta.lowTitle, a.matchKey, a.lowHost, meta.hay);
     if (sc < 0) continue;
-    put(a.key, { kind: "tab", title: t.title || displayUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: unicodeHost(a.host), score: KIND_BASE.tab + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
+    put(a.key, { kind: "tab", title: t.title || readableUrl(t.url), url: t.url, label: t.id === inp.currentTab ? "This tab" : "Open tab", sub: unicodeHost(a.host), score: KIND_BASE.tab + sc - (t.id === inp.currentTab ? 20 : 0), tabId: t.id });
   }
   for (const b of inp.bookmarks) {
     const a = addrOf(b.url, b);
@@ -356,7 +357,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     const site = unicodeHost(a.host);
     // Under the lowest row kept, a visit still counts when it is on a site that is not in the list yet.
     if (points < floor && (!site || keptSites.has(site))) continue;
-    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: site, score: points };
+    const row: Suggestion = { kind: "history", title: h.title || readableUrl(h.url), url: h.url, label: "History", sub: site, score: points };
     if (byKey.has(a.key)) put(a.key, row);
     else history.push(row);
     if (limit > 0 && history.length === 2 * limit) {
@@ -373,7 +374,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   // If what was typed is itself a URL, offer "Go to" first unless a known page already is the top hit for it.
   const extra: Suggestion[] = [];
   if (parsed.kind === "url" && !known) {
-    extra.push({ kind: "url", title: displayUrl(parsed.url), url: parsed.url, label: "Go", score: 1000 });
+    extra.push({ kind: "url", title: readableUrl(parsed.url), url: parsed.url, label: "Go", score: 1000 });
   }
   if (parsed.kind === "search" || parsed.kind === "url") {
     const query = parsed.kind === "search" ? parsed.query : q;
@@ -408,7 +409,7 @@ export function completion(query: string, top: Suggestion | undefined): string |
   if (!top || top.kind === "search" || top.kind === "site" || top.kind === "team") return null;
   const q = query.trim().toLowerCase();
   if (!q || /\s/.test(q)) return null;
-  const shown = displayUrl(top.url);
+  const shown = readableUrl(top.url);
   const noScheme = q.replace(/^https?:\/\//, "").replace(/^www\./, "");
   if (shown.toLowerCase().startsWith(noScheme) && shown.length > noScheme.length) return shown;
   return null;
