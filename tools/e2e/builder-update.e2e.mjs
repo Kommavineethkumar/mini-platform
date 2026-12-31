@@ -6,7 +6,7 @@
 // Not exercised: a model writing the app (a stand-in on this computer answers with fixed pages), and an agent deciding to ask for a
 // change (its action is called as the Agent would call it).
 import { join } from "node:path";
-import { BUILDER, check, must, plan, replies, run, sleep, team, tmp, until, words, written } from "./builder-rig.mjs";
+import { pressUntil, BUILDER, check, must, plan, replies, run, sleep, team, tmp, until, words, written } from "./builder-rig.mjs";
 
 /** The app: leads with `fields`, a form for them, and a list. `ask`: a button that asks the person's model, which needs a yes. */
 const page = (fields, { heading = "Sales leads", ask = false } = {}) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sales leads</title></head><body><main class="page"><h1>${heading}</h1>
@@ -31,7 +31,7 @@ await run(async () => {
   const builder = () => asha.frame(BUILDER);
   const toBuilder = async () => { await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); await sleep(200); };
   const panel = () => builder().getByRole("dialog", { name: "Publish" });
-  const publish = async () => { await toBuilder(); await builder().getByRole("button", { name: "Publish", exact: true }).click(); await panel().waitFor(); await sleep(400); return (await words(panel())).replace(/\s+/g, " "); };
+  const publish = async () => { await toBuilder(); await pressUntil("the Publish panel", builder().getByRole("button", { name: "Publish", exact: true }), () => panel().isVisible()); await sleep(400); return (await words(panel())).replace(/\s+/g, " "); };
   const header = async () => (await words(builder().locator("header").first())).replace(/\s+/g, " ");
   /** The person's own copy lists exactly these. */
   const keeps = async (p, expected) => {
