@@ -1,7 +1,7 @@
 // The theme wipe (state/themeWipe.ts) on the shell: the store's light/dark preference and the theme pack in use, each shown
 // without saving while the line sweeps and saved (setTheme, or choosePack with its layout) when it ends on the new side.
 // It also keeps the short list of themes used most recently, which is where holding both Shift keys goes.
-import { effect } from "@preact/signals";
+import { effect, untracked } from "@preact/signals";
 import { liveLayout } from "../pages/settings/packSetters";
 import { choosePack } from "./packLayout";
 import { notePackSidebar, type SidebarHooks } from "./packSidebar";
@@ -90,5 +90,12 @@ export function wireThemeWipe(): void {
   effect(() => {
     const id = themePackPref.value;
     if (!wipeRunning() && readRecentThemes()[0] !== id) noteRecentTheme(id);
+  });
+  // The pack in use went with its app: Mini is in its own look again, and the sidebar has the same way back.
+  let worn: string | null = null;
+  effect(() => {
+    const id = themePackPref.value, here = !!packById(id);
+    if (id && id === worn && !here) untracked(() => notePackSidebar(null, sidebar));
+    worn = here ? id : null;
   });
 }
