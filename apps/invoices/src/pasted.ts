@@ -8,7 +8,7 @@ import { readAmount, readQuantity } from "./money";
 export interface PastedLine { what: string; quantity: string; price: string }
 
 const TEXT_MAX = 50_000;
-const SIGN = "(?:[€$£¥₹₩₺₽₪]|(?:US|A|C|NZ|S|HK)\\$|Rs\\.?|CHF|[A-Z]{3}(?=\\s?\\d))", NUM = "\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?", END = "(?:\\s?(?:€|£|¥|₹|zł|kr|Kč|[A-Z]{3}))";
+const SIGN = "(?:[€$£¥₹₩₺₽₪]|(?:US|A|C|NZ|S|HK)\\$|Rs\\.?|CHF|[A-Z]{3}(?=\\s?\\d))", NUM = "(?:\\d{1,3}(?: \\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,'’\\u00a0\\u202f]*\\d)?)", END = "(?:\\s?(?:€|£|¥|₹|zł|kr|Kč|[A-Z]{3}))";
 const AMOUNT = `(?:${SIGN}\\s?)?${NUM}${END}?`;
 /** An amount that is plainly money by itself: with a sign or a code, or with cents. */
 const MONEY = `(?:${SIGN}\\s?${NUM}|${NUM}${END}|\\d[\\d.,'’]*[.,]\\d{2})`;
@@ -28,6 +28,10 @@ const FIRST = new RegExp(`^(${COUNT})\\s*[xX×]\\s+(\\D.*?)(?:${BEFORE_PRICE}(${
 const COMMAS = new RegExp(`^(.*\\D)[,;]\\s+(${COUNT})[,;]\\s+(${AMOUNT})$`);
 const PRICED = new RegExp(`^(.+?)(?:${BEFORE_PRICE}(${AMOUNT})|\\s+(${MONEY}))$`);
 const YEAR = /^(?:19|20)\d\d$/;
+/** "Phase 1 200 €": with only a space before it, this is 1,200, or 200 for phase 1. */
+const SPACED = /^\d{1,3} \d/;
+/** "Discount: -50", "Discount -50", "(-€50)": what is taken off is no price. A dash between spaces, "Logo - 400", only stands between. */
+const BELOW_ZERO = new RegExp(`(?:^|[:;,|=(]\\s*|\\s)[-−](?:(?<=[:;,|=(]\\s*[-−])\\s)?(?:${SIGN}\\s?)?${NUM}${END}?\\s*\\)?$`);
 const SUM = /^(?:sub\s?-?total|total|grand total|balance(?: due)?|amount due)\b[^\p{L}]*$/iu;
 
 /** Without the marks that a note puts before a line or round a part of it. */
@@ -52,23 +56,26 @@ export function readPasted(text: string, code: string): PastedLine[] {
     const at = cells.findIndex((c) => hasWords(c) && amount(c) === null), numbers = cells.slice(at + 1).filter((c) => amount(c) !== null || count(c) !== null), [a, b] = numbers;
     const what = cells[at];
     if (what === undefined) return null;
+    const off = cells.slice(at + 1).find((c) => BELOW_ZERO.test(c));
+    if (off !== undefined) return line(`${what} ${off}`, null);
     return b === undefined || a === b ? line(what, amount(a)) : line(what, amount(b), count(a));
   }
   function one(raw: string): PastedLine | null {
     if (raw.includes("\t")) return row(raw.split("\t").map((c) => c.trim()).filter(Boolean));
     const s = bare(raw).replace(/\/-$/, "");
+    if (BELOW_ZERO.test(s)) return line(s, null);
     const each = EACH.exec(s), times = TIMES.exec(s) ?? (each && [each[0], each[1], each[2] ?? each[5], each[3], each[4] ?? each[6]]), first = FIRST.exec(s), commas = COMMAS.exec(s), priced = PRICED.exec(s);
     if (times && amount(times[4]) !== null && hasWords(times[1] ?? "")) return line(times[3] ? `${words(times[1] ?? "")} (${times[3]})` : times[1] ?? "", amount(times[4]), count(times[2]));
     if (first && hasWords(first[2] ?? "")) return line(first[2] ?? "", amount(first[3] ?? first[4]), count(first[1]));
     if (commas && amount(commas[3]) !== null) return line(commas[1] ?? "", amount(commas[3]), count(commas[2]));
     // "The site, 2026" says which year.
-    if (priced && !YEAR.test(priced[2] ?? "") && amount(priced[2] ?? priced[3]) !== null) return line(priced[1] ?? "", amount(priced[2] ?? priced[3]));
+    if (priced && !YEAR.test(priced[2] ?? "") && !SPACED.test(priced[3] ?? "") && amount(priced[2] ?? priced[3]) !== null) return line(priced[1] ?? "", amount(priced[2] ?? priced[3]));
     return line(s, null);
   }
   const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ table: raw.includes("\t"), line: one(raw) }));
   const some = found.some((f) => f.line?.price);
   // A sum under the lines, and the names over the columns, are no work of their own.
-  return found.flatMap(({ table, line: l }) => (!l || SUM.test(l.what) || (some && table && !l.price && l.quantity === "1") ? [] : [l])).slice(0, LINES_MAX);
+  return found.flatMap(({ table, line: l }) => (!l || SUM.test(l.what) || (some && table && !l.price && l.quantity === "1" && !BELOW_ZERO.test(l.what)) ? [] : [l])).slice(0, LINES_MAX);
 }
 
 /** Whether what is pasted into one box is meant for several: more than one line, or a row of a table. */

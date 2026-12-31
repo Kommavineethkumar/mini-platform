@@ -26,6 +26,17 @@ describe("lines pasted into an invoice", () => {
     expect(said(text)).toEqual([`${text} | 1 | `]);
   });
 
+  it("reads an amount with a space between its thousands whole, and guesses nothing where the first number may be of the words", () => {
+    expect(["Photo shoot – 1 200 €", "Photo shoot: 1 200,50 €", "Flyers 3 x 1 200 €", "Hosting € 1 200"].flatMap((t) => said(t))).toEqual(["Photo shoot | 1 | 1 200", "Photo shoot | 1 | 1 200,50", "Flyers | 3 | 1 200", "Hosting | 1 | 1 200"]);
+    expect(["Photo shoot 1 200 €", "Phase 2 500 €"].flatMap((t) => said(t))).toEqual(["Photo shoot 1 200 € | 1 | ", "Phase 2 500 € | 1 | "]);
+  });
+
+  it("never makes a price of what is taken off", () => {
+    for (const t of ["Discount: -50", "Discount: - 50", "Discount -50 €", "Discount: −50,00 €", "Refund (-€50)", "Logo – -400"]) expect(said(t), t).toEqual([`${t.replace(/\($/, "")} | 1 | `]);
+    expect(["Logo - 400", "Logo – 400", "Logo - €400"].flatMap((t) => said(t))).toEqual(Array(3).fill("Logo | 1 | 400"));
+    expect(said("Logo\t1\t400\nDiscount\t1\t-50\nCredit\t-€20")).toEqual(["Logo | 1 | 400", "Discount -50 | 1 | ", "Credit -€20 | 1 | "]);
+  });
+
   it("keeps the sign of another currency, so that the box refuses it and nothing is taken for the invoice's own", () => {
     expect(said("Hosting: $120")).toEqual(["Hosting | 1 | $120"]);
     expect(said("Hosting: ₹1,20,000/-", "INR")).toEqual(["Hosting | 1 | 1,20,000"]);
