@@ -96,7 +96,7 @@ import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, Open
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
-import { copyPath, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { copyPath, draftPath as nameFor, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { notReached, whenBack } from "@mini/kit/src/whenBack";
 import { bytesOf, isOldText, LOOK_BYTES, oldText } from "./oldText";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -387,11 +387,13 @@ export function App() {
     paintSaveAs(next);
   };
   /** Save a copy starts with a name that is free, beside the file: a bare name typed there would go to the top of the workspace. */
-  const askCopy = (path: string) => {
-    const taken = new Set((dirsRef.current[dirname(path)]?.entries ?? []).map((e) => e.name.toLowerCase()));
-    let n = 1;
-    while (taken.has(basename(copyPath(path, n)).toLowerCase())) n++;
-    setSaveAs({ token: Symbol(), path, name: copyPath(path, n), closeAfter: false, copy: true });
+  const askCopy = (path: string) => setSaveAs({ token: Symbol(), path, name: freeName(path, 1), closeAfter: false, copy: true });
+  /** `path` itself (`from` 0) or its first copy whose name is not in the list of its folder. */
+  const freeName = (path: string, from: 0 | 1): string => {
+    const taken = new Set((dirsRef.current[dirname(path)]?.entries ?? []).map((e) => e.name.toLowerCase())), named = (n: number) => (n ? copyPath(path, n) : path);
+    let n: number = from;
+    while (taken.has(basename(named(n)).toLowerCase())) n++;
+    return named(n);
   };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
@@ -1348,7 +1350,7 @@ export function App() {
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
     if (t.unavailable && !t.missing) { askCopy(p); return false; }
     if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
-    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? "", closeAfter }); return false; }
+    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? freeName(nameFor(t.name, t.lang), 0), closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     if (!auto) setError(null);
