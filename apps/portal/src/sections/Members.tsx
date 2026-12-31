@@ -397,6 +397,8 @@ type InviteAttempt = {
   statusNote?: string;
   /** The portal said no (already a member, for example): no invitation was made. */
   refused?: boolean;
+  /** They are in the organisation already: the places picked for them can be given at once. */
+  here?: boolean;
 };
 
 /** A plain "no" from the portal. No answer, a timeout or a fault of the server's own leaves open whether the invitation was made. */
@@ -678,6 +680,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
           entry.statusNote = plainReason(e as Error);
           if (refusedInvite(e)) {
             entry.refused = true;
+            entry.statusNote = `Not invited. ${entry.statusNote}`;
+            entry.here = toPortalError(e).status === 409 && /is already a member\.$/.test(toPortalError(e).message);
             // Nothing was made, so there is nothing to check later either.
             const updated = await store.notDispatched(reserved, request.operationId).catch(() => undefined);
             if (updated) batch.current = updated;
@@ -742,6 +746,29 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
         statusNote: `Not confirmed. ${plainReason(e as Error)}`,
       });
     } finally { end(); }
+  };
+
+  /** For somebody who needs no invitation: puts them in the workspaces and projects that were picked. One they are in already stays as it is. */
+  const addHere = async (entry: InviteAttempt) => {
+    if (!begin()) return;
+    const { email, workspaceIds = [], projectIds = [] } = entry.reviewed;
+    try {
+      if (!await checkActor()) throw new Error("Your account or what you may do here changed. Nobody was added.");
+      const { rows } = await api.withFreshPortalReads(() => api.memberPage(org, { q: email }));
+      const person = rows.find((m) => m.email.toLowerCase() === email.toLowerCase());
+      if (!person) throw new Error("They are not here any more. Invite them again.");
+      for (const [kind, ids] of [["workspace", workspaceIds], ["project", projectIds]] as const) for (const id of ids) {
+        try { await api.addScopeMember(kind, id, person.userId, "member", null); }
+        catch (e) { if (!accessChangedFirst(e, person.name)) throw e; }
+      }
+      if (isCurrent()) changeAttempt(entry, { ...entry, here: false, statusNote: `${person.name || email} is in ${placeNames(workspaceIds, projectIds)} now.` });
+    } catch (e) {
+      if (isCurrent()) changeAttempt(entry, { ...entry, statusNote: `Not added. ${plainReason(e as Error)}` });
+    } finally { end(); }
+  };
+  const placeNames = (ws: readonly string[], projects: readonly string[]) => {
+    const names = [...ws.map((id) => wsRes.data?.find((w) => bare(w.id) === id)?.name ?? "the workspace"), ...(projects.length ? [plural(projects.length, "project")] : [])], last = names.pop() ?? "";
+    return names.length ? `${names.join(", ")} and ${last}` : last;
   };
 
   /** Reopening renders only phases. Names are fetched with an explicit, exact status lookup. */
@@ -847,7 +874,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
   if (attempts) {
     const total = batch.current?.entries.length ?? attempts.length;
     const made = attempts.filter(entry => entry.issued && !entry.replacementFor).length;
-    const title = busy && attempts.length < total ? "Making invitations" : invitesMade(made, total);
+    const title = busy && attempts.length < total ? "Making invitations"
+      : attempts.length === total && attempts.every(entry => entry.refused) ? "No invitation was made" : invitesMade(made, total);
     const toShare = attempts.filter(entry => entry.issued?.token);
     const hasLink = toShare.some(entry => entry.issued?.url);
     const hasCodeOnly = toShare.some(entry => !entry.issued?.url);
@@ -879,7 +907,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
                 : status === "accepted" ? "They already joined." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
                 : "Mini could not tell whether this invitation was made."}
             </div>}
-            {entry.statusNote && <div role="status" class="hint">{entry.refused ? `Not invited. ${entry.statusNote}` : entry.statusNote}</div>}
+            {entry.statusNote && <div role="status" class="hint">{entry.statusNote}</div>}
+            {entry.here && !!entry.reviewed.workspaceIds?.length && <div><Button size="sm" disabled={busy} onClick={() => void addHere(entry)}>Add them to {placeNames(entry.reviewed.workspaceIds, entry.reviewed.projectIds ?? [])}</Button></div>}
             {(!c || entry.replacementFor) && !entry.refused && <Button disabled={busy} onClick={() => void recover(entry)}>Check invitation</Button>}
             {canReplace && <>
               <div class="hint">A new link stops the old one. The role, places and end date stay the same.</div>
