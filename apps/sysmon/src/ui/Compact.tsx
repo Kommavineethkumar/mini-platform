@@ -18,7 +18,8 @@ export function Compact({ live, openDiagnostics, openLibrary }: { live: Live; op
   const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
   return (
     <main class="sm compact" aria-label="Mini's resource use" data-mini-region="status" data-mini-region-label="System status">
-      {!live.taken && <p class="c-answer" data-busy={status.busy ? "" : undefined} title={status.why}><span class="sm-dot" aria-hidden="true" />{status.busy ? `Busy. ${status.why}` : status.label}</p>}
+      {/* While Mini does not answer, the last reading is no answer to how it runs now. */}
+      {!live.taken && !live.error && <p class="c-answer" data-busy={status.busy ? "" : undefined} title={status.why}><span class="sm-dot" aria-hidden="true" />{status.busy ? `Busy. ${status.why}` : status.label}</p>}
       <div class="c-row">
         <div><div class="c-l">Processor</div><div class="c-v num">{pct(s.totals.cpu)}</div></div>
         <Spark values={tail.map((p) => p.cpu)} max={Math.max(10, peak((p) => p.cpu) * 1.1)} width={96} height={28} />

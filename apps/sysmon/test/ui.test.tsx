@@ -59,6 +59,18 @@ describe("Compact (sidebar panel)", () => {
     await act(() => { button("Details").click(); });
     expect(openDiagnostics).toHaveBeenCalledOnce();
   });
+  it("while Mini does not answer, does not say how it runs: that was the last reading", async () => {
+    let down = false;
+    const f = fakeDeps(() => (down ? Object.assign(new Error("x"), { code: "network" }) : snapshot()));
+    const live = new Live(f.deps);
+    await live.start();
+    await act(() => { render(<App mode="compact" live={live} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
+    expect(q(".c-answer")).toBeTruthy();
+    down = true;
+    await act(async () => { await live.tick(); await settle(); });
+    expect(q('[data-tone="warn"]')).toBeTruthy();
+    expect(q(".c-answer")).toBeNull();
+  });
   it("says what it is waiting for, or what went wrong, before the first reading", async () => {
     const f = fakeDeps(() => Object.assign(new Error("x"), { code: "unsupported_role" }));
     const live = new Live(f.deps);
