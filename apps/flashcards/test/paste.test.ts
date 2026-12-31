@@ -31,6 +31,12 @@ describe("reading a pasted list", () => {
     expect(pairs('"Hello" - "Hola"\n"Bye"')).toEqual([['"Hello"', '"Hola"']]);
     expect(parseList('"Hello" - "Hola"\n"Bye"').bad).toEqual([{ line: 2, text: '"Bye"', why: "No front and back found.", front: '"Bye"' }]);
   });
+  it("reads rows of a CSV file with quotes round a cell, and leaves a comma list with quotes of its own alone", () => {
+    expect(pairs('"dog, big",perro\ncat,"gato ""pardo"""\nbird, pájaro')).toEqual([["dog, big", "perro"], ["cat", 'gato "pardo"'], ["bird", "pájaro"]]);
+    expect(pairs('"a; b";c\nd;"e"')).toEqual([["a; b", "c"], ["d", "e"]]);
+    expect(pairs('"Hi", he said, and left\n"Bye",x')).toEqual([]);
+    expect(parseList('"dog, big",\ncat,gato')).toMatchObject({ rows: [{ line: 2, front: "cat" }], bad: [{ line: 1, front: "dog, big" }] });
+  });
   it("does not take a comma of a sentence for a split", () => {
     const list = parseList("Rome, the capital, is old\nParis");
     expect(list.rows).toEqual([]);
