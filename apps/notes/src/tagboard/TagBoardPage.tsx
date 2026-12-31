@@ -3,7 +3,7 @@
 // Alt+Shift and an arrow key, or from the button in its corner; a group is moved by its heading or from its menu.
 import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, motionLevel, onTextSize, useFlip, useScrollEdges } from "@mini/kit";
+import { Button, Field, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, motionLevel, onTextSize, useFlip, useScrollEdges, useUnsaved } from "@mini/kit";
 import { toMs } from "@mini/kit/src/ms";
 import { dragPresence, edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import type { NoteView } from "../core";
@@ -378,6 +378,7 @@ function Adder({ tag, label, add, close }: { tag: string; label: string; add: (w
   const [words, setWords] = useState(""), [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null), form = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
+  useUnsaved(!!words.trim());
   const leave = () => { const plus = form.current?.closest(".tboard-col")?.querySelector<HTMLElement>('.tboard-acts [aria-pressed="true"]'); close(); plus?.focus(); };
   const save = async () => {
     if (!words.trim() || busy) return;
