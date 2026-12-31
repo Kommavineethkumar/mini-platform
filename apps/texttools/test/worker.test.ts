@@ -88,6 +88,22 @@ describe("saved steps", () => {
     await expect(run("texttools.sets.save.v1", { id: set.id, steps })).rejects.toMatchObject({ code: "not_found", message: "These steps are not saved any more." });
     expect(host.kv.size).toBe(0);
   });
+  it("keeps both a new name and new steps that two windows give at the same moment", async () => {
+    const { set } = await run("texttools.sets.save.v1", { name: "Guest list", steps });
+    await Promise.all([run("texttools.sets.save.v1", { id: set.id, name: "Guests" }), run("texttools.sets.save.v1", { id: set.id, steps: [{ do: "sort" }] })]);
+    expect((await run("texttools.sets.list.v1", {})).sets).toEqual([{ ...set, name: "Guests", steps: [{ do: "sort" }] }]);
+  });
+  it("keeps a step that only a newer Text tools knows, through a new name and its Undo", async () => {
+    const { set } = await run("texttools.sets.save.v1", { name: "Guest list", steps }), key = `set:${set.id}`, newer = { v: 1, ...set, steps: [steps[0], { do: "translate", to: "fr" }, ...steps.slice(1)], colour: "blue" };
+    host.kv.set(key, structuredClone(newer));
+    const { undo: back } = await run("texttools.sets.save.v1", { id: set.id, name: "Guests" });
+    expect(host.kv.get(key)).toEqual({ ...newer, name: "Guests" });
+    await undo(back);
+    expect(host.kv.get(key)).toEqual(newer);
+    // New steps are the person's choice.
+    await run("texttools.sets.save.v1", { id: set.id, steps: [{ do: "sort" }] });
+    expect(host.kv.get(key)).toEqual({ ...newer, steps: [{ do: "sort" }] });
+  });
   it("says what is wrong", async () => {
     await run("texttools.sets.save.v1", { name: "One", steps }); await run("texttools.sets.save.v1", { name: "One more", steps });
     await expect(run("texttools.sets.save.v1", { name: "ONE", steps })).rejects.toThrow("You already have steps called “One”.");

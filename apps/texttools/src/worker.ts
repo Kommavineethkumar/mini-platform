@@ -6,9 +6,9 @@ import type { LauncherAnswer } from "@mini/types";
 import { compare, comparedLine, type Kind } from "./compare";
 import { change, type Step, STEP_NAMES, stepProblem, STEPS_MAX, stepTitle, TEXT_MAX } from "./core";
 import { count, countLine, type Counts, num, readingTime } from "./count";
-import { cleanName, findSet, nameProblem, newestFirst, readSet, searchSets, SETS_MAX, type StepSet, stepsLine } from "./sets";
+import { cleanName, findSet, nameProblem, newestFirst, readSet, sameSteps, searchSets, SETS_MAX, type StepSet, stepsLine } from "./sets";
 
-const APP = "dev.mini.texttools", KEPT = "kept", SET = "set:", CHANGES_MAX = 200, SCREEN_ROWS = 60;
+const APP = "dev.mini.texttools", KEPT = "kept", SET = "set:", CHANGES_MAX = 200, SCREEN_ROWS = 60, TRIES = 5;
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Kept { keep: boolean; text: string; steps: Step[] }
 export type Actions = {
@@ -51,7 +51,9 @@ function onlyHere(ctx: WorkerCtx): void {
 }
 const isStep = (v: unknown): v is Step => typeof v === "object" && v !== null && STEP_NAMES.includes((v as Step).do) && !stepProblem(v as Step);
 
-const setsOf = async (ctx: WorkerCtx): Promise<StepSet[]> => ((await ctx.cap("storage.kv", "getPrefix", { prefix: SET, limit: 500 })) as { entries: { value: unknown }[] }).entries.flatMap((e) => readSet(e.value) ?? []).sort(newestFirst);
+const rawSets = async (ctx: WorkerCtx): Promise<{ key: string; value: unknown }[]> => ((await ctx.cap("storage.kv", "getPrefix", { prefix: SET, limit: 500 })) as { entries: { key: string; value: unknown }[] }).entries;
+const readSets = (raw: readonly { value: unknown }[]): StepSet[] => raw.flatMap((e) => readSet(e.value) ?? []).sort(newestFirst);
+const setsOf = async (ctx: WorkerCtx): Promise<StepSet[]> => readSets(await rawSets(ctx));
 async function setNamed(ctx: WorkerCtx, which: unknown): Promise<StepSet> {
   const found = findSet(await setsOf(ctx), which);
   if (typeof found === "string") throw new Refusal(found, "not_found");
@@ -85,18 +87,24 @@ export default defineWorker<Actions>({
 
   /** With an id it changes that one, and only what is given; one that was deleted comes back whole, which is how a delete is undone. */
   async "texttools.sets.save.v1"(input, ctx) {
-    const all = await setsOf(ctx), id = typeof input?.id === "string" && /^[a-z\d]{4,40}$/.test(input.id) ? input.id : "", old = id ? all.find((s) => s.id === id) : undefined;
-    // One that is gone comes back only whole; a new name or new steps alone were meant for what is not there.
-    if (input?.id && (!id || (!old && (input.name === undefined || input.steps === undefined)))) throw new Refusal("These steps are not saved any more.", "not_found");
-    if (old && !isStill(input?.expected, { name: old.name, steps: old.steps })) throw new Refusal(`“${old.name}” was changed again since, so it was left as it is.`, "conflict");
-    const name = input?.name === undefined && old ? old.name : cleanName(input?.name), steps = input?.steps === undefined && old ? old.steps : stepsIn(input?.steps);
-    if (!steps.length) throw new Refusal("Give at least one step to save.");
-    const wrong = nameProblem(name, all.filter((s) => s.id !== id));
-    if (wrong) throw new Refusal(wrong);
-    if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "conflict");
-    const set: StepSet = { id: id || newId(), name, steps, at: old?.at ?? Date.now() };
-    await ctx.cap("storage.kv", "set", { key: SET + set.id, value: { v: 1, ...set } });
-    return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps, expected: leftAs({ name, steps }) }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };
+    for (let n = 0; n < TRIES; n++) {
+      const raw = await rawSets(ctx), all = readSets(raw), id = typeof input?.id === "string" && /^[a-z\d]{4,40}$/.test(input.id) ? input.id : "", old = id ? all.find((s) => s.id === id) : undefined;
+      // One that is gone comes back only whole; a new name or new steps alone were meant for what is not there.
+      if (input?.id && (!id || (!old && (input.name === undefined || input.steps === undefined)))) throw new Refusal("These steps are not saved any more.", "not_found");
+      if (old && !isStill(input?.expected, { name: old.name, steps: old.steps })) throw new Refusal(`“${old.name}” was changed again since, so it was left as it is.`, "conflict");
+      const name = input?.name === undefined && old ? old.name : cleanName(input?.name), steps = input?.steps === undefined && old ? old.steps : stepsIn(input?.steps);
+      if (!steps.length) throw new Refusal("Give at least one step to save.");
+      const wrong = nameProblem(name, all.filter((s) => s.id !== id));
+      if (wrong) throw new Refusal(wrong);
+      if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "conflict");
+      const set: StepSet = { id: id || newId(), name, steps, at: old?.at ?? Date.now() };
+      // Steps that were not changed stay as they are stored, also one that this version does not know. Somebody quicker is read again, never written over.
+      const key = SET + set.id, there = raw.find((e) => e.key === key), was = old ? there?.value as { steps: unknown[] } : undefined;
+      const value = { v: 1, ...was, ...set, ...(was && old && sameSteps(old.steps, steps) ? { steps: was.steps } : {}) };
+      if (!((await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: there ? { present: true, value: there.value } : { present: false } }, entries: { [key]: value }, deleteKeys: [] })) as { swapped: boolean }).swapped) continue;
+      return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps, expected: leftAs({ name, steps }) }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };
+    }
+    throw new Refusal("These steps are being changed somewhere else. Try again in a moment.", "conflict");
   },
 
   async "texttools.sets.delete.v1"(input, ctx) {

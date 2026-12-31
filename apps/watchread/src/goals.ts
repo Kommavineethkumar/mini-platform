@@ -2,7 +2,7 @@
 // kept beside them, so a day that is corrected moves the goal along. Pure.
 import { daysBetween, yearOf } from "./days";
 import { finishedOn, KIND_WORD, ONE_MANY, type Row } from "./rows";
-import { KINDS, type Kind, problem } from "./title";
+import { KINDS, type Kind, problem, unreadable } from "./title";
 
 export const GOAL_KINDS = ["all", ...KINDS] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
@@ -37,6 +37,14 @@ export function withGoals(all: Goals, year: number, given: Partial<Record<GoalKi
   }
   const { [year]: _was, ...others } = all;
   return Object.keys(next).length ? { ...others, [year]: next } : others;
+}
+
+/** The goals to store once those of one year were changed: the other years, and a goal that cannot be read here, stay as they are stored. */
+export function goalsOver(stored: unknown, now: Goals, year: number, touched: readonly GoalKind[]): Record<string, unknown> {
+  if (stored === undefined || stored === null) return { v: 1, years: now };
+  if (!isObj(stored) || !isObj(stored.years)) throw unreadable("Your goals");
+  const { [year]: was, ...others } = stored.years, left = Object.entries(isObj(was) ? was : {}).filter(([k]) => !touched.some((t) => t === k)), of = { ...Object.fromEntries(left), ...now[year] };
+  return { v: 1, ...stored, years: { ...others, ...(Object.keys(of).length ? { [year]: of } : {}) } };
 }
 
 export interface GoalStand { kind: GoalKind; target: number; done: number; /** "24 books". */ words: string; /** How it goes, in one line. */ line: string; reached: boolean }

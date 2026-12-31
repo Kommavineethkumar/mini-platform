@@ -276,6 +276,7 @@ interface HostEntry { id: string; enabled: boolean; nextAt: number | null; lastA
  * re-registered after every firing (`afterScheduledFire`) and whenever the routines are listed (`reconciledRoutines`).
  * The slot the host was given is kept on the routine as `nextSlot`.
  */
+const withSlot = ({ nextSlot: _was, ...r }: Routine, at: number | undefined): Routine => ({ ...r, ...(at === undefined ? {} : { nextSlot: at }) });
 async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promise<HostEntry | undefined> {
   if (r.when) return waiting.register(ctx, r); // no clock time (whenHost.ts)
   const plan = hostSchedule(r.schedule, r.tzOffsetMinutes, Math.max(Date.now(), previousSlot ?? 0));
@@ -301,7 +302,8 @@ async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promi
   if (at !== r.nextSlot) {
     if (at === undefined) delete r.nextSlot;
     else r.nextSlot = at;
-    await saveRoutine(ctx, r);
+    // Only that, on the routine as it is now: the host was asked meanwhile, and the person may have changed or deleted it.
+    await changeKv<Routine>(ctx, KEY.routine + r.id, (now) => (now ? withSlot(now, at) : undefined));
   }
   return res.schedule;
 }
@@ -1145,7 +1147,7 @@ async function countEventRun(ctx: WorkerCtx, id: string, rec: RunRecord): Promis
       await pauseWithReason(ctx, { ...cur, failures: 0 }, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
       return true;
     }
-    if (failures !== (cur.failures ?? 0)) await saveRoutine(ctx, { ...cur, failures });
+    if (failures !== (cur.failures ?? 0)) await changeKv<Routine>(ctx, KEY.routine + id, (now) => (now ? { ...now, failures } : undefined));
   } catch {
     // the run is recorded either way
   }
@@ -1163,25 +1165,30 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
     const cur = await kv.get<Routine>(ctx, KEY.routine + id);
     if (!cur) return false;
     const zoned = isZoned(cur.schedule);
-    let next: Routine = cur;
-    if (cur.skipUntil !== undefined && cur.skipUntil <= Date.now()) {
-      const { skipUntil: _over, ...rest } = cur;
-      next = rest;
+    const failures = zoned && !o.held && rec.status !== "skipped" ? (runFailed(rec) ? (cur.failures ?? 0) + 1 : 0) : undefined;
+    /** What the run changes, on the routine as it is then: whatever the person changed meanwhile stays. */
+    const after = (r: Routine): Routine => {
+      const { skipUntil, ...rest } = r, over = skipUntil !== undefined && skipUntil <= Date.now();
+      return over || failures !== undefined ? { ...(over ? rest : r), ...(failures === undefined ? {} : { failures }) } : r;
+    };
+    let next = after(cur), there = false;
+    if (failures !== undefined && failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
+      await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
+      return true;
     }
-    if (zoned && !o.held && rec.status !== "skipped") {
-      const failures = runFailed(rec) ? (cur.failures ?? 0) + 1 : 0;
-      next = { ...next, failures };
-      if (failures >= PAUSE_AFTER_FAILURES && cur.enabled) {
-        await pauseWithReason(ctx, next, `Paused after ${failures} failed runs in a row: ${rec.summary}`.slice(0, 200));
-        return true;
-      }
-    }
-    if (zoned && o.reregister && next.enabled) {
+    const at = zoned && o.reregister && next.enabled ? undefined : (await hostEntries(ctx)).get(id)?.nextAt ?? undefined;
+    await changeKv<Routine>(ctx, KEY.routine + id, (now) => {
+      there = !!now;
+      if (!now) return undefined;
+      next = after(now);
+      if (at !== undefined && at !== next.nextSlot) next = { ...next, nextSlot: at };
+      return next === now ? undefined : next;
+    });
+    if (there && zoned && o.reregister && next.enabled) {
       await hostSet(ctx, next, o.slot);
-    } else {
-      const at = (await hostEntries(ctx)).get(id)?.nextAt ?? undefined;
-      if (at !== next.nextSlot && at !== undefined) next = { ...next, nextSlot: at };
-      if (next !== cur) await saveRoutine(ctx, next);
+      // Changed while the host was told: it has to have the newer one.
+      const now = await kv.get<Routine>(ctx, KEY.routine + id);
+      if (now && now.updatedAt !== next.updatedAt) await hostSet(ctx, now);
     }
   } catch {
     // the run is recorded either way; the next listing re-registers a zone routine

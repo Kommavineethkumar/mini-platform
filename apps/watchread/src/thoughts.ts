@@ -1,7 +1,7 @@
 // What somebody wants to keep from a book, a series or a podcast while they are at it: a thought, or a line in its own words, with the
 // page or episode it belongs to. Kept beside the title, not in it, so that a long list stays quick to read. Pure.
 import { isDay } from "./days";
-import { fold, problem } from "./title";
+import { fold, over, problem, unreadable } from "./title";
 
 export interface Thought { id: string; text: string; /** The day it was written down. */ on: string; /** Where in it: "Page 143". */ at?: string; /** The words are its own, not the person's. */ quote?: true }
 /** So many with so much text stay under what one record may hold. */
@@ -11,6 +11,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 /** What is stored, with anything odd left out. */
 export function readThoughts(v: unknown): Thought[] {
   return isObj(v) && Array.isArray(v.items) ? v.items.flatMap((x: unknown): Thought[] => (isObj(x) && typeof x.id === "string" && typeof x.text === "string" && x.text.trim() ? [{ id: x.id, text: x.text, on: isDay(x.on) ? x.on : "2000-01-01", ...(typeof x.at === "string" && x.at ? { at: x.at } : {}), ...(x.quote === true ? { quote: true as const } : {}) }] : [])) : [];
+}
+
+/** What to store for a title's thoughts: one that cannot be read stays beside them, and what is not known here stays in its own. */
+export function thoughtsOver(stored: unknown, now: readonly Thought[]): unknown[] {
+  if (stored === undefined || stored === null) return [...now];
+  if (!isObj(stored) || !Array.isArray(stored.items)) throw unreadable("What you kept from this title");
+  const raw = stored.items.map((x: unknown) => ({ x, was: readThoughts({ items: [x] })[0] }));
+  return [...raw.filter((r) => !r.was).map((r) => r.x), ...now.map((t) => { const there = raw.find((r) => r.was?.id === t.id); return over(there?.x, there?.was, t); })];
 }
 
 export interface ThoughtFields { text?: unknown; at?: unknown; quote?: unknown }

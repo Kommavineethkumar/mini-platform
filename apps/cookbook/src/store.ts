@@ -10,6 +10,7 @@ import { type Dish, type DishRow, flat, LIMITS, readDish, readRow, rowOf } from 
 import { WORDS_MAX as AVOID_MAX } from "./notEaten";
 import { PANTRY_MAX, readPantry, readThing, type Thing } from "./pantry";
 import { looseKeys, newPhotoId, PHOTO, type Photo, photoKey, THUMB, thumbKey } from "./photos";
+import { beside, over, rowsOver } from "./over";
 import { inOrder, type Meal, readMeals } from "./plan";
 import { lineBack, listBack, valueBack } from "./putBack";
 import { BASICS_MAX, LINES_MAX, linesOf, readBasics, readShopping, type Shopping } from "./shopping";
@@ -211,19 +212,21 @@ async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[
 
     const entries: Values = {}, deleteKeys: string[] = [];
     const set = (key: string, value: unknown): void => { if (!same(values[key], value)) entries[key] = value; };
-    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...odd(values[SHELF], "rows", "Your list of dishes", (r) => readRow(r) !== null).filter((r) => !(isObj(r) && s.rows.has(String(r.id)))), ...s.rows.values()] });
-    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (unread.has(id)) { if (d) throw unreadable(d.name); } else if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
+    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, ...beside(values[SHELF], ["rows"]), rows: [...odd(values[SHELF], "rows", "Your list of dishes", (r) => readRow(r) !== null).filter((r) => !(isObj(r) && s.rows.has(String(r.id)))), ...rowsOver(listIn(values[SHELF], "rows") ?? [], (id) => was.rows.get(id), [...s.rows.values()])] });
+    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (unread.has(id)) { if (d) throw unreadable(d.name); } else if (d) set(DISH + id, over(values[DISH + id], was.dishes[id], d)); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
+    // Of every month read: a meal that goes to another month takes along what is not known here.
+    const planned = Object.keys(values).filter((k) => k.startsWith(PLAN)).flatMap((k) => listIn(values[k], "meals") ?? []);
     for (const month of new Set((want.days ?? []).map(monthOf))) {
       const now = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month)), kept = values[PLAN + month];
       if (!now.length && !listIn(kept, "meals")) continue;
-      const meals = [...odd(kept, "meals", `What you planned for ${monthName(month)}`, (m) => readMeals({ meals: [m] }).some((x) => monthOf(x.date) === month)), ...now];
-      if (meals.length) set(PLAN + month, { v: 1, meals }); else if (Object.hasOwn(values, PLAN + month)) deleteKeys.push(PLAN + month);
+      const meals = [...odd(kept, "meals", `What you planned for ${monthName(month)}`, (m) => readMeals({ meals: [m] }).some((x) => monthOf(x.date) === month)), ...rowsOver(planned, (id) => was.meals[id], now)];
+      if (meals.length) set(PLAN + month, { v: 1, ...beside(kept, ["meals"]), meals }); else if (Object.hasOwn(values, PLAN + month)) deleteKeys.push(PLAN + month);
     }
-    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: [...odd(values[SHOPPING], "lines", "Your shopping list", (l) => linesOf(readShopping({ lines: [l] })).length > 0), ...linesOf(s.shopping)], meals: s.shopping.meals, groups: s.shopping.groups, ...knownKept(values[SHOPPING], s.shopping.known) });
+    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, ...beside(values[SHOPPING], ["lines", "meals", "groups", "known"]), lines: [...odd(values[SHOPPING], "lines", "Your shopping list", (l) => linesOf(readShopping({ lines: [l] })).length > 0), ...rowsOver(listIn(values[SHOPPING], "lines") ?? [], (id) => was.shopping.lines[id], linesOf(s.shopping))], meals: s.shopping.meals, groups: s.shopping.groups, ...knownKept(values[SHOPPING], s.shopping.known) });
     if (!same(was.basics, s.basics) && odd(values[BASICS], "items", "What you always have at home", () => true)) set(BASICS, { v: 1, items: s.basics });
     if (!same(was.avoid, s.avoid) && odd(values[AVOID], "items", "The foods you leave out", () => true)) set(AVOID, { v: 1, items: s.avoid });
-    if (!same(was.pantry, s.pantry)) set(PANTRY, { v: 1, items: [...odd(values[PANTRY], "items", "What you have at home", (t) => readThing(t) !== null), ...s.pantry] });
-    if (want.cooked && !same(was.cooked, s.cooked)) set(COOKED, { v: 1, items: [...odd(values[COOKED], "items", "The days you cooked", (c) => readOne(c) !== null), ...newestFirst(Object.values(s.cooked)).slice(0, COOKED_MAX)] });
+    if (!same(was.pantry, s.pantry)) set(PANTRY, { v: 1, ...beside(values[PANTRY], ["items"]), items: [...odd(values[PANTRY], "items", "What you have at home", (t) => readThing(t) !== null), ...rowsOver(listIn(values[PANTRY], "items") ?? [], (id) => was.pantry.find((t) => t.id === id), s.pantry)] });
+    if (want.cooked && !same(was.cooked, s.cooked)) set(COOKED, { v: 1, ...beside(values[COOKED], ["items"]), items: [...odd(values[COOKED], "items", "The days you cooked", (c) => readOne(c) !== null), ...rowsOver(listIn(values[COOKED], "items") ?? [], (id) => was.cooked[id], newestFirst(Object.values(s.cooked)).slice(0, COOKED_MAX))] });
     for (const key of want.beside ?? []) if (s.beside[key] !== undefined) set(key, s.beside[key]); else if (Object.hasOwn(values, key)) deleteKeys.push(key);
     if (out.undo) set(UNDO, { v: 1, items: out.undo });
     // A new dish has a key that was not read: it must still be free.
