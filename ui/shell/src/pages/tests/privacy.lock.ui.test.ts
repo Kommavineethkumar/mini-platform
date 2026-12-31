@@ -140,6 +140,15 @@ describe("Privacy and data: lock and auto-lock", () => {
     expect(lock).toHaveBeenCalledTimes(4);
     await settle();
   });
+  it("a passphrase that was typed and cancelled is not there the next time", async () => {
+    await mountPrivacy(ready());
+    await click(button("Add passphrase"));
+    await type(field("New passphrase"), "half a thought");
+    const row = must(field("New passphrase")?.closest(".set-group"));
+    await click([...row.querySelectorAll("button")].find((b) => b.textContent === "Cancel"));
+    await click(button("Add passphrase"));
+    expect((field("New passphrase") as HTMLInputElement).value).toBe("");
+  });
   it("a period that could not be kept shows the one that is", async () => {
     await mountPrivacy(ready());
     vi.spyOn(api, "dpAutoLock").mockRejectedValue(new Error("Mini could not save it."));
