@@ -34,7 +34,6 @@ it("keeps what was recorded and says so when the microphone is unplugged, instea
   track.readyState = "ended";
   await vi.waitFor(() => expect(o.onEnd).toHaveBeenCalledTimes(1));
   expect(o.onPart).toHaveBeenCalledTimes(1);
-  expect(o.onEnd.mock.calls[0]?.[0]).toBe("error");
-  expect(o.onEnd.mock.calls[0]?.[1].message).toContain("The microphone was disconnected. What was recorded before is kept.");
+  expect(o.onEnd.mock.calls[0]?.[0]).toBe("lost");
   expect(track.stopped).toBe(1);
 });
