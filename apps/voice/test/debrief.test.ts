@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDraft, buildPreview, countTerm, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, sentences, taskTitle,
-  type Member,
+  type Member, type PreviewItem,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
 import type { Clip, Recording } from "../src/platform/recorder";
@@ -473,6 +473,31 @@ describe("debrief session", () => {
 it("names a debrief by the day on the person's own calendar", () => {
   expect(localDay(new Date(2026, 11, 24, 0, 30).getTime(), "en-GB")).toBe("24 December 2026");
   expect(localDay(new Date(2026, 0, 5, 23, 30).getTime(), "en-US")).toBe("January 5, 2026");
+});
+
+describe("the day a task names, in a project", () => {
+  it("is in the preview and goes with the task, counted from when it was said", async () => {
+    const made: PreviewItem[] = [], at = new Date(2026, 11, 24, 17, 5).getTime();
+    let now = at;
+    const s = new DebriefSession({
+      now: () => now, newId: () => "d1", after: () => () => {}, canRecord: () => false, startRecording: async () => { throw new Error("not here"); },
+      projects: async () => [PROJECT], members: async () => MEMBERS, createItem: async (_p, item) => { made.push(item); return { id: `t${made.length}` }; },
+    });
+    s.submitTranscript("The hall is booked. Priya will call the shop at 5 p.m. tomorrow. Marta will pay at 7.");
+    now = at + 2 * 86_400_000;
+    await s.chooseProject(PROJECT);
+    expect(s.showPreview()).toBe(true);
+    expect(s.state.preview?.items.map((i) => i.due?.start)).toEqual([undefined, "2026-12-25", undefined]);
+    await s.publish();
+    expect(made.map((i) => i.due?.start)).toEqual([undefined, "2026-12-25", undefined]);
+  });
+  it("is not in a handoff to the workspace, which has only the words", () => {
+    const s = new DebriefSession({ now: () => new Date(2026, 11, 24).getTime(), newId: () => "d1", after: () => () => {}, canRecord: () => false, startRecording: async () => { throw new Error("not here"); }, projects: async () => [], members: async () => [], createItem: async () => ({ id: "t" }) });
+    s.setTeam({ key: "ws", name: "Shop", share: async () => "k" });
+    s.submitTranscript("Priya will call the shop tomorrow.");
+    s.showPreview();
+    expect(s.state.preview?.items.some((i) => i.due)).toBe(false);
+  });
 });
 
 describe("the debrief as text for another app", () => {

@@ -9,6 +9,7 @@
 //  - a workspace gets the same preview as a project, and the entry it receives is built from that preview's lines and nothing else;
 //  - an assignee is proposed only for an explicit "assign to NAME" / "NAME will …" that matches exactly one project member.
 
+import type { When } from "@mini/sdk/write-down";
 import { type HandoffContent, LINE_MOST, TITLE_MOST, TRANSCRIPT_MOST, contentProblem, plain } from "./teamHandoff";
 
 export interface Member { id: string; name: string; email?: string }
@@ -311,7 +312,7 @@ export const setKeepTranscript = (d: Draft, keep: boolean): Draft => ({ ...d, ke
 
 // ------------------------------------------------------------------ what will be shared
 
-export interface PreviewItem { key: string; kind: "handoff" | "task"; title: string; notes: string; assignee: { id: string; name: string } | null; labels: string[] }
+export interface PreviewItem { key: string; kind: "handoff" | "task"; title: string; notes: string; assignee: { id: string; name: string } | null; labels: string[]; /** The day it names, for a task in a project. */ due?: When }
 export interface Preview {
   project: Project;
   items: PreviewItem[];
@@ -399,9 +400,10 @@ export function handoffContent(d: Draft): HandoffContent {
   };
 }
 
-function previewItems(d: Draft, handoff: HandoffContent | undefined): PreviewItem[] {
+type DueIn = (task: DraftTask) => When | undefined;
+function previewItems(d: Draft, handoff: HandoffContent | undefined, due: DueIn): PreviewItem[] {
   const items: PreviewItem[] = [];
-  const add = (key: string, kind: PreviewItem["kind"], title: string, notes: string, assignee: PreviewItem["assignee"]) => items.push({ key: `${d.id}:${key}`, kind, title, notes, assignee, labels: ["debrief"] });
+  const add = (key: string, kind: PreviewItem["kind"], title: string, notes: string, assignee: PreviewItem["assignee"], day?: When) => items.push({ key: `${d.id}:${key}`, kind, title, notes, assignee, labels: ["debrief"], ...(day ? { due: day } : {}) });
   if (handoff) {
     const notes = notesOf(handoff.summary, handoff.questions.map((q) => q.text), handoff.transcript ?? "");
     if (notes || handoff.tasks.length) add("handoff", "handoff", handoff.title, notes, null);
@@ -410,7 +412,7 @@ function previewItems(d: Draft, handoff: HandoffContent | undefined): PreviewIte
   }
   const { title, tasks } = leaving(d), notes = handoffNotes(d);
   if (notes || tasks.length) add("handoff", "handoff", title, notes, null);
-  for (const t of tasks) add(t.id, "task", t.text, "", t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null);
+  for (const t of tasks) add(t.id, "task", t.text, "", t.assignee.member ? { id: t.assignee.member.id, name: t.assignee.member.name } : null, due(t));
   return items;
 }
 
@@ -420,10 +422,11 @@ function fnv(s: string): string {
   return h.toString(16).padStart(8, "0");
 }
 
-export function buildPreview(d: Draft): Preview | null {
+/** `due`: the day a task names (core/debriefKeep.ts `dueIn`). A handoff to the workspace has none, only the words. */
+export function buildPreview(d: Draft, due: DueIn = () => undefined): Preview | null {
   if (!d.project) return null;
   const handoff = d.project.team ? handoffContent(d) : undefined;
-  const items = previewItems(d, handoff);
+  const items = previewItems(d, handoff, due);
   const blocked: string[] = [];
   if (!items.length) blocked.push(EMPTY);
   if (items.some((i) => !i.title)) blocked.push("Every item needs a title.");
