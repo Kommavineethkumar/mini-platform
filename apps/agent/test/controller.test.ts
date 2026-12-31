@@ -2394,6 +2394,36 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     c.dispose();
   });
 
+  it("words typed in a chat while storage was away for a moment are saved once it is back, and said when it stays away", async () => {
+    const m = await make();
+    expect(await m.c.send("hello")).toBe(true);
+    await m.c.session.idle();
+    const id = m.c.state.conv!.id;
+    const real = m.c.store.setDraft.bind(m.c.store);
+    let away = true;
+    const write = vi.spyOn(m.c.store, "setDraft").mockImplementation(async (...a) => { if (away) throw new Error("The host is away"); await real(...a); });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      m.c.saveDraft(id, "Ask about the invoice");
+      await vi.advanceTimersByTimeAsync(700);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(m.c.state.error).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(m.c.state.error).toContain("could not be saved yet");
+      away = false;
+      await vi.advanceTimersByTimeAsync(6_100);
+      expect(await m.c.store.getDraft(id)).toBe("Ask about the invoice");
+      expect(m.c.state.error).toBeUndefined();
+      // Saved, it is left alone.
+      const calls = write.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(write).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+      m.c.dispose();
+    }
+  });
+
   it("words kept for a chat that has a different draft of its own are kept as a message of their own for that chat", async () => {
     const m = await make();
     expect(await m.c.send("hello")).toBe(true);

@@ -235,6 +235,10 @@ const UNRESPONSIVE_SEND = "The view that handed that message to a run stopped re
 const UNCERTAIN_SEND = "That message was handed to a run that may have sent it (or may still be sending it, in a view that is not responding). Check the chat, then choose “It was sent” or “Not sent: restore”.";
 /** The new chat's typed words are saved this long after the last keystroke (structural changes are saved at once). */
 const SLOT_SAVE_MS = 400;
+/** A chat's typed words are saved this long after the last keystroke; ones storage did not take, again after this long at first. */
+const DRAFT_SAVE_MS = 600;
+const DRAFT_RETRY_MS = 3_000;
+const DRAFT_NOT_SAVED = "What you typed here could not be saved yet. Mini keeps trying while this window is open.";
 /** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
 const BIND_RETRY_MS = [300, 1_000, 3_000];
 const idleSession = (): SessionState => ({ running: false, queue: [] });
@@ -4100,13 +4104,35 @@ export class Controller {
       void this.unsent.schedule(SLOT_SAVE_MS);
       return;
     }
-    clearTimeout(this.draftTimers.get(convId));
     this.lastTyped = { id: convId, text };
     this.pendingDrafts.set(convId, text);
-    this.draftTimers.set(convId, setTimeout(() => {
-      this.draftTimers.delete(convId);
-      this.persistDraft(convId).catch(() => {});
-    }, 600));
+    this.persistDraftLater(convId, DRAFT_SAVE_MS);
+  }
+
+  /**
+   * Store chat `id`'s draft after `wait`. One that storage does not take is tried again, later each time, for as long as the
+   * view is open: nothing else would save it until the person types again. The second failure in a row is said.
+   */
+  private persistDraftLater(id: string, wait: number, failures = 0) {
+    clearTimeout(this.draftTimers.get(id));
+    const workspace = this.selWorkspace;
+    this.draftTimers.set(id, setTimeout(() => {
+      this.draftTimers.delete(id);
+      // Storage is each workspace's own: words from another one are not written here.
+      if (failures && workspace !== this.selWorkspace) return;
+      this.persistDraft(id).then(() => {
+        if (this.state.error === DRAFT_NOT_SAVED) this.set({ error: undefined });
+      }, () => {
+        if (failures && !this.disposed && !this.state.error?.includes(DRAFT_NOT_SAVED)) this.note(DRAFT_NOT_SAVED);
+        this.retryDraft(id, failures + 1);
+      });
+    }, wait));
+  }
+
+  /** The draft of `id` could not be stored: try again, unless something typed since does. */
+  private retryDraft(id: string, failures = 1) {
+    if (this.disposed || this.draftTimers.has(id) || !this.pendingDrafts.has(id)) return;
+    this.persistDraftLater(id, DRAFT_RETRY_MS * 2 ** Math.min(failures - 1, 4), failures);
   }
 
   /**
@@ -4142,7 +4168,7 @@ export class Controller {
 
   /** Every chat draft still waiting for its debounce is stored now, and the unsent records with them. */
   async flushDrafts(): Promise<void> {
-    await Promise.all([...new Set([...this.draftTimers.keys(), ...this.pendingDrafts.keys()])].map((id) => this.persistDraft(id).catch(() => undefined)));
+    await Promise.all([...new Set([...this.draftTimers.keys(), ...this.pendingDrafts.keys()])].map((id) => this.persistDraft(id).catch(() => this.retryDraft(id))));
     await this.unsent.flush();
   }
 
