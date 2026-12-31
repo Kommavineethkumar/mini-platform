@@ -418,7 +418,7 @@ export async function resolveBootstrap(env: LinkEnv): Promise<RemoteBootstrapMet
   return candidates[0];
 }
 
-export interface SavedClient { clientToken: string; deviceId: string }
+export interface SavedClient { clientToken: string; deviceId: string; /** When its access ends, by this phone's clock. Absent for one that connected before this was kept. */ until?: number }
 
 const storeKey = (sessionId: string) => `mini.remote.client.${sessionId}`;
 
@@ -428,7 +428,7 @@ export function loadSavedClient(env: Pick<LinkEnv, "storage">, sessionId: string
       const raw = s.getItem(storeKey(sessionId));
       if (!raw) continue;
       const v = JSON.parse(raw);
-      if (isObj(v) && typeof v.clientToken === "string" && v.clientToken) return { clientToken: v.clientToken, deviceId: String(v.deviceId ?? "") };
+      if (isObj(v) && typeof v.clientToken === "string" && v.clientToken) return { clientToken: v.clientToken, deviceId: String(v.deviceId ?? ""), ...(typeof v.until === "number" && v.until > 0 ? { until: v.until } : {}) };
     } catch { /* unreadable */ }
   }
   return null;
@@ -481,6 +481,8 @@ function notSent(e: unknown): RemoteCommandResult {
 export interface LinkSource extends RemoteSource {
   sessionId: string;
   deviceId(): string | null;
+  /** When this phone's access ends, or null when the computer did not say. */
+  until?(): number | null;
   /** Exchange a pairing code for a client token, then connect. */
   pair(code: string): Promise<void>;
   /** Forget this phone's token (sign out). */
@@ -695,7 +697,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!r.ok) throw httpError(r, data);
     const res = data as PairExchangeResponse;
     if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
-    saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
+    saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? ""), ...(typeof res.expiresAt === "number" && res.expiresAt > 0 ? { until: res.expiresAt - ahead } : {}) };
     saveClient(env, boot.sessionId, saved);
     if (isObj(res.snapshot)) publish(res.snapshot);
     else listener?.state("connecting");
@@ -706,6 +708,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     via: boot.via,
     sessionId: boot.sessionId,
     deviceId: () => saved?.deviceId ?? null,
+    until: () => saved?.until ?? null,
     start(l) {
       listener = l;
       stopped = false;
