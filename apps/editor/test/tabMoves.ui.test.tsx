@@ -99,6 +99,21 @@ it("goes to the next open file and the one before, round the ends", async () => 
   await key(text(), "PageUp"); expect(front()).toBe("docs/b.md"); // a page of the text, as ever
 });
 
+it("Quick open begins with the file you were in before, so Enter goes back and forth between two", async () => {
+  await three();
+  const quickEnter = async () => {
+    await key(document.body, "p", { ctrlKey: true });
+    const names = await vi.waitFor(() => { const all = [...root.querySelectorAll<HTMLElement>('.qo [role="option"]')].map((r) => r.title); expect(all.length).toBeGreaterThan(2); return all; }, { timeout: 8000 });
+    await key(root.querySelector(".qo input"), "Enter");
+    return names;
+  };
+  await open("a.txt");
+  expect((await quickEnter()).slice(0, 3)).toEqual(["docs/c.md", "docs/b.md", "a.txt"]);
+  await vi.waitFor(() => expect(front()).toBe("docs/c.md"));
+  expect((await quickEnter())[0]).toBe("a.txt");
+  await vi.waitFor(() => expect(front()).toBe("a.txt"));
+});
+
 it("moves a tab with the keyboard, says where it went, keeps the keyboard on it and remembers the order", async () => {
   await three();
   await key(view().contentDOM, "PageUp", { ctrlKey: true, shiftKey: true });
