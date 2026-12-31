@@ -711,6 +711,21 @@ export function groupTail(s: TabsState, group: string): Tab | undefined {
   return last && !last.private ? last : undefined;
 }
 
+let inUse: { tabs: readonly Tab[]; groups: readonly Group[]; list: readonly Group[] } | undefined;
+/**
+ * The groups that have a tab, oldest first. A group whose last tab was moved out or closed can still be in the list; it is nothing the
+ * person sees. The same groups give the same array, so rows made from it need not be made again.
+ */
+export function groupsInUse(s: Pick<TabsState, "tabs" | "groups">): readonly Group[] {
+  if (inUse?.tabs === s.tabs && inUse.groups === s.groups) return inUse.list;
+  const used = new Set<string>();
+  if (s.groups.length) for (const t of s.tabs) if (t.group) used.add(t.group);
+  const found = s.groups.filter((g) => used.has(g.id)), was = inUse?.list;
+  const list = was && was.length === found.length && found.every((g, i) => g === was[i]) ? was : found;
+  inUse = { tabs: s.tabs, groups: s.groups, list };
+  return list;
+}
+
 /**
  * Where a reopened tab goes: right after the nearest tab of `before` that is still open, or first when all of them are gone. It
  * stays among the pinned tabs or under them, even when that neighbour was pinned or unpinned since.
