@@ -80,6 +80,8 @@
 .home-tune .ib { color: var(--muted); }
 .home-tune .ib:hover, .home-tune .ib[aria-expanded="true"] { color: var(--ink); }
 .home-covered .home-tune { position: absolute; inset-block-start: var(--sp-25); inset-inline-end: var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+/* Home beside other panes has the pane's own close button in the same corner (`.slot-x`): this one stands clear of it. */
+@container home (max-width: 780px) { .home-slot:has(> .slot-x) .home-tune { margin-inline-end: var(--sp-6); } }
 .home-sec-menu { flex: none; margin-block: calc((var(--hit-sm) - var(--icon-hit)) / 2); margin-inline: var(--sp-1) auto; }
 /* With a finger there is no pointer to wait for: the button in the head is the way, and the page stays calm. */
 :root:not([data-pointer="fine"]) .home-sec-menu { display: none; }
