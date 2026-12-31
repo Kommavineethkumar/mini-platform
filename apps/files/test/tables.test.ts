@@ -93,6 +93,13 @@ it("copies the rows shown in both forms, with nothing that could become HTML", (
   expect(copyForms(t, [0]).html).toBe("<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>&lt;b&gt;x&lt;/b&gt;</td><td>two\nlines</td></tr></tbody></table>");
 });
 
+it("copies words that a spreadsheet would run as a formula as words, and numbers as they are", () => {
+  const t = makeTable([["Name", "Owed"], ['=HYPERLINK("https://pay.example","Pay")', "-3.50"], ["@bo", "+1 (555) 010-020"]]), { text, html } = copyForms(t, [0, 1]);
+  expect(text).toBe(`Name\tOwed\n"'=HYPERLINK(""https://pay.example"",""Pay"")"\t-3.50\n'@bo\t+1 (555) 010-020`);
+  expect(html).toContain("<td>'=HYPERLINK(");
+  expect(html).toContain("<td>-3.50</td>");
+});
+
 it("draws only the rows near the view", () => {
   expect(windowOf(0, 600, 30, 50_000)).toEqual([0, 32]);
   expect(windowOf(30_000, 600, 30, 50_000)).toEqual([988, 1032]);

@@ -90,7 +90,7 @@ export function SheetView({ name, book, forCopy, onParts }: { name: string; book
   forCopy.current = () => {
     if (!now.read?.columns) { mini.ui.toast("There is nothing on this sheet to copy."); return undefined; }
     const n = now.read.rows.length;
-    return { text: sheetText(now.read), said: `Copied ${now.read.moreRows ? "the first " : ""}${n === 1 ? "1 row" : `${count(n)} rows`} of ${sheet.name}.` };
+    return { text: sheetText(now.read, true), said: `Copied ${now.read.moreRows ? "the first " : ""}${n === 1 ? "1 row" : `${count(n)} rows`} of ${sheet.name}.` };
   };
   // One picked from the menu takes the last place in sight.
   const inSight = sheets.slice(0, TABS).map((_, i) => i);

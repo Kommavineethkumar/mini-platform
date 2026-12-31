@@ -147,6 +147,9 @@ describe("an Excel workbook", () => {
     expect(nth(sheet.rows, 1).cells).toEqual([{ text: "2026-03-16", right: true }, { text: "TRUE" }, { text: "1,234.50", right: true, bold: true }, { text: "=A4+1", formula: true }]);
     expect([sheet.columns, sheet.formulas]).toEqual([4, true]);
     expect(sheetText(sheet)).toBe("What for\t\tCost\n2026-03-16\tTRUE\t1,234.50\t=A4+1");
+    // Words that only look like a formula are copied as words; what the sheet shows as a formula stays one.
+    const said = { ...sheet, columns: 3, rows: [{ n: 1, cells: [{ text: '=HYPERLINK("https://pay.example")' }, { text: "-4" }, { text: "=A4+1", formula: true as const }] }] };
+    expect(sheetText(said, true)).toBe(`"'=HYPERLINK(""https://pay.example"")"\t-4\t=A4+1`);
   });
   it("reads 500 rows of a long sheet, counts the rest, and asks only for the words it shows", async () => {
     const rows = Array.from({ length: 1740 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="s"><v>${i}</v></c></row>`).join("");
