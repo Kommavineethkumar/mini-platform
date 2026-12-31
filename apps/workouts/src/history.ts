@@ -22,6 +22,9 @@ function top<T>(list: readonly T[], worth: (x: T) => number | null, tie: (x: T) 
   return best;
 }
 const above = (n: number | undefined): number | null => (n ? n : null);
+/** As heavy or as far as it reads in these units: 220.5 lb and 100 kg are both 100 kg, and then the reps or the time decide. */
+const heavy = (s: SetVals, u: Units): number | null => above(inWeight(weightOf(s), u.weight));
+const far = (s: SetVals, u: Units): number | null => above(inDistance(distanceOf(s), u.distance));
 const metresASecond = (s: SetVals): number | null => (s.distance && s.seconds ? metresOf(s) / s.seconds : null);
 
 // ------------------------------------------------------------------ pace
@@ -50,14 +53,14 @@ export function bests(exercise: string, kind: Kind, entries: readonly Entry[], u
   const add = (label: string, hit: { e: Entry; s: SetVals } | null, text: (s: SetVals) => string, detail?: (s: SetVals) => string): void => { if (hit) out.push({ label, text: text(hit.s), ...(detail ? { detail: detail(hit.s) } : {}), date: hit.e.date, workout: hit.e.workout }); };
   const whole = (s: SetVals): string => setText(kind, shownIn(s, units));
   if (kind === "weight") {
-    const heavy = top(all, ({ s }) => above(weightOf(s)), ({ s }) => s.reps ?? 0);
-    add(heavy ? "Heaviest" : "Most reps", heavy ?? top(all, ({ s }) => above(s.reps)), whole);
+    const most = top(all, ({ s }) => heavy(s, units), ({ s }) => s.reps ?? 0);
+    add(most ? "Heaviest" : "Most reps", most ?? top(all, ({ s }) => above(s.reps)), whole);
   }
   if (kind === "reps") add("Most reps", top(all, ({ s }) => above(s.reps)), whole);
   if (kind === "time") add("Longest", top(all, ({ s }) => above(s.seconds)), whole);
   if (kind === "distance") {
-    const far = top(all, ({ s }) => above(distanceOf(s)), ({ s }) => -(s.seconds ?? Number.MAX_SAFE_INTEGER)), form = paceForm(exercise, all.map((x) => x.s));
-    add("Longest", far ?? top(all, ({ s }) => above(s.seconds)), whole);
+    const longest = top(all, ({ s }) => far(s, units), ({ s }) => -(s.seconds ?? Number.MAX_SAFE_INTEGER)), form = paceForm(exercise, all.map((x) => x.s));
+    add("Longest", longest ?? top(all, ({ s }) => above(s.seconds)), whole);
     add("Fastest", top(all, ({ s }) => metresASecond(s)), (s) => paceText(paceValue(metresASecond(s) ?? 1, form, units), form, units), whole);
   }
   return out;
@@ -78,12 +81,12 @@ export function charts(exercise: string, kind: Kind, entries: readonly Entry[], 
     return { id, label, points: thin(points, !!lowOnTop), say, ...(lowOnTop ? { lowOnTop } : {}) };
   };
   const whole = (s: SetVals): string => setText(kind, shownIn(s, units));
-  const list = kind === "weight" ? [chart("weight", "Heaviest set", (s) => above(weightOf(s)), (s) => inWeight(weightOf(s), units.weight), whole, (v) => `${round(v, 1)} ${units.weight}`), chart("reps", "Most reps in a set", (s) => above(s.reps), (s) => s.reps ?? 0, whole, String)]
+  const list = kind === "weight" ? [chart("weight", "Heaviest set", (s) => heavy(s, units), (s) => inWeight(weightOf(s), units.weight), whole, (v) => `${round(v, 1)} ${units.weight}`), chart("reps", "Most reps in a set", (s) => above(s.reps), (s) => s.reps ?? 0, whole, String)]
     : kind === "reps" ? [chart("reps", "Most reps in a set", (s) => above(s.reps), (s) => s.reps ?? 0, whole, (v) => String(Math.round(v)))]
     : kind === "time" ? [chart("time", "Longest", (s) => above(s.seconds), (s) => s.seconds ?? 0, whole, timeWords)]
     : [
       chart("pace", form === "hour" ? "Speed" : "Pace", metresASecond, (s) => paceValue(metresASecond(s) ?? 1, form, units), (s) => `${paceText(paceValue(metresASecond(s) ?? 1, form, units), form, units)}, ${whole(s)}`, (v) => paceText(form === "hour" ? round(v, 1) : v, form, units), form !== "hour"),
-      chart("distance", "Distance", (s) => above(distanceOf(s)), (s) => inDistance(distanceOf(s), units.distance), whole, (v) => `${round(v, 1)} ${units.distance}`),
+      chart("distance", "Distance", (s) => far(s, units), (s) => inDistance(distanceOf(s), units.distance), whole, (v) => `${round(v, 1)} ${units.distance}`),
       chart("time", "Time", (s) => above(s.seconds), (s) => s.seconds ?? 0, whole, (v) => timeWords(Math.round(v / 60) * 60 || Math.round(v))),
     ];
   const drawn = list.filter((c) => c.points.length >= CHART_FROM);
