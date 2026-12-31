@@ -60,7 +60,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
-| Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
+| Cookbook | Dishes, week, shopping list, what a shop came to (into Spending), the morning reminder | Shared week and shared shopping list | open |
 | Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer with their budget (in all, for each month or for each person), and where the money of any group went by time, kind and person, with how its budget stands; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete, its budget | open |

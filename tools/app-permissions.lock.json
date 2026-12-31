@@ -204,7 +204,10 @@
           "notes.create.v1",
           "platform.timer.start.v1",
           "platform.timer.change.v1",
-          "platform.reminder.remove.v1"
+          "platform.reminder.remove.v1",
+          "spending.add.v1",
+          "spending.linked.v1",
+          "spending.linked.update.v1"
         ]
       },
       "notify": {},
