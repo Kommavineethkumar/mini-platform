@@ -129,6 +129,7 @@ describe("days", () => {
   it.each([
     ["1985-05-04", { month: 5, day: 4, year: 1985 }], ["19850504", { month: 5, day: 4, year: 1985 }], ["1985-05-04T00:00:00Z", { month: 5, day: 4, year: 1985 }], ["19850504T101500", { month: 5, day: 4, year: 1985 }],
     ["--05-04", { month: 5, day: 4 }], ["1604-02-29", { month: 2, day: 29 }], ["4 May 1985", { month: 5, day: 4, year: 1985 }], ["May 4th, 1985", { month: 5, day: 4, year: 1985 }], ["13/04/1985", { month: 4, day: 13, year: 1985 }], ["5/5/1985", { month: 5, day: 5, year: 1985 }],
+    ["Friday, March 14, 1986", { month: 3, day: 14, year: 1986 }], ["Fri 14 March 1986", { month: 3, day: 14, year: 1986 }], ["14th of March", { month: 3, day: 14 }],
   ])("reads %s", (text, day) => expect(readDay(text)).toEqual({ day }));
   it.each(["03/04/1990", "1985", "1985-05", "2023-02-29", "1985-13-01", "31 April", "circa 1800", "constructor", "x".repeat(200)])("does not guess at %s", (text) => expect(readDay(text)).toEqual({ unclear: "date" }));
   it("keeps the day of a two-figure year and not the year", () => expect(readDay("04-May-90")).toEqual({ day: { month: 5, day: 4 }, unclear: "year" }));
