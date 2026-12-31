@@ -307,7 +307,7 @@ describe("counts, order and time", () => {
   });
 
   it("a helper that failed says why in plain words, not the service's page", () => {
-    const root = run("r", { steps: [tool("st", { virtual: "sub", status: "error", error: "Failed: <html><title>502 Bad Gateway</title></html>" })] });
+    const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", status: "error", error: "Failed: <html><title>502 Bad Gateway</title></html>" })] });
     const [n] = runFamily(view([root]), root, NOW);
     expect(n?.preview).toMatch(/^The AI service is busy right now/);
   });
