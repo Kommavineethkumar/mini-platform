@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { missingFrom } from "../src/incoming";
 import { looseDate, readTable, rowsOf, writeTable } from "../src/csv";
 import { bytesToText, isVcard, readVcards, vcardDate, writeVcards } from "../src/vcard";
 import type { Whole } from "../src/worker";
@@ -152,5 +153,20 @@ describe("the bytes of a file", () => {
     expect(bytesToText(new Uint8Array([0x5a, 0x6f, 0xeb]))).toBe("Zoë");
     expect(bytesToText(new Uint8Array([0xff, 0xfe, 0x5a, 0, 0xeb, 0]))).toBe("Zë");
     expect(bytesToText(new Uint8Array([0xfe, 0xff, 0, 0x5a]))).toBe("Z");
+  });
+});
+
+describe("what a file knows of somebody who is here", () => {
+  const p = (x: Partial<Whole>): Whole => ({ notes: [], gifts: [], promises: [], talks: [], name: "Ann", ...x });
+  it("is only what is missing, and nothing for somebody else of that name", () => {
+    expect(missingFrom(p({ birthday: "1980-05-05" }), { name: "Ann", birthday: "05-05", phone: "1" })).toEqual({ phones: [{ value: "1" }] });
+    expect(missingFrom(p({ birthday: "05-05" }), { name: "Ann", birthday: "1980-05-05" })).toEqual({ birthday: "1980-05-05" });
+    for (const birthday of ["1981-05-05", "05-06"]) expect(missingFrom(p({ birthday: "1980-05-05" }), { name: "Ann", birthday, phone: "1" })).toBeNull();
+    expect(missingFrom(p({ birthday: "02-29" }), { name: "Ann", birthday: "1988-02-29" })).toEqual({ birthday: "1988-02-29" });
+  });
+  it("takes a number written with its country, and an address in capitals, for the one that is there", () => {
+    const mine = p({ phone: "0171 2345678", email: "Ann@example.org", address: "1 Road", dates: [{ title: "Wedding", date: "2014-06-02", yearly: true }] });
+    expect(missingFrom(mine, { name: "Ann", phone: "+49 171 2345678", email: "ann@EXAMPLE.org", address: "Road 1", dates: [{ title: "Anniversary", date: "06-02", yearly: true }] })).toEqual({});
+    expect(missingFrom(mine, { name: "Ann", phone: "78", dates: [{ title: "Name day", date: "07-26", yearly: true }] })).toEqual({ phones: [{ value: "0171 2345678" }, { value: "78" }], dates: [{ title: "Wedding", date: "2014-06-02", yearly: true }, { title: "Name day", date: "07-26", yearly: true }] });
   });
 });

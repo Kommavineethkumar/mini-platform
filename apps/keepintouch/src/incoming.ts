@@ -2,9 +2,9 @@
 // is refused because of one odd field. Pure.
 import {
   ADDRESS_MAX, CIRCLE_MAX, CIRCLES_MAX, cleanLabel, cut, DATES_MAX, DETAILS_MAX, EMAIL_MAX, GIFTS_MAX, HOW_MAX, IDEA_MAX, LABEL_MAX, manyLines, NAME_MAX, NOTE_MAX, NOTES_MAX, oneLine, PHONE_MAX, PROMISE_MAX, PROMISES_MAX, SAID_MAX, TALKS_MAX, TITLE_MAX,
-  type Detail, type Incoming, type OtherDate,
+  detailsOf, type Detail, type Incoming, type OtherDate, type Person, type PersonFields,
 } from "./core";
-import { isDay, isEvery, isMonthDay, yearOf, type Every } from "./days";
+import { isDay, isEvery, isMonthDay, monthDayOf, yearOf, type Every } from "./days";
 
 /** What a file says, before any of it is trusted. */
 export type Raw = { [K in "name" | "how" | "birthday" | "every" | "phone" | "phones" | "email" | "emails" | "address" | "circles" | "dates" | "notes" | "gifts" | "promises" | "talks"]?: unknown };
@@ -45,6 +45,24 @@ export function tidy(raw: Raw, today: string): Contact | null {
     name, ...(birthday ? { birthday } : {}), ...(circles.length ? { circles } : {}), ...(how ? { how } : {}), ...(dates.length ? { dates } : {}), ...(isEvery(raw.every) ? { every: raw.every } : {}),
     ...(phone.first ? { phone: phone.first } : {}), ...(phone.all ? { phones: phone.all } : {}), ...(email.first ? { email: email.first } : {}), ...(email.all ? { emails: email.all } : {}), ...(address ? { address } : {}), ...(notes.length ? { notes } : {}), ...(gifts.length ? { gifts } : {}), ...(promises.length ? { promises } : {}), ...(talks.length ? { talks } : {}),
   };
+}
+/** The digits of a number that count: written with its country or without, it is one. */
+const digits = (s: string): string => s.replace(/\D/g, "").replace(/^0+/, "");
+const samePhone = (a: string, b: string): boolean => { const [x = "", y = ""] = [digits(a), digits(b)].sort((m, n) => m.length - n.length); return x ? x === y || (x.length >= 7 && y.endsWith(x)) : a === b; };
+type Reached = Pick<Person, "birthday" | "dates" | "phone" | "phones" | "email" | "emails" | "address">;
+/** What a file knows of somebody who is here already and the app does not: their birthday or its year, other dates, numbers and addresses. Nothing that is there is changed. Null for another person of that name: one with another birthday. */
+export function missingFrom(p: Reached, f: Contact): PersonFields | null {
+  const out: PersonFields = {}, [mine, theirs] = [p.birthday, f.birthday];
+  if (mine && theirs && (monthDayOf(mine) !== monthDayOf(theirs) || (yearOf(mine) ?? yearOf(theirs)) !== (yearOf(theirs) ?? yearOf(mine)))) return null;
+  if (theirs && (!mine || (!yearOf(mine) && yearOf(theirs)))) out.birthday = theirs;
+  const dates = (f.dates ?? []).filter((d) => !p.dates?.some((x) => monthDayOf(x.date) === monthDayOf(d.date)));
+  if (dates.length) out.dates = [...(p.dates ?? []), ...dates].slice(0, DATES_MAX);
+  for (const [kind, all, same] of [["phone", "phones", samePhone], ["email", "emails", (a: string, b: string) => a.toLowerCase() === b.toLowerCase()]] as const) {
+    const have = detailsOf(p, kind), more = detailsOf(f, kind).filter((d) => !have.some((x) => same(x.value, d.value)));
+    if (more.length && have.length < DETAILS_MAX) out[all] = [...have, ...more].slice(0, DETAILS_MAX);
+  }
+  if (!p.address && f.address) out.address = f.address;
+  return out;
 }
 /** A file's free text as things worth remembering: one for each line. */
 export const notesOf = (text: string): string[] => manyLines(text).split("\n").map((l) => l.trim()).filter(Boolean);
