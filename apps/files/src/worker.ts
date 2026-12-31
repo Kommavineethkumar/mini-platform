@@ -979,7 +979,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped, ...(state ? { undo: undoCopy(to, state) } : {}) };
   },
 
-  async "files.move.v1"(input, ctx) {
+  async "files.move.v1"(input, ctx): Promise<FilesActions["files.move.v1"]["output"]> {
     const from = requireItemPath(input?.path, "The workspace folder itself cannot be moved.");
     const source = input.name || input.makeFolder === true ? await stat(ctx, from) : undefined;
     if (source && !source.exists) throw coded("not_found", `${from} no longer exists.`);
@@ -989,6 +989,11 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (asked === from || asked.startsWith(`${from}/`)) throw coded("invalid_input", "A folder cannot be moved into itself.");
     const folder = input.makeFolder === true ? await folderFor(ctx, asked, { list: listWire, hostPath }) : await requireFolder(ctx, asked);
     if (folder === parentPath(from) && name === had) throw coded("invalid_input", `“${had}” is already in that folder.`);
+    if (folder === parentPath(from) && sameName(name, had)) {
+      // Only its capitals change: its own name is not in its way, so it is a rename, which knows how a disk takes that.
+      const { path, undo, trackingIncomplete } = await files["files.rename.v1"]({ path: from, name }, ctx);
+      return { path, from, text: `Renamed “${had}” to “${name}”.`, ...(trackingIncomplete ? { trackingIncomplete } : {}), ...(undo ? { undo } : {}) };
+    }
     const kind = (source ?? await stat(ctx, from)), to = kind.exists ? await renameToFreeName(ctx, from, folder, name, kind.kind ?? "file") : undefined;
     if (to === undefined) throw coded("not_found", `${from} no longer exists.`);
     const text = `Moved “${had}” to ${folder || "the workspace folder"}${leafOf(to) === had ? "" : ` as “${leafOf(to)}”`}.`;

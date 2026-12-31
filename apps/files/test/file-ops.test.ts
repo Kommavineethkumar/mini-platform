@@ -420,6 +420,15 @@ describe("copies, moves and duplicates without overwriting", () => {
     expect(f.files.get("src/lib/x.ts")?.content).toBe("x");
   });
 
+  it("gives a file only other capitals in the folder it is in, and no number", async () => {
+    const f = fakeCtx({ "in/scan.pdf": "x", "in/other.pdf": "y" });
+    f.flags.caseInsensitive = true;
+    const out = await worker["files.move.v1"]({ path: "in/scan.pdf", to: "in", name: "Scan" }, f.ctx);
+    expect(out).toMatchObject({ path: "in/Scan.pdf", from: "in/scan.pdf", text: "Renamed “scan.pdf” to “Scan.pdf”.", undo: { action: "files.rename.v1", input: { path: "in/Scan.pdf", name: "scan.pdf" } } });
+    expect([...f.files.keys()].sort()).toEqual(["in/Scan.pdf", "in/other.pdf"]);
+    await expect(worker["files.move.v1"]({ path: "in/Scan.pdf", to: "in", name: "other" }, f.ctx)).resolves.toMatchObject({ path: "in/other 2.pdf" });
+  });
+
   it("refuses a move or copy that makes no sense, in plain words", async () => {
     const f = fakeCtx({ "a.txt": "a", "src/lib/x.ts": "x", "notes.md": "n" });
     await expect(worker["files.move.v1"]({ path: "a.txt", to: "" }, f.ctx)).rejects.toMatchObject({ code: "invalid_input", message: "“a.txt” is already in that folder." });
