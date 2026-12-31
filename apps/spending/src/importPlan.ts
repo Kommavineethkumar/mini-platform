@@ -2,7 +2,7 @@
 // and the import itself both come from here, so what the person was shown is what is added. Pure.
 import { type Book, type Category, CATEGORIES_MAX, type Entry, findCategory, NAME_MAX, newCategory, OTHER, sum } from "./book";
 import type { FileRead, FileRow, LeftReason } from "./csv";
-import { dayInWords, monthOf } from "./days";
+import { addMonths, dayInWords, monthOf } from "./days";
 import { oneLine } from "./entryText";
 import { guessCategory, type Learned } from "./guess";
 import { type Cash, toDecimal } from "./money";
@@ -105,6 +105,9 @@ export function newOnes<T extends Pick<Entry, "date" | "amount" | "back" | "what
   for (const e of fresh) { const mark = markOf(e, cash); left.set(mark, (left.get(mark) ?? 0) + 1); }
   return step.filter((e) => { const mark = markOf(e, cash), n = left.get(mark) ?? 0; left.set(mark, n - 1); return n > 0; });
 }
+
+/** The months and the ones beside them: rent of the 31st that the person moved to the 1st is still known by its row. */
+export const besides = (months: readonly string[]): string[] => [...new Set(months.flatMap((m) => [addMonths(m, -1), m, addMonths(m, 1)]))].sort();
 
 export const monthsOf = (rows: readonly { date: string }[]): string[] => [...new Set(rows.map((r) => monthOf(r.date)))].sort();
 
