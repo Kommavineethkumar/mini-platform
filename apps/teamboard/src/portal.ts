@@ -472,7 +472,11 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** What was deleted from this board in the last 30 days, newest first; only where the board says `can.restore`. */
     goneTasks: () => c.request<{ tasks: GoneTask[] }>("GET", `${base()}/board/deleted`).then((r) => r.tasks),
     /** Puts a deleted task back where it was, with its comments. */
-    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).then((r) => r.task),
+    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).catch((e: unknown) => {
+      if ((e as { code?: unknown } | null)?.code !== "not_found") throw e;
+      // Not kept any more: a teammate may have brought it back a moment before, and then it is there.
+      return c.request<{ task: Task }>("GET", `/tasks/${enc(id)}`).catch(() => { throw e; });
+    }).then((r) => r.task),
     forgetTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}/deleted`),
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
