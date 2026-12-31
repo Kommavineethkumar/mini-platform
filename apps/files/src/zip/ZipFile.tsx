@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton } from "@mini/kit";
 import { explain } from "../api";
-import { formatBytes, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
+import { formatBytes, holdsNoWords, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
+import { oldText } from "../oldText";
 import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { MAX_PICTURE_BYTES, pictureMime, svgSaysSize } from "../previews/pictures";
@@ -32,8 +33,9 @@ async function look(open: OpenZip, item: Item): Promise<Shown> {
     if (!bytes.length) return { kind: "closed", title: "This picture is empty", body: "The file holds nothing." };
     return { kind: "picture", held: { blob: new Blob([bytes], { type: mime }), measured: mime !== "image/svg+xml" || svgSaysSize(new TextDecoder().decode(bytes.subarray(0, 4096))) } };
   }
-  let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE }; }
+  let text: string | null;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = holdsNoWords(path) ? null : oldText(bytes); }
+  if (text === null) return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE };
   const preview = previewOf(path, text, size, most);
   if (preview.kind === "binary") return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE };
   if (preview.kind !== "csv") return { kind: "text", preview };

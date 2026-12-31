@@ -4,6 +4,7 @@ import { EmptyPanel } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatBytes, previewOf } from "../core";
 import { NumberedCode } from "../NumberedCode";
+import { oldText } from "../oldText";
 import { jsonTree } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { pictureMime } from "../previews/pictures";
@@ -25,7 +26,7 @@ function Picture({ name, bytes }: { name: string; bytes: Uint8Array<ArrayBuffer>
 export function SharedView({ file, bytes }: { file: SharedFile; bytes: Uint8Array<ArrayBuffer> }) {
   const preview = useMemo(() => {
     if (pictureMime(file.name)) return undefined;
-    const text = textOf(bytes);
+    const text = textOf(bytes) ?? oldText(bytes);
     return previewOf(file.name, text ?? "\0", bytes.length);
   }, [file.name, bytes]);
   const tree = useMemo(() => preview?.kind === "json" && preview.tree !== undefined ? jsonTree(preview.tree) : null, [preview]);
