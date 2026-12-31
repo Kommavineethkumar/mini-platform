@@ -128,3 +128,12 @@ it("drops an answer that belongs to another workspace", async () => {
   await vi.waitFor(() => expect(root.textContent).toContain("The workspace changed. Pick the file again."));
   expect(root.textContent).not.toContain("Secret");
 });
+
+it("shows the names in a long table that Excel on Windows saved with their own letters", async () => {
+  h.texts = { "long.csv": LONG };
+  // btoa gives one byte to a letter, as Windows does.
+  h.read.mockImplementation(async () => ({ data: btoa(LONG.replace("row 1,", "M\u00fcller,")), eof: true }));
+  await mount();
+  await vi.waitFor(() => expect(root.querySelector(".tv-count")?.textContent).toBe("400 rows"));
+  expect(firsts()[0]).toBe("M\u00fcller");
+});
