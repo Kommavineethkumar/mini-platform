@@ -114,7 +114,8 @@ type Frame = { name: string; container: boolean } | null;
 
 /** Read a bookmarks export. `existing` URLs are skipped (as duplicates); at most `max` bookmarks are returned. */
 export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
-  const src = html.length > MAX_INPUT ? html.slice(0, MAX_INPUT) : html;
+  // Browsers write each site's icon into the file as text, often most of its size: without them a long list fits whole.
+  const src = (html.length > MAX_INPUT ? html.replace(/\sicon="data:[^"]*"/gi, "") : html).slice(0, MAX_INPUT);
   const out = collector(opts);
 
   const stack: Frame[] = [];
