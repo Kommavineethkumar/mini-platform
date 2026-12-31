@@ -88,6 +88,23 @@ describe("installTail", () => {
     expect(readCaret(document)).toBeNull();
   });
 
+  it("lays out only the caret's own paragraph while one is typed in, and nothing for a key that changed nothing", () => {
+    const t = must(document.querySelector<HTMLTextAreaElement>("#t")), long = "A paragraph of a long note.\n".repeat(4000);
+    const laidOut = vi.spyOn(document.body, "appendChild"), letters = () => { const n = laidOut.mock.calls.reduce((sum, [el]) => sum + (el.textContent ?? "").length, 0); laidOut.mockClear(); return n; };
+    t.value = `${long}Typed`; t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+    expect(readCaret(document)).not.toBeNull();
+    expect(letters()).toBeGreaterThan(long.length);
+    t.setRangeText(" here", t.value.length, t.value.length, "end");
+    expect(readCaret(document)).not.toBeNull();
+    expect(letters()).toBeLessThan(20);
+    expect(readCaret(document)).not.toBeNull();
+    expect(laidOut).not.toHaveBeenCalled();
+    t.setSelectionRange(0, 0); // another paragraph: measured again
+    expect(readCaret(document)).not.toBeNull();
+    expect(laidOut).toHaveBeenCalled();
+    laidOut.mockRestore();
+  });
+
   it("measures a textarea's and editable content's caret", () => {
     const t = document.getElementById("t") as HTMLTextAreaElement;
     t.focus(); t.setSelectionRange(5, 5);

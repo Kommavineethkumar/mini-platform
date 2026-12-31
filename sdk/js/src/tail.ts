@@ -32,6 +32,30 @@ const isPassword = (el: Element | null) => !!el && el.tagName === "INPUT" && (el
 const px = (v: string | undefined) => { const n = Number.parseFloat(v ?? ""); return Number.isFinite(n) ? n : 0; };
 const lineOf = (cs: CSSStyleDeclaration) => px(cs.lineHeight) || px(cs.fontSize) * 1.25 || 16;
 
+/** The place of the first character of `after` in a hidden copy of the field that holds `before` and then it. */
+function placeIn(f: Field, doc: Document, cs: CSSStyleDeclaration, before: string, after: string, firstLine: boolean): { left: number; top: number } {
+  const div = doc.createElement("div");
+  const st = div.style as unknown as Record<string, string>;
+  for (const p of MIRROR) st[p] = (cs as unknown as Record<string, string>)[p] ?? "";
+  if (!firstLine) st.textIndent = "0";
+  st.position = "absolute"; st.visibility = "hidden"; st.top = "0"; st.left = "-9999px"; st.overflow = "hidden";
+  st.whiteSpace = f.tagName === "INPUT" ? "pre" : "pre-wrap";
+  if (f.tagName !== "INPUT") st.overflowWrap = "break-word";
+  div.textContent = before;
+  const mark = doc.createElement("span");
+  mark.textContent = after || ".";
+  div.appendChild(mark);
+  doc.body.appendChild(div);
+  const at = { left: mark.offsetLeft, top: mark.offsetTop };
+  div.remove();
+  return at;
+}
+
+/** What was measured last in a field. The paragraphs above the caret's stay as they are while one is typed in, so a long note is
+ *  not laid out again for each letter: only the caret's own paragraph is. */
+interface Measured { look: string; above: string; high: number; text: string; at: number; left: number; top: number }
+const measured = new WeakMap<Field, Measured>();
+
 /**
  * The caret of a text field, measured with a hidden copy of the field's text in this document (the text never leaves it):
  * the box of the character after the caret is where the caret is.
@@ -39,21 +63,19 @@ const lineOf = (cs: CSSStyleDeclaration) => px(cs.lineHeight) || px(cs.fontSize)
 function fieldCaret(f: Field, doc: Document): TailRect | null {
   const win = doc.defaultView;
   if (!win || !doc.body) return null;
-  const cs = win.getComputedStyle(f);
-  const at = typeof f.selectionEnd === "number" ? f.selectionEnd : f.value.length;
-  const div = doc.createElement("div");
-  const st = div.style as unknown as Record<string, string>;
-  for (const p of MIRROR) st[p] = (cs as unknown as Record<string, string>)[p] ?? "";
-  st.position = "absolute"; st.visibility = "hidden"; st.top = "0"; st.left = "-9999px"; st.overflow = "hidden";
-  st.whiteSpace = f.tagName === "INPUT" ? "pre" : "pre-wrap";
-  if (f.tagName !== "INPUT") st.overflowWrap = "break-word";
-  div.textContent = f.value.slice(0, at);
-  const mark = doc.createElement("span");
-  mark.textContent = f.value.slice(at, at + 1) || ".";
-  div.appendChild(mark);
-  doc.body.appendChild(div);
-  const left = mark.offsetLeft + px(cs.borderLeftWidth), top = mark.offsetTop + px(cs.borderTopWidth);
-  div.remove();
+  const cs = win.getComputedStyle(f), text = f.value;
+  const at = typeof f.selectionEnd === "number" ? f.selectionEnd : text.length;
+  const look = MIRROR.map((p) => (p === "height" ? "" : cs[p])).join("|");
+  const old = measured.get(f), last = old?.look === look ? old : undefined;
+  let now = last;
+  if (!now || now.at !== at || now.text !== text) { // the key that comes up after a letter finds nothing new
+    const line = f.tagName === "INPUT" || at === 0 ? -1 : text.lastIndexOf("\n", at - 1), above = text.slice(0, line + 1);
+    const high = !above ? 0 : last?.above === above ? last.high : placeIn(f, doc, cs, above, ".", true).top - placeIn(f, doc, cs, "", ".", true).top;
+    const p = placeIn(f, doc, cs, text.slice(line + 1, at), text.slice(at, at + 1), !above);
+    now = { look, above, high, text, at, left: p.left, top: high + p.top };
+    measured.set(f, now);
+  }
+  const left = now.left + px(cs.borderLeftWidth), top = now.top + px(cs.borderTopWidth);
   const r = f.getBoundingClientRect(), h = lineOf(cs);
   const x = Math.min(Math.max(r.left + left - f.scrollLeft, r.left), r.right);
   const y = Math.min(Math.max(r.top + top - f.scrollTop, r.top), Math.max(r.top, r.bottom - h));
