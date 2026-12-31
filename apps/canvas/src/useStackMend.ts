@@ -70,7 +70,11 @@ export function useStackMend(host: StackMendHost): (ids: Iterable<ShapeId>, befo
       const was = before.get(id)?.parent.id;
       for (const x of [id, was, tree.parents.get(id)]) if (x && x !== "root" && isStack(doc.get(x))) touched.current.set(x, Date.now());
     }
-    for (const root of maps) if (crowded(doc, root)) touched.current.delete(root); else touched.current.set(root, Date.now());
+    for (const root of maps) {
+      if (!crowded(doc, root)) touched.current.set(root, Date.now());
+      // Laid on each other by this very change: that is how they are to stay. Two people's nodes that met there before it are still put right.
+      else if (!before.has(root) || !crowded(before, root)) touched.current.delete(root);
+    }
     stuck.current = { sig: "", n: 0 };
     if (touched.current.size) later(wait());
   };
