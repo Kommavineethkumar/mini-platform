@@ -220,3 +220,15 @@ it("opens a schedule kept as cron in the form that can make it", () => {
   // on the even hours is not "every 2 hours" from when it was made
   for (const x of ["0 */2 * * *", "0 9 1 * *", "5,35 9 * * *", "First Monday of the month at 9:00"]) expect(draftFromHint(x), x).toBeUndefined();
 });
+
+it("says that an archived bot's schedules have stopped, with no next time, and counts them again when it is back", async () => {
+  const v = await duties([trigger()]);
+  expect(v.el.textContent).toMatch(/1 of 1 on.*next /);
+  await v.c.archive(v.scout, true);
+  await vi.waitFor(() => expect(v.el.textContent).toContain("Stopped while the bot is archived"));
+  expect(v.el.textContent).toContain("goes on when the bot is back");
+  expect(v.el.textContent).not.toContain("next ");
+  expect(v.el.querySelector(".bd-dot.on")).toBeNull();
+  await v.c.archive(v.scout, false);
+  await vi.waitFor(() => expect(v.el.textContent).toMatch(/1 of 1 on.*next /));
+});

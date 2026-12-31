@@ -258,6 +258,8 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   if (delivery === "duplicate") return { answer: duplicateAsk(conv.id) };
   if (delivery === "queued") return { answer: queued };
   if (!conv.bot) return { run: input, withhold: false, scheduled };
+  // Put away by its person: its times pass until it is back, as those the bot keeps itself do. A Run now has no time, and runs.
+  if (conv.archived && slot !== undefined) throw Object.assign(new Error("This bot is archived, so its schedules wait until it is back."), { code: "conflict", detail: { reason: "archived", conversation: conv.id } });
   const own = hb?.by === "you";
   const caller = own ? undefined : app ? `app:${app}` : actor?.kind ?? "unknown";
   const decision = workGate(own ? { kind: "trigger" } : { kind: "app", ...(app ? { app } : {}) }, `bot:me/${conv.id}` as BotAddress, resolveRules(conv));

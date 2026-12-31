@@ -427,6 +427,7 @@ async function fireHeartbeat(ctx: WorkerCtx, routine: Routine, id: string, start
       return { rec: done("error", "The chat was deleted, so the routine is paused.", { error: "The chat was deleted." }), paused: true };
     }
     if (d.reason === "not_accepted") return { rec: done("skipped", "The bot's rules never take a heartbeat like this, so it did not run.") };
+    if (d.reason === "archived") return { rec: done("skipped", "The bot is archived, so it did not run. It goes on when the bot is back.") };
     if (code === "conflict" || d.reason === "chat_busy") return { rec: done("skipped", CHAT_BUSY) };
     if (code === "not_found") return { rec: done("error", "Mini's agent is not installed, so the routine could not run.", { error: "Mini's agent is not installed." }) };
     return { rec: done("error", `The agent could not run: ${errText(e)}`, { error: errText(e) }) };

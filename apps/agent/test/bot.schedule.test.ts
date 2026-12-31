@@ -1091,6 +1091,18 @@ describe("Bot · schedules", () => {
       expect((await kv.list("bot-sched-firing:")).sort()).toEqual(left.sort());
     });
 
+    it("lets a time that Recipes keeps for an archived bot pass, and takes it again when the bot is back", async () => {
+      const f = fakeCtx();
+      const id = await makeBot(f.ctx, {});
+      const put = async (archived: boolean) => { const c = (await f.store.get<Conversation>(`conv:${id}`))!; await f.store.set(`conv:${id}`, { ...c, archived }); };
+      await put(true);
+      await expect(beat(f.ctx, id, hoursAgo(2))).rejects.toMatchObject({ code: "conflict", detail: { reason: "archived" } });
+      // The person's own Run now has no time: it runs.
+      await expect(worker["agent.ask.v1"]({ prompt: "Check in.", conversationId: id, mustExist: true, heartbeat: { routineId: "r", by: "you" } } as never, { ...f.ctx, actor: { kind: "app", appId: "dev.mini.recipes" } } as never)).resolves.toMatchObject({ text: "ok" });
+      await put(false);
+      await expect(beat(f.ctx, id, hoursAgo(1))).resolves.toMatchObject({ text: "ok" });
+    });
+
     it("leaves an immediate heartbeat replayable when the bot claim fails before admission", async () => {
       const f = fakeCtx();
       const id = await makeBot(f.ctx);

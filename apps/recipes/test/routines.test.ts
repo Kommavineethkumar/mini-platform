@@ -237,6 +237,8 @@ describe("heartbeat runs", () => {
     expect(await worker["recipes.routine.fire.v1"]({ routineId: queued.routine.id }, queued.ctx)).toMatchObject({ status: "skipped", summary: expect.stringContaining("Work page") });
     const never = await hb(() => { throw Object.assign(new Error("never"), { code: "conflict", detail: { reason: "not_accepted" } }); });
     expect(await worker["recipes.routine.fire.v1"]({ routineId: never.routine.id }, never.ctx)).toMatchObject({ status: "skipped", summary: expect.stringContaining("never take") });
+    const away = await hb(() => { throw Object.assign(new Error("away"), { code: "conflict", detail: { reason: "archived" } }); });
+    expect(await worker["recipes.routine.fire.v1"]({ routineId: away.routine.id }, away.ctx)).toMatchObject({ status: "skipped", summary: "The bot is archived, so it did not run. It goes on when the bot is back." });
     const held = await hb(() => ({ status: "done", text: "", resultsHeld: true }));
     const rec = await worker["recipes.routine.fire.v1"]({ routineId: held.routine.id }, held.ctx);
     expect(rec).toMatchObject({ status: "ok", summary: expect.stringContaining("keep its answer") });

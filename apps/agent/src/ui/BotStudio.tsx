@@ -1504,6 +1504,9 @@ function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
   );
 }
 
+/** In place of the next time, for a schedule that is on and whose bot is put away. */
+const AWAY = "goes on when the bot is back";
+
 /**
  * One of the bot's own schedules, which Mini runs itself, with the ways its neighbours from Recipes have. Run now takes as long
  * as the run; what became of it stands under the row. `change`: with the way to its settings (not when it stands in them).
@@ -1518,14 +1521,14 @@ function OwnDuty({ c, conv, t, change }: { c: Controller; conv: Conversation; t:
     try { setNote(await fn()); } catch (e) { setNote({ ok: false, text: errText(e) }); }
     setBusy(undefined);
   };
-  const next = t.enabled ? nextRunAt({ botTriggers: [t] }) : undefined;
+  const next = t.enabled && !conv.archived ? nextRunAt({ botTriggers: [t] }) : undefined;
   return (
     <>
-      <div class={`bd-row${t.enabled ? "" : " off"}`}>
-        <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
+      <div class={`bd-row${t.enabled && !conv.archived ? "" : " off"}`}>
+        <span class={`bd-dot${t.enabled && !conv.archived ? " on" : ""}`} aria-hidden="true" />
         <span class="bd-text">
           <span class="bd-t">{t.prompt?.trim() || t.label}</span>
-          <span class="bd-s">{t.enabled ? [hintSays(t.scheduleHint), next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Paused"}</span>
+          <span class="bd-s">{t.enabled ? [hintSays(t.scheduleHint), next ? `next ${whenText(next)}` : conv.archived ? AWAY : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Paused"}</span>
         </span>
         <span class="bd-acts">
           {t.enabled && <Button size="sm" kind="ghost" label={`Run now: ${t.label}`} disabled={!!busy} onClick={() => void act("run", () => c.runBotSchedule(conv.id, t.id))}>{busy === "run" ? "Running…" : "Run now"}</Button>}
@@ -1563,7 +1566,7 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
       <div class="bd-head">
         <Icon name="clock" size={14} />
         <b>Responsibilities</b>
-        {all.length > 0 && <span class="muted">{active} of {all.length} on</span>}
+        {all.length > 0 && <span class="muted">{conv.archived ? "Stopped while the bot is archived" : `${active} of ${all.length} on`}</span>}
         {r?.loading && <Spinner size={10} />}
         <span style={{ flex: 1 }} />
         {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
@@ -1571,11 +1574,11 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
       </div>
       {own.map((t) => <OwnDuty key={`${conv.id} ${t.id}`} c={c} conv={conv} t={t} change={!!quiet} />)}
       {shown.map((x) => (
-        <div class={`bd-row${x.enabled ? "" : " off"}`} key={x.id}>
-          <span class={`bd-dot${x.enabled ? " on" : ""}`} aria-hidden="true" />
+        <div class={`bd-row${x.enabled && !conv.archived ? "" : " off"}`} key={x.id}>
+          <span class={`bd-dot${x.enabled && !conv.archived ? " on" : ""}`} aria-hidden="true" />
           <span class="bd-text">
             <span class="bd-t">{x.label}</span>
-            <span class="bd-s">{x.enabled ? [x.describe, x.nextAt ? `next ${whenText(x.nextAt)}` : ""].filter(Boolean).join(" · ") || "On" : `Paused${x.pausedReason ? `: ${x.pausedReason}` : ""}`}</span>
+            <span class="bd-s">{x.enabled ? [x.describe, conv.archived ? AWAY : x.nextAt ? `next ${whenText(x.nextAt)}` : ""].filter(Boolean).join(" · ") || "On" : `Paused${x.pausedReason ? `: ${x.pausedReason}` : ""}`}</span>
           </span>
           <Button size="sm" kind="ghost" label={`Run now: ${x.label}`} disabled={!!r?.busy} onClick={() => void c.runRoutine(x.id)}>Run now</Button>
           <Button size="sm" kind="ghost" label={`${x.enabled ? "Pause" : "Resume"}: ${x.label}`} disabled={!!r?.busy} onClick={() => void c.setRoutineEnabled(x.id, !x.enabled)}>{x.enabled ? "Pause" : "Resume"}</Button>
