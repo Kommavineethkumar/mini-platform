@@ -89,6 +89,24 @@ it("refreshes bookmarks in an already open peer pane only for matching storage e
   await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
 });
 
+it("saving one bookmark among two thousand changes that one, and its own write read back changes nothing", async () => {
+  const a = await frame("a");
+  await a.boot({ wipePrivate: false });
+  const at = (i: number) => ({ id: `b${i}`, title: `Page ${i}`, url: `https://site${i}.example/`, folder: "f", addedAt: i });
+  await a.mutateBookmarks(() => ({ folders: [{ id: "f", name: "Work" }], items: Array.from({ length: 2000 }, (_, i) => at(i)) }));
+  const before = a.bookmarks.value;
+  let shown = 0;
+  const stop = a.bookmarks.subscribe(() => { shown++; });
+  await a.mutateBookmarks(s => a.bm.rename(s, "b7", "New name"));
+  const after = a.bookmarks.value;
+  expect(after.items.filter((b, i) => b !== before.items[i]).map((b) => b.title)).toEqual(["New name"]);
+  expect(after.folders).toBe(before.folders);
+  listeners.get("a:storage.changed")?.({ appId: "dev.mini.browser", workspace: "desk", key: KV.bookmarks });
+  await vi.waitFor(() => expect(a.bookmarksRead.value).toBeUndefined());
+  stop();
+  expect(shown).toBe(2); // the list as it was, and the rename
+});
+
 it.each(["refresh", "title save"])("releases a tab snoozed by another pane on %s without taking its selection", async path => {
   const a = await frame("a"), b = await frame("b");
   await open(a, "later", 1);
