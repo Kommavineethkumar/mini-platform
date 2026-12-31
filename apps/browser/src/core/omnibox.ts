@@ -1,7 +1,7 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
 // shell draws in the top band (toolbar.commit), so both go where the person means. Paste and go (`pasteAndGo`) sends clipboard text down the same parser.
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
-import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, searchUrl } from "./url";
+import { displayHost, displayUrl, hostOf, isWebUrl, parseInput, readableUrl, searchUrl } from "./url";
 import { historyUrlKey } from "./history";
 import { siteRows, type SiteSearch } from "./siteSearch";
 import { withLinkedPages } from "./pageLinksSuggest";
@@ -126,7 +126,7 @@ export function enterPick(text: string, rows: readonly Suggestion[], sel: number
   if (link) return link;
   const q = text.trim().toLowerCase();
   const top = rows.find((r) => r.top);
-  const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || displayUrl(top.url).toLowerCase().startsWith(q));
+  const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || readableUrl(top.url).toLowerCase().startsWith(q));
   const typed = parseInput(text, engine);
   if (typed.kind === "url") return rows.find((r) => r.kind === "url") ?? knownWithWww(text, typed.url, rows);
   if (strong) return top;
