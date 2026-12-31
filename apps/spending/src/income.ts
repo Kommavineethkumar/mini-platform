@@ -12,14 +12,17 @@ import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { amountOf, needId, newId, textOf } from "./fields";
 import { sameWords } from "./guess";
 import { markOf, newOnes, planImport } from "./importPlan";
+import { isLink, isTheirs, linkOf, sameCurrency } from "./linked";
 import { TRASH_MS } from "./limits";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import type { Say } from "./month";
 import { BOOK, bookFrom, bookPartly, eachMonth, getMany, listKeys, partly, refuse } from "./store";
-import type { Undo } from "./worker";
+import type { LinkedOut, LinkedResult, Undo } from "./worker";
 
 export interface IncomeOut { id: string; date: string; amount: number; currency: string; what: string }
 export interface IncomeSaved { entry: IncomeOut; message: string; undo: Undo }
+/** `already`: another app wrote it here before with the same key, so nothing was added and there is nothing to take back. */
+export type IncomeAdded = Omit<IncomeSaved, "undo"> & { undo?: Undo; already?: true };
 export interface IncomeFields { amount?: number; what?: string; date?: string }
 /** What came in, beside what was spent. `more`: how much more came in than was spent; below 0, how much less. */
 export interface IncomeSum { total: number; count: number; more: number }
@@ -69,7 +72,8 @@ class Work {
     this.touched.add(month);
     return list;
   }
-  find(id: string): Entry | undefined { return [...this.months.values()].flat().find((e) => e.id === id); }
+  find(id: string): Entry | undefined { return this.findBy((e) => e.id === id); }
+  findBy(fits: (e: Entry) => boolean): Entry | undefined { return [...this.months.values()].flat().find(fits); }
   put(e: Entry): void {
     const month = monthOf(e.date), list = this.month(month);
     if (list.length >= IN_MONTH_MAX) throw refuse(fullWords(month), "conflict");
@@ -134,16 +138,48 @@ function applyFields(e: Entry, input: IncomeFields, book: Book): Entry {
   return next;
 }
 
-export async function addIncome(ctx: WorkerCtx, input: { text?: string } & IncomeFields | undefined): Promise<IncomeSaved> {
+export async function addIncome(ctx: WorkerCtx, input: { text?: string; key?: string; currency?: string } & IncomeFields | undefined): Promise<IncomeAdded> {
   if (input?.text !== undefined && typeof input.text !== "string") throw refuse("text must be text, like “50000 salary”.");
   const book = bookFrom(await getMany(ctx, [BOOK])), typed = input?.text === undefined ? null : readEntry(input.text, book.cash, today());
   if (typed && !typed.ok) throw refuse(typed.help);
   if (!typed && input?.amount === undefined) throw refuse("Give text like “50000 salary”, or an amount.");
+  const by = input?.key === undefined ? null : linkOf(ctx, input.key), known = by && await linkedMonth(ctx, by);
   const start: Entry = { id: newId("n"), date: typed?.date ?? today(), amount: typed?.minor ?? 0, what: typed?.what ?? "", cat: OTHER, at: Date.now() };
-  return changeIncome(ctx, [monthOf(isDay(input?.date) ? input.date : start.date)], (w) => {
+  return changeIncome<IncomeAdded>(ctx, [monthOf(isDay(input?.date) ? input.date : start.date), ...(known ? [known] : [])], (w) => {
+    sameCurrency(input?.currency, w.book);
+    const there = by && w.findBy(isLink(by));
+    if (there) { const kept = incomeOut(there, w.book); return { entry: kept, message: `${nameOf(kept)} is in Spending already.`, already: true }; }
     const e = applyFields(start, input ?? {}, w.book), entry = incomeOut(e, w.book);
+    if (by) e.by = { ...by, mark: markOf(e, w.book.cash) };
     w.put(e);
     return { entry, message: saying("Added", e, w.book), undo: { action: "spending.income.delete.v1", input: { id: e.id }, title: `Take back ${nameOf(entry)}`.slice(0, 80) } };
+  });
+}
+
+/** The month of what an app wrote with this key, wherever the person moved it. */
+async function linkedMonth(ctx: WorkerCtx, by: { app: string; key: string }): Promise<string | undefined> {
+  const months = await incomeMonths(ctx), all = await readIncome(ctx, months, bookFrom({}).cash);
+  return months.find((m) => all.get(m)?.some(isLink(by)));
+}
+/** What an app wrote, for itself: those whose key starts with `prefix`. */
+export async function linkedIncome(ctx: WorkerCtx, app: string, prefix: string, book: Book): Promise<LinkedOut[]> {
+  const all = await readIncome(ctx, await incomeMonths(ctx), book.cash);
+  return [...all.values()].flat().flatMap((e) => (e.by?.app === app && e.by.key.startsWith(prefix) ? [{ key: e.by.key, id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), what: e.what, changed: isTheirs(e, book.cash) }] : []));
+}
+/** An app changes or takes out what it wrote itself, unless the person changed it since. */
+export async function changeLinkedIncome(ctx: WorkerCtx, by: { app: string; key: string }, input: IncomeFields & { currency?: string; remove?: boolean }): Promise<LinkedResult> {
+  const { amount, what, date } = input, month = await linkedMonth(ctx, by);
+  if (!month) return "gone";
+  return changeIncome<LinkedResult>(ctx, [month, ...(isDay(date) ? [monthOf(date)] : [])], (w) => {
+    const was = w.findBy(isLink(by));
+    if (!was) return "gone";
+    if (isTheirs(was, w.book.cash)) return "kept";
+    if (input.remove === true) { w.take(was); w.bin(was); return "removed"; }
+    sameCurrency(input.currency, w.book);
+    const e = applyFields(was, { ...(amount === undefined ? {} : { amount }), ...(what === undefined ? {} : { what }), ...(date === undefined ? {} : { date }) }, w.book);
+    w.take(was);
+    w.put({ ...e, by: { ...by, mark: markOf(e, w.book.cash) } });
+    return "changed";
   });
 }
 
@@ -190,8 +226,10 @@ export async function restoreIncome(ctx: WorkerCtx, input: { id: string }): Prom
     if (!there) throw refuse("That can no longer be brought back.", "not_found");
     return { entry: incomeOut(there, book), message: `${nameOf(there)} is in Spending already.` };
   }
-  return changeIncome(ctx, [monthOf(kept.entry.date)], (w) => {
-    const there = w.find(id), e = w.fromBin(id);
+  // An app may have written the same payment again since: it does not come back beside that one.
+  const link = kept.entry.by, again = link && await linkedMonth(ctx, link);
+  return changeIncome(ctx, [monthOf(kept.entry.date), ...(again ? [again] : [])], (w) => {
+    const there = w.find(id) ?? (link && w.findBy(isLink(link))), e = w.fromBin(id);
     if (there) return { entry: incomeOut(there, w.book), message: `${nameOf(there)} is in Spending already.` };
     if (!e) throw refuse("That can no longer be brought back.", "not_found");
     w.put(e);

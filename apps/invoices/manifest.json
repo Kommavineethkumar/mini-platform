@@ -37,9 +37,12 @@
   },
   {
    "id": "actions.invoke",
-   "reason": "Set a reminder that opens an invoice again, only when you press Remind me about it",
+   "reason": "Set a reminder that opens an invoice again, only when you press Remind me about it, and add a payment to the money that came in, in Spending, only when you press Add to money in. It sees and takes out nothing there but what it added",
    "actions": [
-    "platform.reminder.set.v1"
+    "platform.reminder.set.v1",
+    "spending.linked.v1",
+    "spending.income.add.v1",
+    "spending.linked.update.v1"
    ]
   }
  ],
@@ -3282,6 +3285,124 @@
    "preview": {
     "kind": "text",
     "template": "Removes a payment from invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.spending.state.v1",
+   "title": "See which payments are in Spending",
+   "description": "Whether the payments of an invoice can be added to the money that came in, in the Spending app, why not, and which of them are there.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "ready": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string",
+      "description": "Why not, when Spending keeps another currency"
+     },
+     "payments": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The ids of those that are there"
+     }
+    },
+    "required": [
+     "ready",
+     "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.spending.set.v1",
+   "title": "Add a payment to money in",
+   "description": "Writes a payment that a client made on an invoice into the Spending app as money that came in, once, or takes it out again. Use this when the person wants what an invoice brought counted as income. invoices.paid.v1 comes first: it writes down that it was paid.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "payment": {
+      "type": "string",
+      "description": "The payment's id. Left out: the latest one"
+     },
+     "there": {
+      "type": "boolean",
+      "description": "False takes it out of Spending"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id"
+     },
+     "payment": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back. Not there when nothing changed"
+     }
+    },
+    "required": [
+     "id",
+     "payment",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Adds a payment on an invoice to the money that came in, in Spending, or takes it out"
    }
   },
   {
@@ -11619,6 +11740,14 @@
      },
      "token": {
       "type": "string"
+     },
+     "moneyIn": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "type": "string"
+      },
+      "description": "Payments that were taken out of Spending with that change: they go back there too"
      }
     }
    },

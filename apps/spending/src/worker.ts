@@ -28,7 +28,8 @@ import { planIn, setPlan } from "./plans";
 import { asWholes, intact } from "./split";
 import { FILE_BYTES, IMPORT_STEP, PART_BYTES } from "./limits";
 import { bytesOf } from "./parts";
-import { addIncome, cameIn, deleteIncome, fitsIncome, importIncome, type IncomeFields, type IncomeMonths, incomeMonths, type IncomeOut, incomeOut, type IncomeSaved, incomeSetup, listIncome, planIncome, readIncome, restoreIncome, takeBackIncome, updateIncome } from "./income";
+import { isLink, isTheirs, linkOf, sameCurrency } from "./linked";
+import { addIncome, cameIn, changeLinkedIncome, deleteIncome, fitsIncome, importIncome, type IncomeAdded, type IncomeFields, type IncomeMonths, incomeMonths, type IncomeOut, incomeOut, type IncomeSaved, incomeSetup, linkedIncome, listIncome, planIncome, readIncome, restoreIncome, takeBackIncome, updateIncome } from "./income";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 import { changeAll, deleteMany, idsOf, joinParts, largeWith, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry, whyOf } from "./tidy";
 
@@ -111,13 +112,13 @@ export type Actions = {
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.delete.many.v1": { input: { ids: string[] }; output: { deleted: number; total: number; currency: string; message: string; /** Why only some of them went. */ stopped?: string; undo: Undo } };
   "spending.restore.v1": { input: { id?: string; together?: string }; output: { entry: EntryOut; message: string; /** How many came back, where several were deleted together. */ restored?: number; /** Left out where the entry was in Spending already. */ undo?: Undo } };
-  "spending.income.add.v1": { input: { text?: string } & IncomeFields; output: IncomeSaved };
+  "spending.income.add.v1": { input: { text?: string; key?: string; currency?: string } & IncomeFields; output: IncomeAdded };
   "spending.income.list.v1": { input: { month?: string; year?: number; limit?: number }; output: IncomeMonths };
   "spending.income.update.v1": { input: { id: string; expected?: Record<string, unknown> } & IncomeFields; output: Omit<IncomeSaved, "undo"> & { undo: Undo | null } };
   "spending.income.delete.v1": { input: { id: string }; output: IncomeSaved };
   "spending.income.restore.v1": { input: { id: string }; output: Omit<IncomeSaved, "undo"> & { undo?: Undo } };
-  "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
-  "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
+  "spending.linked.v1": { input: { prefix?: string; income?: boolean }; output: { currency: string; entries: LinkedOut[]; /** Only when asked for: the money that came in, in place of the entries. */ income?: LinkedOut[] } };
+  "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean; income?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
   "spending.limit.set.v1": { input: { limit?: number | null; category?: string; carryOver?: boolean; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; carryOver?: boolean; message: string; undo: Undo } };
   "spending.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: CurrencyOut; undo: Undo | null } };
@@ -180,21 +181,6 @@ async function onEntry<T>(ctx: WorkerCtx, id: string, more: readonly string[], w
     if (!e) throw refuse("That entry is not here any more.", "not_found");
     return work(d, e);
   });
-}
-
-const KEY_MAX = 120;
-/** The app that calls, and its name for an entry. */
-function linkOf(ctx: WorkerCtx, key: unknown): { app: string; key: string } {
-  if (ctx.actor.kind !== "app") throw refuse("Only an app that writes entries here for the person gives a key. Leave it out.", "forbidden");
-  if (typeof key !== "string" || !key || key.length > KEY_MAX) throw refuse(`key is the app's own name for the entry, up to ${KEY_MAX} characters.`);
-  return { app: ctx.actor.appId, key };
-}
-const isLink = (by: { app: string; key: string }) => (e: Entry): boolean => e.by?.app === by.app && e.by.key === by.key;
-/** Whether the person changed the day, the amount or the words since the app wrote them. A new category or note is no reason to leave it alone. */
-const isTheirs = (e: Entry, cash: Cash): boolean => e.by !== undefined && markOf(e, cash) !== e.by.mark;
-/** An amount in another currency is refused: the numbers would be added up as if they were the same. */
-function sameCurrency(given: unknown, book: Book): void {
-  if (given !== undefined && given !== book.cash.code) throw refuse(`Amounts in Spending are in ${currencyOf(book.cash.code).name}, so one in another currency cannot be added.`, "conflict");
 }
 
 const FILES_MAX = 24;
@@ -437,6 +423,7 @@ export default defineWorker<Actions>({
   async "spending.linked.v1"(input, ctx) {
     if (ctx.actor.kind !== "app") throw refuse("This is for an app that writes entries here. spending.search.v1 finds any entry.", "forbidden");
     const { book } = await read(ctx), app = ctx.actor.appId, prefix = input?.prefix, entries: LinkedOut[] = [];
+    if (input?.income === true) return { currency: book.cash.code, entries, income: typeof prefix === "string" ? await linkedIncome(ctx, app, prefix, book) : [] };
     if (typeof prefix !== "string") return { currency: book.cash.code, entries };
     await eachMonth(ctx, (_month, list) => {
       // The parts of one that was split are one payment to the app that wrote it, and the person's own.
@@ -446,6 +433,7 @@ export default defineWorker<Actions>({
   },
 
   async "spending.linked.update.v1"(input, ctx) {
+    if (input?.income === true) return { result: await changeLinkedIncome(ctx, linkOf(ctx, input.key), input) };
     const by = linkOf(ctx, input?.key), found = await lookFor(ctx, isLink(by));
     if (!found) return { result: "gone" };
     const { amount, what, date } = input, move = date !== undefined && isDay(date) ? [monthOf(date)] : [];

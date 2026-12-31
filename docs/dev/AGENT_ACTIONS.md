@@ -115,6 +115,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "How much does Acorn owe me", "a statement for Acorn" | `invoices.client.get.v1`, with a period for the statement | `invoices.list.v1`, for a list across clients |
+| "Count what Acorn paid as income" | `invoices.spending.set.v1`, which adds a payment to Spending once | `spending.income.add.v1`, for money that no invoice is about |
 | "Acorn moved" | `invoices.client.save.v1`, for what comes next | `invoices.update.v1`, which changes one invoice |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
 | "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |

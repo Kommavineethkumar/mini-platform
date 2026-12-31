@@ -2879,6 +2879,18 @@
           "date": {
             "type": "string",
             "description": "The day it came in, like 2026-12-01. Without it, today."
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Only for another app that writes money in: its own name for this payment. The same key from the same app is written once; later calls give back the payment that is there."
           }
         }
       },
@@ -2938,12 +2950,15 @@
               "title"
             ],
             "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          },
+          "already": {
+            "type": "boolean",
+            "description": "True when a payment with this key was here, so nothing was added."
           }
         },
         "required": [
           "entry",
-          "message",
-          "undo"
+          "message"
         ]
       },
       "sideEffect": "local",
@@ -3376,6 +3391,10 @@
             "type": "string",
             "maxLength": 120,
             "description": "The entries whose key starts with this; an empty text for all of them. Left out, only the currency is read."
+          },
+          "income": {
+            "type": "boolean",
+            "description": "True for the money that came in, written with spending.income.add.v1, in place of the entries."
           }
         }
       },
@@ -3420,6 +3439,42 @@
                 "changed"
               ]
             }
+          },
+          "income": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "changed": {
+                  "type": "boolean",
+                  "description": "The person changed its day, amount or words since: the app leaves it alone."
+                }
+              },
+              "required": [
+                "key",
+                "id",
+                "date",
+                "amount",
+                "what",
+                "changed"
+              ]
+            },
+            "description": "Only when asked for."
           }
         },
         "required": [
@@ -3463,6 +3518,10 @@
           "remove": {
             "type": "boolean",
             "description": "True: takes the entry out."
+          },
+          "income": {
+            "type": "boolean",
+            "description": "True for money that came in, written with spending.income.add.v1."
           }
         },
         "required": [
