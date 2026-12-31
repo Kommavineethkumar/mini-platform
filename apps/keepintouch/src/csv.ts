@@ -1,12 +1,13 @@
 // Tables (.csv): reading one with a column of names, and writing everything as one. Pure.
-import { type Detail, type DetailKind, detailsOf } from "./core";
+import { type Detail, type DetailKind, detailsOf, fold } from "./core";
 import { type Contact, notesOf, tidy } from "./incoming";
 import { everyText, fullDate, isDay, isMonthDay, MONTHS, RHYTHMS } from "./days";
 import type { Whole } from "./worker";
 
 /** Rows of cells. Reads quotes, line breaks inside them, and commas, semicolons or tabs, whichever the first row uses most. */
 export function rowsOf(text: string): string[][] {
-  const s = text.replace(/^\uFEFF/, ""), first = s.slice(0, s.search(/[\r\n]|$/));
+  // Excel's own first line, "sep=;", names the mark and is no row.
+  const s = text.replace(/^\uFEFF/, "").replace(/^"?sep=[,;\t]"?(?:\r\n|\r|\n)/i, ""), first = s.slice(0, s.search(/[\r\n]|$/));
   const mark = [",", ";", "\t"].map((m) => [m, first.split(m).length] as const).sort((a, b) => b[1] - a[1])[0]?.[0] ?? ",";
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false;
@@ -35,6 +36,15 @@ const COLUMNS = {
   talked: ["lasttalked", "lastcontact", "lastcontacted"], dates: ["otherdates"], gifts: ["giftideas"], promises: ["promises"], talks: ["talks"],
 } as const;
 type Column = keyof typeof COLUMNS;
+/** The headings of Outlook and others in German, French, Spanish, Portuguese, Italian and Dutch, without accents, as the English ones above. Only for a heading that is none of those. */
+const ELSEWHERE = new Map(([
+  ["name", "nom nombre nome naam nomcomplet nombrecompleto nomecompleto vollstandigername volledigenaam"], ["firstname", "vorname prenom primernombre primeironome voornaam"], ["lastname", "nachname familienname nomdefamille apellido apellidos sobrenome apelido cognome achternaam"],
+  ["birthday", "geburtstag geburtsdatum anniversaire datedenaissance cumpleanos fechadenacimiento aniversario datadenascimento compleanno datadinascita verjaardag geboortedatum"],
+  ["mobilephone", "handy handynummer mobil mobiltelefon mobilnummer telephonemobile telephoneportable telefonomovil movil celular telemovel cellulare mobiel mobielnummer"],
+  ["homephone", "telefonprivat telephonedomicile telefonoparticular telefoneresidencial telefonoabitazione telefoonthuis"], ["businessphone", "telefongeschaftlich telefondienstlich telephonebureau telefonodeltrabajo telefonecomercial telefonoufficio telefoonwerk"],
+  ["phone", "telefon telefonnummer telephone telefono telefone telefoon telefoonnummer"], ["email", "emailadresse adressedemessagerie courriel correoelectronico correo postaelettronica indirizzodipostaelettronica mailadresse"],
+  ["address", "adresse anschrift direccion endereco morada indirizzo adres"], ["notes", "notizen notiz bemerkungen remarques notas note notities"], ["categories", "kategorien kategorie gruppen categorie categorias etiquetas"],
+] as const).flatMap(([english, words]) => words.split(" ").map((w) => [w, english] as const)));
 /** What a column of numbers or addresses says about them by its name, in tables from Outlook and phones. */
 const LABELS: Record<DetailKind, Record<string, readonly string[]>> = {
   phone: { mobile: ["mobile", "mobilephone", "mobilenumber", "cell", "cellphone"], home: ["homephone", "homephone2"], work: ["workphone", "businessphone", "businessphone2"], main: ["companymainphone"], "work fax": ["businessfax"], "home fax": ["homefax"], pager: ["pager"], "": ["otherphone"] },
@@ -94,11 +104,16 @@ export interface Table {
 const NO_NAMES = "This table has no column of names. Its first row should name the columns, like Name and Birthday.";
 
 export function readTable(text: string, today: string, dayFirstChosen?: boolean, dayFirstHere = true): Table {
-  const rows = rowsOf(text), head = (rows[0] ?? []).map(plain);
+  const rows = rowsOf(text), said = (rows[0] ?? []).map(plain), known = new Set<string>(Object.values(COLUMNS).flat());
+  const there = said.map((h) => (known.has(h) ? undefined : ELSEWHERE.get(fold(h).replace(/ß/g, "ss")))), has = (k: Column) => said.some((h, i) => (COLUMNS[k] as readonly string[]).includes(there[i] ?? h));
+  // "Vorname; Name" and "Nome; Cognome": the word for a whole name is also the one for the half that has no other.
+  const half = !there.some((h) => h === "firstname" || h === "lastname") ? undefined : has("first") && !has("last") ? "lastname" : has("last") && !has("first") ? "firstname" : undefined;
+  const head = said.map((h, i) => { const k = there[i] ?? h; return half && k === "name" ? half : k; });
   const at = (c: Column): number[] => (COLUMNS[c] as readonly string[]).flatMap((k) => { const i = head.indexOf(k); return i < 0 ? [] : [i]; });
   if (!at("name").length && !at("first").length && !at("last").length) throw new Error(NO_NAMES);
   const cell = (row: string[], c: Column): string => at(c).map((i) => (row[i] ?? "").replace(/^'(?='*[=+\-@])/, "")).find(Boolean) ?? "";
-  const under = (row: string[], i: number): string => (row[i] ?? "").replace(/^'(?='*[=+\-@])/, "");
+  // A number that is kept from being counted with, ="0984", is that number.
+  const under = (row: string[], i: number): string => (row[i] ?? "").replace(/^="([\d ()+./-]*)"$/, "$1").replace(/^'(?='*[=+\-@])/, "");
   /** Everybody's numbers or addresses: the first column that has one, as ever, then the others. Several in a cell stand apart as Google writes them. */
   const details = (row: string[], kind: DetailKind): Detail[] => {
     const named = Object.entries(LABELS[kind]).flatMap(([label, keys]) => keys.map((k) => [k, label] as const)), labels = new Map(named), out: Detail[] = [];

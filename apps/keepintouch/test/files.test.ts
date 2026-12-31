@@ -98,6 +98,12 @@ describe("tables", () => {
     expect(() => readTable("", TODAY)).toThrow("no column of names");
     expect(() => readTable("\u0000\u0001PNG\n", TODAY)).toThrow("no column of names");
   });
+  it("finds the columns by their names in other languages too, and tells which half of a name one word is", () => {
+    expect(readTable("sep=;\nVorname;Name;Geburtstag;Telefon privat;E-Mail-Adresse\nZoë;Weiß;29.02.1988;=\"0301\";z@example.org", TODAY).people).toEqual([{ name: "Zoë Weiß", birthday: "1988-02-29", phone: "0301", phones: [{ value: "0301", label: "home" }], email: "z@example.org" }]);
+    expect(readTable("Prénom,Nom,Date de naissance,Téléphone\nLéa,Roy,25/12/1990,+33 1", TODAY).people).toEqual([{ name: "Léa Roy", birthday: "1990-12-25", phone: "+33 1" }]);
+    expect(readTable("Nombre,Apellidos,Cumpleaños\nAna,Ruiz,1 May", TODAY).people).toEqual([{ name: "Ana Ruiz", birthday: "05-01" }]);
+    expect(readTable("Name;Geburtstag\nAnn Lee;1990-05-01", TODAY).people).toEqual([{ name: "Ann Lee", birthday: "1990-05-01" }]);
+  });
   it("reads dates as people write them", () => {
     expect(["14/3/1986", "14.03.86", "14 March 1986", "March 14, 1986", "Mar 14", "14th Mar", "1986/3/14", "3/14", "--03-14", "14-Mar-1986", "5/6/04"].map((d) => looseDate(d, !d.startsWith("3/"), TODAY)))
       .toEqual(["1986-03-14", "1986-03-14", "1986-03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "03-14", "03-14", "1986-03-14", "2004-06-05"]);
