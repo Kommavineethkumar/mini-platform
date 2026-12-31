@@ -14,7 +14,7 @@ try {
   const dialog = (f) => f.getByRole("dialog", { name: "Save to Files" });
   const says = (f, words) => dialog(f).getByText(words).first().waitFor();
   const command = async (v, label) => {
-    await v.frame.getByRole("img", { name: /^Canvas with/ }).focus();
+    await v.frame.getByRole("application", { name: /^Canvas with/ }).focus();
     await v.page.keyboard.press("/");
     await v.frame.getByRole("combobox", { name: "Search commands" }).waitFor();
     // The field is focused a moment after it is shown: a letter typed before that is a tool's key.
@@ -26,11 +26,11 @@ try {
   const press = (f, name) => dialog(f).getByRole("button", { name, exact: true }).click();
   /** Whether the board has something on it, so a view waits for it. */
   let drawn = false;
-  const open = async (opts = {}) => { const v = await t.open(APP, { w: 1300, h: 800, settings, ...opts }); if (drawn) await v.frame.getByRole("img", { name: /^Canvas with [1-9]/ }).waitFor(); return v; };
+  const open = async (opts = {}) => { const v = await t.open(APP, { w: 1300, h: 800, settings, ...opts }); if (drawn) await v.frame.getByRole("application", { name: /^Canvas with [1-9]/ }).waitFor(); return v; };
   await t.host.install("dev.mini.files");
 
   const main = await open();
-  await command(main, "Add layout: Retro");
+  await command(main, "Add layout: Look back");
   drawn = true;
   await main.page.keyboard.press("Escape");
 
@@ -64,7 +64,7 @@ try {
     await v.page.keyboard.press("Escape");
     const before = readFileSync(at("Pictures/Launch plan.png"));
     await v.frame.getByRole("tablist", { name: "Tool" }).getByRole("tab", { name: "Rectangle", exact: true }).click();
-    const b = await v.frame.getByRole("img", { name: /^Canvas with/ }).boundingBox();
+    const b = await v.frame.getByRole("application", { name: /^Canvas with/ }).boundingBox();
     await v.page.mouse.move(b.x + 60, b.y + 60); await v.page.mouse.down(); await v.page.mouse.move(b.x + 160, b.y + 140, { steps: 4 }); await v.page.mouse.up();
     await v.page.keyboard.press("Escape"); await v.page.keyboard.press("Escape");
     await save(v);

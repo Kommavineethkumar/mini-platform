@@ -45,7 +45,8 @@ export interface Work {
 export function useWork(pictures: readonly Chosen[], want: Want | undefined, leftOut: ReadonlySet<string>): Work {
   const [, repaint] = useState(0);
   const kept = useRef({ originals: shelf(), copies: shelf(), says: new Map<string, Says | { problem: string }>(), all: new Map<string, Map<string, Outcome>>(), last: Promise.resolve(), thumbs: new Map<string, string>() });
-  useEffect(() => () => { for (const url of kept.current.thumbs.values()) URL.revokeObjectURL(url); }, []);
+  // A moment after the sheet is gone: it fades out as a copy of itself, whose pictures are read again by these addresses.
+  useEffect(() => () => { const gone = [...kept.current.thumbs.values()]; setTimeout(() => { for (const url of gone) URL.revokeObjectURL(url); }, 1000); }, []);
   const key = want && wantKey(want);
   const ways = useMemo(() => {
     const { originals, copies } = kept.current, workspace = mini.context?.workspace;
