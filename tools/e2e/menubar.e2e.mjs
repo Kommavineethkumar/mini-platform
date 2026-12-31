@@ -421,6 +421,9 @@ try {
   });
 
   await check("keep open: from More it stays, Escape leaves it, and Close puts it back", async () => {
+    // Opened again, the window shows a chat that has just ended when it hears of it in time; More is at home.
+    const back = menu.getByRole("button", { name: "Back", exact: true });
+    if (await back.count()) await back.click();
     await menu.getByRole("button", { name: "More", exact: true }).click();
     await menu.getByRole("menuitem", { name: "Keep this window open" }).click();
     const close = menu.getByRole("button", { name: "Close", exact: true });
