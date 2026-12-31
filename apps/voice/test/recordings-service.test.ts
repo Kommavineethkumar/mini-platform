@@ -2,13 +2,13 @@ import { expect, it, vi } from "vitest";
 import { Library } from "../src/recordings/library";
 import { ADD_MS, addMore, keyOf, kindKey, MAX_BYTES, MAX_MS, readInfo, readMine, readWords } from "../src/recordings/model";
 import { RecordingService, type ServiceDeps } from "../src/recordings/service";
-import type { PartsOptions } from "../src/platform/shellmic";
+import type { PartClip, PartsOptions } from "../src/platform/shellmic";
 import { DEFAULTS } from "../src/core/settings";
 
 const LOUD = 0.3;
 async function setup(o: Partial<ServiceDeps> = {}, store = new Map<string, unknown>()) {
   const writes: string[][] = [];
-  let now = 1_798_000_000_000, mic: PartsOptions | null = null, talking = false;
+  let now = 1_798_000_000_000, mic: PartsOptions | null = null, talking = false, end: PartClip | null = null, broken: Error | null = null;
   const kv = {
     get: async (k: string) => structuredClone(store.get(k)), list: async (p: string) => [...store.keys()].filter((k) => k.startsWith(p)),
     getPrefix: async (p: string) => [...store].filter(([k]) => k.startsWith(p)).map(([key, value]) => ({ key, value: structuredClone(value) })),
@@ -16,7 +16,7 @@ async function setup(o: Partial<ServiceDeps> = {}, store = new Map<string, unkno
     deleteMany: async (ks: string[]) => { for (const k of ks) store.delete(k); },
   };
   const hear = vi.fn(async (_: { audio: string; mime: string }) => ({ text: "ask soy now" }));
-  const opened = vi.fn(async (p: PartsOptions) => { mic = p; return { stop: () => { queueMicrotask(() => p.onEnd("stop")); } }; });
+  const opened = vi.fn(async (p: PartsOptions) => { mic = p; return { stop: () => { queueMicrotask(() => { if (end) p.onPart(end); if (broken) p.onEnd("error", broken); else p.onEnd("stop"); }); } }; });
   const d: ServiceDeps = {
     kv, who: () => "", workspace: () => "local:default", now: () => now, after: () => () => {}, mic: opened as unknown as ServiceDeps["mic"], settings: () => DEFAULTS,
     providers: async () => [{ id: "oa", name: "OpenAI", kind: "openai", model: "whisper-1", auto: true }],
@@ -25,7 +25,9 @@ async function setup(o: Partial<ServiceDeps> = {}, store = new Map<string, unkno
   const s = new RecordingService(d);
   const say = (ms = 15_000, peak = LOUD) => { mic?.onRaw?.(peak); now += ms; mic?.onPart({ audio: btoa(`sound ${now}`), mime: "audio/webm", durationMs: ms, peak } as never); };
   const settle = () => new Promise((r) => setTimeout(r, 15));
-  return { s, store, writes, kv, hear, opened, say, settle, talk: (v: boolean) => { talking = v; }, tick: (ms: number) => { now += ms; }, info: () => readInfo(store.get([...store.keys()].find((k) => k.startsWith(kindKey("info", ""))) ?? "")) };
+  /** The part that comes once the microphone is told to stop, and the microphone breaking just then. */
+  const last = (ms: number) => { end = { audio: btoa("the end"), mime: "audio/webm", durationMs: ms, peak: LOUD }; }, fail = (e: Error) => { broken = e; };
+  return { s, store, writes, kv, hear, opened, say, last, fail, settle, talk: (v: boolean) => { talking = v; }, tick: (ms: number) => { now += ms; }, info: () => readInfo(store.get([...store.keys()].find((k) => k.startsWith(kindKey("info", ""))) ?? "")) };
 }
 
 it("keeps every part the moment it has it, sound and list in one write, and writes it down with the person's spelling", async () => {
@@ -105,6 +107,46 @@ it("stops and says so when a part cannot be kept, with the parts before it still
   await t.settle();
   expect(t.s.state.phase).toBe("paused");
   expect(t.s.state.problem).toContain("could not keep the last part");
+  expect(t.info()?.parts.length).toBe(1);
+});
+
+it("says so when the end of a recording could not be kept as it was finished, with what was there before", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.say();
+  await t.settle();
+  // The end comes with Finish: the last part, and only then that it is over.
+  t.kv.setMany.mockRejectedValueOnce(new Error("The disk is full"));
+  t.last(4000);
+  await t.s.call({ op: "stop" });
+  await t.settle();
+  expect(t.s.state).toMatchObject({ phase: "off", why: "store" });
+  expect(t.s.state.problem).toBe("Mini could not keep the end of this recording. What came before is kept. The disk is full");
+  expect(t.info()).toMatchObject({ live: false, parts: [{ ms: 15_000 }] });
+  // The next one starts clean.
+  await t.s.call({ op: "start" });
+  expect(t.s.state).toMatchObject({ phase: "recording", why: "", problem: "" });
+});
+
+it("says so when a short recording could not be kept at all, and leaves no empty one behind", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.kv.setMany.mockRejectedValueOnce(new Error("The disk is full"));
+  t.last(4000);
+  await t.s.call({ op: "stop" });
+  await t.settle();
+  expect(t.s.state).toMatchObject({ phase: "off", why: "store", problem: "Mini could not keep this recording. The disk is full" });
+  expect([...t.store.keys()]).toEqual([]);
+});
+
+it("says so when the last seconds do not come back from the microphone", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.say();
+  await t.settle();
+  t.fail(new Error("The last seconds did not come back from Mini."));
+  await t.s.call({ op: "stop" });
+  expect(t.s.state).toMatchObject({ phase: "off", why: "mic", problem: "The last seconds did not come back from Mini. What came before is kept." });
   expect(t.info()?.parts.length).toBe(1);
 });
 

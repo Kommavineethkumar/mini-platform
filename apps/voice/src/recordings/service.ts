@@ -76,6 +76,8 @@ export class RecordingService {
   private writing = false;
   private failures = 0;
   private deleted = new Set<string>();
+  /** What went wrong with the end of the recording after Finish was pressed. */
+  private lost: Lost | null = null;
 
   constructor(private d: ServiceDeps) {}
 
@@ -207,6 +209,7 @@ export class RecordingService {
       } catch (e) {
         if (this.info !== info) return;
         info.parts = info.parts.filter((x) => x !== part);
+        if (this.state.phase === "saving") { this.lost = { why: "store", problem: `Mini could not keep ${info.parts.length ? "the end of this recording. What came before is kept." : "this recording."} ${said(e)}` }; return; }
         void this.halt("store", `Mini could not keep the last part, so the recording stopped: ${said(e)}`);
         return;
       }
@@ -221,7 +224,10 @@ export class RecordingService {
     this.before = this.info ? lengthOf(this.info.parts) : 0;
     const asked = this.stopFor;
     this.freed();
-    if (this.state.phase === "saving") return;
+    if (this.state.phase === "saving") {
+      if (why === "error") this.lost = isMicTaken(e) ? { why: "taken", problem: "" } : { why: "mic", problem: `${said(e)}${this.info?.parts.length ? " What came before is kept." : ""}` };
+      return;
+    }
     const by: Why = asked !== "stop" ? asked : why === "hidden" ? "hidden" : why === "max" ? "long" : why === "error" ? (isMicTaken(e) ? "taken" : "mic") : "";
     // The person pressed "Mic in use" in the bar: that is Pause, as they may only want the microphone back.
     const problem = why === "error" ? (isMicTaken(e) ? "" : said(e)) : "";
@@ -247,14 +253,16 @@ export class RecordingService {
   private async stop(): Promise<void> {
     if (this.state.phase === "off" || this.state.phase === "saving") return;
     const wasLive = this.live;
+    this.lost = null;
     this.set({ phase: "saving" });
     if (wasLive) { this.mic?.stop(); await this.idle; }
     const info = this.info, who = this.who, ws = this.workspace;
     if (info?.parts.length) {
-      await this.inTurn(async () => { info.live = false; await this.d.kv.setMany({ [keyOf("info", who, info.id)]: info }, ws); }).catch(() => { /* the parts are kept; the next start of Mini closes it */ });
+      // Its turn comes after the last part's, which is out of the list again when it could not be kept.
+      await this.inTurn(async () => { if (!info.parts.length) return; info.live = false; await this.d.kv.setMany({ [keyOf("info", who, info.id)]: info }, ws); }).catch(() => { /* the parts are kept; the next start of Mini closes it */ });
       this.info = null;
-      this.set({ ...IDLE });
-    } else { this.info = null; this.set({ ...IDLE, why: "mic", problem: "Nothing was recorded. Check that the right microphone is selected, then try again." }); }
+      this.set({ ...IDLE, ...(this.lost as Lost | null) });
+    } else { this.info = null; this.set({ ...IDLE, ...(this.lost as Lost | null) ?? { why: "mic", problem: "Nothing was recorded. Check that the right microphone is selected, then try again." } }); }
   }
 
   private inTurn<T>(fn: () => Promise<T>): Promise<T> {
@@ -378,6 +386,7 @@ export class RecordingService {
     }
   }
 }
+interface Lost { why: Why; problem: string }
 class NoEngine extends Error {}
 /** Nothing is recorded, for a reason the person is told. */
 class Refused extends Error { constructor(readonly why: Why, message: string) { super(message); } }
