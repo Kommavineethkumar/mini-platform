@@ -16,11 +16,16 @@ describe("the page's own data", () => {
     expect(one(OUT)).toEqual({ type: "flight", title: OUT.title, from: "2027-05-14", fromTime: "22:40", to: "2027-05-15", toTime: "04:15", code: "HX7K2P", notes: ["The two places are on different clocks: UTC+5:30 where it starts, UTC+2 where it ends. Each time is the local one."] });
     expect(one(ON).notes).toEqual([]);
   });
-  it("puts a landing on the day before it left in the note", () => {
+  it("keeps the landing of a flight on the day before it left, and says why", () => {
     const f = one({ type: "flight", title: "Flight HA 460, Tokyo to Honolulu", start: "2027-05-14T00:30+09:00", end: "2027-05-13T12:40-10:00" });
+    expect(f).toMatchObject({ from: "2027-05-14", fromTime: "00:30", to: "2027-05-13", toTime: "12:40" });
+    expect(f.note).toBeUndefined();
+    expect(f.notes[0]).toContain("a day before it leaves");
+  });
+  it("puts any other end before the start in the note", () => {
+    const f = one({ type: "train", title: "Train to Florence", start: "2027-05-14T00:30+02:00", end: "2027-05-13T12:40+02:00" });
     expect(f).toMatchObject({ from: "2027-05-14", fromTime: "00:30", note: "Arrives Thu 13 May, 12:40, by the clock there" });
     expect(f.to).toBeUndefined(); expect(f.toTime).toBeUndefined();
-    expect(f.notes[0]).toContain("a day before it leaves");
   });
   it("does not take world time for the time of the place", () => {
     const f = one({ ...OUT, start: "2027-05-14T17:10Z", end: "2027-05-15T02:15Z" });
