@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { barHold, barPeek, barsNow, calm, deleteBars, keepBars, keptBars, keptNow, peekBar, REST_MS, resetBarsForTest, setBars, toggleCalm, topHidden, wireBars } from "./bars";
 import { BARS_KEY, fitSide, KEPT_MAX, nameTrouble, parseBars, sameBars, suggestBarName, type KeptBars } from "./barsModel";
-import { layout, sidebarCollapsed, sidebarHidden, toasts, winW } from "./store";
+import { layout, sidebarCollapsed, sidebarHidden, sidebarSheet, toasts, winW } from "./store";
 import { exitSkin } from "./stageMode";
 
 const kept = (name: string, o: Partial<KeptBars> = {}): KeptBars => ({ id: name, name, side: "full", top: "full", width: 274, ...o });
@@ -12,7 +12,7 @@ const wide = (w: number) => { winW.value = w; vi.advanceTimersByTime(REST_MS + 1
 beforeEach(() => {
   vi.useFakeTimers(); localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  winW.value = 1440; sidebarHidden.value = false; sidebarCollapsed.value = false;
+  winW.value = 1440; sidebarHidden.value = false; sidebarCollapsed.value = false; sidebarSheet.value = false;
   resetBarsForTest(); wireBars();
 });
 afterEach(() => { exitSkin(); resetBarsForTest(); toasts.value = []; vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -89,6 +89,16 @@ describe("each size of window", () => {
     winW.value = 960; vi.advanceTimersByTime(REST_MS / 2); winW.value = 1440; vi.advanceTimersByTime(REST_MS + 10);
     expect(barsNow.value).toMatchObject({ side: "full", top: "hidden" });
     expect(Object.keys(parseBars(localStorage.getItem(BARS_KEY)).sizes)).toEqual(["medium"]);
+  });
+  it("leaves the sidebar somebody opened over the page before the window rested, where there is no other", () => {
+    wide(960); wide(1440);
+    expect(parseBars(localStorage.getItem(BARS_KEY)).sizes.small?.side).toBe("hidden");
+    winW.value = 960; vi.advanceTimersByTime(REST_MS / 2);
+    sidebarSheet.value = true; vi.advanceTimersByTime(REST_MS + 10);
+    expect(sidebarSheet.value).toBe(true);
+    // Back where the sidebar is beside the page, there is nothing over it.
+    wide(1440);
+    expect(sidebarSheet.value).toBe(false);
   });
 });
 

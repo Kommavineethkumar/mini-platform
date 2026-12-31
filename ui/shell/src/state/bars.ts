@@ -55,10 +55,11 @@ export function unpeekBar(): void {
 let size: WindowSize = sizeOf(winW.peek());
 const remember = (at: WindowSize, s: BarSet): void => { const old = sizes.peek()[at]; if (!old || !sameBars(old, s)) sizes.value = { ...sizes.peek(), [at]: s }; };
 
-function put(s: BarSet): void {
+/** `rested`: the window came to rest at a size, nobody chose. A sidebar somebody opened over the page since then stays, where there is no other. */
+function put(s: BarSet, rested = false): void {
   batch(() => {
     const narrow = winW.peek() < 1100;
-    sidebarSheet.value = false;
+    if (!rested || s.side !== "hidden") sidebarSheet.value = false;
     barPeek.value = null;
     if (narrow) { narrowRail.value = s.side === "rail"; if (s.side === "rail") sidebarHidden.value = false; }
     else {
@@ -143,7 +144,7 @@ export function wireBars(): void {
         if (last) remember(size, last);
         size = to;
         const s = sizes.peek()[to];
-        if (s) put(s);
+        if (s) put(s, true);
         last = barsNow.peek();
       }, REST_MS);
     }),
