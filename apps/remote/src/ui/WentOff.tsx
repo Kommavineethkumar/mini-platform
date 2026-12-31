@@ -1,6 +1,6 @@
 // The phone may be the one within reach when a timer or a reminder comes, so it says so as well as the computer: a word on whichever
 // tab is open, and a card on the first one that stays until it is answered.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { REMINDER_DONE, REMINDER_LIST, REMINDER_MOVE, REMINDER_RESTORE, REMINDER_SET, actionProvided, againInput, cameThere, isObj, momentLabel, wentId, type WentOffOne } from "../model";
 import type { RemoteCommandResult } from "../protocol";
@@ -9,6 +9,8 @@ import type { RemoteCtl } from "./state";
 
 /** Cards kept at once, the newest first. */
 const MOST = 3;
+/** The computer writes down that one came a moment after it did. */
+const SETTLED_MS = 5000;
 const WAITS = [[10, "Again in 10 min"], [60, "In 1 hour"]] as const;
 
 export interface WentOffNow { list: WentOffOne[]; done(key: string): void }
@@ -74,6 +76,21 @@ export function WentOff({ ctl, went }: { ctl: RemoteCtl; went: WentOffNow }) {
     const read = await call(REMINDER_LIST, {});
     if (landed(read) && cameThere(read.output, id).waits) await call(REMINDER_DONE, { id });
   };
+  // The phone is looked at again, or its connection is back: what was answered on the computer or on another phone meanwhile is over here too.
+  const look = useRef(() => {});
+  look.current = () => {
+    const mine = went.list.filter((w) => wentId(w) && Date.now() - w.at > SETTLED_MS);
+    if (!mine.length || busy || document.visibilityState === "hidden" || ctl.conn !== "live" || !has(REMINDER_LIST, REMINDER_DONE)) return;
+    void ctl.send({ op: "invoke_action", action: REMINDER_LIST, input: {} }, undefined, true).then((r) => {
+      if (landed(r)) for (const w of mine) if (!cameThere(r.output, wentId(w) ?? "").waits) went.done(w.key);
+    });
+  };
+  useEffect(() => {
+    const seen = () => look.current();
+    seen();
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [ctl.conn]);
   if (!went.list.length) return null;
   return (
     <section class="running" aria-labelledby="went-h">
