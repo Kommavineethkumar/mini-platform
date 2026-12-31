@@ -281,6 +281,7 @@ body {
 /* When the block ends and the button that moves it, on one quiet line under the dial. */
 .ends-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-1); }
 .ends-row:empty { display: none; }
+.ends-since { flex: 1 0 100%; order: 1; text-align: center; text-wrap: balance; }
 .more-time { min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* When a running block ends, quiet under the dial. */
 .ends {
