@@ -103,13 +103,16 @@ describe("find by key", () => {
 
   it("says when a key is free, or who has it", () => {
     click("Find by key");
-    press("KeyJ", "J", { ...mod, shiftKey: true });
+    press("F8", "F8");
     expect(cmds()).toEqual([]);
-    expect(said()).toContain(`No action uses ${formatChord("Mod+Shift+J", shortcutOs)}. It is free.`);
+    expect(said()).toContain(`No action uses ${formatChord("F8", shortcutOs)}. It is free.`);
     expect(root.textContent).not.toContain("No action matches");
     click("Find by key");
     press("KeyC", "c", mod);
     expect(said()).toContain("belongs to Copy, paste and undo");
+    click("Find by key");
+    press("KeyJ", "J", { ...mod, shiftKey: true });
+    expect(said()).toContain("belongs to the Agent, when an Agent pane has focus");
   });
 
   it("Esc and Cancel stop it, leaving the page stops it, and typing words goes back to finding by name", () => {

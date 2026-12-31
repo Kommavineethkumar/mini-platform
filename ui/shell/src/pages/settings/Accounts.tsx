@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
 import { changePasswordError, connectError, type ConnectFailure } from "../common/errors";
+import { agentLimits } from "../common/agentLimits";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
@@ -20,6 +21,7 @@ import { labDoor } from "../../state/labSignals";
 import { TeamMark } from "../../frame/sidebar/TeamMark";
 import { inviteCard } from "../../state/orgJoin";
 import { takeInvite } from "../../state/joinLink";
+import { eventTaps } from "../../state/store";
 
 const JOIN_TAKEN = "mini.settings.joinTaken";
 let taken: string | null = null;
@@ -92,12 +94,29 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
   );
 }
 
+/** What each organisation's policy lets the agent do (common/agentLimits.ts), by organisation id. One that could not be read is left out: nothing is said of it. */
+function useAgentLimits(acct: AccountNode): ReadonlyMap<string, string[]> {
+  const read = useLoad(async () => new Map(await Promise.all(acct.orgs.map(async (o): Promise<[string, string[]]> => {
+    const ws = o.workspaces[0]?.id;
+    return [o.id, ws ? await api.policyIn({ account: acct.id, org: o.id, workspace: ws }).then(agentLimits, () => []) : []];
+  }))), [acct.id, acct.orgs.map((o) => `${o.id} ${o.workspaces[0]?.id ?? ""}`).join()]);
+  const again = useRef(read.reload);
+  again.current = read.reload;
+  useEffect(() => {
+    const tap: Parameters<typeof eventTaps.add>[0] = (ev) => { if (ev.type === "policy.changed") void again.current(); };
+    eventTaps.add(tap);
+    return () => { eventTaps.delete(tap); };
+  }, []);
+  return read.data ?? new Map();
+}
+
 function AccountCard({ first, acct, tree, orgRules, onLeave, onSignIn, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onSignIn: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
   // Signed out, there is one thing to do: what needs a sign-in (the password, switching to a workspace) waits until it is done.
   const out = status === "signed_out";
   const [changing, setChanging] = useState(false);
+  const limits = useAgentLimits(acct);
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={acct.portalUrl.replace(/^https?:\/\//, "")}>
       <Setting id={first ? "account-status" : `account-status-${acct.id}`} title={out ? "Signed out" : "Signed in"} what={acct.user.email} sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : undefined)}
@@ -125,7 +144,8 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onSignIn, onOpen, o
       {/* Nothing here can be changed, so it is one line and not a row for each. What reaches the audit log stays in sight. */}
       {acct.orgs.length > 0 && (
         <Setting id={first ? "org-decides" : `org-decides-${acct.id}`} title={<><Icon name="lock" size={12} /> {acct.orgs.length > 1 ? "Your organisations decide these" : "Your organisation decides these"}</>}
-          sub={`${orgRules.length ? `Agent rules (${orgRules.length} now)` : "Agent rules"} and required apps, which vary by workspace. Activity in team workspaces goes to its audit log.`} />
+          sub={`${orgRules.length ? `Agent rules (${orgRules.length} now)` : "Agent rules"} and required apps, which vary by workspace. Activity in team workspaces goes to its audit log.`}
+          what={acct.orgs.some((o) => limits.get(o.id)?.length) ? acct.orgs.map((o) => { const now = limits.get(o.id); return now?.length ? <div key={o.id}>{acct.orgs.length > 1 && <b>{o.name}: </b>}{now.join(" ")}</div> : null; }) : undefined} />
       )}
       <AccountMore acct={acct} first={first} toast={onToast} attention={shown.kind !== "ok" && !out} onLeave={onLeave} />
     </SettingGroup>

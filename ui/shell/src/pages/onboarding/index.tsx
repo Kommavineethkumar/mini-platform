@@ -25,6 +25,7 @@ import { applyFifteen, clearPending, planContext, readPending, savePending } fro
 import { keptChoices, planFifteen, type ChoiceId, type FifteenAnswers } from "../../state/fifteen";
 import { FifteenSentence } from "./Fifteen";
 import { humanError } from "../common/errors";
+import { agentLimits } from "../common/agentLimits";
 import { useAction, useLoad } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
@@ -1171,11 +1172,16 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
   const activeWorkspace = !!openedDestination;
   const requiredWorkspace = acct && openedDestination?.workspace.startsWith(`${acct.id}/`)
     ? openedDestination.workspace.slice(acct.id.length + 1) : undefined;
-  const rules = useLoad(() => activeWorkspace ? api.rules() : Promise.resolve([]),
-    [acct?.id, acct?.user.id, openedDestination?.org, openedDestination?.workspace]);
-  const orgRules = (rules.data ?? []).filter((r) => r.source !== "local");
+  // The organisation's rules, and what its policy holds every agent to: with no rules the policy can still limit the agent.
+  const rules = useLoad(async () => {
+    if (!activeWorkspace || !openedDestination) return { list: [], limits: [] };
+    const [list, policy] = await Promise.all([api.rules(), api.policyIn({ account: acct?.id, org: openedDestination.org, workspace: openedDestination.workspace })]);
+    return { list, limits: agentLimits(policy) };
+  }, [acct?.id, acct?.user.id, openedDestination?.org, openedDestination?.workspace]);
+  const orgRules = (rules.data?.list ?? []).filter((r) => r.source !== "local");
+  const limits = rules.data?.limits ?? [];
   const ruleSummary = rules.loading ? "Checking organisation rules…" : rules.error ? "Could not check organisation rules."
-    : orgRules.length ? `${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}` : "No organisation rules yet";
+    : [...limits, ...(orgRules.length ? [`${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}`] : [])].join(" ") || "No organisation rules yet";
   const act = useAction();
   // Signed in with nowhere to work: a new portal's operator has no team yet, and an invite may have named no workspace.
   const gap = teamGaps(tree).find((g) => g.account.id === acct?.id && (g.kind === "no-org" || g.org.id === org?.id));
@@ -1198,7 +1204,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
               ].map((r) => (
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
-                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{r.title}</div><div class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
+                  <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{r.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
                   <span class="muted" style={{ fontSize: "var(--fs-sm)", display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
                 </div>
               ))}

@@ -261,7 +261,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** agent-app (run health).
 - **Needs:** Dashboard: the "Needs you" source (`apps/dashboard/src/core/needs.ts`) reads run status only. Later stages want it to also read open Issues. No change needed for stage 1.
-- **Status:** open
+- **Status:** open (checked 2026-12-31): the Agent has no action that lists open Issues (`agent.health.printout.v1` gives rule ids and counts), so it needs a new read action first.
 
 ## run-health-RH3 — host routing `task` field for background model calls
 
@@ -279,7 +279,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** agent-app (run health).
 - **Needs:** Shell: a bot-health flag for sidebar rows (spec call 10), separate from `unread`. Today the agent only sets the shared words as the row's subtitle.
-- **Status:** open
+- **Status:** done 2026-12-31 with no contract change: a bot that stopped itself shows "Stopped" through the row's `state.badge`, apart from unread (`apps/agent/src/ui/sidebar.ts`, `apps/agent/test/sidebar.test.ts`).
 
 ## run-health-RH6 — Dream and compaction on the background-model resolver
 
@@ -619,7 +619,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## agent-dictation-key — reserve the Agent's dictation key in the shell's registry
 
 - **From:** close3/captions-dictation (Dia close-out).
-- **Status:** open
+- **Status:** done 2026-12-31: reserved in `ui/shell/src/state/shortcutsModel.ts`; `apps/agent/test/dictation-chord.test.ts` asserts it.
 - **Why:** The Agent's dictation key moved from Mod+Shift+U (GTK and IBus Unicode entry on Linux, so it never reached the app) to Mod+Shift+J. `apps/agent/test/dictation-chord.test.ts` proves J is free in every list `reservedChords`, `DEFAULT_KEYS`, `platformKeys`, `HYPER_DEFAULTS`, `SHELL_KEYS` and `LAB_KEYS` hold on all three platforms, that `checkChord` calls it `ok`, and that no other Agent shortcut uses it. `reservedChords` has a list for the Browser's keys and none for the Agent's, so Settings › Shortcuts would still let a person record Mod+Shift+J for a shell action that then clashes inside an Agent pane.
 - **Needs:** Owner of `ui/shell/src/state/shortcutsModel.ts`: add Mod+Shift+J to `reservedChords` with owner "the Agent, when an Agent pane has focus" and the note "Mini does not change another app's keys." (like the `browser` list). Only this key: the Agent's other Shift chords (E, L, D, M, W) already equal shell defaults by design, so reserving them would fail the "defaults and reserved never overlap" test. Then the Agent's test can assert the chord is reserved instead of only free.
 
@@ -633,7 +633,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## builder-worker-intl: Indian number grouping and the narrow currency symbol in the worker's `Intl`
 
 - **From:** Builder (scheduled jobs, 2026-12-24).
-- **Status:** open.
+- **Status:** done 2026-12-31: `en-IN` and `narrowSymbol` in `crates/mini-runtime/src/intl.js`, test `intl_writes_indian_numbers_and_the_narrow_currency_sign` in `crates/mini-runtime/tests/worker.rs`. Builder now refuses only `currencyDisplay: "name"` and a value it cannot read.
 - **Why:** The code of a job or a tool of an app made in Builder runs in the worker, and AI models write `new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" })` for money. In the page that gives `₹1,23,456`. In the worker `narrowSymbol` throws, and `en-IN` resolves to `en-US`, so a widget or a report a closed app writes says `₹123,456` beside a page that says `₹1,23,456`. Builder now refuses `currencyDisplay` in a job before the app is kept; the grouping is a difference nothing reports.
 - **Needs:** Owner of `crates/mini-runtime/src/intl.js`: `en-IN` as a formatted locale (day/month order as `en-GB`, digits grouped 3 then 2), and `currencyDisplay: "narrowSymbol"`. CONTRACT "Worker globals" lists what is covered.
 

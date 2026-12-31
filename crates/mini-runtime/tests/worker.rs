@@ -1282,6 +1282,59 @@ async fn intl_answers_from_the_bundled_zone_database_not_the_host_zone() {
     );
 }
 
+/// Money and dates for India read the same in a worker as in a page (the expected texts are what Node, with ICU, answers).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intl_writes_indian_numbers_and_the_narrow_currency_sign() {
+    let a = app(
+        r#"export default { async "calc.india.v1"() {
+            const money = (locale, currency, v, more) => new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", ...more }).format(v);
+            const at = Date.UTC(2026, 8, 3, 15, 4, 5), zone = { timeZone: "Asia/Kolkata" };
+            const date = (o) => new Intl.DateTimeFormat("en-IN", { ...zone, ...o }).format(at);
+            return {
+                rupees: money("en-IN", "INR", 123456, { maximumFractionDigits: 0 }),
+                parts: new Intl.NumberFormat("en-IN").formatToParts(-1234567.5).map((p) => p.value),
+                numbers: [0, 999, 1000, 99999, 100000, 12345678901].map((n) => n.toLocaleString("en-IN")),
+                percent: new Intl.NumberFormat("en-IN", { style: "percent" }).format(1234.5),
+                plain: (1234567).toLocaleString("en-US"),
+                narrow: [money("en-US", "CAD", 5), money("en-GB", "USD", 5), money("en-US", "SEK", 5), money("en-US", "KRW", 1234), money("en-US", "PLN", 5), money("en-US", "KES", 5)],
+                symbol: [new Intl.NumberFormat("en-IN", { style: "currency", currency: "USD" }).format(5), new Intl.NumberFormat("en-GB", { style: "currency", currency: "USD" }).format(5)],
+                options: (({ locale, currencyDisplay }) => [locale, currencyDisplay])(new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" }).resolvedOptions()),
+                full: new Date(at).toLocaleString("en-IN", zone),
+                dates: [date({ day: "numeric", month: "short", year: "numeric" }), date({ weekday: "long", day: "numeric", month: "long" }), date({ day: "numeric", month: "numeric" }), date({ hour: "numeric", minute: "2-digit", timeZoneName: "short" })],
+                supported: Intl.NumberFormat.supportedLocalesOf(["en-IN", "hi-IN"]),
+                name: (() => { try { money("en-US", "USD", 1, { currencyDisplay: "name" }); return "accepted"; } catch (e) { return e.name; } })(),
+            };
+        }};"#,
+        json!([action("calc.india.v1")]),
+    );
+    let out = run(
+        &QuickJsExecutor::new(Limits::default()),
+        &a,
+        "calc.india.v1",
+        json!({}),
+        Arc::new(FakeEnv::default()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out,
+        json!({
+            "rupees": "₹1,23,456",
+            "parts": ["-", "12", ",", "34", ",", "567", ".", "5"],
+            "numbers": ["0", "999", "1,000", "99,999", "1,00,000", "12,34,56,78,901"],
+            "percent": "1,23,450%",
+            "plain": "1,234,567",
+            "narrow": ["$5.00", "$5.00", "kr\u{a0}5.00", "₩1,234", "zł\u{a0}5.00", "KES\u{a0}5.00"],
+            "symbol": ["$5.00", "US$5.00"],
+            "options": ["en-IN", "narrowSymbol"],
+            "full": "3/9/2026, 8:34:05 pm",
+            "dates": ["3 Sept 2026", "Thursday, 3 September", "03/09", "8:34 pm IST"],
+            "supported": ["en-IN"],
+            "name": "RangeError",
+        })
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn admission_bounds_dispatched_work_and_preserves_another_apps_slot() {
     let _serial = serial().await;

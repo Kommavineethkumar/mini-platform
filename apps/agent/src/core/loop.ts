@@ -631,6 +631,9 @@ export function appendUser(history: ModelMessage[], content: string | ContentBlo
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Does this action's input schema name this field? */
+/** Recipes' change of a routine: a time zone in it means "move this routine to another zone". */
+const ROUTINE_UPDATE = "recipes.routine.update.v1";
+
 function takes(action: Pick<ActionInfo, "input">, field: string): boolean {
   const input = action.input as { properties?: Record<string, unknown> } | undefined;
   return isPlain(input?.properties) && field in (input!.properties as object);
@@ -3940,9 +3943,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const callInput = (action: ActionInfo, input: unknown): unknown => {
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
-    // whose schema takes one and that the model left blank.
-    if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
-      scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    // whose schema takes one and that the model left blank, and the zone's name where that is taken too, so 08:30 stays 08:30
+    // when the clocks change. A change to a routine takes neither: it keeps the clock it has, and one with no time of day has none.
+    if (action.id !== ROUTINE_UPDATE && isPlain(scoped)) {
+      const said = scoped as Record<string, unknown>;
+      if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && said.tzOffsetMinutes === undefined) {
+        scoped = { ...said, tzOffsetMinutes: opts.tzOffsetMinutes, ...(opts.timeZone && takes(action, "timeZone") && said.timeZone === undefined ? { timeZone: opts.timeZone } : {}) };
+      }
     }
     // The look at the days ahead takes the zone by name as well, as the distance from UTC changes with the clocks.
     if (action.id === COMING_UP && opts.timeZone && isPlain(scoped)) scoped = { ...(scoped as Record<string, unknown>), timeZone: opts.timeZone };

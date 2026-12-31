@@ -41,6 +41,19 @@ const GONE = "That reminder is not set any more.";
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value: unknown } | null>("storage.kv", "get", { key }))?.value;
 const set = (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+/**
+ * Change one of the lists from what is kept now: reminders due in the same minute are each shown by a call of its own, at once, and
+ * none may write over what another added. `make` answers null when there is nothing to change; it may run more than once.
+ */
+async function change<T>(ctx: WorkerCtx, key: string, make: (raw: unknown) => T[] | null): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    const value = await get(ctx, key), next = make(value);
+    if (!next) return;
+    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", { key, expected: value == null ? { present: false } : { present: true, value }, replacement: { present: true, value: next } });
+    if (swapped) return;
+  }
+  throw coded("conflict", "Your reminders were being changed somewhere else. Try again.");
+}
 const keptOf = async (ctx: WorkerCtx, id: string): Promise<Kept | null> => readKept(await get(ctx, REMINDER_PREFIX + id));
 const cameOf = async (ctx: WorkerCtx): Promise<Came[]> => readCame(await get(ctx, CAME_KEY), Date.now());
 /** The rows that are reminders: not the ones that say one again or tell of the missed ones. */
@@ -78,9 +91,12 @@ async function drop(ctx: WorkerCtx, id: string): Promise<boolean> {
 }
 /** Nobody has to answer for `id` any more, or `now` waits in its place. */
 async function putCame(ctx: WorkerCtx, id: string, now: Came | null): Promise<void> {
-  const all = await cameOf(ctx), rest = all.filter((c) => c.id !== id), was = all.find((c) => c.id === id);
-  if (!now && rest.length === all.length) return;
-  await set(ctx, CAME_KEY, [...rest, ...(now ? [now] : [])].slice(-CAME_MOST));
+  let was: Came | undefined;
+  await change<Came>(ctx, CAME_KEY, (raw) => {
+    const all = readCame(raw, Date.now());
+    was = all.find((c) => c.id === id);
+    return now || was ? [...all.filter((c) => c.id !== id), ...(now ? [now] : [])].slice(-CAME_MOST) : null;
+  });
   // Kept until done: it is said again after a while, and no more once it is answered or was said often enough.
   const wait = now?.keep ? againWait(now.again ?? 0) : null;
   if (now && wait !== null) await ctx.cap("schedule", "set", { id: againId(id), action: REMINDER_ACTION, input: { id, again: true }, label: `Again: ${now.text}`.slice(0, 80), every: reminderWait(Date.now() + wait, Date.now()) });
@@ -88,9 +104,10 @@ async function putCame(ctx: WorkerCtx, id: string, now: Came | null): Promise<vo
 }
 /** Marked as done: it stands in the Done list, newest last. Brought back, it leaves that list. */
 async function putDone(ctx: WorkerCtx, id: string, done: Done | null): Promise<void> {
-  const all = await doneOf(ctx), rest = all.filter((d) => d.id !== id);
-  if (!done && rest.length === all.length) return;
-  await set(ctx, DONE_KEY, [...rest, ...(done ? [done] : [])].slice(-DONE_MOST));
+  await change<Done>(ctx, DONE_KEY, (raw) => {
+    const all = readDone(raw, Date.now()), rest = all.filter((d) => d.id !== id);
+    return done || rest.length < all.length ? [...rest, ...(done ? [done] : [])].slice(-DONE_MOST) : null;
+  });
 }
 const doneNow = (id: string, words: string, about?: ReminderAbout): Done => ({ id, text: words, at: Date.now(), ...(about ? { about } : {}) });
 
@@ -299,8 +316,7 @@ const tell = (ctx: WorkerCtx, words: string, about?: ReminderAbout, kept?: boole
 
 /** One came much later than its time: it is not told by itself. A minute on, one notice tells of all of them. */
 async function missedOne(ctx: WorkerCtx, m: Missed): Promise<void> {
-  const all = readMissed(await get(ctx, MISSED_KEY));
-  await set(ctx, MISSED_KEY, [...all.filter((x) => x.id !== m.id), m].slice(-MISSED_MOST));
+  await change<Missed>(ctx, MISSED_KEY, (raw) => [...readMissed(raw).filter((x) => x.id !== m.id), m].slice(-MISSED_MOST));
   await ctx.cap("schedule", "set", { id: SUMMARY_ID, action: REMINDER_ACTION, input: { id: SUMMARY, summary: true }, label: "Reminders you missed", every: 1 });
 }
 /** The one notice for what was missed. Each of them waits in the list to be answered, as one that came on time does. */

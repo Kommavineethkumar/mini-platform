@@ -769,7 +769,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             );
           })}
           {run.grantsUsed.length > 0 && (
-            <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
+            <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "agent", row: "rules" } })}>Manage rules</LinkButton>
           )}
         </div>
         <AppsUsedList c={c} run={run} heading="Apps it used" />

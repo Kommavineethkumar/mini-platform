@@ -190,7 +190,7 @@ export const FOCUS_END_TEXT: Record<FocusEnd, string> = {
   time: "The block ran its full length.",
   you: "You ended the block early.",
   "focus-app": "The block ended with the Focus app's timer.",
-  "lab-off": "The block ended because Labs › Focus dims the world was turned off.",
+  "lab-off": "The block ended because “Dim everything but your focus” was turned off in Labs.",
 };
 
 /** The digest's first sentence. */

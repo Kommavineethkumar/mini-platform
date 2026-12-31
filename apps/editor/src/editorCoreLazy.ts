@@ -1,9 +1,12 @@
 export type EditorCore = typeof import("./editorCore");
 
+/** What a person reads then. */
+export const CORE_FAILED = "The text editor could not be loaded. Open the file again to retry.";
+
 /** A failed load of the editor chunk. The browser's own message names a hashed asset URL and differs per engine, so every failure reads the same. */
 export class EditorCoreError extends Error {
   constructor(cause: unknown) {
-    super("The text editor could not be loaded. Open the file again to retry.");
+    super(CORE_FAILED);
     this.name = "EditorCoreError";
     this.cause = cause;
   }

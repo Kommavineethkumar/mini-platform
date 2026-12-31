@@ -5454,9 +5454,9 @@ export class Controller {
    * Open the Memory sheet. `focus`: a note to show (a row from Notes' shelf, view param `memory`): the sheet opens on the tab
    * that lists it and brings it into view. Only a note id of the engine's shape is taken.
    */
-  async openMemory(focus?: string) {
+  async openMemory(focus?: string, find?: string) {
     const id = keptMemoryParam({ memory: focus });
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id, find: find?.trim() || undefined } });
     // The "remember here" rows show only where there is a choice, so the sheet needs to know how many workspaces and projects there are.
     if (!this.state.contextCounts) void this.loadContexts();
     await this.loadMemory();
