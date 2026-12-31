@@ -187,6 +187,16 @@ describe("shopping", () => {
     type(s, "1.2 l milk\n1 cup milk\n2 tbsp milk\n8 fl oz water\n1 cup water\n6 pinches salt\n6 pinches salt\n1 tsp cumin\n2 pinches cumin\n3 pinches saffron\n1 (400 ml) tin coconut milk\n1 cup coconut milk");
     expect(texts(s)).toEqual(["Milk, 1.47 l", "Water, 2 cups", "Salt, ¾ tsp", "Cumin, 1 tsp", "Saffron, 3 pinches", "Coconut milk, 1 tin (400 ml) + 1 cup"]);
   });
+  it("adds grams, ounces and pounds of one thing, and leaves ounces alone where no grams are", () => {
+    const s = empty();
+    type(s, "200 g cheese\n8 oz cheese\n1 lb beef\n8 oz beef\n1 kg rice\n1 lb rice\n100 g butter\n1 stick butter");
+    expect(texts(s)).toEqual(["Cheese, 427 g", "Beef, 1½ lb", "Rice, 1.46 kg", "Butter, 100 g + 1 stick"]);
+  });
+  it("reads a number behind a food, and leaves one that is part of a name", () => {
+    const s = empty();
+    type(s, "eggs 6, tomatoes 3\nEggs 2\nType 55\nVitamin C 1000");
+    expect(texts(s)).toEqual(["Eggs, 8", "Tomatoes, 3", "Type 55", "Vitamin C 1000"]);
+  });
   it("takes typed lists with commas, and leaves a comma inside one thing alone", () => {
     const s = empty();
     type(s, "milk, bread, 6 eggs\npaneer, cubed\nbirthday card, blue");

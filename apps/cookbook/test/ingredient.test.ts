@@ -183,6 +183,10 @@ describe("amounts", () => {
     expect(readAmount("a big bag")).toBeNull();
     expect(readAmount("")).toBeNull();
   });
+  it("leaves out the same amount said again in fluid ounces, and knows the German spoons", () => {
+    reads({ "100 ml/3½ fl oz milk": "100 | ml | - | milk | -", "150ml/5 fluid ounces double cream": "150 | ml | - | double cream | -", "2 EL Öl": "2 | tbsp | - | Öl | -", "1 TL Salz": "1 | tsp | - | Salz | -" });
+    expect(times("100 ml/3½ fl oz milk", 2)).toBe("200 ml milk");
+  });
   it("knows numbers and units by all their names", () => {
     const whole = new RegExp(`^${NUMBER}$`);
     for (const [t, n] of [["1", 1], ["1/4", 0.25], ["2 3/4", 2.75], ["⅛", 0.125], ["10½", 10.5], ["12,500", 12500], ["0.5", 0.5]] as const) { expect(whole.test(t), t).toBe(true); expect(readNumber(t), t).toBeCloseTo(n); }
