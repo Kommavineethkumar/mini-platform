@@ -130,6 +130,27 @@ describe("Trash", () => {
     expect(f.calls.filter((c) => c.op === "rename").every((c) => c.args.overwrite === undefined)).toBe(true);
   });
 
+  it("puts an item back into the folder it was in, though that was renamed or moved since", async () => {
+    const f = fakeCtx({ "Docs/a.txt": "a", "Docs/b.txt": "b", "Docs2/c.txt": "c", "Old/keep.txt": "k" });
+    await worker["files.bookmark.add.v1"]({ path: "Docs/a.txt" }, f.ctx);
+    const { item } = await worker["files.trash.v1"]({ path: "Docs/a.txt" }, f.ctx), other = await worker["files.trash.v1"]({ path: "Docs2/c.txt" }, f.ctx);
+    await worker["files.rename.v1"]({ path: "Docs", name: "Papers" }, f.ctx);
+    await worker["files.move.v1"]({ path: "Papers", to: "Old" }, f.ctx);
+    expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items.map((i) => i.home)).toEqual([undefined, "Old/Papers/a.txt"]);
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "Old/Papers/a.txt", from: "Docs/a.txt", keptBoth: false });
+    expect(f.files.has("Docs/a.txt")).toBe(false);
+    expect(f.store.get(BOOKMARK_KEY)).toEqual(["Old/Papers/a.txt"]);
+    await expect(worker["files.trash.restore.v1"]({ id: other.item.id }, f.ctx)).resolves.toMatchObject({ path: "Docs2/c.txt" });
+  });
+
+  it("does not take a trashed item along with another file that has its name now", async () => {
+    const f = fakeCtx({ "a.txt": "old", "in/x.txt": "x" });
+    const { item } = await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
+    await worker["files.create.v1"]({ path: "a.txt", content: "new" }, f.ctx);
+    await worker["files.move.v1"]({ path: "a.txt", to: "in" }, f.ctx);
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "a.txt" });
+  });
+
   it("keeps two trashed items with the same name apart and restores each", async () => {
     const f = fakeCtx({ "a.txt": "one" });
     const first = await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
