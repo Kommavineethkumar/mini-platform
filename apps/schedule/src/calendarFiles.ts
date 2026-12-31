@@ -19,6 +19,24 @@ export const FILE_LIMITS = {
 /** Google names the files in its ZIP after the calendar and its address. */
 const nameFrom = (path: string): string => fileTitle((path.split("/").pop() ?? path).replace(/\.(ics|csv|txt)$/i, "").replace(/(_[a-z0-9]+)?@(group|import)\.calendar\.google\.com$/i, ""), "Calendar");
 
+const isUtf8 = (bytes: Uint8Array): boolean => { try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return true; } catch { return false; } };
+/**
+ * The text of a calendar. Some tools fold long lines by counting bytes, in the middle of an "é" or an emoji: that is not UTF-8 until
+ * the lines are whole again, and would be read in the old Windows letters, every accent in the file wrong.
+ */
+function calendarText(bytes: Uint8Array): string {
+  if ((bytes[0] ?? 0) >= 0xfe || isUtf8(bytes)) return decodeText(bytes);
+  const whole = new Uint8Array(bytes.length);
+  let n = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const at = bytes[i] === 13 && bytes[i + 1] === 10 ? i + 1 : i;
+    if (bytes[at] === 10 && (bytes[at + 1] === 32 || bytes[at + 1] === 9)) { i = at + 1; continue; }
+    whole[n++] = bytes[i] ?? 0;
+  }
+  const unfolded = whole.subarray(0, n);
+  return decodeText(isUtf8(unfolded) ? unfolded : bytes);
+}
+
 export interface FilesRead { calendars: Calendar[]; /** Files that could not be used, each with its name and why. */ problems: string[] }
 
 function calendarFrom(path: string, text: string, host: Person): Calendar | { problem: string } {
@@ -44,13 +62,13 @@ export async function readCalendars(files: readonly BroughtFile[], host: Person)
   for (const { file, path } of files) {
     try {
       const bytes = await readBytes(file, /\.zip$/i.test(file.name) ? FILE_LIMITS.zip : ICS_LIMITS.bytes);
-      if (!isZip(bytes)) { take(path, decodeText(bytes)); continue; }
+      if (!isZip(bytes)) { take(path, calendarText(bytes)); continue; }
       const inside = openZip(bytes, { each: ICS_LIMITS.bytes, total: FILE_LIMITS.unzipped }).entries.filter((e) => /\.ics$/i.test(e.name));
       if (!inside.length) { say(path, "There is no calendar in this ZIP file. A calendar's file ends in .ics."); continue; }
       if (inside.length + out.calendars.length > FILE_LIMITS.count) throw new FileRefusal(`This file has more than ${FILE_LIMITS.count} calendars in it. Unpack it and choose the ones you want.`, "too-many");
       for (const entry of inside) {
         // One damaged calendar does not cost the others.
-        try { take(entry.path, await entry.text()); } catch (e) { out.problems.push(`${entry.path}: ${refusalWords(e)}`); }
+        try { take(entry.path, calendarText(await entry.bytes())); } catch (e) { out.problems.push(`${entry.path}: ${refusalWords(e)}`); }
       }
     } catch (e) {
       say(path, refusalWords(e));

@@ -22,6 +22,20 @@ const inZone = <T,>(zone: string, run: () => T): T => {
 };
 
 describe("what other calendars write in an .ics file", () => {
+  it("reads accents and emoji in a file that folds its lines in the middle of one", async () => {
+    const title = "Café à l’été 🎉", bytes = [...new TextEncoder().encode(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", `SUMMARY:${title}`)))];
+    bytes.splice(bytes.indexOf(0xc3) + 1, 0, 13, 10, 32);
+    bytes.splice(bytes.indexOf(0xf0) + 2, 0, 10, 9);
+    for (const one of [file("a.ics", new Uint8Array(bytes)), file("a.zip", zipFile([["a.ics", new Uint8Array(bytes)]]))]) {
+      const { calendars, problems } = await readCalendars([one], me);
+      expect(problems).toEqual([]);
+      expect(calendars[0]?.read.events[0]?.value.title).toBe(title);
+    }
+    // The old Windows letters are still read as those.
+    const old = Uint8Array.from(calendar(...vevent("UID:x", "DTSTART:20261231T090000Z", "DTEND:20261231T100000Z", "SUMMARY:Caf\u00e9")), (c) => c.charCodeAt(0));
+    expect((await readCalendars([file("a.ics", old)], me)).calendars[0]?.read.events[0]?.value.title).toBe("Café");
+  });
+
   it("keeps every Monday and Wednesday as one series for each day", () => {
     const { events, skipped } = read(calendar(...vevent("UID:gym", "DTSTART:20240207T090000", "DTEND:20240207T100000", "RRULE:FREQ=WEEKLY;UNTIL=20240301T000000Z;BYDAY=MO,WE", "EXDATE:20240212T090000", "SUMMARY:Gym")));
     expect(skipped).toEqual([]);
