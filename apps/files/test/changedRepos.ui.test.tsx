@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // What changed since your last commit (Labs, `labsGitMarks`) in a folder that is not in git and holds two projects that are: the changes
 // of both together, each file against the last commit of its own project. Real git (gitDisk.ts).
-import { readdirSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -15,7 +15,7 @@ import { menuItem, openMore, press } from "./menus";
 const m = vi.hoisted(() => ({
   disk: null as unknown as ReturnType<typeof import("./gitDisk").gitDisk>,
   repos: {} as Record<string, ReturnType<typeof import("./gitDisk").gitDisk>>, asked: [] as string[],
-  settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), watched: new Map<string, Set<(c: unknown[]) => void>>(),
+  ws: "ws-0", settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), watched: new Map<string, Set<(c: unknown[]) => void>>(),
   toast: vi.fn(), toastError: vi.fn(), send: vi.fn(), openView: vi.fn(), copied: [] as string[],
 }));
 /** The host's own rule: the folder that is named, else the workspace folder, and that one is not in git. */
@@ -40,7 +40,7 @@ vi.mock("../src/api", () => {
   };
 });
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: { workspace: "ws-git" }, view: { params: {}, slot: "full-page" }, handle: () => () => {},
+  context: { get workspace() { return m.ws; } }, view: { params: {}, slot: "full-page" }, handle: () => () => {},
   get settings() { return m.settings; },
   git: {
     status: async (o?: { repo?: string }) => { m.asked.push(o?.repo ?? ""); const { files, ...s } = await of(o).git.status(); return { ...s, files }; },
@@ -66,7 +66,7 @@ beforeEach(() => {
   for (const f of [m.toast, m.toastError, m.send, m.openView]) f.mockReset();
   m.send.mockResolvedValue({ ok: true });
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { m.copied.push(t); } } });
-  m.asked.length = 0; m.repos = {};
+  m.asked.length = 0; m.repos = {}; m.ws = `ws-${Math.random()}`; // another workspace each time: what git said of one is kept
   m.disk.put("notes.md", "# Notes\n");
   for (const name of ["api", "web"]) {
     m.disk.put(`${name}/src/cart.ts`, TEXT);
@@ -129,4 +129,24 @@ it("in one project it reads as in a folder that is one, and a file outside of th
   await soon(() => expect(marks()).toEqual({ src: "1 changed" }));
   await click(chip());
   await soon(() => expect(root.querySelector(".folder-summary")?.textContent).toBe("1 file changed since your last commit"));
+});
+
+it("asks git once about a folder that is in no repository, not at each folder opened, and hears of one that is made later", async () => {
+  for (const name of ["api", "web"]) rmSync(join(m.disk.dir, name, ".git"), { recursive: true });
+  m.repos = {};
+  await mount();
+  await soon(() => expect(m.asked).toEqual([""]));
+  const now = Date.now(), clock = vi.spyOn(Date, "now");
+  try {
+    let at = now;
+    clock.mockImplementation(() => (at += 5000)); // every look finds the last one old
+    await click(row("api")); await soon(() => expect(names()).toContain("same.txt"));
+    await back();
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    expect(m.asked).toEqual([""]);
+    // `git init` somewhere else, then back to the window.
+    m.repos[""] = m.disk; m.disk.run("init", "-q", "-b", "main"); m.disk.commit("Start"); m.disk.put("api/new.txt", "changed\n");
+    await back();
+    await soon(() => expect(marks()).toEqual({ "new.txt": "Changed" }));
+  } finally { clock.mockRestore(); }
 });

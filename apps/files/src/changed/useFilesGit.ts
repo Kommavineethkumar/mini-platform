@@ -80,14 +80,14 @@ export function useFilesGit(host: GitHost): FilesGit {
   const onRef = useRef(on);
   onRef.current = on;
 
-  const refresh = useCallback(async (): Promise<void> => {
+  const refresh = useCallback(async (how: { anew?: boolean; went?: boolean } = {}): Promise<void> => {
     if (!onRef.current || !labSwitchOn(GIT_KEY)) return;
     if (busy.current) { again.current = true; return; }
     busy.current = true;
     asked.current = Date.now();
     const mine = turn.current, from = mini.context?.workspace, late = () => mine !== turn.current;
     try {
-      const status = await lookAll();
+      const status = await lookAll(how);
       if (!late()) setLook(status.head ? { workspace: from, head: status.head, projects: status.projects, changes: changesOf(status) } : { workspace: from, why: NO_COMMIT });
     } catch (e) {
       const why = whyNot(e);
@@ -121,7 +121,7 @@ export function useFilesGit(host: GitHost): FilesGit {
     const saved = had.open === now.open && had.revision !== undefined && now.revision !== undefined && had.revision !== now.revision;
     // Just turned on, or listed for the first time: it was asked above.
     if (!on || !had.on || (had.folder === folder && had.entries === entries && !saved)) return;
-    if (saved || had.folder === folder || Date.now() - asked.current > OLD_MS) void refresh();
+    if (saved || had.folder === folder || Date.now() - asked.current > OLD_MS) void refresh({ went: !saved && had.folder !== folder });
   }, [on, folder, entries, host.open, host.revision, refresh]);
 
   // A commit, or another branch, changes git's own folder and no file of the person's. Where `.git` is no folder (a copy that
@@ -155,6 +155,6 @@ export function useFilesGit(host: GitHost): FilesGit {
   return {
     on, ready, why: on ? mine.why : undefined, changes, counts, here, head: mine.head ?? "", projects: mine.projects ?? NO_PROJECTS, answer: mine.changes,
     rows: viewing && timed?.at === place ? timed.rows : undefined,
-    refresh: () => void refresh(),
+    refresh: () => void refresh({ anew: true }),
   };
 }
