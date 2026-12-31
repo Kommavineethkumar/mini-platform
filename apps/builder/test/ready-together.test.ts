@@ -144,4 +144,19 @@ describe("Homes", () => {
       expect(texts()).toEqual(["Inspection today: Shore Street 9"]);
     });
   });
+  it("keeps who told of a request once somebody else lives there, and counts a repair before the tenant knows of it", { timeout: 30_000 }, async () => {
+    await use(homes, async ({ kept, press, text }) => {
+      const home = kept.homes.add({ home: "Mill Lane 4", tenant: "Rosa Lind" });
+      kept.requests.add({ home: home.id, what: "The tap drips", state: "Fixed", cost: 40, who: "Tom Reed", told: inDays(-3) });
+      await drawn();
+      await press("Homes");
+      expect(text("#home .facts")).toMatch(/Repairs in 12 months\s*40/);
+      await press("The tap drips");
+      await press("Rosa Lind knows");
+      kept.homes.update(home.id, { tenant: "Jon Berg" });
+      await drawn();
+      expect(text("#request")).toContain("Rosa Lind told us");
+      expect(text("#request")).not.toContain("Jon Berg");
+    });
+  });
 });

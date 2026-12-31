@@ -221,7 +221,7 @@ function drawRequest(r) {
     "How did it go?": [`The visit was ${nearly(r.visit)}`, `Did ${r.comes || "somebody"} come, and is it fixed?`, () => [ask_("It is fixed", "primary", "fixed"), ask_("Another day", "", "visit"), ask_("It has to wait", "", "wait")]],
     Waiting: [`Waits for: ${r.waits}`, r.again && `Ask again ${nearly(r.again)}`, () => [ask_("The visit is agreed", "", "visit"), ask_("It is fixed", "", "fixed"), ask_("Still waiting", "quiet", "wait")]],
     "Ask again": [`Waits for: ${r.waits}`, `Ask today. The day was ${dateWords(r.again)}.`, () => [ask_("The visit is agreed", "primary", "visit"), ask_("Still waiting", "", "wait"), ask_("It is fixed", "", "fixed")]],
-    "Tell the tenant": [`Tell ${tenant} that it is fixed`, line("Mini sends nothing", h.reach), () => [act(`${tenant === "the tenant" ? "The tenant" : tenant} knows`, "primary", () => step(r, { state: "Done", closedOn: today() }, `${tenant} knows that it is fixed`)), text("Copy for the tenant", "", "fixed"), ask_("It is not fixed", "quiet", "wrong")]],
+    "Tell the tenant": [`Tell ${tenant} that it is fixed`, line("Mini sends nothing", h.reach), () => [act(`${tenant === "the tenant" ? "The tenant" : tenant} knows`, "primary", () => step(r, { state: "Done", closedOn: today(), from: askedBy(r) }, `${tenant} knows that it is fixed`)), text("Copy for the tenant", "", "fixed"), ask_("It is not fixed", "quiet", "wrong")]],
     Done: ["Done", line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`), () => [ask_("It is not fixed", "", "wrong")]],
   }[stage];
   $("request").replaceChildren(...[back("requests", r.id),
@@ -309,7 +309,7 @@ function drawHomes() {
   if (h) drawHome(h);
 }
 function drawHome(h) {
-  const asked = requestsOf(h), checks = checksOf(h), next = nextCheck(h), spent = asked.filter((r) => r.closedOn >= addMonths(today(), -12)).reduce((n, r) => n + (r.cost || 0), 0);
+  const asked = requestsOf(h), checks = checksOf(h), next = nextCheck(h), spent = asked.filter((r) => isOpen(r) || r.closedOn >= addMonths(today(), -12)).reduce((n, r) => n + (r.cost || 0), 0);
   const list = (title, all, kind, sub, more) => make("div", "", make("div", "head", make("h3", "grow", title), more), all.length ? make("ul", "story", upTo(`${kind} ${title} ${h.id}`, all, (x) => [make("li", "", go(kind === "checks" ? line(x.kind, dateWords(x.day)) : x.what, kind, x.id), make("span", "sub", sub(x)))])) : make("p", "sub", "Nothing."));
   $("home").replaceChildren(...[back("homes", h.id),
     make("div", "", make("h2", "one-name", h.home), looming(h).length > 0 && make("p", "far", line(...looming(h)))),
