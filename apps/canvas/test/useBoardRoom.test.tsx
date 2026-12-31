@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MiniCollab } from "@mini/sdk";
 import { fullMessage, roomOps, type CanvasRoom } from "../src/collab";
-import { emptyHistory, validShape, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { emptyHistory, isAgentShape, validShape, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { useBoardRoom, type BoardRoomApi, type BoardRoomHost } from "../src/useBoardRoom";
 import { rect } from "./fixtures/boards";
@@ -143,12 +143,12 @@ describe("useBoardRoom", () => {
 
   it("opens the board room with validShape; a copy board opens personal", async () => {
     await mount();
-    expect(collab?.room).toHaveBeenCalledWith("canvas", { validate: validShape });
+    expect(collab?.room).toHaveBeenCalledWith("canvas", { validate: validShape, workerWrites: isAgentShape });
     expect(host.setRoom).toHaveBeenLastCalledWith(api.roomRef.current);
     expect(host.setRoomBoard).toHaveBeenLastCalledWith(null);
     act(() => render(null, el));
     await mount("canvas.copy.abc");
-    expect(collab?.room).toHaveBeenLastCalledWith("canvas.copy.abc", { validate: validShape, scope: "personal" });
+    expect(collab?.room).toHaveBeenLastCalledWith("canvas.copy.abc", { validate: validShape, workerWrites: isAgentShape, scope: "personal" });
     expect(host.setRoomBoard).toHaveBeenLastCalledWith("canvas.copy.abc");
   });
 
