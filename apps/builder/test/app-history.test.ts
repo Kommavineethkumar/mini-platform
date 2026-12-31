@@ -9,17 +9,23 @@ import {
   canRedo,
   canUndo,
   commit,
+  goTo,
+  numberAt,
   prune,
   redo,
   reviveApp,
   snapshotSha,
   undo,
+  versionNow,
   withApp,
   type TurnInput,
 } from "../src/core/app/history";
 import type { AppHeader } from "../src/core/app/format";
 import { checkApp } from "../src/core/app/check";
 import type { AppDraft } from "../src/core/types";
+import { nameVersion, restoreVersion, timelineOf } from "../src/core/versionHistory";
+import { movedTo } from "../src/core/naming";
+import { sentName } from "../src/core/published";
 
 const header: AppHeader = { name: "Habit Tracker", description: "Track daily habits.", icon: "check", permissions: ["storage.kv"] };
 const page = (n: number, pad = 0) => `<!doctype html>\n<html><body><h1>v${n}</h1>${"x".repeat(pad)}</body></html>`;
@@ -134,6 +140,32 @@ describe("app history (§1.11)", () => {
     expect(app.turns[1].ask).toBe("ask 6");
     expect(app.turns.at(-1)?.ask).toBe(`ask ${MAX_TURNS + 4}`);
     expect(app.head).toBe(MAX_TURNS - 1);
+  });
+
+  it("keeps every version's number, and the versions with a name, when more than 100 were made", async () => {
+    let app = await build(4);
+    app = nameVersion(app, { ids: [app.turns[2].id] }, "Before the redesign");
+    app.turns[1].naming = { from: { name: "Habits" }, to: { name: "Habit Tracker" } };
+    for (let n = 4; n < MAX_TURNS + 5; n += 1) app = await commit(app, turn(n));
+    app = reviveApp(JSON.parse(JSON.stringify(app))) as AppDraft;
+    expect(app.turns).toHaveLength(MAX_TURNS);
+    expect(versionNow(app)).toBe(MAX_TURNS + 5);
+    app.turns.forEach((t, i) => { expect(t.ask).toBe(`ask ${numberAt(app, i) - 1}`); });
+    const d = withApp({ ...draftOf("focus"), projectId: "p1", name: "Habit Tracker" }, app);
+    const all = timelineOf(d), named = all.find((v) => v.called);
+    expect(all[0].number).toBe(MAX_TURNS + 5);
+    expect(named).toMatchObject({ called: "Before the redesign", number: 3, html: page(2) });
+    const sent = { version: "0.1.1", turn: app.turns.at(-1)?.id as string, at: 1 };
+    expect(sentName({ ...d, sent: [sent as never] }, sent as never)).toBe(`Version ${MAX_TURNS + 5}`);
+    // Going back to the first one, before it was renamed, gives the name it had.
+    expect(movedTo(d, goTo(app, 0)).name).toBe("Habits");
+    // What is made after going back goes on from the version it started at, as in a short chat.
+    const back = await restoreVersion(d, named as never);
+    expect(versionNow(back.app as AppDraft)).toBe(MAX_TURNS + 6);
+    expect(back.app?.turns.at(-1)?.ask).toBe("Go back to version 3 (“Before the redesign”)");
+    const after = await commit(undo(undo(app)), turn(900));
+    expect(versionNow(after)).toBe(MAX_TURNS + 4);
+    expect(after.past?.map((t) => t.n)).toEqual([MAX_TURNS + 4, MAX_TURNS + 5]);
   });
 
   it("still saves a 50-turn history of 20 KB sources under the kv limit, keeping first and current", async () => {
