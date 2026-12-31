@@ -120,4 +120,16 @@ describe("links", () => {
     // 失敗 and the emoji fill two columns each, the joined accent none.
     expect(found?.map((l) => [l.text, l.range.start.x, l.range.end.x])).toEqual([["src/a.ts:12", 11, 21]]);
   });
+
+  it("a file's place that goes on in the next row is one link, in both rows", async () => {
+    let files: ILinkProvider | undefined;
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { files = p; return was.call(this, p); });
+    const { ws, s } = await setup("");
+    const { cols } = s.term, before = "x".repeat(cols - 6);
+    ws.recv(`${before} packages/shop/cart.ts:12:4 no\r\nsrc/b.ts:1`); await flush();
+    const ask = (y: number) => new Promise<ILink[] | undefined>((done) => { files?.provideLinks(y, done); });
+    for (const y of [1, 2]) expect((await ask(y))?.map((l) => [l.text, l.range])).toEqual([["packages/shop/cart.ts:12:4", { start: { x: cols - 4, y: 1 }, end: { x: 21, y: 2 } }]]);
+    expect((await ask(3))?.map((l) => l.text)).toEqual(["src/b.ts:1"]);
+  });
 });

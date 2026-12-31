@@ -15,7 +15,7 @@ import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
-import { columns, SecretCovers } from "./coverSecrets";
+import { columns, readLine, SecretCovers } from "./coverSecrets";
 import { maskedText } from "./secretCover";
 import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
@@ -349,6 +349,9 @@ export class Reconnector {
 // eslint-disable-next-line no-control-regex
 const ANSWERS = /^(?:\x1b\[[?>=]?[\d;]*(?:\$y|[cnRtu])|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
 
+/** How far up and down the rows of one line are read for a file's place. */
+const LINK_ROWS = 10;
+
 /** Where the pointer is, for a program that asked to be told: a place in this pane and in no other. */
 // eslint-disable-next-line no-control-regex
 const POINTER = /^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/;
@@ -673,17 +676,30 @@ export class LiveSession {
     const links = t.registerLinkProvider({
       provideLinks: (y, cb) => {
         if (!this.settings.fileLinks) { cb(undefined); return; }
-        const buf = t.buffer.active, line = buf.getLine(y - 1)?.translateToString(true) ?? "";
-        const found = findFileLinks(line, { windows: this.o.os === "win" });
+        const buf = t.buffer.active, row = y - 1;
+        // A long path goes on in the next row, most of all in a split: the rows of one line are read as one.
+        let top = row;
+        while (top > Math.max(0, row - LINK_ROWS) && buf.getLine(top)?.isWrapped) top--;
+        const { text, starts } = readLine(buf, top, Math.min(buf.length, row + LINK_ROWS + 1));
+        const at = row - top, from = starts[at] ?? 0, to = starts[at + 1] ?? text.length;
+        const found = findFileLinks(text, { windows: this.o.os === "win", cwd: this.cwd }).filter((f) => f.start < to && f.end > from);
         if (!found.length) { cb(undefined); return; }
-        // A wide letter before it fills two columns.
-        const place = (f: FileLink) => columns(buf, y - 1, f.start, f.end, t.cols) ?? [f.start, f.end];
-        cb(found.map((f) => ({
-          range: { start: { x: place(f)[0] + 1, y }, end: { x: place(f)[1], y } },
-          text: line.slice(f.start, f.end),
-          decorations: { pointerCursor: true, underline: true },
-          activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
-        })));
+        /** The column a letter of the line is in, and its row. A wide letter before it fills two columns. */
+        const place = (i: number): { row: number; cols: readonly [number, number] } => {
+          let k = starts.length - 1;
+          while (k > 0 && (starts[k] ?? 0) > i) k--;
+          const x = i - (starts[k] ?? 0);
+          return { row: top + k, cols: columns(buf, top + k, x, x + 1, t.cols) ?? [x, x + 1] };
+        };
+        cb(found.map((f) => {
+          const a = place(f.start), z = place(f.end - 1);
+          return {
+            range: { start: { x: a.cols[0] + 1, y: a.row + 1 }, end: { x: z.cols[1], y: z.row + 1 } },
+            text: text.slice(f.start, f.end),
+            decorations: { pointerCursor: true, underline: true },
+            activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
+          };
+        }));
       },
     });
     this.offs.push(() => osc133.dispose(), () => named.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
