@@ -14,7 +14,9 @@ it("a request that is opened again waits from then on, not since they first aske
   expect(by.text("#one-line")).not.toContain("days");
   // What they write later counts as before.
   by.kept.requests?.update(id, { ended: `${day(-9)}T09:00` });
-  by.kept.messages?.add({ request: id, at: `${day(-5)}T09:00`, side: "Them", text: "Still broken" });
+  // Five whole days before this very minute: a wait is rounded to the nearest day, so a fixed hour reads "6 days" in the evening.
+  const now = new Date(), clock = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+  by.kept.messages?.add({ request: id, at: `${day(-5)}T${clock}`, side: "Them", text: "Still broken" });
   await drawn();
   expect(by.text("#one-line")).toContain("Waits for 5 days");
 }), 30_000);
