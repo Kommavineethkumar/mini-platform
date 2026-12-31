@@ -44,7 +44,11 @@ pub struct CdpEvent {
     pub raw_frame: Option<RawScreencastFrame>,
 }
 
-type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+/// Who waits for an answer, by command: the session it was sent to, and where the answer goes.
+type Pending = Mutex<HashMap<u64, (Option<String>, oneshot::Sender<Result<Value, String>>)>>;
+
+/// The engine never answers a command whose page went away meanwhile (a button that closes its own window).
+const PAGE_GONE: &str = "the page closed";
 
 pub struct Cdp {
     out: mpsc::UnboundedSender<String>,
@@ -145,7 +149,7 @@ impl Cdp {
                     };
                     let Ok(Value::Object(mut obj)) = parsed else { continue };
                     if let Some(id) = obj.get("id").and_then(Value::as_u64) {
-                        if let Some(tx) = pending.lock().unwrap().remove(&id) {
+                        if let Some((_, tx)) = pending.lock().unwrap().remove(&id) {
                             let r = match obj.remove("error") {
                                 Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("CDP error").to_string()),
                                 None => Ok(obj.remove("result").unwrap_or(Value::Null)),
@@ -165,6 +169,16 @@ impl Cdp {
                             },
                             raw_frame: None,
                         };
+                        let gone = match ev.method.as_str() {
+                            "Target.detachedFromTarget" => ev.params["sessionId"].as_str(),
+                            "Inspector.targetCrashed" => ev.session_id.as_deref(),
+                            _ => None,
+                        };
+                        if let Some(gone) = gone {
+                            for (_, (_, tx)) in pending.lock().unwrap().extract_if(|_, (session, _)| session.as_deref() == Some(gone)) {
+                                let _ = tx.send(Err(PAGE_GONE.into()));
+                            }
+                        }
                         if ev_tx.send(ev).is_err() {
                             break;
                         }
@@ -172,7 +186,7 @@ impl Cdp {
                 }
                 closed.store(true, Ordering::Relaxed);
                 // Fail whatever is still waiting.
-                for (_, tx) in pending.lock().unwrap().drain() {
+                for (_, (_, tx)) in pending.lock().unwrap().drain() {
                     let _ = tx.send(Err("the engine closed the connection".into()));
                 }
             });
@@ -217,7 +231,7 @@ impl Cdp {
         // Even IDs identify commands with a waiter in `pending`.
         let id = self.next.fetch_add(1, Ordering::Relaxed) << 1;
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        self.pending.lock().unwrap().insert(id, (session.map(String::from), tx));
         if self.out.send(self.frame(id, method, params, session)).is_err() {
             self.pending.lock().unwrap().remove(&id);
             return Err(MiniError::new(ErrorCode::UpstreamError, "The engine is not running."));
@@ -295,6 +309,7 @@ impl Issued<'_> {
     pub async fn answer_until(&mut self, deadline: tokio::time::Instant) -> MiniResult<Value> {
         match tokio::time::timeout_at(deadline, &mut self.rx).await {
             Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(e))) if e == PAGE_GONE => Err(MiniError::not_found("That page has closed.")),
             Ok(Ok(Err(e))) => Err(MiniError::new(ErrorCode::UpstreamError, format!("The engine refused {}: {e}", self.method))),
             Ok(Err(_)) => Err(MiniError::new(ErrorCode::UpstreamError, "The engine closed the connection.")),
             Err(_) => Err(MiniError::new(ErrorCode::Timeout, "The page took too long to answer.")),
@@ -560,6 +575,33 @@ mod tests {
         extract_fetch_paused_fast, extract_screencast_frame_fast, format_continue_request,
         format_screencast_ack, is_ignored_cdp_event, is_post_reply, is_screencast_frame,
     };
+
+    /// A button that closes its own window: the engine answers nothing for it, and the click would wait out its whole limit.
+    #[tokio::test]
+    async fn a_command_ends_when_its_page_goes_away() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://127.0.0.1:{}/devtools/browser/test", server.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(server.accept().await.unwrap().0).await.unwrap();
+            for _ in 0..3 {
+                ws.next().await.unwrap().unwrap();
+            }
+            ws.send(Message::Text(r#"{"method":"Target.detachedFromTarget","params":{"sessionId":"closes"}}"#.into())).await.unwrap();
+            ws.send(Message::Text(r#"{"method":"Inspector.targetCrashed","params":{},"sessionId":"crashes"}"#.into())).await.unwrap();
+            while ws.next().await.is_some() {}
+        });
+        let (cdp, _events) = super::Cdp::connect(&url).await.unwrap();
+        let ask = |session| cdp.issue("Runtime.evaluate", serde_json::json!({}), Some(session)).unwrap();
+        let (closes, crashes, stays) = (ask("closes"), ask("crashes"), ask("stays"));
+        for asked in [closes, crashes] {
+            let e = asked.wait_timeout(std::time::Duration::from_secs(5)).await.unwrap_err();
+            assert_eq!(e.message, "That page has closed.");
+        }
+        assert_eq!(cdp.pending_len(), 1, "the page that stays still owes its answer");
+        drop(stays);
+    }
 
     #[test]
     fn skips_high_frequency_ignored_cdp_events() {

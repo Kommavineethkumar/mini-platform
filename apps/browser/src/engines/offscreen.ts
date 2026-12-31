@@ -389,6 +389,9 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     for (const [button, e] of pressed) send(mouseEvent("up", { button, buttons: 0, detail: 1, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, point(lastMouse ?? e)), true);
     pressed.clear();
   };
+  // WebKit says that the capture ended just before it sends the ordinary release, which has the keys held and the number of clicks:
+  // let that one go first, or a Ctrl+click opens its page in front and a double click is two single ones.
+  const lostCapture = () => { setTimeout(release, 0); };
   const capture = (e: PointerEvent) => { if (interactive && e.pointerType !== "touch") { try { canvas.setPointerCapture(e.pointerId); } catch { /* window mouseup is the fallback */ } } };
   const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e)), true); };
   const menu = (e: Event) => e.preventDefault();
@@ -611,7 +614,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
   window.addEventListener("focus", onResume);
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onResume);
   canvas.addEventListener("pointerdown", capture as EventListener);
-  canvas.addEventListener("lostpointercapture", release);
+  canvas.addEventListener("lostpointercapture", lostCapture);
   canvas.addEventListener("touchstart", touchStart as EventListener, { passive: false });
   canvas.addEventListener("touchmove", touchMove as EventListener, { passive: false });
   canvas.addEventListener("touchend", touchEnd as EventListener, { passive: false });
@@ -644,7 +647,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       window.removeEventListener("focus", onResume);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onResume);
       canvas.removeEventListener("pointerdown", capture as EventListener);
-      canvas.removeEventListener("lostpointercapture", release);
+      canvas.removeEventListener("lostpointercapture", lostCapture);
       canvas.removeEventListener("touchstart", touchStart as EventListener);
       canvas.removeEventListener("touchmove", touchMove as EventListener);
       canvas.removeEventListener("touchend", touchEnd as EventListener);

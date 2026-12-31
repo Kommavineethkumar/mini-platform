@@ -62,6 +62,8 @@ const VK: Record<string, number> = {
   Insert: 45, Delete: 46, Meta: 91,
 };
 
+const HELD: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+
 /**
  * keydown/keyup. `text` is set when the key types something (a printable key without Ctrl/Meta, and Enter as "\r" so forms
  * submit); keys without it are shortcuts, arrows and the like.
@@ -69,6 +71,8 @@ const VK: Record<string, number> = {
 export function keyEvent(action: "down" | "up", e: KeyLike): InputEvent {
   const vk = e.keyCode || VK[e.key] || (e.key.length === 1 ? e.key.toUpperCase().charCodeAt(0) : 0);
   const ev: InputEvent = { type: "key", action, key: e.key, code: e.code, keyCode: vk, modifiers: modifiers(e), repeat: !!e.repeat };
+  // On Linux, WebKit still counts a key that is just let go as held.
+  if (action === "up") ev.modifiers &= ~(HELD[e.key] ?? 0);
   if (action === "down") {
     if ((e.metaKey || e.ctrlKey) && !e.altKey) {
       const key = e.code || `Key${e.key.toUpperCase()}`;

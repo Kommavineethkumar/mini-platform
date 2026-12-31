@@ -353,6 +353,21 @@ describe("pointer, keyboard, IME and paste", () => {
     expect(ta.style.top).toBe("100px");
   });
 
+  it("keeps the keys held and the second click of a release that the engine announces with the end of its capture", async () => {
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, detail: 2, ctrlKey: true, cancelable: true }));
+    c.el.dispatchEvent(new Event("lostpointercapture")); // WebKit: before the mouseup of the same release
+    c.el.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, detail: 2, ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent().map((e) => [e.action, e.modifiers, e.clickCount])).toEqual([["down", 2, 2], ["up", 2, 2]]);
+  });
+
+  it("releases the button when the capture ends without a release", async () => {
+    c.el.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1, detail: 1, cancelable: true }));
+    c.el.dispatchEvent(new Event("lostpointercapture"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent().map((e) => e.action)).toEqual(["down", "up"]);
+  });
+
   it("merges a burst of pointer moves", async () => {
     for (let i = 0; i < 20; i++) c.el.dispatchEvent(new MouseEvent("mousemove", { clientX: 100 + i, clientY: 60, bubbles: true }));
     await new Promise((r) => setTimeout(r, 30));

@@ -452,6 +452,8 @@ pub struct Chromium {
     popups: Mutex<HashMap<String, popups::Opened>>,
     /// Windows that pages asked for a moment ago with a pressed link.
     windows_asked: Mutex<VecDeque<popups::Asked>>,
+    /// The latest windows that were closed because their app opens the address itself, by target.
+    windows_told: Mutex<VecDeque<String>>,
     downloads: Mutex<HashMap<String, downloads::Download>>,
     /// How long a download waits for `answerDownload` before it is denied; `None`: the contract's 60 s (tests shorten it).
     download_wait: Mutex<Option<Duration>>,
@@ -2936,7 +2938,11 @@ fn issue_cmds<'b>(t: &Tab, b: &'b Browser, cmds: Vec<(&'static str, Value)>) -> 
 /// the dialog is closed. Returns false when a dialog cut the wait short (the command still runs; its answer is dropped
 /// and its pending entry forgotten).
 async fn wait_guarded(t: &Tab, mut issued: cdp::Issued<'_>) -> MiniResult<bool> {
-    Ok(wait_guarded_answer(t, &mut issued).await?.is_some())
+    match wait_guarded_answer(t, &mut issued).await {
+        // The page got it, and closed for it: a click on "Close window" did what it was for.
+        Err(e) if e.code == ErrorCode::NotFound => Ok(true),
+        answer => Ok(answer?.is_some()),
+    }
 }
 
 /// [`wait_guarded`], keeping the answer: `None` when a JavaScript dialog cut the wait short (the command still runs,

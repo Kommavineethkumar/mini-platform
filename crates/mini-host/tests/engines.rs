@@ -318,6 +318,8 @@ onclick="window.clicks=(window.clicks||0)+1;document.title='clicked '+window.cli
 /// through its own execution context.
 /// Left half: opens a window by script and says what it hears from it. Right half: a plain link.
 const OPENS: &str = r#"<!doctype html><title>opens</title><body style="margin:0"><button id="b" style="position:fixed;left:0;top:0;width:200px;height:300px" onclick="window.w=window.open('/sign-in','signin','width=300,height=200')">open</button><a href="/linked" style="position:fixed;left:200px;top:0;width:200px;height:300px;background:#eee">link</a><script>onmessage=(e)=>{document.title='heard '+e.data}</script></body>"#;
+/// The file of one address three ways: a link for a new tab, a script's window, and a plain link.
+const OPENS_FILE: &str = r#"<!doctype html><title>files</title><body style="margin:0"><style>body>*{position:fixed;top:0;width:100px;height:300px}</style><a href="/window-file" target="_blank" style="left:0">new tab</a><button style="left:100px" onclick="window.open('/window-file')">window</button><a href="/window-file" style="left:200px">link</a></body>"#;
 const MEDIA_HOST: &str = r#"<!doctype html><title>media</title><body><iframe id="f1" src="/media-child"></iframe></body>"#;
 
 const ANIM: &str = r#"<!doctype html><title>anim</title><body style="margin:0">
@@ -356,6 +358,8 @@ async fn web_server() -> u16 {
                     "/media-host" => (String::new(), MEDIA_HOST.to_string()),
                     "/media-child" => (String::new(), "<!doctype html><title>child</title>same-process child".to_string()),
                     "/opens" => (String::new(), OPENS.to_string()),
+                    "/opens-file" => (String::new(), OPENS_FILE.to_string()),
+                    "/window-file" => ("Content-Disposition: attachment; filename=mini-window-file.txt\r\n".to_string(), "the file".to_string()),
                     "/sign-in" => (String::new(), "<!doctype html><title>sign in</title><script>addEventListener('click',()=>{opener.postMessage('signed in','*');close()})</script>sign in".to_string()),
                     // The page of another site, as the button of a sign-in service is.
                     p if p.starts_with("/holds?") => (String::new(), format!("<!doctype html><title>holds</title><body style=margin:0><iframe style='border:0;width:400px;height:300px' src='{}'></iframe>", &p[7..])),
@@ -1280,6 +1284,15 @@ async fn a_window_that_a_script_opens_stays_in_touch_with_its_page() {
         assert_eq!(r.status, 200, "{}", r.body);
         let id = r.body["id"].as_str().unwrap().to_string();
         wait_loaded(&mut ev, &id, "/opens").await;
+        if at != "/opens" {
+            // Its document is there before the engine sends the mouse to it.
+            for _ in 0..50 {
+                let r = t.wv(&tok, "hitTest", json!({ "id": id, "x": 300, "y": 100 })).await;
+                if r.body["linkUrl"].is_string() { break; }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(700)).await;
+        }
         press(&t, &tok, &id, 100, 100, "left", 0).await;
         let opened = wait_for(&mut ev, "newWindow", 10, |e| e["event"] == "newWindow" && e["id"] == id.as_str()).await;
         assert!(opened["url"].as_str().unwrap().ends_with("/sign-in"), "{opened}");
@@ -1302,6 +1315,38 @@ async fn a_window_that_a_script_opens_stays_in_touch_with_its_page() {
             let frames = t.wv(&tok, "frames", json!({ "id": id })).await.body.to_string();
             assert!(frames.contains("/opens"), "{frames}");
         }
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+    t.host.shutdown.shutdown();
+}
+
+/// The hand over a link and what a right-click offers for it are the same in a frame of another site (a payment form, an embedded page).
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_pointer_and_a_right_click_see_into_a_frame_of_another_site() {
+    if !have_chrome() { return; }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let once = format!("/holds?http://127.0.0.1:{}/opens", t.web);
+    let twice = format!("/holds?http://127.0.0.1:{}/holds?{}", t.web, t.page("/opens"));
+    for at in [once, twice] {
+        let r = t.wv(&tok, "create", json!({ "url": t.page(&at), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "i1" })).await;
+        let id = r.body["id"].as_str().unwrap().to_string();
+        let mut hit = Value::Null;
+        for _ in 0..50 {
+            hit = t.wv(&tok, "hitTest", json!({ "id": id, "x": 300, "y": 100 })).await.body;
+            if hit["linkUrl"].is_string() { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(hit["linkUrl"].as_str().is_some_and(|u| u.ends_with("/linked")), "{at}: {hit}");
+        assert_eq!((&hit["linkText"], &hit["frame"]), (&json!("link"), &Value::Null), "{hit}");
+        let over = json!({ "type": "mouse", "action": "move", "x": 300, "y": 100, "button": "none", "buttons": 0, "clickCount": 0, "modifiers": 0 });
+        t.wv(&tok, "input", json!({ "id": id, "events": [over] })).await;
+        wait_for(&mut ev, "the hand", 10, |e| e["event"] == "cursor" && e["id"] == id.as_str() && e["cursor"] == "pointer").await;
         t.wv(&tok, "close", json!({ "id": id })).await;
     }
     t.host.shutdown.shutdown();
@@ -1399,6 +1444,48 @@ async fn a_download_is_cancelled_after_its_tab_is_closed() {
     assert_eq!(r.status,200,"{}",r.body);
     wait_for(&mut events,"its end",10,|e|e["event"]=="download"&&e["downloadId"]==download.as_str()&&e["state"]!="started"&&e["state"]!="progress").await;
     assert_eq!(t.wv(&tok,"cancelDownload",json!({"id":id,"downloadId":download})).await.status,404,"it is over");
+    t.host.shutdown.shutdown();
+}
+
+/// A file whose link opens a new window: no page ever shows in that window, so the download belongs to the page that asked, under its own name.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_opens_in_a_window_is_a_download_of_the_page_that_asked() {
+    if !have_chrome() { return; }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/opens-file"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "i1", "popups": true })).await;
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/opens-file").await;
+    let mut folder = PathBuf::new();
+    let mut unnamed = vec![];
+    for (what, x) in [("a link for a new tab", 50), ("a script's window", 150)] {
+        press(&t, &tok, &id, x, 100, "left", 0).await;
+        let begun = wait_for(&mut ev, what, 10, |e| e["event"] == "download" && e["state"] == "started").await;
+        assert_eq!(begun["id"], id.as_str(), "{what}: {begun}");
+        unnamed.push(begun["downloadId"].as_str().unwrap().to_string());
+        let done = wait_for(&mut ev, what, 10, |e| e["event"] == "download" && e["state"] == "completed").await;
+        let path = PathBuf::from(done["path"].as_str().unwrap());
+        assert!(path.file_name().unwrap().to_str().unwrap().starts_with("mini-window-file"), "{what}: {done}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "the file");
+        std::fs::remove_file(&path).unwrap();
+        folder = path.parent().unwrap().into();
+    }
+    // With Ctrl the app opens the address in a tab of its own, which gets the file: the window's own copy goes.
+    // (Other tests save here too: only copies of this file count.)
+    let files = || std::fs::read_dir(&folder).unwrap().flatten().filter(|f| f.metadata().is_ok_and(|m| m.len() == 8)).map(|f| f.file_name()).collect::<std::collections::BTreeSet<_>>();
+    let before = files();
+    assert!(!unnamed.iter().any(|n| before.contains(std::ffi::OsStr::new(n))), "{before:?}");
+    for _ in 0..3 {
+        press(&t, &tok, &id, 250, 100, "left", 2).await;
+        wait_for(&mut ev, "newWindow", 10, |e| e["event"] == "newWindow" && e["id"] == id.as_str()).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(files(), before, "nothing without a name is left in the folder");
     t.host.shutdown.shutdown();
 }
 

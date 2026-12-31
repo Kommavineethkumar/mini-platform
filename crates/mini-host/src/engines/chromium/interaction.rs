@@ -1,18 +1,25 @@
 //! Presenter and human interaction operations, kept separate from the CDP event pump.
 use super::*;
 
-// Descend through open shadow roots and same-origin frames; retain the document for selection.
-const HIT: &str = r#"(x,y) => {
-  let d=document, e=d.elementFromPoint(x,y);
+// Descend through open shadow roots and same-origin frames; retain the document for selection. `within`: the point inside a frame
+// whose document this script may not see.
+const DESCEND: &str = r#"
+  let d=document, e=d.elementFromPoint(x,y), within;
   for(let n=0;e && n<32;n++) {
     const child=e.shadowRoot?.elementFromPoint(x,y);
     if(child && child!==e){e=child;continue;}
-    if(e.tagName==='IFRAME') { try {
-      const r=e.getBoundingClientRect(), next=e.contentDocument;
-      if(next){x-=r.left+e.clientLeft;y-=r.top+e.clientTop;d=next;e=d.elementFromPoint(x,y);continue;}
-    }catch{}}
+    if(e.tagName==='IFRAME') {
+      const r=e.getBoundingClientRect(); let next=null;
+      try { next=e.contentDocument; } catch {}
+      x-=r.left+e.clientLeft;y-=r.top+e.clientTop;
+      if(next){d=next;e=d.elementFromPoint(x,y);continue;}
+      within=[x,y];
+    }
     break;
   }
+"#;
+
+const HIT: &str = r#"
   let a=null, media=null, editable=false;
   for(let p=e;p;p=p.parentElement||p.getRootNode()?.host){
     if(!a && p.matches?.('a[href]'))a=p;
@@ -21,26 +28,14 @@ const HIT: &str = r#"(x,y) => {
   }
   const selection=e?.matches?.('input[type=password]') ? '' : e?.matches?.('input,textarea') && typeof e.selectionStart==='number'
     ? e.value.slice(e.selectionStart,e.selectionEnd) : d.getSelection()?.toString()||'';
-  return {linkUrl:a?.href,linkText:a?.textContent||undefined,
+  return {within,linkUrl:a?.href,linkText:a?.textContent||undefined,
     mediaType:media?({IMG:'image',VIDEO:'video',AUDIO:'audio'}[media.tagName]):null,
     srcUrl:media?.currentSrc||media?.src||undefined,selectionText:selection,isEditable:editable,
     tagName:e?.tagName?.toLowerCase(),cursor:e?d.defaultView.getComputedStyle(e).cursor:'default'};
-}"#;
+"#;
 
 // Lightweight hit test for mousemove cursor updates: only descends shadow roots / same-origin frames and reads cursor.
-const CURSOR_HIT: &str = r#"(x,y) => {
-  let d=document, e=d.elementFromPoint(x,y);
-  for(let n=0;e && n<32;n++) {
-    const child=e.shadowRoot?.elementFromPoint(x,y);
-    if(child && child!==e){e=child;continue;}
-    if(e.tagName==='IFRAME') { try {
-      const r=e.getBoundingClientRect(), next=e.contentDocument;
-      if(next){x-=r.left+e.clientLeft;y-=r.top+e.clientTop;d=next;e=d.elementFromPoint(x,y);continue;}
-    }catch{}}
-    break;
-  }
-  return e?d.defaultView.getComputedStyle(e).cursor:'default';
-}"#;
+const CURSOR_HIT: &str = "return {within,cursor:e?d.defaultView.getComputedStyle(e).cursor:'default'};";
 
 impl Chromium {
     pub(in crate::engines) fn inspector_title(&self, id: &str, app: &str) -> MiniResult<String> {
@@ -376,14 +371,49 @@ impl Chromium {
         });
     }
 
+    /// What `look` says of the element at that point, also inside a frame of another site: the page's own script cannot see into such a
+    /// frame, so its document is asked in turn.
+    async fn look_at(&self, id: &str, app: &str, look: &str, mut x: f64, mut y: f64) -> MiniResult<Value> {
+        let mut found = self.eval(id, app, &format!("((x,y)=>{{{DESCEND}{look}}})({x},{y})")).await?;
+        let (t, b) = self.owned(id, app)?;
+        let mut at = (t.session.clone(), None);
+        for _ in 0..8 {
+            let Some(within) = found.as_object_mut().and_then(|f| f.remove("within")) else { break };
+            let (Some(inner_x), Some(inner_y)) = (within[0].as_f64(), within[1].as_f64()) else { break };
+            let ask = |script: &str, x: f64, y: f64, by_value: bool, (session, context): &(String, Option<i64>)| {
+                let mut p = json!({ "expression": format!("((x,y)=>{{{DESCEND}{script}}})({x},{y})"), "returnByValue": by_value, "objectGroup": "mini-look" });
+                if let Some(c) = context {
+                    p["contextId"] = json!(c);
+                }
+                let (cdp, session) = (b.cdp.clone(), session.clone());
+                async move { cdp.send("Runtime.evaluate", p, Some(&session)).await }
+            };
+            // A frame that goes away meanwhile: what the page around it says stands.
+            let Ok(element) = ask("return e;", x, y, false, &at).await else { break };
+            let Some(object) = element["result"]["objectId"].as_str() else { break };
+            let node = b.cdp.send("DOM.describeNode", json!({ "objectId": object }), Some(&at.0)).await;
+            b.cdp.post("Runtime.releaseObjectGroup", json!({ "objectGroup": "mini-look" }), Some(&at.0));
+            let Some((session, context)) = node.ok().and_then(|n| t.auto.frame_main_ctx(n["node"]["frameId"].as_str()?)) else { break };
+            at = (session, Some(context));
+            (x, y) = (inner_x, inner_y);
+            match ask(look, x, y, true, &at).await {
+                Ok(r) if r["result"]["value"].is_object() => found = r["result"]["value"].clone(),
+                _ => break,
+            }
+        }
+        if let Some(f) = found.as_object_mut() {
+            f.remove("within");
+        }
+        Ok(found)
+    }
+
     /// `menu`: the question is for a right-click just made there, so the answer also says `menuTaken` when the page has a menu of its own.
     pub async fn hit_test(&self, id: &str, app: &str, x: f64, y: f64, menu: bool) -> MiniResult<Value> {
         if !menu {
-            return self.eval(id, app, &format!("({HIT})({x},{y})")).await;
+            return self.look_at(id, app, HIT, x, y).await;
         }
         let (t, asked) = (self.owned(id, app)?.0, Instant::now());
-        let script = format!("({HIT})({x},{y})");
-        let (hit, taken) = tokio::join!(self.eval(id, app, &script), t.auto.menu_taken(asked));
+        let (hit, taken) = tokio::join!(self.look_at(id, app, HIT, x, y), t.auto.menu_taken(asked));
         let mut hit = hit?;
         if taken && hit.is_object() {
             hit["menuTaken"] = json!(true);
@@ -392,14 +422,14 @@ impl Chromium {
     }
 
     pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
-        let res = self.eval(id, app, &format!("({CURSOR_HIT})({x},{y})")).await;
+        let res = self.look_at(id, app, CURSOR_HIT, x, y).await;
         let changed = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else { return };
             t.cursor_busy = false;
             t.cursor_at = Some(Instant::now());
             if let Ok(v) = res {
-                let cursor = v.as_str().filter(|s| *s != "auto").unwrap_or("default");
+                let cursor = v["cursor"].as_str().filter(|s| *s != "auto").unwrap_or("default");
                 if cursor != t.cursor {
                     t.cursor = cursor.to_owned();
                     Some(t.cursor.clone())

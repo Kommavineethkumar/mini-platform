@@ -23,6 +23,12 @@ describe("input mapping (from the Chromium spike)", () => {
     expect(modifiers(mods({ altKey: true, shiftKey: true }))).toBe(9);
     expect(modifiers(mods({ ctrlKey: true, metaKey: true }))).toBe(6);
   });
+  it("counts a key that is let go as no longer held", () => {
+    const up = (key: string, m = {}) => (keyEvent("up", { ...mods(m), key, code: `${key}Left`, keyCode: 0 }) as { modifiers: number }).modifiers;
+    expect(up("Control", { ctrlKey: true })).toBe(0);
+    expect(up("Shift", { ctrlKey: true, shiftKey: true })).toBe(2);
+    expect((keyEvent("down", { ...mods({ ctrlKey: true }), key: "Control", code: "ControlLeft", keyCode: 17 }) as { modifiers: number }).modifiers).toBe(2);
+  });
   it("names buttons", () => {
     expect([0, 1, 2, 3, 4, 9].map(buttonName)).toEqual(["left", "middle", "right", "back", "forward", "none"]);
   });

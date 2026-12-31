@@ -14,6 +14,8 @@ pub(super) struct Download {
     finished: bool,
     /// Denied (by the app or the backstop): the transfer is being cancelled and whatever it wrote is deleted.
     denied: bool,
+    /// The app opens the address in a page of its own, which gets the file; this copy goes without a word.
+    unwanted: bool,
 }
 
 pub(super) fn directory(root: &std::path::Path) -> PathBuf {
@@ -86,6 +88,30 @@ impl Chromium {
         *self.download_wait.lock().unwrap() = Some(wait);
     }
 
+    /// The page whose download it is. A link or a script can open a window for what turns out to be a file: nothing ever shows in
+    /// that window and no app has heard of it, so the file belongs to the page that opened it.
+    fn page_downloading(&self, pack: &str, store: Store, frame: &str) -> Option<(String, Tab)> {
+        let opener = self.popups.lock().unwrap().get(frame).map(|o| o.opener.clone());
+        let tabs = self.tabs.lock().unwrap();
+        if let Some(opener) = opener {
+            return tabs.get(&opener).map(|t| (opener.clone(), t.clone()));
+        }
+        tabs.iter().find(|(_, t)| t.pack == pack && t.store == store && (t.main_frame.as_deref() == Some(frame) || t.auto.has_frame(frame))).map(|(id, t)| (id.clone(), t.clone()))
+    }
+
+    /// A window whose address the app opens itself went to a file. The app's own page asks for that file too.
+    fn drop_window_file(&self, pack: &str, store: Store, window: &str, guid: &str) {
+        if !self.windows_told.lock().unwrap().iter().any(|w| w == window) {
+            return;
+        }
+        let Some(b) = self.browser_for(pack, store) else { return };
+        self.downloads.lock().unwrap().insert(
+            guid.into(),
+            Download { page: String::new(), app: String::new(), pack: pack.into(), store, fields: json!({}), directory: b.downloads_dir.clone(), waiting: false, finished: false, denied: true, unwanted: true },
+        );
+        b.cdp.post("Browser.cancelDownload", json!({ "guid": guid }), None);
+    }
+
     pub(super) fn download_event(self: &Arc<Self>, pack: &str, store: Store, ev: &CdpEvent) -> bool {
         if !matches!(ev.method.as_str(), "Browser.downloadWillBegin" | "Browser.downloadProgress") {
             return false;
@@ -95,25 +121,18 @@ impl Chromium {
             return true;
         };
         if ev.method == "Browser.downloadWillBegin" {
-            let owner = self
-                .tabs
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|(_, t)| {
-                    t.pack == pack
-                        && t.store == store
-                        && p["frameId"].as_str().is_some_and(|frame| t.main_frame.as_deref() == Some(frame) || t.auto.has_frame(frame))
-                })
-                .map(|(id, t)| (id.clone(), t.clone()));
-            let Some((id, t)) = owner else { return true };
+            let frame = p["frameId"].as_str().unwrap_or("");
+            let Some((id, t)) = self.page_downloading(pack, store, frame) else {
+                self.drop_window_file(pack, store, frame, guid);
+                return true;
+            };
             let Ok(b) = self.browser_of(&t) else { return true };
             let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0,"store":store.as_str()});
             let waiting = t.hold_downloads;
             // Recorded before the app hears of it, so an answer that comes straight back finds it.
             self.downloads.lock().unwrap().insert(
                 guid.into(),
-                Download { page: id.clone(), app: t.app_id.clone(), pack: pack.into(), store, fields: fields.clone(), directory: b.downloads_dir.clone(), waiting, finished: false, denied: false },
+                Download { page: id.clone(), app: t.app_id.clone(), pack: pack.into(), store, fields: fields.clone(), directory: b.downloads_dir.clone(), waiting, finished: false, denied: false, unwanted: false },
             );
             let mut started = fields;
             if waiting {
@@ -144,9 +163,11 @@ impl Chromium {
                     return true;
                 }
                 discard(&d.directory, guid);
-                d.fields["state"] = json!("failed");
-                d.fields["denied"] = json!(true);
-                self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                if !d.unwanted {
+                    d.fields["state"] = json!("failed");
+                    d.fields["denied"] = json!(true);
+                    self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                }
                 downloads.remove(guid);
                 return true;
             }

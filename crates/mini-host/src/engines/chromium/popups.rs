@@ -14,10 +14,12 @@ const UNCLAIMED: Duration = Duration::from_secs(60);
 const MOST: usize = 4;
 /// How long after a page asked for a window the engine's window can still be the one it asked for.
 const ASKED_FOR: Duration = Duration::from_secs(5);
+/// How long a window whose app opens the address itself may take to show a page or to turn out to be a file.
+const GOES: Duration = Duration::from_secs(2);
 
 /// A window that a page opened and that its app has not been told of yet.
 pub(super) struct Opened {
-    opener: String,
+    pub(super) opener: String,
     /// The page it is being made into; `None`: only its address goes to the app.
     page: Option<String>,
     /// That page is set up.
@@ -77,6 +79,7 @@ impl Chromium {
         let Some(opener) = info["openerId"].as_str() else {
             if let Some(asked) = url.and_then(|u| self.take_asked(pack, store, u)) {
                 self.window_told(pack, store, &asked.opener, target, &asked.url, asked.behind);
+                self.close_later(pack, store, target);
             }
             return;
         };
@@ -90,7 +93,10 @@ impl Chromium {
             }
         }
         match url {
-            Some(url) => self.window_told(pack, store, &opener_id, target, url, false),
+            Some(url) => {
+                self.window_told(pack, store, &opener_id, target, url, false);
+                self.close_later(pack, store, target);
+            }
             None => {
                 self.popups.lock().unwrap().insert(target.into(), Opened { opener: opener_id, page: None, ready: false, url: None });
             }
@@ -158,6 +164,7 @@ impl Chromium {
                 self.clear_blocked(&page);
                 if let Some(Opened { opener, url: Some(url), .. }) = gone {
                     self.window_told(&b.pack, b.store, &opener, &target, &url, false);
+                    self.close_window(&b.pack, b.store, &target);
                 }
             }
         }
@@ -180,6 +187,10 @@ impl Chromium {
 
     /// `Target.targetInfoChanged`. `true`: a window that only its address is wanted of; there is nothing else to do for it.
     pub(super) fn window_moved(&self, pack: &str, store: Store, target: &str, url: &str) -> bool {
+        if self.windows_told.lock().unwrap().iter().any(|w| w == target) {
+            self.close_window(pack, store, target);
+            return true;
+        }
         let Some(url) = real(url) else { return self.popups.lock().unwrap().get(target).is_some_and(|o| o.page.is_none()) };
         let plain = {
             let mut popups = self.popups.lock().unwrap();
@@ -194,6 +205,7 @@ impl Chromium {
         match plain {
             Some(opener) => {
                 self.window_told(pack, store, &opener, target, url, false);
+                self.close_window(pack, store, target);
                 true
             }
             None => {
@@ -203,7 +215,7 @@ impl Chromium {
         }
     }
 
-    /// The app opens the address in a page that it owns, and the engine's own window goes.
+    /// The app opens the address in a page that it owns; the engine's own window has no use any more.
     fn window_told(&self, pack: &str, store: Store, opener: &str, target: &str, url: &str, behind: bool) {
         self.take_asked(pack, store, url);
         let app = self.tabs.lock().unwrap().get(opener).map(|t| t.app_id.clone());
@@ -214,6 +226,27 @@ impl Chromium {
             }
             self.page_event(&app, opener, "newWindow", fields);
         }
+        {
+            let mut told = self.windows_told.lock().unwrap();
+            told.push_back(target.into());
+            if told.len() > 32 {
+                told.pop_front();
+            }
+        }
+    }
+
+    /// Closed the moment it was made, a window would save a file that it just began to fetch without the engine saying a word of it.
+    /// So it goes once it has shown what it is (`window_moved`; for a file Chrome closes it itself, see `drop_window_file`).
+    fn close_later(&self, pack: &str, store: Store, target: &str) {
+        let Some(b) = self.browser_for(pack, store) else { return };
+        let target = target.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(GOES).await;
+            b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
+        });
+    }
+
+    fn close_window(&self, pack: &str, store: Store, target: &str) {
         if let Some(b) = self.browser_for(pack, store) {
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
         }
