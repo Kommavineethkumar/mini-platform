@@ -583,7 +583,9 @@ fn open_repo(call: &CapCall) -> MiniResult<Repo> {
     if !roots.contains(&top) {
         return Err(MiniError::forbidden("that repository reaches outside the folders this app may use"));
     }
-    Ok(Repo { roots, top })
+    let repo = Repo { roots, top };
+    keep_profile_out(&repo);
+    Ok(repo)
 }
 
 /// `paths` as checked pathspecs (each must stay inside the repository and the roots).
@@ -719,6 +721,7 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
         let out = git_ok(&repo.top, &ls)?;
         for p in split_z(&out.stdout) {
             let full = repo.top.join(p);
+            if !repo.roots.contains(&full) { continue; }
             let Ok(md) = std::fs::symlink_metadata(&full) else { continue };
             let text_body = (md.is_file() && md.len() <= UNTRACKED_TEXT_MAX).then(|| std::fs::read(&full).ok()).flatten().and_then(|b| String::from_utf8(b).ok());
             files.push(json!({
@@ -824,6 +827,21 @@ fn exclude_lines(repo: &Repo, comment: &str, lines: &[String]) {
         text.push('\n');
     }
     let _ = crate::fs::save(&file, text.as_bytes());
+}
+
+/// A repository that holds Mini's own folder (a home folder kept in git) must not count it among its untracked files: "all changes"
+/// would show, commit, put aside or delete Mini's keys and data.
+fn keep_profile_out(repo: &Repo) {
+    let Some(rel) = repo.roots.profile_within(&repo.top) else { return };
+    let mut line = String::new();
+    for name in rel.components() {
+        line.push('/');
+        for c in name.as_os_str().to_string_lossy().chars() {
+            if matches!(c, '\\' | '*' | '?' | '[') { line.push('\\'); }
+            line.push(c);
+        }
+    }
+    exclude_lines(repo, "Mini's own folder", &[line + "/"]);
 }
 
 /// Keep `.mini/worktrees/` out of the main checkout's status without touching tracked files.
@@ -1963,6 +1981,29 @@ mod tests {
             assert!(!dir.join(path).exists(), "{path}");
         }
         assert!(git(&env, "worktreeAdd", json!({"branch": "fine", "path": "sub/tree"})).await.is_ok());
+    }
+
+    /// A home folder kept in git holds Mini's own folder. What apps may not open is not shown, committed, put aside or deleted.
+    #[tokio::test]
+    async fn minis_own_folder_is_no_untracked_file_of_a_repository_around_it() {
+        let (_env, dir, _t) = repo();
+        let profile = dir.join("Library/Mini [data]");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("runtime.json"), "made-up token").unwrap();
+        std::fs::write(dir.join("mine.txt"), "mine\n").unwrap();
+        let env = FakeEnv::new(profile.clone(), Some(dir.clone()));
+        let d = git(&env, "diff", json!({"includeUntracked": true})).await.unwrap();
+        assert!(!d.to_string().contains("made-up token"), "{d}");
+        assert_eq!(d["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect::<Vec<_>>(), ["mine.txt"]);
+        let kept = || std::fs::read_to_string(profile.join("runtime.json")).is_ok_and(|t| t == "made-up token");
+        git(&env, "stash", json!({"action": "save"})).await.unwrap();
+        assert!(kept(), "put aside");
+        git(&env, "stash", json!({"action": "restore"})).await.unwrap();
+        let st = git(&env, "stage", json!({"all": true})).await.unwrap();
+        assert_eq!(st["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect::<Vec<_>>(), ["mine.txt"], "{st}");
+        git(&env, "discard", json!({"paths": ["."], "untracked": true})).await.unwrap();
+        git(&env, "discard", json!({"paths": ["Library"], "untracked": true})).await.unwrap();
+        assert!(kept(), "deleted");
     }
 
     /// The changes that are not committed yet, as `git/history_tests.rs` has it for the past.
