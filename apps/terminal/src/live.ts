@@ -1006,7 +1006,11 @@ export class LiveSession {
   }
 
   /** Clear the screen and the scrollback, keeping the current prompt line. */
-  clear(): void { this.term.clear(); this.search?.clearDecorations(); if (this.log) this.o.hooks.onLogChange?.(); }
+  clear(): void {
+    // vim, less and top own the whole screen and don't draw it again by themselves: it would stay blank.
+    if (this.term.buffer.active.type === "alternate") return;
+    this.term.clear(); this.search?.clearDecorations(); if (this.log) this.o.hooks.onLogChange?.();
+  }
 
   // ---- Labs: Co-pilot terminal (copilot.ts). Only reads the screen and the keys already typed; it never sends anything itself.
 

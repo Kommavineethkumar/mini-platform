@@ -70,3 +70,16 @@ describe("a shell that ended", () => {
     expect(s.text()).toContain("README");
   });
 });
+
+describe("Clear", () => {
+  it("leaves the screen of a full-screen program as it is, and clears the shell's", async () => {
+    const { ws, s } = setup();
+    ws.recv("one\r\ntwo\r\n$ "); await flush();
+    ws.recv("\x1b[?1049h\x1b[Hfile line 1\r\nfile line 2\r\n-- INSERT --"); await flush();
+    s.clear(); await flush();
+    expect(s.text()).toBe("file line 1\nfile line 2\n-- INSERT --");
+    ws.recv("\x1b[?1049l"); await flush();
+    s.clear(); await flush();
+    expect(s.text().trim()).toBe("$");
+  });
+});

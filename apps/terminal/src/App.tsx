@@ -1470,10 +1470,13 @@ export function App() {
     const key = t.key;
     const focus = t.focus;
     const startLayout = t.layout;
+    const was = panes(startLayout).join("\n");
     let latestLayout = startLayout;
     let raf = 0;
     const applyDom = () => {
       raf = 0;
+      const now = activeTabObj();
+      if (now?.key !== key || panes(now.layout).join("\n") !== was) return;
       const where = rects(latestLayout);
       for (const [id, r] of where) {
         live.current.get(id)?.place(r, id === focus, GAP);
@@ -1513,7 +1516,8 @@ export function App() {
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (latestLayout !== startLayout) {
-        setTabs(tabsRef.current.map((x) => (x.key === key ? { ...x, layout: latestLayout } : x)));
+        // A pane opened or closed meanwhile: that stays, and the drag moved a divider of a split that is no more.
+        setTabs(tabsRef.current.map((x) => (x.key === key && panes(x.layout).join("\n") === was ? { ...x, layout: latestLayout } : x)));
       }
     };
     window.addEventListener("pointermove", move);
