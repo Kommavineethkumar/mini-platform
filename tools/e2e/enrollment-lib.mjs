@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import { shots, startRealHost } from "./lib.mjs";
+import { openSettingsTab, shots, startRealHost } from "./lib.mjs";
 
 export async function runEnrollment({ shellWalk }) {
   const secrets = new Set();
@@ -204,8 +204,9 @@ export async function runEnrollment({ shellWalk }) {
       await visible("Wait for onboarding or the active Settings button", skip.or(settings));
       if (await skip.isVisible()) await click("Skip first-run onboarding", skip);
       await click("Open Settings", settings);
-      await click("Open Accounts and organisations", page.getByRole("navigation", { name: "Sections" })
-        .getByRole("button", { name: "Accounts and organisations", exact: true }));
+      // Accounts and organisations is a tab of the Settings item Accounts.
+      step = "Open Accounts and organisations";
+      await openSettingsTab(page, "Accounts", "Accounts and organisations");
       await click("Open Join an organisation", page.locator('[data-setting="connect-portal"]')
         .getByRole("button", { name: "Join an organisation", exact: true }));
       const dialog = await visible("Wait for connection dialog", page.getByRole("dialog"));
