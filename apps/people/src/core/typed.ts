@@ -278,6 +278,9 @@ function readBirthday(r: Reader, draft: Draft, today: string): void {
   const found = said[0] ?? bare;
   if (!found) return;
   r.cut(found.lead, found.from);
+  // "Ravi's birthday is 4 May" says it of Ravi.
+  const whose = found.lead < found.from ? /(?<=\p{L})(?:['’]s|(?<=s)['’])\s{0,4}$/u.exec(r.open.slice(Math.max(0, found.lead - 12), found.lead)) : null;
+  if (whose) r.cut(found.lead - whose[0].length, found.lead);
   r.cut(found.to, found.to + found.tail);
   r.take("birthday", found.from, found.to);
   draft.birthday = found.day;
