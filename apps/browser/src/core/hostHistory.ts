@@ -64,7 +64,7 @@ function keyOf(e: HistoryEntry): string {
 }
 
 /** Same page, close in time: the Browser's own list folds revisits into one entry, the host keeps every visit. */
-const SAME_VISIT_MS = 30 * 60_000;
+export const SAME_VISIT_MS = 30 * 60_000;
 // Older local agent rows can lack the run id that the host recorded.
 const sameVisit = (l: HistoryEntry, r: HistoryEntry) =>
   l.by === r.by && l.profile === r.profile && (!l.run || l.run === r.run) && Math.abs(r.visitedAt - l.visitedAt) < SAME_VISIT_MS;
