@@ -95,7 +95,7 @@ import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, Open
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
-import { copyPath, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { copyPath, draftPath as nameFor, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { notReached, whenBack } from "@mini/kit/src/whenBack";
 import { bytesOf, isOldText, LOOK_BYTES, oldText } from "./oldText";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -307,7 +307,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved, or found so by a Save. */ missing?: boolean; /** The same for a file with no edits, seen in passing: only the status bar says it. */ gone?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -337,6 +337,12 @@ const SELECTION_COUNT_MAX = 500_000;
 const RELIST_AFTER_PARKED_MS = 8_000;
 /** Quiet time after the last watched change before the open files are looked at. */
 const WATCH_SETTLE_MS = 300;
+/** What stands in the place of a file whose text can't be edited here. */
+const tooLarge = (size: number): Partial<Tab> => ({ kind: "large", note: `${(size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+const notText = (text: string | null): Partial<Tab> => ({ kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+const OLD_TEXT: Partial<Tab> = { kind: "binary", old: true, note: "This text is in an older form, so it can’t be edited here. A copy of it can." };
+/** Whether a file that is not UTF-8 is a text from before that all the same. */
+const isOlder = (path: string): Promise<boolean> => (isPicture(basename(path)) ? Promise.resolve(false) : fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false));
 /** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
 const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
   const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
@@ -347,6 +353,7 @@ export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
+  const dirsRef = useRef(dirs); dirsRef.current = dirs;
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [savedSaid, setSavedSaid] = useState({ name: "", n: 0 });
@@ -355,6 +362,8 @@ export function App() {
    *  showing, the lab is on and the file's tab is the one in front (saveFailure.ts). */
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: SaveFailureCard } | null>(null);
   const premended = usePremended();
+  /** The file that could not be saved because it is read-only, and what was said: the line then offers to save a copy. */
+  const [readOnly, setReadOnly] = useState<{ path: string; text: string } | null>(null);
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
@@ -379,6 +388,15 @@ export function App() {
   const setSaveAs = (next: SaveAsDraft | null) => {
     activeSaveAs.current = next;
     paintSaveAs(next);
+  };
+  /** Save a copy starts with a name that is free, beside the file: a bare name typed there would go to the top of the workspace. */
+  const askCopy = (path: string) => setSaveAs({ token: Symbol(), path, name: freeName(path, 1), closeAfter: false, copy: true });
+  /** `path` itself (`from` 0) or its first copy whose name is not in the list of its folder. */
+  const freeName = (path: string, from: 0 | 1): string => {
+    const taken = new Set((dirsRef.current[dirname(path)]?.entries ?? []).map((e) => e.name.toLowerCase())), named = (n: number) => (n ? copyPath(path, n) : path);
+    let n: number = from;
+    while (taken.has(basename(named(n)).toLowerCase())) n++;
+    return named(n);
   };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
@@ -595,8 +613,12 @@ export function App() {
   });
   useListMotion(tabStrip, tabs.map((t) => t.path), { view: desks.id ?? "", still: desks.coming });
 
-  const patchTab = useCallback((path: string, patch: Partial<Tab>) => { desks.patch(path, patch); setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))); }, []);
-  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
+  /** `tabsRef` has it at once: what goes on in the same turn (a Save after a choice in the comparison) must not read the tab as it was. */
+  const patchTab = useCallback((path: string, patch: Partial<Tab>) => {
+    const to = (ts: Tab[]) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t));
+    desks.patch(path, patch); tabsRef.current = to(tabsRef.current); setTabs(to);
+  }, []);
+  const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current && states.current.has(path) ? view.current.state : states.current.get(path)); // with a picture in front the view still holds the text shown before it
 
   /** What to keep as the draft of `path` right now, or null when it is clean, closed, or belongs to another workspace. */
   const draftSource = (ws: string, path: string) => {
@@ -1006,19 +1028,19 @@ export function App() {
     checkContext();
     if (st.exists === false) return unavailable(null, new Error(`${path} does not exist.`), true);
     if (st.kind === "dir") return unavailable(null, new Error(`${path} is a folder.`));
-    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` });
+    if (st.size > MAX_OPEN_BYTES) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "large", ...tooLarge(st.size) });
     // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
     let text: string | null;
     try { text = await fsx.read(path); } catch (e) { if (!isNotText(e)) return unavailable(null, e); text = null; }
     checkContext();
     twice = already();
     if (twice !== undefined) return twice; // opened twice at once
-    const old = text === null && !isPicture(name) && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false);
+    const old = text === null && await isOlder(path);
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", old, note: "This text is in an older form, so it can’t be edited here. A copy of it can." });
-    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
+    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...OLD_TEXT });
+    if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", ...notText(text) });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
     checkContext();
@@ -1030,8 +1052,9 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
-    const restore = draft && draft.text !== text ? draft : null;
-    const changed = restore && (restore.external || toMs(restore.mtime) !== toMs(st.mtime) || (restore.base !== undefined && restore.base !== baseRevision(text)));
+    const restore = draft && draft.text !== text.replace(/\r\n?/g, "\n") ? draft : null;
+    // The text the edits began from says it, where the draft has it: a file written again with the same text, or a branch switched there and back, is no change.
+    const changed = restore && (restore.external || (restore.base === undefined ? toMs(restore.mtime) !== toMs(st.mtime) : restore.base !== baseRevision(text)));
     if (draft && !restore) store.clear(ws, path);
     lang = langOf(name, text);
     await places;
@@ -1278,6 +1301,7 @@ export function App() {
     const same = !desks.tab(path)?.external && saved.current.get(path)?.toString() === disk.replace(/\r\n?/g, "\n");
     if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
     noteEnding(path, disk);
+    if (!same && saved.current.has(path) && !isEdited(path)) { patchTab(path, { missing: false, unavailable: false }); void reload(path, true); return; } // no text of the person's to compare it with
     patchTab(path, { missing: false, unavailable: false, external: !same, ...(mtime === undefined ? {} : { mtime }) });
   }, [patchTab]);
 
@@ -1300,9 +1324,9 @@ export function App() {
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
-    if (t.unavailable && !t.missing) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
+    if (t.unavailable && !t.missing) { askCopy(p); return false; }
     if (t.live) { setSaveAs({ token: Symbol(), path: p, name: t.name, closeAfter: false, copy: true }); return false; }
-    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? "", closeAfter }); return false; }
+    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: t.saveAs ?? freeName(nameFor(t.name, t.lang), 0), closeAfter }); return false; }
     const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     if (!auto) setError(null);
@@ -1348,6 +1372,8 @@ export function App() {
           base = ours; same = true;
         }
         if (!base || (missing && !same)) { noteFound(p, disk); return desks.tab(p)?.external ? keepDraft() : !isEdited(p); }
+        // Nothing was typed here, so there is no draft to keep: the new text goes in, as it does when the change is noticed by itself.
+        if (!same && doc.eq(base) && !isEdited(p)) { await reload(p, true); return !desks.tab(p)?.external; }
         if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
@@ -1365,7 +1391,7 @@ export function App() {
         const clean = (current?.doc.eq(doc) ?? false) && saves.current.get(p) === pending;
         if (clean) saver.discard(ws, p);
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
-        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
+        patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, gone: false, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
         autoFailed.current.delete(p); unsure.current.delete(p);
         const said = autoSaid.current.get(p);
@@ -1384,6 +1410,7 @@ export function App() {
         if (wrote) unsure.current.set(p, doc);
         if (auto) { autoFailed.current.add(p); autoSaid.current.set(p, text); if (notReached(e)) autoAgain(p); }
         setError(text);
+        if (saveFailureKind(e) === "readonly") setReadOnly({ path: p, text });
         if (premendedOn()) {
           // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
           // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
@@ -1452,13 +1479,18 @@ export function App() {
     const seq = contextSeq.current;
     void Promise.allSettled([...saves.current.values()]).then(() => new Promise((r) => setTimeout(r))).then(() => { if (live(seq)) afterSaves(then); });
   };
+  /** With "Save automatically" on, a file closed before its pause is over is saved then, not asked about: only where Save would need an answer. */
+  const savesItself = (t: Tab): boolean => !t.live && !folderTaken() && isEdited(t.path) && !autosaveHold(autosaveOn(), { ...t, dirty: true }, autoFailed.current.has(t.path));
   const closeTab = (path: string) => {
     if (saves.current.size > 0) { afterSaves(() => closeTab(path)); return; }
     const t = tabsRef.current.find(x => x.path === path);
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
+    if (dirty && !desks.holds(path) && savesItself(t)) {
+      const seq = contextSeq.current;
+      void save(false, path).then((clean) => { if (live(seq) && tabsRef.current.some((x) => x.path === path)) { if (clean) closeTab(path); else setConfirmClose({ path }); } });
+    } else if (!desks.holds(path) && (dirty || together.now.current?.losing(path))) setConfirmClose({ path });
     else doClose(path);
   };
 
@@ -1485,8 +1517,10 @@ export function App() {
   };
 
   /** Close every file but one. A file with edits not saved stays open, and the line says so. */
-  const closeOthers = (keep: string) => {
-    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep)); return; }
+  const closeOthers = (keep: string, saved = false) => {
+    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep, saved)); return; }
+    const own = saved ? [] : tabsRef.current.filter((t) => t.path !== keep && savesItself(t));
+    if (own.length) { const seq = contextSeq.current; void Promise.all(own.map((t) => save(false, t.path))).then(() => { if (live(seq)) closeOthers(keep, true); }); return; }
     const others = tabsRef.current.filter((t) => t.path !== keep), stay = others.filter((t) => t.draft || t.live || t.unavailable || isEdited(t.path));
     if (activeRef.current !== keep) activate(keep);
     for (const t of others) if (!stay.includes(t)) doClose(t.path);
@@ -1626,12 +1660,22 @@ export function App() {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
-    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) }); }
+    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) });
+      if (free) { const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } } // its draft no longer says that there is a conflict
     else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime);
       // Another pane that saved it had its own draft under this name until now: this one's is kept again.
       else { patchTab(path, { external: true, mtime }); const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } }
     else await reload(path, true);
   }, [patchTab, reload]);
+
+  /** An open file became one that can't be edited here: a log that grew, a text that a program wrote as something else. With edits here it is a conflict; without, the tab shows what opening the file would. */
+  const noLongerText = (path: string, instead: Partial<Tab>, mtime: number) => {
+    if (saves.current.has(path)) return;
+    if (isEdited(path)) { patchTab(path, { external: true, mtime }); return; }
+    if (activeRef.current === path) { keepPlace(); setSel(null); }
+    states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); saver.discard(wsRef.current, path);
+    patchTab(path, { ...instead, dirty: false, external: false, apart: false, restored: undefined, mtime });
+  };
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
   const checkExternal = useCallback((fresh = false): Promise<void> => {
@@ -1647,11 +1691,15 @@ export function App() {
           if (seq !== contextSeq.current) return;
           const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
           if (!now) return;
-          // Moved or deleted: a file with nothing to lose stays as it is, one with edits says so.
-          if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
+          // Moved or deleted: one with edits says so over the text, one with nothing to lose in the status bar.
+          if (st.exists === false) { if (now.dirty || isEdited(now.path)) { if (!now.missing) patchTab(now.path, { missing: true }); } else if (!now.gone) patchTab(now.path, { gone: true }); return; }
+          if (now.gone) patchTab(now.path, { gone: false });
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime && !undone(now)) return;
-          await follow(now.path, await fsx.read(now.path), st.mtime, seq);
+          const text = st.size > MAX_OPEN_BYTES ? null : await fsx.read(now.path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
+          if (text !== null && !looksBinary(text)) { await follow(now.path, text, st.mtime, seq); return; }
+          const instead = st.size > MAX_OPEN_BYTES ? tooLarge(st.size) : text === null && await isOlder(now.path) ? OLD_TEXT : notText(text);
+          if (seq === contextSeq.current) noLongerText(now.path, instead, st.mtime);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
@@ -3421,17 +3469,19 @@ export function App() {
   // A plain error note that comes with "changed on disk" (a refused save) shows with that banner as one notice: the banner
   // holds the way out (Compare versions, Save a copy).
   const notices: JSX.Element[] = [];
-  const goneFile = !!tab?.missing && !!tab.dirty, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
+  const goneFile = !!tab?.missing, changedOnDisk = !!tab && !goneFile && !tab.unavailable && !!tab.external;
   const failCard = premended && saveFail && saveFail.text === error && saveFail.path === tab?.path;
   const errorNote = !error ? null : failCard && saveFail ? (
     <div key="error" class="ed-save-fail" data-failure={saveFail.card.kind}>
       <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
         details={saveFail.card.details} level={2} focusAction
         action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
-          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
+          : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); askCopy(path); } }
           : undefined} />
     </div>
-  ) : <div key="error" class="ed-note"><ErrorNote error={error} /></div>;
+  ) : <div key="error" class="ed-note"><ErrorNote error={error} />
+    {readOnly && readOnly.text === error && readOnly.path === tab?.path && <Button size="sm" onClick={() => { setError(null); askCopy(readOnly.path); }}>Save a copy</Button>}
+  </div>;
   const errorWithDisk = changedOnDisk && !failCard;
   if (errorNote && !errorWithDisk) notices.push(errorNote);
   if (takenBanner) notices.push(
@@ -3447,14 +3497,14 @@ export function App() {
   );
   if (goneFile && tab) notices.push(
     <Banner key="missing" class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button></>}>
+      action={<><Button size="sm" disabled={saving.has(tab.path)} onClick={() => void save()}>Put the file back</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button></>}>
       {tab.name} was moved or deleted. Your text is still here, but it is not saved.
     </Banner>,
   );
   if (changedOnDisk && tab) notices.push(<Fragment key="external">
     {errorWithDisk && errorNote}
     <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+      action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => askCopy(tab.path)}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
       {tab.name} changed on disk while you have unsaved edits.
     </Banner>
   </Fragment>);
@@ -3735,7 +3785,7 @@ export function App() {
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           {since.paused && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" title="The files that changed since the command last passed" onClick={since.resume}>Back to what changed</button>}
           <RunStatus run={runOver} held={runErrors.shown} />
-          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
+          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : goneFile || tab.gone ? <span class="sb unsaved">Not in the folder any more</span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
           {/* Said to a screen reader only; one unseen space tells the second save of a file from the first. */}
           <span class="ed-problem-said" role="status">{savedSaid.n ? `Saved ${savedSaid.name}${savedSaid.n % 2 ? "" : "\u00a0"}` : ""}</span>
           {/* Last, so it stays where it is while the rest of the bar comes and goes. */}

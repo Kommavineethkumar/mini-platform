@@ -382,3 +382,105 @@ it("always has a draft of the unsaved text while the file is renamed", async () 
   expect(drafts()).toEqual([["plan.txt", "one\nmine"]]);
   expect(seen.has(0)).toBe(false);
 });
+
+/** Mini was closed while another program wrote the file. */
+const whileClosed = async (file: string, now: string) => { await wait(700); act(() => render(null, root)); await flush(); outside(file, now); await act(async () => { render(<App />, root); }); await flush(); };
+
+it("saves a draft from before a restart over the disk version too, once both were compared", async () => {
+  await open("notes.txt"); await type("mine");
+  await whileClosed("notes.txt", "theirs\n");
+  expect(root.textContent).toContain("changed on disk");
+  await press("Compare versions"); await pressDialog("Save your draft over it");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  expect(root.textContent).not.toContain("changed on disk");
+});
+
+it("finds no conflict after a restart when the file reads as it did, written again or changed back", async () => {
+  await open("notes.txt"); await type("mine");
+  await whileClosed("notes.txt", "one\n");
+  expect(text()).toBe("one\nmine");
+  expect(root.textContent).not.toContain("changed on disk");
+  outside("notes.txt", "theirs\n"); await back(); await wait(700);
+  expect(root.textContent).toContain("changed on disk");
+  outside("notes.txt", "one\n"); await back(); await wait(700);
+  await restart();
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+});
+
+it("lets go of a draft that reads as its file with Windows line ends does, so an old text never comes back later", async () => {
+  host.disk["notes.txt"] = "one\r\ntwo\r\n"; host.kv["mini.editor.fileDraft.v2:notes.txt"] = { text: "one\ntwo\n", mtime: 1, at: Date.now() };
+  await open("notes.txt"); await flush();
+  expect(Object.keys(host.kv).filter((k) => k.includes("fileDraft"))).toEqual([]);
+});
+
+it("Save on a file with no edits takes in what another program wrote, and speaks of no draft", async () => {
+  await open("notes.txt");
+  outside("notes.txt", "theirs\n");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  expect(root.textContent).not.toContain("changed on disk");
+  expect(text()).toBe("theirs\n");
+  expect(host.disk["notes.txt"]).toBe("theirs\n");
+});
+
+it("says that a file is read-only, not that it is elsewhere, and offers a copy of the text", async () => {
+  await open("notes.txt"); await type("mine");
+  mocks.write.mockRejectedValueOnce(Object.assign(new Error("file: permission denied by the operating system"), { code: "forbidden" }));
+  await press("Save");
+  expect(root.textContent).toContain("Could not save notes.txt: This computer does not allow it. The file or its folder may be read-only.");
+  expect(root.textContent).not.toContain("outside your workspace folder");
+  await press("Save a copy"); await field("copy.txt"); await pressDialog("Create copy");
+  expect(host.disk["copy.txt"]).toBe("one\nmine");
+  expect(host.disk["notes.txt"]).toBe("one\n");
+  expect(root.textContent).not.toContain("Could not save");
+});
+
+it("Save a copy starts with a free name beside the file", async () => {
+  host.disk["notes copy.txt"] = "older copy\n";
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"]')?.click(); }); await flush();
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await press("Save a copy");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("notes copy 2.txt");
+  await pressDialog("Create copy");
+  expect(host.disk["notes copy 2.txt"]).toBe("one\nmine");
+  expect(host.disk["notes copy.txt"]).toBe("older copy\n");
+});
+
+it("a text with no file yet is offered a name made from its title, one that is free", async () => {
+  host.disk["Shopping list.md"] = "older\n";
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"]')?.click(); }); await flush();
+  await share({ text: "milk\n", title: "Shopping list", language: "markdown" });
+  await press("Save");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Shopping list copy.md");
+  await pressDialog("Save draft");
+  expect(host.disk["Shopping list copy.md"]).toBe("milk\n");
+  expect(host.disk["Shopping list.md"]).toBe("older\n");
+});
+
+it("shows what an open file has become when it is no text to edit any more, and keeps edits as a conflict", async () => {
+  await open("other.txt"); await type("mine"); await open("notes.txt");
+  const stat = mocks.stat.getMockImplementation();
+  mocks.stat.mockImplementation(async (p: string) => ({ ...await stat?.(p), size: 3 * 1048576 }));
+  mocks.read.mockClear(); outside("notes.txt", "grown"); outside("other.txt", "grown"); await back();
+  expect(root.textContent).toContain("3.0 MB is too large to edit here");
+  expect(root.querySelector(".sb.saved")).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalled();
+  await click('.tab[data-tab="other.txt"] button');
+  expect(text()).toBe("two\nmine");
+  expect(root.textContent).toContain("changed on disk while you have unsaved edits");
+});
+
+it("does not go on showing the old text of a file that was written as something else than UTF-8", async () => {
+  await open("notes.txt");
+  const read = mocks.read.getMockImplementation();
+  mocks.read.mockImplementation(async (p: string, o?: { encoding?: string; length?: number }) => {
+    if (name(p) !== "notes.txt") return read?.(p);
+    if (o?.encoding !== "base64") throw Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" });
+    return { data: btoa("caf\xe9 \x93yes\x94\r\n") };
+  });
+  outside("notes.txt", "older"); await back();
+  expect(root.textContent).toContain("This text is in an older form");
+  expect(button("Open a copy")).toBeTruthy();
+});
