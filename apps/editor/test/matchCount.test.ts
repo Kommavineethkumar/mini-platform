@@ -57,7 +57,7 @@ test("with none in this file, a button looks for the same words in all of them",
   ask("total ");
   expect(button()?.textContent).toBe("Look in all files");
   button()?.click();
-  expect(look).toHaveBeenCalledExactlyOnceWith("total");
+  expect(look).toHaveBeenCalledExactlyOnceWith("total ");
   // A pattern goes on as one, just as it was written.
   ask(" t.tal", true);
   button()?.click();
