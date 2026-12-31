@@ -119,10 +119,11 @@ export function NumberField(props: NumberFieldProps) {
       {({ describedby, invalid }) => (
         <div class="mini-num" data-steppers={props.steppers ? "" : undefined} data-unit={props.unit ? "" : undefined}>
           <input id={id} class="inp" type="number" inputMode="decimal" name={props.name} value={props.value ?? ""} min={props.min} max={props.max} step={props.step} placeholder={props.placeholder}
-            disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby}
+            disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={[props.unit ? `${id}-u` : "", describedby ?? ""].filter(Boolean).join(" ") || undefined}
             style={props.mono ? { fontFamily: "var(--mono)" } : undefined}
             onInput={(e) => { const raw = (e.target as HTMLInputElement).value; props.onInput?.(raw === "" ? null : Number(raw)); }} />
-          {props.unit && <span class="mini-num-unit" aria-hidden="true">{props.unit}</span>}
+          {/* Read with the box ("7, days"), not as a word of its own after it. */}
+          {props.unit && <span class="mini-num-unit" id={`${id}-u`} aria-hidden="true">{props.unit}</span>}
           {props.steppers && (
             <span class="mini-num-steps">
               <StepButton label="Decrease" icon="minus" disabled={props.disabled || (props.min !== undefined && props.value !== null && props.value <= props.min)} onStep={() => change(-1)} />
@@ -218,6 +219,9 @@ export function FilePicker(props: FilePickerProps) {
   const names = props.fileNames ?? [];
   const row = useRef<HTMLDivElement>(null);
   const drop = useFileDrop(row, { accept: props.accept, multiple: props.multiple, disabled: props.disabled, onFiles: (f) => props.onFiles?.(f) });
+  const words = props.buttonLabel ?? (props.multiple ? "Choose files" : "Choose file");
+  // The label belongs to the browser's input, which the keyboard never meets: without it here, every picker of a form is "Choose file".
+  const what = props.label ?? props.ariaLabel;
   const shown = drop.says ?? (names.length > 1 ? `${names.length} files` : names[0]);
   return (
     <Shell {...props} id={id}>
@@ -225,7 +229,7 @@ export function FilePicker(props: FilePickerProps) {
         <div ref={row} class="mini-file" data-drop={drop.state}>
           <input ref={ref} id={id} class="mini-file-in" type="file" name={props.name} accept={props.accept} multiple={props.multiple} disabled={props.disabled} tabIndex={-1} aria-hidden="true"
             onChange={(e) => { const el = e.target as HTMLInputElement; props.onFiles?.(Array.from(el.files ?? [])); el.value = ""; }} />
-          <Button size="sm" disabled={props.disabled} describedBy={describedby} onClick={() => ref.current?.click()}>{props.buttonLabel ?? (props.multiple ? "Choose files" : "Choose file")}</Button>
+          <Button size="sm" disabled={props.disabled} label={what ? `${words}, ${what}` : undefined} describedBy={describedby} onClick={() => ref.current?.click()}>{words}</Button>
           <span class="mini-file-n" data-empty={shown ? undefined : ""} title={names.length > 1 ? names.join(", ") : undefined} aria-live="polite">{shown ?? props.emptyText ?? "No file chosen"}</span>
         </div>
       )}
