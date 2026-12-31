@@ -540,7 +540,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       // A comma that is in one of the words does not part them.
       const by = all?.some((s) => s.includes(",")) ? "\n" : ", ";
       const near = f.type === "link" && was ? bulk.show(f, was) : "";
-      const begin = all ? all.join(by) : was ?? "";
+      const begin = all ? all.join(by) : bulk.box(was) ?? "";
       const bad = el("p", { class: "bad", role: "alert", hidden: true });
       const now = { id: r.id, f, was, said: String(begin), v: begin as unknown, bad };
       const typed = (v: unknown) => {
