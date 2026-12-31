@@ -15,8 +15,10 @@
 .voice .rc-go:active > span { transform: scale(.88); }
 .voice .rc-go:disabled { opacity: .5; }
 .voice .rc-go:focus-visible, .voice .rc-play:focus-visible, .voice .rc-skip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.voice .rc-record[data-first-one] { flex-direction: column; text-align: center; padding: var(--sp-8) var(--sp-5) var(--sp-6); }
+.voice .rc-record[data-first-one] { flex-flow: column; text-align: center; padding: var(--sp-8) var(--sp-5) var(--sp-6); }
 .voice .rc-record[data-first-one] .grow { flex: none; max-width: 340px; }
+/* Under each other here: a basis of 100% would be a height, and put what is wrong in a column of its own past the edge. */
+.voice .rc-record[data-first-one] .rc-wide { flex: none; align-self: stretch; text-align: start; }
 .voice .rc-record[data-first-one] .rc-go { width: 76px; height: 76px; }
 .voice .rc-record[data-first-one] .rc-go > span { width: 56px; height: 56px; }
 .voice .rc-record[data-first-one] .sub { margin-top: var(--sp-1); }

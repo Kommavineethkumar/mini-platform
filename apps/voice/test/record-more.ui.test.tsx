@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 // "Record more" in the library: from a row's menu, from an open recording, and from the line that says Mini closed in the middle of it.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -88,4 +90,11 @@ it("shows why it did not begin, and says so when Voice does not answer", async (
   await page([rec()], { answers: false });
   await click(await row());
   expect(h.errors).toEqual(["Voice did not answer. Try again in a moment."]);
+});
+
+it("keeps what is wrong under the button of the first recording, not beside it past the edge of the card", () => {
+  const css = readFileSync(resolve(__dirname, "../src/recordings/recordings.css"), "utf8");
+  const rule = (of: string) => css.split("\n").find((l) => l.startsWith(`${of} {`)) ?? "";
+  expect(rule(".voice .rc-record[data-first-one]")).toContain("flex-flow: column;");
+  expect(rule(".voice .rc-record[data-first-one] .rc-wide")).toContain("flex: none;");
 });
