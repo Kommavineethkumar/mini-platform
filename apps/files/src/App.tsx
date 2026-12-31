@@ -2203,6 +2203,25 @@ export function App() {
   const pointed = pointedPath(keyboardRow);
   const selectedRow = pointed === undefined ? selection : pointed;
   const selectedIndex = shown.findIndex(item => item.path === selectedRow);
+  // The row the keys were on, and the rows around it: when it goes (another program deleted it), they go on from its place.
+  const listView = [mini.context?.workspace, path, filter, query].join("\u0003");
+  const keysAt = useRef<{ view: string; rows: typeof shown; index: number }>();
+  useLayoutEffect(() => {
+    if (selectedIndex >= 0) keysAt.current = { view: listView, rows: shown, index: selectedIndex };
+    else if (keysAt.current?.view !== listView) keysAt.current = undefined;
+  }, [listView, shown, selectedIndex]);
+  /** Where the row that went would stand now, or -1. */
+  const goneAt = (): number => {
+    const was = keysAt.current;
+    if (!was || was.view !== listView) return -1;
+    const here = new Map(shown.map((item, index) => [item.path, index]));
+    if (here.has(was.rows[was.index]?.path ?? "")) return -1;
+    for (const next of was.rows.slice(was.index + 1)) { const at = here.get(next.path); if (at !== undefined) return at; }
+    return shown.length;
+  };
+  // A row that had the keyboard and is gone leaves it to the list. Read before this render takes the row away.
+  const keyRow = listRef.current?.contains(document.activeElement) && document.activeElement !== listRef.current ? document.activeElement : null;
+  useLayoutEffect(() => { if (keyRow && !keyRow.isConnected && focusFell()) listRef.current?.focus({ preventScroll: true }); }, [shown]);
   const closePreview = () => guard(() => { previewRequest.current++; closeDiskReview(); setEdit(false); setAutoFile(null); setSelection(null); setPreview(null); setPreviewError(undefined); setSaveError(""); });
   const viewList = useViewList({
     views, folder: path, shown: shown as FileEntry[], drawn: !listLoading && (filter !== "pictures" || searching), list: listRef, at: selectedIndex, narrow, open: selection === autoFile ? null : selection, searching,
@@ -2363,8 +2382,8 @@ export function App() {
     }
     if (hop || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
       event.preventDefault();
-      const at = shown.findIndex(item => item.path === current);
-      const index = hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
+      const at = shown.findIndex(item => item.path === current), gone = at < 0 && !hop && event.key.startsWith("Arrow") ? goneAt() : -1;
+      const index = gone >= 0 ? Math.max(0, Math.min(shown.length - 1, event.key === "ArrowUp" ? gone - 1 : gone)) : hop ? shown.findIndex(item => item.path === hop) : event.key === "ArrowUp" ? Math.max(0, at - 1) : listStep(event.key, at, shown.length) ?? 0;
       const row = shown[index];
       if (!row) return;
       pointAtRow({ rows: shown, path: row.path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
