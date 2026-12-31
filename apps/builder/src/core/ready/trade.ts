@@ -174,11 +174,11 @@ const hours: ReadySpec = {
     invoice: { kind: "summary", label: "To invoice", about: "the hours not invoiced yet, and what they come to, by client", table: "work", of: js(`() => {
       const open = rows("work").filter((r) => !r.invoiced);
       const week = rows("work").filter((r) => daysTo(r.date) > -7 && daysTo(r.date) <= 0);
-      const clients = rows("clients").filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a));
+      const all = [...rows("clients"), ...TABLES.clients.archived()].filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a)), old = new Set(TABLES.clients.archived().map((c) => c.id)), clients = all.filter((c) => !old.has(c.id));
       return {
-        figures: [["To invoice", money(total(rows("clients"), due)), hoursWords(open)], ["Last 7 days", hoursWords(week), "worked"]],
-        charts: [{ label: "By client", kind: "bars", format: money, empty: "Give your clients an hourly rate to see this.", rows: clients.map((c) => ({ label: c.name, value: due(c) })).filter((x) => x.value > 0) }],
-        lists: [{ label: "Clients to invoice", table: "clients", records: clients, empty: "Everything is invoiced." }],
+        figures: [["To invoice", money(total(open, worth)), hoursWords(open)], ["Last 7 days", hoursWords(week), "worked"]],
+        charts: [{ label: "By client", kind: "bars", format: money, empty: "Give your clients an hourly rate to see this.", rows: all.map((c) => ({ label: c.name, value: due(c) })).filter((x) => x.value > 0) }],
+        lists: [{ label: "Clients to invoice", table: "clients", records: clients, empty: open.length ? "What is left is for clients who are archived." : "Everything is invoiced." }],
       };
     }`) },
     work: { kind: "list", label: "Work", about: "everything you did, the newest first; tick what is invoiced", table: "work", search: js('(r) => [r.what, nameOf("clients", r.client)]'),
@@ -193,7 +193,7 @@ const hours: ReadySpec = {
     clients: { sub: js("(r) => r.contact"), figures: js('(r) => [["To invoice", money(due(r)), hoursWords(openOf(r))], ["All hours", hoursWords(linked("work", "client", r.id)), "since you started"]]'), facts: [["Hourly rate", js("r.hourlyRate === null ? \"\" : money(r.hourlyRate)")]], texts: ["notes"],
       lists: [{ table: "work", by: "client", sort: js('(a, b) => a.invoiced - b.invoiced || newestFirst("date")(a, b)'), empty: "No work for this client yet.", every: { words: "All invoiced", keep: js("(r) => !r.invoiced"), makes: js("() => ({ invoiced: true })") } }] },
   },
-  headline: js('() => `${money(total(rows("clients"), due))} to invoice`'),
+  headline: js('() => `${money(total(rows("work").filter((r) => !r.invoiced), worth))} to invoice`'),
   helpers: js(`const worth = (r) => r.hours * (r.rate ?? TABLES.clients.get(r.client)?.hourlyRate ?? 0);
 const openOf = (client) => linked("work", "client", client.id).filter((r) => !r.invoiced);
 /** What a client still has to be invoiced: the hours times the rate. */
@@ -215,7 +215,9 @@ function newRate(v, { id, hourlyRate: was }) {
   const open = own("clients").filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a));
   return open.length
     ? { label: "To invoice", caption: money(total(open, due)), items: open.map((c) => ({ title: c.name, subtitle: hoursWords(openOf(c)), badge: money(due(c)), table: "clients", record: c.id })) }
-    : { label: "To invoice", value: money(0), caption: "Everything is invoiced" };
+    : own("work").some((r) => !r.invoiced)
+      ? { label: "To invoice", value: money(total(own("work").filter((r) => !r.invoiced), worth)), caption: "For archived clients" }
+      : { label: "To invoice", value: money(0), caption: "Everything is invoiced" };
 }`),
   examples: {
     clients: [

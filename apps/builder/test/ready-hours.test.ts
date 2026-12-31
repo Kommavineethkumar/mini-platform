@@ -52,3 +52,15 @@ it("a rate that was a slip is put right for all of it with Undo, and a first rat
   await by.fill({ name: "Blue Door Studio" });
   expect(by.kept.work?.all().filter((r) => r.client === id).map((r) => r.rate ?? null)).toEqual([null]);
 }), 60_000);
+
+// The hours of an archived client stood under To invoice, and what they come to did not.
+it("hours still to invoice count with their money, also for a client who was archived", () => hours(async (by) => {
+  const id = client(by);
+  await by.press("Clients");
+  (by.kept.clients as unknown as { archive(id: string): void }).archive(id);
+  await by.press("To invoice");
+  expect(by.text("#invoice")).toContain("To invoice$902 hours");
+  expect(by.text("#invoice")).toContain("What is left is for clients who are archived.");
+  expect(by.text("#headline")).toBe("$90 to invoice");
+  expect(by.saved("widget")).toMatchObject({ value: "$90" });
+}), 60_000);
