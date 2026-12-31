@@ -151,4 +151,34 @@ describe("game modes", () => {
     expect(sent[0].startsWith(`gb:${now}:`)).toBe(true);
     expect(sent[1]).toMatchObject({ t: "build", card: "c1", text: "Free breakfast at the finish" });
   });
+
+  it("keep what someone was writing when the hot seat moves on, for the card it was written for", async () => {
+    const now = Date.now();
+    const list = [...four(), { id: GAME_ID, value: newGame("hotseat", ["c1", "c2"], ben, now) as unknown }];
+    const room = await open({ labsGames: true }, list);
+    const input = root.querySelector<HTMLInputElement>(".seat-add input");
+    input?.focus();
+    await act(() => { if (input) { input.value = "Free breakfast at the fin"; input.dispatchEvent(new Event("input", { bubbles: true })); } });
+    const move = async (to: Record<string, unknown>) => {
+      const row = list.at(-1);
+      if (row) row.value = { ...(row.value as object), ...to };
+      await act(() => { room.change(); });
+    };
+    await move({ step: 1, won: [""], stepAt: now + 60_000 });
+    expect(root.querySelector(".seat-text")?.textContent).not.toBe("Bike to work week");
+    // The same field, the same words and the keyboard still in it.
+    expect(root.querySelector(".seat-add input")).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input?.value).toBe("Free breakfast at the fin");
+    expect(root.querySelector(".game-stage")?.textContent).toContain("Time was up. This still goes to “Bike to work week”.");
+    // Also once every seat is done, and after the game was made smaller for a moment.
+    await move({ step: 2, won: ["", ""], stepAt: now + 120_000 });
+    await act(() => { root.querySelector<HTMLElement>('button[aria-label="Make the game smaller"]')?.click(); });
+    await act(() => { [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Back to the game")?.click(); });
+    expect(root.querySelector<HTMLInputElement>(".seat-add input")?.value).toBe("Free breakfast at the fin");
+    await act(() => { root.querySelector<HTMLFormElement>(".seat-add")?.requestSubmit(); });
+    const sent = room.update.mock.calls.at(-1) as unknown as [string, unknown];
+    expect(sent[1]).toMatchObject({ t: "build", card: "c1", text: "Free breakfast at the fin" });
+    expect(root.querySelector(".seat-add")).toBeNull();
+  });
 });
