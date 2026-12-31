@@ -199,7 +199,9 @@ function step(n) {
   const to = STATES[STATES.indexOf(stateOf(n)) + 1];
   return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "Arrived" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
 }
-const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
+/** Said in the form that it is here: it came that day, and a later change of its note does not move the day. */
+function arrived(n, was) { if (n.state === "Arrived" && (was.state !== n.state || !n.came)) TABLES.needs.update(n.id, { came: was.state === n.state ? dayOf(new Date(was.updatedAt)) : today() }); }
+const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount), arrived), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
   make("span", `state ${stateOf(n) === "Arrived" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
 function drawNeeds() {
   drawWhose($("whose"));
@@ -267,7 +269,7 @@ const widget = (own) => {
 /** Whoever runs a site hears at half past four that its day is not written yet, and whoever sees to materials the morning before they are needed. */
 const reminders = (own) => [
   ...own("sites").filter((s) => !s.done && isMe(s.lead)).flatMap((s) => [0, 1, 2, 3, 4, 5, 6].map(inDays).filter((d) => asDate(d).getDay() % 6 && !entriesOn(s.id, d).length).map((d) => ({ at: +new Date(`${d}T16:30`), text: `Nobody wrote today for ${s.site} yet` }))),
-  ...own("needs").filter((n) => n.by && isMe(n.who) && n.state !== "Arrived").map((n) => ({ at: +new Date(`${addDays(n.by, -1)}T09:00`), text: `${n.what} is needed at ${siteName(n.site)} tomorrow` })),
+  ...own("needs").filter((n) => n.by && !get("sites", n.site)?.done && isMe(n.who) && n.state !== "Arrived").map((n) => ({ at: +new Date(`${addDays(n.by, -1)}T09:00`), text: `${n.what} is needed at ${siteName(n.site)} tomorrow` })),
 ];
 function draw() {
   readTwice();
