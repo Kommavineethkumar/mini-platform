@@ -1058,6 +1058,39 @@ export function votesLeft(board: Board, rules: VoteRules): number | null {
   return rules.votes > 0 ? Math.max(0, rules.votes - votesUsed(board)) : null;
 }
 
+/** How many votes each person has on the cards that are there now, by their id. */
+export function votesGiven(entries: Iterable<Entry<Item>>): Map<string, number> {
+  const cards = new Set<string>(), votes: Vote[] = [], seen = new Set<string>(), given = new Map<string, number>();
+  for (const e of entries) {
+    if (itemProblem(e.value) !== null) continue;
+    if (e.value.t === "card") cards.add(e.id); else if (e.value.t === "vote") votes.push(e.value);
+  }
+  for (const v of votes.sort((a, b) => a.at - b.at)) {
+    const key = voteId(v.card, v.by.id);
+    if (!cards.has(v.card) || seen.has(key)) continue;
+    seen.add(key);
+    given.set(v.by.id, (given.get(v.by.id) ?? 0) + (v.n ?? 1));
+  }
+  return given;
+}
+
+/**
+ * What an Undo may put back of what a step took away: everything but a vote its person has given to another card since, which would
+ * leave them with more votes than the limit. `before` is what each had given when the step was made: someone who was over the
+ * limit already, as after it was lowered, gets back what they had.
+ */
+export function votesThatFit<E extends { id: string; value: Item }>(back: readonly E[], entries: Iterable<Entry<Item>>, before: ReadonlyMap<string, number>, limit: number): E[] {
+  if (limit === 0) return [...back];
+  const given = votesGiven(entries);
+  return back.filter(({ value: v }) => {
+    if (v.t !== "vote") return true;
+    const now = (given.get(v.by.id) ?? 0) + (v.n ?? 1);
+    if (now > Math.max(limit, before.get(v.by.id) ?? 0)) return false;
+    given.set(v.by.id, now);
+    return true;
+  });
+}
+
 /** "2 votes left", "1 vote left", "No votes left", in plain words for the line near the cards. */
 export const votesLeftText = (n: number): string => n === 0 ? "No votes left" : n === 1 ? "1 vote left" : `${n} votes left`;
 
