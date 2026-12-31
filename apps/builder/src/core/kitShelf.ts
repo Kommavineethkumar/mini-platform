@@ -2,6 +2,8 @@
 // Canvas's own actions. Without Canvas, or outside Mini, a kit can still be made and saved as a file.
 // The board kit itself loads with the first list, so that Builder starts as fast as before.
 import type { BoardKit } from "@mini/boardkit";
+import { changeKept, idOf, rowsOf } from "./keptValue";
+import type { KvLike } from "./persist";
 
 export const boardKitsOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsBoardKits === true;
 
@@ -25,11 +27,9 @@ type Call = (action: string, input: Record<string, unknown>) => Promise<unknown>
 export const BUILDER_KITS_KEY = "builder.kits.v1";
 export const BUILDER_KITS_USING_KEY = "builder.kits.using.v1";
 const MAX_LOCAL_KITS = 40;
+const WHAT = "Your board kits";
 
-export interface KitKv {
-  get(key: string): Promise<unknown>;
-  set(key: string, value: unknown): Promise<void>;
-}
+export type KitKv = KvLike;
 
 export function canvasShelf(call: Call): KitShelf {
   return {
@@ -82,21 +82,19 @@ export function localKitShelf(kv: KitKv): KitShelf {
       const { checkKit } = await import("@mini/boardkit");
       const checked = checkKit(kit);
       if (!("kit" in checked)) throw new Error(["This kit could not be kept.", ...checked.wrong.slice(0, 3)].join(" "));
-      const raw = await readRaw();
-      const next = [
-        ...raw.filter((k) => (k as { id?: unknown } | null)?.id !== checked.kit.id),
-        checked.kit,
-      ].slice(-MAX_LOCAL_KITS);
-      await kv.set(BUILDER_KITS_KEY, next);
+      await changeKept(kv, BUILDER_KITS_KEY, (raw) => {
+        const others = rowsOf(raw, WHAT).filter((k) => idOf(k) !== checked.kit.id);
+        if (others.length >= MAX_LOCAL_KITS) throw Object.assign(new Error(`Builder keeps up to ${MAX_LOCAL_KITS} board kits. Remove one first.`), { code: "invalid_input" });
+        return [...others, checked.kit];
+      });
       if (use) await kv.set(BUILDER_KITS_USING_KEY, checked.kit.id);
     },
     async use(id) {
       await kv.set(BUILDER_KITS_USING_KEY, id ?? null);
     },
     async remove(id) {
-      const [raw, using] = await Promise.all([readRaw(), readUsing()]);
-      await kv.set(BUILDER_KITS_KEY, raw.filter((k) => (k as { id?: unknown } | null)?.id !== id));
-      if (using === id) await kv.set(BUILDER_KITS_USING_KEY, null);
+      await changeKept(kv, BUILDER_KITS_KEY, (raw) => rowsOf(raw, WHAT).filter((k) => idOf(k) !== id));
+      if (await readUsing() === id) await kv.set(BUILDER_KITS_USING_KEY, null);
     },
   };
 }

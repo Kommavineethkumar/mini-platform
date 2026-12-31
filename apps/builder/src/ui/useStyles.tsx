@@ -65,6 +65,7 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
     here.current = next;
     setNow(next);
   }, [host.styles]);
+  const manage = () => { setOpen(true); if (here.current.unread) void load(); };
   // The first reading. A check waits for it: held against another place's style, it would say the wrong thing, and a fix would do it.
   const first = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => { first.current = load(); }, [load]);
@@ -135,8 +136,8 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
     of, check, again, button, minded,
     next: (ask) => namedIn(now.place, ask) ?? of(null),
     made: (html) => { const s = of(null); return s === STANDARD ? html : applyStyle(html, restyled(readStyle(html), s)); },
-    start: host.styles ? <StylePick now={now} value={chosenOf(now.place, picked)} onPick={(s) => setPicked(s.id)} onManage={() => setOpen(true)} /> : null,
-    line: (d, onPick, busy) => (host.styles && d.app && readStyle(d.app.html) ? <StylePick line now={now} value={madeIn(now.place, readStyle(d.app.html)?.of)} disabled={busy} onPick={onPick} onManage={() => setOpen(true)} /> : null),
+    start: host.styles ? <StylePick now={now} value={chosenOf(now.place, picked)} onPick={(s) => setPicked(s.id)} onManage={manage} /> : null,
+    line: (d, onPick, busy) => (host.styles && d.app && readStyle(d.app.html) ? <StylePick line now={now} value={madeIn(now.place, readStyle(d.app.html)?.of)} disabled={busy} onPick={onPick} onManage={manage} /> : null),
     windows: (
       <>
         {open && host.styles && <StylesDialog now={now} names={names} onClose={() => setOpen(false)} bots={() => myBots(host.styles as PlaceHost)}
