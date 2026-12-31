@@ -109,3 +109,17 @@ it("keeps a person's own periods on their board, with nothing on estimates", asy
   await gone(); await mount(); await open();
   expect(dialog("Work periods")?.textContent).toContain("Period 1");
 });
+
+it("tells what a search among many tasks finds, while the keyboard stays in the field", async () => {
+  const answer = must(h.request.getMockImplementation());
+  h.request.mockImplementation(async (a: string, method: string, path: string) => {
+    const got = await answer(a, method, path);
+    return method === "GET" && path.endsWith("/board") ? { ...got, tasks: [...got.tasks, ...["d", "e", "f", "g", "h"].map((id, i) => task(id, { order: 4 + i }))] } : got;
+  });
+  await mount(); await first();
+  const field = must(document.querySelector<HTMLInputElement>(".pd-find input")), told = () => [...document.querySelectorAll('.pd [role="status"]')].map((e) => e.textContent).filter(Boolean);
+  const type = async (v: string) => { await act(async () => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  expect(told()).toEqual([]);
+  await type("task e"); expect(told()).toEqual(["1 task found"]);
+  await type("boats"); expect(told()).toEqual(["No open task has these words."]);
+});

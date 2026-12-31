@@ -184,6 +184,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           }}
           onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
       </span>
+      <span class="sr-only" role="status">{queryComposing || !query.trim() ? "" : matches.length ? `${matches.length} ${matches.length === 1 ? "task" : "tasks"} to choose from` : "No other task matches"}</span>
       {!queryComposing && query.trim() && (
         matches.length > 0
           ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (

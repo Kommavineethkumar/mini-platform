@@ -146,6 +146,7 @@ function AddTasks(p: PeriodsPanelProps & { period: Period; onBack: () => void })
         <Button kind="primary" busy={busy} disabled={!chosen.length || busy || !store.mayWrite} onClick={() => void save()}>{chosen.length ? `Add ${tasksWord(chosen.length)}` : "Add tasks"}</Button></>}>
       <div class="pd">
         {can.length > 6 && <div class="pd-find"><Field ariaLabel="Find a task" icon="search" placeholder="Find a task" value={words} onInput={setWords} /></div>}
+        <span class="sr-only" role="status">{words.trim() ? (found.length ? `${tasksWord(found.length)} found` : "No open task has these words.") : ""}</span>
         {error && <p class="pd-note err" role="alert">{error}</p>}
         {can.length === 0 ? <p class="muted">Every open task is in it already.</p> : found.length === 0 ? <p class="muted">No open task has these words.</p>
           : <ul class="pd-pick">{found.slice(0, most).map((t) => <li key={t.id}>
