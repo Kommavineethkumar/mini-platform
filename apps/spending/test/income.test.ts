@@ -99,6 +99,12 @@ describe("writing down", () => {
     expect((await run("spending.income.list.v1", {})).count).toBe(2);
     expect(await run("spending.copy.restore.v1", { id: copies[0]?.id ?? "" })).toMatchObject({ added: 0 });
   });
+  it("puts aside a currency and categories it cannot read before it writes over them", async () => {
+    const book = { v: 1, currency: "ZZZ", scale: 2, categories: [{ id: "c_kids", name: "Kids" }, { strange: true }] };
+    start({ book });
+    await run("spending.income.add.v1", { amount: 5 });
+    expect([...host.kv].filter(([k]) => k.startsWith("aside:book:")).map(([, v]) => v)).toEqual([book]);
+  });
   it("starts again when another window wrote at the same moment", async () => {
     const all = await Promise.all(["1 a", "2 b", "3 c"].map((text) => host.run(worker, "spending.income.add.v1", { text })));
     expect(all).toHaveLength(3);

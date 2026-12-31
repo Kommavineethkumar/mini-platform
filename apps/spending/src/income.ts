@@ -15,7 +15,7 @@ import { markOf, planImport } from "./importPlan";
 import { TRASH_MS } from "./limits";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import type { Say } from "./month";
-import { BOOK, bookFrom, eachMonth, getMany, listKeys, partly, refuse } from "./store";
+import { BOOK, bookFrom, bookPartly, eachMonth, getMany, listKeys, partly, refuse } from "./store";
 import type { Undo } from "./worker";
 
 export interface IncomeOut { id: string; date: string; amount: number; currency: string; what: string }
@@ -91,7 +91,10 @@ class Work {
     const checks: Record<string, unknown> = {}, entries: Record<string, unknown> = {}, deleteKeys: string[] = [];
     for (const key of [BOOK, TRASH, ...[...this.months.keys()].map(keyOf)]) checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
     // From the first thing written down on, the currency is settled.
-    if (!this.book.decided) entries[BOOK] = writeBook(this.book);
+    if (!this.book.decided) {
+      entries[BOOK] = writeBook(this.book);
+      if (bookPartly(this.before[BOOK], this.book)) entries[`${ASIDE}${BOOK}:${this.now}`] = this.before[BOOK];
+    }
     const trash = this.trash.length ? { v: 1, items: this.trash } : undefined;
     if (trash && JSON.stringify(trash) !== JSON.stringify(this.before[TRASH])) entries[TRASH] = trash;
     if (!trash && Object.hasOwn(this.before, TRASH)) deleteKeys.push(TRASH);

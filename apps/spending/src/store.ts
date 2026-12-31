@@ -104,7 +104,7 @@ const listIn = (v: unknown, key: string): unknown[] => { const l = isObj(v) ? v[
 /** Something is kept here, and not all of the list in it was read. */
 export const partly = (v: unknown, key: string, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v[key]) && v[key].length === read);
 /** The same of the book, where a list of categories may be missing: then it has the built-in ones. */
-function bookPartly(v: unknown, book: Book): boolean {
+export function bookPartly(v: unknown, book: Book): boolean {
   if (v === undefined || v === null) return false;
   if (!isObj(v) || !isCurrency(v.currency)) return true;
   return v.categories !== undefined && !(Array.isArray(v.categories) && v.categories.every((c) => isObj(c) && book.categories.some((k) => k.id === c.id)));
