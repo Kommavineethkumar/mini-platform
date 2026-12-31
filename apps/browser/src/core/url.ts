@@ -501,6 +501,21 @@ export function displayUrl(url: string): string {
   return host + (rest.endsWith("/") ? rest.slice(0, -1) : rest);
 }
 
+/**
+ * `displayUrl` as a person reads and types it: "bücher.de/straße", not "xn--bcher-kva.de/stra%C3%9Fe". Only letters, marks and digits are
+ * written out, so nothing unseen gets in and it can be typed back. For the address bar's list; never for matching or navigating.
+ */
+export const readableUrl = (url: string): string => readableAddress(displayUrl(url));
+/** The same for "host/path" text that is already without its scheme. */
+export function readableAddress(shown: string): string {
+  if (!/xn--|%[c-f]/i.test(shown)) return shown;
+  const cut = shown.search(/[/?#]/), host = cut < 0 ? shown : shown.slice(0, cut), rest = cut < 0 ? "" : shown.slice(cut);
+  const words = rest.replace(/(?:%[89a-f][0-9a-f])+/gi, (run) => {
+    try { const text = decodeURIComponent(run); return idnTable().plain.test(text) ? text : run; } catch { return run; }
+  });
+  return unicodeHost(host) + words;
+}
+
 /** Key used to compare URLs for de-duplication: no scheme, www, fragment or trailing slash. */
 export function urlKey(url: string): string {
   const u = parseUrl(url);
