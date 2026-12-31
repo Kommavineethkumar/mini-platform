@@ -1,3 +1,4 @@
+import { failedWords } from "../src/core/app/failedWords";
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { draftOf } from "../src/core/blueprints";
@@ -258,6 +259,22 @@ describe("runTurn", () => {
         if (told) expect(again.at(-1)?.content).toContain(told);
         else expect(again).toEqual(calls[0].messages);
       }
+    });
+
+    it("asks once more when the edits put back what was there, and says that nothing changed when they do again", async () => {
+      const draft = await created();
+      const same = `@@SAY Made the button blue.\n${edit('<button id="add">Add</button>', '<button id="add">Add</button>')}`;
+      const { model, calls } = fakeModel([same, change]);
+      const { req, lines } = request(draft, "Say Add one on the button", model);
+      expect(await runTurn(req)).toMatchObject({ status: "done", committed: true });
+      expect(lines).toContain(PROGRESS.askingAgain);
+      expect(calls[1].messages.at(-1)?.content).toContain("leave the file exactly as it was");
+      const twice = await runTurn(request(draft, "Make the button blue", fakeModel([same, same]).model).req);
+      expect(twice).toMatchObject({ status: "failed", committed: false });
+      expect(twice.draft.app?.turns).toHaveLength(1);
+      expect(failedWords(twice.problems[0], true)).toContain("changed nothing in your app");
+      // An answer to a question that comes with such an edit is an answer.
+      expect(await runTurn(request(draft, "What does this button count?", fakeModel([same]).model).req)).toMatchObject({ status: "done", committed: true });
     });
 
     it("asks no change of a question that was answered in words", async () => {
