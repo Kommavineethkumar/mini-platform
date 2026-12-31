@@ -64,6 +64,21 @@ describe("what is kept", () => {
   });
 });
 
+describe("a page nobody types on", () => {
+  it("is asked a quarter as often after half a minute, and as before once something is typed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    openTypedPage("comment"); D.startTyped();
+    const asks = async (ms: number) => { evalIn.mockClear(); await vi.advanceTimersByTimeAsync(ms); return evalIn.mock.calls.length; };
+    await asks(3000); const first = await asks(7000);
+    expect(first).toBeGreaterThanOrEqual(9);
+    await asks(D.STILL_AFTER_MS);
+    const still = await asks(14_000); expect(still).toBeGreaterThan(2); expect(still).toBeLessThanOrEqual(6);
+    typeIn(area("comment"), LONG); await asks(D.POLL_MS * D.STILL_EACH + 100); await D.flush(); expect(rows().map((r) => r.text)).toEqual([LONG]);
+    expect(await asks(7000)).toBeGreaterThanOrEqual(9);
+    await D.stopTyped(); vi.useRealTimers();
+  });
+});
+
 describe("coming back", () => {
   it("offers the words when the page is there again with an empty box, never fills by itself, and puts them back on the press", async () => {
     openTypedPage("comment"); await keep(); expect(G.typedOffer.value).toBeNull();

@@ -18,6 +18,8 @@ import { mayKeepTyped, typedList, typedOffer, typedOn, typedPanel, type Forget }
 import { wv } from "./webview";
 
 export const POLL_MS = 700, ASK_MS = 2500, WRITE_MS = 1500, SWEEP_MS = 60_000;
+/** A page with nothing new for this long is asked at every fourth turn only. */
+export const STILL_AFTER_MS = 30_000, STILL_EACH = 4;
 /** Looks at a page before saying that a box is not on it: it may still be drawing itself. */
 const LOOKS = 5;
 export const typedTuning = { settleMs: 300 };
@@ -183,6 +185,8 @@ function end(id: string, how: KeptMeta["end"], quiet = false): void {
   void readOne(id).then((t) => { if (t && typedKept.peek().has(id)) save({ ...t, ...(how ? { end: how } : {}), ...(quiet ? { quiet: true } : {}) }, true); });
 }
 
+/** When a page last had something new, or came to the front. */
+let news = 0;
 const busy = new Map<string, Promise<void>>();
 /** What is new on this page since the last look. One look at a time: a second one waits for the first, and the rest are that one. */
 export function tick(tabId: string): Promise<void> {
@@ -216,8 +220,10 @@ async function tickNow(tabId: string): Promise<void> {
       leave(tabId);
       v = { doc, wvId: r.wvId, told: new Map(), marks: new Map(), ids: new Map(), sent: new Set(), looks: 0, shown: [] };
       views.set(tabId, v);
+      news = Date.now();
       return;
     }
+    if (t.boxes.length) news = Date.now();
     const tab = tabOf(tabId);
     if (!tab || views.get(tabId) !== v) return;
     let again = false;
@@ -326,11 +332,13 @@ export async function putBack(tabId: string, ids: readonly string[]): Promise<bo
 let stop: (() => void) | null = null;
 export function startTyped(): void {
   if (stop) return;
-  let working = false, front: string | undefined;
+  let working = false, passed = 0, front: string | undefined;
   void load();
   const poll = setInterval(() => {
     const id = activeTab.peek()?.id;
     if (working || !visible.peek()) return;
+    // A page nobody types on is asked less often. Nothing is lost by it: the page holds what is typed until it is asked, and is asked as it goes.
+    if (Date.now() - news > STILL_AFTER_MS && ++passed % STILL_EACH) return;
     working = true;
     void (async () => { if (id && !cover.peek()) await tick(id); await look(); })().catch(() => {}).finally(() => { working = false; });
   }, POLL_MS);
@@ -341,6 +349,7 @@ export function startTyped(): void {
     const id = activeTab.value?.id, open = new Set(tabs.value.tabs.map((t) => t.id)), seen = visible.value;
     if (front && (front !== id || !seen) && open.has(front)) void tick(front).then(flush);
     front = id;
+    news = Date.now();
     queueMicrotask(() => { for (const tabId of [...views.keys()]) if (!open.has(tabId)) leave(tabId); });
   });
   const offs = [
