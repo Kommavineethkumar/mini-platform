@@ -201,3 +201,20 @@ it("says the note as it will stand on the next one, and promises no first draft 
   await open({ place: "repeating", repeat: repeat.id });
   expect(page()).toContain("13 dates went by while Invoices was closed."); expect(page()).not.toContain("The first draft is made on");
 });
+
+it("shows the dates that will really come when weeks become months, and when one that ended starts again", async () => {
+  const { repeat } = await run<{ repeat: { id: string } }>("invoices.repeat.save.v1", { ...RENT, first: "2026-12-14", unit: "week" });
+  await open({ place: "repeating", repeat: repeat.id }); await press("Edit");
+  await type("Weeks, months, quarters or years", "month");
+  expect(page()).toContain("Monthly on the 21st: 21 Dec, 21 Jan 2027, 21 Feb 2027 and so on.");
+  await press("Save changes");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ when: "Monthly on the 21st", coming: ["2026-12-21", "2027-01-21", "2027-02-21"] }] });
+  await run("invoices.repeat.step.v1", { id: repeat.id, do: "end" });
+  await act(async () => { render(null, root); });
+  host.clock.set(new Date(2027, 0, 5, 9));
+  await open({ place: "repeating", repeat: repeat.id }); await press("Edit");
+  await type("Weeks, months, quarters or years", "quarter");
+  expect(page()).toContain("Every quarter on the 21st: 21 Jan, 21 Apr, 21 Jul and so on.");
+  await press("Save changes");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ state: "active", coming: ["2027-01-21", "2027-04-21", "2027-07-21"] }] });
+});
