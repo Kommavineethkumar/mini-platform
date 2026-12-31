@@ -33,7 +33,7 @@ describe("composer focus", () => {
     const { c, s } = props();
     const controls = { ...c as object, stop: vi.fn(), answerBudget: vi.fn(), budgetStep: () => 100 };
     const show = (over: object) => act(async () => { render(<Composer c={controls as never} s={{ ...s as object, ...over } as never} />, root); });
-    await show({ runs: {}, session: { running: true, runId: "r", queue: [] }, ...(name === "Continue" ? { budgetAsk: { runId: "r", used: 120, limit: 100 } } : {}) });
+    await show({ runs: {}, session: { running: true, runId: "r", queue: [] }, ...(name === "Continue" ? { budgetAsks: [{ runId: "r", used: 120, limit: 100 }] } : {}) });
     const pressed = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
     assert(pressed, `Missing ${name}`);
     await act(async () => { pressed.focus(); pressed.click(); });

@@ -109,6 +109,46 @@ describe("switching", () => {
     expect(kept?.branches?.find((b) => b.id === "main")?.draft).toBeUndefined();
   });
 
+  it("touches only the chat it was pressed in when another chat is opened meanwhile", async () => {
+    await open(true);
+    const other = must(structuredClone(await c.store.getConversation("conv_1")), "chat");
+    switchBranch(other, "br_1", 30);
+    await c.store.saveConversation({ ...other, id: "conv_2", title: "Work" }, { raw: true });
+    c.set({ convs: await c.store.listConversations() });
+    await act(async () => { await c.switchChatBranch("br_1"); });
+    await settle();
+    await type("which berth?");
+    await c.flushDrafts();
+    const read = c.store.getDraft.bind(c.store);
+    // Back to the first direction, with the other chat opened before the words in the box are read.
+    c.store.getDraft = async (id: string) => { await new Promise((r) => setTimeout(r, 20)); return read(id); };
+    await act(async () => { const going = c.switchChatBranch("main"); await c.open("conv_2"); await going; });
+    await settle();
+    expect(c.state.conv?.id).toBe("conv_2");
+    expect((await c.store.getConversation("conv_2"))?.activeBranchId).toBe("br_1");
+    expect(c.state.error).toBeUndefined();
+    expect((await c.store.getConversation("conv_1"))?.activeBranchId).toBe("br_1");
+    expect(await read("conv_1")).toBe("which berth?");
+  });
+
+  it("puts the message to change in its own chat, never in the box of one opened meanwhile", async () => {
+    await open();
+    const conv = must(await c.store.getConversation("conv_1"), "chat");
+    await c.store.saveConversation({ ...structuredClone(conv), id: "conv_2", title: "Work" }, { raw: true });
+    c.set({ convs: await c.store.listConversations() });
+    const modify = c.store.modifyConversation.bind(c.store);
+    c.store.modifyConversation = (async (...a: Parameters<typeof modify>) => { const r = await modify(...a); await new Promise((r2) => setTimeout(r2, 30)); return r; }) as typeof modify;
+    await act(async () => { const going = c.branchChatFromItem("m2", { edit: true }); await new Promise((r) => setTimeout(r, 10)); await c.open("conv_2"); await going; });
+    await settle();
+    expect(c.state.conv?.id).toBe("conv_2");
+    expect(box().value).toBe("");
+    c.store.modifyConversation = modify;
+    await act(async () => { await c.open("conv_1"); });
+    await settle();
+    expect(c.state.conv?.items.map((i) => i.id)).toEqual(["m1", "a1"]);
+    expect(box().value).toBe("By car");
+  });
+
   it("gives a direction whose history storage let go its words back, so the agent still knows them", async () => {
     await open(true, (conv) => { conv.branches!.find((b) => b.id === "br_1")!.history = []; });
     await act(async () => { await c.switchChatBranch("br_1"); });

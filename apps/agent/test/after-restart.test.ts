@@ -2,9 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GO_ON_WITHIN_MS, WENT_ON, afterCut, gapWords, goesOnByItself, mayRepeat, unsureQuestion } from "../src/core/after-restart";
 import { runTurn } from "../src/core/loop";
-import { AWAKE_MS, findInterruptedRuns, resumeRun } from "../src/core/resume";
+import { AWAKE_MS, discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
 import { AgentStore, MemoryKv } from "../src/core/store";
-import type { AskQuestion, CallOutcome, ContentBlock, Conversation, ModelChunk, Run, RunOptions } from "../src/core/types";
+import type { AgentPlatform, AskQuestion, CallOutcome, ContentBlock, Conversation, ModelChunk, Run, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
 const MAIL = [action("mail.send.v1", "external"), action("mail.search.v1")];
@@ -228,6 +228,21 @@ describe("helpers that went down with the job", () => {
     const child = (await store.listRuns()).find((r) => r.parentRunId === runId);
     expect(child?.status).toBe("stopped");
   });
+});
+
+it("a discarded job leaves no request waiting and no helper at work", async () => {
+  const { runId, store } = await closedAt([[tool("d", "delegate", { task: "Send the mail", title: "Mail", mode: "full" }), done("tool_use")], send("h1", "ana@example.com")], (p, until) => {
+    p.invokeImpl = async () => ({ status: "pending", invocation: "i", request: "req_1", expiresAt: 9e12 });
+    p.waitImpl = () => { until(); return never(); };
+  }, []);
+  const ended: string[] = [];
+  const host: Pick<AgentPlatform, "endTask"> = { endTask: async (task) => { ended.push(task); } };
+  const helper = (await store.getRun(runId))!.steps.find((s) => s.subRunId)!.subRunId!;
+  expect((await store.getRun(helper))?.status).toBe("waiting");
+
+  await discardInterruptedRun(store, runId, host);
+  expect(ended).toEqual([runId, helper]);
+  expect(await store.getRun(helper)).toMatchObject({ status: "stopped", steps: expect.arrayContaining([expect.objectContaining({ request: "req_1", status: "stopped" })]) });
 });
 
 it("a helper started afterwards holds to the same doubts", async () => {

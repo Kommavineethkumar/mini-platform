@@ -6,7 +6,7 @@ import { childAskLine, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 import { haltedSummary } from "./halted";
 import { plainTextOf } from "./MessageMenu";
-import { runFailure } from "./runFailure";
+import { noAnswer, runFailure } from "./runFailure";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { numbersMasked } from "../core/stain-number";
 import { askedOf } from "./waitingCard";
@@ -67,7 +67,7 @@ export function runSaid(view: FamilyView, run: Run | undefined, name = "The agen
   if (status === "interrupted") return end("The run was interrupted. You can resume it.");
   if (status === "stopped") return end(`The run stopped. ${haltedSummary(run, 0, shownMasked)?.lead ?? ""}`.trim());
   const answer = answerOf(run);
-  return end(answer ? answerSaid(answer, name) : `${name} finished.`);
+  return end(answer ? answerSaid(answer, name) : noAnswer(run) ?? `${name} finished.`);
 }
 
 /** That an answer is there: a short one in full, a long one (or one with code) by name only. */
