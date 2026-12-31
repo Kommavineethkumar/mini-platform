@@ -228,8 +228,8 @@ it("Till: what was sold in another window stays when this one sells, and so does
     expect(by.stored("products")).toMatchObject([{ stock: 2 }]);
   }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: 5 }], "app:sales": [] });
   // Mini says what another window kept only to an app that asks for it.
-  const told = (page: typeof till | typeof price) => { const { html, header } = composePage(page); return /"watch":true/.test(unzipStored(installPackage(withApp(draftOf("focus"), { html, header, turns: [], head: -1, snapshots: {} } as AppDraft)))["ui/index.html"] ?? ""); };
-  expect([told(till), told(price)]).toEqual([true, false]);
+  const told = (page: typeof till | typeof room) => { const { html, header } = composePage(page); return /"watch":true/.test(unzipStored(installPackage(withApp(draftOf("focus"), { html, header, turns: [], head: -1, snapshots: {} } as AppDraft)))["ui/index.html"] ?? ""); };
+  expect([told(till), told(room)]).toEqual([true, false]);
 });
 it("Workout timer and Mood calendar: what another window kept stays when this one keeps something", async () => {
   on("2026-12-31T16:00:00");
