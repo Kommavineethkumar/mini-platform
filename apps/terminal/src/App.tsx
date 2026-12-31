@@ -1064,6 +1064,14 @@ export function App() {
     }
     await startEnded([id]);
   };
+  /** A name for a pane whose shell is gone: the host has nothing to name, so it waits here for the shell that starts there. */
+  const nameStopped = (id: string, name: string): boolean => {
+    const at = places.current[id];
+    if (!at || !endedRef.current.has(id)) return false;
+    const { name: _was, ...kept } = at;
+    places.current = { ...places.current, [id]: { ...kept, ...(name ? { name } : {}) } };
+    return true;
+  };
   const renameSession = async (id: string, name: string) => {
     if (ptyTaken()) { setHeld("rename"); return; }
     try { await mini.pty.rename(id, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
@@ -1339,9 +1347,14 @@ export function App() {
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
-      if (ptyTaken()) { if (name !== ownName(t)) setHeld("rename"); return; }
-      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
-      setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
+      let own = "";
+      if (!nameStopped(ids[0]!, name)) {
+        if (ptyTaken()) { if (name !== ownName(t)) setHeld("rename"); return; }
+        try { await mini.pty.rename(ids[0]!, name || null); }
+        // The host let go of a shell that ended: its tab keeps the name.
+        catch (e) { if ((e as { code?: unknown } | null)?.code !== "not_found") { mini.ui.toastError(explain(e)); return; } own = name; }
+      }
+      setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: own } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));
   };
