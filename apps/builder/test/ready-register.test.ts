@@ -110,12 +110,14 @@ describe("the class register", () => {
       expect(said.join("").split("\n").sort()).toEqual([`${other} Away`, `${n} Late`].sort());
     });
   });
-  it("shows both marks and both notes of a day that two leaders wrote with no connection, until one of them chooses", { timeout: 60_000 }, async () => {
+  // In the same millisecond the first one counts, and else the later one: whichever it is, nothing of either is lost.
+  it.each([0, 5])("shows both marks and both notes of a day that two leaders wrote with no connection (%s ms apart), until one of them chooses", { timeout: 60_000 }, async (apart) => {
     await open(async (at, kept) => {
       await own(at, "Ana\nBo");
       const [ana] = kept.people.all(), group = ana?.group, month = day(0).slice(0, 7), n = Number(day(0).slice(8)), other = n === 1 ? 2 : 1;
       const marks = () => kept.months.all().filter((r) => r.person === ana?.id).map((r) => r.marks);
       kept.months.add({ person: ana?.id, month, marks: `${other} Here\n${n} Late` });
+      if (apart) await new Promise((r) => setTimeout(r, apart));
       kept.months.add({ person: ana?.id, month, marks: `${other} Away\n${n} Away` });
       kept.days.add({ group, day: day(0), note: "Trip to the lake" });
       kept.days.add({ group, day: day(0), note: "Substitute" });

@@ -287,17 +287,23 @@ const back = (steps) => () => {
   if (kept) undoToast("What somebody changed since stays");
 };
 const canMark = (p) => { const r = monthsOf(p.id, day.slice(0, 7))[0]; return r ? may("edit", "months", r.id) : may("add", "months"); };
+/** A month as it is kept: a line for each day. */
+const writeMonth = (said) => Object.keys(said).sort().map((k) => `${Number(k.slice(8))} ${said[k].m ? WORD[said[k].m] : "Not marked"}${said[k].n ? `: ${said[k].n}` : ""}`).join("\n");
 /** Writes what is said of a person on the open day; { m, n } with nothing in it takes the line away. */
 function say(p, { m, n }) {
-  const month = day.slice(0, 7), records = monthsOf(p.id, month), said = readMonths(records), text = (n || "").replace(/\s+/g, " ").trim();
-  if (m || text) said[day] = { m, n: text }; else delete said[day];
-  const marks = Object.keys(said).sort().map((k) => `${Number(k.slice(8))} ${said[k].m ? WORD[said[k].m] : "Not marked"}${said[k].n ? `: ${said[k].n}` : ""}`).join("\n");
-  if (!records.length) return marks ? [add("months", { person: p.id, month, marks })] : [];
-  // Two leaders who began the same month at once made two records: the first one keeps all of it from here on. Only what they marked
-  // differently on another day stays in the other, until somebody chooses there too.
-  const [first, ...more] = records.sort((a, b) => a.createdAt - b.createdAt);
-  const open = (r) => r.marks.split("\n").filter((line) => { const [[key, own] = []] = Object.entries(readMonths([{ month, marks: line }])); return key && key !== day && own.m && own.m !== said[key]?.m; }).join("\n");
-  return [...more.filter((r) => r.marks && may("edit", "months", r.id)).map((r) => [r, open(r)]).filter(([r, left]) => left !== r.marks).map(([r, left]) => change("months", r.id, { marks: left })), change("months", first.id, { marks })];
+  const month = day.slice(0, 7), records = monthsOf(p.id, month), text = (n || "").replace(/\s+/g, " ").trim();
+  const put = (said) => { if (m || text) said[day] = { m, n: text }; else delete said[day]; return writeMonth(said); };
+  if (!records.length) return put({}) ? [add("months", { person: p.id, month, marks: put({}) })] : [];
+  // Two leaders who began the same month at once made two records. While they differ on another day both stay, until somebody chooses there
+  // too: only this day is settled, in the later one, which still counts.
+  const each = records.map((r) => [r, readMonths([r])]), open = records.length > 1 && each.some(([, said]) => Object.keys(said).some((k) => k !== day && said[k].m && each.some(([, x]) => x[k]?.m && x[k].m !== said[k].m)));
+  if (open) {
+    const mine = each.filter(([r]) => may("edit", "months", r.id));
+    return mine.flatMap(([r, said], i) => { if (i < mine.length - 1) delete said[day]; const marks = i < mine.length - 1 ? writeMonth(said) : put(said); return marks === r.marks && i < mine.length - 1 ? [] : [change("months", r.id, { marks })]; });
+  }
+  // The first one keeps all of it from here on.
+  const marks = put(readMonths(records)), [first, ...more] = records.sort((a, b) => a.createdAt - b.createdAt);
+  return [...more.filter((r) => r.marks && may("edit", "months", r.id)).map((r) => change("months", r.id, { marks: "" })), change("months", first.id, { marks })];
 }
 function noteDay(text) {
   const g = now(), [r, ...more] = part("days", "group", g.id).filter((x) => x.day === day).sort((a, b) => a.createdAt - b.createdAt), note = text.trim();
