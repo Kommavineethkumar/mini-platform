@@ -572,6 +572,13 @@ export function App() {
       if (!current()) return [];
       const reason = noFolderReason(e);
       if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e), ...(isGone(e) ? { gone: true } : {}) });
+      else if (folder && folder === pathRef.current && isGone(e) && !itemFlight.current && !renamingFile.current) {
+        // The folder on screen was deleted, moved or renamed by something else: its rows are of files that are not there.
+        setEntries([]);
+        const open = selectionRef.current;
+        if (open?.startsWith(`${folder}/`)) setOpenGone(open);
+        setFolderFailure({ folder, workspace, message: `The folder “${basename(folder)}” is not here any more. It was moved, renamed or deleted.`, gone: true });
+      }
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
