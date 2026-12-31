@@ -16,6 +16,10 @@ describe("sysmon.check.v1", () => {
     expect(r.over.map((o) => o.what)).toEqual(["disk", "caches", "memory"]);
     expect(r.text).toBe("Mini uses 2.29 GB of disk space, over your limit of 2 GB.\nCaches take 380 MB, over your limit of 0.1 GB. Mini can make them again: clear them in System Monitor.\nMini uses 640 MB of memory (4% of this computer's), over your limit of 3%.");
   });
+  it("says just over where the figure reads the same as the limit", () => {
+    const r = checkMini({ ...base, disk: { ...base.disk, totalBytes: 2.001 * 1024 ** 3 }, totals: { ...base.totals, rssBytes: base.host.totalMemoryBytes * 0.0503 } }, { diskGb: 2, memoryPercent: 5 });
+    expect(r.over.map((o) => o.text)).toEqual(["Mini uses 2 GB of disk space, just over your limit of 2 GB.", expect.stringMatching(/\(5% of this computer's\), just over your limit of 5%\.$/)]);
+  });
   it("never counts what was not measured, and never calls it fine", () => {
     const r = checkMini({ ...base, disk: { ...base.disk, scannedAt: null, totalBytes: 0 }, host: { ...base.host, totalMemoryBytes: 0 } });
     expect(r).toEqual({ ok: false, over: [], count: 0, notChecked: ["disk", "caches", "memory"], text: "Mini's disk use, the caches and Mini's memory use could not be checked here." });

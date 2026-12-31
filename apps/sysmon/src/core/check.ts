@@ -36,6 +36,8 @@ function limit(input: CheckInput, key: keyof CheckInput, usual: number, max: num
   return v;
 }
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+/** A figure that reads the same as its limit is said to be just over it: "10 GB, over your limit of 10 GB" would look like a mistake. */
+const beyond = (said: string, most: string) => (said === most ? "just over" : "over");
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function checkMini(s: Pick<MetricsSnapshot, "totals" | "host" | "disk">, input: CheckInput = {}): CheckResult {
@@ -46,16 +48,16 @@ export function checkMini(s: Pick<MetricsSnapshot, "totals" | "host" | "disk">, 
   if (s.disk.scannedAt === null) notChecked.push("disk", "caches");
   else {
     const used = s.disk.totalBytes, caches = s.disk.categories.find((c) => c.id === "caches")?.clearableBytes ?? 0;
-    if (used > diskGb * GB) over.push({ what: "disk", text: `Mini uses ${bytes(used)} of disk space, over your limit of ${diskGb} GB.` });
+    if (used > diskGb * GB) over.push({ what: "disk", text: `Mini uses ${bytes(used)} of disk space, ${beyond(bytes(used), bytes(diskGb * GB))} your limit of ${diskGb} GB.` });
     else fine.push(`${bytes(used)} of disk space`);
-    if (caches > cachesGb * GB) over.push({ what: "caches", text: `Caches take ${bytes(caches)}, over your limit of ${cachesGb} GB. Mini can make them again: clear them in System Monitor.` });
+    if (caches > cachesGb * GB) over.push({ what: "caches", text: `Caches take ${bytes(caches)}, ${beyond(bytes(caches), bytes(cachesGb * GB))} your limit of ${cachesGb} GB. Mini can make them again: clear them in System Monitor.` });
   }
   const total = s.host.totalMemoryBytes;
   if (!(total > 0)) notChecked.push("memory");
   else {
     const percent = (s.totals.rssBytes / total) * 100;
     const said = `${bytes(s.totals.rssBytes)} of memory (${Math.round(percent)}% of this computer's)`;
-    if (percent > memoryPercent) over.push({ what: "memory", text: `Mini uses ${said}, over your limit of ${memoryPercent}%.` });
+    if (percent > memoryPercent) over.push({ what: "memory", text: `Mini uses ${said}, ${beyond(`${Math.round(percent)}`, `${memoryPercent}`)} your limit of ${memoryPercent}%.` });
     else fine.push(said);
   }
   if (input.diskFreeGb != null) notChecked.push("diskFree");
