@@ -205,23 +205,6 @@ describe("Trash", () => {
     expect(trashed(f)).toEqual([]);
   });
 
-  it("puts an item back into its folder under the name and place the folder has now", async () => {
-    const f = fakeCtx({ "Plans/2026/a.txt": "x", "Plans/2026/b.txt": "b", "Other/c.txt": "c" });
-    const { item } = await worker["files.trash.v1"]({ path: "Plans/2026/a.txt" }, f.ctx);
-    await worker["files.rename.v1"]({ path: "Plans", name: "Trips" }, f.ctx);
-    await worker["files.move.v1"]({ path: "Trips/2026", to: "Other" }, f.ctx);
-    expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items).toMatchObject([{ from: "Plans/2026/a.txt", now: "Other/2026/a.txt" }]);
-    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "Other/2026/a.txt", from: "Plans/2026/a.txt", keptBoth: false });
-    expect(f.files.get("Other/2026/a.txt")?.content).toBe("x");
-    expect(f.dirs.has("Plans")).toBe(false);
-
-    // A folder that got its old name back is where the item came from again.
-    const b = (await worker["files.trash.v1"]({ path: "Other/2026/b.txt" }, f.ctx)).item;
-    await worker["files.rename.v1"]({ path: "Other", name: "More" }, f.ctx);
-    await worker["files.rename.v1"]({ path: "More", name: "Other" }, f.ctx);
-    expect(f.store.get(TRASH_PREFIX + b.id)).toEqual(b);
-  });
-
   it("leaves the item where it was when the move to Trash fails", async () => {
     const f = fakeCtx({ "a.txt": "x" });
     failing(f, (cap, op) => cap === "host.fs" && op === "rename");

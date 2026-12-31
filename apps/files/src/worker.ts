@@ -341,11 +341,6 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
       const draft = await kv.get<{ path?: unknown }>(ctx, key), to = typeof draft?.path === "string" ? moved(draft.path) : undefined;
       if (to !== undefined && to !== draft?.path) writes.push(kv.set(ctx, draftKey(to), { ...draft, path: to }).then(() => kv.remove(ctx, key)));
     }
-    // What is in Trash goes back to its folder, wherever that is now, and not to a new one with the old name.
-    for (const row of await trashRows(ctx)) {
-      const at = row.now ?? row.from, folder = parentPath(at), next = folder ? joinPath(moved(folder), leafOf(at)) : at;
-      if (next !== at) { const { now: _was, ...kept } = row; writes.push(kv.set(ctx, TRASH_PREFIX + row.id, next === row.from ? kept : { ...kept, now: next })); }
-    }
     writes.push(...await handle.moved(ctx, moved));
     writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
@@ -514,7 +509,6 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
   const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id) ?? await strayItem(ctx, id);
   if (!item || item.id !== id) throw gone();
   const from = requireItemPath(item.from, "That item is no longer in Trash.");
-  const to = item.now === undefined ? from : requireItemPath(item.now, "That item is no longer in Trash.");
   const name = item.name;
   if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
   const slot = `${TRASH_DIR}/${item.id}`, at = `${slot}/${name}`;
@@ -525,7 +519,7 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     throw gone();
   }
-  return { item, from, to, name, slot, at, held };
+  return { item, from, name, slot, at, held };
 }
 
 /** A new place in Trash. Each item gets its own folder, so two items with one name never meet. */
@@ -921,8 +915,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   },
 
   async "files.trash.restore.v1"(input, ctx) {
-    const { item, from, to, name, slot, held } = await heldInTrash(ctx, input?.id);
-    const folder = parentPath(to);
+    const { item, from, name, slot, held } = await heldInTrash(ctx, input?.id);
+    const folder = parentPath(from);
     if (folder) {
       const parent = await stat(ctx, folder);
       if (parent.exists && parent.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${folder} is no longer a folder. It is still in Trash.`);
@@ -934,7 +928,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
-    return { path, from, keptBoth: path !== to, undo: undoFromTrash(path) };
+    return { path, from, keptBoth: path !== from, undo: undoFromTrash(path) };
   },
 
   async "files.trash.empty.v1"(input, ctx) {
