@@ -140,6 +140,8 @@ A form that saves several values can send `base`: the values it showed for the f
 | `PATCH /milestones/{id}` | `title`, `description`, `dueDate`, `status` |
 | `PUT /orgs/{o}/access` | `joinMode`, `allowedDomains`, `ssoProvider` |
 | `PUT …/apps/{appId}/config` | effective values of the keys in `values`, as shown at that level |
+| `PUT /orgs/{o}/sso` | the fields of the form, but not the secret |
+| `PUT /orgs/{o}/idp/mappings` | `mappings`, the whole list |
 | `PUT /workspaces/{ws}/board`, `PUT /projects/{p}/board` | `columns` |
 
 The description of a project or a workspace is joined line by line when two people changed different lines, as a task's notes are; only a line that both changed is refused.

@@ -1938,8 +1938,9 @@ export function normSso(r: any): SsoConfig {
   };
 }
 export const sso = async (o: string): Promise<SsoConfig | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/sso`)); return r === null ? null : normSso(r); };
-/** `clientSecret` is sent only when the admin typed a new one; leaving it out keeps the saved secret. */
-export const putSso = (o: string, body: Omit<SsoConfig, "clientSecretSet" | "updatedAt" | "redirectUri"> & { clientSecret?: string }) => req<any>("PUT", `/orgs/${enc(o)}/sso`, body).then(normSso);
+type SsoForm = Omit<SsoConfig, "clientSecretSet" | "updatedAt" | "redirectUri">;
+/** `clientSecret` is sent only when the admin typed a new one; leaving it out keeps the saved secret. `base`: what the form was made from (`newerValues`). */
+export const putSso = (o: string, body: SsoForm & { clientSecret?: string }, base?: SsoForm) => req<any>("PUT", `/orgs/${enc(o)}/sso`, { ...body, ...(base ? { base } : {}) }).then(normSso);
 
 export const webhooks = async (o: string): Promise<Webhook[] | null> => { const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks`)); return r === null ? null : asList<Webhook>(r, "webhooks"); };
 export const createWebhook = (o: string, body: { url: string; description?: string }) => req<any>("POST", `/orgs/${enc(o)}/webhooks`, body).then((r): WebhookCreated => ({ webhook: r?.webhook ?? r, secret: typeof r?.secret === "string" ? r.secret : undefined }));
@@ -2507,8 +2508,9 @@ export const idpMappings = async (o: string, targetAccount?: string): Promise<Id
   const r = await orMissing(req<any>("GET", `/orgs/${enc(o)}/idp/mappings`, undefined, targetAccount));
   return r === null ? null : Array.isArray(r?.mappings) ? r.mappings : [];
 };
-export const putIdpMappings = (o: string, mappings: IdpMapping[], targetAccount?: string) =>
-  req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }, targetAccount).then(r => Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []);
+/** Replaces the whole list. `base`: the list it was made from; with another one saved by now the portal refuses it (`newerValues`). */
+export const putIdpMappings = (o: string, mappings: IdpMapping[], targetAccount?: string, base?: IdpMapping[]) =>
+  req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings, ...(base ? { base: { mappings: base } } : {}) }, targetAccount).then(r => Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []);
 export const idpPreview = (o: string, groups: Record<string, string[]>, targetAccount: string) =>
   req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups }, targetAccount);
 export const idpApplyReviewed = (o: string, eventId: string, groups: Record<string, string[]>, reviewBinding: string, targetAccount: string) =>

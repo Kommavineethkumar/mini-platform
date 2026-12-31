@@ -558,6 +558,51 @@ fn oidc_sso_config_is_not_an_identity_exchange() {
 
 #[test]
 fn an_approver_decides_where_they_have_a_seat() {
+#[test]
+fn single_sign_on_is_turned_on_with_its_endpoints_left_empty() {
+    let p = start();
+    let c = crew(&p);
+    let put = |issuer: &str, auth: &str| p.ok(p.put(&format!("/orgs/{}/sso", c.w.org), &c.w.op,
+        json!({"enabled": true, "issuer": issuer, "clientId": "mini", "authorizationEndpoint": auth, "tokenEndpoint": ""})))["sso"].clone();
+    assert_eq!(put("https://idp.acme.test", "https://idp.acme.test/v2/login")["authorizationEndpoint"], "https://idp.acme.test/v2/login");
+    // Emptied again, they follow from the issuer, and not from what was there.
+    let now = put("https://new.acme.test/", "");
+    assert_eq!((&now["authorizationEndpoint"], &now["tokenEndpoint"]), (&json!("https://new.acme.test/authorize"), &json!("https://new.acme.test/oauth/token")));
+}
+
+#[test]
+fn of_two_admins_who_save_single_sign_on_or_group_mappings_the_second_hears_of_the_first() {
+    let p = start();
+    let c = crew(&p);
+    let (ada, _) = p.join(&c.w.op, &c.w.org, "ada@acme.test", "admin", &[&c.w.eng]);
+    let (sso, groups) = (format!("/orgs/{}/sso", c.w.org), format!("/orgs/{}/idp/mappings", c.w.org));
+    let refused = |r: &(u16, serde_json::Value)| (r.0, r.1["error"]["detail"]["reason"].clone(), r.1["error"]["detail"]["conflicts"].clone());
+
+    // Both have the same page open. The endpoints may stay empty, as the form says.
+    let shown = json!({"enabled": false, "issuer": "", "clientId": "", "authorizationEndpoint": "", "tokenEndpoint": "", "defaultRole": "member", "jitProvisioning": true});
+    let form = |client: &str, on: bool, base: &serde_json::Value| {
+        let mut v = json!({"enabled": on, "issuer": "https://idp.acme.test", "clientId": client, "authorizationEndpoint": "", "tokenEndpoint": "", "defaultRole": "member", "jitProvisioning": true});
+        v["base"] = base.clone();
+        v
+    };
+    let first = p.ok(p.put(&sso, &c.w.op, form("one", true, &shown)))["sso"].clone();
+    assert_eq!(first["authorizationEndpoint"], "https://idp.acme.test/authorize");
+    let second = p.put(&sso, &ada, form("two", false, &shown));
+    // Only what they made differently: the issuer is the same.
+    assert_eq!(refused(&second), (409, json!("field_conflict"), json!({"clientId": "one", "enabled": true})));
+    assert_eq!(p.ok(p.get(&sso, &ada))["sso"]["clientId"], "one");
+    // Having seen it, theirs is used. An older app sends no base and is served as before.
+    p.ok(p.put(&sso, &ada, form("two", false, &first)));
+    p.ok(p.put(&sso, &c.w.op, json!({"enabled": false, "clientId": "three"})));
+
+    let map = |role: &str, base: serde_json::Value| json!({"mappings": [{"group": "eng", "workspaceId": c.w.eng, "role": role}], "base": {"mappings": base}});
+    let one = p.ok(p.put(&groups, &c.w.op, map("member", json!([]))))["mappings"].clone();
+    assert_eq!(refused(&p.put(&groups, &ada, map("admin", json!([])))), (409, json!("field_conflict"), json!({"mappings": one})));
+    assert_eq!(p.ok(p.get(&groups, &ada))["mappings"], one);
+    p.ok(p.put(&groups, &ada, map("admin", one)));
+    p.ok(p.put(&groups, &ada, json!({"mappings": []})));
+}
+
     let p = start();
     let c = crew(&p);
     let (sara, sara_id) = p.join(&c.w.op, &c.w.org, "sara@acme.test", "approver", &[&c.w.support]);

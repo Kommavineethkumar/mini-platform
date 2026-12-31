@@ -3,12 +3,14 @@
 // section says so instead of offering controls that cannot work.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, TextArea } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, Note, SaidWith, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { mappingProblem, parseSnapshot, planSummary, type IdpChange, type IdpMapping, type IdpPlan } from "../governance";
 import { WS_ROLES } from "../perms";
+import { SAVED_FIRST } from "../newer";
 import { bare } from "../util";
 import { Reveal, Rows } from "../moves";
 
@@ -178,7 +180,11 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
 
   const save = () => {
     resetReview();
-    return wrap(() => run({ done: "Group mappings saved" }, () => api.putIdpMappings(org, mappings.map((r) => ({ ...r, group: r.group.trim() })), account), () => res.reload()));
+    return wrap(() => run({ done: "Group mappings saved", fail: (e) => {
+      if (!newerValues(e)) return undefined;
+      void res.reload();
+      return SAVED_FIRST;
+    } }, () => api.putIdpMappings(org, mappings.map((r) => ({ ...r, group: r.group.trim() })), account, saved ?? undefined), () => res.reload()));
   };
   const snapshot = (value: string) => { const p = parseSnapshot(value); if ("error" in p) { toast(p.error, "error"); return null; } return p.groups; };
   const preview = () => {

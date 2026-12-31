@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, agoInline } from "@mini/kit";
 import { FitTable } from "../fitTable";
+import { newerValues } from "@mini/types/newerValues";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
@@ -10,7 +11,7 @@ import { Fold } from "../fold";
 import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, ssoErrors, testWebhookWords, webhookUrlError, type SsoDraft } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtTime } from "../util";
-import { NewerNote, keepTyped, type NewerRow } from "../newer";
+import { NewerNote, SAVED_FIRST, keepTyped, type NewerRow } from "../newer";
 import type { SsoConfig, Webhook } from "../types";
 import { Rows } from "../moves";
 
@@ -50,8 +51,13 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
   const save = () => wrap(async () => {
     setShow(true);
     if (Object.keys(errors).length) return;
-    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => {
-      const now = await api.putSso(org, ssoBody(d));
+    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved", fail: (e) => {
+      if (!newerValues(e)) return undefined;
+      // Read again, it goes by the effect above: what was typed stays, and what both changed is shown.
+      void res.reload();
+      return SAVED_FIRST;
+    } }, async () => {
+      const now = await api.putSso(org, ssoBody(d), ssoBody(ssoDraft(cfg)));
       // Before the page shows it: a secret that was sent does not stay in the box.
       start(now);
       res.set(now);

@@ -1,6 +1,6 @@
 //! OIDC single sign-on configuration.
 
-use super::{audit, find_org, http_url};
+use super::{audit, find_org, http_url, still_as_shown};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
@@ -48,10 +48,22 @@ pub fn put_sso(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value, public_
             .map(str::to_owned)
             .unwrap_or_else(|| if issuer.is_empty() { String::new() } else { format!("{}/{suffix}", issuer.trim_end_matches('/')) })
     };
-    let auth_ep = str_in("authorizationEndpoint", "authorization_endpoint")
-        .unwrap_or_else(|| default_ep(prev.as_ref().map(|p| p.authorization_endpoint.as_str()), "authorize"));
-    let token_ep = str_in("tokenEndpoint", "token_endpoint")
-        .unwrap_or_else(|| default_ep(prev.as_ref().map(|p| p.token_endpoint.as_str()), "oauth/token"));
+    // A form sends one that was left empty as "": it follows from the issuer then, also when one was saved before.
+    let endpoint = |sent: Option<String>, prev_ep: Option<&str>, suffix: &str| match sent {
+        Some(s) if s.is_empty() => default_ep(None, suffix),
+        Some(s) => s,
+        None => default_ep(prev_ep, suffix),
+    };
+    let auth_ep = endpoint(
+        str_in("authorizationEndpoint", "authorization_endpoint"),
+        prev.as_ref().map(|p| p.authorization_endpoint.as_str()),
+        "authorize",
+    );
+    let token_ep = endpoint(
+        str_in("tokenEndpoint", "token_endpoint"),
+        prev.as_ref().map(|p| p.token_endpoint.as_str()),
+        "oauth/token",
+    );
     let client_id = str_in("clientId", "client_id").unwrap_or_else(|| prev.as_ref().map(|p| p.client_id.clone()).unwrap_or_default());
     let client_secret = body
         .get("clientSecret")
@@ -99,6 +111,10 @@ pub fn put_sso(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value, public_
         updated_by: user.id.clone(),
         updated_at: now_ms(),
     };
+    let was = sso_view(&org.slug, prev.as_ref(), None)["sso"].take();
+    let mut now = sso_view(&org.slug, Some(&row), None)["sso"].take();
+    let fields = ["enabled", "issuer", "authorizationEndpoint", "tokenEndpoint", "clientId", "scopes", "defaultRole", "jitProvisioning"];
+    still_as_shown(body.get("base"), "single sign-on", fields.map(|k| (k, Some(now[k].take()), was[k].clone())))?;
     tx.upsert_org_sso(&row)?;
     audit(
         tx,

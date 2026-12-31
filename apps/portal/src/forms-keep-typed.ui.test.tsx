@@ -5,9 +5,9 @@ import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ answer: {} as Record<string, unknown>, saved: [] as unknown[][] }));
+const world = vi.hoisted(() => ({ answer: {} as Record<string, unknown>, saved: [] as unknown[][], refuse: undefined as unknown }));
 const read = (name: string) => async () => structuredClone(world.answer[name]);
-const write = (name: string) => async (...a: unknown[]) => { world.saved.push([name, ...a]); return structuredClone(world.answer[name]); };
+const write = (name: string) => async (...a: unknown[]) => { world.saved.push([name, ...a]); if (world.refuse) { const e = world.refuse; world.refuse = undefined; throw e; } return structuredClone(world.answer[name]); };
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   policies: read("policies"), saveDraftPolicy: write("saveDraft"), publishPolicy: write("publish"),
@@ -27,6 +27,8 @@ const { Policies } = await import("./sections/Policies");
 const { SsoSection } = await import("./sections/Governance");
 const { IdentityGroupsSection } = await import("./sections/IdentityGroups");
 const { FederationSettings } = await import("./sections/FederationSettings");
+
+const { ToastHost } = await import("./kitx");
 
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => { world.saved = []; });
@@ -129,6 +131,40 @@ it("group mappings keep a row that is being written, and say when a teammate cha
   await changed();
   expect(box("Provider group").value).toBe("engineering");
   expect(root.textContent).toContain("A teammate changed the saved mappings");
+});
+
+/** What the portal answers when a teammate saved first (docs/PORTAL_API.md § Two people in one form). */
+const first = (conflicts: object) => ({ code: "conflict", status: 409, message: "A teammate changed it.", detail: { reason: "field_conflict", field: Object.keys(conflicts)[0], conflicts } });
+it("single sign-on that a teammate saved first is not written over: it is shown, and what was typed is still here", async () => {
+  world.answer.sso = sso();
+  await open(<><SsoSection editable /><ToastHost /></>);
+  await type("Client ID", "mini-two");
+  world.answer.sso = sso({ clientId: "mini-three", issuer: "https://new.acme.test" });
+  world.refuse = first({ clientId: "mini-three" });
+  await press("Save single sign-on");
+  expect(world.saved[0]).toEqual(["putSso", "acme", expect.objectContaining({ clientId: "mini-two" }), expect.objectContaining({ clientId: "mini", issuer: "https://login.acme.test" })]);
+  expect(document.body.textContent).toContain("Not saved: a teammate saved a change first.");
+  expect(root.textContent).toContain("Client ID: mini-three");
+  expect([box("Client ID").value, box("Issuer URL").value]).toEqual(["mini-two", "https://new.acme.test"]);
+  // Seen: the next one is made from theirs.
+  world.answer.putSso = sso({ clientId: "mini-two", issuer: "https://new.acme.test" });
+  await press("Save single sign-on");
+  expect(world.saved[1]![3]).toEqual(expect.objectContaining({ clientId: "mini-three", issuer: "https://new.acme.test" }));
+});
+
+it("group mappings that a teammate saved first are not written over, and what was typed is still here", async () => {
+  const mapped = (role: string) => [{ group: "eng", workspaceId: "ws1", role }];
+  world.answer.mappings = mapped("member");
+  await open(<IdentityGroupsSection editable />);
+  await type("Provider group", "engineering");
+  world.answer.mappings = mapped("viewer");
+  world.refuse = first({ mappings: mapped("viewer") });
+  await press("Save mappings");
+  expect(world.saved[0]).toEqual(["putMappings", "acme", [{ group: "engineering", workspaceId: "ws1", role: "member" }], "acct", mapped("member")]);
+  expect(box("Provider group").value).toBe("engineering");
+  expect(root.textContent).toContain("A teammate changed the saved mappings");
+  await press("Save mappings");
+  expect(world.saved[1]!.at(-1)).toEqual(mapped("viewer"));
 });
 
 const federation = (allow: string[], updatedAt: number, deny: string[] = []) => ({ portal: { enabled: true, host: "acme.test" }, policy: { enabled: true, allow, deny, updatedAt }, canEdit: true });

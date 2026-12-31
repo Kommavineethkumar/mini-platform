@@ -112,7 +112,8 @@ pub fn get_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<V
     Ok(json!({"mappings": load::<Mapping>(tx, "mappings", &org.id)?}))
 }
 
-/// `PUT …/idp/mappings {mappings: [{group, workspaceId, role}]}`: replaces the whole list.
+/// `PUT …/idp/mappings {mappings: [{group, workspaceId, role}], base?}`: replaces the whole list. `base.mappings` is the list
+/// it was made from: with another one saved by now, nothing is written.
 pub fn put_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -135,6 +136,8 @@ pub fn put_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) ->
         }
         clean.push(Mapping { group, ..m });
     }
+    let saved = json!(load::<Mapping>(tx, "mappings", &org.id)?);
+    super::still_as_shown(body.get("base"), "the group mappings", [("mappings", Some(json!(clean)), saved)])?;
     save(tx, "mappings", &org.id, &clean)?;
     audit(tx, Some(&org.id), Some(user), "idp.mappings", "org", &org.id, json!({"count": clean.len()}))?;
     Ok(json!({"mappings": clean}))
