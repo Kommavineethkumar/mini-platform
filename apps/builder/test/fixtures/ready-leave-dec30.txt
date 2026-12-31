@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head><style data-mini-style="board #0e7490 regular sans soft">
+body{--accent:#0e7490;--on-accent:#ffffff;--accent-soft:#d9f3fe;--accent-lit:#1e7d99;--accent-light:#baeafd;--accent-near:#d8e5ff;--accent-mid:#56cbf1;--accent-strong:#179ec3;--accent-deep:#00566c;--page:#f1f9fc;--card:#ffffff;--border:#e0eaed;--soft-shade:#00566c;--soft-raised:#ffffff;--page-max:1200px;--pad:32px;--gap:20px;--panel-pad:20px;--row-pad:12px;--control:36px;--field:40px;--r-panel:26px;--r-control:14px;--r-field:14px;--r-tag:999px;--panel-pad:22px;--control:38px;--field:42px}
+:root.dark body,:root[data-theme="dark"] body{--accent:#62b8d6;--on-accent:#18181b;--accent-soft:#0f353f;--accent-lit:#76cbea;--accent-light:#084759;--accent-near:#2d3c5d;--accent-mid:#0f81a0;--accent-strong:#07afd9;--accent-deep:#b0e0f3;--page:#0b1012;--card:#171e20;--border:#283236;--soft-shade:#000000;--soft-shine:7%;--soft-raised:#084759}
+@media (prefers-color-scheme:dark){:root:not(.light):not([data-theme="light"]) body{--accent:#62b8d6;--on-accent:#18181b;--accent-soft:#0f353f;--accent-lit:#76cbea;--accent-light:#084759;--accent-near:#2d3c5d;--accent-mid:#0f81a0;--accent-strong:#07afd9;--accent-deep:#b0e0f3;--page:#0b1012;--card:#171e20;--border:#283236;--soft-shade:#000000;--soft-shine:7%;--soft-raised:#084759}}
+</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team leave</title>
+<style>
+/* tint() in the script sets --hue, a place on the colour wheel. */
+.tint {
+  --dot: oklch(.65 calc(.15 * var(--chroma, 1)) var(--hue));
+  --fill: color-mix(in oklab, var(--dot) 16%, var(--card));
+  --ink: color-mix(in oklab, oklch(.55 calc(.15 * var(--chroma, 1)) var(--hue)) 58%, var(--text));
+  --soft: linear-gradient(145deg, oklch(from var(--fill) calc(l + .035) c h), oklch(from var(--fill) calc(l - .045) c h));
+}
+.tag.tint, .field.tint, .mk-item.tint { background-color: var(--fill); color: var(--ink); }
+.field.tint { border-color: transparent; font-weight: 600; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+.face, .mark, .ring, .leaf { position: relative; flex: none; display: inline-grid; place-items: center; align-content: center; width: var(--size, 38px); height: var(--size, 38px); font-size: calc(var(--size, 38px) * .36); font-weight: 600; line-height: 1; }
+.face, .mark { background: var(--fill); background-image: var(--soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dot) 14%, transparent), 0 2px 5px color-mix(in oklab, var(--dot) 16%, transparent); }
+.nobody { border: 1.5px dashed color-mix(in srgb, var(--muted) 60%, transparent); background: none; }
+.face { border-radius: 50%; }
+.faces { display: inline-flex; align-items: center; --size: 26px; }
+.faces .face { box-shadow: 0 0 0 2px var(--card); }
+.faces > * + * { margin-inline-start: -6px; }
+.faces > .sub { margin-inline-start: 4px; }
+.leaf { gap: 2px; border-radius: var(--r-field, 10px); background: color-mix(in srgb, var(--text) 6%, var(--card)); }
+.leaf span { color: var(--muted); font-size: 10px; }
+.leaf strong { font-size: 16px; }
+.leaf.now { background: var(--accent-soft); color: var(--accent); }
+.leaf.hot { background: color-mix(in srgb, var(--danger) 12%, var(--card)); }
+.leaf:is(.now, .hot) span { color: inherit; }
+.leaf.nobody { background: none; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 8px; list-style: none; }
+.week li { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 92px; padding: 8px 2px; border-radius: var(--r-field, 10px); }
+.week .now { background: var(--accent-soft); }
+.week .now > :is(.sub, strong) { color: var(--accent); }
+.week strong { font-size: 17px; line-height: 1.2; }
+.week .faces { margin-top: 4px; }
+.week + .bar { margin-top: 12px; }
+@media (max-width: 640px) { .week .faces { display: grid; gap: 2px; justify-items: center; } .week .faces > * { margin: 0; } }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* A line of a list: the whole line opens the record. */
+.row { position: relative; min-height: 52px; }
+/* Beside an open record a list is narrow: what stands behind a name goes under it. */
+.row:has(> .open) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+li.row:not([aria-current]):hover { background: none; }
+.open { flex: 1 1 9em; min-width: 0; min-height: 28px; display: grid; gap: 2px; align-content: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.open::after { content: ""; position: absolute; inset: 0 -10px; border-radius: var(--r-field, 10px); }
+.open:hover::after { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.open:focus-visible { outline: none; }
+.open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.name { font-weight: 500; }
+.name, .open .sub, #record-name, .facts dd, .button.link, .long { overflow-wrap: anywhere; }
+.open .sub:empty { display: none; }
+.ends { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; }
+.due { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hot { color: var(--danger); }
+.tag { white-space: nowrap; }
+.tag.hot { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.tag.wait { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); }
+.tag.calm { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }
+[type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
+[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.rows { padding-block: 6px; }
+.part-name { --size: 24px; display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 14px 0 2px; font-size: 13px; }
+/* People and things as cards, side by side. */
+.rows:has(.cards) { padding: 0; border: 0; background: none; box-shadow: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 12px; }
+.cards > .row { flex-wrap: wrap; align-content: start; gap: 12px; padding: 14px; border: 1px solid transparent; border-radius: var(--r-panel, 14px); background: var(--card); box-shadow: 0 6px 20px -12px var(--soft-shade); }
+.cards > li.row:hover { border-color: var(--accent-mid); background: var(--card); }
+.cards > .row[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cards .open::after { inset: 0; border-radius: inherit; background: none; }
+.cards .ends { flex: 1 0 100%; justify-content: space-between; margin-top: auto; }
+
+/* What stands above a list. */
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+select.field { padding-inline-end: 32px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-position: right 17px center, right 12px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.toolbar select.field { width: auto; max-width: 100%; }
+.none { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); }
+.examples { color: var(--muted); font-size: 13px; }
+.empty > [data-add] { margin-top: 8px; }
+.sweep { justify-self: start; }
+[data-mini-team]:empty { display: none; }
+
+/* A record's own page. */
+#record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+#back { justify-self: start; margin-inline-start: -10px; }
+#record-name { font-size: 22px; }
+#record-lead { display: grid; margin-inline-end: 6px; --size: 48px; }
+#record-lead:empty, #record-why:empty, #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
+/* What to do next with the open record stands in one line with its other buttons, as tall as they are. */
+@media not (pointer: coarse) { #record-quick .mini-quick button { min-height: 36px; padding-inline: 12px 14px; font-size: calc(14px * var(--text-scale, 1)); } }
+.result { align-content: start; }
+.panel > h2:has(+ .chart) { margin-bottom: 12px; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.record-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap, 20px); align-items: start; }
+.record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.facts { display: grid; align-items: baseline; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; }
+.small { font-size: 13px; }
+.long { margin-top: 4px; white-space: pre-wrap; }
+.record-body > #record-lists:not(:empty) + #notes { grid-column: 1 / -1; }
+#note-form { display: grid; gap: 8px; }
+#note-form .button { justify-self: end; }
+#editor { width: min(560px, calc(100vw - 32px)); }
+#editor-form { display: grid; gap: 18px; }
+#editor-form > .toolbar > .grow, .mk-bar > .grow { flex-basis: 0; min-width: 0; }
+#editor-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* A wide window: the list stays, with the open record beside it. */
+@media (min-width: 940px) {
+  .page.beside { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; max-width: max(var(--page-max), 1200px); }
+  .beside > * { grid-column: 1 / -1; }
+  .beside > section[data-tab] { grid-column: 1; }
+  .beside > #record { grid-column: 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); margin: -4px -12px -24px; padding: 4px 12px 24px; overflow-y: auto; }
+  .beside #back { justify-self: end; margin: 0 0 -8px; }
+  .beside #back svg { display: none; }
+}
+/* A small window: names and the search get a line of their own. */
+@media (max-width: 640px) {
+  #record > header > .grow, .bar > .grow { flex-basis: 100%; }
+  #record-lead:not(:empty) + .grow { flex-basis: calc(100% - 72px); }
+  .list:not(.cards) > .row > .ends { max-width: 120px; min-width: min-content; }
+  .bar > select.field { flex: 1; }
+  .result strong { font-size: 22px; white-space: nowrap; }
+}
+</style>
+<style data-mini-bridge>
+:root,:root.dark,:root[data-theme="dark"],:root:not(.light){--page:var(--ground)!important;--card:var(--raised)!important;--border:var(--hair)!important;--text:var(--ink)!important;--accent-soft:color-mix(in srgb,var(--accent) 12%,transparent)!important}
+body{font-family:var(--font)!important}
+</style></head>
+<body>
+<main class="page">
+  <header class="toolbar">
+    <div class="grow"><h1>Team leave</h1><p class="sub" id="headline"></p></div>
+    <button class="button primary" type="button" id="add">New time off</button>
+  </header>
+  <div data-mini-team></div>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="week" aria-selected="true">This week</button>
+    <button type="button" role="tab" data-view="calendar" aria-selected="false">Month</button>
+    <button type="button" role="tab" data-view="people" aria-selected="false">People</button>
+    <button type="button" role="tab" data-view="all" aria-selected="false">All time off</button>
+  </nav>
+  <p class="examples" id="examples" hidden>These are examples, so you can look around. They go when you add something of your own.</p>
+  <section data-tab="week" id="week">
+    <div id="week-top"></div>
+    <div class="toolbar bar" id="week-bar">
+      <input class="field grow" type="search" aria-label="Search" placeholder="Search">
+    </div>
+    <div class="panel rows" id="week-list"></div>
+    <div class="panel empty" id="week-empty" hidden><svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg><h2>Everyone is in this week</h2><p>Time off shows here while it lasts.</p><button class="button primary" type="button" data-add hidden></button></div>
+    <p class="panel none" id="week-none" hidden>Nothing fits that. <button class="button" type="button" id="week-clear">Show all</button></p>
+  </section>
+  <section data-tab="calendar" id="calendar" hidden>
+    <div class="panel" id="calendar-month"></div>
+  </section>
+  <section data-tab="people" id="people" hidden>
+    <div class="toolbar bar" id="people-bar">
+      <input class="field grow" type="search" aria-label="Search" placeholder="Search">
+    </div>
+    <div class="panel rows" id="people-list"></div>
+    <div class="panel empty" id="people-empty" hidden><svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg><h2>No people yet</h2><p>Add each person with the days they have for the year.</p><button class="button primary" type="button" data-add hidden></button></div>
+    <p class="panel none" id="people-none" hidden>Nothing fits that. <button class="button" type="button" id="people-clear">Show all</button></p>
+  </section>
+  <section data-tab="all" id="all" hidden>
+    <div class="toolbar bar" id="all-bar">
+      <input class="field grow" type="search" aria-label="Search" placeholder="Search">
+      <select class="field" data-filter="Person" aria-label="Person"></select>
+      <select class="field" data-filter="Answer" aria-label="Answer"></select>
+    </div>
+    <div class="panel rows" id="all-list"></div>
+    <div class="panel empty" id="all-empty" hidden><svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg><h2>No time off yet</h2><p>Add the first one, for a person and its first and last day.</p><button class="button primary" type="button" data-add hidden></button></div>
+    <p class="panel none" id="all-none" hidden>Nothing fits that. <button class="button" type="button" id="all-clear">Show all</button></p>
+  </section>
+  <!-- The page of one record, filled in by drawRecord(). -->
+  <section id="record" hidden>
+    <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg><span id="back-to">Back</span></button>
+    <header class="toolbar">
+      <span id="record-lead"></span>
+      <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p><p class="sub" id="record-due"></p></div>
+      <div class="toolbar"><div class="toolbar" id="record-quick"></div>
+      <button class="button" type="button" id="record-open"></button><button class="button" type="button" id="record-hand">Hand over…</button>
+      <button class="button" type="button" id="record-history">History</button>
+      <button class="button" type="button" id="record-remind">Reminders…</button>
+      <button class="button" type="button" id="record-edit">Edit</button></div>
+    </header>
+    <div class="figures" id="record-figures"></div>
+    <div id="record-steps"></div>
+    <div class="record-body">
+      <div class="panel" id="record-facts"></div>
+      <div id="record-lists"></div>
+    </div>
+  </section>
+</main>
+<!-- The form for adding and editing. Its fields come from the tables below. -->
+<dialog class="dialog" id="editor" aria-labelledby="editor-name">
+  <form id="editor-form">
+    <div><h2 id="editor-name"></h2><p class="sub" id="editor-why"></p></div>
+    <fieldset id="editor-fields"></fieldset>
+    <div class="toolbar">
+      <button class="button danger" type="button" id="editor-remove">Remove</button>
+      <span class="grow"></span>
+      <button class="button quiet" type="button" id="editor-cancel">Cancel</button>
+      <button class="button primary" id="editor-save">Save</button>
+    </div>
+  </form>
+</dialog>
+<script type="application/json" data-mini-tables>
+{
+  "people": { "one": "person", "many": "people", "title": "name",
+    "fields": { "name": "text!", "daysAYear": "number", "notes": "long" } },
+  "leave": { "one": "time off", "many": "time off", "title": "what",
+    "fields": { "person": "link!: people", "what": "text", "from": "date!", "until": "date!", "answer": "choice: Asked | Agreed" } }
+}
+</script>
+<script>
+// ---- Small parts ----
+const $ = (id) => document.getElementById(id);
+
+/** An element with a class and what is in it: make("p", "sub", "Nothing yet"). */
+function make(tag, name, ...inside) {
+  const el = document.createElement(tag);
+  if (name) el.className = name;
+  el.append(...inside.filter((x) => x !== null && x !== undefined && x !== ""));
+  return el;
+}
+function button(words, name, press) {
+  const el = make("button", `button ${name}`, words);
+  el.type = "button";
+  el.addEventListener("click", press);
+  return el;
+}
+const capital = (words) => words.charAt(0).toUpperCase() + words.slice(1);
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const short = (words) => (words.length > 48 ? `${words.slice(0, 47).trimEnd()}…` : words);
+/** The parts that say something, on one line. */
+const line = (...parts) => parts.filter(Boolean).join(" · ");
+const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} and ${all.length - 2} more` : all.join(by));
+
+/** What a table keeps now: kinds, a choice's words, names of fields, how one is shown. tableFields() is Mini's. */
+const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
+
+// Dates are kept as "2026-03-31".
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => inDays(0);
+const asDate = (date) => new Date(`${date}T12:00`);
+const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+function dateWords(date) {
+  if (!date) return "";
+  const year = Math.abs(daysTo(date)) < 180 ? undefined : "numeric";
+  return written(asDate(date), { day: "numeric", month: "short", year });
+}
+/** "Today", "Tomorrow", "Friday", or the date when it is further away. */
+function nearWords(date) {
+  if (!date) return "";
+  const n = daysTo(date);
+  if (n >= -1 && n <= 1) return ["Yesterday", "Today", "Tomorrow"][n + 1];
+  return n > 1 && n < 7 ? written(asDate(date), { weekday: "long" }) : dateWords(date);
+}
+/** The heading a date goes under. */
+function dueGroup(date) {
+  if (!date) return "No date";
+  const n = daysTo(date);
+  return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
+}
+/** One line of the widget. Its date stays right while the app is closed. */
+const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
+const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
+const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
+const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
+
+// ---- What this app keeps, and how each thing looks ----
+
+// The tables and their fields are declared above (data-mini-tables). Keep "labels", "hidden", "was" and "added" there: the person's changes
+
+// to the fields. A name in "hidden" is taken. A new field goes there and in PAGES.
+
+const TABLES = {
+  people: mini.table("people"),
+  leave: mini.table("leave"),
+};
+
+const MAIN = "leave";
+
+// One and many of each, and the field that names it.
+const WORDS = { people: { one: "person", a: "a person", many: "people", title: "name" }, leave: { one: "time off", many: "time off", title: "what" } };
+
+// What this app works out.
+/** The day that many working days from today, for the examples. */
+function inWorkdays(n) {
+  let day = 0;
+  for (let left = Math.abs(n); left > 0;) if (asDate(inDays(day += Math.sign(n))).getDay() % 6) left -= 1;
+  return inDays(day);
+}
+const isAway = (r) => r.from <= today() && r.until >= today();
+/** Monday to Friday, both ends counted. With a year, only the days in that year. */
+function workdays({ from, until }, year = "") {
+  const all = [];
+  for (const d = asDate(from), last = asDate(until); d <= last; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && dayOf(d).startsWith(year)) all.push(dayOf(d));
+  return all;
+}
+/** The working days a person has booked this year: all of them, or only the ones with this answer. A day that two bookings have in common is one day. */
+const daysOff = (person, answer) => new Set(linked("leave", "person", person).filter((r) => !answer || r.answer === answer).flatMap((r) => workdays(r, today().slice(0, 4)))).size;
+const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : `${dateWords(r.from)} to ${dateWords(r.until)}`);
+
+// A record in a list: its picture (lead), second line, label, due date, and what ticking it changes.
+const SHOW = {
+  people: {
+    lead: (r) => face(r.name),
+    sub: (r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`),
+    tag: (r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : ""),
+  },
+  leave: {
+    lead: (r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person))),
+    title: (r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person"),
+    sub: (r, from) => line(spanWords(r), count(workdays(r).length, "day", "days"), from !== "people" && r.what),
+    tag: (r) => r.answer,
+  },
+};
+
+const TONES = {};
+
+// A word's colour, 0 to 359 on the wheel; null is grey. Any other has the accent, or as TONES says.
+const HUES = { Asked: 75, Agreed: 150, Away: 300 };
+
+// The views, in the order of their tabs.
+const VIEWS = {
+  week: {
+    kind: "list",
+    table: "leave",
+    top: () => rows("leave").length > 0 && weekStrip((date) => (asDate(date).getDay() % 6 ? rows("leave").filter((r) => r.from <= date && r.until >= date).map((r) => nameOf("people", r.person)) : []), "Nobody is away"),
+    keep: (r) => r.until >= today() && r.from <= inDays(6),
+    search: (r) => [nameOf("people", r.person), r.what],
+    sort: byDate("from"),
+    group: (r) => (r.from <= today() ? "Away today" : "Next 7 days"),
+  },
+  calendar: {
+    kind: "month",
+    table: "leave",
+    date: "from",
+    end: "until",
+    tint: (r) => nameOf("people", r.person),
+    day: (date) => ({ from: date, until: date }),
+  },
+  people: { kind: "list", cards: true, table: "people", search: (r) => [r.name, r.notes], sort: byName("name") },
+  all: {
+    kind: "list",
+    table: "leave",
+    search: (r) => [nameOf("people", r.person), r.what],
+    sort: (a, b) => (a.until < today()) - (b.until < today()) || byDate("from")(a, b),
+    group: (r) => (r.until < today() ? "Over" : "Now and coming"),
+    filters: { Person: (r) => nameOf("people", r.person), Answer: "answer" },
+  },
+};
+
+// A record's page. A table that is not here opens in the form.
+const PAGES = {
+  people: {
+    figures: (r) => [
+          ...(r.daysAYear === null ? [] : [["Days left", r.daysAYear - daysOff(r.id), `of ${r.daysAYear} this year`]]),
+          ["Agreed", daysOff(r.id, "Agreed"), "days this year"],
+          ["Asked for", daysOff(r.id, "Asked"), "days this year"],
+        ],
+    facts: ["daysAYear"],
+    texts: ["notes"],
+    lists: [{ table: "leave", by: "person", sort: newestFirst("from"), empty: "No time off yet." }],
+  },
+};
+
+// By table: what a new record starts with, what is wrong, what else changes.
+const FRESH = { leave: () => ({ from: today(), until: today() }), people: () => ({ daysAYear: 25 }) };
+
+const CHECK = {
+  leave: (v) => (v.until < v.from ? "The last day is before the first day." : asDate(v.until) - asDate(v.from) > 366 * 86400000 ? "That is more than a year. Check the dates." : ""),
+};
+
+const AFTER = {};
+
+// What has to be there first, and the field that points at it.
+const FIRST = { leave: { table: "people", by: "person" } };
+
+/** The line under the app's name. */
+const headline = () => {
+  const away = rows("leave").filter(isAway).map((r) => nameOf("people", r.person));
+  return away.length ? `Away today: ${few(away)}` : "Nobody is away today";
+};
+
+/** What the widget shows, from the person's own records: own("leave"). */
+const widget = (own) => {
+  // The days are written out, so the widget stays right when the app is not opened for a while.
+  const next = own("leave").filter((r) => r.until >= today()).sort(byDate("from"));
+  return next.length
+    ? { label: "Away now and next", items: next.map((r) => ({ title: nameOf("people", r.person), subtitle: spanWords(r), ...(r.answer === "Asked" ? { badge: "Asked" } : {}) })) }
+    : { label: "Away now and next", value: "Nobody", caption: "No time off is coming" };
+};
+
+// ---- Records ----
+/** A table is read once for each drawing. */
+const { once, whileRead } = readsOnce();
+const rows = (table) => [...once(table === withOld ? `all ${table}` : table, () => [...TABLES[table].all(), ...(table === withOld ? TABLES[table].archived() : [])])];
+/** The table a summary counts the archived ones of, while it is drawn. */
+let withOld = "";
+/** Records that belong to one: linked("tasks", "project", id). */
+const linked = (table, field, id) => [...(once(`${table} ${field} ${table === withOld}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
+function nameOf(table, id) {
+  return id ? once(`the ${table} ${id}`, () => TABLES[table].get(id)?.[WORDS[table].title] ?? "") : "";
+}
+function titleOf(table, r, from) {
+  const show = SHOW[table];
+  return (show.title ? show.title(r, from) : r[WORDS[table].title]) || `Untitled ${WORDS[table].one}`;
+}
+/** Every different value of a field, for a filter. */
+const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+/** Saves a change, and what goes with it (AFTER). */
+function change(table, id, values, opened) {
+  return TABLES[table].update(id, { ...values, ...AFTER[table]?.(values, TABLES[table].get(id) || {}) }, opened);
+}
+/** Removes a record and what belongs to it. Mini says first what goes and what stays without it. Undo puts all of it back. */
+function remove(table, id) {
+  const name = short(titleOf(table, TABLES[table].get(id)));
+  mini.removeRecord(table, id, (undo) => {
+    if (page && page.id === id) page = null;
+    undoToast(`Removed ${name}`, undo);
+  }, Object.values(PAGES).flatMap((p) => p.lists || []).map((l) => [l.table, l.by]));
+}
+function tick(table, r) {
+  const { done: over, tick: next, tickWord } = SHOW[table], was = over(r), values = next(r), check = CHECK[table], wrong = check && !check(r, r.id) && check({ ...r, ...values }, r.id);
+  if (wrong) { draw(); return undoToast(wrong); }
+  const done = [[TABLES[table].get(r.id), change(table, r.id, values)]];
+  if (!was) ticked(table, done, short(titleOf(table, r)));
+  // A day that goes with it would not come back with another tick.
+  else if (Object.values(values).includes(null)) ticked(table, done, short(titleOf(table, r)), `Not ${tickWord.toLowerCase()}`);
+}
+/** Says so, with Undo of [[before, after]]. */
+function ticked(table, done, what, word = SHOW[table].tickWord) {
+  undoToast(`${word}: ${what}`, () => {
+    if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
+  });
+}
+
+// ---- Colours and pictures ----
+const tint = tintsBy(HUES);
+/** The words beside it say the same. */
+const unread = (el) => { el.setAttribute("aria-hidden", "true"); return el; };
+/** A person as a circle with their initials, or an empty one. */
+function face(name) {
+  const words = (name || "").replace(/^the /i, "").split(/[\s,&]+/).filter((w) => /^\p{L}/u.test(w));
+  if (!words.length) return unread(make("span", "face nobody"));
+  return unread(tint(make("span", "face", [...new Set([words[0], words[words.length - 1]])].map((w) => [...w][0].toUpperCase()).join("")), name));
+}
+/** A few people side by side, and how many more. */
+const faces = (names, most = 3) => make("span", "faces", ...names.slice(0, most).map(face), names.length > most ? unread(make("span", "sub", `+${names.length - most}`)) : null);
+/** A word's picture, before it as a heading. `plain`: its colour alone. */
+const sign = (words, plain) => Object.hasOwn(HUES, words) ? unread(tint(make("span", "dot"), words)) : null;
+/** A date as a leaf of a calendar. */
+function leaf(date, late) {
+  if (!date) return unread(make("span", "leaf nobody"));
+  const el = make("span", `leaf${late ? " hot" : date === today() ? " now" : ""}`, make("span", "", written(asDate(date), { month: "short" })), make("strong", "digits", String(asDate(date).getDate())));
+  el.title = dateWords(date);
+  return el;
+}
+/** Seven days from today, with who is on each. */
+const weekStrip = (of, nobody) => make("ol", "panel week", ...Array.from({ length: 7 }, (_, i) => {
+  const date = inDays(i), names = of(date), words = names.map((x) => x || "Nobody yet").join(", ") || nobody;
+  const el = make("li", i ? "" : "now", make("span", "sub", asDate(date).toLocaleDateString(undefined, { weekday: "short" })), make("strong", "digits", String(asDate(date).getDate())), names.length ? faces(names, 2) : null, make("span", "unseen", words));
+  el.title = words;
+  return el;
+}));
+
+// ---- One record in a list ----
+const tag = (words) => (words ? tint(make("span", `tag ${TONES[words] || ""}`, words), words, true) : null);
+function dueTag(date, done) {
+  if (!date) return null;
+  const late = !done && daysTo(date) < 0;
+  const el = make("span", late ? "due hot" : "due", late ? `${count(-daysTo(date), "day", "days")} late` : nearWords(date));
+  el.title = dateWords(date);
+  return el;
+}
+/** What people do most, by Mini. */
+const quick = (table, r, o) => mini.quick(table, r, { change: (...x) => change(table, ...x), ...o });
+/** A record as a row. `from`: the table whose page it stands on. */
+function row(table, r, from) {
+  const show = SHOW[table], ticks = show.tick, done = show.done ? show.done(r) : false;
+  const li = make("li", `item row${done ? " done" : ""}${show.words ? " words" : ""}`);
+  if (ticks) {
+    const box = make("input", "tick");
+    box.type = "checkbox";
+    box.checked = done;
+    box.disabled = !mini.can("edit", table, r.id);
+    box.dataset.key = `tick ${r.id}`;
+    box.setAttribute("aria-label", `${show.tickWord}: ${titleOf(table, r, from)}`);
+    box.title = show.tickWord;
+    box.addEventListener("change", () => tick(table, r));
+    li.append(make("label", "tick-box", box));
+  }
+  // In front, or at the end where there is a box to tick.
+  const lead = show.lead?.(r, from);
+  if (lead && !ticks) li.append(lead);
+  if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r))));
+  open.type = "button";
+  open.dataset.key = `open ${r.id}`;
+  open.addEventListener("click", () => openRecord(table, r.id));
+  li.append(open);
+  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r)), ticks && lead].filter(Boolean);
+  if (side.length) li.append(make("span", "ends", ...side)); li.append(quick(table, r, ticks && { skip: ["done"] }));
+  return li;
+}
+/** Rows, under headings by `group`. `all`: what the headings count. */
+function list(table, records, { group, from, cards, all = records } = {}) {
+  const by = group || (() => ""), every = partsBy(all, by);
+  return [...partsBy(records, by)].map(([name, some]) => make("section", "part",
+    name ? make("h2", name === "Late" ? "part-name hot" : "part-name", sign(name, SHOW[table].lead), name, make("span", "sub", every.get(name).length)) : null,
+    make("ul", cards ? "list cards" : "list", ...some.map((r) => row(table, r, from)))));
+}
+
+// ---- Examples ----
+// They show until the person adds a record of their own; never saved.
+TABLES.people.examples([
+  { id: "a1", name: "Aroha Williams", daysAYear: 25 },
+  { id: "a2", name: "Elif Yilmaz", daysAYear: 25 },
+  { id: "a3", name: "Kwame Mensah", daysAYear: 28, notes: "Three days came over from last year." },
+  { id: "a4", name: "Mateo Silva", daysAYear: 20, notes: "Works Monday to Thursday." },
+  { id: "a5", name: "Priya Nair", daysAYear: 25 },
+]);
+TABLES.leave.examples([
+  { person: "a2", from: inWorkdays(-1), until: inWorkdays(2), what: "Family visit", answer: "Agreed" },
+  { person: "a4", from: inWorkdays(3), until: inWorkdays(3), what: "Moving house", answer: "Agreed" },
+  { person: "a1", from: inWorkdays(8), until: inWorkdays(14), what: "Holiday", answer: "Asked" },
+  { person: "a5", from: inWorkdays(11), until: inWorkdays(12), what: "Long weekend", answer: "Agreed" },
+  { person: "a3", from: inWorkdays(-16), until: inWorkdays(-12), what: "Holiday", answer: "Agreed" },
+]);
+
+// ---- Views ----
+let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
+/** The record whose own page is open: { table, id }. */
+let page = null;
+/** Whether an open record stands beside its list, in a wide window. */
+const beside = () => !!page && document.body.clientWidth >= (VIEWS[view].kind === "list" ? 940 : 1180);
+/** The page that was open when its table went, as in sharing. */
+let wasAt = null;
+/** The button's own words, for a view of its records. */
+const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
+const DRAW = { list: drawList, month: drawMonth };
+
+/** A filter goes by a field or by a function. */
+const filterOf = (by) => (typeof by === "string" ? (r) => r[by] : by);
+/** What is typed and picked above a list. */
+const asked = {};
+/** A long list, a part at a time. */
+function firstOf(key, table, records, how) {
+  const now = (asked[key] ||= {}), left = records.length - (now.most ||= 100);
+  const more = left > 0 ? [button(`Show ${Math.min(left, 100)} more of ${left}`, "", () => { now.most += 100; redraw(); })] : [];
+  if (more[0]) more[0].dataset.key = `more ${table}`;
+  return [...list(table, records.slice(0, now.most), { ...how, all: records }), ...more];
+}
+function drawList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
+  const bar = $(`${name}-bar`);
+  now.views.sync();
+  for (const [words, by] of Object.entries(v.filters || {})) {
+    const select = bar.querySelector(`[data-filter="${words}"]`);
+    const of = filterOf(by);
+    const order = v.order?.[words] || keeps(v.table).words(by);
+    const values = order ? [...order.filter((x) => all.some((r) => of(r) === x)), ...valuesOf(all, of).filter((x) => !order.includes(x))] : valuesOf(all, of);
+    const name = keeps(v.table).renamed(by) || (by === words ? keeps(v.table).label(by) : words);
+    select.setAttribute("aria-label", name);
+    if (!values.includes(now.picks[words])) now.picks[words] = "";
+    select.replaceChildren(new Option(`Any ${name.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
+    select.value = now.picks[words];
+    select.hidden = values.length < 2;
+  }
+  bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search
+  const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
+  const found = now.views.order(all
+    .filter((r) => (!typed.length || holds(r)) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
+    .sort(v.sort), v.group);
+  now.views.shown(found);
+  const box = $(`${name}-list`);
+  box.hidden = found.length === 0;
+  box.replaceChildren(...firstOf(name, v.table, found, { group: now.views.group(v.group), cards: v.cards }));
+  $(`${name}-empty`).hidden = all.length > 0;
+  now.views.dress(box);
+  $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
+}
+function startList(name, v) {
+  const now = (asked[name] ||= { text: "", picks: {} });
+  const bar = $(`${name}-bar`);
+  for (const field of keeps(v.table).addedChoices) {
+    v.filters = { ...v.filters, [field]: field };
+    const select = make("select", "field");
+    select.dataset.filter = field;
+    bar.append(select);
+  }
+  for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; redraw(); });
+  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw: () => redraw() }); // Mini's
+  $(`${name}-clear`).addEventListener("click", () => { now.views.leave(); draw(); bar.querySelector("input").focus(); });
+}
+let monthShown = today().slice(0, 7);
+function drawMonth(name, v) {
+  const box = $(`${name}-month`);
+  month(box, {
+    records: rows(v.table).filter((r) => !v.keep || v.keep(r)), date: v.date, end: v.end, title: (r) => titleOf(v.table, r), at: monthShown,
+    onOpen: (id) => openRecord(v.table, id),
+    onDay: mini.can("add", v.table) && ((date) => edit(v.table, null, v.day(date))),
+    onMove: (id, values) => {
+      const wrong = CHECK[v.table]?.({ ...TABLES[v.table].get(id), ...values }, id);
+      if (wrong) undoToast(wrong);
+      return !wrong && change(v.table, id, values);
+    },
+    fixed: (r) => !mini.can("edit", v.table, r.id),
+    onMonth: (m) => { monthShown = m; draw(); },
+  });
+  if (!v.tint) return;
+  box.onclick = () => { for (const el of box.querySelectorAll('.mk-item[data-k^="i:"]')) tint(el, v.tint(TABLES[v.table].get(el.dataset.k.split(":").slice(2).join(":")) || {}) || ""); };
+  box.onclick();
+}
+const figure = ([words, value, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "digits", String(value)), note ? make("span", "sub", note) : null);
+
+// ---- A record's own page ----
+function openRecord(table, id) {
+  if (!PAGES[table]) return edit(table, id);
+  page = { table, id };
+  wasAt = null;
+  draw();
+  if (beside()) return; // the list stays as it is
+  scrollTo(0, 0);
+  $("back").focus({ preventScroll: true });
+}
+/** Pressed in Mini's search. With a form open, Mini shows it. */
+mini.onOpen((r, table) => {
+  if ($("editor").open) return false;
+  // Else it is on the page it belongs to.
+  const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
+  openRecord(...(on[0] || [table, r.id]));
+});
+function drawRecord() {
+  const { table, id } = page;
+  const r = TABLES[table].get(id);
+  const about = PAGES[table];
+  $("back-to").textContent = beside() ? "Close" : document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
+  $("record-name").textContent = titleOf(table, r);
+  $("record-sub").textContent = about.sub ? about.sub(r) : "";
+  $("record-lead").replaceChildren(...[SHOW[table].lead?.(r, "page")].filter(Boolean));
+  // The choices people change most; the rest is under Edit.
+  $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
+    const options = keeps(table).words(field);
+    if (!options.includes(r[field])) options.push(r[field]);
+    const select = make("select", "field", ...options.map((x) => new Option(x, x)));
+    select.value = r[field];
+    select.title = keeps(table).label(field);
+    select.setAttribute("aria-label", keeps(table).label(field));
+    select.dataset.key = `quick ${field}`;
+    select.disabled = !mini.can("edit", table, id);
+    select.addEventListener("change", () => change(table, id, { [field]: select.value }));
+    return tint(select, r[field], true);
+  }), quick(table, r, { most: 3, words: true }));
+  savedViews.pin?.(table, id);
+  $("record-edit").hidden = !mini.can("edit", table, id);
+  const said = mini.comments?.(table, id), n = said?.count;
+  for (const name of ["open", "hand", "history"]) {
+    const b = $(`record-${name}`);
+    b.hidden = !(b.onclick = said?.[name]);
+  }
+  $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
+  // When it is due, and whom Mini reminds in a team.
+  const due = mini.reminder?.(table, id), remind = $("record-remind");
+  remind.hidden = !(remind.onclick = due?.remind);
+  $("record-due").textContent = due?.line || "";
+  $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
+  Object.assign($("record-steps").dataset, { miniRecord: id, miniSteps: table });
+  const facts = keeps(table).lines(r, about.facts);
+  const texts = keeps(table).lines(r, about.texts, true);
+  $("record-facts").replaceChildren(
+    ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
+    ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("div", "long", text))),
+  );
+  if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet."));
+  $("record-facts").hidden = !facts.length && !texts.length && !!about.lists;
+  $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
+    const all = linked(l.table, l.by, id).sort(l.sort);
+    const words = WORDS[l.table];
+    const add = button(`Add ${words.one}`, i || beside() ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
+    add.dataset.key = `add ${l.table}`;
+    add.hidden = !mini.can("add", l.table);
+    const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);
+    return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+  }));
+}
+
+// ---- Adding and editing ----
+/** The form's record: { table, id, opened }, and what to add after it: { table, by }. */
+let editing = null;
+let form = null;
+function edit(table, id, given = {}, then = null) {
+  // A task needs a project, asked for first.
+  const first = !id && FIRST[table];
+  if (first && !given[first.by] && !rows(first.table).some((r) => !r.demo)) return edit(first.table, null, {}, { table, by: first.by, given });
+  const opened = id ? TABLES[table].get(id) : null;
+  editing = { table, id, opened, then };
+  // Someone else's may be only to read.
+  const mine = !id || mini.can("edit", table, id);
+  $("editor-name").textContent = `${!opened ? "New" : mine ? "Edit" : "About this"} ${WORDS[table].one}`;
+  $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
+  $("editor-remove").hidden = !opened || !mine;
+  mini.archiver?.($("editor-remove"), table, id, undoToast);
+  $("editor-save").hidden = $("editor-fields").disabled = !mine;
+  $("editor-cancel").textContent = mine ? "Cancel" : "Close";
+  form = fields($("editor-fields"), table, opened || { ...FRESH[table]?.(given), ...given }, null, given);
+  $("editor").showModal();
+  form.focus();
+}
+$("editor-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const { table, id, opened, then } = editing;
+  try {
+    const values = form.read();
+    const wrong = CHECK[table]?.(values, id);
+    if (wrong) throw new Error(wrong);
+    if (id) change(table, id, values, opened);
+    const added = id ? null : TABLES[table].add({ ...values, ...AFTER[table]?.(values, {}) });
+    $("editor").close();
+    if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
+  } catch (err) {
+    if (err.shown) $("editor").close();
+    else form.error(err.message);
+  }
+});
+$("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });
+$("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
+
+
+// ---- Mini: the widget and the reminders ----
+/** Never from the examples. */
+function tellMini() {
+  const own = (table) => rows(table).filter((r) => !r.demo);
+  if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
+  save("widget", widget(own));
+}
+
+// ---- Drawing ----
+/** Everything on screen, after every change. */
+function draw() {
+  redraw();
+  whileRead(tellMini);
+}
+/** The page alone, when no record changed. */
+const redraw = () => whileRead(drawPage);
+const listed = (at) => rows(at.table).some((r) => r.id === at.id);
+function drawPage() {
+  const held = document.activeElement?.dataset?.key;
+  if (page && !listed(page)) {
+    wasAt = rows(page.table).length ? null : { page, at: Date.now() };
+    page = null;
+  } else if (!page && wasAt && listed(wasAt.page)) {
+    if (Date.now() - wasAt.at < 10000) page = wasAt.page;
+    wasAt = null;
+  }
+  const v = VIEWS[view];
+  $("headline").textContent = headline();
+  const both = beside();
+  const { classList } = document.querySelector("main");
+  classList.toggle("beside", both);
+  classList.toggle("broad", both && v.kind !== "list");
+  $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
+  const start = $(`${view}-empty`)?.querySelector("[data-add]");
+  if (start) {
+    start.hidden = !!v.quick || rows(v.table).length > 0 || !mini.can("add", v.table);
+    start.textContent = $("add").textContent;
+  }
+  $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden) || !mini.can("add", v.table);
+  const eg = $("examples");
+  eg.hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  eg.textContent = mini.can("add", MAIN) ? (eg.dataset.own ??= eg.textContent) : "These are examples. What your team adds shows here.";
+  for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
+  for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
+  if (both) $(view).hidden = false;
+  $("record").hidden = !page;
+  if (v.top && $(`${view}-top`)) $(`${view}-top`).replaceChildren(...[v.top()].filter(Boolean));
+  mini.viewing?.(page?.table, page?.id);
+  if (page) drawRecord();
+  if (!page || both) DRAW[v.kind](view, v);
+  // The control in use keeps the keyboard.
+  if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${held}"]`)?.focus({ preventScroll: true });
+}
+function show(name) {
+  view = name;
+  page = wasAt = null;
+  save("view", name);
+  draw();
+}
+
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+for (const [name, v] of Object.entries(VIEWS)) if (v.kind === "list") startList(name, v);
+for (const add of document.querySelectorAll("#add, [data-add]")) add.addEventListener("click", () => edit(VIEWS[view].table, null, VIEWS[view].given));
+addEventListener("resize", () => { if (page && beside() !== document.querySelector("main").classList.contains("beside")) draw(); });
+$("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
+$("record-edit").addEventListener("click", () => edit(page.table, page.id));
+for (const table of Object.values(TABLES)) table.onChange(draw);
+draw();
+function load(key, fallback) { try { const v = localStorage.getItem(/^app:/.test(key) ? key : "app:" + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } }
+function save(key, value) { try { localStorage.setItem(/^app:/.test(key) ? key : "app:" + key, JSON.stringify(value)); return true; } catch { return false; } }
+</script>
+<svg data-mini-art aria-hidden="true" width="0" height="0" style="position:absolute"><symbol id="art-empty" viewBox="0 0 240 160"><ellipse cx="120" cy="82" rx="96" ry="62" fill="color-mix(in srgb,var(--accent) 14%,var(--card))"/><rect x="66" y="28" width="108" height="34" rx="10" fill="color-mix(in srgb,var(--accent) 34%,var(--card))"/><rect x="66" y="104" width="108" height="34" rx="10" fill="color-mix(in srgb,var(--accent) 34%,var(--card))"/><rect x="44" y="52" width="152" height="60" rx="10" fill="var(--card)" stroke="color-mix(in srgb,var(--text) 16%,var(--card))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="78" cy="82" r="20" fill="color-mix(in srgb,var(--accent) 14%,var(--card))"/><rect x="110" y="71" width="64" height="6" rx="3" fill="color-mix(in srgb,var(--text) 16%,var(--card))"/><rect x="110" y="86" width="42" height="6" rx="3" fill="color-mix(in srgb,var(--text) 16%,var(--card))"/><g transform="translate(65 69) scale(1.083)" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></g></symbol></svg>
+</body>
+</html>

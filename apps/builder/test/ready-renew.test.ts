@@ -16,10 +16,12 @@ import { makeReady, READY } from "../src/core/ready";
 import { newsOf, renewal, type Renewed } from "../src/core/ready/renew";
 import { gainedSince } from "../src/core/ready/since";
 import { mergeMine } from "../src/core/teamMerge";
+import { openApp } from "./smokeRun";
 import trackerThen from "./fixtures/ready-tracker-dec24.txt?raw";
+import leaveThen from "./fixtures/ready-leave-dec30.txt?raw";
 import runsheetThen from "./fixtures/ready-runsheet-dec28.txt?raw";
 
-const THEN: Record<string, { name: string; html: string }> = { tracker: { name: "Project tracker", html: trackerThen }, runsheet: { name: "Event day", html: runsheetThen } };
+const THEN: Record<string, { name: string; html: string }> = { tracker: { name: "Project tracker", html: trackerThen }, runsheet: { name: "Event day", html: runsheetThen }, leave: { name: "Team leave", html: leaveThen } };
 const header = (name: string): AppHeader => ({ name, description: "", icon: "check", permissions: ["storage.kv"] });
 async function offer(id: string, mine = THEN[id].html, name = THEN[id].name, had: string[] = []) {
   const { name: ready, html } = THEN[id];
@@ -58,7 +60,7 @@ async function run<T>(kv: Map<string, unknown>, html: string, act: (table: (name
 }
 
 describe("a copy that nobody changed", () => {
-  it.each(["tracker", "runsheet"])("%s becomes the app of today, and is offered nothing more", async (id) => {
+  it.each(["tracker", "runsheet", "leave"])("%s becomes the app of today, and is offered nothing more", async (id) => {
     const was = THEN[id].html, today = await makeReady(id), r = await got(id);
     const plain = (html: string) => html.replace(/<style data-mini-style[\s\S]*?<\/style>/, "").replace(/<script[^>]*data-mini-tables[\s\S]*?<\/script>/, "");
     expect(plain(r.html)).toBe(plain(today.html));
@@ -75,6 +77,32 @@ describe("a copy that nobody changed", () => {
     const { comes } = (await got("runsheet")).news;
     expect(comes).toEqual(expect.arrayContaining(["A list of things to do", "The “Before” tab", "The “After” tab"]));
     expect(comes.filter((c) => /before/i.test(c))).toHaveLength(1);
+  });
+});
+
+// A list that Mini still composes got single fields and shared lines from since.ts, and nothing else: a new list, or a sum that is worked out
+// another way, reached nobody who had the app.
+describe("a list that Mini composes", () => {
+  const PAGE = { "tb:people:a": { id: "a", createdAt: 5, updatedAt: 5, name: "Ana Costa", daysAYear: 25, notes: "" } };
+  it("gets the lists and fields that came since, with a field and a word of the person's own", async () => {
+    const defs = declared(THEN.leave.html) ?? {}, mine = declare(THEN.leave.html, { ...defs, leave: { ...defs.leave, fields: { ...defs.leave.fields, answer: "choice: Asked | Agreed | Not possible", cover: "text" } } });
+    expect(readFields(mine)?.byHand).toBe(true);
+    expect(gainedSince(mine, (await makeReady("leave")).html, "Team leave")).toBeNull();
+    const r = await got("leave", mine), fields = (name: string) => tablesOf(r.html).find((t) => t.name === name)?.fields.map((f) => f.name);
+    expect(r.news).toEqual({ comes: ["How much of each day, for each time off", "A list of extra days", "A list of days off for all", "The “Days off for all” tab"], goes: [], softer: false });
+    expect(fields("leave")).toEqual(["person", "what", "from", "until", "answer", "cover", "dayPart"]);
+    expect(fields("extra")).toBeDefined();
+    expect(r.html).toContain("Asked | Agreed | Not possible");
+    const { win, close } = await openApp(r.html, { "app:seeded": "1", ...PAGE } as unknown as Record<string, string>);
+    try {
+      (win.document.querySelector('[data-view="people"]') as unknown as HTMLElement).click();
+      expect(win.document.querySelector("#people-list")?.textContent).toContain("25 of 25 days left");
+      expect(win.document.querySelector('[data-view="holidays"]')?.textContent).toBe("Days off for all");
+    } finally { await close(); }
+  });
+  it("hears of a button that only shows where it is needed", async () => {
+    const { html } = await makeReady("rooms");
+    expect(newsOf(html.replaceAll("changeLater(", "later("), html).comes).toEqual(["Change a booking on all later weeks at once, or remove the later ones"]);
   });
 });
 
@@ -144,7 +172,7 @@ describe("what people put in", () => {
   });
 });
 
-it("a list that Mini still composes is left to what it has gained in single things", async () => {
+it("a list with nothing new in it is offered nothing", async () => {
   const today = await makeReady("desk"), page = { html: today.html, header: header("Request desk") };
   expect(readFields(today.html)?.byHand).toBe(true);
   expect(renewal({ base: page, mine: page, today, name: "Request desk" })).toHaveProperty("no");

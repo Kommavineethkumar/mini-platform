@@ -1,6 +1,6 @@
 // What is new in a ready-made app, for a copy that draws its page in a way of its own (docs/design/builder-ready.md, "Apps people already
-// use"). since.ts puts single things into the pages that Mini still composes. Any other copy (one made in the first days, a team app with a
-// page drawn by hand, one that was redesigned) is joined here with the app of today: the page as it was taken is known, so what the person
+// use"). since.ts comes first and puts single things into the pages that Mini still composes. Any other copy (one made in the first days, a
+// team app with a page drawn by hand, one that was redesigned), and a list with more news than that, is joined here with the app of today: the page as it was taken is known, so what the person
 // changed since and what Mini changed since both go in, and where both changed the same lines the person's stay. Nothing is offered that
 // would lose a field people saved in, something the person added, or a part that the page still needs. No model runs, no record is touched. Pure.
 import { checkApp } from "../app/check";
@@ -104,7 +104,8 @@ function dressed(base: Copy, today: Copy): string | null {
         words[`${t.name}.${field}`] = (t.rows.find((r) => r.id === field)?.options ?? []).map((o) => ({ id: `${field}|${old.get(o.word) ?? o.word}`, word: o.word }));
       }
     }
-    const has = new Set(readScreens(base.html)?.screens.map((x) => x.id)), without = has.size ? (readScreens(today.html)?.screens ?? []).filter((x) => !has.has(x.id)).map((x) => x.id) : [];
+    // A screen that is not there was left out before the app opened, but for one of a table that came later.
+    const has = new Set(readScreens(base.html)?.screens.map((x) => x.id)), then = new Set(Object.keys(defs)), without = has.size ? (readScreens(today.html)?.screens ?? []).filter((x) => !has.has(x.id) && then.has(x.shows.table)).map((x) => x.id) : [];
     const got = withChoices(page, { hidden, words, without, empty: !starterOffers(base).examples });
     if ("problem" in got) return null;
     page = got;
@@ -117,6 +118,7 @@ const CAN: readonly (readonly [has: string, words: string])[] = [
   ["savedViews(", "Save a search and its filters as a view, and select several at once"],
   ["mini.handed", "Hand something over to a teammate, and their name goes with it"],
   ["readsOnce()", "Stays quick with many records"],
+  ["changeLater(", "Change a booking on all later weeks at once, or remove the later ones"],
 ];
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -133,8 +135,9 @@ export function newsOf(from: string, to: string): News {
     const known = new Set([...was.fields, ...(was.hidden ?? [])].map((f) => f.name)), fresh = t.fields.filter((f) => !known.has(f.name) && (byHand || f.label)).map((f) => f.label ?? plainName(f.name));
     if (fresh.length) comes.push(`${upper(and(fresh))}, for each ${t.one}`);
   }
-  const seen = lostBetween(to, from, { said: "", restyled: true }).filter((l) => l.what), tabs = new Set(seen.map((l) => /^the “(.+)” tab$/.exec(l.what)?.[1]?.toLowerCase()).filter(Boolean));
-  comes.push(...new Set(seen.filter((l) => ["view", "control", "part"].includes(l.kind) && !tabs.has(/^the (.+) view$/.exec(l.what)?.[1]?.toLowerCase())).map((l) => upper(l.what))));
+  // A window's own Close is no news, and a view is said by the word on its tab.
+  const seen = lostBetween(to, from, { said: "", restyled: true }).filter((l) => l.what && !/^the “(close|cancel)” button$/i.test(l.what)), tabOf = (view = "") => new RegExp(`data-view="${view.replace(/\W/g, ".")}"[^>]*>([^<]+)<`, "i").exec(to)?.[1]?.trim().toLowerCase() ?? view.toLowerCase(), tabs = new Set(seen.map((l) => /^the “(.+)” tab$/.exec(l.what)?.[1]?.toLowerCase()).filter(Boolean));
+  comes.push(...new Set(seen.filter((l) => ["view", "control", "part"].includes(l.kind) && !tabs.has(tabOf(/^the (.+) view$/.exec(l.what)?.[1]))).map((l) => upper(l.what))));
   comes.push(...CAN.filter(([has]) => to.includes(has) && !from.includes(has)).map(([, words]) => words));
   const goes = [...new Set(lostBetween(from, to, { said: "", restyled: true }).filter((l) => l.what && l.kind !== "part").map((l) => upper(l.what)))];
   return { comes, goes, softer: isSoft(to) && !isSoft(from) };
@@ -157,7 +160,6 @@ export interface RenewOf {
 
 /** The copy with what is new in it, or why there is no offer. */
 export function renewal({ base, mine, today, name, had = [] }: RenewOf): Renewed | { no: string } {
-  if (readFields(mine.html)?.byHand) return { no: "since.ts has these" };
   const now = dressed(base, today);
   if (now === null) return { no: "its first choices" };
   // Under one name in all three: the person's.

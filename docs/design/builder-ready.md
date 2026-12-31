@@ -158,7 +158,8 @@ stays single when its script reads the field by name. Nothing is offered that wa
 ### Copies with a page of their own
 
 The apps made for a team, the tools, and every copy taken on December 24 draw their pages in a way of their own, so single things cannot be
-put in by rule. `renew.ts` joins three pages instead: the app as it was taken (the first version in the history), the copy as it is, and
+put in by rule. The same goes for a list that got a new table or works something out in another way (Days off for all in Team leave), once
+`since.ts` has nothing more for it. `renew.ts` joins three pages instead: the app as it was taken (the first version in the history), the copy as it is, and
 today's app. What the person changed counts first, and what only Mini changed comes with it.
 
 - **The declaration** is joined by meaning: tables, fields, their words and choices. A field of the person's own stays, and one that was
