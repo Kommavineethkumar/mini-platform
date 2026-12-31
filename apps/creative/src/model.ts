@@ -16,7 +16,7 @@ import { whenEntryProblem, whenProblem, type When } from "./timelineItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
-import { breakoutPlaceProblem, breakoutProblem, joinProblem, wasProblem, type Breakout, type BreakoutJoin, type BreakoutWas } from "./breakout";
+import { breakoutPlaceProblem, breakoutProblem, joinProblem, type Breakout, type BreakoutJoin } from "./breakout";
 import { LOOK_ID, lookProblem, type SessionLook } from "./looks";
 import { inkIdProblem, inkProblem, type Ink } from "./ink";
 import { GUIDE_ID, guideProblem, type Guide } from "./guide";
@@ -322,7 +322,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | BreakoutWas | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem | When | SizeItem;
+export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem | When | SizeItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -441,7 +441,6 @@ export function itemProblem(x: unknown): string | null {
   // Breakout groups (Labs; breakout.ts): the tables, and a person moving themselves to one.
   if (x.t === "breakout") return breakoutProblem(x);
   if (x.t === "bjoin") return joinProblem(x);
-  if (x.t === "bwas") return wasProblem(x);
   // Action items (Labs; actionItems.ts): who does a card and by when, and where it went in Tasks.
   if (x.t === "todo") return actionProblem(x);
   // Parking lot (Labs; park.ts): which card is parked.
