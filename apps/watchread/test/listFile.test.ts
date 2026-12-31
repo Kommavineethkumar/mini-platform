@@ -65,8 +65,17 @@ describe("any other table", () => {
     expect(r.left).toEqual([{ line: 4, text: "Hamilton", why: "Its kind, Concert, is not a film, series, book, podcast or game" }]);
   });
   it("leaves a day empty that can be read two ways or has not come, and says so", () => {
-    const r = read("Title,Date Watched\nA,03/12/2025\nB,25/12/2025\nC,2031-01-01");
+    const r = read("Title,Date Watched\nA,03/12/2025\nB,2025-12-25\nC,2031-01-01");
     expect(r.items.map((g) => g.ended)).toEqual([undefined, "2025-12-25", undefined]); expect(r.notes).toContain("2 days could not be read for certain and are left empty.");
+    expect(r.unsure).toEqual({ text: "03/12/2025" });
+  });
+  it("reads such a day as the other days in the file are written, else as the person says", () => {
+    const days = (text: string, dayFirst?: boolean) => read(`Title,Date Watched\n${text}`, "x.csv", dayFirst === undefined ? {} : { dayFirst });
+    for (const said of [undefined, false]) expect(days("A,03/12/2025\nB,25/12/2025", said)).toMatchObject({ items: [{ ended: "2025-12-03" }, { ended: "2025-12-25" }], notes: [] });
+    expect(days("A,3/12/25\nB,12/25/2025", true).items.map((g) => g.ended)).toEqual(["2025-03-12", "2025-12-25"]);
+    expect(days("A,03/12/2025\nB,25/12/2025").unsure).toBeUndefined();
+    expect(days("A,03/12/2025", true)).toMatchObject({ items: [{ ended: "2025-12-03" }], unsure: { text: "03/12/2025", dayFirst: true }, notes: [] });
+    expect(days("A,03/12/2025", false).items[0]?.ended).toBe("2025-03-12");
   });
   it("says what is wrong with a file that is no list", () => {
     const help = (text: string) => { const r = readList(text, "x.csv", {}, TODAY); return "help" in r ? r.help : ""; };
@@ -85,6 +94,11 @@ describe("its own file", () => {
     const titles = all.map((f, i) => newTitle(`t${i}`, { ...f, added: "2026-01-01" }, TODAY)), r = read(listCsv(titles.map((t) => rowOf(t, TODAY))), "Watch and read.csv");
     expect(r).toMatchObject({ source: "own", left: [], notes: [], asks: { kind: false, state: false } });
     expect(r.items.map((g, i) => newTitle(`t${i}`, g, TODAY))).toEqual(titles);
+  });
+  it("keeps every day when a spreadsheet saved it again with its own dates", () => {
+    const all: TitleFields[] = [{ name: "Heat", kind: "film", state: "finished", began: "2026-12-01", ended: "2026-12-03", before: ["2024-02-29"] }, { name: "Dune", kind: "book", until: "2027-01-05", out: "2026-11-20" }];
+    const titles = all.map((f, i) => newTitle(`t${i}`, { ...f, added: "2026-01-02" }, TODAY)), csv = listCsv(titles.map((t) => rowOf(t, TODAY))).replace(/(\d{4})-(\d\d)-(\d\d)/g, (_d, y, m, d) => `${+m}/${+d}/${y}`), r = read(csv);
+    expect(csv).toContain("12/3/2026"); expect(r.notes).toEqual([]); expect(r.items.map((g, i) => newTitle(`t${i}`, g, TODAY))).toEqual(titles);
   });
   it("keeps lists as they are named, marks in the notes, a thick book and a day far ahead", () => {
     const all: TitleFields[] = [
