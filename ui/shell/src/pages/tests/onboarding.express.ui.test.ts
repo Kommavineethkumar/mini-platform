@@ -390,6 +390,25 @@ describe("Model step: zero-config", () => {
     expect(text()).toContain("Nothing found on this computer");
     expect(button("Do it later")).toBeTruthy();
   });
+
+  it("Continue connects a key that was pasted, and goes nowhere while it is not taken", async () => {
+    mockHost({ discovery: { runtimes: [] } });
+    const add = vi.spyOn(api, "addProvider").mockRejectedValueOnce(new Error("Mini could not save it.")).mockResolvedValue({ id: "p1" } as never);
+    vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
+    vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+    const c = ctx();
+    await act(() => { render(h(ModelStep, c), root); });
+    await settle();
+    await click(document.querySelector('[data-kind="anthropic"] button'));
+    const key = must(document.querySelector<HTMLInputElement>('[data-kind="anthropic"] input[type="password"]'));
+    act(() => { key.value = "sk-ant-pasted"; key.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Continue")); await settle();
+    expect(c.next).not.toHaveBeenCalled();
+    expect(must(document.querySelector<HTMLInputElement>('[data-kind="anthropic"] input[type="password"]')).value).toBe("sk-ant-pasted"); // kept, to try again
+    await click(button("Continue")); await settle();
+    expect(add).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "anthropic", apiKey: "sk-ant-pasted" }));
+    expect(c.next).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Team portal: 1-click launcher", () => {
