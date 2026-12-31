@@ -1458,12 +1458,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const base = currentDraft.current ?? draft;
       cancelPendingSave();
       if (stored.current !== base) await keepNow(base);
-      const given = into ? await host.store.project(into).then(givenBefore, () => ({})) : {};
+      const was = into ? await host.store.project(into).catch(() => null) : null, given = was ? givenBefore(was) : {};
       const empty = await host.store.create("", undefined, into);
       // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
       // A person's own words stay too, so a row with no app says what it was for (core/neverMade.ts).
-      const fresh = { ...empty, ...given, style: styles.next(ask).id, wanted: ask, ...(into ? { asked: ask } : {}) };
+      const fresh = { ...empty, ...given, style: styles.next(ask).id, wanted: ask, ...(was?.asked ? { asked: ask } : {}) };
       await host.store.save(fresh);
+      if (keptWords.of(START_WORDS)?.trim() === ask) keptWords.put(START_WORDS, "");
       // Said as soon as the app is kept, not when it is built: by then the person may be in another project.
       if (madeFor && fresh.projectId) {
         host.keepInProject?.(rowOf(fresh.projectId), madeFor.id);
@@ -3150,7 +3151,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               if (now.access === "none") { connectModel?.(); return; }
             }
             if (arrival) startTyped.current.delete(startKey);
-            else { startTyped.current.set(startKey, ""); keptWords.put(START_WORDS, ""); }
+            // What is written down of them goes when the app they became is kept (startApp): Mini may close before that.
+            else startTyped.current.set(startKey, "");
             pendingSeed.current = arrival?.seed ?? null;
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {

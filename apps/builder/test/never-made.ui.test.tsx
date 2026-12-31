@@ -123,6 +123,21 @@ describe("on Start", () => {
     expect(root.querySelector("textarea")?.value).toBe("A chore list");
   });
 
+  it("made a second time and stopped again, the words are still the person's and not an agent's", async () => {
+    const mem = new Map<string, unknown>();
+    const store = new Store({ get: async (k) => mem.get(k), set: async (k, v) => { mem.set(k, structuredClone(v)); } });
+    await act(async () => { render(h(App, { initial: await store.open(), host: hostWith(store) }), root); });
+    await settle();
+    await askAndStop("A list of boats");
+    for (let again = 0; again < 2; again++) {
+      await act(async () => { root.querySelector<HTMLElement>(".bd-app-open")?.click(); });
+      await settle();
+      expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("A list of boats");
+      expect(root.textContent).not.toContain("An agent wrote this");
+      await askAndStop("A list of boats");
+    }
+  });
+
   it("the name and the icon it was given before it was made are on the app that is made", async () => {
     const store = new Store(null), art = { hue: 200, layers: [{ role: "back", shapes: '<rect x="6" y="16" width="38" height="42" rx="12" fill="deep"/>' }, { role: "body", shapes: '<rect x="16" y="6" width="42" height="42" rx="12" fill="lit"/>' }] };
     const read = readIcon(art);

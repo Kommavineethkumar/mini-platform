@@ -202,7 +202,7 @@ export function StartScreen(p: StartScreenProps) {
   words.current = p.words;
   useEffect(() => { words.current?.set(text); }, [text]);
   // Read a moment after Start opened: an empty box takes them.
-  useEffect(() => { if (p.words?.kept && !text) setText(p.words.kept); }, [p.words?.kept]);
+  useEffect(() => { const kept = p.words?.kept; if (kept) setText((now) => now || kept); }, [p.words?.kept]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);

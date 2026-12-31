@@ -135,6 +135,19 @@ const field = (label: string) => need([...root.querySelectorAll<HTMLInputElement
 const fill = (label: string, value: string) => act(async () => { field(label).value = value; field(label).dispatchEvent(new Event("input", { bubbles: true })); });
 
 describe("After Mini was closed", () => {
+  it("a sentence that was sent is there again when Mini closed before its app was kept", async () => {
+    const mem = new Map<string, unknown>();
+    const { host } = await builder(mem, typedIn(mem));
+    // Storage that takes its time, as over a slow line.
+    host.store.create = () => new Promise(() => {});
+    await type("A log of who has the van keys");
+    await click("Make it");
+    await restart();
+    await wait();
+    await builder(mem, typedIn(mem));
+    expect(box().value).toBe("A log of who has the van keys");
+  });
+
   it("Start's description is there again, until it is sent", async () => {
     const mem = new Map<string, unknown>();
     await builder(mem, typedIn(mem));
