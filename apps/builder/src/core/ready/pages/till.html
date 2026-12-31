@@ -260,9 +260,9 @@ if (!sale || !Array.isArray(sale.lines)) sale = newSale();
 if (!Array.isArray(sales)) sales = [];
 if (!Array.isArray(products)) products = EXAMPLES.map(([name, price, c, stock]) => ({ id: uid(), name, price, c, stock, demo: true }));
 
-/** What a sale comes to. The slip, the takings and the widget all read it from here. */
+/** What a sale comes to. The slip, the takings and the widget all read it from here. A price from before a currency without cents counts as it is shown. */
 function work(s) {
-  const before = cents(s.lines.reduce((n, l) => n + l.price * l.qty, 0));
+  const before = cents(s.lines.reduce((n, l) => n + cents(l.price) * l.qty, 0));
   const value = s.off ? s.off.value || 0 : 0;
   const off = Math.min(before, cents(s.off && s.off.kind === "pct" ? before * Math.min(100, value) / 100 : value));
   return { before, off, total: cents(before - off), things: s.lines.reduce((n, l) => n + l.qty, 0) };
@@ -341,7 +341,7 @@ $("slip").addEventListener("submit", (e) => {
   if (sale.pay === "cash" && String(sale.given).trim() !== "" && given < w.total) return say(`${money(w.total - given)} is still missing.`, "given");
   const undo = before(true);
   const paid = given > 0 ? cents(given) : null;
-  const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price, qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
+  const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price: cents(price), qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
   for (const l of sale.lines) { const p = products.find((x) => x.id === l.pid); if (p && typeof p.stock === "number") p.stock = Math.max(0, p.stock - l.qty); }
   sales.push(done);
   sale = newSale();
@@ -384,7 +384,7 @@ function drawSlip() {
   $("sold").replaceChildren(...sale.lines.map((l) => el("div", { class: "sold-row", "data-line": l.id },
     el("div", null, l.name, el("p", { class: "sub" }, `${money(l.price)} each`)),
     el("div", { class: "amount-of" }, el("button", { class: "button", type: "button", "data-by": "-1", "aria-label": l.qty === 1 ? `Take out ${l.name}` : `One ${l.name} less`, onclick: () => step(l, -1) }, "\u2212"), el("span", null, String(l.qty)), el("button", { class: "button", type: "button", "data-by": "1", "aria-label": `One ${l.name} more`, onclick: () => step(l, 1) }, "+")),
-    el("span", { class: "digits" }, money(l.price * l.qty)))));
+    el("span", { class: "digits" }, money(cents(l.price) * l.qty)))));
   $("give-off").hidden = !!sale.off;
   $("off-row").hidden = !sale.off;
   if (sale.off) {

@@ -24,3 +24,20 @@ it("left open overnight, or opened the next morning, has taken nothing yet today
     expect(by.text("#day-name")).toBe("Today");
   }, seed);
 });
+
+it("in yen, two of a thing cost twice what one is said to cost", () => use(till, async (by) => {
+  await by.press("Products");
+  by.type("#currency", "JPY");
+  await by.press("Till");
+  await by.press("Juice, ¥3");
+  await by.press("One Juice more");
+  expect(by.text(".sold-row > .digits")).toBe("¥6");
+  expect(by.text("#total")).toBe("¥6");
+  await by.press("Finish sale, 2 things");
+  await by.press("Takings");
+  expect(by.text("#rank .digits")).toBe("¥6");
+  // Back in the right currency, the price is what it was.
+  await by.press("Products");
+  by.type("#currency", "EUR");
+  expect(by.text("#shelf")).toContain("€2.50");
+}, { "app:currency": "USD", "app:products": [saft], "app:sales": [] }));
