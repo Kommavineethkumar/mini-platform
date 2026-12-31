@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addExcerpt, type NewExcerpt, type Study } from "../src/study/model";
 import {
-  AGAIN_MS, EASE, dueCount, dueNow, nextDue, nextWords, prune, rate, readRecall, recallKey, strength, waitWords, writeRecall, type Recall,
+  AGAIN_MS, EASE, backWords, dueCount, dueNow, nextDue, nextWords, prune, rate, readRecall, recallKey, strength, waitWords, writeRecall, type Recall,
 } from "../src/study/recall";
 import { recallCue, recallMarks, recallOn } from "../src/study/useRecall";
 import type { ScrollerStudy } from "../src/view/PageScroller";
@@ -60,6 +60,13 @@ describe("recall", () => {
     expect(nextDue(study, {}, NOW)).toBeNull();
   });
 
+  it("says a wait of days by the calendar, as the button that was pressed says it", () => {
+    const eve = new Date(2026, 11, 31, 21).getTime();
+    expect(backWords(new Date(2027, 0, 1).getTime() + 3 * 3_600_000, eve)).toBe("tomorrow");
+    expect(backWords(new Date(2027, 0, 3).getTime(), eve)).toBe("in 3 days");
+    expect(backWords(eve + AGAIN_MS, eve)).toBe("in 10 min");
+    expect(backWords(new Date(2027, 0, 1, 0, 5).getTime(), new Date(2026, 11, 31, 23, 55).getTime())).toBe("in 10 min");
+  });
   it("what comes back in a day is there from that morning, over the year's end and a change of the clocks too", () => {
     for (const [zone, evening, morning] of [["Asia/Kolkata", "2026-12-31T21:00+05:30", "2027-01-01T07:00+05:30"], ["America/New_York", "2027-03-13T21:00-05:00", "2027-03-14T07:00-04:00"]] as const) {
       const was = process.env.TZ;

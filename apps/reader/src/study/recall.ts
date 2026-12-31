@@ -140,6 +140,13 @@ export function strength(m: Memory | undefined, now: number): Strength {
   return span > 0 && now - m.last > span / 2 ? "fading" : "held";
 }
 
+/** "in 10 min", "tomorrow", "in 3 days": a wait of days is told by the calendar, as it ends in the morning (`backFrom`), not after so many hours. */
+export function backWords(at: number, now: number): string {
+  if (at - now < LEAST_MS) return `in ${waitWords(at - now)}`;
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY);
+  return days === 1 ? "tomorrow" : `in ${waitWords(days > 1 ? days * DAY : at - now)}`;
+}
+
 /** When the next one comes back, after a review: the soonest due time in the future, or null. */
 export function nextDue(s: Study, r: Recall, now: number): number | null {
   let soon: number | null = null;
