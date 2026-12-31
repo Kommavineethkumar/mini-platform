@@ -563,7 +563,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
     const again = () => {
       const h = held;
       held = null;
-      if (!h || !h.on.isConnected || Date.now() - h.at > config.save.heldMs) return;
+      if (!h?.on.isConnected || Date.now() - h.at > config.save.heldMs) return;
       if (h.on.matches("form")) (h.on as HTMLFormElement).requestSubmit(); else h.on.click();
     };
     await ready;
