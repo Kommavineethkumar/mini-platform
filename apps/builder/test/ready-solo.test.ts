@@ -1,17 +1,12 @@
 // @vitest-environment happy-dom
 // The ready-made apps for one person, used on days that go otherwise than planned (readyHands.ts).
 import { afterEach, expect, it, vi } from "vitest";
-import { withApp } from "../src/core/app/history";
-import type { AppDraft } from "../src/core/types";
-import { draftOf } from "../src/core/blueprints";
-import { installPackage } from "../src/core/package";
-import { composePage } from "../src/core/ready/made";
 import price from "../src/core/ready/pages/price";
 import retro from "../src/core/ready/pages/retro";
+import room from "../src/core/ready/pages/room";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
 import workout from "../src/core/ready/pages/workout";
-import { unzipStored } from "../src/core/zip";
 import { drawn, use } from "./readyHands";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -69,3 +64,23 @@ it("Price calculator: where the comma stands before the parts of one, a field sh
     }, { "app:products": [{ id: "p", name: "Bread", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Flour, kg", qty: 1.125, price: 2 }], others: [] }], "app:current": "p" });
   } finally { vi.restoreAllMocks(); }
 });
+
+const ROOM = { id: "r", name: "Kitchen", w: 400, h: 300, on: "a", openings: [], layouts: [{ id: "a", name: "First", items: ["x", "y"].map((id) => ({ id, kind: "own", name: `Box ${id}`, w: 100, d: 60, x: 0, y: 0, turn: 0 })) }] };
+it("Room planner: a unit that is written with a length counts, whichever one the plan is in", () => use(room, async (by) => {
+  for (const [unit, w, h, is] of [["m", "12 ft 6 in", "3.5", [381, 350]], ["ft", "3.5 m", "10'", [350, 305]], ["m", "4,2", "310 cm", [420, 310]], ["ft", "11", "118 in", [335, 300]]] as const) {
+    await by.press("Edit room");
+    by.type("#f-unit", unit);
+    by.type("#f-w", w);
+    by.type("#f-h", h);
+    await by.send("#editor form");
+    expect(by.stored("rooms")).toMatchObject([{ w: is[0], h: is[1] }]);
+  }
+}, { "app:rooms": [ROOM], "app:unit": "m" }));
+it("Room planner: what is said to overlap can be pressed in another layout too, where the same pieces overlap", () => use(room, async (by) => {
+  by.every("#notes button")[0]?.click();
+  expect(by.text("#chosen-is")).toBe("Box x");
+  await by.press("Try another layout");
+  expect(by.text("#chosen-is")).toBe("");
+  by.every("#notes button")[0]?.click();
+  expect(by.text("#chosen-is")).toBe("Box x");
+}, { "app:rooms": [ROOM] }));

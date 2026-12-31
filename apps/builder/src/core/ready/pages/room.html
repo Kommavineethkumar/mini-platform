@@ -214,13 +214,14 @@ function long(cm) {
 }
 const area = (cm2) => unit === "m" ? `${number(cm2 / 1e4, 1)} m²` : `${number(cm2 / 929.03, 0)} sq ft`;
 const ownPiece = (i) => !i.wall;
-/** What a person typed, in centimetres; 0 when it is no length. Rooms are in metres or feet, pieces in cm or inches. */
+/** What a person typed, in centimetres; 0 when it is no length. Rooms are in metres or feet, pieces in cm or inches, but for who writes the unit with it. */
 function read(text, big) {
   const said = String(text).trim().toLowerCase().replace(/,/g, "."), parts = (said.match(/\d+(\.\d+)?/g) || []).map(Number);
   if (!parts.length || /-\s*\d/.test(said)) return 0;
-  if (unit === "ft") return big || parts.length > 1 || /ft|'/.test(said) ? (parts[0] * 12 + (parts[1] || 0)) * 2.54 : parts[0] * 2.54;
-  if (/cm/.test(said)) return parts[0];
-  return big || /\dm|\d m/.test(said) ? parts[0] * 100 : parts[0];
+  const feet = /\d\s*(ft|fo|fe|'|\u2019)/.test(said), inches = /\d\s*(in|"|\u201d)/.test(said), [, metric] = /\d\s*(mm|cm|m)/.exec(said) || [];
+  if (metric) return parts[0] * { mm: 0.1, cm: 1, m: 100 }[metric];
+  if (feet || inches || unit === "ft") return feet || (!inches && (big || parts.length > 1)) ? (parts[0] * 12 + (parts[1] || 0)) * 2.54 : parts[0] * 2.54;
+  return big ? parts[0] * 100 : parts[0];
 }
 const typed = (cm, big) => unit === "ft" ? (big ? long(cm) : String(Math.round(cm / 2.54 * 10) / 10)) : String(Math.round(big ? cm : cm * 10) / (big ? 100 : 10));
 
@@ -398,7 +399,7 @@ function drawFigures(r, l) {
   const free = freeFloor(r, l), found = wrongs(r, l);
   $("free").textContent = area(free);
   $("free-of").textContent = `free floor, of ${area(r.w * r.h)}`;
-  const words = found.map((w) => w.text).join("|") || String(!l.items.length);
+  const words = found.map((w) => [w.text, ...w.ids].join()).join("|") || String(!l.items.length);
   if (said === words) return;
   said = words;
   $("notes").replaceChildren(...(found.length ? found.map((w) => make("li", {}, make("button", { type: "button", text: w.text, press: () => { choose(w.ids[0]); const g = pieceNode(w.ids[0]); if (g) g.focus(); } }))) : [make("li", { class: "fine", text: l.items.length ? "Everything fits, and nothing overlaps." : "An empty room. Add the largest piece first." })]));
