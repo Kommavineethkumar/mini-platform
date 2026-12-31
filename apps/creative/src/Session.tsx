@@ -4905,13 +4905,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [wrapUpOn, setWrapUpOn] = useState(() => { try { return wrapUpLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setWrapUpOn(wrapUpLab(s))); } catch { return undefined; } }, []);
   const [wrapOpen, setWrapOpen] = useState(false);
-  const endedBefore = useRef(ended);
+  // A session that was over before this person came opens as its board. A writing round or tables that were on at the end finish
+  // first (below), so what it tells is the whole session.
+  const ranHere = useRef(false);
   useEffect(() => {
-    const was = endedBefore.current;
-    endedBefore.current = ended;
-    if (!wrapUpOn || was || !ended || board.cards === 0 || writing() || !firstWrapUp(opening.session)) return;
+    if (running) { ranHere.current = true; return; }
+    if (!ended || !ranHere.current || roundLive || bo.live) return;
+    ranHere.current = false;
+    if (!wrapUpOn || board.cards === 0 || writing() || !firstWrapUp(opening.session)) return;
     setWrapOpen(true);
-  }, [ended, wrapUpOn, board.cards, opening.session]);
+  }, [running, ended, roundLive, bo.live, wrapUpOn, board.cards, opening.session]);
   useEffect(() => { if (!wrapUpOn || !ended) setWrapOpen(false); }, [wrapUpOn, ended]);
   const seenRead = useRef(false);
   const [caught, setCaught] = useState<CatchUp | null>(null);

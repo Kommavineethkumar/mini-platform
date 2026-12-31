@@ -10,6 +10,7 @@ import { newBreakout } from "../src/breakout";
 import { roomOf, validItem, type Item } from "../src/model";
 import { newRound } from "../src/round";
 import { Session } from "../src/Session";
+import { WRAP_UP_TITLE } from "../src/WrapUpDialog";
 import { crowd, crowdScope, type Crowd, type Who } from "./live/crowd";
 
 const fx = vi.hoisted(() => ({
@@ -71,6 +72,7 @@ const press = async (s: Screen, name: string) => {
 const end = async (s: Screen) => { await press(s, "End"); await press(s, "End session"); };
 const cardsOf = (s: Screen) => [...s.root.querySelectorAll("section.lane .card .card-text")].map((x) => x.textContent?.trim()).sort();
 const recapOn = (s: Screen) => s.root.querySelector(".recap-toggle .muted")?.textContent;
+const wrapUp = (s: Screen) => s.root.querySelector<HTMLElement>(".mini-dialog.wrapup");
 const write = async (who: Who, items: Record<string, unknown>) => {
   const room = await c.open<Item>(who, roomOf(session), { validate: validItem, presenceMs: 0 });
   for (const [id, value] of Object.entries(items)) await act(async () => { await room.update(id, value as Item); });
@@ -80,8 +82,9 @@ const write = async (who: Who, items: Record<string, unknown>) => {
 const card = (by: Who | null, text: string, at = Date.now()) => ({ t: "card", text, lane: "ideas", ...(by ? { by } : { anon: true }), at });
 
 describe("the host ends the session while something is still on", () => {
-  it("a writing round ends with it: everyone's cards are up, in every recap", async () => {
+  it("a writing round ends with it: everyone's cards are up, in every recap and in the wrap-up", async () => {
     fx.settings.labsRound = true;
+    fx.settings.labsWrapUp = true;
     const a = await openAs(amy), b = await openAs(bea), k = await openAs(cal);
     await press(a, "Start session");
     await write(amy, { round: newRound(10, amy, Date.now() - 1000) });
@@ -96,6 +99,9 @@ describe("the host ends the session while something is still on", () => {
       expect(recapOn(s), s.who.name).toContain("2 cards");
       expect(s.root.querySelector(".round-bar"), s.who.name).toBeNull();
     }
+    // The wrap-up waits for them too, also for the host, who had no card on their board when they pressed End.
+    await vi.waitFor(() => expect(wrapUp(a)?.textContent).toContain(WRAP_UP_TITLE));
+    expect(wrapUp(a)?.querySelectorAll(".wu-tile")).toHaveLength(2);
   });
 
   it("tables come back with it: nobody's recap has only their own table's cards", async () => {
@@ -131,4 +137,19 @@ describe("the host ends the session while something is still on", () => {
       expect(cardsOf(s)).toEqual(["Demo Friday", "Hack week"]);
     }
   });
+});
+
+describe("a session that was over before you came", () => {
+  it("opens as its board: the wrap-up is not laid over it", async () => {
+    fx.settings.labsWrapUp = true;
+    const a = await openAs(amy);
+    await press(a, "Start session");
+    await write(amy, { a1: card(amy, "Hack week") });
+    await end(a);
+    const b = await openAs(bea);
+    await vi.waitFor(() => expect(recapOn(b)).toContain("1 card"));
+    await flush();
+    expect(wrapUp(b)).toBeNull();
+  });
+
 });
