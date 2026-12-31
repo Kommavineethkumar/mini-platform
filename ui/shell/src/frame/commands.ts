@@ -72,6 +72,7 @@ import { openAgentsInbox } from "../state/agentAttention";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild, openBuilderMaker } from "../state/builderHook";
 import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, closedPane, itemTitle, reopenPane, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
+import { LOCK_ASK, nothingToOpenWith } from "../pages/settings/privacyModel";
 import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
@@ -113,7 +114,7 @@ import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
-import { askUnsaved } from "../state/store";
+import { askConfirm, askUnsaved } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
@@ -286,7 +287,10 @@ export const COMMANDS: Record<string, () => void> = {
   /** The desktop, before it quits Mini: an app in this window holds changes that are not saved. */
   quitUnsaved: () => { const quit = () => sendMenubarAction("quit"); if (!askUnsaved("quit", quit)) quit(); },
   lockMini: () => {
-    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
+    const lock = () => { void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e)); };
+    // With no passphrase and no saved recovery key nothing would open it again: said before, not on the lock screen.
+    const now = protection.peek();
+    if (now && nothingToOpenWith(now)) askConfirm({ ...LOCK_ASK, run: lock }); else lock();
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
   /** Mini ▸ Check for Updates…: open About and look for a newer Mini. */

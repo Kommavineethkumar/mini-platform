@@ -82,10 +82,21 @@ export const IDLE_CHOICES: { minutes: number; label: string }[] = [
 ];
 export const idleLabel = (m: number) => IDLE_CHOICES.find((c) => c.minutes === m)?.label ?? `${m} minutes`;
 
+/** Nothing is at hand to open Mini once it is locked: no passphrase, no check by this computer, and a recovery key nobody said they saved. */
+export const nothingToOpenWith = (s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId" | "recovery">): boolean =>
+  !s.hasPassphrase && s.recovery?.acknowledged === false && !(s.touchId?.enabled && s.touchId.available && s.hasOsSlot);
+/** Asked before such a lock. Started again, Mini opens by itself with this computer's own key. */
+export const LOCK_ASK = {
+  title: "Lock with nothing to open it?",
+  body: "You have no passphrase and have not saved your recovery key. Until Mini is started again, there is no way to open it.",
+  confirm: "Lock anyway",
+} as const;
+
 /** Said under the auto-lock settings: what happens after Mini locks, depending on how it can be opened again. */
-export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId">): string {
+export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId"> & Partial<Pick<DataProtectionStatus, "recovery">>): string {
   if (s.touchId?.enabled && s.touchId.available && s.hasOsSlot) return `To open Mini again you use ${ownerCheckName(s)}, or enter your passphrase or recovery key.`;
   if (s.hasPassphrase) return "To open Mini again you enter your passphrase or your recovery key.";
+  if (nothingToOpenWith({ ...s, recovery: s.recovery })) return "Save your recovery key or add a passphrase first: you need one of them to open Mini again.";
   return "To open Mini again you enter your recovery key. Add a passphrase below for a quicker way.";
 }
 
