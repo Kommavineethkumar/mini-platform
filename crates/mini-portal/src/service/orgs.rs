@@ -1201,11 +1201,8 @@ pub fn accept_invite(tx: &mut Tx<'_>, user: &User, token: &str) -> MiniResult<Va
             json!({"role": member.role}),
         )?;
     }
-    let first_ws = if replay {
-        workspaces.first().and_then(|w| w["id"].as_str())
-    } else {
-        inv.workspace_ids.first().map(String::as_str)
-    };
+    // A workspace deleted since the invite went out is not one of `workspaces`: asking for its apps would refuse the whole invite.
+    let first_ws = workspaces.first().and_then(|w| w["id"].as_str());
     let installs = admin::effective_template(tx, user, &org.id, first_ws)?;
     Ok(json!({
         "org": org_json(&org, Some(member.role)),
