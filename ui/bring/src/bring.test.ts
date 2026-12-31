@@ -83,6 +83,13 @@ describe("csv", () => {
     expect(back).toEqual(rows);
     expect(toCsv([["=1+1", -5]])).toBe("\ufeff'=1+1,-5\r\n");
   });
+  it("goes by Excel's own first line that names the separator, and does not take it for the names of the columns", () => {
+    const t = readTable('\ufeffsep=;\r\nDate;Amount\r\n24/12/2026;"1.250,40"\r\n');
+    expect(t.columns).toEqual(["Date", "Amount"]);
+    expect(t.rows).toEqual([{ line: 3, cells: ["24/12/2026", "1.250,40"] }]);
+    expect(readTable('"sep=,"\nItem,Price; net\nTea,3\n').columns).toEqual(["Item", "Price; net"]);
+    expect(parseCsv("sep=;").rows).toEqual([["sep=", ""]]);
+  });
   it("reads a quoted cell that stands a space after the separator, as many tools write them", () => {
     expect(parseCsv('Name, Note, Amount\nFlat, "Pay, 12, now", "1,200.00" \n, "", "5"\n').rows).toEqual([["Name", " Note", " Amount"], ["Flat", "Pay, 12, now", "1,200.00 "], ["", "", "5"]]);
     // A quote that does not close its cell is a mark like any other: 5" is a length.

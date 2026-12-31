@@ -32,11 +32,14 @@ function pickSeparator(text: string, from: number): number {
 export function parseCsv(text: string): CsvResult {
   const n = text.length;
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  const sep = pickSeparator(text, i);
+  // Excel's own way to name the separator, in a line before the first ("sep=;"). It is no row, and never the names of the columns.
+  const named = /^"?sep=([,;\t])"?(?:\r\n|\r|\n)/i.exec(text.slice(i, i + 12));
+  i += named?.[0].length ?? 0;
+  const sep = named?.[1]?.charCodeAt(0) ?? pickSeparator(text, i);
   const out: CsvResult = { rows: [], lines: [] };
-  let line = 1;
+  let line = named ? 2 : 1;
   let row: string[] = [];
-  let rowLine = 1;
+  let rowLine = line;
   const endRow = () => {
     if (row.length > 1 || row[0] !== "") { out.rows.push(row); out.lines.push(rowLine); }
     row = [];
