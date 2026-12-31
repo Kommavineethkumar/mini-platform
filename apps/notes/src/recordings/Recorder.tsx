@@ -7,6 +7,8 @@ import "./recordings.css";
 
 export type Making = { state: "asking" } | { state: "on"; since: number } | { state: "keeping" } | { state: "failed"; title: string; words: string };
 
+const SILENT_WORDS = "Nothing is heard. Is the microphone turned on?";
+
 /** The last seconds of sound, newest at the end, drawn as it comes without a render for each. */
 function Live({ levels }: { levels: Ref<number[]> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -51,6 +53,9 @@ export function Recorder({ making, levels, onStop, onDrop, onAgain, onClose }: {
   }, [state]);
   useEffect(() => { if (asks) root.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); }, [asks]);
   const quiet = state === "on" && spent > 4000 && levels.current.slice(-70).every((v) => v < 0.004);
+  // The two notes under the bar are for whoever sees them: a silent microphone and the end that comes are told as well, once each.
+  const told = state === "keeping" ? "Keeping the recording." : state !== "on" ? "" : quiet ? SILENT_WORDS : left < 60_000 ? "The recording stops by itself in less than a minute."
+    : spent < 4000 ? "Recording. Press Stop to add it to the note." : "";
   const keys = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.isComposing) return;
     e.preventDefault(); e.stopPropagation();
@@ -58,7 +63,7 @@ export function Recorder({ making, levels, onStop, onDrop, onAgain, onClose }: {
   };
   return (
     <section ref={root} class={`rec-bar ${state}`} aria-label="Voice recording" data-mini-region="editor/recording" data-mini-region-label="Recording" onKeyDown={keys}>
-      <span class="sr-only" role="status">{state === "on" ? "Recording. Press Stop to add it to the note." : state === "keeping" ? "Keeping the recording." : ""}</span>
+      <span class="sr-only" role="status">{told}</span>
       {making.state === "failed" ? (
         <div class="rec-why" role="alert"><span class="rec-tile"><Icon name="mic" size={18} /></span><div><strong>{making.title}</strong><p>{making.words}</p>
           <Button size="sm" kind="primary" onClick={onAgain}>Try again</Button></div><IconButton icon="x" size={14} label="Close" onClick={onClose} /></div>
@@ -72,7 +77,7 @@ export function Recorder({ making, levels, onStop, onDrop, onAgain, onClose }: {
           {state !== "keeping" && <IconButton icon="trash" size={15} label={state === "asking" ? "Cancel" : "Throw away"} onClick={() => (state === "asking" || spent < 3000 ? onDrop() : setAsks(true))} />}
         </div>
       )}
-      {(quiet || (state === "on" && left < 60_000)) && !asks && <p class="rec-note">{quiet ? "Nothing is heard. Is the microphone turned on?" : `It stops by itself in ${sayClock(left)}.`}</p>}
+      {(quiet || (state === "on" && left < 60_000)) && !asks && <p class="rec-note">{quiet ? SILENT_WORDS : `It stops by itself in ${sayClock(left)}.`}</p>}
     </section>
   );
 }
