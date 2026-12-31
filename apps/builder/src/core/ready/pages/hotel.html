@@ -138,7 +138,8 @@ function finish(r) { const look = leaves(r) && teammates().length > 1, who = liv
 
 function drawRooms() {
   drawWhose($("whose"));
-  const every = rooms(), q = $("find-rooms").value.trim().toLowerCase(), all = every.filter((r) => (!mine || (isMe(live(r).who) && !isReady(r))) && `${r.room} ${r.floor} ${r.kind} ${live(r).who} ${stageOf(r)}`.toLowerCase().includes(q));
+  const every = rooms(), q = $("find-rooms").value.trim().toLowerCase(), all = every.filter((r) => (!mine || r.id === anyway || (isMe(live(r).who) && !isReady(r))) && `${r.room} ${r.floor} ${r.kind} ${live(r).who} ${stageOf(r)}`.toLowerCase().includes(q));
+  listed = new Set(all.map((r) => r.id));
   const some = every.filter((r) => live(r).plan !== "Empty" || !isReady(r)), done = some.filter((r) => isReady(r) && !isStopped(r)).length, wait = every.filter((r) => arrives(r) && (!isReady(r) || isStopped(r))).length;
   const unsaid = every.length > 0 && !every.some((r) => r.planFor === today());
   $("rooms-sum").textContent = !every.length ? "No rooms yet" : some.length ? `${done} of ${count(some.length, "room")} done` : "Nothing to clean";
@@ -174,7 +175,9 @@ function tile(r, on) {
   if (on) el.setAttribute("aria-current", "true");
   return make("li", "", el);
 }
-function openRoom(id) { save("open", id); $("rooms-panes").dataset.view = "detail"; show("rooms"); if (innerWidth < 760) scrollTo(0, 0); }
+/** The rooms that show now. One that is opened from elsewhere may be hidden by the search or by "Only mine": it is shown all the same. */
+let listed = new Set(), anyway = "";
+function openRoom(id) { anyway = listed.has(id) ? "" : id; if (anyway) $("find-rooms").value = ""; save("open", id); $("rooms-panes").dataset.view = "detail"; show("rooms"); if (innerWidth < 760) scrollTo(0, 0); }
 function drawRoom(r) {
   const l = live(r), stage = stageOf(r), open = asksOf(r).sort(inTime), since = l.at && dayOf(new Date(l.at)) === today() ? brief(l.at) : nearly((l.at || "").slice(0, 10));
   const act = (words, name, values, said = "") => changer(words, name, "rooms", r.id, () => (typeof values === "function" ? values() : step(r, values, said || values.state.toLowerCase())), words);
@@ -278,15 +281,18 @@ function askRow(a, key) {
   li.toggleAttribute("data-done", a.done);
   return li;
 }
+/** One that was opened from Mini's search stands here, however long ago it was done. */
+let looked = "";
 function drawAsks() {
   drawWhose($("whose-asks"));
-  const open = rows("asks").filter((a) => !a.done).sort(inTime), some = open.filter((a) => forMe(a.who)), late = open.filter(isLate).length, past = rows("asks").filter((a) => a.done && a.on > timeOf(new Date(Date.now() - 7 * 86400000))).sort((a, b) => b.on.localeCompare(a.on));
+  const open = rows("asks").filter((a) => !a.done).sort(inTime), some = open.filter((a) => forMe(a.who)), late = open.filter(isLate).length, week = timeOf(new Date(Date.now() - 7 * 86400000)), past = rows("asks").filter((a) => a.done && (a.on > week || a.id === looked)).sort((a, b) => b.on.localeCompare(a.on));
   document.querySelector('[data-view="asks"]').textContent = open.length ? `Requests (${open.length})` : "Requests";
   $("asks-sum").textContent = open.length ? line(`${open.length} open`, late && `${late} late`) : "Nothing is open";
   $("asks").replaceChildren(...upTo("asks", some, (a) => [askRow(a, "all")]));
   $("asks-none").hidden = some.length > 0;
   $("asks-none").textContent = open.length ? "None of these is yours." : "More towels, a taxi at six, a lamp that is out: it stays here until it is done.";
   $("asks-past-box").hidden = !past.length;
+  $("asks-past-box").firstChild.textContent = past.some((a) => a.on <= week) ? "Done" : "Done in the last 7 days";
   $("asks-past").replaceChildren(...upTo("past", past, (a) => [askRow(a, "past")]));
 }
 
@@ -385,7 +391,12 @@ $("stands").addEventListener("click", () => copyText("Where everything stands", 
   const part = (title, all) => (all.length ? ["", title, ...all.map((x) => `- ${x}`)] : []), left = rooms().filter((r) => !isReady(r) || isStopped(r));
   return [`Guest rooms, ${dateWords(today())}, ${brief(now())}`, $("rooms-sum").textContent, ...part("Rooms", left.map((r) => line(roomName(r), stageOf(r), planWords(r), live(r).who))), ...part("Requests", rows("asks").filter((a) => !a.done).sort(inTime).map((a) => line(a.what, whereOf(a), a.by && `${isLate(a) ? "was due" : "by"} ${byWords(a.by)}`, a.who || "nobody has it"))), ...part("Guests look for", rows("things").filter((t) => t.side !== "Found" && t.state === "Here").map((t) => line(t.what, t.place)))].join("\n");
 }));
-function openRecord(table, r) { if (table === "rooms") openRoom(r.id); else show(table); }
+function openRecord(table, r) {
+  if (table === "rooms") return openRoom(r.id);
+  if (table === "asks") looked = r.id; else $("find-things").value = "";
+  if (table === "asks" && !r.done && !forMe(r.who)) save("mine", mine = false);
+  show(table);
+}
 let minute = now();
 setInterval(() => { if (document.hidden || minute === now()) return; minute = now(); redraw(); }, 1000);
 
