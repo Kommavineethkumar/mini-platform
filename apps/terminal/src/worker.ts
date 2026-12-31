@@ -48,6 +48,8 @@ const printed = async (ctx: Pick<WorkerCtx, "cap">, id: string): Promise<number>
 };
 /** A shell that has just started says it is ready with its first prompt; one with no shell integration never does. */
 const READY_MS = 5_000;
+/** The shells the host can have tell when a command ends (crates/mini-caps/src/shell_integration.rs). One of them that is not ready yet still will. */
+const tells = (s: RunLook): boolean => /(?:^|[/-])(?:zsh|bash|fish)$/.test(String((s as { shell?: unknown }).shell ?? ""));
 /** The host says that a shell is over a moment before it has read the last of what was printed. */
 const DRAIN_MS = 300;
 
@@ -125,7 +127,7 @@ async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string
       return { state: "closed", exitCode: view.exitCode, ...(await since(s, TASK_OUTPUT_BYTES).catch(() => now)) };
     }
     // No end was told and none will be: the line was never run, or this shell's prompt does not mark how a command ended.
-    if (!atPrompt(s)) { ran = true; quiet = Date.now(); }
+    if (!atPrompt(s)) { ran ||= s.shellIntegration === true; quiet = Date.now(); }
     else if (Date.now() - quiet >= UNRUN_MS) {
       const said = await since(s, TASK_OUTPUT_BYTES), unrun = !!typed && !ran && s.commandStartedAt === typed.commandStartedAt;
       if (unrun && asksForMore(said.output)) await ctx.cap("host.pty", "write", { id: sessionId, data: DROP_LINE });
@@ -278,9 +280,10 @@ export default defineWorker<TerminalActions>({
     // Whatever is half typed at the prompt goes first (the shell keeps it, Ctrl+Y brings it back), so the line is the command alone.
     await ctx.cap("host.pty", "write", { id, data: `${reused ? CLEAR_LINE : ""}${command}\r` });
     const integrated = s.shellIntegration === true;
-    // Without shell integration the end is never told, so there is nothing to wait for.
-    const look = waitSeconds > 0 && integrated ? await followed(ctx, id, mark, waitSeconds, s) : {};
-    return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: integrated, reused, ...look };
+    // Without shell integration the end is never told, so there is nothing to wait for. A shell still reading its start-up files will tell.
+    const look: Partial<TaskLook> = waitSeconds > 0 && (integrated || (wanted && tells(s))) ? await followed(ctx, id, mark, waitSeconds, s) : {};
+    const told = integrated || look.state === "finished" || (look.state === "running" && (await listed(ctx)).find((x) => String(x.id) === id)?.shellIntegration === true);
+    return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: told, reused, ...look };
   },
 
   async "terminal.task.follow.v1"(input, ctx) {

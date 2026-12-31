@@ -129,6 +129,27 @@ describe("terminal.task.run.v1 with waitSeconds", () => {
     expect(await p).toMatchObject({ started: true, mark: "3:100", state: "running", exitCode: null });
   });
 
+  it("still tells how a command ended in a shell that took long to start", async () => {
+    vi.useFakeTimers();
+    const at = async (shell: string) => {
+      const h = host([]), cap = h.ctx.cap as unknown as (...a: unknown[]) => Promise<Record<string, unknown>>;
+      h.ctx.cap = (async (...a: unknown[]) => { const r = await cap(...a); return a[1] === "spawn" ? (h.sessions = h.sessions.map((s) => ({ ...s, shell })))[0] : r; }) as typeof h.ctx.cap;
+      let done = false;
+      const p = run({ command: "npm test", waitSeconds: 30 }, h.ctx).finally(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(7_000);
+      return { h, p, done };
+    };
+    const slow = await at("/bin/zsh");
+    expect(slow.h.of("write")).toEqual([{ id: "pty_9", data: "npm test\r" }]);
+    slow.h.sessions = slow.h.sessions.map((s) => ({ ...s, shellIntegration: true, commandsEnded: 1, lastExitCode: 1 }));
+    slow.h.text = "$ npm test\nboom\n"; slow.h.bytes = 160;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await slow.p).toMatchObject({ state: "finished", exitCode: 1, output: "$ npm test\nboom", shellIntegration: true });
+    // One that never tells is not waited for.
+    const mute = await at("/bin/dash");
+    expect(mute.done).toBe(true);
+    expect(await mute.p).toMatchObject({ shellIntegration: false });
+  });
   // What bash says of `echo "it`, and of `echo hi )`: a prompt comes back, or asks for more, and no start or end is told.
   it.each([
     ["a mistake in it", "$ npm test\nbash: syntax error near unexpected token `)'\n$ ", []],
