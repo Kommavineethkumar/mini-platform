@@ -4,7 +4,7 @@ import type { Device, Listing, Person } from "./types";
 
 const ines = { userId: "ines", name: "Ines Ferreira", managerUserId: null };
 const names: Record<string, string> = { priya: "Priya Nair" };
-const opts = { toName: "Lena Brandt", when: "at 18:00 on 12 Dec", nameOf: (id: string) => names[id] ?? id };
+const opts = { toName: "Lena Brandt", nameOf: (id: string) => names[id] ?? id };
 const people: Person[] = [
   { userId: "ines", name: "Ines Ferreira", managerUserId: "priya", teams: [{ workspaceId: "w1", name: "Finance", role: "member", lead: false }, { workspaceId: "w2", name: "Ops", role: "member", lead: false }, { workspaceId: "w3", name: "Board", role: "member", lead: false }] },
   { userId: "kofi", name: "Kofi", managerUserId: "ines" },
@@ -25,7 +25,7 @@ const listings = [
 describe("what moves when someone is offboarded", () => {
   it("counts workspaces, apps, devices and reports from what the client read", () => {
     expect(offboardPreview(ines, { people, devices, listings }, opts)).toEqual([
-      { key: "workspaces", title: "3 workspaces", line: "Their access ends at 18:00 on 12 Dec." },
+      { key: "workspaces", title: "3 workspaces", line: "Their access ends as soon as you confirm." },
       { key: "apps", title: "1 app", line: "The apps they publish move to Lena Brandt. 1 waiting submission is withdrawn." },
       { key: "devices", title: "1 device", line: "Signed out of the organisation." },
       { key: "reports", title: "2 reports", line: "Move to their manager, Priya Nair." },
@@ -46,6 +46,6 @@ describe("what moves when someone is offboarded", () => {
   });
   it("words the done note for now and for later", () => {
     expect(offboardDoneNote("Ines Ferreira", true, "")).toBe("Done. Ines Ferreira's access ended. Everything moved as previewed.");
-    expect(offboardDoneNote("Ines Ferreira", false, "12 Dec, 18:00")).toBe("Scheduled. Ines Ferreira keeps access until 12 Dec, 18:00. Then everything moves as previewed.");
+    expect(offboardDoneNote("Ines Ferreira", false, "12 Dec, 18:00")).toBe("Scheduled. Ines Ferreira has no access from now. On 12 Dec, 18:00 they are removed and everything moves as previewed.");
   });
 });

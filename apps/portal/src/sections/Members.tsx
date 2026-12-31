@@ -6,10 +6,10 @@ import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusP
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, canOpenSection, mayChangeMember, roleChangeReview, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession, type Session } from "../session";
-import { accessChangedFirst, bare, badEmails, fmtDate, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
+import { accessChangedFirst, bare, badEmails, fmtDate, keepRefusal, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { MemberPage, RoleSelect } from "./MemberPage";
-import { OffboardSheet } from "./Offboarding";
+import { OffboardSheet, keptWords } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
 import { InvitedList } from "./Invited";
@@ -175,17 +175,24 @@ export function Members() {
     if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
     await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
   };
+  /** Calls off a removal that was scheduled for later. */
+  const keep = (m: Member) => wrap(async () => {
+    if (!(await run({ done: keptWords(m, s.org.name), fail: keepRefusal }, () => api.keepMember(org, m.userId), refresh))) await refresh().catch(() => {});
+  });
+  const keepButton = (m: Member) => m.status === "offboarding" && <Button size="sm" label={`Keep ${m.name || m.email}`} disabled={busy} onClick={() => void keep(m)}>Keep them</Button>;
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => !mayChange(m) ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" label={`Reset password of ${m.name || m.email}`} onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
+      {keepButton(m)}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
     </span>);
   /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
   const narrowActions = (m: Member) => !mayChange(m) ? null : (
     <span class="portal-rowacts mem-acts">
       {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
+      {keepButton(m)}
       <MoreMenu label={`More for ${m.name || m.email}`} items={[
         ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
         { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
