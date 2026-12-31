@@ -8,6 +8,7 @@
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
 import { htmlText } from "@mini/bring/html";
+import { monthFirst } from "@mini/sdk/days";
 import { type Card, cutTo, NAME_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
 import { gapped } from "./gaps";
 import { parseList } from "./paste";
@@ -231,8 +232,8 @@ function progressReader(table: CardTable): (cells: readonly string[]) => Pick<Fi
   // The names were found by `openCards`; here their places are looked up once more, by name, for a file whose columns were moved.
   const at = new Map(table.columns.map((c) => [columnKey(c.name), c.at]));
   const cell = (cells: readonly string[], name: (typeof OWN)[number]): string => (cells[at.get(columnKey(name)) ?? -1] ?? "").trim();
-  // A spreadsheet that saved the file again may have written the days its own way.
-  const dayFirst = dayOrder(table.rows.map((r) => cell(r.cells, "Due"))).dayFirst === true;
+  // A spreadsheet that saved the file again may have written the days its own way: as they are written where the person is, unless one of them says otherwise.
+  const dayFirst = dayOrder(table.rows.map((r) => cell(r.cells, "Due"))).dayFirst ?? !monthFirst();
   return (cells) => {
     const stage = cell(cells, "Stage"), due = cell(cells, "Due"), number = (name: (typeof OWN)[number]): number => Number(cell(cells, name).replace(",", "."));
     const k = stage === STAGES.review ? "review" : stage === STAGES.learn0 || stage === STAGES.learn1 ? "learn" : "new";
