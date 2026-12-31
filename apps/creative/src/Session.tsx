@@ -3439,8 +3439,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!c) { sayVote.current = null; return; }
     if (c.mine === w.mine) return;
     sayVote.current = null;
-    const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
-    setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
+    // While the votes are hidden the board has no counts to say.
+    setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${veiled ? "votes hidden" : voteCount(c.votes)}`);
   }, [cards]);
 
   // Fan out (Labs): Builder gets the To build cards as lines; once it has them, they move to Building (when this person can
