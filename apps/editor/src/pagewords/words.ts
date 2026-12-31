@@ -147,14 +147,14 @@ function plainly(now: string, spot: Spot, ext: string): string {
     if (spot.quote === "`") return s.replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
     return spot.quote === "'" ? (DATA.has(ext) ? now.replace(/'/g, "''") : s.replace(/'/g, "\\'")) : s.replace(/"/g, '\\"');
   }
-  return now;
+  return ext === "properties" ? now.replace(/\\/g, "\\\\") : now;
 }
 
 /** `text` with `now` in place of the words at `spot`: only the words that are otherwise are written, so its lines stay as they are. */
 export function changeWords(text: string, spot: Spot, was: string, now: string, path: string): string {
   const old = flat(was).split(" "), next = flat(now).split(" ").filter(Boolean), at = spot.words;
-  // A bare value that would read as something else gets quotes, all of it.
-  if (spot.kind === "line" && (/^[\s\-?:,[\]{}#&*!|>'"%@`]|: |\s#|:$/.test(flat(now)) || /^(?:true|false|yes|no|on|off|null|~|[\d.]+)$/i.test(flat(now)))) return text.slice(0, spot.start) + JSON.stringify(flat(now)) + text.slice(spot.end);
+  // A bare value that would read as something else gets quotes, all of it. In a .properties file quotes would be words of the page.
+  if (spot.kind === "line" && extOf(path) !== "properties" && (/^[\s\-?:,[\]{}#&*!|>'"%@`]|: |\s#|:$/.test(flat(now)) || /^(?:true|false|yes|no|on|off|null|~|[\d.]+)$/i.test(flat(now)))) return text.slice(0, spot.start) + JSON.stringify(flat(now)) + text.slice(spot.end);
   let p = 0, s = 0;
   while (p < old.length && p < next.length && old[p] === next[p]) p++;
   while (s < old.length - p && s < next.length - p && old[old.length - 1 - s] === next[next.length - 1 - s]) s++;

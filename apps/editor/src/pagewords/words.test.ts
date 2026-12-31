@@ -28,6 +28,7 @@ describe("words of a page in its code", () => {
     ["marks written as names", "a.html", "<p>Tea &amp; cake&nbsp;here</p>", "Tea & cake here", "Tea & cakes here", "<p>Tea &amp; cakes&nbsp;here</p>"],
     ["marks that would be code", "a.vue", "<p>Hi you</p>", "Hi you", "Hi {{you}} <b>", "<p>Hi &#123;&#123;you&#125;&#125; &lt;b&gt;</p>"],
     ["YAML without quotes", "en.yml", "hero:\n  title: Start here\n", "Start here", "Start: here", 'hero:\n  title: "Start: here"\n'],
+    ["a properties file, which knows no quotes", "messages.properties", "hero.title = Start here\n", "Start here", "Start: here", "hero.title = Start: here\n"],
     ["a heading", "index.md", "# Good coffee\n\nGood coffee is good.\n", "Good coffee", "Better coffee", "# Better coffee\n\nGood coffee is good.\n"],
     ["letters of any language", "a.jsx", "<p>Größe wählen</p>", "Größe wählen", "Größe ändern", "<p>Größe ändern</p>"],
   ])("%s", (_, path, text, was, now, next) => { expect(swap(path, text, was, now)).toBe(next); });
