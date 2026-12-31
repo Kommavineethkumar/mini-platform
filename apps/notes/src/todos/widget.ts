@@ -1,8 +1,8 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
-import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
+import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint, wrongInput } from "../core";
 import { addDays, dateOf, findTodo, openParam, setTodo, standsAt, withoutDate, type Todo } from "./model";
-import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
+import { TODO_CHANGED, laterDays, movedWords, todoChanged, type TodoWords } from "./move";
 
 /**
  * How far the widget looks, because a glance has 50 ms to work with: the notes edited last, the text it fetches at most, and
@@ -125,11 +125,11 @@ function drawTodos(todos: readonly Todo[], today: string, { limit, more, now, no
 
 /** The note's text with the to-do ticked (or open again), or the reason it was left alone. */
 export function tickIn(text: string, input: TodoTick): string {
-  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
-  if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
+  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw wrongInput('"line" must be a line number, 0 for the first');
+  if (typeof input.text !== "string" || !input.text) throw wrongInput('"text" must be the words after the box');
   const todo = { line: input.line, text: input.text }, done = input.done !== false;
   const next = standsAt(text, todo, done) ? null : setTodo(text, todo, done);
-  if (!next) throw new Error(TODO_CHANGED);
+  if (!next) throw todoChanged();
   return next.text;
 }
 
@@ -138,10 +138,10 @@ export const undoTick = (input: TodoTick, note: string): UndoHint =>
 
 /** What was typed, as the words of one to-do: one line, without a box or bullet typed with it. */
 export function todoWords(v: unknown): string {
-  if (typeof v !== "string") throw new Error('"text" must be a string');
+  if (typeof v !== "string") throw wrongInput('"text" must be a string');
   const words = v.replace(/\s+/g, " ").trim().replace(/^(?:[-*+] )?(?:\[[ xX]?\] ?)?/, "").trim();
-  if (!words) throw new Error("Write what there is to do.");
-  if (words.length > 2000) throw new Error("That is too long for one to-do. Write it as a note.");
+  if (!words) throw wrongInput("Write what there is to do.");
+  if (words.length > 2000) throw wrongInput("That is too long for one to-do. Write it as a note.");
   return words;
 }
 
@@ -163,10 +163,10 @@ export const newTodoNote = (words: string): string => `To-dos\n\n- [ ] ${words}`
 export interface TodoRemove { id: string; line: number; text: string; made?: boolean }
 /** The note's text without one open to-do, found by its words, or the reason it was left alone. `bare`: nothing but the title of a note made for it is left. */
 export function withoutTodo(text: string, input: TodoRemove): { text: string; bare: boolean } {
-  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
-  if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
+  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw wrongInput('"line" must be a line number, 0 for the first');
+  if (typeof input.text !== "string" || !input.text) throw wrongInput('"text" must be the words after the box');
   const line = findTodo(text, { line: input.line, text: input.text }, false);
-  if (line < 0) throw new Error(TODO_CHANGED);
+  if (line < 0) throw todoChanged();
   const eol = text.includes("\r\n") ? "\r\n" : "\n", lines = text.split(/\r?\n/);
   // Added at the end of a note with no to-dos it has an empty line before it, which goes too. Elsewhere only the line goes.
   const last = lines.slice(line + 1).every((l) => !l.trim()) && line > 0 && !lines[line - 1]?.trim();

@@ -1,6 +1,6 @@
 // "Copy a note" (`notes.copy.v1`): a new note with the text of one that is there, for a list that is used again and again.
 // Pure: bundled into worker.js. The note copied from never changes.
-import { TASK_LINE, scanLines } from "./core";
+import { TASK_LINE, scanLines, wrongInput } from "./core";
 
 /** What becomes of the to-dos: left as they are, all unticked, or only the open ones taken along. */
 export type CopyTodos = "asTheyAre" | "unticked" | "openOnly";
@@ -11,10 +11,10 @@ const ADD_MAX = 80;
 
 export function copyAsk(input: Partial<CopyInput> | undefined): CopyAsk {
   const add = input?.addToTitle ?? "";
-  if (typeof add !== "string") throw new Error('"addToTitle" must be a string');
-  if (/[\r\n]/.test(add.trim()) || add.length > ADD_MAX) throw new Error(`"addToTitle" must be one line of at most ${ADD_MAX} characters`);
+  if (typeof add !== "string") throw wrongInput('"addToTitle" must be a string');
+  if (/[\r\n]/.test(add.trim()) || add.length > ADD_MAX) throw wrongInput(`"addToTitle" must be one line of at most ${ADD_MAX} characters`);
   const todos = input?.todos ?? "asTheyAre";
-  if (todos !== "asTheyAre" && todos !== "unticked" && todos !== "openOnly") throw new Error('"todos" must be asTheyAre, unticked or openOnly');
+  if (todos !== "asTheyAre" && todos !== "unticked" && todos !== "openOnly") throw wrongInput('"todos" must be asTheyAre, unticked or openOnly');
   return { add: add.trim(), todos };
 }
 

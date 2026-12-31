@@ -8,7 +8,7 @@ import { columnsHtml } from "./columns/html";
 import { columnLines } from "./columns/model";
 import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/html";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
-import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, nameKey, safeUrl, titleOf, type Note } from "./core";
+import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, nameKey, safeUrl, titleOf, type Note, wrongInput } from "./core";
 import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
 import { drawnWidth } from "./pictures/draw/png";
@@ -23,7 +23,7 @@ type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt" | "look">;
 /** The `format` an export was asked for: Markdown when left out. */
 export function exportFormat(v: unknown): ExportFormat {
   if (v === undefined || v === null) return "markdown";
-  if (v !== "markdown" && v !== "html") throw new Error('"format" must be markdown or html');
+  if (v !== "markdown" && v !== "html") throw wrongInput('"format" must be markdown or html');
   return v;
 }
 

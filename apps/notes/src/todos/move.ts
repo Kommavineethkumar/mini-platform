@@ -1,10 +1,11 @@
 // "Not now" for a to-do in a note: the same line with its date moved, written the way the person wrote it. Pure logic; the worker reads
 // and saves. A line whose date cannot be moved without guessing (two dates, a range) is not offered the move.
 import { MONTHS, sayDate } from "@mini/sdk/days";
-import { TASK_LINE, withoutPictures, type UndoHint, titleOf } from "../core";
+import { TASK_LINE, withoutPictures, type UndoHint, titleOf, wrongInput } from "../core";
 import { addDays, dateOf, datesIn, dueOf, findTodo, standsAt } from "./model";
 
 export const TODO_CHANGED = "That to-do changed in its note since, so the note was left as it is. Open the note to change it there.";
+export const todoChanged = (): Error => Object.assign(new Error(TODO_CHANGED), { code: "conflict" });
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** A weekday right before the date ("Thu 24 Dec", "Thursday, 24 December"): it moves too, or it would no longer be true. */
@@ -55,15 +56,15 @@ export interface TodoWords { id: string; line: number; text: string; words: stri
 
 /** The note's text with the words of one open to-do changed, or the reason it was left alone. Only that line changes. */
 export function rewordIn(text: string, input: TodoWords): string {
-  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
-  if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
+  if (!Number.isSafeInteger(input?.line) || input.line < 0) throw wrongInput('"line" must be a line number, 0 for the first');
+  if (typeof input.text !== "string" || !input.text) throw wrongInput('"text" must be the words after the box');
   const words = input.words;
-  if (typeof words !== "string" || !words.trim() || words !== words.trim() || /[\r\n]/.test(words) || words.length > 2000) throw new Error('"words" must be the new words, on one line');
+  if (typeof words !== "string" || !words.trim() || words !== words.trim() || /[\r\n]/.test(words) || words.length > 2000) throw wrongInput('"words" must be the new words, on one line');
   const line = standsAt(text, { line: input.line, text: words }, false) && words !== input.text ? -1 : findTodo(text, { line: input.line, text: input.text }, false);
-  if (line < 0) throw new Error(TODO_CHANGED);
+  if (line < 0) throw todoChanged();
   const lines = text.split("\n"), raw = lines[line] ?? "", cr = raw.endsWith("\r") ? "\r" : "";
   const row = cr ? raw.slice(0, -1) : raw, at = row.lastIndexOf(input.text);
-  if (at < 0 || !TASK_LINE.test(row)) throw new Error(TODO_CHANGED);
+  if (at < 0 || !TASK_LINE.test(row)) throw todoChanged();
   lines[line] = `${row.slice(0, at)}${words}${row.slice(at + input.text.length)}${cr}`;
   return lines.join("\n");
 }
