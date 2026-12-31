@@ -27,6 +27,8 @@ export interface Download {
   kept?: Kept;
   /** One of several files saved together (pageFiles.ts): one line speaks for all of them, so this one says nothing on its own. Never saved. */
   batch?: true;
+  /** When another window last said it is still downloading this one. Without it, a failed row really failed. */
+  runningAt?: number;
 }
 
 export interface DownloadEvent { id?: string; keepId?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
@@ -72,6 +74,8 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     // A row given up when its page was closed, whose file arrived after all (WebKitGTK says so through another page).
     if (i < 0 && e.path && e.state === "completed") i = list.findIndex(d => !d.downloadId && d.state === "failed" && !d.blocked && d.path === e.path);
   }
+  // Told of it here, so what another window last said of it no longer counts.
+  const { runningAt: _elsewhere, ...known } = list[i] ?? {};
   const previous = list[i];
   // More bytes for a row that was given up: it is still coming.
   const back = e.state === "progress" && previous?.state === "failed" && !previous.blocked;
@@ -79,7 +83,7 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
   const suggestedFilename = e.suggestedFilename ?? previous?.suggestedFilename;
   const keepId = state === "completed" && !ctx.private && !ctx.blocked ? readKeepId(e.keepId) : undefined;
   const row: Download = {
-    ...previous, id: previous?.id ?? ctx.id(), url: url || previous?.url || "", state, startedAt: previous?.startedAt ?? ctx.now,
+    ...known, id: previous?.id ?? ctx.id(), url: url || previous?.url || "", state, startedAt: previous?.startedAt ?? ctx.now,
     name: fileName({ ...e, suggestedFilename, filename: e.filename ?? (e.path ? undefined : previous?.name) }),
     ...(e.downloadId ? { downloadId: e.downloadId } : {}),
     ...(ctx.wvId ? { wvId: ctx.wvId } : {}), ...(suggestedFilename ? { suggestedFilename } : {}),
@@ -113,7 +117,7 @@ function wholeWebAddress(url: string): boolean {
  * Open the link again, for a row that failed or was cancelled and whose page is gone (Mini was started again, the person moved on), so
  * Try again has nowhere to ask from: a new tab of the person's own, as if they had pasted the address. Never one from a private tab.
  */
-export const canOpenLink = (d: Download): boolean => (d.state === "failed" || d.state === "cancelled") && !d.blocked && !d.private && wholeWebAddress(d.url);
+export const canOpenLink = (d: Download): boolean => !d.runningAt && (d.state === "failed" || d.state === "cancelled") && !d.blocked && !d.private && wholeWebAddress(d.url);
 
 /**
  * Try again for a row that failed or was cancelled: the same address is sent to the page that started it, and only while that page is still the
@@ -125,7 +129,7 @@ export function canRetry(
   page: { wvId?: string; loading?: boolean } | undefined,
 ): boolean {
   // Not a block by the organization, which stays a block.
-  if ((d.state !== "failed" && d.state !== "cancelled") || d.blocked) return false;
+  if ((d.state !== "failed" && d.state !== "cancelled") || d.blocked || d.runningAt) return false;
   if (!wholeWebAddress(d.url)) return false;
   // The tab that started it, still on the page it started from (a row from an earlier run recorded no page).
   if (!tab || !d.tabId || tab.id !== d.tabId || !d.pageUrl || tab.url !== d.pageUrl) return false;
@@ -172,6 +176,7 @@ export function statusLine(d: Download, now: number, step: number = sizeStep()):
     return `${bytes(receivedBytes, step)}${totalBytes ? ` / ${bytes(totalBytes, step)}` : ""}`;
   }
   if (d.state === "cancelled") return "Cancelled";
+  if (d.runningAt) return "Downloading in another window";
   if (d.state === "failed") return "Failed. Try the link again";
   return "Done"; // how long it took is news to nobody once the file is there
 }
@@ -219,8 +224,11 @@ export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | un
   return [d.url, d.pageUrl].find((u) => !!u && /^https?:\/\//i.test(u));
 }
 
-/** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */
-export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, batch: _batch, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+/**
+ * Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way).
+ * One still running is saved as failed with the time it was last known to run: other windows read it as downloading there until that is old.
+ */
+export const storable = (list: Download[], now = Date.now()): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, batch: _batch, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt, runningAt: now } : d));
 
 /** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {

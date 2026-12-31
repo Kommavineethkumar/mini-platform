@@ -293,6 +293,14 @@ describe("Try again on a failed download", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it("says so while another window downloads it, with no way to fetch it twice or take it off the list", async () => {
+    live.downloads.value = [failedRow("a.zip", { runningAt: Date.now() }), failedRow("b.zip", { runningAt: Date.now(), pageUrl: undefined, tabId: "theirs" })];
+    await mount();
+    expect(rowText()).toContain("Downloading in another window");
+    expect(document.body.textContent).not.toMatch(/Failed|Try again|Open the link again|Clear/);
+    expect(document.body.querySelector('[aria-label^="Remove "]')).toBeNull();
+  });
+
   it("loads the same address in the same page once and removes the failed row", async () => {
     live.downloads.value = [failedRow("a.zip"), failedRow("b.zip")];
     await mount();
