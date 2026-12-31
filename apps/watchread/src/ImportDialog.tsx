@@ -1,5 +1,5 @@
 // Bringing in a list: choose the file, see what would be added and what is left out and why, then one button.
-import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented, Select } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented, Select } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { bringIn, explain, watchread } from "./api";
 import { readDay as dayIn } from "@mini/bring/day";
 import { dateText, fullDate } from "./days";
-import { readList, type Said } from "./listFile";
+import { endedIn, readList, type Said } from "./listFile";
 import { KIND_WORD, type Row, STATE_WORD } from "./rows";
 import { KINDS, Shelf, STATES, TITLES_MAX } from "./title";
 import type { LastImport, Undo } from "./worker";
@@ -24,13 +24,14 @@ async function textOf(file: File): Promise<string> {
   return readTableText(file, FILE_MAX);
 }
 
-export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: { rows: readonly Row[]; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; today: string; onSay: (words: string, undo?: Undo | null) => void; reload: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: { rows: readonly Row[]; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; today: string; onSay: (words: string, undo?: Undo | readonly Undo[] | null) => void; reload: () => Promise<void>; onClose: () => void }) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null), [said, setSaid] = useState<Said>({});
   const [last, setLast] = useState<LastImport | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const readLast = () => { watchread.call("watchread.import.last.v1", {}).then((r) => setLast(r.last), () => { /* the line is only an offer */ }); };
   useEffect(readLast, []);
   const read = useMemo(() => (file ? readList(file.text, file.name, { dayFirst: dayFirstHere(), ...said }, today) : null), [file, said, today]), list = read && !("help" in read) ? read : null;
   const fresh = useMemo(() => { const there = new Shelf(rows); return list?.items.filter((g) => !there.find(g)) ?? []; }, [list, rows]);
+  const ended = useMemo(() => endedIn(rows, list?.items ?? []), [list, rows]), [mark, setMark] = useState(false), marks = mark ? ended : [];
   const undated = fresh.filter((g) => g.state === "finished" && !g.ended).length;
   const kept = fresh.reduce((n, g) => n + (g.thoughts?.length ?? 0), 0);
   const known = (list?.items.length ?? 0) - fresh.length, room = TITLES_MAX - rows.length;
@@ -46,10 +47,15 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
     if (!file || busy) return;
     setBusy(true); setError("");
     let added = 0;
+    const undo: Undo[] = [];
     try {
-      const done = await bringIn(file.name, fresh, (n) => { added = n; });
+      const done = fresh.length ? await bringIn(file.name, fresh, (n) => { added = n; }) : { added: 0, undo: null };
+      if (done.undo) undo.push(done.undo);
+      let marked = 0;
+      // One that was changed or deleted elsewhere in this moment does not keep the others from it.
+      for (const { id, fields } of marks) try { const r = await watchread.call("watchread.update.v1", { id, ...fields }); marked++; if (r.undo) undo.push(r.undo); } catch { /* counted below */ }
       onClose(); await reload();
-      onSay(`Added ${titles(done.added)} from ${file.name}.`, done.undo);
+      onSay([done.added ? `Added ${titles(done.added)} from ${file.name}.` : "", marked ? `Marked ${titles(marked)} as finished.` : "", marked < marks.length ? `${titles(marks.length - marked)} could not be changed.` : ""].filter(Boolean).join(" "), undo);
     } catch (e) {
       setError(`${added ? `${titles(added)} ${added === 1 ? "was" : "were"} added, then it stopped. ` : ""}${explain(e)}`);
       setBusy(false); readLast(); await reload();
@@ -60,10 +66,10 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
     try { const { message } = await watchread.call("watchread.import.undo.v1", { import: done }); onClose(); await reload(); onSay(message); } catch (e) { setError(explain(e)); setBusy(false); }
   }
 
-  const adds = help ? 0 : fresh.length;
+  const adds = help ? 0 : fresh.length, does = help ? 0 : adds + marks.length;
   return (
     <Dialog title="Import a list" sub="A file from Goodreads, Letterboxd, a spreadsheet (CSV or .xlsx), or this app. You see what it adds before anything changes." width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>{list && !adds ? "Close" : "Cancel"}</Button>{adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${titles(adds)}`}</BusyButton>}</>}>
+      footer={<><Button onClick={onClose}>{list && !does ? "Close" : "Cancel"}</Button>{does > 0 && <BusyButton kind="primary" busy={busy} busyLabel={adds ? "Adding…" : "Saving…"} onClick={() => void run()}>{adds ? `Add ${titles(adds)}` : `Mark ${titles(marks.length)}`}</BusyButton>}</>}>
       <div class="wr-form">
         <FilePicker label="File" accept={TABLE_ACCEPT} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)}
           hint={file ? undefined : "One title in each row, with column names on top. To add a list you can copy, paste it into “Add title” instead."} />
@@ -84,6 +90,7 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
             {adds > SHOWN && <p class="muted">{`And ${adds - SHOWN} more.`}</p>}
             {kept > 0 && adds > 0 && <p>{`${kept === 1 ? "1 thought or line" : `${kept} thoughts and lines`} you kept ${kept === 1 ? "comes" : "come"} along.`}</p>}
             {known > 0 && <p>{`${titles(known)} ${known === 1 ? "is already here, so it is" : "are already here, so they are"} not added again.`}</p>}
+            {ended.length > 0 && <Checkbox checked={mark} disabled={busy} onChange={setMark} label={ended.length === 1 ? `Mark ${ended[0]?.name ?? ""} as finished` : `Mark ${titles(ended.length)} here as finished`} sub={ended.length === 1 ? "It is finished in this file and not in your list." : `They are finished in this file and not in your list: ${ended.slice(0, 3).map((e) => e.name).join(", ")}${ended.length > 3 ? ` and ${ended.length - 3} more` : ""}.`} />}
             {undated > 0 && <p>{`${titles(undated)} you finished ${undated === 1 ? "has" : "have"} no day in this file, so ${undated === 1 ? "it stands" : "they stand"} at the end of “${STATE_WORD.finished}”.`}</p>}
             {list.notes.map((n) => <p key={n}>{n}</p>)}
             {list.left.length > 0 && <Disclosure title={list.left.length === 1 ? "1 row could not be read" : `${list.left.length} rows could not be read`}>

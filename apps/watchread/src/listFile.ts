@@ -38,6 +38,19 @@ export function parseCsv(text: string): Csv {
   return out;
 }
 
+/** What a file knows of titles that are here and not finished, when it has them as finished: a list that is exported again a year later. */
+export interface Ended { id: string; name: string; fields: { state: "finished"; ended?: string; stopped?: boolean; verdict?: Title["verdict"] } }
+export function endedIn(rows: readonly Row[], items: readonly Given[]): Ended[] {
+  const there = new Shelf(rows), seen = new Set<string>();
+  return items.flatMap((g): Ended[] => {
+    const t = g.state === "finished" ? there.find(g) : undefined;
+    // Finished before it was begun once more: that is the time before this one.
+    if (!t || t.state === "finished" || t.soon || seen.has(t.id) || (g.ended && (t.before?.includes(g.ended) || (t.before?.length && t.began && g.ended < t.began)))) return [];
+    seen.add(t.id);
+    return [{ id: t.id, name: t.name, fields: { state: "finished", ...(g.ended ? { ended: g.ended } : {}), ...(g.stopped ? { stopped: true } : {}), ...(g.verdict ? { verdict: g.verdict } : {}) } }];
+  });
+}
+
 /** A cell that starts like this can run as a formula in a spreadsheet. An apostrophe in front keeps it text. */
 const FORMULA = /^'*[=+\-@\t\r]/;
 const field = (v: string | number | undefined): string => {
