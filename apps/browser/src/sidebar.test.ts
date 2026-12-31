@@ -350,6 +350,16 @@ describe("answering the sidebar", () => {
     expect([...handlers.keys()].sort()).toEqual(["sidebar.action", "sidebar.activate", "sidebar.close", "sidebar.move", "sidebar.snooze"]);
   });
 
+  it("snoozing the tab in front goes on to a tab of this view, not to the page another window shows", async () => {
+    await open("mine"); await open("theirs"); await open("front");
+    P.owners.value = { theirs: { instance: "other", at: Date.now() } };
+    const now = Date.now();
+    await S.dispatch({ type: "touch", id: "mine", now: now - 9000 }, { type: "touch", id: "theirs", now: now + 1 });
+    await cmd("sidebar.snooze", { id: "front", until: now + 3_600_000 });
+    expect(S.tabs.value.tabs.find((t) => t.id === "front")?.snoozedUntil).toBe(now + 3_600_000);
+    expect(S.tabs.value.activeId).toBe("mine");
+  });
+
   it("activate shows that tab (and brings a snoozed one back)", async () => {
     await open("a"); await open("b");
     await S.dispatch({ type: "snooze", id: "a", until: Date.now() + 3_600_000, now: Date.now() });
