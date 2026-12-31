@@ -198,15 +198,19 @@ function wordsOf(e: ActivityEvent): string {
 export const finds = (e: ActivityEvent, words: string): boolean => wordsOf(e).includes(words.trim().toLowerCase());
 /** These words as they stand, one after the other: how "More like this" asks, and a person who puts a line in quotation marks. */
 export const exactly = (words: string): string => (/\s/.test(words.trim()) ? `"${words.trim()}"` : words.trim());
-/** What a search looks for: each word, in any order and anywhere in the event, or the words between quotation marks as they stand. */
-export function lookedFor(q: string): string[] {
-  const words = q.trim().toLowerCase(), quoted = /^["“”](.+?)["“”]?$/.exec(words)?.[1]?.trim();
-  return quoted ? [quoted] : words.split(/\s+/).filter(Boolean);
+/** How a search asks an event's words: for each word, in any order and place, or for what stands between quotation marks as it stands. Null: for nothing. */
+export function searchOf(q: string): ((hay: string) => boolean) | null {
+  const typed = q.trim().toLowerCase(), quoted = /^["“”](.+?)["“”]?$/.exec(typed)?.[1]?.trim(), words = typed.split(/\s+/);
+  if (!typed) return null;
+  if (quoted || words.length === 1) return (hay) => hay.includes(quoted ?? typed);
+  // Beside another word, a number or a short word is a word of its own: "reminder 14" is not every reminder with a 14 in its id.
+  const asks = words.map((w) => (/^(?:\d+|[\p{L}\p{N}]{1,2})$/u.test(w) ? new RegExp(`(?<![\\p{L}\\p{N}_])${w}(?![\\p{L}\\p{N}_])`, "u") : w));
+  return (hay) => hay.includes(typed) || asks.every((a) => (typeof a === "string" ? hay.includes(a) : a.test(hay)));
 }
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
   const { since, until } = boundsOf(f, now);
-  const words = lookedFor(f.q);
+  const search = searchOf(f.q);
   return events.filter((e) => {
     if (e.at < since || (until !== undefined && e.at >= until)) return false;
     if (f.after !== undefined && !isNews(e, f.after)) return false;
@@ -214,7 +218,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
     if (f.app && e.appId !== f.app) return false;
     if (f.without?.length && f.without.some((app) => e.appId === app || (e.actor.kind === "app" && e.actor.appId === app))) return false;
     if (f.result && !resultMatches(e, f.result)) return false;
-    if (words.length && !words.every((w) => wordsOf(e).includes(w))) return false;
+    if (search && !search(wordsOf(e))) return false;
     return true;
   });
 }

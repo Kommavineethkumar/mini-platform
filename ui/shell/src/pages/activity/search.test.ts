@@ -1,7 +1,7 @@
 // What a search in Activity finds, and what the log says of a reminder that was set.
 import { describe, expect, it } from "vitest";
 import type { ActivityEvent } from "@mini/types";
-import { applyFilter, eventLine, exactly, lookedFor } from "./logic";
+import { applyFilter, eventLine, exactly } from "./logic";
 import { EVERYTHING, suggestName } from "./views";
 
 const NOW = Date.now();
@@ -16,6 +16,10 @@ describe("a search in Activity", () => {
     expect(found("create")).toEqual(["a", "b"]);
     expect(found("  ")).toHaveLength(4);
     expect(found("create nothing")).toEqual([]);
+    // A number or a letter is a word of its own, and what is no letter is looked for as it is.
+    const more = [ev("x14y", "You: List reminders", { task: "run_a14b" }), ev("n", "You: Reminder number 14")];
+    expect(applyFilter(more, { ...EVERYTHING, q: "reminder 14" }).map((e) => e.id)).toEqual(["n"]);
+    for (const q of ["note (", "a *", "- [", "\\ note"]) expect(() => found(q)).not.toThrow();
   });
   it("finds words between quotation marks as they stand, as More like this asks", () => {
     expect(found("read file")).toEqual(["c", "d"]);
@@ -23,7 +27,7 @@ describe("a search in Activity", () => {
     expect(found("“create a note”")).toEqual(["a"]);
     // The second mark is not typed yet.
     expect(found('"create a n')).toEqual(["a"]);
-    expect([exactly("Create"), lookedFor('"')]).toEqual(["Create", ['"']]);
+    expect(exactly("Create")).toBe("Create");
   });
   it("a kept search is named without a second pair of marks", () => {
     expect(suggestName({ ...EVERYTHING, q: '"Read a file"' }, "", "")).toBe("“Read a file”");
