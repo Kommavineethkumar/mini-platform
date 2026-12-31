@@ -7,6 +7,7 @@ import { fullDate, localDay } from "./days";
 import { pastedLines, type Line } from "./pasted";
 import { preview } from "./preview";
 import { readLine } from "./read";
+import type { Given } from "./sent";
 import { explain } from "./useCountdowns";
 
 export function ToneDot({ tone }: { tone?: Tone }) {
@@ -17,19 +18,19 @@ type Round = "" | Every | "year";
 const ROUNDS: readonly [Round, string][] = [["", "Once"], ["week", "Every week"], ["month", "Every month"], ["year", "Every year"]];
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function CountdownForm({ row, line: startLine = "", day = "", onTyped, onSave, onPasted, onDelete, onSchedule, onClose }: { row?: Row; line?: string; /** The day it is for, when the line does not say another. */ day?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; /** A list was pasted into the line, a countdown to a line. */ onPasted?: (lines: Line[]) => void; onDelete?: () => Promise<void>; /** Hands the day to Schedule, as it is in the form. */ onSchedule?: (f: Fields) => Promise<void>; onClose: () => void }) {
-  const [line, setLine] = useState(startLine), [name, setName] = useState(row?.name ?? "");
-  const [date, setDate] = useState(row?.date ?? day), [time, setTime] = useState(row?.time ?? "");
+export function CountdownForm({ row, line: startLine = "", given, day = "", onTyped, onSave, onPasted, onDelete, onSchedule, onClose }: { row?: Row; line?: string; /** A new one whose name and day another app gave: they have a field each, as when one is changed. */ given?: Given; /** The day it is for, when the line does not say another. */ day?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; /** A list was pasted into the line, a countdown to a line. */ onPasted?: (lines: Line[]) => void; onDelete?: () => Promise<void>; /** Hands the day to Schedule, as it is in the form. */ onSchedule?: (f: Fields) => Promise<void>; onClose: () => void }) {
+  const [line, setLine] = useState(startLine), [name, setName] = useState(row?.name ?? given?.name ?? "");
+  const [date, setDate] = useState(row?.date ?? given?.date ?? day), [time, setTime] = useState(row?.time ?? "");
   // What the person set by hand counts more than what the line says.
-  const [set, setSet] = useState<{ round?: Round; weekdays?: boolean; up?: boolean }>(row ? { round: row.yearly ? "year" : row.every ?? "", weekdays: !!row.weekdays, up: !!row.up } : {});
+  const [set, setSet] = useState<{ round?: Round; weekdays?: boolean; up?: boolean }>(row ? { round: row.yearly ? "year" : row.every ?? "", weekdays: !!row.weekdays, up: !!row.up } : given?.yearly ? { round: "year" } : {});
   const [note, setNote] = useState(row?.note ?? ""), [tone, setTone] = useState<Tone | "">(row?.tone ?? ""), [start, setStart] = useState(row?.start ?? "");
   const [swapped, setSwapped] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), errorId = useFieldId("cd-error");
-  const today = localDay(Date.now()), read = useMemo(() => (row ? null : readLine(line, today)), [row, line, today]);
+  const today = localDay(Date.now()), apart = !!(row || given), read = useMemo(() => (apart ? null : readLine(line, today)), [apart, line, today]);
   const said = read?.date ? (swapped && read.other ? read.other : read.date) : date;
   const round: Round = set.round ?? (read?.yearly ? "year" : read?.every ?? ""), yearly = round === "year", weekdays = set.weekdays ?? !!read?.weekdays;
   const up = set.up ?? (!!said && (said < today || (said === today && !!read?.up)));
-  const fields: Fields = { name: row ? name : read?.name ?? "", date: row ? date : said, time: row ? time : read?.time ?? "", yearly, every: round === "week" || round === "month" ? round : "", weekdays, up: up && !round, note, tone, ...(row || start ? { start: round ? "" : start } : {}) };
+  const fields: Fields = { name: apart ? name : read?.name ?? "", date: apart ? date : said, time: apart ? time : read?.time ?? "", yearly, every: round === "week" || round === "month" ? round : "", weekdays, up: up && !round, note, tone, ...(row || start ? { start: round ? "" : start } : {}) };
   const shown = fields.name ? preview(fields) : "", other = read?.other && !round ? (swapped ? read.date : read.other) : "";
 
   const typed = [line, name, date, time, set, note, tone, start], holds = JSON.stringify(typed), [first] = useState(holds);
@@ -43,7 +44,7 @@ export function CountdownForm({ row, line: startLine = "", day = "", onTyped, on
   const save = () => void run(() => onSave(fields));
   function paste(e: ClipboardEvent) {
     // Into words that stand there already it is one of them, and the line takes it as it is.
-    const lines = onPasted && !row && !line.trim() ? pastedLines(e.clipboardData?.getData("text/plain") ?? "", today) : null;
+    const lines = onPasted && !apart && !line.trim() ? pastedLines(e.clipboardData?.getData("text/plain") ?? "", today) : null;
     if (lines) { e.preventDefault(); onPasted?.(lines); }
   }
   const options = <>
@@ -68,7 +69,7 @@ export function CountdownForm({ row, line: startLine = "", day = "", onTyped, on
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{row ? "Save changes" : "Add"}</BusyButton>
     </>}>
       <form class="cd-form" onPaste={paste} onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && !e.isComposing && !e.repeat) { e.preventDefault(); save(); } }}>
-        {row ? <>
+        {apart ? <>
           <Field label="Name" value={name} onInput={setName} autoFocus />
           <div class="cd-two"><DateField label="Day" value={date} onInput={setDate} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
         </> : <>
@@ -76,8 +77,8 @@ export function CountdownForm({ row, line: startLine = "", day = "", onTyped, on
           {(read ? !read.date : !!day) && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}
         </>}
         <div class="cd-reads" role="status">
-          {shown && <>{!row && <span class="cd-name">{fields.name}</span>}<span><RollingFigures text={shown} /></span></>}
-          {!shown && !row && <span class="muted">{line.trim() ? "" : `A day to come, or one that has been: “Stopped smoking ${sayDate(1, "Jan")}”. A list can be pasted too, one to a line.`}</span>}
+          {shown && <>{!apart && <span class="cd-name">{fields.name}</span>}<span><RollingFigures text={shown} /></span></>}
+          {!shown && !apart && <span class="muted">{line.trim() ? "" : `A day to come, or one that has been: “Stopped smoking ${sayDate(1, "Jan")}”. A list can be pasted too, one to a line.`}</span>}
         </div>
         {shown && read?.usual && <div><Button size="sm" onClick={() => setSet((s) => ({ ...s, round: yearly ? "" : "year" }))}>{yearly ? "Only this once" : "Every year"}</Button></div>}
         {shown && other && <div><Button size="sm" onClick={() => setSwapped((v) => !v)}>{`Use ${fullDate(other)} instead`}</Button></div>}
