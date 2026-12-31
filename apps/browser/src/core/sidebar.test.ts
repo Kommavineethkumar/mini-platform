@@ -143,6 +143,18 @@ describe("entries", () => {
   });
 });
 
+describe("snooze and private tabs", () => {
+  it("a private tab offers no snooze and refuses one: it is gone when Mini closes, so it could never come back", () => {
+    let s = open(emptyTabs(), "a");
+    s = apply(s, { type: "open", id: "p", url: "https://p.example/", private: true, now: 2 });
+    const p = s.tabs.find((t) => t.id === "p")!;
+    expect(tabActions(p, s).filter((x) => x.id.startsWith("snooze"))).toEqual([]);
+    for (const action of ["snooze:tonight", "snooze:pick", "snooze:change"])
+      expect(() => planCommand(s, "sidebar.action", { id: "p", action }, { now: 5000, uid: (x) => x })).toThrowError(/Private tabs can’t be snoozed/);
+    expect(() => planCommand(s, "sidebar.snooze", { id: "p", until: 5_000_000 }, { now: 5000, uid: (x) => x })).toThrowError(/Private tabs can’t be snoozed/);
+  });
+});
+
 describe("diffing against what the host holds", () => {
   it("sends only changed entries and the ids that vanished", () => {
     let s = open(open(emptyTabs(), "a"), "b");

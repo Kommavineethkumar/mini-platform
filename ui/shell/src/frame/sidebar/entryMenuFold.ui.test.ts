@@ -51,6 +51,12 @@ describe("a Browser tab's row menu", () => {
     expect(words()).toEqual(["Open", "Make a group…", "Snooze…", MORE_LABEL, "Close"]);
   });
 
+  it("offers no Snooze on the Browser's private tab, which is gone when Mini closes", () => {
+    open(tab({ private: true, actions: BROWSER_TAB_ACTIONS.filter((a) => !a.id.startsWith("snooze:")) }));
+    act(() => row(MORE_LABEL)?.click());
+    expect(words().filter((w) => /snooze/i.test(w))).toEqual([]);
+  });
+
   it("More… shows every one of the app's rows in place, and the menu stays open", () => {
     open(tab());
     act(() => row(MORE_LABEL)?.click());
