@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { markdownFromHtml as md } from "../src/insert/fromHtml";
 import { pageNote } from "../src/bring/html";
 import { pasteRich } from "../src/insert/pasteRich";
-
 import { exportNote } from "../src/portable";
 import { clipboardHtml } from "../src/ui/copyFormatted";
 

@@ -57,6 +57,7 @@ import { useNoteHistory, UNDO_RESTORE } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
+import { copyWhatIsRead } from "./ui/copyChosen";
 import { useSharedUndo } from "./ui/useSharedUndo";
 import { keepSame, useMoreNotes } from "./ui/moreNotes";
 import { reachedNothing, useSaveWhenBack } from "./ui/useSaveWhenBack";
@@ -1133,6 +1134,7 @@ export function App() {
   const cardsRef = useRef<Pick<ReturnType<typeof useCards>, "undo" | "forget">>({ undo: () => false, forget: () => {} });
   const acts = useRef({ startNew, startNamed, startHere, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   /** Ask your notes (labs): puts a question handed over in view params in its box; only the person's press asks it. */
+  useEffect(copyWhatIsRead, []);
   const askFill = useRef((_question: unknown) => {});
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));

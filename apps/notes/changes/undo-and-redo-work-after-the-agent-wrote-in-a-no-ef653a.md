@@ -1,0 +1,1 @@
+patch: Undo and Redo work after the Agent wrote in a note or another note was open, lists from Word stay lists, an export says which notes could not be read, and links with accents lead to their notes

@@ -15,7 +15,7 @@ const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 /** The note's drawings as `data:` addresses, by path. */
 type Drawn = ReadonlyMap<string, string> | undefined;
 
-interface Item { level: number; number: number | null; html: string }
+export interface Item { level: number; number: number | null; html: string }
 
 function itemOf(line: string, mail: Mail, drawn: Drawn): Item | null {
   const m = RULE.test(line) ? null : ITEM.exec(line);
@@ -28,7 +28,7 @@ function itemOf(line: string, mail: Mail, drawn: Drawn): Item | null {
 }
 
 /** Items as lists in lists, as every program that takes formatted text reads them. */
-function listHtml(items: readonly Item[]): string {
+export function listHtml(items: readonly Item[]): string {
   let out = "", i = 0;
   while (i < items.length) {
     const first = items[i];
@@ -99,6 +99,8 @@ export function clipboardText(html: string): string {
     if (el.tagName === "TABLE") return [...el.querySelectorAll("tr")].map((r) => [...r.children].map(words).join("\t")).join("\n");
     if (el.tagName === "BLOCKQUOTE") return [...el.children].map(block).join("\n\n");
     if (el.tagName === "HR") return "";
+    // A box or a page holds blocks of its own.
+    if (/^(?:DIV|SECTION|DETAILS)$/.test(el.tagName) && [...el.children].some((c) => /^(?:P|[OU]L|TABLE|BLOCKQUOTE|PRE|DIV|SECTION|H[1-6])$/.test(c.tagName))) return [...el.children].map(block).filter(Boolean).join("\n\n");
     if (el.tagName === "FIGURE") return [...el.children].map(words).join("\n");
     return words(el);
   };
