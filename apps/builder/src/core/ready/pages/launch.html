@@ -161,7 +161,7 @@ function drawCheck() {
   $("acts").replaceChildren(...(l.decision === "Open"
     ? [changer("Go", "primary", "launches", l.id, () => ask("go", l), "go"), changer("No go", "", "launches", l.id, () => ask("nogo", l), "nogo")]
     : [changer("Open it again", "", "launches", l.id, () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: "", reason: "" }]], "Open again"), "again")]),
-    make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, asText(l)), "copy"), changer("Change", "quiet", "launches", l.id, () => edit("launches", { id: l.id }), "change"));
+    make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, () => asText(l)), "copy"), changer("Change", "quiet", "launches", l.id, () => edit("launches", { id: l.id }), "change"));
   drawWhose($("whose"));
   const shown = ordered.filter((a) => forMe(a.who));
   $("areas").replaceChildren(...shown.map(areaCard));

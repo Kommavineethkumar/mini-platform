@@ -235,8 +235,8 @@ function drawNow() {
   drawBack(i);
   $("acts").replaceChildren(
     ...[!isOver(i) && changer(i.cause ? "Change why it happened" : "Write why it happened", "", "incidents", i.id, () => { edit("incidents", { id: i.id }); only("cause"); }, "cause"),
-      !isOver(i) && i.lead && me() && !isMe(i.lead) && changer("Lead it from here", "quiet", "incidents", i.id, () => tell(i, `${me()} leads from here. Before that it was ${i.lead}.`, i.state, me(), { lead: me() }), "lead"), button("Copy for customers", "quiet", () => copyText("For customers", forCustomers(i)), "customers"),
-      button("Copy everything", "quiet", () => copyText(i.title, asText(i)), "copy"), ...talk("incidents", i), changer("Change", "quiet", "incidents", i.id, () => edit("incidents", { id: i.id }), "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
+      !isOver(i) && i.lead && me() && !isMe(i.lead) && changer("Lead it from here", "quiet", "incidents", i.id, () => tell(i, `${me()} leads from here. Before that it was ${i.lead}.`, i.state, me(), { lead: me() }), "lead"), button("Copy for customers", "quiet", () => copyText("For customers", () => forCustomers(i)), "customers"),
+      button("Copy everything", "quiet", () => copyText(i.title, () => asText(i)), "copy"), ...talk("incidents", i), changer("Change", "quiet", "incidents", i.id, () => edit("incidents", { id: i.id }), "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
   $("post").hidden = isOver(i);
   if (document.activeElement !== $("post-who") && !$("post-who").value) $("post-who").value = me();
   $("post-who").hidden = teammates().some((p) => p.me);

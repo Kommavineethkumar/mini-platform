@@ -377,8 +377,8 @@ function drawDays() {
         !i.published && ready > 0 && changer(left ? `Out, without the ${left} not ready` : "It is out", i.day && daysTo(i.day) <= 0 ? "primary" : "", "issues", i.id, () => goOut(i), `out ${i.id}`),
         i.published && changer("It is not out", "quiet", "issues", i.id, () => { const done = []; for (const [table, r] of [["issues", i], ...some.map((a) => ["articles", a])]) done.push([table, r, TABLES[table].update(r.id, { published: false })]); undoToast(`Not out: ${short(i.issue)}`, () => takeBack(done)); }, `out ${i.id}`),
         named(adder("Plan the next one", "quiet", "issues", () => again(i), `next ${i.id}`), `Plan the one after ${i.issue}`),
-        some.length > 0 && named(button("Copy the order", "quiet", () => copyText(i.issue, inOrder(i)), `order ${i.id}`), `Copy the order of ${i.issue}`), ...talk("issues", i)));
-  }), ...(loose.length ? [make("section", "panel", make("h2", "", "Not on a release day yet"), make("ul", "list", loose.map((a) => make("li", "item", make("div", "grow", button(a.article, "press", () => openArticle(a), `loose ${a.id}`), make("p", "sub", line(stageOf(a), lengthWords(a)))), changer("Give it a day", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), `day ${a.id}`)))))] : []));
+        some.length > 0 && named(button("Copy the order", "quiet", () => copyText(i.issue, () => inOrder(i)), `order ${i.id}`), `Copy the order of ${i.issue}`), ...talk("issues", i)));
+  }), ...(loose.length ? [make("section", "panel", make("h2", "", "Not on a release day yet"), make("ul", "list", upTo("loose", loose, (a) => make("li", "item", make("div", "grow", button(a.article, "press", () => openArticle(a), `loose ${a.id}`), make("p", "sub", line(stageOf(a), lengthWords(a)))), changer("Give it a day", "quiet", "articles", a.id, () => edit("articles", { id: a.id }), `day ${a.id}`)))))] : []));
 }
 /** The next one is as many days later as the last two were apart, or a week. */
 function again(i) {

@@ -282,11 +282,11 @@ const PLAIN = new Set("about after again also been before cannot could does from
 const stems = (text) => new Set((text || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3 && !PLAIN.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
 /** How well an answer fits a request: words of its question that they used, and a little for the same subject. */
 function fit(r, a) {
-  const asked = stems(`${r.title} ${r.text}`), title = [...stems(a.title)];
+  const asked = once(`asked ${r.id}`, () => stems(`${r.title} ${r.text}`)), title = once(`answers ${a.id}`, () => [...stems(a.title)]);
   return title.length ? title.filter((w) => asked.has(w)).length / title.length + (a.topic && a.topic === r.topic ? 0.2 : 0) : 0;
 }
-const usesOf = (a) => rows("messages").filter((m) => m.answer === a.id);
-const fitting = (r) => rows("answers").map((a) => ({ a, n: fit(r, a) })).filter((x) => x.n >= 0.6).sort((x, y) => y.n - x.n).map((x) => x.a);
+const usesOf = (a) => partsOf("messages", "answer", a.id);
+const fitting = (r) => once(`fitting ${r.id}`, () => rows("answers").map((a) => ({ a, n: fit(r, a) })).filter((x) => x.n >= 0.6).sort((x, y) => y.n - x.n).map((x) => x.a));
 function useAnswer(a) {
   const r = current(), box = $("words"), text = a.text.replace(/\{name\}/gi, () => firstName(r.from));
   box.value = box.value.trim() ? `${box.value.trimEnd()}\n\n${text}` : text;
@@ -347,7 +347,7 @@ for (const el of [$("kind-us"), $("kind-them")]) el.addEventListener("click", ()
 
 function drawPick() {
   const r = current(), words = $("pick-find").value.trim();
-  const all = rows("answers").filter((a) => !words || matches(words, a.title, a.text, a.topic)).map((a) => ({ a, n: r ? fit(r, a) : 0, uses: usesOf(a).length })).sort((x, y) => y.n - x.n || y.uses - x.uses || x.a.title.localeCompare(y.a.title));
+  const all = once(`to pick ${words}`, () => rows("answers").filter((a) => !words || matches(words, a.title, a.text, a.topic)).map((a) => ({ a, n: r ? fit(r, a) : 0, uses: usesOf(a).length })).sort((x, y) => y.n - x.n || y.uses - x.uses || x.a.title.localeCompare(y.a.title)));
   $("pick-list").replaceChildren(...all.slice(0, 40).map(({ a }) => { const el = button("", "press", () => useAnswer(a)); el.append(make("strong", "", a.title), make("span", "sub", gist(a.text))); return make("li", "", el); }));
   $("pick-none").hidden = all.length > 0;
   $("pick-none").textContent = words ? "Nothing found." : "Nothing is saved yet. Press “Save as an answer” under a good reply.";

@@ -188,7 +188,7 @@ function paperRow(j, p) {
 }
 function nextStep(j, stage) {
   const on = (words, name, press) => runs(j) && button(words, name, press, words), mine = isMe(j.who), checker = !mine && (!j.checks || isMe(j.checks) || !me());
-  const n = missing(j).length, mail = (name) => on("Copy a mail", name, () => copyText(`To ${nameFor(j)}`, letter(j)));
+  const n = missing(j).length, mail = (name) => on("Copy a mail", name, () => copyText(`To ${nameFor(j)}`, () => letter(j)));
   const ready = (name) => (j.look === NOBODY ? on("It is done", name, () => move(j, "Checked", "Done, without a second look")) : on("Ready to check", name, () => move(j, "To check", "Ready to check")));
   const back = (words) => on(words, "", () => ask("steps", ["said"], { given: { job: j.id, what: words, who: me(), day: today() }, title: words, why: `${nameFor(j)}: ${j.job}`, words: "Send it back", then: (s) => {
     const was = TABLES.jobs.get(j.id), now = TABLES.jobs.update(j.id, { state: "To change" });

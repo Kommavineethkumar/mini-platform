@@ -229,7 +229,7 @@ function jobRow(j) {
       p.in.length + p.off.length + p.reserve.length > 0 && make("ul", "names", ...p.in.map((n) => helperLine(n)), ...p.off.map((n) => helperLine(n, true))),
       p.reserve.length > 0 && make("div", "", make("p", "sub", "In reserve, in this order"), make("ul", "names", ...p.reserve.map((n) => helperLine(n)))),
       askAgain(j).length > 0 && make("div", "changed", make("p", "", `${list(askAgain(j).map((n) => (isMe(n.who) ? "You" : n.who)))} said yes before this changed.`), make("p", "sub", "They see it when they open this app. To tell them now, write @ and their name in a comment, or send them a message."),
-        make("div", "acts", button("Copy a message", "", () => copyText("Tell them", newTime(j)), `again-text ${j.id}`), ...askAgain(j).filter((n) => !isMe(n.who) && may("edit", "names", n.id)).slice(0, 12).map((n) => button(`${n.who} still comes`, "quiet", () => stillFine(n, j), `still ${n.id}`)))),
+        make("div", "acts", button("Copy a message", "", () => copyText("Tell them", () => newTime(j)), `again-text ${j.id}`), ...askAgain(j).filter((n) => !isMe(n.who) && may("edit", "names", n.id)).slice(0, 12).map((n) => button(`${n.who} still comes`, "quiet", () => stillFine(n, j), `still ${n.id}`)))),
       make("div", "acts", adder("Add a name", "", "names", () => addName(j), `add ${j.id}`), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id, then: renamed }), `change ${j.id}`), adder("Same again", "quiet", "jobs", () => sameAgain(j), `again ${j.id}`), ...talk("jobs", j))));
 }
 const uses = () => [...new Map(coming().filter((j) => j.for).map((j) => [j.for.trim().toLowerCase(), j.for.trim()])).values()].sort((a, b) => a.localeCompare(b));

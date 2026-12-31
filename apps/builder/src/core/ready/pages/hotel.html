@@ -228,7 +228,7 @@ function planDay() {
     } });
 }
 /** The rooms nobody has, in the order of their numbers. */
-const toShare = () => rooms().filter((r) => !live(r).who && !isStopped(r) && ["Guest still in", "To clean"].includes(live(r).state)).sort((a, b) => byNumber(a.room, b.room));
+const toShare = () => once("to share", () => rooms().filter((r) => !live(r).who && !isStopped(r) && ["Guest still in", "To clean"].includes(live(r).state)).sort((a, b) => byNumber(a.room, b.room)));
 /** The shifts of an app that keeps them, such as Branch shifts. They are only read. */
 const plans = mini.records("shift");
 let turns = [], asked = "";

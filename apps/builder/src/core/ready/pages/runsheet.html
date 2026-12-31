@@ -202,7 +202,7 @@ function drawOne() {
   const n = daysTo(e.day), g = view === "day" && n <= 0 && guestsOf(e), copy = { before: asList, day: (x) => asText(x, linesOf(x).filter((y) => forMe(y.who))), after: asLookBack }[view];
   $("event-name").textContent = e.name;
   $("event-day").textContent = line(nearWords(e.day), n > 1 && `in ${count(n, "day")}`, e.place, g?.here ? `${g.here} of ${g.coming} guests here` : e.people && count(e.people, "person", "people"), e.lead && `${e.lead} leads it`);
-  $("acts").replaceChildren(...(copy ? [...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, copy(e)), "copy")] : []), ...(view === "day" ? [button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print")] : []), ...(view === "after" ? [button("Copy a thank you", "quiet", () => copyText(`Thank you, ${e.name}`, thanks(e)), "thanks")] : []), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
+  $("acts").replaceChildren(...(copy ? [...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, () => copy(e)), "copy")] : []), ...(view === "day" ? [button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print")] : []), ...(view === "after" ? [button("Copy a thank you", "quiet", () => copyText(`Thank you, ${e.name}`, () => thanks(e)), "thanks")] : []), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
   drawGuests(e);
   drawBefore(e);
   drawDay(e);

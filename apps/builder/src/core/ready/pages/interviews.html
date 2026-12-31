@@ -183,7 +183,7 @@ function drawOne(c) {
   $("one-note").hidden = !c.note;
   const page = c.page && make("a", "button quiet", "Their work");
   if (page) { page.href = c.page; page.target = "_blank"; page.rel = "noopener noreferrer"; }
-  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv.length && button(c.cv.length > 1 ? "Their CV and papers" : "Their CV", "quiet", () => mini.viewFile(c.cv[0], c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
+  $("one-acts").replaceChildren(...[...talk("candidates", c), c.cv.length && button(c.cv.length > 1 ? "Their CV and papers" : "Their CV", "quiet", () => mini.viewFile(c.cv[0], c.cv), "cv"), page, !shut && button("Copy as text", "quiet", () => copyText(`${c.name}, ${j?.job}`, () => asText(c)), "copy"), changer("Change", "quiet", "candidates", c.id, () => edit("candidates", { id: c.id }), "change")].filter(Boolean));
 
   const [title, why] = what ? [{ Offer: "We make an offer", Hired: `${c.name} is hired`}[what] || what, line(c.decidedBy && `Decided by ${c.decidedBy}`, dateWords(c.decidedOn))]
     : shut ? [isDue(shut) ? "Your answer is missing" : mineWhen(shut), "You see what the others think once you have said it yourself."]

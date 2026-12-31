@@ -213,7 +213,7 @@ function drawRequest(r) {
   const h = homeOf(r), stage = stageOf(r), tenant = askedBy(r) || "the tenant", room = r.seen && get("rooms", r.seen), check = room && get("checks", room.check);
   const act = (label, name, press) => changer(label, name, "requests", r.id, press, label);
   const ask_ = (label, name, what) => act(label, name, () => ask(r, what));
-  const text = (label, name, what) => button(label, name, () => copyText(label, letter(r, what)), label);
+  const text = (label, name, what) => button(label, name, () => copyText(label, () => letter(r, what)), label);
   const [title, why, acts] = {
     "Nobody has it yet": ["Nobody has it yet", "Somebody takes it, or it is given to somebody.", () => [act("Give it to somebody", me() ? "" : "primary", () => edit("requests", { id: r.id })), ask_("It is fixed", "", "fixed")]],
     "Agree a visit": ["Agree a visit", line(h.tenant && `Call ${h.tenant}`, h.reach, h.entry), () => [ask_("The visit is agreed", "primary", "visit"), ask_("It has to wait", "", "wait"), ask_("It is fixed", "", "fixed")]],
@@ -316,7 +316,7 @@ function drawHome(h) {
     make("div", "toolbar", taker("homes", h.id, h.lead, h.home, () => changeAll("homes", [[h.id, { lead: me() }]], `Yours: ${short(h.home)}`), "I look after it", "Nobody looks after it yet"), talk("homes", h), changer("Change", "quiet", "homes", h.id, () => edit("homes", { id: h.id }), "change home")),
     facts([["Tenant", line(h.tenant, h.reach)], ["Rental ends", dateWords(h.until)], ["Getting in", h.entry], ["Owner", h.owner], ["Next inspection", next && line(dateWords(next), planned(h) ? planned(h).who : "not planned yet")], ["Repairs in 12 months", spent > 0 && money(spent)]]),
     h.note && make("div", "note", mini.long(h.note)),
-    make("div", "toolbar", adder("New request here", "primary", "requests", () => newRequest(h.id), "here"), adder("Plan an inspection", "", "checks", () => newCheck(h), "plan"), asked.length + checks.length > 0 && button("Copy for the owner", "quiet", () => copyText(`For the owner: ${h.home}`, forOwner(h)), "owner")),
+    make("div", "toolbar", adder("New request here", "primary", "requests", () => newRequest(h.id), "here"), adder("Plan an inspection", "", "checks", () => newCheck(h), "plan"), asked.length + checks.length > 0 && button("Copy for the owner", "quiet", () => copyText(`For the owner: ${h.home}`, () => forOwner(h)), "owner")),
     list("Open requests", inOrder(asked.filter(isOpen)), "requests", (r) => line(stageOf(r), r.who)),
     list("Inspections", checks, "checks", (c) => checkWords(c)),
     asked.some((r) => !isOpen(r)) && list("Done", asked.filter((r) => !isOpen(r)), "requests", (r) => line(dateWords(r.closedOn), r.cost && `Cost ${money(r.cost)}`))].filter(Boolean));

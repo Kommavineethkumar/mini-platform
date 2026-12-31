@@ -1,16 +1,15 @@
 // @vitest-environment happy-dom
+/// <reference types="vite/client" />
 // The ready-made apps with many records: what a page goes through to draw itself. Counted, not timed, so it says the same on any
 // computer. How long it takes in a real browser: tools/builder-eval/big.mjs.
 import type { Window } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { makeReady } from "../src/core/ready";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
-import courses from "../src/core/ready/pages/courses";
-import garage from "../src/core/ready/pages/garage";
-import homes from "../src/core/ready/pages/homes";
-import launch from "../src/core/ready/pages/launch";
+import hotel from "../src/core/ready/pages/hotel";
+import roadmap from "../src/core/ready/pages/roadmap";
 import rooms from "../src/core/ready/pages/rooms";
-import runsheet from "../src/core/ready/pages/runsheet";
+import support from "../src/core/ready/pages/support";
 import { RECORD_PREFIX, SEEDED_KEY } from "../src/core/app/records";
 import { openApp } from "./smokeRun";
 
@@ -30,6 +29,34 @@ async function open(page: ReadyPage | string, tables: Record<string, Row[]>, as:
   const n = win as unknown as { reads: number; parsed: number };
   try { as({ win, reads: () => n.reads, parsed: () => n.parsed, all: (sel) => [...win.document.querySelectorAll(sel)] as unknown as HTMLElement[] }); } finally { await close(); }
 }
+
+it("Product roadmap: the notes of a release read each table once, however many ideas are in it", { timeout: 60_000 }, async () => {
+  const seen: number[] = [];
+  for (const n of [5, 40]) await open(roadmap, { releases: [{ name: "Spring", day: day(9), state: "Planned" }], items: Array.from({ length: n }, (_, i) => ({ title: `Idea ${i}`, stage: "Now", release: "releases0" })), asks: Array.from({ length: n }, (_, i) => ({ what: `Ask ${i}`, customer: "Ana", item: `items${i}` })) }, ({ all, reads }) => {
+    const from = reads();
+    all('button[data-key="notes"]')[0]?.click();
+    seen.push(reads() - from);
+    expect((all("#copy-text")[0] as HTMLTextAreaElement).value.match(/^- Idea/gm)?.length).toBe(n);
+  });
+  expect(seen[1]).toBe(seen[0]);
+});
+
+it("Hotel rooms and Support: a press that goes through every room or answer reads each table once, however many there are", { timeout: 60_000 }, async () => {
+  const pressed = async (page: ReadyPage, tables: (n: number) => Record<string, Row[]>, button: string, shows: string) => {
+    const seen: number[] = [];
+    for (const n of [5, 40]) await open(page, tables(n), ({ all, reads }) => { const from = reads(); all(button)[0]?.click(); seen.push(reads() - from); expect((all("dialog[open]")[0] as HTMLElement).textContent).toContain(shows); });
+    expect(seen[1]).toBe(seen[0]);
+  };
+  await pressed(hotel, (n) => ({ rooms: Array.from({ length: n }, (_, i) => ({ room: `${i + 1}`, plan: "Leaves", planFor: day(0), state: "To clean" })), asks: [{ what: "Towels", room: "rooms1" }] }), "#share", "Who cleans the");
+  await pressed(support, (n) => ({ requests: [{ title: "Where is my parcel", text: "It is late", from: "Ana", state: "New" }], answers: Array.from({ length: n }, (_, i) => ({ title: `Parcel ${i}`, text: "Soon." })), messages: [{ request: "requests0", text: "Hello", kind: "Reply", answer: "answers2" }] }), "#use", "Parcel 2");
+});
+
+it("gives what is copied as a function in every app, so that each table is read once for it", () => {
+  const pages = import.meta.glob<string>("../src/core/ready/pages/*.html", { eager: true, query: "?raw", import: "default" });
+  // copyText("For the owner", forOwner(h)) goes through the records before it is asked to.
+  const made = Object.entries(pages).filter(([, html]) => html.includes("//together")).flatMap(([name, html]) => [...html.matchAll(/copyText\((?:"[^"]*"|`(?:[^`$]|\$\{[^}]*\})*`|[\w.]+), [a-z]\w*\([^;]{0,20}/g)].map((m) => `${name.split("/").pop()}: ${m[0]}`));
+  expect(made).toEqual([]);
+});
 
 it("Event day: every event it has is read once, not again for each event", { timeout: 60_000 }, async () => {
   const some = (n: number) => ({ events: Array.from({ length: n }, (_, i) => ({ name: `Event ${i}`, day: day(i - n + 3) })), lines: Array.from({ length: n }, (_, i) => ({ event: `events${i}`, what: "Doors open", at: `${day(i - n + 3)}T09:00`, minutes: 15 })) });

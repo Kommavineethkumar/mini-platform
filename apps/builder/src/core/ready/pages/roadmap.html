@@ -294,7 +294,7 @@ const byDay = (a, b) => (a.day || "").localeCompare(b.day || "") || a.createdAt 
 /** The next ones first, then the ones that are out, the latest first. */
 const inOrder = () => rows("releases").sort((a, b) => (a.state === "Live") - (b.state === "Live") || (a.state === "Live" ? byDay(b, a) : byDay(a, b)));
 const current = () => TABLES.releases.get(load("open", "")) || inOrder()[0];
-const inIt = (r) => partsOf("items", "release", r.id).sort((a, b) => a.done - b.done || mostAsked(a, b));
+const inIt = (r) => [...once(`in ${r.id}`, () => partsOf("items", "release", r.id).sort((a, b) => a.done - b.done || mostAsked(a, b)))];
 const isDone = (i) => i.done || i.stage === "Live";
 const farOf = (r) => { const all = inIt(r); return all.length ? `${all.filter(isDone).length} of ${all.length} finished` : "Nothing in it yet"; };
 function dayWords(r) {
@@ -342,7 +342,7 @@ function drawReleases() {
   $("release").replaceChildren(
     make("section", "panel next", make("div", "", make("h2", "", r.name), make("p", `sub${!out && daysTo(r.day) < 0 ? " bad" : ""}`, dayWords(r)), r.about && make("div", "why", mini.long(r.about))),
       !out && items.length > 0 && bar, !out && make("p", "", farOf(r)),
-      make("div", "toolbar", !out && ready > 0 && changer("It is out", "primary", "releases", r.id, () => goOut(TABLES.releases.get(r.id)), "out"), out && wait > 0 && button(`Tell ${count(wait, "customer")}`, "primary", () => show("tell"), "go tell"), items.length > 0 && button("Release notes", "", () => copyText(`Notes for ${r.name}`, notesOf(r)), "notes"), make("span", "grow"), out && changer("Not out yet", "quiet", "releases", r.id, () => notOut(TABLES.releases.get(r.id)), "back"), talk("releases", r), changer("Change", "quiet", "releases", r.id, () => edit("releases", { id: r.id }), "change"))),
+      make("div", "toolbar", !out && ready > 0 && changer("It is out", "primary", "releases", r.id, () => goOut(TABLES.releases.get(r.id)), "out"), out && wait > 0 && button(`Tell ${count(wait, "customer")}`, "primary", () => show("tell"), "go tell"), items.length > 0 && button("Release notes", "", () => copyText(`Notes for ${r.name}`, () => notesOf(r)), "notes"), make("span", "grow"), out && changer("Not out yet", "quiet", "releases", r.id, () => notOut(TABLES.releases.get(r.id)), "back"), talk("releases", r), changer("Change", "quiet", "releases", r.id, () => edit("releases", { id: r.id }), "change"))),
     make("section", "panel", make("div", "head", make("h2", "grow", out ? "What was in it" : "What is in it"), !out && free.length > 0 && may("edit", "items", free[0].id) && put),
       items.length ? make("ul", "list", ...upTo("in", items, (i) => make("li", "asked", !out && ticker("items", i, i.title), make("div", "grow", named(button(i.title, "press", () => openItem(i.id), `open ${i.id}`), `Open ${i.title}`), make("p", "sub", line(i.note ? short(i.note.replace(/\s+/g, " ")) : !out && "Nothing written for customers yet"))), asked(i), (!out || i.who) && takeIt(i), !out && named(changer("Take out", "quiet", "items", i.id, () => changeAll("items", [[i.id, { release: null }]], `Not in ${short(r.name)}: ${short(i.title)}`), `off ${i.id}`), `Take out: ${i.title}`)))) : make("p", "sub", out ? "Nothing was written down for it." : "Put in what should go out that day.")));
   $("all").replaceChildren(...upTo("all", all, (x) => { const li = make("li", "item", make("div", "grow", button(x.name, "press", () => { save("open", x.id); redraw(); scrollTo(0, 0); }, `release ${x.id}`), make("p", "sub", dayWords(x))), make("span", `state ${x.state === "Live" ? "good" : "none"}`, x.state === "Live" ? "Live" : farOf(x))); if (x.id === r.id) li.setAttribute("aria-current", "true"); return li; }));
@@ -363,7 +363,7 @@ function drawTell() {
   $("tell").replaceChildren(...upTo("tell", all, (a) => {
     const i = itemOf(a);
     return make("li", "asked", make("div", "grow", make("strong", "", a.customer), make("p", "words", a.what), make("p", "sub", line(i.stage === "Live" ? `Live since ${nearly(i.outOn || today())}` : `Not now: ${i.reason || "nobody wrote why"}`, a.what !== i.title && i.title))),
-      make("div", "toolbar", named(button("Copy a message", "", () => copyText(`To ${a.customer}`, message(a)), `say ${a.id}`), `Copy a message to ${a.customer}: ${a.what}`), named(changer("Told", "fits", "asks", a.id, () => changeAll("asks", [[a.id, { told: i.stage, toldBy: me() }]], `Told: ${short(a.customer)}`), `told ${a.id}`), `Told: ${a.customer}, ${a.what}`)));
+      make("div", "toolbar", named(button("Copy a message", "", () => copyText(`To ${a.customer}`, () => message(a)), `say ${a.id}`), `Copy a message to ${a.customer}: ${a.what}`), named(changer("Told", "fits", "asks", a.id, () => changeAll("asks", [[a.id, { told: i.stage, toldBy: me() }]], `Told: ${short(a.customer)}`), `told ${a.id}`), `Told: ${a.customer}, ${a.what}`)));
   }));
 }
 

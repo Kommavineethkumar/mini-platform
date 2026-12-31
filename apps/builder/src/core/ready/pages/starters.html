@@ -169,7 +169,7 @@ function drawPeople() {
   $("one-note").hidden = !s.note;
   $("one-acts").replaceChildren(
     adder("Add a step", "", "steps", () => edit("steps", { given: { starter: s.id, due: daysTo(s.start) > 0 ? s.start : today(), by: "Somebody else" }, title: `A step for ${s.name}` }), "add"),
-    ...talk("starters", s), button("Copy as text", "quiet", () => copyText(`The first weeks of ${s.name}`, asText(s)), "copy"), changer("Change", "quiet", "starters", s.id, () => changeStarter(s.id), "change"));
+    ...talk("starters", s), button("Copy as text", "quiet", () => copyText(`The first weeks of ${s.name}`, () => asText(s)), "copy"), changer("Change", "quiet", "starters", s.id, () => changeStarter(s.id), "change"));
   const now = phaseOf(Math.max(-1, -daysTo(s.start)));
   $("path").replaceChildren(...PHASES.map(([name], i) => {
     const mine = steps.filter((x) => phaseOf(between(s.start, x.due)) === i), left = mine.filter((x) => !x.done).length;

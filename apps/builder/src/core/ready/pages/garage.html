@@ -207,7 +207,7 @@ function drawJobs() {
 function drawJob(j) {
   const c = carOf(j), stage = stageOf(j), owner = ownerOf(j), left = between(j), can = may("edit", "jobs", j.id);
   const act = (label, name, press) => changer(label, name, "jobs", j.id, press, label);
-  const copy = (what, name = "") => button("Copy for the customer", name, () => copyText("For the customer", letter(j, what)), "copy");
+  const copy = (what, name = "") => button("Copy for the customer", name, () => copyText("For the customer", () => letter(j, what)), "copy");
   const itsHere = (name) => act("The car is here", name, () => arrive(j));
   const [title, why, acts] = {
     Booked: [`Comes ${nearly(j.day)}`, line(j.at && clock(`${j.day}T${j.at}`), j.hours && `${j.hours} h of work`), () => [itsHere("")]],
@@ -400,7 +400,7 @@ function drawCar(c) {
   const all = jobsOf(c), no = all.filter((j) => !isOpen(j)).flatMap((j) => extrasOf(j).filter((x) => x.says === "No").map((x) => ({ x, j }))), clockOf = all.find((j) => typeof j.km === "number");
   $("car").replaceChildren(...[back("cars", c.id),
     make("div", "", make("h2", "one-name", c.plate), c.due && make("p", daysTo(c.due) < 0 ? "bad" : "far", line(c.next || "Next visit", `${daysTo(c.due) < 0 ? "was due" : "due"} ${nearly(c.due)}`))),
-    make("div", "toolbar", adder("Book this car", "primary", "jobs", () => book(c), "book"), c.due && button("Copy for the customer", "", () => copyText("For the customer", letter(null, "due", c)), "due"), talk("cars", c), changer("Change", "quiet", "cars", c.id, () => edit("cars", { id: c.id }), "change car")),
+    make("div", "toolbar", adder("Book this car", "primary", "jobs", () => book(c), "book"), c.due && button("Copy for the customer", "", () => copyText("For the customer", () => letter(null, "due", c)), "due"), talk("cars", c), changer("Change", "quiet", "cars", c.id, () => edit("cars", { id: c.id }), "change car")),
     facts([["Car", c.kind], ["Owner", c.owner?.name && (c.owner.ref ? button(c.owner.name, "press", () => customers.show(c.owner), "customer") : c.owner.name)], ["Reach them", c.reach], ["On the clock", clockOf && `${clockOf.km.toLocaleString()} on ${dateWords(clockOf.day)}`]]), c.note && make("div", "note", mini.long(c.note)),
     no.length > 0 && make("div", "", make("h3", "", "They said no last time"), make("ul", "story", no.map(({ x, j }) => make("li", "", make("span", "words", x.what), make("span", "sub", line(dateWords(j.closedOn), typeof x.price === "number" && money(x.price))))))),
     make("div", "", make("h3", "", "What was done"), all.length ? make("ul", "story", upTo(`of ${c.id}`, all, (j) => make("li", "", go(j.what, "jobs", j.id), make("span", "sub", line(isOpen(j) ? stageOf(j) : dateWords(j.closedOn), ...extrasOf(j).filter((x) => x.says === "Yes").map((x) => x.what), agreed(j) > 0 && money(agreed(j))))))) : make("p", "sub", "It was not here yet."))].filter(Boolean));

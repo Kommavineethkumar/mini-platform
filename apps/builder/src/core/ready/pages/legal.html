@@ -185,7 +185,7 @@ function drawOne(c) {
   $("one-brief").replaceChildren(c.brief ? mini.long(c.brief) : "");
   $("one-brief").hidden = !c.brief;
   $("one-acts").replaceChildren(keeper(c), ...[...talk("contracts", c), changer("Change", "quiet", "contracts", c.id, () => ask("contracts", c.signedOn ? [...FIRST, ...AFTER] : FIRST, { id: c.id }), "change"),
-    button("Copy", "quiet", () => copyText(c.contract, record(c)), "copy"),
+    button("Copy", "quiet", () => copyText(c.contract, () => record(c)), "copy"),
     !c.signedOn && !c.stopped && changer("Stop", "quiet", "contracts", c.id, () => ask("contracts", ["stopped"], { id: c.id, is: "stop", title: `Stop: ${c.contract}`, why: "It stays under Signed, and can go on later.", words: "Stop it" }), "stop")].filter(Boolean));
   const [title, why, acts] = isSigned(c) ? lifeNext(c) : stageNext(c, stage, d, n);
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), why && make("p", "sub words", why)), make("div", "toolbar", ...acts.filter(Boolean)));
@@ -225,7 +225,7 @@ const askFor = (d) => ask("asks", ["who", "about"], { given: { draft: d.id }, ti
 } });
 function stageNext(c, stage, d, n) {
   const on = (words, name, press) => runs() && button(words, name, press, words), draft = (name) => on("Add a draft", name, () => newDraft(c)), theirs = () => on("They sent one", "", () => newDraft(c, "Theirs")), again = d ? before(c, d) : [];
-  const yes = [again.length && on("Ask the same people again", "primary", () => askAll(d, again)), on("Ask for a yes", again.length ? "" : "primary", () => askFor(d))], out = (name) => on("It is sent", name, () => sent(c, d)), mail = (again) => on("Copy a mail", "quiet", () => copyText(`To ${c.other}`, letter(c, d, again)));
+  const yes = [again.length && on("Ask the same people again", "primary", () => askAll(d, again)), on("Ask for a yes", again.length ? "" : "primary", () => askFor(d))], out = (name) => on("It is sent", name, () => sent(c, d)), mail = (again) => on("Copy a mail", "quiet", () => copyText(`To ${c.other}`, () => letter(c, d, again)));
   const heard = [on("They agree", "primary", () => changeAll("drafts", [[d.id, { state: "They agree" }]], `${c.other} agrees`, d)), on("They want changes", "", () => tell(d, "They want changes", { shown: ["said"], title: `What ${c.other} wants changed` })), theirs()];
   const said = d ? asksOf(d).map((a) => [a, answerOf(a)]) : [], noes = said.filter(([, x]) => x && !x.yes), when = d?.sentOn && line(`Sent ${nearly(d.sentOn)}`, d.answer && `answer by ${nearly(d.answer)}`), they = d?.state === "They want changes";
   return {
@@ -247,7 +247,7 @@ function lifeNext(c) {
   const by = cancelBy(c), life = lifeOf(c), on = (words, name, press) => runs() && button(words, name, press, words), plan = (plan, words, name = "") => on(words, name, () => change(c, { plan }, words));
   const copy = c.signed ? miniFile(c.signed, true) : on("Add the signed copy", "", () => ask("contracts", ["signed"], { id: c.id, is: "part", title: "The signed copy" }));
   const [title, why, ...acts] = {
-    "Tell them we cancel": [`${daysTo(by) < 0 ? "The last day to cancel was" : `Tell ${c.other} by`} ${full(by)}`, `We cancel, and it ends ${full(c.ends)}.`, on("They were told", "primary", () => change(c, { told: today() }, "Told")), on("Copy the notice", "", () => copyText(`To ${c.other}`, notice(c))), plan("Keep", "Keep it after all", "quiet")],
+    "Tell them we cancel": [`${daysTo(by) < 0 ? "The last day to cancel was" : `Tell ${c.other} by`} ${full(by)}`, `We cancel, and it ends ${full(c.ends)}.`, on("They were told", "primary", () => change(c, { told: today() }, "Told")), on("Copy the notice", "", () => copyText(`To ${c.other}`, () => notice(c))), plan("Keep", "Keep it after all", "quiet")],
     "Keep or cancel": [`Keep or cancel by ${full(by)}`, `Without a word it goes on ${full(c.ends)}.`, plan("Keep", "Keep it"), plan("Cancel", "Cancel it")],
     "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: yearOn(c.ends), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
   }[life] || [lifeWords(c), c.told ? `We told them ${full(c.told)}.` : by && `${c.plan === "Keep" ? "We keep it. " : ""}Without a word it goes on ${full(c.ends)}.`, by && !c.told && c.plan === "Keep" && plan("Not decided", "Decide again", "quiet")];

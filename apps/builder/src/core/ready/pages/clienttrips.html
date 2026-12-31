@@ -144,7 +144,7 @@ const openOf = (t) => once(`open ${t.id}`, () => {
   }
   if (isOver(t)) return out;
   for (const c of changesOf(t).filter((x) => !x.done)) put(c.id, c.kind === "Wanted" ? `${client(t, "The client")} asks: ${c.what}` : `Tell ${client(t)}: ${c.what}`, (c.on || "").slice(0, 10) || today(), () => [
-    c.kind === "Moved" && named(button("Copy the message", "", () => copyText("A change to the trip", tellWords(t, [c])), `say ${c.id}`), `Copy the message: ${c.what}`),
+    c.kind === "Moved" && named(button("Copy the message", "", () => copyText("A change to the trip", () => tellWords(t, [c])), `say ${c.id}`), `Copy the message: ${c.what}`),
     act(c.kind === "Wanted" ? "Done" : "They know", "changes", c, () => changeAll("changes", [[c.id, { done: true }]], `${c.kind === "Wanted" ? "Done" : "They know"}: ${short(c.what)}`, c))]);
   if (t.state === "Planning" && t.start && daysTo(t.start) <= 14) put("agree", `${client(t, "The client")} has not said yes yet`, t.start, () => [act("They said yes", "trips", t, () => changeAll("trips", [[t.id, { state: "Agreed" }]], `Agreed: ${short(t.trip)}`, t))]);
   for (const b of bookingsOf(t).filter(goes)) {
@@ -272,7 +272,7 @@ function drawTrip() {
     make("dl", "facts", fact("Client", t.client?.name && (t.client.ref ? button(t.client.name, "press", () => clients.show(t.client), "client") : t.client.name)), fact("When", t.start ? range(t.start, t.back) : "No dates yet"), fact("Who looks after it", takes(t)), fact("How far", t.state), fact("Price agreed", t.price !== null && money(t.price)), fact("Costs us", cost > 0 && money(cost))),
     t.price !== null && cost > t.price && make("p", "bad", `The bookings cost ${money(cost - t.price)} more than the price agreed.`),
     t.notes && make("div", "note", mini.long(t.notes)),
-    make("div", "toolbar", changer("Change", "", "trips", t.id, () => edit("trips", { id: t.id }), "change"), all.some(goes) && button("Copy the plan for the client", "", () => copyText("The plan for the client", planWords(t)), "plan"), people.some((p) => papersOf(p).some((x) => !x.done)) && button("Copy what we still need", "quiet", () => copyText("What we still need", paperWords(t)), "need"), talk("trips", t))].filter(Boolean));
+    make("div", "toolbar", changer("Change", "", "trips", t.id, () => edit("trips", { id: t.id }), "change"), all.some(goes) && button("Copy the plan for the client", "", () => copyText("The plan for the client", () => planWords(t)), "plan"), people.some((p) => papersOf(p).some((x) => !x.done)) && button("Copy what we still need", "quiet", () => copyText("What we still need", () => paperWords(t)), "need"), talk("trips", t))].filter(Boolean));
   $("open-box").hidden = !open.length;
   $("open").replaceChildren(...open.map((o) => openRow(o, true)));
   let day = null;

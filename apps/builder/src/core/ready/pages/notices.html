@@ -144,7 +144,7 @@ function whoPart(n) {
   return make("div", "who", ...all.map((a) => people(a, read.filter((r) => same(r.answer, a)).map((r) => r.who))), people(all.length ? "Read, and no answer yet" : "Have read it", other.map((r) => r.who)), people("Not yet", left),
     !read.length && !left.length && make("p", "sub", teammates().length > 1 ? "Nobody has read it yet." : "Once this app is shared, you see here who has read it."),
     teammates().length > 1 && make("p", "sub", "Somebody who has never opened these notices is not counted here yet."),
-    make("div", "acts", left.length > 0 && button("Copy a reminder", "", () => copyText("Remind them", asText(n, left)), `remind ${n.id}`), button("Copy as text", "quiet", () => copyText("Copy as text", asText(n)), `copy ${n.id}`), changer("Take it down", "quiet", "notices", n.id, () => changeAll("notices", [[n.id, { down: true }]], `Taken down: ${short(n.title)}`), `down ${n.id}`)));
+    make("div", "acts", left.length > 0 && button("Copy a reminder", "", () => copyText("Remind them", () => asText(n, left)), `remind ${n.id}`), button("Copy as text", "quiet", () => copyText("Copy as text", () => asText(n)), `copy ${n.id}`), changer("Take it down", "quiet", "notices", n.id, () => changeAll("notices", [[n.id, { down: true }]], `Taken down: ${short(n.title)}`), `down ${n.id}`)));
 }
 /** For a chat or a mail, also for people who do not use this app. */
 const asText = (n, left) => [left && `${listed(left)}, please look at this in Notices${choices(n).length ? " and answer it" : ""}:`, n.title, n.words, choices(n).length && `Please answer: ${choices(n).join(", ")}`].filter(Boolean).join("\n\n");

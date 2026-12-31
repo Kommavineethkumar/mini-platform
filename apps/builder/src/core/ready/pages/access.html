@@ -297,7 +297,7 @@ function drawCheck() {
   put("calm-why", `A review goes once through what people have, ${count(held().length, "line")} now. Who says yes for a system keeps each or takes it away.`);
   $("start").disabled = !held().length;
   hide("past-box", !past.length);
-  fill("past", ...past.map((x) => row(nameOf("reviews", x, x.name), [line(`Finished ${dateWords(x.over)}`, sums(x))], "", null, button("Copy as text", "quiet", () => copyText(x.name, asText(x)), `copy ${x.id}`))));
+  fill("past", ...past.map((x) => row(nameOf("reviews", x, x.name), [line(`Finished ${dateWords(x.over)}`, sums(x))], "", null, button("Copy as text", "quiet", () => copyText(x.name, () => asText(x)), `copy ${x.id}`))));
   if (!r) return;
   const left = openLines(r), done = answers(r).length, late = daysTo(r.due) < 0;
   put("round-name", r.name);
@@ -309,7 +309,7 @@ function drawCheck() {
   fill("still", ...[...lefts.keys()].sort().map((o) => { const el = person(o, "What the owners have themselves"); el.append(make("span", "sub", `${lefts.get(o).length} left`)); return el; }));
   const finish = changer("Finish the review", left.length ? "" : "primary", "reviews", r.id, () => set("reviews", r, { over: today() }, "The review is finished"), "finish");
   finish.disabled = left.length > 0;
-  fill("round-acts", finish, button("Copy as text", "quiet", () => copyText(r.name, asText(r)), "copy-round"), changer("Change", "quiet", "reviews", r.id, () => edit("reviews", { id: r.id }), "round"));
+  fill("round-acts", finish, button("Copy as text", "quiet", () => copyText(r.name, () => asText(r)), "copy-round"), changer("Change", "quiet", "reviews", r.id, () => edit("reviews", { id: r.id }), "round"));
   drawWhose($("whose-check"));
   const shown = left.filter((a) => !mine || (!isMe(a.who) && (!ownerIn(a) || isMe(ownerIn(a))))), linesIn = partsBy(shown, (a) => a.system), parts = [...linesIn.keys()].sort(byName((id) => systemOf({ system: id }).name));
   put("round-why", left.length && !shown.length ? "Nothing is left for you. Thank you." : "Keep what somebody still needs. What is taken away goes to the list to do by hand.");
