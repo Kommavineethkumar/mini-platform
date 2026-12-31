@@ -15,14 +15,14 @@ import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], sent: [] as unknown[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), intents: { send: async (o: unknown) => { shell.sent.push(o); return { ok: true, status: "opened" }; } }, ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
       get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, gone: (key: string) => { shell.did.push(`gone ${key}`); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
@@ -61,7 +61,7 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 }
 beforeEach(async () => {
   team = new Team();
-  shell.shown = []; shell.linkable = []; shell.did = []; shell.apps = []; shell.opened = [];
+  shell.shown = []; shell.linkable = []; shell.did = []; shell.sent = []; shell.apps = []; shell.opened = [];
   shell.opener = null;
   const host = createTestHost({ manifest });
   asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
@@ -97,6 +97,9 @@ describe("whoever shares", () => {
     await press("More");
     expect(names("[role=menuitem]").some((n) => /^Delete/.test(n))).toBe(false);
     expect(names("[role=menuitem]").length).toBeLessThanOrEqual(10);
+    // A countdown is the person's own: the others hear nothing of it.
+    await press("Count down to it"); expect(shell.sent).toEqual([{ intent: "create.countdown", data: { title: "Lisbon", date: "2030-09-12" } }]); expect(shell.did).toEqual(["shared it"]);
+    await press("More");
     await press("Stop sharing…");
     await says("The trip is yours alone again");
     await press("Stop sharing");

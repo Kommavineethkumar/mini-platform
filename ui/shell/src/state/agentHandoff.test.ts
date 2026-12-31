@@ -129,6 +129,12 @@ it("a booking from a page, with its code, is not kept with the pane of Trips or 
   expect(restingParams("dev.mini.trips", { ...sent, trip: "t1" })).toEqual({ trip: "t1" });
 });
 
+it("a day to count down to opens the form of Countdowns once, not each time its pane starts again", () => {
+  const sent = { intent: "create.countdown", data: { title: "Rome 2027", date: "2027-02-03" }, from: "dev.mini.trips" };
+  expect(withoutHandoff("dev.mini.countdowns", sent)).toBeUndefined();
+  expect(restingParams("dev.mini.countdowns", { ...sent, countdown: "c1" })).toEqual({ countdown: "c1" });
+});
+
 describe("a link to put on a task is asked about once", () => {
   const BOARD = "dev.mini.teamboard";
   const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };

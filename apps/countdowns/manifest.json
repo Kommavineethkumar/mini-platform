@@ -43,6 +43,11 @@
       "intent": "share.text",
       "title": "Count down to a day",
       "view": "main"
+    },
+    {
+      "intent": "create.countdown",
+      "title": "Add to Countdowns",
+      "view": "main"
     }
   ],
   "sharedData": [

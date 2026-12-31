@@ -17,6 +17,7 @@ const shell = vi.hoisted(() => ({
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), params: {} as Record<string, unknown>,
+  sent: [] as unknown[], reply: { ok: true, status: "opened" } as unknown,
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown, openView: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -27,6 +28,7 @@ vi.mock("@mini/sdk", () => {
     activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
+    intents: { send: async (o: unknown) => { shell.sent.push(o); return shell.reply; } },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -75,6 +77,7 @@ async function tuscany(from = "2027-05-14", to = "2027-05-21") { return (await r
 beforeEach(() => {
   plan = fakeSchedule();
   host = createTestHost({ manifest, now: new Date(2027, 4, 5, 10), caps: plan.caps });
+  shell.sent.length = 0; shell.reply = { ok: true, status: "opened" };
   shell.settings = {}; shell.apps = []; shell.openView.mockClear(); shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
@@ -952,5 +955,28 @@ describe("a line typed quickly", () => {
     await settle(20);
     expect(field("Add to Friday 14 May").value).toBe("Lunch at Mario");
     expect(part("Friday 14 May")).toContain("Uffizi");
+  });
+});
+
+describe("counting down to a trip", () => {
+  const ROW = "Count down to it", menu = async (id: string) => { await act(async () => { render(null, root); }); await mount({ trip: id }); await press("More"); };
+  it("hands its name and first day to Countdowns, and nothing else of it", async () => {
+    const { id } = (await run("trips.add.v1", { name: "3 May weekend, Rome 2027", from: "2027-05-14", to: "2027-05-21", places: "Rome" })).trip;
+    await menu(id); expect(buttons().filter((b) => b.getAttribute("role") === "menuitem").length).toBeLessThanOrEqual(10);
+    await press(ROW);
+    expect(shell.sent).toEqual([{ intent: "create.countdown", data: { title: "3 May weekend, Rome 2027", date: "2027-05-14" } }]);
+    expect(document.body.textContent).not.toContain("Countdowns");
+  });
+  it("says when Countdowns is not here, and nothing when it is closed without a choice", async () => {
+    await menu(await tuscany());
+    shell.reply = { ok: false, status: "cancelled" }; await press(ROW); expect(document.body.textContent).not.toContain("Countdowns");
+    shell.reply = { ok: false, status: "none" }; await press("More"); await press(ROW);
+    expect(document.body.textContent).toContain("Countdowns is not here. Add it from the Library, then try again.");
+  });
+  it("is offered only while the first day is still to come", async () => {
+    // It is 5 May.
+    for (const [x, there] of [[{}, false], [{ from: "2027-05-01", to: "2027-05-03" }, false], [{ from: "2027-05-05", to: "2027-05-07" }, false], [{ from: "2027-05-06", to: "2027-05-07" }, true]] as const) {
+      await menu((await run("trips.add.v1", { name: "Lisbon", ...x })).trip.id); expect(has("Copy the plan…")).toBe(true); expect(has(ROW)).toBe(there);
+    }
   });
 });

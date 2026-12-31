@@ -25,6 +25,7 @@ import type { Made } from "./teamRooms";
 import { StoryPage } from "./Story";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
 import { TicketView } from "./TicketView";
+import { canCountDown, toCountdowns } from "./toCountdowns";
 import { useJournal } from "./useJournal";
 import { useTickets } from "./useTickets";
 import type { TripOut } from "./worker";
@@ -123,6 +124,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       {/* Once there is something on it, the list itself has the way to add more. */}
       {tab !== "packing" && !fixed && !shared?.unread && !data.todo && (trip.status === "ahead" || trip.status === "open") && <MenuItem icon="check" onClick={pick(() => { setToDo(true); if (tab !== "plan") onTab("plan"); })}>To do before you go</MenuItem>}
       {tab !== "packing" && calendar.label && <MenuItem icon="cal" onClick={pick(() => void toSchedule())}>{calendar.label}</MenuItem>}
+      {tab !== "packing" && canCountDown(trip, data.today) && <MenuItem icon="clock" onClick={pick(() => void attempt(desk, () => toCountdowns(trip)))}>Count down to it</MenuItem>}
       <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
       <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
       {!shared && sharing?.canWrite && <MenuItem icon="share" onClick={pick(() => setOpen("share"))}>{`Share with ${sharing.place}…`}</MenuItem>}
