@@ -82,6 +82,7 @@ export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onC
     plan.more ? `This sheet has more than ${n(SHEET_LIMITS.rows)} rows. The app gets the first ${n(rows.records.length)}.` : "",
     plan.of ? `${plan.of === true ? "This table is longer than what came." : `This table has ${n(plan.of)} rows, too many to come at once.`} The app gets the first ${n(rows.records.length)}.` : "",
     plan.wide || columns.length > RECORD_LIMITS.fields ? `An app keeps up to ${RECORD_LIMITS.fields} columns. The ones after that are left out.` : "",
+    plan.table.total !== undefined ? `Row ${n(plan.table.total)} only adds up the others, so it is left out.` : "",
     odd ? `${n(rows.odd.length)} ${rows.odd.length === 1 ? "cell does not fit its column and is" : "cells do not fit their column and are"} left empty. Row ${odd.row}, ${odd.message}` : "",
   ].filter(Boolean);
   return (
