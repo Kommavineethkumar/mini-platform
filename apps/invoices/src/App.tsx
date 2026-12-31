@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { isTeamWorkspace } from "@mini/types";
 import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, RemindMeDialog, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { LeftForm } from "@mini/kit/src/keptForm";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
@@ -227,6 +228,18 @@ export function App() {
     if (await copyText(reminderText(sheetIn(o), w))) desk.say("Copied a reminder, ready to paste");
     else desk.fail(new Error("The text could not be copied from this window."));
   }
+  /** A form that was open when Mini closed: `invoice` or `quote`, with the id of the one that was changed. */
+  function leftOff(form: string): { title: string; goOn: () => void } | null {
+    const [kind = "", id = ""] = form.split(" "), quoted = kind === "quote";
+    if (!quoted && kind !== "invoice") return null;
+    const go = (): void => {
+      leaveClient();
+      if (!id) { if (quoted) toQuote({ at: "form" }); else { setPlace("invoices"); toForm(); } return; }
+      if (quoted) api.call("invoices.quote.get.v1", { id }).then((of) => toQuote({ at: "form", of }), desk.fail);
+      else api.call("invoices.get.v1", { id }).then((of) => { setPlace("invoices"); toForm(of); }, desk.fail);
+    };
+    return { title: `You were ${id ? "changing" : "writing"} ${quoted ? "a quote" : "an invoice"}`, goOn: go };
+  }
   const again = (o: InvoiceOut, corrected: boolean): Promise<void> => attempt(() => api.call("invoices.copy.v1", { id: o.id, corrected }), (d) => { if ("invoice" in d) toForm(d.invoice); });
 
   const openMenu = (e: MouseEvent): void => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); };
@@ -242,6 +255,7 @@ export function App() {
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
+      {shown && <div class="left-form"><LeftForm key={mini.context.workspace} host={mini} what="an invoice" busy={!!dialog || writing.current} nameOf={() => undefined} onGoOn={() => {}} other={leftOff} /></div>}
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
         : client?.statement ? <StatementView name={client.name} version={shown.version} setup={setup} desk={desk} onBack={() => setClient({ name: client.name, land: STATEMENT })} onGone={() => toList()} onPrint={(s, logo) => void printStatement(s, logo)} />
         : client ? <ClientPage key={client.name} name={client.name} land={client.land} version={shown.version} setup={setup} desk={desk} onBack={() => toList()} onGone={() => toList()} onStatement={() => { setClient({ name: client.name, statement: true }); page.current?.scrollTo?.(0, 0); }}

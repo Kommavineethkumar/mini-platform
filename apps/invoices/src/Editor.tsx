@@ -2,6 +2,7 @@
 // person types. What is missing about themselves is asked for here, in its place, the first time.
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, RollingTally, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useListMotion, useMakesRoom, useUnsaved } from "@mini/kit";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut } from "./answers";
@@ -88,6 +89,14 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   const [asOpened] = useState(parts);
   const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, mixed, off, discount, date, due, given, note, mine, extra]);
   const [opened] = useState(typed);
+  // Kept while it is typed, so that Mini closing loses none of it. A new one keeps its days, currency and tax with the words: they are what its prices were typed for.
+  const bare = (list: readonly LineText[]) => list.map(({ key: _key, ...l }) => l), usualRates = setup.taxes.map(rateText);
+  const kept = useKeptForm(mini, `${other ? "quote" : "invoice"} ${of?.id ?? ""}`.trim(), client.trim(), { client, address, taxNumber, lines: bare(lines), code, taxes, first, second, inclusive, mixed, off, discount, date, due, monthEnd, given, note, mine, extra }, (v) => {
+    setClient(v.client); setAddress(v.address); setTaxNumber(v.taxNumber); setLines(v.lines.map((l) => ({ ...l, key: ++keys.current }))); setCode(v.code); setTaxes(v.taxes); setFirst(v.first); setSecond(v.second); setInclusive(v.inclusive); setMixed(v.mixed);
+    setOff(v.off); setDiscount(v.discount); setDate(v.date); setDue(v.due); setMonthEnd(v.monthEnd); setGiven(v.given); setNote(v.note); setMine(v.mine); setExtra(v.extra); setBefore(null); setRemoved(null); setMore(!!v.discount);
+  }, of || !(whom || sent.length) ? undefined : {
+    client: "", address: "", taxNumber: "", lines: bare([blank()]), code: setup.currency.code, taxes: usualRates.length > 1 ? "two" : usualRates.length ? "one" : "none", first: usualRates[0] ?? BLANK_RATE, second: usualRates[1] ?? BLANK_RATE, inclusive: setup.pricesIncludeTax,
+  }, of ? [] : ["code", "taxes", "first", "second", "inclusive", "date", "due", "monthEnd"]);
   useUnsaved(typed !== opened);
   useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client || whom ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
 
@@ -306,6 +315,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
       </header>
       <form ref={form} aria-label={of ? `Edit ${of.number}` : `New ${word}`} onSubmit={(e) => { e.preventDefault(); void save(); }}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); leave(); } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
+        <TypedBack kept={kept} />
         <section>
           <h3>Who it is for</h3>
           <div class="who">
