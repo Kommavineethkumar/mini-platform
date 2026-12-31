@@ -187,6 +187,10 @@ function setUp(r) {
     undoToast(`${r.who} has ${sys(r)}`, () => { takeBack(done); if (!has) TABLES.access.remove(got.id); });
   });
 }
+/** Requests and lines are called after their system, here and in Mini's search and inbox. */
+function renamed(s, was) {
+  if (was && was.name !== s.name) for (const table of ["asks", "access"]) for (const r of partsOf(table, "system", s.id)) if (r.title !== whose(r) && may("edit", table, r.id)) TABLES[table].update(r.id, { title: whose(r) });
+}
 const retitle = (a) => TABLES.access.update(a.id, { title: whose(a) });
 const takenAway = (a) => say("It is taken away", false, (by) => set("access", a, { state: "Taken away", ended: today(), endedBy: by }, `${a.who} no longer has ${sys(a)}`));
 
@@ -219,7 +223,7 @@ function drawAsks() {
   hide("todo-box", !todo.length);
   fill("todo", ...upTo("todo", todo, todoRow));
   hide("over-box", !over.length);
-  fill("over", ...over.slice(0, 30).map((r) => {
+  fill("over", ...upTo("over", over, (r) => {
     const back = r.state === "Sent back";
     return row(back ? called(r) : nameFor(r), [make("span", `state ${back ? "bad" : "good"}`, back ? "Sent back" : "Set up"), ` ${line("", said(r) && `${said(r)} said ${back ? "not yet" : "yes"}`, r.doneBy && `${r.doneBy} set it up`)}`], back && (r.answer || asked(r).approval?.note), null, back && isOwn(r) && act("Change and ask again", "", "asks", r, () => edit("asks", { id: r.id, then: titled })), talk("asks", r));
   }));
@@ -260,7 +264,7 @@ function drawHas() {
   put("one-sub", who ? `Has ${count(now.has.length, "thing")}` : now.s.about || "");
   hide("about", who);
   fill("about", ...(who ? [] : [["Says yes", person(now.s.owner)], ["How", now.s.how && mini.long(now.s.how)]].filter((x) => x[1]).flatMap(([a, b]) => [make("dt", "sub", a), make("dd", "", b)])));
-  fill("one-acts", ...(who ? [adder(isMe(now.name) ? "Ask for more" : `Ask for ${first(now.name)}`, "", "asks", () => askFor({ who: now.name }), "ask-who"), can.length > 0 && needs(button(isMe(now.name) ? "I am leaving" : `${first(now.name)} is leaving`, "", () => leaving(now.name), "leaving"), "edit", "access", can[0].id)] : [adder("Ask for it", "", "asks", () => askFor({ system: now.key }), "ask-it"), changer("Change", "", "systems", now.key, () => edit("systems", { id: now.key }), "system"), ...talk("systems", now.s)]).filter(Boolean));
+  fill("one-acts", ...(who ? [adder(isMe(now.name) ? "Ask for more" : `Ask for ${first(now.name)}`, "", "asks", () => askFor({ who: now.name }), "ask-who"), can.length > 0 && needs(button(isMe(now.name) ? "I am leaving" : `${first(now.name)} is leaving`, "", () => leaving(now.name), "leaving"), "edit", "access", can[0].id)] : [adder("Ask for it", "", "asks", () => askFor({ system: now.key }), "ask-it"), changer("Change", "", "systems", now.key, () => edit("systems", { id: now.key, then: renamed }), "system"), ...talk("systems", now.s)]).filter(Boolean));
   fill("held", ...upTo("held", now.has.sort(byName(label)), (a) => row(nameOf("access", a, label(a), retitle), [line(a.level, since(a), !ranOut(a) && until(a)), ranOut(a) && bad(` \u00b7 was until ${dateWords(a.until)}`)], "", null,
     holds(a) ? act("Take away", "quiet", "access", a, () => set("access", a, AWAY, "On the list to do by hand"), whose(a)) : make("span", "state bad", "To take away"))));
 }
@@ -286,7 +290,7 @@ function asText(r) {
   const parts = new Map(), tell = (system, words) => parts.set(system, [...(parts.get(system) || []), words]);
   for (const c of answers(r)) {
     const a = TABLES.access.get(c.access) || {};
-    tell(c.system, `- ${line(c.who, c.level)}: ${c.said === "Keep" ? "keeps it" : a.state === "Taken away" ? `taken away ${dateWords(a.ended)}` : holds(a) ? "to be taken away, but kept after all" : "to be taken away"} (${line(c.by, dateWords(c.on))})`);
+    tell(TABLES.systems.get(a.system)?.name || c.system, `- ${line(c.who, c.level)}: ${c.said === "Keep" ? "keeps it" : a.state === "Taken away" ? `taken away ${dateWords(a.ended)}` : holds(a) ? "to be taken away, but kept after all" : "to be taken away"} (${line(c.by, dateWords(c.on))})`);
   }
   if (!r.over) for (const a of openLines(r)) tell(sys(a), `- ${line(a.who, a.level)}: nobody has answered yet`);
   return [r.name, `Began ${dateWords(r.began)}. ${r.over ? `Finished ${dateWords(r.over)}.` : `To be done by ${dateWords(r.due)}.`} ${sums(r)}.`, ...[...parts].sort(byName((p) => p[0])).flatMap(([system, lines]) => ["", system, ...lines.sort()])].join("\n");
