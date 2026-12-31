@@ -260,6 +260,15 @@ describe("runTurn", () => {
       }
     });
 
+    it("asks no change of a question that was answered in words", async () => {
+      const draft = await created();
+      const { model, calls } = fakeModel(["It counts how often the button was pressed.", change]);
+      const result = await runTurn(request(draft, "What does this button count?", model).req);
+      expect(calls).toHaveLength(1);
+      expect(result.draft.app?.html).toBe(draft.app?.html);
+      expect(await runTurn(request(draft, "Can you say Add one on the button?", fakeModel(["Sure, it does now.", change]).model).req)).toMatchObject({ status: "done", committed: true });
+    });
+
     it("asks once more for a new app too, and no more than once", async () => {
       const { model, calls } = fakeModel(["", fullReply()]);
       expect(await runTurn(request(draftOf("focus"), "A tally counter", model).req)).toMatchObject({ status: "done", committed: true });

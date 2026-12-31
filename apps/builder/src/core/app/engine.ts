@@ -546,6 +546,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       keep({ reply, whole: true });
       request.onDone?.(app ? DONE.wroteChange : DONE.wrote);
     }
+    // To a question, words alone may be the right answer: asked again, the model would make a change that nobody wanted.
+    if (!read.ok && read.retry?.repair.kind === "unread" && read.problems[0]?.code === "format.no-html" && reply.trim() && /^(what|why|how|when|where|who|which|is|are|do|does|did)\b.*\?$/is.test(request.ask.trim())) read = { ok: false, problems: read.problems };
     if (!read.ok && read.retry) {
       const { kind } = read.retry.repair;
       if (kind === "edit-miss" || kind === "unread") request.emit(kind === "unread" ? PROGRESS.askingAgain : PROGRESS.editMiss);
