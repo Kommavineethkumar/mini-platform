@@ -276,6 +276,7 @@ const heads = (records) => total(records, people);
 const isComing = (r) => r.reply === "Coming";
 const seated = (table) => linked("guests", "table", table.id).filter((r) => r.reply !== "Not coming");`),
   fresh: { guests: js('() => ({ howMany: 1, ...(view === "door" ? { reply: "Coming", arrived: true } : {}) })'), tables: js("() => ({ seats: 8 })") },
+  check: { guests: js('(v) => (typeof v.howMany === "number" && (v.howMany < 1 || v.howMany % 1) ? "Give how many they are as a whole number, 1 or more." : "")'), tables: js('(v) => (v.seats < 0 ? "Give the seats, or leave it empty." : "")') },
   widget: js(`(own) => {
   const all = own("guests");
   return { label: "Coming", progress: { value: heads(all.filter(isComing)), max: Math.max(1, heads(all)) }, caption: \`\${heads(all.filter((r) => r.reply === "No answer yet"))} still to answer\` };
