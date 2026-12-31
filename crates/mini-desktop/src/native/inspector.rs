@@ -1,6 +1,20 @@
 //! Developer tools, page focus and inspector windows.
 use super::*;
 
+/// Load the engine's inspector page. WebKitGTK starts its modules in the wrong order, so on Linux a page of Mini's own takes that address
+/// first and loads them one by one (`inspector-start.html`).
+fn show_inspector(view: &WebView, url: &str) -> wry::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use webkit2gtk::WebViewExt as _;
+        use wry::WebViewExtUnix as _;
+        view.webview().load_html(include_str!("../../../../assets/automation/inspector-start.html"), Some(url));
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    view.load_url(url)
+}
+
 impl Native {
     pub fn is_inspector(&self, id: &str) -> bool {
         self.inspectors.contains_key(id)
@@ -42,7 +56,7 @@ impl Native {
         }) {
             if w.url != url {
                 let previous_port = w.allowed_port.swap(port, std::sync::atomic::Ordering::Relaxed);
-                if let Err(error) = w.view.load_url(url) {
+                if let Err(error) = show_inspector(&w.view, url) {
                     w.allowed_port.store(previous_port, std::sync::atomic::Ordering::Relaxed);
                     return Err(to_mini(error));
                 }
@@ -74,7 +88,6 @@ impl Native {
         let allowed_port = Arc::new(std::sync::atomic::AtomicU16::new(port));
         let navigation_port = allowed_port.clone();
         let builder = WebViewBuilder::new()
-            .with_url(url)
             .with_incognito(true)
             .with_devtools(true)
             .with_bounds(full.to_rect())
@@ -83,6 +96,7 @@ impl Native {
             .with_navigation_handler(move |u| inspector_navigation_allowed(&u, navigation_port.load(std::sync::atomic::Ordering::Relaxed)))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let (view, layer) = Native::build_main(builder, &window).map_err(|e| MiniError::internal(format!("Mini could not open the inspector: {e}")))?;
+        show_inspector(&view, url).map_err(to_mini)?;
         Current::focus_os_window(&window);
         let _ = view.focus();
         let id = format!("insp_{}", self.next_window);

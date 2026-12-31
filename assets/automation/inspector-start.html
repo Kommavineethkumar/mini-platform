@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+  Chromium's developer tools in the Linux window. This page stands at their address (/devtools/inspector.html?ws=...) and becomes theirs.
+  WebKitGTK runs a module that waits (top-level await) without holding back the modules that need it, so half of the front end starts on
+  parts that are not there yet and the window stays empty. This loads the same modules one at a time, each after the ones it needs, those
+  the front end asks for later included, and starts the app last.
+-->
+<title>Developer Tools</title>
+<meta name="color-scheme" content="light dark">
+<p style="font: 14px system-ui; padding: 12px">Opening the developer tools…</p>
+<script>
+(() => {
+  // WebKit has no idle callbacks; the front end counts on them.
+  window.requestIdleCallback ??= (fn) => setTimeout(() => { const from = performance.now(); fn({ didTimeout: false, timeRemaining: () => Math.max(0, 50 - (performance.now() - from)) }); }, 1);
+  window.cancelIdleCallback ??= (id) => clearTimeout(id);
+  const texts = new Map(), seen = new Set(), later = [], starts = [];
+  const START = /\/entrypoints\/(?:main\/main|devtools_app\/devtools_app|inspector\/inspector)\.js$/;
+  const FIXED = /(?:^|[;\s}])(?:import|export)\s*(?:[\w$*{][^"'()]*?from\s*)?["'](\.{1,2}\/[^"'\s]+\.js)["']/g;
+  const LATER = /\bimport\(\s*["'](\.{1,2}\/[^"'\s]+\.js)["']\s*\)/g;
+  const textOf = (url) => {
+    if (!texts.has(url)) texts.set(url, fetch(url).then((r) => (r.ok ? r.text() : ""), () => ""));
+    return texts.get(url);
+  };
+  const named = (text, how, from) => [...text.matchAll(how)].map((m) => new URL(m[1], from).href);
+  const reach = async (url, got) => {
+    if (got.has(url)) return;
+    got.add(url);
+    const text = await textOf(url);
+    await Promise.all([...named(text, FIXED, url), ...named(text, LATER, url)].map((u) => reach(u, got)));
+  };
+  const load = async (url) => {
+    if (seen.has(url)) return;
+    seen.add(url);
+    const text = await textOf(url);
+    if (!text) return;
+    for (const u of named(text, FIXED, url)) await load(u);
+    later.push(...named(text, LATER, url));
+    if (START.test(url)) starts.push(url);
+    else await import(url).catch(() => {}); // one that is only for another place (Node) does not load here
+  };
+  void (async () => {
+    if (document.readyState !== "complete") await new Promise((go) => addEventListener("load", go, { once: true }));
+    const page = new DOMParser().parseFromString(await textOf(location.href), "text/html");
+    const main = new URL(page.querySelector("script[type=module]")?.getAttribute("src") ?? "entrypoints/inspector/inspector.js", location.href).href;
+    for (const s of page.querySelectorAll("script")) s.remove();
+    document.replaceChild(document.adoptNode(page.documentElement), document.documentElement);
+    await reach(main, new Set());
+    await load(main);
+    while (later.length) await load(later.shift());
+    for (const url of starts) await import(url);
+  })();
+})();
+</script>
