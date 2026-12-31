@@ -11054,7 +11054,7 @@ export class Controller {
 
   async discardInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
-      const run = await discardInterruptedRun(this.store, runId);
+      const run = await discardInterruptedRun(this.store, runId, this.platform);
       const conv = await this.store.getConversation(run.conversationId);
       this.set({ runs: { ...this.state.runs, [run.id]: run }, ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
       await this.refreshList();
