@@ -98,7 +98,9 @@ const orders: ReadySpec = {
   helpers: js(`const isOpen = (r) => r.status !== "Delivered";
 const itemsOf = (order) => linked("lines", "order", order.id);
 const costOf = (order) => total(itemsOf(order), (l) => l.amount * (l.price || 0));
-const cents = (n) => Math.round(n * 100) / 100;
+const coins = {};
+/** As \`money\` says it: 1.5 kg at 3.33 is 5.00, and there is no half yen. */
+const cents = (n) => { const unit = (coins[currency()] ||= 10 ** new Intl.NumberFormat("en", { style: "currency", currency: currency() }).resolvedOptions().maximumFractionDigits); return Math.round(Number((n * unit).toPrecision(15))) / unit; };
 /** What came in for it in parts, and what is still to come. Said to be paid, it is, whatever came in: some pay less by agreement. */
 const gotOf = (order) => cents(total(linked("payments", "order", order.id), (p) => p.amount));
 const isPaid = (order) => order.paid === "Paid" || (gotOf(order) > 0 && costOf(order) > 0 && gotOf(order) >= cents(costOf(order)));

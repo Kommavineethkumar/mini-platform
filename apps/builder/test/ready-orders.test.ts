@@ -73,6 +73,18 @@ it("a standing order starts again with nothing paid", () => orders(async (by) =>
   expect(by.kept.payments?.all().filter((p) => p.order === next?.id)).toEqual([]);
 }));
 
+// 1.5 at 333 yen stood as ¥500, and 500 was refused as "more than is still to come, ¥500".
+it.each([["JPY", 1.5, 333, "500"], ["USD", 0.3, 3.35, "1.01"]])("the total as it is shown can be paid: %s", (currency, amount, price, paid) => orders(async (by) => {
+  const id = by.kept.orders?.add({ customer: "Ana Costa", status: "New", paid: "Not paid", currency })?.id;
+  by.kept.lines?.add({ order: id, item: "Cheese", amount, price });
+  await by.press("All orders");
+  await by.open("Ana Costa");
+  expect(by.text("#record-figures")).toMatch(new RegExp(`Total.${paid}`));
+  await by.press("Add payment");
+  await by.fill({ amount: paid });
+  expect(by.text("#record-figures")).toMatch(new RegExp(`Paid.${paid}`));
+}));
+
 it("whoever has the app is told what is new in it", async () => {
   const { html } = await makeReady("orders");
   expect(newsOf(html.replace(/"payments": \{[\s\S]*?\n {2}\}/, '"x": {"one":"x","many":"xs","fields":{"a":"text"}}'), html).comes).toContain("A list of payments");
