@@ -90,6 +90,11 @@ describe("csv", () => {
     expect(readTable('"sep=,"\nItem,Price; net\nTea,3\n').columns).toEqual(["Item", "Price; net"]);
     expect(parseCsv("sep=;").rows).toEqual([["sep=", ""]]);
   });
+  it("finds the semicolons of a bank's file under its title, and takes none in a list of one column for one", () => {
+    expect(parseCsv("Umsätze Girokonto\r\n\r\nBuchungstag;Zweck;Betrag\r\n24.12.2026;Bäckerei, Mitte;-12,50\r\n").rows).toEqual([["Umsätze Girokonto"], ["Buchungstag", "Zweck", "Betrag"], ["24.12.2026", "Bäckerei, Mitte", "-12,50"]]);
+    expect(parseCsv("Chore\nClean; wipe; dry\nSweep\n").rows).toEqual([["Chore"], ["Clean; wipe; dry"], ["Sweep"]]);
+    expect(parseCsv("Chore\nClean; wipe\nSweep; mop\n").rows).toEqual([["Chore"], ["Clean; wipe"], ["Sweep; mop"]]);
+  });
   it("reads a quoted cell that stands a space after the separator, as many tools write them", () => {
     expect(parseCsv('Name, Note, Amount\nFlat, "Pay, 12, now", "1,200.00" \n, "", "5"\n').rows).toEqual([["Name", " Note", " Amount"], ["Flat", "Pay, 12, now", "1,200.00 "], ["", "", "5"]]);
     // A quote that does not close its cell is a mark like any other: 5" is a length.

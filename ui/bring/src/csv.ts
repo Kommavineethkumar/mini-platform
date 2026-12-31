@@ -14,19 +14,33 @@ export interface CsvResult {
 
 const SPACE = 32, QUOTE = 34, LF = 10, CR = 13, COMMA = 44, SEMICOLON = 59, TAB = 9;
 
-/** Most exports use commas; some locales write semicolons or tabs. The first line decides. */
-function pickSeparator(text: string, from: number): number {
+/** The separator a line has most of, how many of them, and where the line ends. */
+function marksOf(text: string, from: number): { sep: number; n: number; end: number; counts: ReadonlyMap<number, number> } {
   const counts = new Map<number, number>([[COMMA, 0], [SEMICOLON, 0], [TAB, 0]]);
-  let quoted = false;
-  for (let i = from; i < text.length; i++) {
-    const c = text.charCodeAt(i);
+  let quoted = false, end = from;
+  for (; end < text.length; end++) {
+    const c = text.charCodeAt(end);
     if (c === QUOTE) quoted = !quoted;
     else if (!quoted && (c === LF || c === CR)) break;
     else if (!quoted && counts.has(c)) counts.set(c, (counts.get(c) ?? 0) + 1);
   }
-  let best = COMMA, most = counts.get(COMMA) ?? 0;
-  for (const [sep, n] of counts) if (n > most) { best = sep; most = n; }
-  return best;
+  let sep = COMMA, n = counts.get(COMMA) ?? 0;
+  for (const [mark, times] of counts) if (times > n) { sep = mark; n = times; }
+  return { sep, n, end, counts };
+}
+/** Lines above a table that hold no separator: its title, the name of the bank. */
+const TITLES = 10;
+/**
+ * Most exports use commas; some locales write semicolons or tabs. The first line decides. Under a title, two lines of three cells or
+ * more that agree do: in a list of one column a semicolon is only punctuation.
+ */
+function pickSeparator(text: string, from: number): number {
+  let line = marksOf(text, from);
+  if (line.n) return line.sep;
+  for (let i = 0; i < TITLES && !line.n && line.end < text.length; i++) line = marksOf(text, line.end + 1);
+  if (line.n < 2 || line.sep === COMMA) return COMMA;
+  const next = marksOf(text, line.end + (text.charCodeAt(line.end) === CR && text.charCodeAt(line.end + 1) === LF ? 2 : 1));
+  return next.counts.get(line.sep) === line.n ? line.sep : COMMA;
 }
 
 export function parseCsv(text: string): CsvResult {
