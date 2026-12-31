@@ -33,6 +33,11 @@ describe("whenIn", () => {
     expect(start("Dentist Jan 5-10:30")).toBe("2027-01-05T10:30");
     expect(start("Dentist Jan 5 - 10:30")).toBe("2027-01-05T10:30");
   });
+  it("reads a short name of a day beside a time, and leaves the same letters elsewhere alone", () => {
+    expect(["Dentist Sat 5pm", "Dentist mon at 9", "Dentist Tue, 14:30", "Dentist thurs 9-11am", "5pm Fri dentist"].map(start)).toEqual(["2026-12-26T17:00", "2026-12-28T09:00", "2026-12-29T14:30", "2026-12-31T09:00", "2026-12-25T17:00"]);
+    expect(["We sat outside", "Sun cream", "He sat 5 exams", "Wed photos", "We met last Fri at 3pm"].map(start)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect(start("Walk at 5pm sun is low")).toBe("2026-12-24T17:00");
+  });
   it("takes where a stretch of hours starts, not where it ends", () => {
     expect(["Review tomorrow 9-11am", "Review tomorrow 9 - 11 am", "Review tomorrow 1:30 to 3pm", "Review tomorrow 11-1 pm", "Review tomorrow 9am - 5pm", "Review tomorrow 14:00-15:30", "Review tomorrow 2:00-3:30"].map(start))
       .toEqual(["09:00", "09:00", "13:30", "11:00", "09:00", "14:00", "14:00"].map((t) => `2026-12-25T${t}`));

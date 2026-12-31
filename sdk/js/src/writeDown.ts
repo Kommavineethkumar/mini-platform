@@ -41,6 +41,10 @@ const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const pad = (n: number): string => String(n).padStart(2, "0");
 const real = (y: number, m: number, d: number): Date | null => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? x : null; };
 
+/** "Sat 5pm", "mon at 9", "Dentist 5pm Fri": the short name of a day counts only beside a time, for "sat" and "sun" are words too. */
+const SHORT = "mon|tues?|wed|thu(?:rs?)?|fri|sat|sun";
+const SHORT_DAY = new RegExp(`\\b(${SHORT})\\b\\.?,?\\s+(?:at\\s+\\d|\\d{1,2}(?::\\d{2}|(?:[.:]\\d{2})?\\s*(?:[ap]\\.?m\\b|(?:-|–|—|to\\b)\\s*\\d)))|(?:\\d\\s*[ap]\\.?m\\.?|\\d:\\d{2}),?\\s+(?:on\\s+)?(?:(mon|tues?|thu(?:rs?)?|fri)\\b|(wed|sat|sun)\\s*$)`, "i");
+
 type Part = "morning" | "afternoon" | "evening" | "night";
 /** "tomorrow evening", "tonight", "in the morning": the half of the day of a time that says none itself. */
 const partIn = (s: string): Part | null => (/\btonight\b/i.test(s) ? "night" : (/\b(?:this|tomorrow|(?:in|on)\s+the|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+(morning|afternoon|evening|night)\b/i.exec(s)?.[1]?.toLowerCase() as Part | undefined) ?? null);
@@ -83,7 +87,7 @@ function timeIn(s: string): number | null {
 }
 
 /** A day that is no day here, or over, or can be read two ways: a time beside it is not today's. */
-const UNREAD = new RegExp(`(?<![\\d./-])\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?![\\d/]|\\s*(?:of|cups?|kg|full|done|hours?)\\b)|(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\d.])|\\bin\\s+(?:\\d{1,2}|an?|two|three)\\s+(?:months?|years?)\\b|\\byesterday\\b(?!['’])|\\blast\\s+(?:${DAYS.join("|")})\\b`, "i");
+const UNREAD = new RegExp(`(?<![\\d./-])\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?![\\d/]|\\s*(?:of|cups?|kg|full|done|hours?)\\b)|(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\d.])|\\bin\\s+(?:\\d{1,2}|an?|two|three)\\s+(?:months?|years?)\\b|\\byesterday\\b(?!['’])|\\blast\\s+(?:${DAYS.join("|")}|${SHORT})\\b`, "i");
 const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
 
 /** `null`: it names none. "unread": it names one that cannot be used. */
@@ -111,7 +115,8 @@ function dayIn(s: string, now: Date): Date | null | "unread" {
   const nth = /\b(?:on|by)\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b/i.exec(s);
   if (nth) for (let i = 0; i < 12; i++) { const first = new Date(today.getFullYear(), today.getMonth() + i, 1), day = real(first.getFullYear(), first.getMonth(), Number(nth[1])); if (day && day >= today) return day; }
   const wd = new RegExp(`\\b(${DAYS.join("|")})\\b(?!['’]s)`, "i").exec(s);
-  if (wd) { const n = (DAYS.indexOf(wd[1].toLowerCase()) - today.getDay() + 7) % 7; return plus(n || 7); }
+  const short = SHORT_DAY.exec(s), name = (wd?.[1] ?? short?.[1] ?? short?.[2] ?? short?.[3])?.toLowerCase();
+  if (name) { const n = (DAYS.findIndex((d) => d.startsWith(name)) - today.getDay() + 7) % 7; return plus(n || 7); }
   return null;
 }
 
