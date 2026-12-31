@@ -98,4 +98,26 @@ describe("changing one", () => {
     await submit(form);
     expect(sent().at(-1)).toMatchObject({ every: "14d", starts: new Date(at(1, 4, 18) + 30 * 60_000).toISOString() });
   });
+  it("puts the keyboard back on the button that opened the fields", async () => {
+    rows = [{ id: "a", text: "Bins", when: "14d", every: "14d", nextAt: at(1, 4, 9) }];
+    await mount();
+    const form = await edit("Bins");
+    act(() => { form.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Change Bins");
+  });
+});
+
+describe("a timer", () => {
+  it("is paused and taken up again from its row", async () => {
+    rows = [{ id: "t", text: "Pasta", when: "Once", nextAt: NOW + 5 * 60_000, timer: 10 }];
+    await mount();
+    rows = [{ id: "t", text: "Pasta", when: "Once", nextAt: null, leftMs: 5 * 60_000, timer: 10 }];
+    act(() => named("Pause Pasta").click()); await flush();
+    expect(must(root.querySelector(".rem-when")).textContent).toBe("Paused, 5:00 left");
+    act(() => named("Resume Pasta").click()); await flush();
+    expect(sent("platform.timer.change.v1")).toEqual([{ id: "t", do: "pause" }, { id: "t", do: "resume" }]);
+    // It is a length of time: there is nothing to put off.
+    expect(root.querySelector('[aria-label="Put off Pasta"]')).toBeNull();
+  });
 });

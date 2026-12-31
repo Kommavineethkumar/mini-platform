@@ -10,7 +10,7 @@ import { openAbout } from "../../state/reminderOpen";
 import { eventTaps, toast } from "../../state/store";
 import { dateOrder } from "../../state/quickAdd";
 import { dateValue, parsePick, timeValue } from "../../state/snoozePick";
-import { REMINDERS_APP, REMINDER_DONE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_RESTORE, REMINDER_SET, remindersChanged, timerName } from "../../state/reminderTimersModel";
+import { REMINDERS_APP, REMINDER_DONE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_RESTORE, REMINDER_SET, TIMER_CHANGE, remindersChanged, timerName } from "../../state/reminderTimersModel";
 import { stillWaits, wentOff } from "../../state/reminderWent";
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
@@ -128,6 +128,17 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
     try { const out = await call(REMINDER_SET, next); void list.reload(); said(`Put off until ${nextSaid(at, Date.now())}`, "clock", r, out); } catch (e) { failed(e); }
   };
 
+  /** A timer stands still, or goes on with what was left. */
+  const hold = async (r: Reminder) => {
+    try { await call(TIMER_CHANGE, { id: r.id, do: r.leftMs === undefined ? "pause" : "resume" }); void list.reload(); } catch (e) { failed(e); }
+  };
+  /** The fields go, and the keyboard is on the button that opened them again. */
+  const edited = (id: string, changed: boolean) => {
+    setEditing(null);
+    if (changed) void list.reload();
+    requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"] [aria-label^="Change "]`)?.focus());
+  };
+
   /** Leaves out only the next time of one that repeats, or takes that back. How it repeats stays. */
   const skip = async (r: Reminder) => {
     const next = setInput({ ...r, skipped: !r.skipped });
@@ -236,8 +247,8 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
                     {g.rows.map((r) => (
                       <li key={r.id} data-row={r.id} class="rem-row" tabIndex={r.id === at ? -1 : undefined} data-here={r.id === at ? "" : undefined} data-editing={editing === r.id ? "" : undefined}>
                         {editing === r.id
-                          ? <EditRow r={r} onDone={(changed) => { setEditing(null); if (changed) void list.reload(); }} />
-                          : <Row r={r} now={now} later={list.data?.later} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onDone={() => void finish(r)} onPutOff={(to) => void putOff(r, to)} onSkip={() => void skip(r)} />}
+                          ? <EditRow r={r} onDone={(changed) => edited(r.id, changed)} />
+                          : <Row r={r} now={now} later={list.data?.later} onEdit={() => setEditing(r.id)} onTake={() => void take(r)} onDone={() => void finish(r)} onPutOff={(to) => void putOff(r, to)} onSkip={() => void skip(r)} onHold={() => void hold(r)} />}
                       </li>
                     ))}
                   </ul>
@@ -317,7 +328,7 @@ function More({ r, now, name, onSkip }: { r: Reminder; now: number; name: string
   </>;
 }
 
-function Row({ r, now, later, onEdit, onTake, onDone, onPutOff, onSkip }: { r: Reminder; now: number; later?: LaterTimes; onEdit: () => void; onTake: () => void; onDone: () => void; onPutOff: (at: number) => void; onSkip: () => void }) {
+function Row({ r, now, later, onEdit, onTake, onDone, onPutOff, onSkip, onHold }: { r: Reminder; now: number; later?: LaterTimes; onEdit: () => void; onTake: () => void; onDone: () => void; onPutOff: (at: number) => void; onSkip: () => void; onHold: () => void }) {
   const live = counting(r, now), name = timerName(r.text);
   // Daily in the host's words or the reminder's own, with the day it comes next. A yearly one says its day already.
   const said = r.repeat && r.at ? repeatSaid({ ...r, daily: r.daily ?? /^Daily at (\d\S*)/.exec(r.repeat)?.[1] }, saidAt(r, r.movedFrom ?? r.at), timeSaid) : null;
@@ -329,7 +340,8 @@ function Row({ r, now, later, onEdit, onTake, onDone, onPutOff, onSkip }: { r: R
     <span class="rem-acts">
       {!r.repeat && r.timer === undefined && r.leftMs === undefined && <IconButton icon="check" label={`Mark ${name} as done`} title="Done" onClick={onDone} />}
       {r.about && <IconButton icon="right" label={`Open what ${name} is about`} title="Open it" onClick={() => openAbout(r.about!)} />}
-      <PutOff r={r} now={now} later={later} name={name} onPick={onPutOff} />
+      {r.timer !== undefined ? <IconButton icon={r.leftMs === undefined ? "pause" : "play"} label={`${r.leftMs === undefined ? "Pause" : "Resume"} ${name}`} title={r.leftMs === undefined ? "Pause" : "Resume"} onClick={onHold} />
+        : <PutOff r={r} now={now} later={later} name={name} onPick={onPutOff} />}
       <More r={r} now={now} name={name} onSkip={onSkip} />
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
