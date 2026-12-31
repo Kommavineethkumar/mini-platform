@@ -277,6 +277,8 @@ describe("with the keyboard", () => {
     main()[2]?.focus();
     await act(async () => { main()[2]?.click(); });
     await settle();
+    await type(/^Amount \(/, "x"); await press("Save"); await settle(20);
+    expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true"); // from the button to the amount
     await type(/^Amount \(/, "1.234");
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("₹1,234");
     await type("What it was for", "bus pass");

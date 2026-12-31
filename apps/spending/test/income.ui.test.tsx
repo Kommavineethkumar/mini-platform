@@ -100,7 +100,8 @@ describe("money that came in", () => {
     await open(); await add("120 lunch"); await more("Money in");
     expect(dialog()).toContain("Add money in");
     expect(document.activeElement).toBe(control("Amount (₹)"));
-    await press("Add", ".mini-dialog .btn.primary"); expect(document.querySelector("[role=dialog] [aria-invalid=true]")).toBeTruthy();
+    await press("Add", ".mini-dialog .btn.primary"); expect(control("Amount (₹)").getAttribute("aria-invalid")).toBe("true");
+    await settle(20); expect(document.activeElement).toBe(control("Amount (₹)")); // from the button to the box that is wrong
     await type("Amount (₹)", "3,000"); await type("What it was", "Sold bike"); await press("Add", ".mini-dialog .btn.primary");
     expect(document.querySelector("[role=dialog]")).toBeNull(); expect(summary()).toContain("₹3,000 came in, ₹2,880 more");
     await press(/came in/, ".side button"); expect(dialog()).toContain("Money in, December"); expect(dialog()).toContain("Sold bike");

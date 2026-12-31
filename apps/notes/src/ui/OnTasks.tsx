@@ -94,8 +94,8 @@ function TickHere({ noteId, draft, said, tick }: { noteId: string; draft: string
   </span>;
 }
 
-/** "In progress · Priya", or the column alone. */
-const where = (t: OnTask): string => [t.column, t.assignee].filter(Boolean).join(" · ");
+/** "In progress · Priya", or the column alone. A finished one says so where its column does not: a drawn tick is not read out. */
+const where = (t: OnTask): string => [t.done && !/^(?:done|finished|complete)/i.test(t.column) ? "Done" : "", t.column, t.assignee].filter(Boolean).join(" · ");
 export const openOnBoard = (params: Record<string, unknown>) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params }); } catch { mini.ui.toastError("Board could not be opened. Try again."); } };
 
 /** The most the list under the note shows; Board has the rest. */

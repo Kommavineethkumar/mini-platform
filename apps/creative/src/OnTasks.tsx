@@ -58,8 +58,8 @@ export function useOnTasks(back: SessionBack | null, scope: string): OnBoard | n
   return said && said.at === at ? said.on : null;
 }
 
-/** "In progress · Priya", or the column alone. */
-const where = (t: OnTask): string => [t.column, t.assignee].filter(Boolean).join(" · ");
+/** "In progress · Priya", or the column alone. A finished one says so where its column does not: a drawn tick is not read out. */
+const where = (t: OnTask): string => [t.done && !/^(?:done|finished|complete)/i.test(t.column) ? "Done" : "", t.column, t.assignee].filter(Boolean).join(" · ");
 const open = (params: Record<string, unknown>) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params }); } catch { mini.ui.toastError("Board could not be opened. Try again."); } };
 
 /** A quiet line that opens a short list, which opens above it when `up`. `rows` gets what closes the list before a row acts. */

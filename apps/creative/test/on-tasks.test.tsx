@@ -80,6 +80,13 @@ it("lists several behind one line, says how many more there are, and opens the o
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_2" } });
 });
 
+it("says that a task is done where its column does not", async () => {
+  fx.call.mockResolvedValue({ tasks: [{ ...LOGIN, column: "Shipped", done: true }, { id: "tsk_2", title: "Tell support", column: "Done", done: true }], total: 2 });
+  await open();
+  await press(head()?.querySelector("button"));
+  expect(rows().map((r) => r.querySelector(".t")?.textContent)).toEqual(["Fix login, Done · Shipped · Priya", "Tell support, Done"]);
+});
+
 it("shows nothing for a session on no task or when the Board refuses, and asks nobody when the Board is not there", async () => {
   await open();
   await press(root.querySelector(".recap-toggle"));

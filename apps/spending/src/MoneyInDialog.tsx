@@ -1,6 +1,6 @@
 // Money that came in during a month: what there is, and one form to write down or change a payment. It opens from the line under the
 // month's total, from the menu, from a search and from Mini's bar.
-import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, IconButton, ListRow, Skeleton } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, IconButton, ListRow, Skeleton, toWrongField } from "@mini/kit";
 import { columnDecimals } from "@mini/sdk/view-money";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dayTitle, monthName, monthOf } from "./days";
@@ -69,8 +69,8 @@ function IncomeForm({ desk, was, day, onTyped, onBack, onSaved, remove }: { desk
   async function save(): Promise<void> {
     if (busy) return;
     const read = was && amount === written ? { minor: kept } : readMoney(amount, money.cash);
-    if ("help" in read) { setProblem({ amount: read.help }); return; }
-    if (!date) { setProblem({ date: "Choose the day." }); return; }
+    if ("help" in read) { setProblem({ amount: read.help }); toWrongField(); return; }
+    if (!date) { setProblem({ date: "Choose the day." }); toWrongField(); return; }
     setBusy(true);
     setProblem({});
     try {

@@ -1,6 +1,6 @@
 // The small windows of credit notes: how much of which line is taken back, and money that was given back to the client. What it comes to
 // is worked out by the worker each time (`invoices.credit.preview.v1`), so the window and the credit note say the same.
-import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, LinkButton, Skeleton } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, LinkButton, Skeleton, toWrongField } from "@mini/kit";
 import { currencyOf } from "@mini/types/currencies";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf } from "./answers";
@@ -47,8 +47,8 @@ export function CreditDialog({ of, desk, onMade, onClose }: { of: Pick<InvoiceOu
   const save = (): void => {
     const got = read(typed);
     if (!look) return;
-    if (!Array.isArray(got)) { setWrong(got); return; }
-    if (!got.length) { setWrong({ line: lines[0]?.line ?? 0, text: "Say how much of which line to take back." }); return; }
+    if (!Array.isArray(got)) { setWrong(got); toWrongField(); return; }
+    if (!got.length) { setWrong({ line: lines[0]?.line ?? 0, text: "Say how much of which line to take back." }); toWrongField(); return; }
     run(async () => { const r = await api.call("invoices.credit.v1", { id: of.id, lines: got, date, ...(reason.trim() ? { reason } : {}) }); onClose(); if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); onMade(r.creditNote); await desk.reload(); });
   };
   const all = lines.every((l) => (typed[l.line] ?? "").trim() === String(l.left)), amount = (line: number): number => look?.lines.find((l) => l.line === line)?.amount ?? 0;
@@ -86,7 +86,7 @@ export function RefundDialog({ of, desk, onClose }: { of: Pick<InvoiceOut, "id" 
   const code = of.currency, back = minorOf(of.toGiveBack ?? 0, code), today = dayOf(new Date());
   const [amount, setAmount] = useState(inField(back, code)), [date, setDate] = useState(today), [wrong, setWrong] = useState(""), { busy, error, run, clear } = useWork(), read = readAmount(amount, code), some = "value" in read ? read.value : null;
   const save = (): void => {
-    if ("help" in read) { setWrong(read.help); return; }
+    if ("help" in read) { setWrong(read.help); toWrongField(); return; }
     run(async () => { const r = await api.call("invoices.refunded.v1", { id: of.id, amount: toDecimal(read.value, code), date }); onClose(); desk.did(r); await desk.reload(); });
   };
   return (

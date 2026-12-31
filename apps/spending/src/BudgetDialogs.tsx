@@ -1,5 +1,5 @@
 // The two dialogs of the budgets: one budget (of a category, or for the whole month), and several at once from what is usually spent.
-import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, LinkButton, Select } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, LinkButton, Select, toWrongField } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { BudgetsOut } from "./budgetsOut";
 import { monthName, monthOf } from "./days";
@@ -43,8 +43,8 @@ export function BudgetDialog({ desk, data, asked, onClose }: { desk: Desk; data:
   }
   function save(): void {
     if (busy) return;
-    if (!read) { setHelp("Type how much it may be in a month."); return; }
-    if ("help" in read) { setHelp(read.help); return; }
+    if (!read) { setHelp("Type how much it may be in a month."); toWrongField(); return; }
+    if ("help" in read) { setHelp(read.help); toWrongField(); return; }
     if (was !== null && read.minor === minorOf(was, money) && carries === wasCarried) { onClose(); return; }
     void write(toDecimal(read.minor, money.cash), carries, `${whole ? "The whole month" : name} has a budget of ${money.say(read.minor)}.`);
   }

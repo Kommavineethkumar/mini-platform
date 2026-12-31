@@ -33,8 +33,8 @@ async function ask(back: EventBack): Promise<OnBoard | null | undefined> {
   try { return readOnBoard(await mini.call<unknown>(ACTION, { from: "schedule", back: { eventId: back.eventId, day: back.day } })); } catch { return undefined; }
 }
 
-/** "In progress · Priya", or the column alone. */
-const where = (t: OnTask): string => [t.column, t.assignee].filter(Boolean).join(" · ");
+/** "In progress · Priya", or the column alone. A finished one says so where its column does not: a drawn tick is not read out. */
+const where = (t: OnTask): string => [t.done && !/^(?:done|finished|complete)/i.test(t.column) ? "Done" : "", t.column, t.assignee].filter(Boolean).join(" · ");
 
 export function OnTasks({ back, current, work, onShown }: {
   back: EventBack;

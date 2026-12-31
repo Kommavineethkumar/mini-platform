@@ -1,5 +1,5 @@
 // The small windows: a payment, a sent invoice that is about to change, the person's details, the clients that are kept, and a year.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, ListRow, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx, toWrongField } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
@@ -31,7 +31,7 @@ export function PaymentDialog({ of, desk, onClose }: { of: Payable; desk: Desk; 
   const [amount, setAmount] = useState(inField(left, code)), [date, setDate] = useState(today), [wrong, setWrong] = useState(""), { busy, error, run, clear } = useWork();
   const read = readAmount(amount, code), some = "value" in read ? read.value : null;
   const save = (): void => {
-    if ("help" in read) { setWrong(read.help); return; }
+    if ("help" in read) { setWrong(read.help); toWrongField(); return; }
     run(async () => { const r = await api.call("invoices.paid.v1", { id: of.id, amount: toDecimal(read.value, code), date }); onClose(); desk.did(r); await desk.reload(); });
   };
   return (

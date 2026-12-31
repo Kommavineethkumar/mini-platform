@@ -88,8 +88,9 @@ describe("a credit note", () => {
     expect(comesTo()).toBe("Comes to, with its part of the tax€1,305.00Nothing is left to pay after this.");
     await press("Set all to 0"); await settle(150);
     expect(comesTo()).toContain("Comes to€0.00€1,305.00 is still to pay after this.");
-    await submit();
+    await press("Make credit note");
     expect(page()).toContain("Say how much of which line to take back.");
+    await settle(20); expect(at()).toBe("Design, how much of 1"); // from the button to the box that is wrong
     await type("Books, how much of 2", "3"); await settle(150);
     expect(page()).toContain("Only 2 can be taken back.");
     await type("Books, how much of 2", "1"); await settle(150);
@@ -136,6 +137,8 @@ describe("a credit note", () => {
     expect(page()).toContain("€105.00 is to be given back to Lindgren.");
     await press("Mark as given back");
     expect(page()).toContain("Mini moves no money itself.");
+    expect(at()).toBe("Amount (€)");
+    await type("Amount (€)", "x"); await press("Mark as given back"); await settle(20);
     expect(at()).toBe("Amount (€)");
     await type("Amount (€)", "200"); await submit();
     expect(page()).toContain("Only €105 is to be given back on 2026-001.");

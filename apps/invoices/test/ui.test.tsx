@@ -810,7 +810,9 @@ describe("what moves", () => {
     await open(); applyMotion("full"); const seen = watchMoves();
     await press(/^Tern Films/); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
     seen.length = 0; await press("Mark as sent"); expect(seen).toContain("goes Mark as sent"); expect(seen).toContain("comes Mark as paid"); expect(seen.some((s) => s.startsWith("goes Print"))).toBe(false);
-    await press("Mark as paid"); await type(/^Amount/, "100"); seen.length = 0; await press("Save part payment");
+    await press("Mark as paid"); await type(/^Amount/, "x"); await press("Mark as paid"); await settle(20);
+    expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true"); // from the button to the amount
+    await type(/^Amount/, "100"); seen.length = 0; await press("Save part payment");
     expect(seen).toContain("comes Payments"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
     seen.length = 0; await press("All invoices"); expect(seen.filter((s) => s.startsWith("comes"))).toHaveLength(1);
     seen.length = 0; applyMotion("off"); await press(/^Tern Films/); await press("All invoices"); expect(seen).toEqual([]);

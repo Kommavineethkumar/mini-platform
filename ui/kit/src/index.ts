@@ -54,6 +54,7 @@ export * from "./keys";
 export { RadioGroup } from "./radioGroup";
 export * from "./grid";
 export { focusNear, focusPlace, useKeepFocus } from "./focusPlace";
+export { toWrongField } from "./wrongField";
 export { asksFirstStep, useFirstField } from "./firstStep";
 export { openedFrom } from "./openedFrom";
 export * from "./textScale";

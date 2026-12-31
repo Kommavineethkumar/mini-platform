@@ -1,6 +1,6 @@
 // One payment for more than one thing: its amount given out over categories. What is left stands under the rows, one press from the
 // row it goes to, and nothing is saved until it is all given out.
-import { BusyButton, Button, Dialog, ErrorNote, Field, IconButton, LinkButton, Select, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, Field, IconButton, LinkButton, Select, useKeepFocus, toWrongField } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type EntryOut, nameOf } from "./answers";
 import { readMoney, WHAT_MAX } from "./entryText";
@@ -42,8 +42,8 @@ export function SplitDialog({ desk, entry, onClose }: { desk: Desk; entry: Entry
     setProblem(null); setWrong(null);
     for (const [i, r] of rows.entries()) {
       const a = r.amount.trim() ? amountIn(r) : { help: "Give this part an amount, or take it out." };
-      if ("help" in a) { setWrong({ key: r.key, help: a.help }); return; }
-      if (!r.category) { setProblem(`Choose a category for part ${i + 1}.`); setWrong({ key: r.key, help: "", category: true }); return; }
+      if ("help" in a) { setWrong({ key: r.key, help: a.help }); toWrongField(); return; }
+      if (!r.category) { setProblem(`Choose a category for part ${i + 1}.`); setWrong({ key: r.key, help: "", category: true }); toWrongField(); return; }
       parts.push({ amount: toDecimal(a.minor, money.cash), category: r.category, ...(words && r.what.trim() ? { what: r.what } : {}) });
     }
     if (left) { setProblem(left > 0 ? `${money.say(left)} is left. Give it to one of the parts.` : `The parts come to ${money.say(-left)} more than ${money.say(whole)}.`); return; }

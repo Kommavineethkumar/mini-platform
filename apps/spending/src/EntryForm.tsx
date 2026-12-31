@@ -1,5 +1,5 @@
 // One entry in plain fields. The refund switch and the note wait under "More details", open when one of them is in use.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Select, SettingRow, TextArea, Toggle } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Select, SettingRow, TextArea, Toggle, toWrongField } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { EntryOut } from "./answers";
 import { NOTE_MAX } from "./book";
@@ -40,8 +40,8 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
     if (busy) return;
     // An amount left as it was is not read again: it may have more decimals than the currency has now.
     const read = amount === written ? { minor: was } : readMoney(amount, money.cash);
-    if ("help" in read) { setProblem({ amount: read.help }); return; }
-    if (!date) { setProblem({ date: "Choose the day." }); return; }
+    if ("help" in read) { setProblem({ amount: read.help }); toWrongField(); return; }
+    if (!date) { setProblem({ date: "Choose the day." }); toWrongField(); return; }
     setBusy(true);
     setProblem({});
     try {

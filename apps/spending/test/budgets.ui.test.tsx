@@ -94,6 +94,8 @@ it("adds one with the suggestion and carrying over, changes it, and removes it w
   expect(document.querySelector(".mini-dialog")?.textContent).toContain("You spent about ₹500 a month in the last 3 full months.");
   await press("Save");
   expect(document.querySelector(".mini-dialog")?.textContent).toContain("Type how much it may be in a month.");
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true"); // from the button to the amount
   await press("Use this");
   await press(/^Move what is left/);
   await press("Save");

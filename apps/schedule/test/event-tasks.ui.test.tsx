@@ -163,7 +163,7 @@ it("says the one task it is on; behind it the task opens, or the event goes on a
 it("counts several, and shows a task that was just picked when the person comes back", async () => {
   await start();
   await openEvent("Workshop");
-  answer = async () => ({ tasks: [LOGIN, { id: "tsk_2", title: "Tell support", column: "To do", done: false }], total: 4 });
+  answer = async () => ({ tasks: [LOGIN, { id: "tsk_2", title: "Tell support", column: "Shipped", done: true }], total: 4 });
   await back();
   expect(line()?.textContent).toBe("On 4 tasks");
   // A Board that does not answer once keeps what it said.
@@ -171,7 +171,7 @@ it("counts several, and shows a task that was just picked when the person comes 
   await back();
   expect(line()?.textContent).toBe("On 4 tasks");
   await click(line()?.querySelector("button"), "the line");
-  expect(rows().map((r) => r.querySelector(".t")?.textContent)).toEqual(["Fix login, In progress · Priya", "Tell support, To do", "2 more on the Board", "Add to another task…"]);
+  expect(rows().map((r) => r.querySelector(".t")?.textContent)).toEqual(["Fix login, In progress · Priya", "Tell support, Done · Shipped", "2 more on the Board", "Add to another task…"]);
 });
 
 it("says why when the event is gone or its last change has not reached the team", async () => {
