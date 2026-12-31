@@ -830,6 +830,12 @@ export function App() {
   /** The folder a session's shell is in now, as the shell last said it ("" when it never did). */
   const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
 
+  /** What a new shell where this one is starts with: its folder, its name and its profile (an SSH profile connects again). */
+  const startOf = useCallback((id: string): Place => {
+    const name = sessionsRef.current.find((s) => s.id === id)?.customName || places.current[id]?.name, profile = places.current[id]?.profile;
+    return { cwd: folderOf(id), ...(name ? { name } : {}), ...(profile ? { profile } : {}) };
+  }, [folderOf]);
+
   /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits); with `quiet` the tab and the pane in front stay in front. */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** Another app or an agent asked for it: it gets what they were told, and none of the project's variables. */ asked?: boolean; /** The project its tab is of, when that is not the one the person is in. */ project?: DeskProject; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
@@ -875,6 +881,7 @@ export function App() {
       if (ptyTaken()) s.hold(true);
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
+      if (prof !== DEFAULT_PROFILE) places.current = { ...places.current, [id]: { cwd: created.cwd || folder || prof.cwd, ...(opts.name ? { name: opts.name } : {}), profile: prof.id } };
       highlightsRef.current?.started(id, prof.id);
       let next = closePane(tabsRef.current, id);
       let active = activeTabRef.current;
@@ -922,7 +929,7 @@ export function App() {
 
   /** A new session where an ended pane is; `command`, the one that was run there last, waits at its prompt. */
   const startAgain = async (id: string, command?: string) => {
-    const at = places.current[id], made = await newSession({ into: id, cwd: at?.cwd, name: at?.name });
+    const at = places.current[id], made = await newSession({ into: id, ...at });
     if (made && command) void projectVars.settled(made).then(() => putBack(() => live.current.get(made), command));
   };
 
@@ -942,8 +949,8 @@ export function App() {
   const keepTab = (t: Tab): ClosedTab => ({
     tab: desk.signed(t), at: tabsRef.current.indexOf(t),
     places: Object.fromEntries(panes(t.layout).flatMap((id) => {
-      const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName || places.current[id]?.name;
-      return cwd ? [[id, { cwd, ...(name ? { name } : {}) }]] : [];
+      const at = startOf(id);
+      return at.cwd ? [[id, at]] : [];
     })),
   });
   // Drawn again for it: the button that brings a tab back is on the page the last one leaves.
@@ -1033,7 +1040,7 @@ export function App() {
   /** A new shell in each of these ended panes, where its own was. One that can't start stays, and says how to start it. */
   const startEnded = async (ids: readonly string[]) => {
     for (const id of ids) {
-      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, cwd: places.current[id]?.cwd, name: places.current[id]?.name }))) return;
+      if (endedRef.current.has(id) && !(await newSession({ into: id, quiet: true, ...places.current[id] }))) return;
     }
   };
   const endedHere = shownIds.filter((id) => ended.has(id));
@@ -1047,12 +1054,12 @@ export function App() {
   const restart = async (id: string) => {
     if (ptyTaken()) { setHeld("start"); return; }
     if (!endedRef.current.has(id)) {
-      const cwd = folderOf(id), name = sessionsRef.current.find((s) => s.id === id)?.customName;
+      const at = startOf(id);
       // A shell that ended by itself may be gone from the host's list already: there is nothing left to stop.
       try { await mini.pty.kill(id); } catch (e) { if (!live.current.get(id)?.ended) { setError(explain(e)); return; } }
       closedIds.current.add(id);
       live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id);
-      places.current = { ...places.current, [id]: { cwd, ...(name ? { name } : {}) } };
+      places.current = { ...places.current, [id]: at };
       setEnded(new Set([...endedRef.current, id]));
     }
     await startEnded([id]);
@@ -1370,6 +1377,8 @@ export function App() {
   // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
   // as the row in Mini's sidebar does. The whole title is in the tooltip.
   /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
+  /** "with “Server” ": the profile a new session here starts with, when it is not the default one. */
+  const profileNameOf = (id: string) => { const p = places.current[id]?.profile, own = p && profiles.find((x) => x.id === p); return own ? `with the profile “${own.name}” ` : ""; };
   const nameOfEnded = (id: string) => { const p = places.current[id]; return endedName(p, p?.cwd ? basename(p.cwd) : "", runs.current[id]); };
   const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || nameOfEnded(t.focus);
   /** The session a tab is named after: the pane with the keyboard, unless (Labs, at work) one of the others asks the person something. */
@@ -2401,7 +2410,7 @@ export function App() {
                 style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
                 <EmptyPanel icon="term" level={2} title="Session ended"
                   body={<>{places.current[id]
-                    ? <>This shell stopped when Mini quit or while Terminal was closed. A new session opens in <span class="endcwd">{places.current[id].cwd}</span></>
+                    ? <>This shell stopped when Mini quit or while Terminal was closed. A new session {profileNameOf(id)}opens in <span class="endcwd">{places.current[id].cwd}</span></>
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                     {runs.current[id] && <EndedRun run={runs.current[id]} />}</>}
                   actions={<>
