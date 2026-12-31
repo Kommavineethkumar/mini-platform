@@ -65,6 +65,8 @@ describe("input mapping (from the Chromium spike)", () => {
     expect(isAppShortcut({ ...mods({ metaKey: true }), key: "t" })).toBe(true);
     expect(isAppShortcut({ ...mods({ ctrlKey: true }), key: "L" })).toBe(true);
     expect(isAppShortcut({ ...mods({ metaKey: true }), key: "c" })).toBe(false);
+    expect(isAppShortcut({ ...mods({ shiftKey: true }), key: "F3" })).toBe(true);
+    expect(isAppShortcut({ ...mods({ ctrlKey: true }), key: "g" })).toBe(false);
     expect(isAppShortcut({ ...mods(), key: "t" })).toBe(false);
   });
 });
