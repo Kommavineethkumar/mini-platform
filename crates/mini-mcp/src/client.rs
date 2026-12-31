@@ -15,6 +15,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::Instant;
 
 /// What a call says while Mini is closed.
+const INVOKE_PATH: &str = "/api/v1/actions/invoke";
+/// The host binds an "Allow once" to the action, its input and the session, so the same call again is covered by it.
+const MAY_HAVE_RUN: &str = "It may have run: before you do it again, check whether what it changes is there. If the person was still being asked about it, make the same call with the same arguments once Mini is open: a yes they gave in the meantime counts for it.";
 const NOT_RUNNING: &str = "Mini is not running. Start Mini, then try again.";
 const SHORT: Duration = Duration::from_secs(15);
 /// How long an action may run once it started: the most a manifest's `timeoutMs` may say, and a minute for the answer's way
@@ -48,6 +51,29 @@ fn body_revision(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+/// A call that got no whole answer. `arrived`: Mini may have it, because the connection was there when it broke.
+#[derive(Debug)]
+struct Lost {
+    why: String,
+    arrived: bool,
+}
+
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+impl From<Lost> for String {
+    fn from(e: Lost) -> String {
+        e.why
+    }
+}
+
+fn lost(e: reqwest::Error) -> Lost {
+    Lost { arrived: !e.is_connect() && !e.is_builder(), why: cause(e) }
+}
+
 /// What went wrong, at the bottom of the error's causes ("Connection refused"), without the address.
 fn cause(e: reqwest::Error) -> String {
     if e.is_timeout() {
@@ -63,7 +89,7 @@ fn cause(e: reqwest::Error) -> String {
 
 /// The response status and body as received, not parsed. Dropping this future closes the connection, which is how Mini
 /// learns that the caller is gone and withdraws the approval card the call was waiting on.
-async fn send_text(agent: &reqwest::Client, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> Result<(u16, String), String> {
+async fn send_text(agent: &reqwest::Client, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> Result<(u16, String), Lost> {
     let mut call = match method {
         "POST" => agent.post(url).header("Content-Type", "application/json").body(body.map_or_else(|| "{}".into(), Value::to_string)),
         _ => agent.get(url).header("Accept", "application/json"),
@@ -71,18 +97,18 @@ async fn send_text(agent: &reqwest::Client, method: &str, url: &str, token: Opti
     if let Some(t) = token {
         call = call.bearer_auth(t);
     }
-    let mut resp = call.timeout(timeout).send().await.map_err(cause)?;
+    let mut resp = call.timeout(timeout).send().await.map_err(lost)?;
     let status = resp.status().as_u16();
     // A truncated, oversized or undecodable body is an error, not an empty answer: an empty
     // `200` would read as "no actions" and wipe the tool list, or as a bare success elsewhere.
     let mut bytes = Vec::new();
-    while let Some(part) = resp.chunk().await.map_err(cause)? {
+    while let Some(part) = resp.chunk().await.map_err(lost)? {
         if bytes.len() + part.len() > MAX_BODY {
-            return Err(format!("the answer is larger than {} MB", MAX_BODY / (1024 * 1024)));
+            return Err(Lost { why: format!("the answer is larger than {} MB", MAX_BODY / (1024 * 1024)), arrived: true });
         }
         bytes.extend_from_slice(&part);
     }
-    let text = String::from_utf8(bytes).map_err(|_| "the answer is not text".to_string())?;
+    let text = String::from_utf8(bytes).map_err(|_| Lost { why: "the answer is not text".into(), arrived: true })?;
     Ok((status, text))
 }
 
@@ -224,7 +250,11 @@ impl HttpGateway {
     async fn text(&self, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> MiniResult<(u16, String)> {
         let base = self.base_now()?;
         let answer = send_text(&self.agent, method, &format!("{base}{path}"), Some(&self.token), body, timeout).await;
-        answer.map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {base}: {e}")))
+        answer.map_err(|e| {
+            // "Cannot reach" would read as if nothing was done, and an agent would do it twice.
+            let text = if e.arrived && path == INVOKE_PATH { format!("The connection to Mini was lost during this call ({e}). {MAY_HAVE_RUN}") } else { format!("Cannot reach Mini at {base}: {e}") };
+            MiniError::new(ErrorCode::UpstreamError, text)
+        })
     }
 
     fn call(&self, method: &'static str, path: String, body: Option<Value>, timeout: Duration) -> BoxFuture<'static, MiniResult<(u16, Value)>> {
@@ -263,7 +293,7 @@ impl ActionGateway for HttpGateway {
     fn invoke(&self, _actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         let timeout = Duration::from_millis(request.wait_ms) + LONGEST_ACTION;
         let body = serde_json::to_value(&request).unwrap_or(Value::Null);
-        let f = self.call("POST", "/api/v1/actions/invoke".into(), Some(body), timeout);
+        let f = self.call("POST", INVOKE_PATH.into(), Some(body), timeout);
         Box::pin(async move {
             let (status, v) = f.await?;
             parse_invoke(status, &v)

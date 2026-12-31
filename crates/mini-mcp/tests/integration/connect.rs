@@ -372,6 +372,28 @@ async fn a_cancelled_call_closes_its_connection_to_mini() {
     assert!(left.await.is_ok(), "Mini still holds the call the client gave up on");
 }
 
+/// Mini closes while it runs a call or waits for a yes. "Cannot reach Mini" would tell the agent that nothing was done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_mini_closed_on_may_have_run_and_one_that_never_got_there_did_not() {
+    use tokio::io::AsyncReadExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let gw = HttpGateway::new(format!("http://127.0.0.1:{port}"), "tok");
+    let call = || {
+        let actor = Actor::External { agent_id: "claude-code".into(), name: "Claude Code".into() };
+        gw.invoke(actor, serde_json::from_value(json!({"action": "notes.create.v1", "input": {}, "waitMs": 1000})).unwrap())
+    };
+    let mini = tokio::spawn(async move {
+        let (mut had, _) = listener.accept().await.unwrap();
+        let _ = had.read(&mut [0; 64]).await;
+    });
+    let e = call().await.unwrap_err().to_string();
+    assert!(e.contains("may have run") && e.contains("same arguments") && !e.contains("Cannot reach"), "{e}");
+    mini.await.unwrap();
+    let e = call().await.unwrap_err().to_string();
+    assert!(e.contains("Cannot reach Mini") && !e.contains("may have run"), "{e}");
+}
+
 /// An action may run for ten minutes. A client that gives up before that tells the agent "cannot reach Mini", and the
 /// agent runs it a second time.
 #[tokio::test(start_paused = true)]
