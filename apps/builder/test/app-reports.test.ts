@@ -39,6 +39,11 @@ describe("working a report out", () => {
     for (const x of [...hours.rows, ...hours.chart]) expect([x.label, x.value]).toEqual([x.label, about.behind(x).reduce((n, v) => n + Number(v.hours), 0)]);
   });
 
+  it("copies a name with a quotation mark as one cell, so that a sheet does not take the next lines into it", () => {
+    const r = about.result(part({ by: "tags", look: "bars" }), "all", rows([visit("a", { tags: ['"Big" one'] }), visit("b", { tags: ["=Two"] })]), NOW);
+    expect(about.tabbed(r).split("\n").slice(1).sort()).toEqual(['"""Big"" one"\t1', "'=Two\t1"]);
+  });
+
   it("keeps the latest records in days however old the first one is, and takes a moment by this computer's clock", () => {
     const old = [visit("born", { day: "1987-05-01" }), visit("new", { day: "2026-12-14" })];
     const r = about.result(part({ by: "day", look: "line", per: "day" }), "all", rows(old), NOW);

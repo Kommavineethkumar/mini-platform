@@ -584,7 +584,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   /** One result for the clipboard: a sheet takes it as cells. Numbers as this person's sheet reads them, and no text runs as a formula. */
   const cells = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2, useGrouping: false });
-  const tabbed = (r: ReportResult): string => lines(r).map((l) => l.map((c) => (typeof c === "number" ? cells.format(c) : c.replace(/\s+/g, " ").replace(/^(?=[=+\-@])/, "'"))).join("\t")).join("\n");
+  /** A sheet takes a quotation mark in front for the start of a longer cell, and all that follows for that cell. */
+  const quoted = (s: string) => (s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s);
+  const tabbed = (r: ReportResult): string => lines(r).map((l) => l.map((c) => (typeof c === "number" ? cells.format(c) : quoted(c.replace(/\s+/g, " ").replace(/^(?=[=+\-@])/, "'")))).join("\t")).join("\n");
   /** The records behind a number, as a list says them: with what each adds to it the largest first, else the latest day first. */
   const listed = (part: ReportPart, rows: readonly AppRecord[]): { id: string; name: string; value?: number | null; day: string }[] => {
     const t = byName(part.table);
