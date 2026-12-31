@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { RemindMeDialog } from "./remindMe";
+import { RemindMeDialog, remindSaid } from "./remindMe";
 
 let root: HTMLElement;
 const about = { app: "dev.mini.invoices", params: { invoice: "i1" } };
@@ -69,4 +69,15 @@ it("a day that has passed is said at its own boxes, until one of them is another
   }
   put("2101-01-01");
   expect(day.hasAttribute("aria-invalid")).toBe(false);
+});
+
+it("says the right day late in the evening before the clocks go forward", () => {
+  const prior = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  try {
+    // Sunday 29 March 2026 has 23 hours, so 24 hours after half past eleven on Saturday it is Monday.
+    const now = new Date(2026, 2, 28, 23, 30).getTime();
+    expect(remindSaid(new Date(2026, 2, 29, 9).getTime(), now)).toMatch(/^tomorrow at /);
+    expect(remindSaid(new Date(2026, 2, 30, 9).getTime(), now)).not.toMatch(/tomorrow/);
+  } finally { if (prior === undefined) delete process.env.TZ; else process.env.TZ = prior; }
 });

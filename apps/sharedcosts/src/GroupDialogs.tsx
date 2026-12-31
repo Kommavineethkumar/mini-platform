@@ -121,6 +121,7 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
     if (await run("new", () => costs.call("sharedcosts.person.save.v1", { group: g.id, name }))) setFresh("");
     adding.current?.querySelector("input")?.focus();
   }
+  const leave = (id: string, name: string, hasLeft: boolean): Promise<boolean> => run(id, () => costs.call("sharedcosts.person.save.v1", { group: g.id, person: id, name, hasLeft }));
   const remove = async (id: string): Promise<void> => { if (await run(id, () => costs.call("sharedcosts.person.remove.v1", { group: g.id, person: id }))) adding.current?.querySelector("input")?.focus(); };
   // In a shared group the person has a name for the others to read, so they are in the list like everyone.
   const others = g.people.filter((p) => !p.me || g.shared), few = g.people.length <= 2, list = useRef<HTMLUListElement>(null);
@@ -140,12 +141,13 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
           <li key={p.id} class="person" data-flip-key={p.id} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(p.id, p.name); }}>
             <Field ariaLabel={p.me ? "Your name in this group" : `Name of ${p.name}`} value={names[p.id] ?? p.name} onInput={(v) => setNames({ ...names, [p.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(p.id, p.name)} error={error?.id === p.id ? error.help : undefined} />
             {p.me ? <Button size="sm" kind="ghost" label={`Not you? ${p.name}`} title="Say who you are in this group again" onClick={onNotMe}>Not you?</Button>
-              : p.entries ? <span class="muted" title={`${p.name} cannot be removed: the costs would no longer add up`}>{`In ${countWord(p.entries, "entry", "entries")}`}</span>
+              : p.hasLeft ? <span class="person-does"><span class="muted">Has left</span><Button size="sm" kind="ghost" label={`${p.name} is back`} title="New costs are split with them again" onClick={() => void leave(p.id, p.name, false)}>Is back</Button></span>
+              : p.entries ? <span class="person-does"><span class="muted" title={`${p.name} cannot be removed: the costs would no longer add up`}>{`In ${countWord(p.entries, "entry", "entries")}`}</span><Button size="sm" kind="ghost" label={`${p.name} has left`} title="New costs are not split with them. What is owed stays" onClick={() => void leave(p.id, p.name, true)}>Has left</Button></span>
               : !few && <Button size="sm" kind="ghost" label={`Remove ${p.name}`} onClick={() => void remove(p.id)}>Remove</Button>}
           </li>
         ))}
       </ul>
-      {others.some((p) => p.entries > 0) && <p class="hint">Someone with costs or payments stays, because without them the rest would no longer add up.</p>}
+      {others.some((p) => p.entries > 0) && <p class="hint">Someone with costs or payments stays, because without them the rest would no longer add up. Once somebody has left, new costs are not split with them.</p>}
     </Dialog>
   );
 }

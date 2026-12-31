@@ -36,7 +36,7 @@ function written(c: string): string {
     case ">": return "(?:>|&gt;|&#62;)";
     case '"': return '(?:\\\\?"|&quot;|&#34;)';
     case "'": return "(?:\\\\?'|&apos;|&#0?39;|&#x27;)";
-    case "`": return "\\\\?`";
+    case "`": return "(?:\\\\?`|&#96;)";
     case "{": return "(?:\\{|&#123;|&lbrace;)";
     case "}": return "(?:\\}|&#125;|&rbrace;)";
     case "\\": return "\\\\\\\\";
@@ -120,9 +120,23 @@ function whole(text: string, start: number, end: number, ext: string): { kind: S
   return null;
 }
 
+const AS_NAME: Readonly<Record<string, string>> = { '"': "&quot;", "'": "&#39;", "`": "&#96;" };
+/** The markup at `at` is itself in quotes, and this is the quote that would end them: `:label="'Save'"`, `innerHTML = "<b>Save</b>"`. */
+function roundIt(text: string, spot: Spot, ext: string): string | undefined {
+  const lead = text.slice(Math.max(0, spot.start - 400), spot.start);
+  // Vue and a browser read the names of marks in a property before they read the code in it; Svelte and Astro do not.
+  if (spot.kind === "string") return ext === "vue" || ext === "html" || ext === "htm" ? /[\w\]]=(?:"([^"<>]*)|'([^'<>]*))$/.exec(lead)?.[0].replace(/^[^"']*(["'])[\s\S]*$/, "$1") : undefined;
+  return JSX.has(ext) ? /(["'])<(?:(?!\1)[^\n])*$/.exec(lead)?.[1] : undefined;
+}
 /** `now` as this place writes it. */
-function encode(now: string, spot: Spot, path: string): string {
-  const ext = extOf(path), amp = (s: string) => s.replace(/&(?=#?\w+;)/g, "&amp;");
+function encode(now: string, spot: Spot, path: string, text: string): string {
+  const ext = extOf(path), round = roundIt(text, spot, ext), s = plainly(now, spot, ext);
+  // Between tags a mark by its name reads the same, so one that could end a template string is always written so.
+  const named = spot.kind === "tags" && JSX.has(ext) ? s.replaceAll("`", "&#96;") : s;
+  return round && round !== spot.quote ? named.replaceAll(round, AS_NAME[round] ?? round) : named;
+}
+function plainly(now: string, spot: Spot, ext: string): string {
+  const amp = (s: string) => s.replace(/&(?=#?\w+;)/g, "&amp;");
   if (spot.kind === "tags") {
     const s = amp(now).replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return ext === "html" || ext === "htm" ? s : s.replace(/\{/g, "&#123;").replace(/\}/g, "&#125;");
@@ -133,18 +147,18 @@ function encode(now: string, spot: Spot, path: string): string {
     if (spot.quote === "`") return s.replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
     return spot.quote === "'" ? (DATA.has(ext) ? now.replace(/'/g, "''") : s.replace(/'/g, "\\'")) : s.replace(/"/g, '\\"');
   }
-  return now;
+  return ext === "properties" ? now.replace(/\\/g, "\\\\") : now;
 }
 
 /** `text` with `now` in place of the words at `spot`: only the words that are otherwise are written, so its lines stay as they are. */
 export function changeWords(text: string, spot: Spot, was: string, now: string, path: string): string {
   const old = flat(was).split(" "), next = flat(now).split(" ").filter(Boolean), at = spot.words;
-  // A bare value that would read as something else gets quotes, all of it.
-  if (spot.kind === "line" && (/^[\s\-?:,[\]{}#&*!|>'"%@`]|: |\s#|:$/.test(flat(now)) || /^(?:true|false|yes|no|on|off|null|~|[\d.]+)$/i.test(flat(now)))) return text.slice(0, spot.start) + JSON.stringify(flat(now)) + text.slice(spot.end);
+  // A bare value that would read as something else gets quotes, all of it. In a .properties file quotes would be words of the page.
+  if (spot.kind === "line" && extOf(path) !== "properties" && (/^[\s\-?:,[\]{}#&*!|>'"%@`]|: |\s#|:$/.test(flat(now)) || /^(?:true|false|yes|no|on|off|null|~|[\d.]+)$/i.test(flat(now)))) return text.slice(0, spot.start) + JSON.stringify(flat(now)) + text.slice(spot.end);
   let p = 0, s = 0;
   while (p < old.length && p < next.length && old[p] === next[p]) p++;
   while (s < old.length - p && s < next.length - p && old[old.length - 1 - s] === next[next.length - 1 - s]) s++;
-  const mid = encode(next.slice(p, next.length - s).join(" "), spot, path), first = at[p], last = at[old.length - 1 - s];
+  const mid = encode(next.slice(p, next.length - s).join(" "), spot, path, text), first = at[p], last = at[old.length - 1 - s];
   if (p + s < old.length && first && last) {
     if (mid) return text.slice(0, first.start) + mid + text.slice(last.end);
     // Taken out, with the space before what follows, or after what stood before.

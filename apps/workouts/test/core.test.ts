@@ -235,6 +235,10 @@ describe("an exercise over time", () => {
   });
   it("compares kilograms with pounds", () => {
     expect(bests("squat", "weight", [entry("2026-12-20", { weight: 135, weightUnit: "lb", reps: 5 }), entry("2026-12-10", kg(61, 5))], KG)[0]).toMatchObject({ text: "61.2 kg × 5", date: "2026-12-20" });
+    // 220.5 lb is 16 grams more than 100 kg and reads the same, so the reps decide, in either unit.
+    const both = [entry("2027-01-02", { weight: 220.5, weightUnit: "lb", reps: 1 }), entry("2026-12-30", kg(100, 5))];
+    expect(bests("squat", "weight", both, KG)[0]).toMatchObject({ text: "100 kg × 5", date: "2026-12-30" });
+    expect(bests("squat", "weight", both, { weight: "lb", distance: "mi" })[0]).toMatchObject({ text: "220.5 lb × 5", date: "2026-12-30" });
   });
   it("says how fast a run was per kilometre, a ride in an hour and a swim per 100 m", () => {
     const runs = [entry("2026-12-20", run(10, 55)), entry("2026-12-10", run(5, 25))];

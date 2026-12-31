@@ -378,7 +378,8 @@ export function mergeResults(q: readonly QueueItem[], d: SayDigest | null, now: 
     if (r) {
       const state: QueueState = r.state === "waiting" ? "parked" : r.state;
       if (state === x.state && (r.reason ?? undefined) === x.reason) return x;
-      if (x.state === "undone" && state !== "undone") return x;
+      // Still there with a reason: the Mac was asked to take it back and could not, so "Taken back" would not be true.
+      if (x.state === "undone" && state !== "undone" && !(state === "landed" && r.reason)) return x;
       changed = true;
       const next: QueueItem = { ...x, state };
       if (r.reason) next.reason = r.reason; else delete next.reason;
@@ -415,7 +416,8 @@ export function parseQueue(raw: unknown): QueueItem[] {
 }
 
 /** What a queued capture's row says. */
-export function queueLine(x: QueueItem, mac: string): string {
+export function queueLine(x: QueueItem, mac: string, keeps = true): string {
+  if (x.state === "waiting" && !keeps) return `This phone has no room to save it, so keep this page open. It goes when ${mac} is reachable.`;
   if (x.to === "browser") {
     switch (x.state) {
       case "waiting": return `Saved on this phone. It opens in the Browser when ${mac} is reachable.`;
@@ -426,11 +428,12 @@ export function queueLine(x: QueueItem, mac: string): string {
       case "undone": return "Taken back.";
     }
   }
+  const why = x.reason ? ` ${x.reason}` : "";
   switch (x.state) {
     case "waiting": return `Saved on this phone. It lands in ${x.roomName} when ${mac} is reachable.`;
     case "sent": return `Sent to ${mac}.`;
     case "parked": return x.reason ?? `On ${mac}, waiting: it lands when ${x.roomName} is open there.`;
-    case "landed": return x.to === "agent" ? `In the Agent in ${x.roomName}, as a draft. Nothing was sent.` : `Landed in ${x.roomName} › Notes.`;
+    case "landed": return x.to === "agent" ? `In the Agent in ${x.roomName}, as a draft. Nothing was sent.${why}` : `Landed in ${x.roomName} › Notes.${why}`;
     case "held": return `Not landed: ${x.reason ?? `${mac} could not take it.`}`;
     case "undone": return "Taken back.";
   }

@@ -114,11 +114,14 @@ function StepButton({ label, icon, disabled, onStep }: { label: string; icon: "m
 export function NumberField(props: NumberFieldProps) {
   const id = useFieldId("n");
   const change = (dir: 1 | -1) => props.onInput?.(stepNumber(props.value, dir, props.step, props.min, props.max));
+  // "1.0" on the way to "1.05" is the number 1 already. Written back as "1" it lost what was typed, and the next 5 made 15 of it.
+  const box = useRef<HTMLInputElement>(null), typed = box.current?.value ?? "";
+  const shown = typed !== "" && Number(typed) === props.value ? typed : props.value ?? "";
   return (
     <Shell {...props} id={id}>
       {({ describedby, invalid }) => (
         <div class="mini-num" data-steppers={props.steppers ? "" : undefined} data-unit={props.unit ? "" : undefined}>
-          <input id={id} class="inp" type="number" inputMode="decimal" name={props.name} value={props.value ?? ""} min={props.min} max={props.max} step={props.step} placeholder={props.placeholder}
+          <input ref={box} id={id} class="inp" type="number" inputMode="decimal" name={props.name} value={shown} min={props.min} max={props.max} step={props.step} placeholder={props.placeholder}
             disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={[props.unit ? `${id}-u` : "", describedby ?? ""].filter(Boolean).join(" ") || undefined}
             style={props.mono ? { fontFamily: "var(--mono)" } : undefined}
             onInput={(e) => { const raw = (e.target as HTMLInputElement).value; props.onInput?.(raw === "" ? null : Number(raw)); }} />

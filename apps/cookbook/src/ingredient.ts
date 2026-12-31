@@ -1,7 +1,7 @@
 // One ingredient line, as people write it: an amount, a unit, the thing, and a note. Whatever is not understood is kept exactly
 // as written: `text` is always the person's own line, and the rest is only there when it was read with confidence. Pure.
 import { type Amount, amountText, isContainer, isMeasure, NUMBER, readNumber, readUnit, sameFamily, scaleAmount, addUp, timesOf, type UnitId } from "./amount";
-import { countWord, inSentence } from "./food";
+import { countWord, guessGroup, inSentence } from "./food";
 
 export interface Ingredient {
   /** The line as the person wrote it. */
@@ -31,9 +31,11 @@ export function tidyLine(raw: string): string {
 const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, half: 1 / 2, quarter: 1 / 4 };
 const LEAD = new RegExp(`^(${NUMBER})(?:\\s*(?:-|–|—|to|or)\\s*(${NUMBER}))?`);
 /** An amount and a unit with nothing after them, like "400 g" or "7oz". */
-const WHOLE_MEASURE = new RegExp(`^(?:about |approx\\.? |~ ?)?(${NUMBER})(?:\\s*(?:-|–)\\s*(${NUMBER}))?[\\s-]*([a-zA-Z]+(?: oz)?\\.?)$`);
+const WHOLE_MEASURE = new RegExp(`^(?:about |approx\\.? |~ ?)?(${NUMBER})(?:\\s*(?:-|–)\\s*(${NUMBER}))?[\\s-]*([a-zA-Z]+(?: oz)?\\.?)(?: each)?$`);
 const SIZES = /^(?:small|medium|large|big|heaped|heaping|rounded|level|generous|scant|good)\s+/i;
 const TO_NOTE = /[\s,]+((?:or |plus )?(?:to taste|to serve|to garnish|to finish|to decorate|as needed|as required|if needed|if you like|optional|for (?:the )?(?:[\p{L}-]+ )?[\p{L}]+ing(?: [\p{L} ]+)?|for (?:the )?garnish|(?:plus|and) (?:more|extra)\b.*))$/iu;
+/** "Pinch of salt", "handful spinach": one of it, though nobody wrote the one. */
+const ONE_OF = /^(?=(?:(?:small|large|big|good|generous) )?(?:(?:pinch|handful|knob|dash|splash|bunch|sprig) (?!or\b|and\b)|drop of )\S)/i;
 /** What comes before the first comma, when it is not yet the thing: "boneless, skinless chicken thighs". */
 export const ONLY_HOW = /^(?:boneless|skinless|fresh|dried|ripe|large|small|medium|firm|good-quality|unsalted|salted|lean|raw|frozen|sweet|hot|cold|warm)$/i;
 /** A second amount inside the thing: "1 egg + 1 yolk". */
@@ -71,6 +73,12 @@ function sized(count: number, measure: Amount, unit: UnitId, rest: string): Coun
 /** "1.500 g" is a kilo and a half where a point stands between thousands: nobody weighs a gram and a half to a thousandth. */
 const POINTS = /^[1-9]\d{0,2}\.\d{3}$/;
 
+/** " 14-oz cans tomatoes", behind a number or "one". */
+function tinsAt(amount: Amount, s: string): Count | null {
+  const each = amount.max === undefined ? new RegExp(`^\\s+(${NUMBER})[\\s-]*`).exec(s) : null, size = each?.[1] ? readNumber(each[1]) : null, unit = each && size ? unitAt(s.slice(each[0].length)) : null;
+  return size && unit && isMeasure(unit.unit) ? sized(amount.min, { min: size }, unit.unit, unit.rest) : null;
+}
+
 /** The amount a line starts with, or null when it does not start with one. */
 function countAt(line: string): Count | null {
   let s = line.replace(/^(?:about|approx\.?|approximately|around|roughly|circa|~)\s*(?=[\d½⅓⅔¼¾⅛]|an?\s)/i, "");
@@ -80,6 +88,8 @@ function countAt(line: string): Count | null {
     if (/^(?:a|an)\s+(?:few|little|bit|lot)\b/i.test(s)) return null;
     amount = { min: NUMBER_WORDS[word[1].toLowerCase()] ?? 1 };
     s = s.slice(word[0].length).replace(/^couple\s+(?:of\s+)?/i, () => { amount = { min: 2 }; return ""; });
+    const tins = amount && tinsAt(amount, ` ${s}`);
+    if (tins) return tins;
   } else {
     // "1 and 1/2" is one number.
     s = s.replace(/^(\d+)\s+(?:and|&)\s+(?=\d+\s*\/|[½⅓⅔¼¾⅛])/, "$1 ");
@@ -99,8 +109,7 @@ function countAt(line: string): Count | null {
       return sized(amount.min, { min: size }, unit.unit, unit.rest) ?? { amount, size: amountText({ min: size }, unit.unit), rest: unit.rest };
     }
     // "2 14-oz cans tomatoes"
-    const each = amount.max === undefined ? new RegExp(`^\\s+(${NUMBER})[\\s-]*`).exec(s) : null, size = each?.[1] ? readNumber(each[1]) : null, unit = each && size ? unitAt(s.slice(each[0].length)) : null;
-    const tins = size && unit && isMeasure(unit.unit) ? sized(amount.min, { min: size }, unit.unit, unit.rest) : null;
+    const tins = tinsAt(amount, s);
     if (tins) return tins;
     // "6 x eggs" are six eggs.
     s = s.replace(/^\s*[x×]\s+(?=\p{L})/iu, " ");
@@ -130,8 +139,8 @@ function countAt(line: string): Count | null {
     };
     // "1 lb 2 oz beef"
     plus(new RegExp(`^(${NUMBER})\\s*`).exec(found.rest), true);
-    // The same amount again in other units: "200 g/7 oz", "1kg/2lb 4oz".
-    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*[a-zA-Z]+\\.?(?:\\s*${NUMBER}\\s*(?:oz|ounces?|g|grams?|ml)\\b\\.?)?\\s*`), "");
+    // The same amount again in other units: "200 g/7 oz", "1kg/2lb 4oz", "100 ml/3½ fl oz".
+    found.rest = found.rest.replace(new RegExp(`^/\\s*${NUMBER}\\s*(?:fl\\.?\\s*oz\\b|fluid ounces?|[a-zA-Z]+)\\.?(?:\\s*${NUMBER}\\s*(?:oz|ounces?|g|grams?|ml)\\b\\.?)?\\s*`), "");
     // "2 inch piece of ginger"
     if (found.unit === "inch" || found.unit === "cm") found.rest = found.rest.replace(/^pieces?\s+(?:of\s+)?/i, "");
     // "1 cup plus 2 tbsp flour"
@@ -154,21 +163,27 @@ function brackets(line: string): { line: string; notes: string[]; measure?: stri
 
 const isHeading = (text: string): boolean => (/:$/.test(text) && !/\d/.test(text)) || /^for the [\p{L} ]{2,40}$/iu.test(text);
 
+/** "eggs 6", as a list for the shop has it: only behind a food that is known, for "Type 55" is no amount. */
+function foodAndNumber(line: string): RegExpExecArray | null {
+  const m = /^(\p{L}[\p{L}\p{M} '’-]*)\s+([1-9]\d?)$/u.exec(line);
+  return m?.[1] && guessGroup(m[1]) !== "other" ? m : null;
+}
+
 export function readIngredient(raw: string): Ingredient {
   const text = tidyLine(raw).slice(0, LINE_MAX), asWritten: Ingredient = { text, item: text };
   if (isHeading(text)) return { text: text.replace(/\s*:$/, ""), head: true, item: "" };
   const b = brackets(text), notes = b.notes;
   let line = b.line;
 
-  // "Juice of 1 lemon" is one lemon.
-  const part = /^((?:(?:grated |finely grated )?(?:juice|zest|rind)(?: and (?:juice|zest))?)) (?:of|from) (?=\S)/i.exec(line);
+  // "Juice of 1 lemon" and "zest and juice 1 lemon" are one lemon.
+  const part = /^((?:(?:grated |finely grated )?(?:juice|zest|rind)(?: and (?:juice|zest))?)) (?:(?:of|from) (?=\S)|(?=[\d½¼]))/i.exec(line);
   if (part?.[1]) { line = line.slice(part[0].length); notes.unshift(part[1].toLowerCase()); }
 
-  let count = countAt(line);
+  let count = countAt(line.replace(ONE_OF, "1 "));
   if (!count) {
     // The amount at the end: "Onion – 2, chopped", "Paneer: 200 g", "flour 200 g", "eggs x 2".
     const after = new RegExp(`^(.+?)(?:\\s*[:–—]\\s*|\\s+-+\\s*|\\s*-+\\s+|\\s+[x×]\\s*)(?=(?:about )?(?:${NUMBER}|an? ))(.+)$`, "i").exec(line)
-      ?? new RegExp(`^([^\\d]+?)\\s+(${NUMBER}\\s*[a-zA-Z]+\\.?)$`).exec(line);
+      ?? new RegExp(`^([^\\d]+?)\\s+(${NUMBER}\\s*[a-zA-Z]+\\.?)$`).exec(line) ?? foodAndNumber(line);
     const end = after?.[2] ? /^([^,]*)(?:,\s*(.*))?$/.exec(after[2]) : null, tail = end?.[1] ? countAt(`${end[1]} x`) : null;
     if (after?.[1] && end && tail && !MORE_AMOUNT.test(tail.rest)) {
       const left = tail.rest.replace(/x$/, "").trim();
@@ -187,7 +202,7 @@ export function readIngredient(raw: string): Ingredient {
   }
   if (count && MORE_AMOUNT.test(count.rest)) return asWritten;
 
-  let item = (count?.rest ?? line).replace(/^of\s+(?:an?\s+)?/i, "").trim();
+  let item = (count?.rest.replace(/^an?\s+(?=\S)/i, "") ?? line).replace(/^of\s+(?:an?\s+)?/i, "").trim();
   // The first comma, or a dash with spaces around it, begins the note.
   for (let from = 0; ;) {
     const cut = /\s*,\s*|\s+[-–—]\s+/.exec(item.slice(from));

@@ -31,18 +31,20 @@ const attr = (attrs: string, name: string, prefixed = false): string | undefined
 /** Characters XML cannot carry are written _x000D_. */
 const words = (t: string): string => unescapeHtml(t).replace(/_x([0-9A-Fa-f]{4})_/g, (_, h: string) => { const c = Number.parseInt(h, 16); return c < 32 ? " " : String.fromCharCode(c); });
 
+/** What a cell's number stands for by its format: a day, a time (`clock`: with its seconds), both, or a length of time, which may be longer than a day. */
+type Days = "" | "day" | "time" | "clock" | "both" | "length";
 /** Whether a number format shows a day, a time or both. Words in quotes, colours and other things in brackets say nothing. */
-function daysIn(code: string): "" | "day" | "time" | "both" {
+function daysIn(code: string): Days {
   const c = (code.split(";")[0] ?? "").replace(/"[^"]*"|\\.|_.|\*./g, "").replace(/\[(?![hms]+\])[^\]]*\]/gi, "").toLowerCase();
   const day = /[dy]/.test(c) || (/m/.test(c) && !/[hs]/.test(c)), time = /[hs]/.test(c);
-  return day ? (time ? "both" : "day") : time ? "time" : "";
+  return day ? (time ? "both" : "day") : /\[[hms]+\]/.test(c) ? "length" : time ? (c.includes("s") ? "clock" : "time") : "";
 }
-const BUILT_IN = (id: number): ReturnType<typeof daysIn> =>
-  ((id >= 14 && id <= 17) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58) ? "day" : id === 22 ? "both" : (id >= 18 && id <= 21) || (id >= 45 && id <= 47) ? "time" : "");
+const BUILT_IN = (id: number): Days =>
+  ((id >= 14 && id <= 17) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58) ? "day" : id === 22 ? "both" : id === 46 ? "length" : id === 19 || id === 21 || id === 45 || id === 47 ? "clock" : id === 18 || id === 20 ? "time" : "");
 
 /** For each cell style by its number: whether it shows a day. */
-function stylesOf(xml: string): ReturnType<typeof daysIn>[] {
-  const own = new Map<number, ReturnType<typeof daysIn>>(), out: ReturnType<typeof daysIn>[] = [];
+function stylesOf(xml: string): Days[] {
+  const own = new Map<number, Days>(), out: Days[] = [];
   let inside = false;
   for (const t of tags(xml)) {
     if (t.name === "numFmt" && !t.end) own.set(Number(attr(t.attrs, "numFmtId")), daysIn(attr(t.attrs, "formatCode") ?? ""));
@@ -54,12 +56,18 @@ function stylesOf(xml: string): ReturnType<typeof daysIn>[] {
 
 const two = (n: number): string => String(n).padStart(2, "0");
 /** Excel counts days from the end of 1899, with a 29 February 1900 that never was, or from 1904. */
-function dayOf(serial: number, as: "day" | "time" | "both", since1904: boolean): string | null {
+function dayOf(serial: number, as: Exclude<Days, "">, since1904: boolean): string | null {
+  if (as === "length") {
+    if (!(serial >= 0 && serial < 2_958_466)) return null;
+    const s = Math.round(serial * 86_400);
+    return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  }
   const days = since1904 ? serial + 1462 : serial < 60 ? serial + 1 : serial;
   if (!(days >= 0 && days < 2_958_466)) return null;
   const at = new Date(Math.round(days * 86_400) * 1000 - 25_569 * 86_400_000);
   const day = `${at.getUTCFullYear()}-${two(at.getUTCMonth() + 1)}-${two(at.getUTCDate())}`, time = `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`;
-  return as === "time" ? time : as === "both" && time !== "00:00" ? `${day} ${time}` : day;
+  // With seconds all three parts are said: "25:30" alone could be minutes and seconds or a time of day.
+  return as === "clock" ? `${time}:${two(at.getUTCSeconds())}` : as === "time" ? time : as === "both" && time !== "00:00" ? `${day} ${time}` : day;
 }
 
 /** 0.30000000000000004 is 0.3. Three decimals get a fourth, so that 12.345 is never taken for twelve thousand. */
@@ -72,7 +80,7 @@ function numberOf(v: string): string {
 
 const columnAt = (ref: string | undefined): number => { let n = 0; for (const c of /^[A-Za-z]{1,3}/.exec(ref ?? "")?.[0].toUpperCase() ?? "") n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
 
-function rowsOf(xml: string, shared: readonly string[], styles: readonly ReturnType<typeof daysIn>[], since1904: boolean): string[][] {
+function rowsOf(xml: string, shared: readonly string[], styles: readonly Days[], since1904: boolean): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell: { at: number; type: string; style: number; text: string } | null = null, ruby = false, size = 0, next = 0;
   const put = (): void => {

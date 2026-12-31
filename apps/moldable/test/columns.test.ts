@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COLUMNS_FROM, columnRows, commonest, median } from "../src/core/columns";
 import { Session } from "../src/core/session";
+import { overTime } from "../src/core/views";
 
 const ORDERS = [
   { id: 8, day: "2026-03-02", city: "Oslo", total: 108, paid: true, tags: ["a"] },
@@ -24,6 +25,10 @@ describe("the Columns view", () => {
     });
   });
 
+  it("says a total of millions whole", () => {
+    expect(rowsOf(Array.from({ length: 5 }, () => ({ pay: 1_234_567 })))?.pay).toEqual(["Numbers", "All", "1,234,567", "1,234,567", "1,234,567", "6,172,835"]);
+  });
+
   it("is offered beside the table for a list worth summing up, and for nothing shorter or of another kind", () => {
     const titles = new Session().views.viewsFor(ORDERS).map((d) => d.title);
     expect(titles[0]).toBe("Table");
@@ -38,12 +43,20 @@ describe("the Columns view", () => {
     expect(total?.value).toEqual([108, 162, 1216.5, 32]);
   });
 
+  it("says a day a script made as that day, also ahead of London, and takes a financial year for words", () => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({ on: new Date(2026, 0, 10 - i), year: i % 2 ? "2024-25" : "2025-26" }));
+    expect(rowsOf(rows)).toEqual({ on: ["Dates", "All", "2026-01-05", "", "2026-01-10", ""], year: ["Words, 2 different", "All", "", "", "", ""] });
+    // Two times of one day are two points, each with its time.
+    const line = overTime([9, 18, 12].map((h) => ({ at: new Date(2026, 0, 5, h), load: h })));
+    expect(line?.points.map((p) => p.label)).toEqual(["2026-01-05 09:00", "2026-01-05 12:00", "2026-01-05 18:00"]);
+  });
+
   it("names a usual value only when one stands out", () => {
     expect(median([1, 2, 3, 10])).toBe(2.5);
     expect(commonest(["a", "b", "a"])).toEqual({ value: "a", n: 2, different: 2 });
     expect(commonest(["a", "b", "a", "b"])).toEqual({ value: null, different: 2 });
     expect(commonest(["a", "b"])).toEqual({ value: null, different: 2 });
-    const words = { isWhen: () => false, whenSaid: String, said: String };
+    const words = { isWhen: () => false, whenKey: String, whenSaid: String, said: String };
     expect(columnRows([{ x: null }, { x: undefined }], words)[0]?.cells).toEqual(["x", "Nothing", "0 of 2", "", "", "", ""]);
   });
 });

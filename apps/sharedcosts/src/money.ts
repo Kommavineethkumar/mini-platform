@@ -83,7 +83,7 @@ function amountHelp(problem: AmountProblem, code: string): string {
 export function readAmount(given: string | number, code: string): { minor: number } | { help: string } {
   if (typeof given === "number") {
     const minor = fromDecimal(given, code);
-    const problem: AmountProblem | null = !Number.isFinite(given) ? "unclear" : given <= 0 ? "zero" : given * 10 ** digitsOf(code) > MAX_MINOR ? "big" : minor === null ? "decimals" : null;
+    const problem: AmountProblem | null = !Number.isFinite(given) ? "unclear" : given <= 0 ? "zero" : given * 10 ** digitsOf(code) > MAX_MINOR ? "big" : !minor ? "decimals" : null;
     return problem || minor === null ? { help: amountHelp(problem ?? "decimals", code) } : { minor };
   }
   let t = given.replace(/\s+/g, " ").trim();

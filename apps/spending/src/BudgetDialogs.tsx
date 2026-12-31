@@ -23,10 +23,11 @@ export function BudgetDialog({ desk, data, asked, onClose }: { desk: Desk; data:
   const [chosen, setChosen] = useState("category" in asked ? asked.category : names[0] ?? "");
   const whole = "whole" in asked, name = whole ? "" : chosen, kept = setup.categories.find((c) => c.name === name);
   const was = whole ? setup.limit : kept?.limit ?? null, wasCarried = !!kept?.carryOver;
-  const [text, setText] = useState(was === null ? "" : typedOf(was, desk)), [carries, setCarries] = useState(wasCarried);
+  const written = was === null ? "" : typedOf(was, desk), [text, setText] = useState(written), [carries, setCarries] = useState(wasCarried);
   const [help, setHelp] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const usual = whole ? data.usual : [...data.budgets, ...data.without].find((b) => b.category === name)?.usual ?? null;
-  const read = text.trim() ? readMoney(text, money.cash) : null, month = monthName(monthOf(today), today);
+  // An amount left as it was is not read again: kept with more decimals than the currency has now, 12.505 would be read as thousands.
+  const read = was !== null && text === written ? { minor: minorOf(was, money) } : text.trim() ? readMoney(text, money.cash) : null, month = monthName(monthOf(today), today);
 
   async function write(limit: number | null, carryOver: boolean, done: string): Promise<void> {
     setBusy(true);

@@ -1,0 +1,1 @@
+minor: Importing contacts can fill in what is missing for people who are here already: birthdays, dates, phone numbers, emails and addresses. Nothing you wrote is changed, and Undo takes all of it back

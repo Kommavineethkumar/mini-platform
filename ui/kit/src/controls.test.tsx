@@ -60,6 +60,22 @@ describe("Range", () => {
 });
 
 describe("NumberField", () => {
+  it("leaves 1.0 and -0 as they are typed, on the way to 1.05 and -0.5", () => {
+    let set: (n: number | null) => void = () => {};
+    function Host() { const [v, setV] = useState<{ n: number | null }>({ n: null }); set = (n) => setV({ n }); return <NumberField ariaLabel="n" value={v.n} step={0.01} onInput={(n) => setV({ n })} />; }
+    mount(<Host />);
+    const box = q<HTMLInputElement>("input");
+    for (const [first, rest] of [["1.0", "5"], ["-0", ".5"], ["0.0", "5"]] as const) {
+      type(box, first);
+      expect(box.value).toBe(first);
+      type(box, box.value + rest);
+      expect(box.value).toBe(first + rest);
+    }
+    act(() => set(7));
+    expect(box.value).toBe("7");
+    act(() => set(null));
+    expect(box.value).toBe("");
+  });
   it("is a .inp number input; an empty field is null", () => {
     const seen: unknown[] = [];
     mount(<NumberField label="Retries" value={3} min={0} max={9} onInput={(v) => seen.push(v)} />);

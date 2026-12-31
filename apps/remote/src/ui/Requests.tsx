@@ -31,12 +31,23 @@ async function decideNow(ctl: RemoteCtl, req: RemotePendingRequest, decision: Re
     ctl.say("Nothing was allowed. It still needs you.", "info");
     return { ok: false, error: { code: "cancelled", message: "Face ID or your fingerprint did not confirm it." } };
   }
-  const r = await ctl.send({ op: "decide_request", requestId: req.id, decision, ...(answer ? { answer } : {}) }, `req:${req.id}:${decision}${answer?.choiceId ? `:${answer.choiceId}` : ""}`);
-  if (r.ok) {
-    ctl.patchSnapshot((s) => ({ ...s, requests: s.requests.filter((x) => x.id !== req.id) }));
-    ctl.say(decision === "deny" ? "Not allowed" : decision === "answer" ? "Answered" : "Allowed once", "ok");
-  }
+  const r = await ctl.send({ op: "decide_request", requestId: req.id, decision, ...(answer ? { answer } : {}) }, `req:${req.id}:${decision}${answer?.choiceId ? `:${answer.choiceId}` : ""}`, true);
+  const over = r.ok ? null : answeredElsewhere(r.error?.message, req.kind === "question" ? "question" : decision);
+  if (r.ok || over) ctl.patchSnapshot((s) => ({ ...s, requests: s.requests.filter((x) => x.id !== req.id) }));
+  if (over) ctl.say(over, "info");
+  else if (!r.ok) ctl.say(r.error?.message ?? "That did not work.", "err");
+  else ctl.say(decision === "deny" ? "Not allowed" : decision === "answer" ? "Answered" : "Allowed once", "ok");
   return r;
+}
+
+/** What became of a request that was over before this answer came: given on the computer, on another phone, or here a moment ago. Null for any other trouble. */
+export function answeredElsewhere(message: string | undefined, answer: "question" | RemoteRequestDecision): string | null {
+  const how = /^this request is already (allowed|denied|expired)\b/i.exec(message ?? "")?.[1]?.toLowerCase();
+  if (!how) return null;
+  if (how === "expired") return "Its time ran out before your answer came, so nothing was done.";
+  if (answer === "question") return how === "allowed" ? "This was answered already." : "This was put away already, without an answer.";
+  const said = how === "allowed" ? "This was allowed already." : "This was answered already, with Don't allow.";
+  return (answer === "deny") === (how === "denied") ? said : `${said} Your answer changed nothing.`;
 }
 
 export function actorName(ctl: RemoteCtl, req: RemotePendingRequest): string {

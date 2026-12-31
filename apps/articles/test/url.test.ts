@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asAddress } from "../src/ui/address";
 import { absolute, addressKey, siteOf, typedAddress, withoutTracking } from "../src/core/url";
 
 describe("addresses without the URL class", () => {
@@ -25,6 +26,12 @@ describe("addresses without the URL class", () => {
     expect(typedAddress("feed://a.example/rss")?.url).toBe("https://a.example/rss");
     expect(typedAddress("feed:https://a.example/rss")?.url).toBe("https://a.example/rss");
     for (const bad of ["", "  ", "hello", "two words.com", "mailto:me@a.example", "javascript:alert(1)", "/path", ".com", "a.", "file:///x.y"]) expect(typedAddress(bad), bad).toBeUndefined();
+  });
+
+  it("keeps a bracket that belongs to the address, and finds the one address in what was pasted", () => {
+    const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
+    for (const t of [wiki, `(${wiki})`, `<${wiki}>`, `“${wiki}”`, `Mercury ${wiki}`, `[Mercury](${wiki})`, `See ${wiki}.`, `${wiki},`, `(see ${wiki})`]) { expect(typedAddress(t)?.url, t).toBe(wiki); expect(asAddress(t), t).toBe(wiki); }
+    for (const t of ["https://a.example/1 https://a.example/2", "a title with no address", "[Title](page.html)"]) { expect(typedAddress(t), t).toBeUndefined(); expect(asAddress(t), t).toBeNull(); }
   });
 
   it("knows the same page by one key", () => {

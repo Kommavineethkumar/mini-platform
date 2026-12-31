@@ -36,7 +36,7 @@ export function QuoteFilter({ states, state, onState }: { states: QuoteListOut["
 
 function Row({ q, onOpen, onAnswer, onInvoice }: { q: QuoteRowOut; onOpen: (id: string) => void; onAnswer: (q: QuoteRowOut) => void; onInvoice: (q: QuoteRowOut) => void }) {
   const today = dayOf(new Date()), stands = quoteStands(standsIn(q), today), money = w.say(minorOf(q.total, q.currency), q.currency), name = q.client || "No client yet", over = q.state === "replaced" || q.state === "declined";
-  const then = q.invoice ? `invoice ${q.invoice.number}` : q.invoiceDeleted ? `invoice ${q.invoiceDeleted} was deleted` : "", soon = q.state === "sent" && daysBetween(today, q.until) <= SOON;
+  const then = q.invoice ? `invoice ${q.invoice.number}${q.invoiceCancelled ? " was cancelled" : ""}` : q.invoiceDeleted ? `invoice ${q.invoiceDeleted} was deleted` : "", soon = q.state === "sent" && daysBetween(today, q.until) <= SOON;
   return (
     <li data-id={q.id} data-flip-key={q.id}>
       <ListRow size="lg" wrap lead={<KindTile {...LOOK[q.state]} />} title={name} data-col="open" onClick={() => onOpen(q.id)} aria-label={[name, `quote ${q.number}`, money, stands, then].filter(Boolean).join(", ")}

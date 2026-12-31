@@ -143,9 +143,16 @@ export function rowsOf(patch: string, truncated = false): FileDiff {
     if (files.some((x) => x.binary)) return { rows, binary: true };
     return { rows, note: f?.oldPath && f.oldPath !== f.path ? "Only its name changed." : /^old mode /m.test(patch) ? "Only its permissions changed." : f ? "The file is empty." : "It reads as it did at your last commit." };
   }
-  const side = (kind: "add" | "del") => rows.flatMap((r) => (r.kind === kind ? [r.text] : [])).join("\n");
-  const note = truncated ? "Only the start of this change is shown: it is very long." : side("add") === side("del") ? "Only the line endings, or the end of the file, changed." : undefined;
+  const note = truncated ? "Only the start of this change is shown: it is very long." : onlyEnds(rows) ? "Only the line endings, or the end of the file, changed." : undefined;
   return note ? { rows, note } : { rows };
+}
+
+/** The same lines went and came in every place that changed. All of them together would not do: a line that moved goes in one place and comes in another. */
+function onlyEnds(rows: readonly DiffRow[]): boolean {
+  let gone: string[] = [], come: string[] = [];
+  const same = () => { const is = gone.length === come.length && gone.every((t, i) => t === come[i]); gone = []; come = []; return is; };
+  for (const r of rows) { if (r.kind === "del") gone.push(r.text); else if (r.kind === "add") come.push(r.text); else if (!same()) return false; }
+  return same();
 }
 
 /** A new file: every line added. */

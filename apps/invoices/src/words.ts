@@ -2,7 +2,7 @@
 // view say the same things and only write amounts in their own way (`Writer`). Pure.
 import { dueText, longDay, shortDay } from "./days";
 import { backOf, creditedOf, dueOf, isOpen, lastPaid, leftOf, paidOf, type Row, type State, stateOf, type Waiting } from "./invoice";
-import { digitsOf, plainMoney, rateWords } from "./money";
+import { digitsOf, needsCode, plainMoney, rateWords } from "./money";
 import type { Tax, TaxSum } from "./sums";
 
 export interface Writer {
@@ -18,6 +18,8 @@ const full = (minor: number, code: string): string => plainMoney(minor, code, di
 /** On the box that puts the end of the next month in place of a number of days. */
 export const MONTH_END = "Due at the end of next month";
 export const plainWriter: Writer = { say: (m, c) => plainMoney(m, c), full, bare: full, number: String };
+/** The same beside amounts in the person's own currency, `home`: another one with that sign is written by its code. */
+export const plainWriterFor = (home: string): Writer => ({ ...plainWriter, say: (m, c) => plainMoney(m, c, undefined, needsCode(c, home)), full: (m, c) => plainMoney(m, c, digitsOf(c), needsCode(c, home)) });
 
 export const invoicesWord = (n: number): string => `${n} invoice${n === 1 ? "" : "s"}`;
 /** "€20", "€20 and $5", "€20, $5 and £1" */

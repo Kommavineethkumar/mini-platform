@@ -4,7 +4,7 @@ import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/
 import type { HistoryActions } from "@mini/sdk/history";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
-  type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, type Paper, paperRows,
+  type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, paceOf, type Paper, paperRows,
   problem, readFill, readPaper, readVehicle, readWork, rowOf, type Vehicle, type VehicleRow, VEHICLES_MAX, type Work,
 } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
@@ -123,8 +123,8 @@ async function coming(ctx: WorkerCtx, cars: readonly Vehicle[], day: string): Pr
   const papers = await all(ctx, PAPERS, readPaper), states: DueState[] = ["over", "soon", "later"], out: (Coming & { name: string; until?: string })[] = [];
   for (const v of cars) {
     const own = papers.filter((p) => p.id.split(":")[1] === part(v.id));
-    const odometer = own.some((p) => p.atOdometer !== undefined) ? odometerNow(await fillsOf(ctx, v), await worksOf(ctx, v)) : undefined;
-    out.push(...paperRows(own, odometer, day, v).map((r) => ({ id: r.id, vehicle: v.id, name: v.name, what: r.what, state: r.state, text: r.text, ...(r.until ? { until: r.until } : {}) })));
+    const driven = own.some((p) => p.atOdometer !== undefined) ? [await fillsOf(ctx, v), await worksOf(ctx, v)] as const : undefined;
+    out.push(...paperRows(own, driven && odometerNow(...driven), day, v, driven && paceOf(...driven, day)).map((r) => ({ id: r.id, vehicle: v.id, name: v.name, what: r.what, state: r.state, text: r.text, ...(r.until ? { until: r.until } : {}) })));
   }
   return out.sort((a, b) => states.indexOf(a.state) - states.indexOf(b.state) || ((a.until ?? "9") < (b.until ?? "9") ? -1 : (a.until ?? "9") > (b.until ?? "9") ? 1 : 0))
     .map(({ until: _, ...c }) => c);
@@ -166,8 +166,8 @@ export default defineWorker<Actions>({
   async "vehicles.paper.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Paper>(ctx, "paper", i, readPaper), papers = await papersOf(ctx, v), day = today();
     const now = makePaper(i as Given, was, key, Date.now(), day), there = thereAs(ctx, was, papers, now);
-    const odometer = now.atOdometer === undefined ? undefined : odometerNow(await fillsOf(ctx, v), await worksOf(ctx, v));
-    const text = `${v.name}: ${now.what}, ${paperRows([now], odometer, day, v)[0]?.text ?? ""}`;
+    const driven = now.atOdometer === undefined ? undefined : [await fillsOf(ctx, v), await worksOf(ctx, v)] as const;
+    const text = `${v.name}: ${now.what}, ${paperRows([now], driven && odometerNow(...driven), day, v, driven && paceOf(...driven, day))[0]?.text ?? ""}`;
     if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
     room(was, papers, "papers");
     return write(ctx, key, raw, over(raw, was, now), v.id, text, was ? `Change ${now.what} back` : `Take ${now.what} away again`);

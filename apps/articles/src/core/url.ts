@@ -141,12 +141,27 @@ export function originOf(url: string): string {
 /** "/blog" for "https://example.com/blog/", and "" for the front page. */
 export const pathOf = (url: string): string => (split(url)?.path ?? "").replace(/\/+$/, "");
 
+const times = (s: string, sign: string): number => s.split(sign).length - 1;
+/** Without the brackets and quote marks around it. "wiki/Mercury_(planet)" ends in a bracket of its own, which it opened itself. */
+function unwrapped(s: string): string {
+  let t = s.replace(/^[<"'“‘(]+/, "");
+  while (/[>"'”’,]$/.test(t) || (t.endsWith(")") && times(t, ")") > times(t, "("))) t = t.slice(0, -1);
+  return t.trim();
+}
+/** The address in what was pasted: a phone shares "A title https://example.com/x", a note has "[A title](https://example.com/x)". Words with none or with several stay as they are. */
+export function pasted(text: string): string {
+  const t = text.trim();
+  if (!/\s|\]\(/.test(t)) return unwrapped(t);
+  const all = new Set((t.match(/(?<![\p{L}\p{N}])https?:\/\/[^\s<>"“”]+/giu) ?? []).map((u) => unwrapped(u.replace(/[.,;:!?…]+$/, "")))), [one] = all;
+  return one && all.size === 1 ? one : t;
+}
+
 /**
  * What a person typed or pasted, as an address. "example.com" means https; `assumed` says so, and a site that only speaks http can
  * then be tried again. Undefined when it is not a web address.
  */
 export function typedAddress(typed: string): { url: string; assumed: boolean } | undefined {
-  let s = typed.trim().replace(/^[<"'“‘(]+|[>"'”’)]+$/g, "").trim();
+  let s = pasted(typed);
   if (!s || /\s/.test(s)) return undefined;
   s = s.replace(/^feed:(?:\/\/)?(?=https?:)/i, "").replace(/^feed:\/\//i, "");
   if (/^https?:\/\//i.test(s)) {

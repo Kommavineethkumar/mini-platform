@@ -9,14 +9,14 @@ import worker from "../src/worker";
 const TZ = process.env.TZ;
 afterAll(() => { process.env.TZ = TZ; });
 const store = new Map<string, unknown>();
-let events: object[] | null = null, kind = "user";
+let events: object[] | null = null, kind = "user", room = Infinity;
 const ctx = () => ({
   actor: { kind }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: async () => ({ events }),
   async cap(cap: string, op: string, args: { key: string; value?: unknown; prefix?: string }) {
     if (cap === "actions.invoke") return { actions: events ? [{ id: "schedule.events.list.v1" }] : [] };
     switch (op.replace(/Guarded$/, "")) {
       case "get": return { value: structuredClone(store.get(args.key) ?? null) };
-      case "set": store.set(args.key, structuredClone(args.value)); return {};
+      case "set": if (args.key.startsWith("capital.") && !args.key.startsWith("capital.batch.") && room-- <= 0) { room = Infinity; throw new Error("The disk is full."); } store.set(args.key, structuredClone(args.value)); return {};
       case "delete": store.delete(args.key); return {};
       case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")) };
       case "getPrefix": return { entries: [...store].filter(([k]) => k.startsWith(args.prefix ?? "")).map(([key, value]) => ({ key, value: structuredClone(value) })) };
@@ -32,7 +32,7 @@ const plan = (date: string, startTime: string, intention: string) => run("hour.p
 const hours = async (): Promise<any[]> => (await run("hour.list", { limit: 5000 })).hours.reverse();
 const lines = async () => (await hours()).map((h) => `${h.date} ${h.startTime} ${h.intention}`);
 const undo = (r: { undo: { action: string; input: object } }) => run(r.undo.action.replace(/^capital\.|\.v1$/g, ""), r.undo.input);
-beforeEach(() => { store.clear(); events = null; kind = "user"; });
+beforeEach(() => { store.clear(); events = null; kind = "user"; room = Infinity; });
 
 const at = (date: string, startTime: string, intention = "A", extra: Partial<Row> = {}): Row => ({ id: `${date}-${startTime}`, date, startTime, intention, category: "Learning", workMode: "human", expectedOutput: "", status: "planned", ...extra });
 describe("what fits where", () => {
@@ -196,4 +196,17 @@ it("keeps the project of an hour in the hours that come after it", async () => {
   await run("usualday.plan", { name: "Workday", dates: [on(3)] });
   expect((await hours()).map((h) => h.projectId)).toEqual(Array(5).fill(hour.projectId));
   expect((await run("project.list")).projects).toMatchObject([{ name: "Site", hoursPlanned: 5 }]);
+});
+
+it("a change that cannot be kept to its end leaves the plan as it was", async () => {
+  const every = [1, 2, 3, 4, 5, 6, 7], rows = async () => (await hours()).map((h) => `${h.date} ${h.startTime} ${h.intention} ${h.repeatId ?? ""}`).sort();
+  room = 3;
+  await expect(run("hour.repeat", { intention: "Read", startTime: "20:00", from: on(1), weekdays: every, until: on(6) })).rejects.toThrow("The disk is full.");
+  expect([await rows(), (await run("repeat.list")).repeats, [...store.keys()]]).toEqual([[], [], []]);
+  // One that also takes hours off the plan: they are not gone either.
+  const { repeat } = await run("hour.repeat", { intention: "Read", startTime: "20:00", from: on(1), weekdays: every, until: on(6) }), was = await rows();
+  room = 1;
+  await expect(run("repeat.change", { id: repeat.id, from: on(2), weekdays: [weekdayOf(on(3)), weekdayOf(on(4))], startTime: "21:00" })).rejects.toThrow("The disk is full.");
+  expect(await rows()).toEqual(was);
+  expect((await run("repeat.list")).repeats).toMatchObject([{ until: on(6), weekdays: every, left: 6 }]);
 });

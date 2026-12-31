@@ -9,6 +9,7 @@ import { pickedAt, remindMe, remindTimes, type RemindWhat } from "@mini/types/re
 import { Checkbox, Dialog, ErrorNote, Button, useFieldId } from "./components";
 import { DateInput } from "./dateBox";
 import { BusyButton } from "./pending";
+import { addDays } from "./quickAdd";
 import "./remindMe.css";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }), dayClock = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -17,7 +18,7 @@ const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() ==
 /** "today at 6:00 PM", "tomorrow at 9:00 AM", "Mon, 9:00 AM". */
 export function remindSaid(at: number, now: number): string {
   if (sameDay(at, now)) return `today at ${clock.format(at)}`;
-  if (sameDay(at, now + 86_400_000)) return `tomorrow at ${clock.format(at)}`;
+  if (sameDay(at, addDays(now, 1))) return `tomorrow at ${clock.format(at)}`;
   return at - now < 7 * 86_400_000 ? dayClock.format(at) : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
 }
 

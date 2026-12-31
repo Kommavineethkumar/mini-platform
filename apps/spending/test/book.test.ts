@@ -66,6 +66,7 @@ describe("what a month adds up to", () => {
   it("says what is left of a limit", () => {
     const words = (total: number, today = TODAY, month = "2026-12"): string => limitWords(total * 100, 2000000, month, today, INR.cash, say);
     expect(words(16600)).toBe("₹3,400 left of ₹20,000, about ₹280 a day");
+    expect(limitWords(990, 1000, "2026-12", "2026-12-02", { code: "JPY", scale: 0 }, (n) => `¥${n}`)).toBe("¥10 left of ¥1000");
     expect(words(16600, "2026-12-21")).toBe("₹3,400 left of ₹20,000, about ₹310 a day");
     expect(words(16600, "2026-12-31")).toBe("₹3,400 left of ₹20,000 for today");
     expect(words(20600)).toBe("₹600 over ₹20,000");

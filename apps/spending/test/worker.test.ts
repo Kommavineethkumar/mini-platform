@@ -308,6 +308,17 @@ describe("files", () => {
     expect([await whats("2026-11"), await whats()]).toEqual([[], ["tea"]]);
     expect(await refusal("spending.import.undo.v1", { id: r.id })).toBe("That import can no longer be taken back.");
   });
+  it("knows a row again after the person moved it over the end of the year, though the file has no day of that month", async () => {
+    const text = "Date,Description,Debit,Credit\n2026-12-31,Rent,900,\n2026-12-31,Pay,,2000\n2026-12-30,Tea,5,\n";
+    await run("spending.import.v1", { text, moneyIn: true });
+    const rent = (await run("spending.month.v1", {})).entries.find((e) => e.what === "Rent"), [pay] = (await run("spending.income.list.v1", {})).entries;
+    await run("spending.update.v1", { id: rent?.id ?? "", date: "2027-01-01" });
+    await run("spending.income.update.v1", { id: pay?.id ?? "", date: "2027-01-01" });
+    const more = `${text}2026-12-29,Bus,3,\n`;
+    expect(await run("spending.import.preview.v1", { text: more })).toMatchObject({ adds: 1, alreadyHere: 2, moneyIn: { adds: 0, alreadyHere: 1 } });
+    expect(await run("spending.import.v1", { text: more })).toMatchObject({ added: 1, alreadyHere: 2 });
+    expect([(await run("spending.month.v1", {})).total, (await run("spending.month.v1", { month: "2027-01" })).total]).toEqual([8, 900]);
+  });
   it("knows a row again after the person edited it, and leaves the edited one when the import is taken back", async () => {
     const r = await run("spending.import.v1", { text: bank, name: "bank.csv" });
     const [e] = (await run("spending.month.v1", { month: "2026-11" })).entries;

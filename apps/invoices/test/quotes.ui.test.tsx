@@ -202,6 +202,14 @@ describe("the answer and the invoice", () => {
     await press("Quotes");
     expect(rows()[0]).toBe("LindgrenQ-0001 · Accepted 20 DecInvoice€100");
   });
+  it("says on the quote and in the list that its invoice was cancelled", async () => {
+    const id = await quote("Lindgren", {}, "accepted"), { invoice } = await run<{ invoice: { id: string } }>("invoices.quote.invoice.v1", { id });
+    await run("invoices.sent.v1", { id: invoice.id }); await run("invoices.cancel.v1", { id: invoice.id });
+    await open(QUOTES);
+    expect(rows()[0]).toContain("invoice 2026-001 was cancelled");
+    await act(async () => { render(null, root); }); await open({ place: "quotes", quote: id });
+    expect(page()).toContain("Became invoice 2026-001, which was cancelled.");
+  });
   it("notes a no with its reason, copies it for next time, and deletes with a way back", async () => {
     const id = await quote("Lindgren");
     await open({ place: "quotes", quote: id });

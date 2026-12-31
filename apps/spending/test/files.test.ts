@@ -142,6 +142,22 @@ YFund
 T-500.00
 ^`;
 
+describe("files of Mini's own apps", () => {
+  // As Invoices saves "Total for a year" by payment date, and by invoice date (apps/invoices/src/year.ts).
+  const HEAD = '"Number","Client","Currency","Before tax","VAT 19%","Total"';
+  it("brings in what was paid on invoices as money that came in, with its tax", () => {
+    const f = read(`\uFEFF"Paid on",${HEAD},"Invoice date","For invoice"\r\n2026-12-31,"2026-001","Lindgren",USD,100.00,19.00,119.00,2026-12-01,""\r\n2027-01-02,"CN-0001","Lindgren",USD,-10.00,-1.90,-11.90,2026-12-01,"2026-001"\r\n2026-12-31,"2026-002","Tern",EUR,50.00,9.50,59.50,2026-12-01,""\r\n`);
+    expect(f.came.map((r) => [r.date, r.amount, r.what, r.note])).toEqual([["2026-12-31", 11_900, "Lindgren", "2026-001"]]);
+    // What was given back is money that went out.
+    expect(f.short).toEqual(["2027-01-02 | 1190 | Lindgren | CN-0001"]);
+    expect([f.from, f.why]).toEqual(["Invoices", ["Lindgren: in", "Tern: currency"]]);
+  });
+  it("takes neither unpaid invoices nor what others paid for spending, and says where to get the right thing", () => {
+    expect(() => read(`"Date",${HEAD}\r\n2026-12-31,"2026-001","Lindgren",USD,100.00,19.00,119.00\r\n`)).toThrow("choose By payment date");
+    expect(() => read('Date,Kind,What,Paid by,For,Amount,Currency,Amount as paid,Currency as paid,Rate,Note,"Me","Ana",Kept by Mini\r\n2026-12-31,Cost,"Hotel","Ana","Me, Ana",900.00,USD,,,,"",-450.00,450.00,\r\n')).toThrow("My shares in Spending");
+  });
+});
+
 describe("QIF", () => {
   it("reads payments, splits and Quicken's dates, and leaves out moves between accounts", () => {
     const f = read(QIF);

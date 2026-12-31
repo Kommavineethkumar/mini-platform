@@ -82,6 +82,45 @@ describe("a bank's file", () => {
     expect(read("Date,Description,Amount (USD)\n2026-01-13,A,5.00\n", INR)).toEqual({ rows: [], left: ["currency"] });
     expect(read("Date,Remarks,Withdrawal Amount (INR ),Deposit Amount (INR )\n2026-01-13,A,5.00,\n", INR).rows).toEqual([["2026-01-13", 500, ""]]);
   });
+  it("reads an amount written with the letters its currency goes by", () => {
+    const one = (code: string, scale: number, cell: string) => read(`Date;Description;Amount\n2026-12-01;Shop;${cell}\n`, { code, scale }).rows[0]?.[1];
+    for (const cell of ["-120,00 kr", "kr 120,00", "120 kr.", "-kr 120,00"]) expect(one("SEK", 2, cell), cell).toBe(12_000);
+    for (const [code, scale, cell, minor] of [["PLN", 2, "-1 234,50 zł", 123_450], ["IDR", 2, "Rp50.000", 5_000_000], ["MYR", 2, "(RM12.00)", 1200], ["ZAR", 2, "R1 200,00", 120_000], ["JPY", 0, "1,250円", 1250], ["INR", 2, "500/-", 50_000], ["INR", 2, "Rs. 1,23,456.78 Dr", 12_345_678]] as const) expect(one(code, scale, cell), cell).toBe(minor);
+    // Letters that are not this currency's still say nothing that can be trusted.
+    for (const cell of ["120 zł", "ab 120", "12 kr 40"]) expect(one("SEK", 2, cell), cell).toBeUndefined();
+  });
+  it("never takes pay for money spent where the type is a deposit, an income or a transfer and no amount has a minus", () => {
+    const file = (out: string, into: string, more = "") => `Date,Description,Type,Amount\n2026-12-01,Pay,${into},5000.00\n2026-12-02,Shop,${out},12.00\n${more}`;
+    for (const [out, into] of [["Expense", "Income"], ["Withdrawal", "Deposit"], ["Money out", "Money in"], ["OUT", "IN"]] as const) expect(read(file(out, into), USD), out).toEqual({ rows: [["2026-12-02", 1200, "Shop"]], left: ["in"] });
+    expect(read(file("Expense", "Income", "2026-12-03,To savings,Transfer,300.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"]], left: ["in", "move"] });
+    expect(read(file("Debit", "Credit", "2026-12-03,Card,Fee,3.00\n"), USD)).toEqual({ rows: [["2026-12-02", 1200, "Shop"], ["2026-12-03", 300, "Card"]], left: ["in"] });
+  });
+  it("leaves out a payment that its status says did not go through", () => {
+    const text = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD_PAYMENT,Current,2026-12-01 10:00:00,2026-12-02 10:00:00,Shop,-12.50,0.00,EUR,COMPLETED,87.50\nCARD_PAYMENT,Current,2026-12-01 11:00:00,,Hotel,-200.00,0.00,EUR,REVERTED,\nCARD_PAYMENT,Current,2026-12-03 11:00:00,,Cafe,-3.00,0.00,EUR,PENDING,\n";
+    expect(read(text, EUR)).toEqual({ rows: [["2026-12-02", 1250, "Shop"]], left: ["failed", "date"] });
+    const upi = "Date,Paid to,Amount,Transaction Status\n01/12/2026,Tea stall,20,SUCCESS\n01/12/2026,Tea stall,20,Failed\n02/12/2026,Auto,90,Cancelled\n";
+    expect(read(upi, INR)).toMatchObject({ rows: [["2026-12-01", 2000, "Tea stall"]], left: ["failed", "failed"] });
+  });
+  it("knows the two columns of amounts of banks in Spain, Italy and Portugal, whichever comes first", () => {
+    for (const head of ["Fecha;Concepto;Abono;Cargo", "Data;Descrizione;Entrate;Uscite", "Data;Descrição;Entrada;Saída"]) {
+      expect(read(`${head}\n30/12/2026;Sueldo;2.000,00;\n31/12/2026;Tienda;;12,50\n`, EUR), head).toEqual({ rows: [["2026-12-31", 1250, "Tienda"]], left: ["in"] });
+    }
+  });
+  it("reads a day with its weekday, its time or 3rd in it, and one written in Japan or Korea", () => {
+    const day = (cell: string): unknown => read(`Date\tDescription\tAmount\n${cell}\tShop\t5\n`, USD).rows[0]?.[0];
+    for (const cell of ["Dec 3, 2026, 10:20 AM", "03 Dec, 2026, 10:20 am", "3rd Dec 2026", "December 3rd, 2026", "Thu, 3 Dec 2026", "Thursday 3 December 2026", "2026年12月3日", "2026년 12월 3일", '="03 Dec 2026"']) expect(day(cell), cell).toBe("2026-12-03");
+    for (const cell of ["32nd Dec 2026", "Thu, 3", "3 Dec", "2026年13月3日"]) expect(day(cell), cell).toBeUndefined();
+  });
+  it("never takes pay for money spent in a file from Japan, Korea or China, whichever row comes first", () => {
+    for (const head of ["日付,摘要,入金,出金", "거래일시,적요,입금액,출금액", "日期,摘要,收入,支出"]) {
+      expect(read(`${head}\n2026/12/02,Pay,300000,\n2026/12/03,Shop,,500\n`, { code: "JPY", scale: 0 }), head).toEqual({ rows: [["2026-12-03", 500, "Shop"]], left: ["in"] });
+    }
+  });
+  it("reads cells a bank wrote with an equals sign before them, also with a comma inside, and names a payment by who was paid", () => {
+    expect(read('Date,Narration,Amount,Type\n="01/12/2026",="UPI A",="1,20,000.00",Dr\n"=""02/12/2026""",B,20.00,Cr\n', INR)).toEqual({ rows: [["2026-12-01", 12_000_000, "UPI A"]], left: ["in"] });
+    const paypal = "Date,Time,TimeZone,Name,Type,Status,Currency,Gross,Fee,Net\n12/13/2026,10:00:00,PST,Book Shop,Express Checkout Payment,Completed,USD,-20.00,0.00,-20.00\n";
+    expect(read(paypal, USD).rows).toEqual([["2026-12-13", 2000, "Book Shop"]]);
+  });
   it("finds the separator when the words are full of commas", () => {
     const text = "Datum;Verwendungszweck;Betrag\n01.02.2026;Laden, Berlin, Mitte, DE, EC, Karte;-12,50\n02.02.2026;A, B, C, D;-1.234,56\n";
     expect(read(text, EUR).rows).toEqual([["2026-02-01", 1250, "Laden, Berlin, Mitte, DE, EC, Karte"], ["2026-02-02", 123_456, "A, B, C, D"]]);
@@ -110,6 +149,11 @@ describe("a bank's file", () => {
 });
 
 describe("the app's own file", () => {
+  it("is read again after a spreadsheet wrote its amounts with a comma, and never takes one for thousands", () => {
+    const own = (amount: string) => read(`Date;Description;Category;Amount spent;Currency;Note\n31.12.2026;Lunch;Food;${amount};EUR;\n`, EUR);
+    expect([own("12,5").rows[0]?.[1], own("-1200,05").rows[0]?.[1], own("1200").rows[0]?.[1]]).toEqual([1250, 120_005, 120_000]);
+    expect(own("1,000").left).toEqual(["amount"]);
+  });
   const words = ["=SUM(A1:A9)", "+1 pizza", "-2 beers", "@home", "'quoted'", "'=not a formula", "Tea, \"green\"; milk", "चाय और समोसा ☕🎉", "a|b", "", "31/12/99"];
   it("comes back with the same amounts, days and words, and adds nothing the second time", () => {
     for (const [cash, amounts] of [[USD, [1, 999_999_999_999, 105, 50]], [{ code: "JPY", scale: 0 }, [1, 9_999_999_999, 1200]], [{ code: "KWD", scale: 3 }, [1, 9_999_999_999_999, 1234, 500]], [{ code: "USD", scale: 3 }, [1, 1234, 12_500]]] as [Cash, number[]][]) {

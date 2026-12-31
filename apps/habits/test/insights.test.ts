@@ -169,6 +169,16 @@ it("says one day that has been, with every habit there was", async () => {
   await refused("habits.day.v1", { date: "2027-01-01" }).toThrow("That day has not come yet");
 });
 
+it("lists the run that is said to be the best one, also over the new year in weeks that begin on Sunday", async () => {
+  host.kv.set("week", { v: 1, first: 7 }); host.clock.set(new Date(2027, 0, 7, 9));
+  const h = await add({ name: "Swim", from: "2026-12-01", times: 1 });
+  // A Sunday and the Monday after it are two weeks by Monday and one by Sunday. The longer run is the one that counts.
+  for (const date of ["2026-12-13", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"]) await run("habits.tick.v1", { id: h.id, date, done: true });
+  const { habits: [share], runs = [] } = await run("habits.insights.v1", { id: h.id });
+  expect([share?.run.count, share?.best.count, runs[0]?.count]).toEqual([5, 5, 5]);
+  expect(runs[0]).toMatchObject({ from: "2026-12-07", to: "2027-01-07", now: true, text: "5 weeks in a row" });
+});
+
 describe("the pictures", () => {
   it("say everything only of everything, and nothing only of nothing", () => {
     expect([percent({ done: 199, of: 200 }), percent({ done: 1, of: 400 }), percent({ done: 0, of: 3 }), percent({ done: 0, of: 0 })]).toEqual([99, 1, 0, undefined]);

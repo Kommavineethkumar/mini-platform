@@ -135,6 +135,13 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
   const byOdometer = !!row?.atOdometer || /service|oil|tyre|tire/i.test(what) || !!at;
   // A renewal runs on from the day it ends, or from today once that has passed.
   const from = done && until === (row?.until ?? "") ? done : isDay(until) && until >= today ? until : today, on = !!until && from !== done;
+  /** Pressed twice it is counted from the same day: 31 August, 28 February, 31 August. */
+  const counted = useRef<{ from: string; months: number } | null>(null);
+  const add = (months: number) => {
+    const last = counted.current, now = last && until === addMonths(last.from, last.months) ? { from: last.from, months: last.months + months } : { from, months };
+    counted.current = now;
+    setUntil(addMonths(now.from, now.months));
+  };
   const read = () => {
     const due = typedNumber(at, row?.atOdometer, readOdometer);
     if (!what.trim()) return wrongAt("what", "Say what runs out, like Insurance or Next service.");
@@ -147,7 +154,7 @@ export function PaperForm({ row, start = "", done, book, today, ...rest }: Commo
       <What label="What runs out" value={what} onChange={setWhat} starters={row ? PAPERS : PAPERS.filter((p) => p === what || !book.papers.some((x) => x.what.toLowerCase() === p.toLowerCase()))} focus={!row && !start} error={err("what")} />
       <div class="vh-what">
         <DateField label={byOdometer ? "Due on" : "Last day"} value={until} onInput={setUntil} error={err("until")} />
-        <div class="vh-inline"><Button size="sm" onClick={() => setUntil(addMonths(from, 6))}>{on ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => setUntil(addMonths(from, 12))}>{on ? "1 year on" : "In 1 year"}</Button></div>
+        <div class="vh-inline"><Button size="sm" onClick={() => add(6)}>{on ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => add(12)}>{on ? "1 year on" : "In 1 year"}</Button></div>
       </div>
       {byOdometer && <div class="vh-what"><Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} error={err("odometer")} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />
         {book.odometer !== undefined && <div class="vh-inline">{SERVICE_EVERY.map((far) => <Button key={far} size="sm" onClick={() => setAt(String(Math.round((book.odometer ?? 0) + far)))}>{`${distanceText(far, v)} from now`}</Button>)}</div>}</div>}

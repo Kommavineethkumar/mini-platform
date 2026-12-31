@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dateText } from "../src/days";
 import { ALL_OTHERS, type CardTable, deckAnki, deckCsv, deckName, isAnkiPackage, openCards, readCards } from "../src/cardFile";
 import { behindWords, freshCards, placeFor, planImport, seenIn } from "../src/importPlan";
 import { type Card, nameProblem } from "../src/decks";
@@ -42,6 +43,15 @@ describe("what goes out comes back", () => {
   it("also when a spreadsheet wrote the days its own way", () => {
     const text = deckCsv(DECKS).replace(/2026-12-24|20\d\d-\d\d-\d\d(?=,)/g, (d) => d.split("-").reverse().join("/"));
     expect(readCards(open("x.csv", text)).cards.find((c) => c.front === "known")?.plan?.due).toBe(20811);
+  });
+  it("and when Excel named the mark between the cells on a line of its own", () => {
+    const t = open("x.csv", "sep=;\r\nFront;Back\r\nhola;hi, there\r\nla sal;\r\n"), read = readCards(t);
+    expect(t.header).toBe(true); expect(read.cards).toMatchObject([{ line: 3, front: "hola", back: "hi, there" }]); expect(read.left).toMatchObject([{ line: 4, text: "la sal" }]);
+  });
+  it("and in the order of day and month used where the person is, when no day in the file says which is which", () => {
+    const text = "Deck,Front,Back,Paused,Stage,Due,Days between,Ease,Answers,Forgotten\nD,a,b,,Known,5/1/2027,12,2.5,3,0\n", due = () => dateText(readCards(open("x.csv", text)).cards[0]?.plan?.due ?? 0), here = globalThis as { miniHome?: { country?: string } };
+    expect(due()).toBe("2027-01-05");
+    try { here.miniHome = { country: "US" }; expect(due()).toBe("2027-05-01"); } finally { delete here.miniHome; }
   });
 });
 

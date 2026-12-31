@@ -119,7 +119,7 @@ pub(crate) fn next_free_name(name: &str, taken: &std::collections::HashSet<Strin
 }
 
 /// At most `max` bytes of `s`, never half a character.
-fn cut(s: &str, max: usize) -> &str {
+pub(crate) fn cut(s: &str, max: usize) -> &str {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {
         end -= 1;

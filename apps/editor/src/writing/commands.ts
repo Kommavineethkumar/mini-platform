@@ -1,7 +1,7 @@
 // The writing tools as commands on the text: each reads the lines around the caret, has the plain-line models work out what
 // they become (lists.ts, blocks.ts, table.ts, contents.ts), and puts in only what differs, as one step to undo.
 import { isolateHistory } from "@codemirror/commands";
-import { type ChangeSpec, EditorSelection, type EditorState, type StateCommand, type TransactionSpec } from "@codemirror/state";
+import { type ChangeSpec, EditorSelection, type EditorState, type Line, type SelectionRange, type StateCommand, type Text, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { tickLine } from "../beside/model";
 import { shapeNow } from "../indent/indentField";
@@ -58,12 +58,12 @@ function editSpec(state: EditorState, first: number, was: readonly Row[], edit: 
 }
 
 type Work = (rows: Row[], from: Spot, to: Spot, state: EditorState) => Edit | null;
+/** The last line a selection means: one that ends before the first letter of a line does not mean that line. */
+const lastOf = (doc: Text, r: SelectionRange): Line => { const end = doc.lineAt(r.to); return !r.empty && r.to === end.from && r.from < end.from ? doc.line(end.number - 1) : end; };
 /** A command that works on the lines the selection touches. `own`: a step to undo by itself, not joined to typing. */
 const onLines = (event: string, own: boolean, work: Work): StateCommand => ({ state, dispatch }) => {
   if (state.readOnly || state.selection.ranges.length !== 1) return false;
-  const { main } = state.selection, { doc } = state, a = doc.lineAt(main.from), end = doc.lineAt(main.to);
-  // A selection that ends before the first letter of a line does not mean that line.
-  const b = !main.empty && main.to === end.from && end.number > a.number ? doc.line(end.number - 1) : end;
+  const { main } = state.selection, { doc } = state, a = doc.lineAt(main.from), b = lastOf(doc, main);
   const { first, rows } = around(state, a.number, b.number);
   const edit = work(rows, { line: a.number - first, ch: main.from - a.from }, { line: b.number - first, ch: Math.min(main.to, b.to) - b.from }, state);
   if (!edit) return false;
@@ -93,7 +93,7 @@ export const makeKind = (kind: Kind): StateCommand => onLines("input.format", tr
 export const tickHere: StateCommand = ({ state, dispatch }) => {
   if (state.readOnly) return false;
   const { doc } = state, changes: ChangeSpec[] = [], lines = new Set<number>();
-  for (const r of state.selection.ranges) for (let n = doc.lineAt(r.from).number, to = doc.lineAt(r.to).number; n <= to; n++) if (!inCode(doc, n) && read({ text: doc.line(n).text }).box) lines.add(n);
+  for (const r of state.selection.ranges) for (let n = doc.lineAt(r.from).number, to = lastOf(doc, r).number; n <= to; n++) if (!inCode(doc, n) && read({ text: doc.line(n).text }).box) lines.add(n);
   if (!lines.size) return makeKind("task")({ state, dispatch });
   const all = [...lines].map((n) => doc.line(n)), on = all.some((l) => tickLine(l.text, true) !== null);
   for (const l of all) { const next = tickLine(l.text, on), c = next === null ? null : lineChange(l.from, l.text, next); if (c) changes.push(c); }
@@ -106,14 +106,15 @@ export const tickHere: StateCommand = ({ state, dispatch }) => {
 /** Fences round the lines picked, or off again; on an empty line, a new block with the caret in it. */
 export const toggleCode: StateCommand = ({ state, dispatch }) => {
   if (state.readOnly) return false;
-  const { doc } = state, { main } = state.selection, code = codeLines(doc), a = doc.lineAt(main.from), b = doc.lineAt(main.to);
+  const { doc } = state, { main } = state.selection, code = codeLines(doc), a = doc.lineAt(main.from), b = lastOf(doc, main);
   const send = (spec: TransactionSpec) => { dispatch(state.update({ ...spec, scrollIntoView: true, userEvent: "input.format", annotations: isolateHistory.of("full") })); return true; };
   if (code[a.number] === 3) return false;
   if (code[a.number]) {
-    let top = a.number, end = a.number;
+    let top = a.number, end: number;
     if (code[top] === 2 && code[top + 1] !== 1) top--;
     while (top > 1 && code[top] === 1) top--;
-    end = Math.max(top + 1, b.number);
+    // Its own closing fence, also for a selection that goes on past it: that fence left behind would open a block of all that follows.
+    end = top + 1;
     while (end < doc.lines && code[end] === 1) end++;
     if (code[top] !== 2 || end > doc.lines) return false;
     const x = doc.line(top), y = doc.line(end), inner = code[end] === 2 && end > top + 1 ? doc.sliceString(x.to + 1, y.from - 1) : code[end] === 2 ? "" : doc.sliceString(x.to + 1, y.to);

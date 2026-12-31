@@ -1182,6 +1182,8 @@ describe("comments on a record", () => {
     expect(saysMe("@Kim Park Jr can you?", "Kim Park", ["Kim Park Jr"])).toBe(false);
     expect(saysMe("@Kim Park Jr can you?", "Kim Park Jr", ["Kim Park"])).toBe(true);
     expect(saysMe("@Kim can you?", "Kim Park", ["Kim Lee"])).toBe(true);
+    expect(saysMe("@रामा कल आओ", "राम", ["रामा देवी"])).toBe(false);
+    expect(saysMe("@राम, कल आओ", "राम", ["रामा देवी"])).toBe(true);
   });
 });
 

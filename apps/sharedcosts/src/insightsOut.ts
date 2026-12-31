@@ -29,7 +29,7 @@ export const moneyOf = (currency: string): Money => ({ currency, say: sayIn(curr
 
 /** What a period is called at the start of a sentence. */
 export const labelOf = (asked: { period: Period } | Range, range: Range, today: string): string =>
-  !("period" in asked) ? capital(daysName(range, today)) : asked.period === "all" ? "In all" : asked.period === "this-year" ? range.from.slice(0, 4) : monthName(monthOf(range.from), today);
+  !("period" in asked) ? capital(daysName(range, today)) : asked.period === "all" ? "In all" : asked.period === "this-year" || asked.period === "last-year" ? range.from.slice(0, 4) : monthName(monthOf(range.from), today);
 
 export function insightsOut(g: Pick<Group, "id" | "name" | "currency">, i: Insights, label: string, withIds: boolean, budget?: BudgetFull): InsightsOut {
   const dec = (n: number): number => toDecimal(n, g.currency), say = sayIn(g.currency), figure = (f: { total: number; ids: string[] }): FigureOut => ({ total: dec(f.total), costs: f.ids.length, ...(withIds ? { ids: f.ids } : {}) });

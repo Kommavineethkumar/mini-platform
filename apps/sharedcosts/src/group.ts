@@ -12,7 +12,11 @@ export interface Person {
   id: string; name: string; me?: true;
   /** In a group a team shares: the teammate this is, by their id there. */
   user?: string;
+  /** They moved out or went home: what they owe and get back stays, and a new cost is not split with them unless somebody says so. */
+  hasLeft?: true;
 }
+/** Whom a new cost is for when nobody says so: everyone who has not left. */
+export const stillIn = <P extends { hasLeft?: boolean }>(people: readonly P[]): P[] => { const still = people.filter((p) => !p.hasLeft); return still.length ? still : [...people]; };
 /** A teammate, as the workspace names them. */
 export interface Teammate { id: string; name: string }
 
@@ -131,13 +135,18 @@ const count = (v: unknown): number => (typeof v === "number" && Number.isSafeInt
 const readTeammate = (v: unknown): Teammate | null => (isObj(v) && text(v.id) ? { id: text(v.id), name: text(v.name) } : null);
 const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= MAX_MINOR;
 
+export function readPeople(v: unknown): Person[] {
+  const people: Person[] = [];
+  for (const p of list(v)) {
+    if (!isObj(p) || !text(p.id) || !text(p.name).trim() || people.some((x) => x.id === p.id)) continue;
+    people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}), ...(text(p.user) ? { user: text(p.user) } : {}), ...(p.hasLeft === true ? { hasLeft: true as const } : {}) });
+  }
+  return people;
+}
+
 export function readGroup(v: unknown): Group | null {
   if (!isObj(v) || !text(v.id) || !text(v.name).trim() || !isCurrency(v.currency)) return null;
-  const people: Person[] = [];
-  for (const p of list(v.people)) {
-    if (!isObj(p) || !text(p.id) || !text(p.name).trim() || people.some((x) => x.id === p.id)) continue;
-    people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}), ...(text(p.user) ? { user: text(p.user) } : {}) });
-  }
+  const people = readPeople(v.people);
   const team = readTeam(v.team);
   if (!people.length && !team?.unread) return null;
   const sums = isObj(v.sums) ? v.sums : {};

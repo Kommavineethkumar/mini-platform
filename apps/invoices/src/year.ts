@@ -68,9 +68,14 @@ const invoiced = (row: Row): Entry[] => [
   ...(row.credited ?? []).map((c) => ({ row, date: c.date, beforeTax: minus(c.beforeTax), taxes: c.taxes.map((t) => ({ name: t.name, rate: t.rate, amount: minus(t.amount) })), total: minus(c.total), note: c.number })),
 ];
 
-export function entriesOf(rows: readonly Row[], year: number, by: YearBy): Entry[] {
+/** The parts of a year that tax is often worked out for. The first is quarter 1. */
+export const QUARTERS = ["January to March", "April to June", "July to September", "October to December"] as const;
+const quarterOf = (day: string): number => Math.ceil(Number(day.slice(5, 7)) / 3);
+
+/** `quarter`: 1 to 4, for only that part of the year. */
+export function entriesOf(rows: readonly Row[], year: number, by: YearBy, quarter?: number): Entry[] {
   const all = rows.filter(counts).flatMap((row) => (by === "invoiced" ? invoiced(row) : row.credited?.length ? settled(row) : payments(row)));
-  return all.filter((e) => yearOf(e.date) === year).sort((a, b) => a.date.localeCompare(b.date) || byNumber(a.row, b.row) || Number(!!a.note) - Number(!!b.note));
+  return all.filter((e) => yearOf(e.date) === year && (quarter === undefined || quarterOf(e.date) === quarter)).sort((a, b) => a.date.localeCompare(b.date) || byNumber(a.row, b.row) || Number(!!a.note) - Number(!!b.note));
 }
 
 export function yearSums(entries: readonly Entry[]): YearSum[] {

@@ -36,6 +36,15 @@ async function fill() {
   await run("bills.cancel.v1", { name: "News" });
 }
 
+it("takes how often from beside the amount where no column says it", async () => {
+  await bring("Name,Price\nDomain,$14.50/yr\nPaper,$3 per week\nMusic,$9.99/mo\nTax,$80 per quarter\nStorage,$20 per annum\nRent,$900\n");
+  expect((await list()).map((b) => [b.name, b.amount, b.howOften, b.perYear]).sort()).toEqual([["Domain", 14.5, "every year", 14.5], ["Music", 9.99, "every month", 119.88], ["Paper", 3, "every week", 156], ["Rent", 900, "every month", 10800], ["Storage", 20, "every year", 20], ["Tax", 80, "every 3 months", 320]]);
+});
+it("goes on from a day without a year that has just been, and does not wait for it until next year", async () => {
+  // Today is 24 December: the 20th was four days ago.
+  await bring("Name,Amount,Due,How often\nMusic,10,20 Dec,monthly\nPaper,3,22 Dec,weekly\nDomain,12,20 Dec,yearly\nPhone,25,5 Jan,monthly\n");
+  expect((await list()).map((b) => [b.name, b.next]).sort()).toEqual([["Domain", "2027-12-20"], ["Music", "2027-01-20"], ["Paper", "2026-12-29"], ["Phone", "2027-01-05"]]);
+});
 it("cuts a long name before an emoji, never through it", async () => {
   const long = `${"n".repeat(59)}😀 more`;
   await bring(`Name,Amount\n${long},5\n`);
@@ -62,6 +71,15 @@ describe("a CSV of its own", () => {
     const text = (await csv()).replace("Music,9.99,USD,every month,2027-01-05", "Music,12.5,USD,every 3 months,2027-01-20");
     restore(); start(); await bring(text);
     expect((await list()).find((b) => b.name === "Music")).toMatchObject({ amount: 12.5, every: 3, next: "2027-01-20" });
+  });
+  it("keeps one on the 30th there when its price is changed in a spreadsheet in February", async () => {
+    restore(); start(new Date(2027, 1, 10, 10)); await run("bills.currency.set.v1", { currency: "USD" });
+    await run("bills.add.v1", { name: "Gym", amount: 30, howOften: "1 month", next: "2026-12-30" });
+    await run("bills.add.v1", { name: "Boat", amount: 90, howOften: "3 months", next: "2027-02-28" });
+    const text = (await csv()).replace("Gym,30,USD,every month,2027-02-28", "Gym,35,USD,every month,2027-02-28").replace("Boat,90,", "Boat,95,");
+    restore(); start(new Date(2027, 1, 10, 10)); await bring(text);
+    const days = (await run("bills.payments.v1", { from: "2027-02-01", to: "2027-05-31" })).payments.map((p) => `${p.name} ${p.date} ${p.amount}`);
+    expect(days).toEqual(["Boat 2027-02-28 95", "Gym 2027-02-28 35", "Gym 2027-03-30 35", "Gym 2027-04-30 35", "Boat 2027-05-28 95", "Gym 2027-05-30 35"]);
   });
   it("adds nothing the second time", async () => {
     await fill();
@@ -215,6 +233,22 @@ describe("the calendar file", () => {
     expect(events[0]?.note).toContain("Paid with: Bank transfer.");
     expect(new Set(events.map((e) => e.uid)).size).toBe(7);
   });
+});
+
+it("repeats a bill in the calendar file at its price, and gives a next payment that comes to something else its own day", async () => {
+  await run("bills.add.v1", { name: "Rent", amount: 900, howOften: "1 month", next: "2027-01-05", payMyself: true });
+  await run("bills.paid.v1", { name: "Rent", date: "2027-01-05", amount: 1000, paid: false });
+  const { count, text } = await run("bills.export.v1", { format: "ics" }), { events } = readIcs(text);
+  expect(count).toBe(2);
+  expect(text.match(/SUMMARY:.*/g)?.map((l) => l.trim().replaceAll("\\", ""))).toEqual(["SUMMARY:Rent, $1,000", "SUMMARY:Rent, $900"]);
+  expect(text.match(/RRULE:.*/g)?.map((l) => l.trim())).toEqual(["RRULE:FREQ=MONTHLY"]);
+  expect(text.match(/DTSTART.*/g)?.map((l) => l.trim().slice(-8))).toEqual(["20270105", "20270205"]);
+  expect(events).toHaveLength(2);
+  expect(text.replaceAll("\\", "")).toContain("$1,000 this time, then $900 every month.");
+  // The last one of all says no more than itself.
+  await run("bills.update.v1", { id: (await list())[0]?.id ?? "", ends: "2027-01-20" });
+  const last = (await run("bills.export.v1", { format: "ics" })).text.replaceAll("\\", "");
+  expect([last.match(/BEGIN:VEVENT/g)?.length, last.includes("$1,000 once."), last.includes("RRULE")]).toEqual([1, true, false]);
 });
 
 describe("a bill that comes once", () => {

@@ -25,7 +25,11 @@ describe("days", () => {
     expect(rangeText("2025-05-14", "2025-05-14", TODAY)).toBe("14 May 2025");
     expect(dateText("2027-05-14", TODAY)).toBe("14 May");
     expect([0, 1, 9, 30, 120, 800].map((n) => aheadText(addDays(TODAY, n), TODAY))).toEqual(["today", "tomorrow", "in 9 days", "in 4 weeks", "in 3 months", "in 2 years"]);
-    expect([1, 5, 20, 90, 800].map((n) => agoText(addDays(TODAY, -n), TODAY))).toEqual(["yesterday", "5 days ago", "2 weeks ago", "2 months ago", "2 years ago"]);
+    expect([1, 5, 20, 90, 800].map((n) => agoText(addDays(TODAY, -n), TODAY))).toEqual(["yesterday", "5 days ago", "2 weeks ago", "3 months ago", "2 years ago"]);
+  });
+  it("counts months by the calendar, over the new year too", () => {
+    expect(["2027-03-31", "2027-04-30", "2027-05-31", "2027-12-31", "2028-11-30", "2028-12-31"].map((d) => aheadText(d, "2026-12-31"))).toEqual(["in 3 months", "in 4 months", "in 5 months", "in 12 months", "in 23 months", "in 2 years"]);
+    expect(["2026-07-31", "2025-12-31", "2025-01-20", "2024-12-31"].map((d) => agoText(d, "2026-12-31"))).toEqual(["5 months ago", "12 months ago", "23 months ago", "2 years ago"]);
   });
 });
 
@@ -114,7 +118,10 @@ describe("what is typed on one line", () => {
     expect(read("Socks (3)")).toEqual(["Socks", 3]);
     expect(read("3-in-1 charger")).toEqual(["3-in-1 charger", 1]);
     expect(read("Box 12")).toEqual(["Box 12", 1]);
+    expect(read("socks 3x")).toEqual(["Socks", 3]);
     expect(read("0 socks")).toEqual(["0 socks", 1]);
+    for (const s of ["50 ml shampoo", "1 l water", "2 kg rice", "64 GB card", "3 m cable"]) expect(read(s)).toEqual([s, 1]);
+    expect(read("2 lamps")).toEqual(["Lamps", 2]);
   });
 });
 

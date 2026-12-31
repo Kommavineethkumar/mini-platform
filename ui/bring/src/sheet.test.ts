@@ -32,6 +32,12 @@ describe("a workbook as a table", () => {
     const from1904 = '<workbook xmlns:r="r"><workbookPr date1904="1"/><sheets><sheet name="One" r:id="rId1"/></sheets></workbook>';
     expect((await rowsIn(book(cells, { "xl/styles.xml": styles, "xl/workbook.xml": from1904 })))[0]?.[1]).toBe("2030-12-04");
   });
+  it("keeps the seconds of a time, and the hours of a length of time that is longer than a day", async () => {
+    const styles = '<styleSheet><numFmts><numFmt numFmtId="170" formatCode="[h]:mm"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="45"/><xf numFmtId="21"/><xf numFmtId="46"/><xf numFmtId="170"/><xf numFmtId="20"/></cellXfs></styleSheet>';
+    const run = 1530 / 86_400, week = 26.25 / 24;
+    const cells = `<row r="1"><c r="A1" s="1"><v>${run}</v></c><c r="B1" s="2"><v>${run}</v></c><c r="C1" s="3"><v>${week}</v></c><c r="D1" s="4"><v>${week}</v></c><c r="E1" s="5"><v>0.4375</v></c></row>`;
+    expect(await rowsIn(book(cells, { "xl/styles.xml": styles }))).toEqual([["00:25:30", "00:25:30", "26:15:00", "26:15:00", "10:30"]]);
+  });
   it("puts cells where they belong when some are missing, and takes every kind of text", async () => {
     const shared = '<sst><si><t>Rent &amp; more</t></si><si><r><t>two</t></r><r><t xml:space="preserve"> parts</t></r><rPh><t>no</t></rPh></si></sst>';
     const cells = '<row r="2"><c r="C2" t="s"><v>0</v></c><c r="E2" t="s"><v>1</v></c></row><row r="5"><c r="A5" t="inlineStr"><is><t>in &lt;b&gt;</t></is></c><c r="B5" t="b"><v>1</v></c><c r="C5" t="str"><f>A1&amp;"x"</f><v>sum</v></c><c r="D5" t="e"><v>#REF!</v></c><c r="E5"/></row>';

@@ -312,6 +312,23 @@ fn register_login_operator_and_sessions() {
 }
 
 #[test]
+fn projects_named_in_another_script_do_not_stand_in_each_others_way() {
+    let p = start();
+    let w = world(&p);
+    let make = |name: &str| p.post(&format!("/workspaces/{}/projects", w.support), &w.op, json!({"name": name}));
+    let slug = |name: &str| p.ok(make(name))["project"]["slug"].as_str().unwrap().to_string();
+    assert_eq!(slug("Проект А"), "x");
+    assert_eq!(slug("営業"), "x-2");
+    assert_eq!(slug("Launch 東京"), "launch");
+    assert_eq!(slug("Launch 大阪"), "launch-2");
+    for again in ["проект а", "営業", "launch 大阪"] {
+        assert_eq!(make(again).0, 409, "{again} is there already");
+    }
+    // One that was chosen is never changed.
+    assert_eq!(p.post(&format!("/workspaces/{}/projects", w.support), &w.op, json!({"name": "Other", "slug": "launch"})).0, 409);
+}
+
+#[test]
 fn orgs_workspaces_projects_and_permissions() {
     let p = start();
     let w = world(&p);
