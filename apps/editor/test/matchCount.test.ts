@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { openSearchPanel, search, SearchQuery, setSearchQuery } from "@codemirror/search";
+import { openSearchPanel, replaceAll, search, SearchQuery, setSearchQuery } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, expect, test, vi } from "vitest";
@@ -42,6 +42,19 @@ test("the count stands in the open bar and follows an edit", () => {
   vi.runAllTimers();
   expect(view.dom.querySelectorAll(".cm-match-count")).toHaveLength(1);
   expect(view.dom.querySelector(".cm-match-count")?.textContent).toBe("3 matches");
+  view.destroy();
+});
+
+test("after Replace all it says how many were replaced, until the text or the words change", () => {
+  vi.useFakeTimers();
+  const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: "sum sumsum", extensions: [search({ top: true }), matchCount, lookInAllFiles.of(() => {})] }) });
+  const said = () => { vi.runAllTimers(); return [...view.dom.querySelectorAll(".cm-match-count, .cm-look-all")].map((e) => e.textContent); };
+  openSearchPanel(view);
+  view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: "sum", replace: "total" })) });
+  replaceAll(view);
+  expect(said()).toEqual(["Replaced 3"]);
+  view.dispatch({ changes: { from: 0, insert: "x" } });
+  expect(said()).toEqual(["No matches", "Look in all files"]);
   view.destroy();
 });
 
