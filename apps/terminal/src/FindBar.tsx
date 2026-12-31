@@ -5,11 +5,12 @@ import { invalidFindRegex } from "./live";
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
 export const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
 
-/** "3 of 17", "No results", or "" while nothing is typed. */
+/** "3 of 17", "2000+" (only that many are counted, and the one shown is a later one), "No results", or "" while nothing is typed. */
 export function findLabel(f: Pick<FindState, "query" | "index" | "count">): string {
   if (!f.query) return "";
   if (f.count === 0) return "No results";
-  return f.index >= 0 ? `${f.index + 1} of ${f.count}${f.count >= 2000 ? "+" : ""}` : `${f.count}`;
+  const all = `${f.count}${f.count >= 2000 ? "+" : ""}`;
+  return f.index >= 0 ? `${f.index + 1} of ${all}` : all;
 }
 
 export function FindBar(props: {
