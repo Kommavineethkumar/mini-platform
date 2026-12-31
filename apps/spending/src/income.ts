@@ -128,7 +128,7 @@ const saying = (verb: string, e: Entry, book: Book): string => `${verb} ${plainM
 
 function applyFields(e: Entry, input: IncomeFields, book: Book): Entry {
   const next = { ...e };
-  if (input.amount !== undefined) next.amount = amountOf(input.amount, book.cash);
+  if (input.amount !== undefined) next.amount = amountOf(input.amount, book.cash, false);
   if (input.what !== undefined) next.what = textOf(input.what, "what", WHAT_MAX);
   if (input.date !== undefined) { if (!isDay(input.date)) throw refuse("date must be a real day written like 2026-12-03."); next.date = input.date; }
   return next;

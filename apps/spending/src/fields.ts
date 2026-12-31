@@ -12,9 +12,10 @@ export function needId(v: unknown): string {
   return v.trim();
 }
 
-export function amountOf(v: unknown, cash: Cash): number {
+/** `refunds`: whether what is written down can be money back. */
+export function amountOf(v: unknown, cash: Cash, refunds = true): number {
   const { name, digits } = currencyOf(cash.code);
-  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw refuse("amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack.");
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) throw refuse(`amount must be a number above 0, like 12.5.${refunds ? " For a refund, keep it above 0 and set moneyBack." : ""}`);
   if (v >= MAX_WHOLE) throw refuse("That amount is too large to keep. Give one below 10 billion.");
   // An amount kept in a currency with more decimals may still have them, so it can be saved again unchanged.
   const minor = fromDecimal(v, cash) ?? (Math.abs(v * 10 ** cash.scale - Math.round(v * 10 ** cash.scale)) < 1e-4 ? Math.round(v * 10 ** cash.scale) : null);

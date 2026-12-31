@@ -71,7 +71,7 @@ describe("writing down", () => {
     expect(await refusal("spending.income.add.v1", {})).toContain("invalid_input: Give text");
     expect(await refusal("spending.income.add.v1", { text: "salary" })).toContain("Start with the amount");
     expect(await refusal("spending.income.add.v1", { text: 5 })).toContain("text must be text");
-    expect(await refusal("spending.income.add.v1", { amount: -5 })).toContain("amount must be");
+    expect(await refusal("spending.income.add.v1", { amount: -5 })).toBe("invalid_input: amount must be a number above 0, like 12.5.");
     expect(await refusal("spending.income.add.v1", { amount: 5, date: "2026-02-30" })).toContain("date must be a real day");
     expect(await refusal("spending.income.update.v1", { id, what: 7 })).toContain("what must be text");
     expect(await refusal("spending.income.update.v1", { amount: 7 })).toContain("id is needed: spending.income.list.v1");
