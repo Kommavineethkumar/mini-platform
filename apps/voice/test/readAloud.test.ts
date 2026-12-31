@@ -98,6 +98,10 @@ describe("markdown", () => {
   it("says an address by its site and passes over what cannot be said", () => {
     expect(spoken("See https://www.example.com/a/b?c=d.")).toBe("See link to example.com.");
     expect(spoken("→ ••• —")).toBe("");
+    // Chinese goes on right behind an address, with no space: the words after it are still read.
+    expect(spoken("请看https://example.com/a，然后打电话给小王。")).toBe("请看 link to example.com ，然后打电话给小王。");
+    expect(spoken("地址是https://example.com。明天见！")).toBe("地址是 link to example.com 。明天见！");
+    expect(spoken("See “https://example.com/a” and call.")).toBe("See “ link to example.com ” and call.");
     expect(says("One.\n\n→\n\nTwo.")).toEqual(["One.", "", "Two."]);
   });
 });

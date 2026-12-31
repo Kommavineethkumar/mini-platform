@@ -104,6 +104,8 @@ export function explainMic(e: unknown, os: Os = currentOs()): VoiceError {
   if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") {
     return { kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice's settings.", steps: micSteps("missing", os) };
   }
+  // Mini waited a minute: the system's own question is still open, or was never seen.
+  if (/did not answer in time/i.test(msg(e))) return { kind: "mic_missing", message: "The microphone did not open. If your computer asks whether Mini may use it, allow it, then try again." };
   if (name === "NotReadableError" || name === "AbortError") {
     return { kind: "mic_missing", message: "The microphone is busy in another app. Close it there and try again." };
   }

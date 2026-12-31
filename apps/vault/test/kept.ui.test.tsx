@@ -16,7 +16,7 @@ vi.mock("@mini/sdk", () => {
       listStatus: async () => ({ locked: false, items: mock.items }), health: async () => ({ locked: false, logins: mock.items.map(i => ({ id: i.id, score: 4 })), reused: [] }), status: async () => ({ locked: false }), create: async () => ({}),
       delete: op("delete", (id: string) => { mock.bin = [{ ...mock.items.find(i => i.id === id), deletedAt: Date.now(), goesAt: Date.now() + 30 * 86_400_000 }, ...mock.bin]; mock.items = mock.items.filter(i => i.id !== id); }),
       deleted: op("deleted", () => ({ locked: false, keepDays: 30, items: mock.bin })),
-      restore: op("restore", (id: string) => { mock.items = [...mock.items, ...mock.bin.filter(i => i.id === id)]; mock.bin = mock.bin.filter(i => i.id !== id); }),
+      restore: op("restore", (id: string) => { if (!mock.bin.some(i => i.id === id)) throw Object.assign(new Error("this item is not in Recently deleted"), { code: "not_found" }); mock.items = [...mock.items, ...mock.bin.filter(i => i.id === id)]; mock.bin = mock.bin.filter(i => i.id !== id); }),
       purge: op("purge", (what: { id?: string }) => { mock.bin = what.id ? mock.bin.filter(i => i.id !== what.id) : []; }),
       earlier: op("earlier", () => ({ earlier: mock.earlier })),
       putBack: op("putBack", () => { mock.items = mock.items.map(i => ({ ...i, updatedAt: Date.now() })); }), forgetEarlier: op("forgetEarlier", () => { mock.earlier = []; mock.items = mock.items.map(i => ({ ...i, earlierPasswords: 0 })); }),
@@ -70,6 +70,16 @@ it("empties all of it after a question, and says when Mini could not", async () 
   mock.fail = ""; await press("Empty it");
   expect(made("purge").at(-1)).toEqual([{ all: true }]);
   expect(names()).toEqual([]);
+});
+
+it("shows the list as it is now when an item was brought back somewhere else first", async () => {
+  await start(); await press("More"); await press("Recently deleted");
+  mock.items = [...mock.items, ...mock.bin.filter(i => i.id === "x")]; mock.bin = mock.bin.filter(i => i.id !== "x");
+  await press("Bring back Shop");
+  expect(names()).toEqual(["Code"]);
+  expect(host.querySelector(".bin-card .mini-banner")?.textContent).toContain("Shop is not in Recently deleted any more.");
+  await press("Close recently deleted");
+  expect([...host.querySelectorAll(".item strong")].map(s => s.textContent)).toContain("Shop");
 });
 
 it("says where a deleted item goes", async () => {
