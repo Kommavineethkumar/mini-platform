@@ -175,7 +175,7 @@ export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab
       {status === "unavailable" && <div><p role="alert">Couldn’t load your answers.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadJobs(); }}>Try again</Button></div>}
       {status === "ready" && !list.length && <Empty icon="agent" title="No answers yet" sub={`Type what you want to know in the address bar and press ${formatShortcut(JOB_KEY)}. Mini looks it up while you keep browsing.`} />}
       {list.length > 0 && <ul ref={rows} aria-label="Answers">
-        {list.map((job, i) => (
+        {list.map((job) => (
           <li key={job.id} data-flip-key={job.id} class="job-item">
             <div class="job-main"><h2 class="job-ask" dir="auto">{job.ask}</h2><Outcome job={job} onOpen={onOpen} /></div>
             <div class="job-side">

@@ -52,7 +52,7 @@ function appRows(list: readonly AppHere[]): HistoryRow[] {
     set: (v) => saved(() => api.saveSettings(a.id, { [d.key]: v === "" ? null : v })),
   })));
 }
-const labRows = (list: readonly AppHere[], values: ReadonlyMap<string, Values | undefined>): HistoryRow[] => LABS.map((lab: Lab): HistoryRow => ({
+const labRows = (values: ReadonlyMap<string, Values | undefined>): HistoryRow[] => LABS.map((lab: Lab): HistoryRow => ({
   id: `lab:${lab.id}`, section: "labs", row: labRowId(lab.id), title: lab.name, text: say, dflt: () => lab.defaultOn === true,
   value: () => {
     if (lab.switch.kind === "core") return coreRead() ? labOn(coreNow<unknown>(lab.switch.key, undefined), lab.defaultOn === true) : null;
@@ -66,7 +66,7 @@ const labRows = (list: readonly AppHere[], values: ReadonlyMap<string, Values | 
 export function historyRows(): HistoryRow[] {
   const f = historyFacts.value;
   if (!f) return [];
-  return [...knownSettings(f.facts), ...labRows(f.apps, new Map(f.apps.map((a) => [a.id, a.values]))), ...appRows(f.apps)];
+  return [...knownSettings(f.facts), ...labRows(new Map(f.apps.map((a) => [a.id, a.values]))), ...appRows(f.apps)];
 }
 
 /** The settings whose value is known now. A changed key that went back to its own is seen by its absence. */

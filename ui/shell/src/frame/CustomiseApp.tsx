@@ -9,7 +9,7 @@ import { BUILDER_APP, builderCustomiseRequest, type CustomiseRequest, noteHome, 
 import { listed, TAKE } from "../state/carryApp";
 import { sameContext } from "../state/contextSwitch";
 import { customisePlaces, olderThan, parseInstalledSource, sha256Hex, sourceToTakeInput } from "../state/customiseApp";
-import { keepsRecords, filesIn, namedIn, recordCount, recordsInput, recordsStay, recordWords } from "../state/copyRecords";
+import { keepsRecords, filesIn, recordCount, recordsInput, recordsStay, recordWords } from "../state/copyRecords";
 import { loadOtherApps, otherApps } from "../state/otherWorkspace";
 import { activeContext, appById, contexts, openCore, toast } from "../state/store";
 import { askThere, CarryNotes, CarryWhere, CarryWords } from "./carryParts";

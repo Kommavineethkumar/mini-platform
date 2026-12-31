@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 
 const PRODUCTS = [["Rope, 20 m", 24.5], ["Deck lamp", 61], ["Rope ladder", 88], ["Fender", 19.9], ["Anchor, 5 kg", 74], ["Lamp oil", 9.5]].map(([name, price], i) => ({ id: 300 + i, name, price, currency: "EUR", inStock: i !== 3 }));
 const page = (title, body, head = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${head}</head><body><h1>${title}</h1>${body}</body></html>`;
-const APP = String.raw`
+const APP = `
 const csrf = () => document.querySelector("meta[name=csrf-token]").content, bearer = () => JSON.parse(localStorage.getItem("harbor.auth")).tokens.access;
 const get = (u, h = {}) => fetch(u, { headers: h }).then((r) => r.json()), show = (id, v) => { document.getElementById(id).textContent = JSON.stringify(v); };
 get("/api/v1/orders?page=1").then((r) => show("orders", r));

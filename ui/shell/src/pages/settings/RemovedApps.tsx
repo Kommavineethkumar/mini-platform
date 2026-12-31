@@ -1,7 +1,7 @@
 // Settings, Privacy and data, Backup and restore: what apps that were uninstalled with "Keep my data" left on this computer
 // (host removed_apps.rs). It stays until the app comes back or the person deletes it here.
 import { useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote } from "@mini/kit";
+import { Button, Dialog } from "@mini/kit";
 import { api, explain, type RemovedApp } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";

@@ -324,7 +324,7 @@ function Row({ r, now, later, onEdit, onTake, onDone, onPutOff, onSkip }: { r: R
       {setInput(r) && <IconButton icon="edit" label={`Change ${name}`} title="Change" onClick={onEdit} />}
       <IconButton icon="trash" label={`Take off ${name}`} title="Take off" onClick={onTake} />
     </span>
-    {live && r.at !== null && <span class="rem-left num" aria-label={`${Math.max(1, Math.ceil((r.at - now) / 60_000))} minutes left`}>{formatRemaining(r.at - now)}</span>}
+    {live && r.at !== null && <span class="rem-left num" role="timer" aria-label={`${Math.max(1, Math.ceil((r.at - now) / 60_000))} minutes left`}>{formatRemaining(r.at - now)}</span>}
   </>;
 }
 

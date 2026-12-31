@@ -140,7 +140,7 @@ export async function bring(site: Site, url: string, deep: boolean, enough: (b: 
       for (const l of feedLinks(answer.text, answer.url).filter((x) => !x.comments && mayAsk(x.url)).slice(0, FEEDS)) {
         const f = await ask(site, l.url, "feed");
         bytes += f.bytes;
-        if (f.ok === true) (brought.feeds ??= []).push(f.answer);
+        if (f.ok === true) brought.feeds = [...(brought.feeds ?? []), f.answer];
       }
     }
   }
@@ -155,7 +155,7 @@ export async function bring(site: Site, url: string, deep: boolean, enough: (b: 
   for (const u of calls) {
     const a = await ask(site, u, "json");
     bytes += a.bytes;
-    if (a.ok === true && jsonOf(a.answer) !== undefined) (brought.calls ??= []).push(a.answer);
+    if (a.ok === true && jsonOf(a.answer) !== undefined) brought.calls = [...(brought.calls ?? []), a.answer];
   }
   return { ok: true, brought, url: page.answer.url, shy, bytes, drawn: true };
 }

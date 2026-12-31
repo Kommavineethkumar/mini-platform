@@ -273,8 +273,10 @@ const rowFor = (section: string, word: string): string | undefined => ROW_IDS[se
 /** A name or a word as the ranking reads it, kept from key to key: they are always the same few thousand. */
 const SCORED = new Map<string, PaletteItem>();
 function scored(title: string): PaletteItem {
-  let item = SCORED.get(title);
-  if (!item) SCORED.set(title, (item = { id: title, kind: "setting", title } as PaletteItem));
+  const kept = SCORED.get(title);
+  if (kept) return kept;
+  const item = { id: title, kind: "setting", title } as PaletteItem;
+  SCORED.set(title, item);
   return item;
 }
 

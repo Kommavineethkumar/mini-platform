@@ -126,7 +126,8 @@ function closed() {
   // After the press that closed it: that one may reach the menu before it is counted here.
   setTimeout(() => {
     if (closedAt < 0) return; // something else opened
-    const at = closedAt = presses;
+    const at = presses;
+    closedAt = at;
     if (from === "key") return;
     setTimeout(() => {
       if (closedAt !== at || presses !== at) return; // the person went on, or something else opened

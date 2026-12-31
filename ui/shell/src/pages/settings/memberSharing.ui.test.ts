@@ -53,7 +53,7 @@ it.each(["member", "developer", "approver"])("a %s sees how it is set and cannot
 it("follows a change made in the publishing policy", async () => {
   await open("owner");
   policies = { publishing: { json: { memberShare: false } } };
-  act(() => eventTaps.forEach((tap) => tap({ type: "portal.invalidate", account: "acct_a", scopes: ["policy"] } as never))); await settle();
+  act(() => eventTaps.forEach((tap) => { tap({ type: "portal.invalidate", account: "acct_a", scopes: ["policy"] } as never); })); await settle();
   expect(on()).toBe("false");
 });
 

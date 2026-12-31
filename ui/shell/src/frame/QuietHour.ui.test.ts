@@ -30,7 +30,6 @@ const req = (id: string, over: Partial<ApprovalRequest> = {}): ApprovalRequest =
   status: "pending", limits: {}, createdAt: Date.now(), expiresAt: Date.now() + 3_600_000, routedTo: "shell", ...over,
 });
 let root: HTMLElement;
-const $ = (sel: string) => root.querySelector<HTMLElement>(sel);
 const byText = (text: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes(text));
 const press = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); for (let i = 0; i < 5; i++) await Promise.resolve(); }); };
 const draw = (node: ComponentChild) => act(() => { render(node, root); });

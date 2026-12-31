@@ -98,7 +98,8 @@ export function installPageBack(): () => void {
     if (ours || !open) return;
     const { by: from, view } = open;
     open = null;
-    const closed = last = { by: from, presses }, at = turn;
+    const closed = { by: from, presses }, at = turn;
+    last = closed;
     // After the press that closed it: that one may reach the menu before it is counted here.
     setTimeout(() => {
       closed.presses = presses;

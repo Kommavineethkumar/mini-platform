@@ -107,7 +107,7 @@ function spots(send: Send): Spot[] {
     const walk = (v: Val, path: string[], set: (n: Val) => void): void => {
       if (out.length > 200 || path.length > 8) return;
       if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") { const name = [...path].reverse().find((p) => !/^\d+$/.test(p)) ?? "value"; out.push({ where: `body.${path.join(".")}`, name, value: v, id: isId(String(v)), put: set }); return; }
-      if (Array.isArray(v)) v.slice(0, 20).forEach((x, i) => walk(x, [...path, String(i)], (n) => { v[i] = n; }));
+      if (Array.isArray(v)) v.slice(0, 20).forEach((x, i) => { walk(x, [...path, String(i)], (n) => { v[i] = n; }); });
       else if (v && typeof v === "object" && !isSlot(v)) for (const k of Object.keys(v)) if (!(g && !path.length && /^(?:query|operationName|extensions|id|doc_id)$/.test(k))) walk((v as Record<string, Val>)[k] as Val, [...path, k], (n) => { (v as Record<string, Val>)[k] = n; });
     };
     walk(b.value, [], (n) => { b.value = n; });
