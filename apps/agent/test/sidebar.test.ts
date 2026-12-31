@@ -84,6 +84,20 @@ describe("sidebar entries", () => {
     expect(row("running", { ...disk, paused: undefined, status: "waiting" } as never)).toMatchObject({ title: "Needs your approval", state: { agent: true, loading: false } });
     expect(row("interrupted")).toMatchObject({ title: "Interrupted", state: { loading: false, unread: true } });
   });
+  it("says that a chat needs you while the helper it waits on does, and stops saying so once that is answered", () => {
+    const now = Date.now();
+    const convs = [{ id: "c", title: "Chat", updatedAt: 1, lastRunId: "r", lastStatus: "running" }] as never;
+    const own = { id: "r", conversationId: "c", status: "running", origin: "ui", startedAt: now, resume: { heartbeatAt: now }, steps: [{ id: "d", kind: "tool", virtual: "delegate", subRunId: "h", status: "running", title: "Helper", startedAt: now }] };
+    const helper = { id: "h", conversationId: "c", parentRunId: "r", status: "waiting", startedAt: now, steps: [{ id: "w", kind: "tool", status: "waiting", request: "req", title: "Create a note", startedAt: now }] };
+    const rows = (h: object) => chatEntries(convs, undefined, "c", undefined, { r: own, h } as never);
+    expect(rows(helper)).toMatchObject([
+      { id: "c", state: { agent: true, unread: true } },
+      { id: "run:r", title: "Needs your approval", state: { agent: true, loading: false } },
+    ]);
+    const answered = rows({ ...helper, status: "running", steps: [{ ...helper.steps[0], status: "running" }] });
+    expect(answered).toMatchObject([{ state: { unread: false } }, { state: { loading: true } }]);
+    expect(answered[1]?.title).not.toBe("Needs your approval");
+  });
   it("rejects stale shell delete actions without deleting the chat", async () => {
     let action: ((event: { id: string; action: string }) => Promise<unknown>) | undefined;
     let removed = false;

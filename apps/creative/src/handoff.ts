@@ -7,6 +7,7 @@
 // Private state stays here: who voted for what, and people's names, are never sent. While the votes are hidden, no count and
 // no order made from them leaves Creative either: the cards go in the order they were written.
 import { readWorkBlueprint, WORK_BLUEPRINT_LIMITS, type BlueprintStage, type WorkBlueprint } from "@mini/sdk";
+import { cut as whole } from "./cut";
 import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind, type LaneView } from "./model";
 
 export const HANDOFF_KEY = "handoff";
@@ -30,7 +31,7 @@ const ID = /^[a-z0-9]{8,40}$/;
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
-export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+export const cut = (s: string, max: number): string => (s.length > max ? `${whole(s, max - 1).trimEnd()}…` : s);
 
 /** A new hand-off id: random, letters and digits only. */
 export function handoffId(random: () => number = Math.random): string {
@@ -115,7 +116,7 @@ export function leadFirst(kind: Kind, lanes: readonly LaneView[]): LaneView[] {
 
 export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; blueprint?: WorkBlueprint; back: SessionBack } }
 
-const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${text.slice(0, SEND_LIMITS.prefill - 1).trimEnd()}…` : text);
+const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${whole(text, SEND_LIMITS.prefill - 1).trimEnd()}…` : text);
 
 /**
  * "Make an app from this" for the whole session: a sentence, then each lane's cards as an outline, the lanes that say what to
@@ -244,7 +245,7 @@ export interface Begin { title: string; kind?: Kind }
 export function readBegin(params: unknown): Begin | null {
   const b = rec(rec(params)?.begin);
   if (!b) return null;
-  const title = typeof b.title === "string" ? line(b.title).slice(0, LIMITS.title).trimEnd() : "";
+  const title = typeof b.title === "string" ? whole(line(b.title), LIMITS.title).trimEnd() : "";
   return title || isKind(b.kind) ? { title, ...(isKind(b.kind) ? { kind: b.kind } : {}) } : null;
 }
 

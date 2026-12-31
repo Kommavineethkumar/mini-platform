@@ -10,6 +10,7 @@ import { Button, Icon, IconButton, Segmented, Sheet, Toggle, useLiveSession } fr
 import { mini, type LiveSession } from "@mini/sdk";
 import type { CardView, Entry, Item, Lane, Person } from "./model";
 import { oneLine } from "./model";
+import { roomNow } from "./roomClock";
 import type { Room } from "./rooms";
 import {
   askedOut, CALM_ID, CALM_TITLE, calmAny, calmCardId, calmLab, calmOf, calmPersonId, CLOSED_SUB, CLOSED_TITLE, effectCount, hiddenCard, hiddenText,
@@ -33,6 +34,8 @@ export type Away = "out" | "closed";
 
 export interface CalmState {
   calm: Calm;
+  /** A card's words, also of one that is hidden: the host's list of hidden cards says which is which. */
+  textOf: (card: string) => string | null;
   /** This person may use the tools: the lab is on, they can write, and they host the session (or hosted it last). */
   canCalm: boolean;
   /** The people whose reactions are left out of what the live session hears (calmLive.ts). */
@@ -96,13 +99,14 @@ export function useCalm({ room, entries, live, me, readOnly }: {
   }, [calm, canCalm]);
 
   const hide = useMemo(() => !canCalm ? undefined : (c: CardView) => {
-    write(calmCardId(c.id), hiddenCard(c.id, c.card, me, Date.now()));
+    write(calmCardId(c.id), hiddenCard(c.id, c.card, me, roomNow()));
     setSaid({ text: `Hid "${oneLine(c.card.text, 32)}" from everyone.`, undo: () => write(calmCardId(c.id), null), key: Date.now() });
   }, [canCalm, write, me]);
 
   const filter = useCallback(<T extends Item>(e: readonly Entry<T>[]) => withoutCalm(e, calm), [calm]);
   const clearSaid = useCallback(() => setSaid(null), []);
-  return { calm, canCalm, quiet, away, lockFor, hide, filter, said, clearSaid, write, failed };
+  const textOf = useCallback((id: string) => { const v = entries.find((e) => e.id === id)?.value; return v?.t === "card" ? v.text : null; }, [entries]);
+  return { calm, textOf, canCalm, quiet, away, lockFor, hide, filter, said, clearSaid, write, failed };
 }
 
 // ---------------------------------------------------------------- the host's chip
@@ -203,7 +207,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
   const { calm, write } = state;
   const [asking, setAsking] = useState<string | null>(null);
   const [allPeople, setAllPeople] = useState(false);
-  const now = () => Date.now();
+  const now = roomNow;
   const r = calm.room;
   const setRoom = (next: ReturnType<typeof roomWith>) => write(CALM_ID, roomEmpty(next) ? null : next);
   const others = (snap?.people ?? []).filter((p) => !p.me && !calm.people.get(p.id)?.out);
@@ -301,13 +305,17 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
           <section class="calm-sec" aria-label="Hidden cards">
             <h3>Hidden cards</h3>
             <ul class="calm-cards">
-              {[...calm.cards.values()].map((c) => (
-                <li key={c.card}>
-                  <Icon name="eyeoff" size={12} />
-                  <span class="calm-name muted">Hidden {timeAgo(c.at)}</span>
-                  <Button size="sm" kind="ghost" onClick={() => write(calmCardId(c.card), null)}>Show again</Button>
-                </li>
-              ))}
+              {[...calm.cards.values()].map((c) => {
+                const words = oneLine(state.textOf(c.card) ?? "", 60);
+                return (
+                  <li key={c.card}>
+                    <Icon name="eyeoff" size={12} />
+                    {words && <span class="calm-name">{words}</span>}
+                    <span class={words ? "muted" : "calm-name muted"}>Hidden {timeAgo(c.at)}</span>
+                    <Button size="sm" kind="ghost" label={words ? `Show again: ${words}` : undefined} onClick={() => write(calmCardId(c.card), null)}>Show again</Button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}
@@ -317,7 +325,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
 }
 
 const timeAgo = (at: number): string => {
-  const min = Math.round((Date.now() - at) / 60_000);
+  const min = Math.round((roomNow() - at) / 60_000);
   return min < 1 ? "just now" : min === 1 ? "a minute ago" : min < 60 ? `${min} minutes ago` : "a while ago";
 };
 

@@ -25,6 +25,22 @@ const add = (name: string, amount: number, x: Add = {}) => run("bills.add.v1", {
 const list = () => run("bills.list.v1", {});
 const names = async () => (await list()).bills.filter((b) => b.group !== "over").map((b) => b.name);
 
+describe("a next payment with an amount of its own", () => {
+  it("says the usual price beside it, and nothing when it is the usual one", async () => {
+    const { bill: { id } } = await add("Internet", 1000, { payMyself: true });
+    expect((await run("bills.bill.v1", { id })).usual).toBeUndefined();
+    await run("bills.paid.v1", { id, date: "2026-12-27", amount: 750, paid: false });
+    expect(await run("bills.bill.v1", { id })).toMatchObject({ bill: { amount: 750, perYear: 12000 }, usual: 1000 });
+    await run("bills.paid.v1", { id, date: "2026-12-27", paid: true });
+    expect((await run("bills.bill.v1", { id })).usual).toBeUndefined();
+  });
+  it("has no usual price when it changes each time", async () => {
+    const { bill: { id } } = await add("Water", 1000, { payMyself: true, changesEachTime: true });
+    await run("bills.paid.v1", { id, date: "2026-12-27", amount: 750, paid: false });
+    expect((await run("bills.bill.v1", { id })).usual).toBeUndefined();
+  });
+});
+
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
     expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((id) => id !== OFFER_CALL).sort());

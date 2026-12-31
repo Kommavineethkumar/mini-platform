@@ -74,6 +74,8 @@ describe("the other model it offers", () => {
     expect(at(failed(), { conv: { id: "c2" } })).toEqual([]);
     expect(at(failed({ parentRunId: "r0" }))).toEqual([]);
     expect(at(run({ error: "the model went away" }))).toEqual([]);
+    // The words say to choose another model, so one stands there to press.
+    expect(at(run({ error: "claude-opus-5-6 does not support tools" }))[0]).toBe("claude-sonnet-5-6");
     const r = waiting(), { c } = controller(r);
     c.canGoOnWith = () => false;
     expect(offersFor(r, c)).toEqual([]);

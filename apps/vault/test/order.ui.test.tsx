@@ -16,8 +16,12 @@ vi.mock("@mini/sdk", () => {
     vault: {
       listStatus: async () => ({ locked: false, items: mock.items }), health: async () => ({ locked: false, logins: [], reused: [] }), status: async () => ({ locked: false }), create: async () => ({}),
       delete: op("delete", (id: string) => { mock.items = mock.items.filter(i => i.id !== id); }),
-      deleteMany: op("deleteMany", (ids: string[]) => { mock.items = mock.items.filter(i => !ids.includes(i.id)); }),
+      deleteMany: op("deleteMany", (ids: string[]) => {
+        // As Mini does: all of them or none.
+        if (ids.some(id => !mock.items.some(i => i.id === id))) throw Object.assign(new Error("no such vault item"), { code: "not_found" });
+        mock.items = mock.items.filter(i => !ids.includes(i.id)); }),
       organise: op("organise", (ids: string[], c: { favourite?: boolean; addTags?: string[]; removeTags?: string[] }) => {
+        if (ids.some(id => !mock.items.some(i => i.id === id))) throw Object.assign(new Error("no such vault item"), { code: "not_found" });
         mock.items = mock.items.map(i => !ids.includes(i.id) ? i : { ...i, favourite: c.favourite ?? i.favourite, tags: [...new Set([...(i.tags ?? []).filter(t => !c.removeTags?.includes(t)), ...(c.addTags ?? [])])] });
         return { items: mock.items.filter(i => ids.includes(i.id)) };
       }),
@@ -141,4 +145,32 @@ it("tags, favourites and deletes several with one question and Undo", async () =
   await press("Delete"); await press("Delete 2 items");
   await act(async () => { vi.advanceTimersByTime(10_001); }); await flush();
   expect([made("deleteMany"), names()]).toEqual([[[["i0", "i1"]]], ["Cat", "Dog"]]);
+});
+
+it("deletes the rest of a selection when one of them was deleted somewhere else first", async () => {
+  await start();
+  await click("Ant", { ctrlKey: true }); await click("Bee", { ctrlKey: true }); await click("Cat", { ctrlKey: true });
+  await press("Delete"); await press("Delete 3 items");
+  mock.items = mock.items.filter(i => i.id !== "i1");
+  await press("Delete now");
+  expect(mock.items.map(i => i.name)).toEqual(["Dog"]);
+  expect([names(), host.querySelector(".mini-banner")]).toEqual([["Dog"], null]);
+});
+
+it("changes and undoes the rest of a selection when one of them was deleted somewhere else, and says so of the only one", async () => {
+  await start();
+  await click("Ant", { ctrlKey: true }); await click("Bee", { ctrlKey: true }); await click("Cat", { ctrlKey: true });
+  mock.items = mock.items.filter(i => i.id !== "i1");
+  await press("Favourite");
+  expect(mock.items.map(i => [i.name, !!i.favourite])).toEqual([["Ant", true], ["Cat", true], ["Dog", false]]);
+  expect(names()).toEqual(["Ant", "Cat", "Dog"]);
+  mock.items = mock.items.filter(i => i.id !== "i0");
+  await press("Undo");
+  expect(mock.items.map(i => [i.name, !!i.favourite])).toEqual([["Cat", false], ["Dog", false]]);
+  expect([names(), host.querySelector(".mini-banner")]).toEqual([["Cat", "Dog"], null]);
+  await key("Cat", "Escape");
+  await click("Cat"); mock.items = mock.items.filter(i => i.id !== "i2");
+  await press("Favourite");
+  expect(host.querySelector(".mini-banner")?.textContent).toContain("deleted somewhere else");
+  expect([names(), host.querySelector(".detail")]).toEqual([["Dog"], null]);
 });

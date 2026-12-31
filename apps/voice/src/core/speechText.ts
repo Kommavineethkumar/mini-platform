@@ -3,6 +3,10 @@
 /** About three quarters of a minute of speech: what is read out of an answer the person also has in front of them. */
 export const READ_OUT_MAX = 700;
 
+/** Marks that no address has in it: in Chinese the sentence goes on right behind one, with no space. Without its brackets, for a pattern. */
+export const NOT_IN_URL = "，。；：！？、（）【】《》「」『』“”‘’।॥";
+const URLS = new RegExp(`https?:\\/\\/[^\\s${NOT_IN_URL}]+`, "g");
+
 /** Plain spoken text from markdown-ish input. */
 export function toSpeakable(input: string, maxChars = 1200): string {
   let t = input
@@ -10,7 +14,7 @@ export function toSpeakable(input: string, maxChars = 1200): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\((?:[^)]*)\)/g, "$1")
-    .replace(/https?:\/\/\S+/g, " link ")
+    .replace(URLS, " link ")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*+]\s+/gm, "")
     .replace(/^\s*\d+[.)]\s+/gm, "")
@@ -21,8 +25,10 @@ export function toSpeakable(input: string, maxChars = 1200): string {
     .trim();
   if (t.length > maxChars) {
     const cut = t.slice(0, whole(t, maxChars));
-    const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-    t = `${(end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")).replace(/\.$/, "")}…`;
+    const end = Math.max(...[". ", "? ", "! ", "。", "？", "！", "।"].map((c) => cut.lastIndexOf(c)));
+    // A text without spaces may have its last one near the start: cut there, next to nothing would be read.
+    const space = cut.search(/\s+\S*$/);
+    t = `${(end > maxChars * 0.5 ? cut.slice(0, end + 1) : space > maxChars * 0.5 ? cut.slice(0, space) : cut).replace(/[.。।]$/, "")}…`;
   }
   return t;
 }

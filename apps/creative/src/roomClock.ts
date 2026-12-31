@@ -7,7 +7,7 @@
 // - a change that is here was taken before now, so a clock that is behind that time is behind by at least as much;
 // - a change of this person's own was taken after they made it, so a clock ahead of that is ahead by at least as much.
 // With no proof, and in a personal workspace, it is this computer's time.
-import { useMemo } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 
 /** An entry as the clock hears it: when the portal took it, or here still `pending` on its way there. */
 interface Heard { id: string; at?: number; seq?: number; by?: string; pending?: boolean }
@@ -69,4 +69,19 @@ export function useRoomClock(room: { readonly scope: { readonly kind: string }; 
   useMemo(() => clock.leave(), [room]);
   useMemo(() => { if (team) clock.hear(entries, me); }, [room, entries]);
   useMemo(() => { if (team) clock.hear(room.entries(), me); }, [room, saved]);
+}
+
+/** The longest a stage's timer sleeps before it looks at the room's clock again: that clock can be put right while it sleeps. */
+const LOOK_MS = 15_000;
+/** Draws the caller again once the room's clock reaches `next`, and not before: a start or an end is then met on every screen, also on
+ *  one that learned how far off its clock is after it began to wait. */
+export function useRoomTime(next: number | null): void {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (next === null) return;
+    let t: ReturnType<typeof setTimeout>;
+    const wait = () => { t = setTimeout(() => (roomNow() < next ? wait() : tick((n) => n + 1)), Math.min(LOOK_MS, Math.max(0, next - roomNow()) + 20)); };
+    wait();
+    return () => clearTimeout(t);
+  }, [next]);
 }

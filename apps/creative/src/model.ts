@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { isSizeKind, sizePlaceProblem, sizeProblem, type SizeItem } from "./sizeItems";
+import { cut } from "./cut";
 import { detailPlaceProblem, detailProblem, type DetailItem } from "./detailItems";
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
@@ -677,7 +678,7 @@ export function listedFields(o: Opening): Omit<Opening, "session" | "host" | "in
  */
 export function parseParams(params: unknown): Opening | null {
   if (!isRecord(params) || typeof params.session !== "string" || !SESSION_ID.test(params.session)) return null;
-  const title = typeof params.title === "string" ? params.title.trim().slice(0, LIMITS.title) : "";
+  const title = typeof params.title === "string" ? cut(params.title.trim(), LIMITS.title) : "";
   const out: Opening = { session: params.session, title: title || "Untitled session", kind: isKind(params.kind) ? params.kind : "meeting" };
   if (isTime(params.starts) && isTime(params.ends) && params.ends > params.starts) { out.starts = params.starts; out.ends = params.ends; }
   const invite = inviteOf(params);
@@ -1058,12 +1059,49 @@ export function votesLeft(board: Board, rules: VoteRules): number | null {
   return rules.votes > 0 ? Math.max(0, rules.votes - votesUsed(board)) : null;
 }
 
+/** How many votes each person has on the cards that are there now, by their id. */
+export function votesGiven(entries: Iterable<Entry<Item>>): Map<string, number> {
+  const cards = new Set<string>(), votes: Vote[] = [], seen = new Set<string>(), given = new Map<string, number>();
+  for (const e of entries) {
+    if (itemProblem(e.value) !== null) continue;
+    if (e.value.t === "card") cards.add(e.id); else if (e.value.t === "vote") votes.push(e.value);
+  }
+  for (const v of votes.sort((a, b) => a.at - b.at)) {
+    const key = voteId(v.card, v.by.id);
+    if (!cards.has(v.card) || seen.has(key)) continue;
+    seen.add(key);
+    given.set(v.by.id, (given.get(v.by.id) ?? 0) + (v.n ?? 1));
+  }
+  return given;
+}
+
+/**
+ * What an Undo may put back of what a step took away: everything but a vote its person has given to another card since, which would
+ * leave them with more votes than the limit. `before` is what each had given when the step was made: someone who was over the
+ * limit already, as after it was lowered, gets back what they had.
+ */
+export function votesThatFit<E extends { id: string; value: Item }>(back: readonly E[], entries: Iterable<Entry<Item>>, before: ReadonlyMap<string, number>, limit: number): E[] {
+  if (limit === 0) return [...back];
+  const given = votesGiven(entries);
+  return back.filter(({ value: v }) => {
+    if (v.t !== "vote") return true;
+    const now = (given.get(v.by.id) ?? 0) + (v.n ?? 1);
+    if (now > Math.max(limit, before.get(v.by.id) ?? 0)) return false;
+    given.set(v.by.id, now);
+    return true;
+  });
+}
+
 /** "2 votes left", "1 vote left", "No votes left", in plain words for the line near the cards. */
 export const votesLeftText = (n: number): string => n === 0 ? "No votes left" : n === 1 ? "1 vote left" : `${n} votes left`;
 
 /** The line said when someone with no votes left presses a vote: why, and what they can do, never blaming. */
-export const spentText = (budget: number): string =>
-  `You have used all ${budget === 1 ? "your vote" : `${budget} of your votes`}. Take one back to vote for another card.`;
+export const spentText = (budget: number, used = budget): string => used > budget
+  ? `The limit is ${budget === 1 ? "1 vote" : `${budget} votes`} each and you have given ${used}. Take ${used - budget + 1} back to vote for another card.`
+  : `You have used all ${budget === 1 ? "your vote" : `${budget} of your votes`}. Take one back to vote for another card.`;
+
+/** The line near the cards for someone who has given more votes than the limit, as after it was lowered or votes given offline came in. */
+export const overLimitText = (over: number): string => `${over === 1 ? "1 vote" : `${over} votes`} over the limit`;
 
 /** The words of a vote limit, for the session's menu: "No vote limit", "3 votes each". */
 export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n === 1 ? "1 vote each" : `${n} votes each`;

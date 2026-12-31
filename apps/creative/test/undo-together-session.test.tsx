@@ -161,4 +161,22 @@ describe("Undo together in a session", () => {
     expect(text("c1")).toBe("Hack week");
     expect(room.list.some((r) => r.id === "sh:c1")).toBe(false);
   });
+
+  it("puts a removed card back with the answers and stickers people gave it", async () => {
+    const room = await open({ labsUndoTogether: true });
+    const answer = { id: "a:c1:asha", value: { t: "answer", card: "c1", text: "In March, I think", by: { id: "asha", name: "Asha" }, at: 20 } };
+    const sticker = { id: "k:c1:asha:star", value: { t: "sticker", card: "c1", kind: "star", x: 0.5, y: 0.5, tilt: 3, by: { id: "asha", name: "Asha" }, at: 21 } };
+    await act(async () => { room.theirs([{ op: "set", ...answer }, { op: "set", ...sticker }], asha); });
+    const c1 = root.querySelector<HTMLElement>('.card[data-card="c1"]');
+    await act(async () => { c1?.focus(); c1?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); await Promise.resolve(); });
+    expect(text("c1")).toBeUndefined();
+    expect(room.list.some((r) => r.id === answer.id)).toBe(false);
+    await openMore();
+    await act(() => { menuItem("Changes")?.click(); });
+    const put = [...document.querySelectorAll<HTMLButtonElement>(".history-shelf button")].find((b) => b.textContent?.includes("Put back"));
+    await act(async () => { put?.click(); await Promise.resolve(); });
+    expect(text("c1")).toBe("Hack week");
+    expect(text(answer.id)).toBe("In March, I think");
+    expect(room.list.find((r) => r.id === sticker.id)?.value).toEqual(sticker.value);
+  });
 });

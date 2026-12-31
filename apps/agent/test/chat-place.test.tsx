@@ -215,6 +215,17 @@ describe("keeping and going back to a spot", () => {
     expect((kv.data.get(CHAT_PLACES_KEY) as { spots: unknown[] }).spots).toEqual([]);
   });
 
+  it("keeps the spot another window remembered meanwhile", async () => {
+    const data = new Map<string, unknown>();
+    const kv = { get: async (k: string) => structuredClone(data.get(k)), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)) };
+    const here = new ChatPlacesStore(kv), there = new ChatPlacesStore(kv);
+    await Promise.all([here.load(), there.load()]);
+    await here.change((p) => withSpot(p, "a", spot("m1")));
+    await there.change((p) => withSpot(p, "b", spot("m2")));
+    expect(readChatPlaces(data.get(CHAT_PLACES_KEY)).spots.map((e) => e.conv)).toEqual(["a", "b"]);
+    expect(there.places.spots.map((e) => e.conv)).toEqual(["a", "b"]);
+  });
+
   it("does not replace saved places when Remember this spot encounters an unreadable store", async () => {
     const ids = ["u1", "r1", "u2"];
     const { c, kv, toasts } = fakeController(ids);

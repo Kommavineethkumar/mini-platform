@@ -241,6 +241,12 @@ describe("resilience", () => {
     expect(classifyError({ code: "upstream_error", message: "Rate limited" })).toBe("rate_limit");
     expect(classifyError(new Error("prompt is too long: 210000 tokens > 200000 maximum"))).toBe("context_overflow");
     expect(classifyError({ code: "context_length_exceeded" })).toBe("context_overflow");
+    // Google, llama.cpp, vLLM, and a request that alone is over an account's limit by the minute: no wait lifts any of them.
+    expect(classifyError({ status: 400, message: "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)." })).toBe("context_overflow");
+    expect(classifyError({ status: 400, message: "the request exceeds the available context size, try increasing it" })).toBe("context_overflow");
+    expect(classifyError({ status: 429, message: "Request too large for gpt-5 on tokens per min (TPM): Limit 30000, Requested 50000." })).toBe("context_overflow");
+    expect(classifyError({ status: 429, message: "Rate limit reached for gpt-5 on tokens per min (TPM): Limit 30000, Used 29000, Requested 2000." })).toBe("rate_limit");
+    expect(classifyError(new Error("This took too long."))).not.toBe("context_overflow");
     expect(classifyError({ status: 401, message: "nope" })).toBe("auth");
     expect(classifyError("Unauthorized")).toBe("auth");
     expect(classifyError({ code: "invalid_input", message: "bad" })).toBe("invalid");
@@ -919,6 +925,13 @@ describe("loop: settling, retries, fallback and loop detection", () => {
     expect(p.requests).toHaveLength(3);
     expect(r.conversation.compactions).toBe(1);
     expect(r.run.attempts).toMatchObject([{ errorClass: "context_overflow" }, { compacted: true }]);
+  });
+
+  it.each(["The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", "Request too large for gpt-5 on tokens per min (TPM): Limit 30000, Requested 50000."])("makes room when the service says it in other words: %s", async (words) => {
+    const p = new FakePlatform({ script: [() => { throw Object.assign(new Error(words), { code: "upstream_error", detail: { status: words.startsWith("Req") ? 429 : 400, attempts: 1 } }); }, [text("Summary of before."), done()], [text("Answer."), done()]] });
+    await new AgentStore(p.store).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history: [{ role: "user", content: "old question" }, { role: "assistant", content: "old answer" }] });
+    const r = await runTurn(p, { conversationId: "c1", text: "new question", options: opts() });
+    expect([r.run.status, r.conversation.compactions, p.requests.length]).toEqual(["done", 1, 3]);
   });
 
   it("does not retry an overflow in a fresh chat with nothing to compact", async () => {

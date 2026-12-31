@@ -1,7 +1,7 @@
 // One client: which names are theirs, what they owe, how long they take to pay and what was invoiced. An invoice keeps the name it was
 // written with, so a client who is called something else now is known by the names they had before (`Client.before`). Pure.
 import { daysBetween, yearOf } from "./days";
-import { byUrgency, type Client, lastPaid, type Party, type Row, stateOf } from "./invoice";
+import { byUrgency, type Client, lastPaid, matcher, type Party, type Row, stateOf } from "./invoice";
 import { numberKey } from "./numbers";
 
 /** The same client however the name is typed: "lindgren " is "Lindgren". */
@@ -20,6 +20,19 @@ export function whoIs(name: string, clients: readonly Client[], spelled: readonl
   // A name that somebody else has now is that client's, whoever had it before.
   if (kept) { const mine = clients.indexOf(kept); return { name: kept.name, kept, has: (n) => !!nameKey(n) && keptAt(clients, n) === mine }; }
   return { name: spelled.find((n) => nameKey(n) === key) ?? name.trim(), has: (n) => nameKey(n) === key };
+}
+
+/** As `matcher`, and an invoice is also found by the other names of its client: the one they have now and those they had before. */
+export function finder(query: string, clients: readonly Client[]): ReturnType<typeof matcher> {
+  const fits = matcher(query), known = new Map<string, string>();
+  const names = (name: string): string => {
+    const had = known.get(name);
+    if (had !== undefined) return had;
+    const at = nameKey(name) ? keptAt(clients, name) : -1, c = clients[at], all = c ? [name, ...[c.name, ...c.before ?? []].filter((n) => nameKey(n) !== nameKey(name) && keptAt(clients, n) === at)].join(" ") : name;
+    known.set(name, all);
+    return all;
+  };
+  return (r) => fits({ ...r, client: names(r.client) });
 }
 
 /** The kept client with other details. The name they had goes with them, so what was written before is still theirs. */

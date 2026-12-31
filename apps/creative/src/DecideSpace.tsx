@@ -70,13 +70,18 @@ export function DecideSpace({ room, entries, me, runs, readonly, cards, shortlis
     if (current && !current.value.done && hidden.has(current.id)) { setHidden((h) => without(h, current.id)); return; }
     if (!readonly) setStarting(true);
   }, [ask, current, hidden, readonly]);
-  const fail = (what: string) => (e: unknown) => setError(`${what}: ${explain(e)}`);
+  // A question that did not go through comes back with its words and cards, to put again as the same one.
+  const [unsent, setUnsent] = useState<Unsent | null>(null);
   const start = (q: string, picked: readonly string[]) => {
     const choices = picked.map((id) => ({ card: id, text: textOf(id) ?? "" }));
-    const id = decisionId(newKey(Date.now(), Math.random()));
+    const id = unsent?.id ?? decisionId(newKey(Date.now(), Math.random()));
     setStarting(false);
+    setUnsent(null);
     setError(null);
-    room.update(id, newDecision(q, choices, me, Date.now())).then(() => setSaid(`Weighing up: ${oneLine(q || DEFAULT_QUESTION, 80)}`), fail("Couldn't put the question"));
+    room.update(id, newDecision(q, choices, me, Date.now())).then(() => setSaid(`Weighing up: ${oneLine(q || DEFAULT_QUESTION, 80)}`), (e: unknown) => {
+      setUnsent({ id, q, picked, problem: `Couldn't put the question: ${explain(e)}` });
+      setStarting(true);
+    });
   };
   const open = view && current && !hidden.has(current.id);
   return (
@@ -93,7 +98,7 @@ export function DecideSpace({ room, entries, me, runs, readonly, cards, shortlis
         </div>
       )}
       {error && <p class="dz-error" role="alert">{error}</p>}
-      {starting && <DecideStart cards={cards} shortlist={shortlist} onCancel={() => setStarting(false)} onStart={start} />}
+      {starting && <DecideStart key={unsent?.id} cards={cards} shortlist={shortlist} unsent={unsent ?? undefined} onCancel={() => { setStarting(false); setUnsent(null); }} onStart={start} />}
       <span class="sr-only" role="status">{said}</span>
     </>
   );
@@ -101,15 +106,21 @@ export function DecideSpace({ room, entries, me, runs, readonly, cards, shortlis
 
 const without = (s: ReadonlySet<string>, id: string): Set<string> => { const n = new Set(s); n.delete(id); return n; };
 
+/** A question that could not be put: what was written and picked, and why. */
+interface Unsent { id: string; q: string; picked: readonly string[]; problem: string }
+
 /** Put a question: what is being decided and which two to six cards it is between. */
-export function DecideStart({ cards, shortlist, onCancel, onStart }: {
-  cards: readonly DecideCard[]; shortlist: readonly string[]; onCancel: () => void; onStart: (q: string, picked: string[]) => void;
+export function DecideStart({ cards, shortlist, unsent, onCancel, onStart }: {
+  cards: readonly DecideCard[]; shortlist: readonly string[]; unsent?: Unsent; onCancel: () => void; onStart: (q: string, picked: string[]) => void;
 }) {
-  const [q, setQ] = useState("");
-  const [picked, setPicked] = useState<string[]>(() => {
+  const [q, setQ] = useState(unsent?.q ?? "");
+  const [chosen, setPicked] = useState<string[]>(() => {
+    if (unsent) return [...unsent.picked];
     const ids = shortlist.filter((id) => cards.some((c) => c.id === id));
     return ids.length >= DECIDE_LIMITS.minChoices && ids.length <= DECIDE_LIMITS.maxChoices ? ids : [];
   });
+  // A picked card that somebody deletes in the meantime is no choice any more.
+  const picked = chosen.filter((id) => cards.some((c) => c.id === id));
   const lanes = useMemo(() => {
     const out = new Map<string, DecideCard[]>();
     for (const c of cards) { const l = out.get(c.lane) ?? []; l.push(c); out.set(c.lane, l); }
@@ -123,6 +134,7 @@ export function DecideStart({ cards, shortlist, onCancel, onStart }: {
   return (
     <Dialog title="Weigh up a choice" sub="Everyone can give reasons and place each choice on a square, then you decide together." onClose={onCancel} width={520}
       footer={<><span class="dz-count" aria-live="polite">{count}</span><Button onClick={onCancel}>Cancel</Button><Button kind="primary" disabled={!ok} onClick={go}>Start</Button></>}>
+      {unsent && <p class="dz-error" role="alert">{unsent.problem}</p>}
       <Field label="What are you deciding?" value={q} onInput={(v) => setQ(v.slice(0, DECIDE_LIMITS.question))} placeholder={DEFAULT_QUESTION} autoFocus onEnter={go} />
       <fieldset class="dz-pick" aria-label="Cards to choose between">
         {lanes.map(([lane, list]) => (

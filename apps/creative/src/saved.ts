@@ -5,6 +5,7 @@
 // and show on a "Made here" shelf at the top of the gallery, each with who made it. Starting one works exactly as a
 // ready-made template does. A session whose lanes people changed keeps them in its template (laneShape.ts). Like everything a room holds, a saved template is checked key by key before it is kept.
 import type { MiniCollab } from "@mini/sdk";
+import { cut } from "./cut";
 import { LIMITS_TPL, type Guide, type Step, isStep } from "./guide";
 import { isNamed, isShape, shapeLanes, type ShapeLane } from "./laneShape";
 import { KINDS, LANES, LIMITS, type Card, type Entry, type Kind, type Person } from "./model";
@@ -156,14 +157,14 @@ export interface SaveChoice {
 }
 
 /** The line a template gets when the person writes none. */
-export const lineFor = (title: string): string => `Made from “${title.trim()}”.`.slice(0, LIMITS_TPL.line);
+export const lineFor = (title: string): string => cut(`Made from “${title.trim()}”.`, LIMITS_TPL.line);
 
 /** The room entry for a choice, trimmed to the limits; null with the reason when it still cannot be kept. */
 export function savedOf(c: SaveChoice, by: Person, now: number): { entry: SavedTemplate | null; problem: string | null } {
   const entry: SavedTemplate = {
     t: "template",
-    name: c.name.trim().slice(0, LIMITS_TPL.name),
-    line: (c.line.trim() || lineFor(c.name)).slice(0, LIMITS_TPL.line),
+    name: cut(c.name.trim(), LIMITS_TPL.name),
+    line: cut(c.line.trim() || lineFor(c.name), LIMITS_TPL.line),
     kind: c.kind,
     moment: c.moment,
     ...(c.lanes ? { lanes: c.lanes.map((l) => ({ ...l })) } : {}),

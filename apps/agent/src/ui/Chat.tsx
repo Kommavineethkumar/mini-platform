@@ -56,7 +56,7 @@ import { workingSetupOf } from "../core/setups";
 import { useSide } from "./work/deck/side";
 import { RuleOffer } from "./RuleOffer";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
-import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
+import { LATEST, THREAD_WINDOW_AT, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
 import { openFindInChat, threadTexts } from "./FindInChat";
@@ -673,7 +673,16 @@ export function Chat({ c }: { c: Controller }) {
   const tick = conv
     ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
     : "";
-  const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
+  const asked = conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0;
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, asked);
+  // A message of the person's own takes them to the end, and the earlier ones they had read back to are put away again: left
+  // mounted, every one of them was drawn again as the answer streamed.
+  const askedWas = useRef({ convId, asked });
+  useLayoutEffect(() => {
+    const sent = askedWas.current.convId === convId && asked === askedWas.current.asked + 1;
+    askedWas.current = { convId, asked };
+    if (sent && count > THREAD_WINDOW_AT) setEarlier({ at: LATEST });
+  }, [convId, asked]);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   /** The message the keyboard goes on to when the button it is on ("Show earlier messages") leaves with the last of them. */

@@ -7,10 +7,10 @@ import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDat
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, asStored, toPay, toStore, unreadable,
+  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, nextPayment, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, asStored, termNow, toPay, toStore, unreadable,
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
-import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { addDays, compareDays, dateText, dayOfMonth, daysBetween, isDay, lastDayOf, localDay, monthOf, whenText } from "./days";
 import { type DueDays, dueBetween } from "./dueDays";
 import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
@@ -38,13 +38,20 @@ import { follow, putBack, putThere, readSpent, SPENT, type SpendingState, stateO
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 /** `spending`: what became of the entries in Spending, when there were any to follow the change. */
 interface Changed { bill: BillOut; message: string; spending?: string; undo: Undo }
+/** What the next payment differs from. */
+interface Usual {
+  /** The day of the month it is paid on, while the next one is in a month too short for it. */
+  usualDay?: number;
+  /** The usual price, while the next payment, or the oldest that waits, has another amount of its own. */
+  usual?: number;
+}
 interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
 export type Actions = FileActions & {
   "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[]; count: number; text: string } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
-  "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
+  "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage & Usual };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
   "bills.payments.v1": { input: { from: string; to: string; byDueDay?: boolean }; output: PaymentsOut & Partial<DueDays> };
   "bills.payday.v1": { input: Record<string, never>; output: PaydayOut };
@@ -164,6 +171,14 @@ const teamHere = (ctx: WorkerCtx, day: string) => readHere<Value>(ctx, ROOM, ent
 /** Beside the person's own bills. A copy that can not be read must not take those away. */
 const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await teamHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 /** "₹499 every month, next in 3 days, 27 Dec." */
+function usual(b: Bill, cash: Cash, day: string): Usual {
+  const at = toPay(b, day)[0] ?? nextPayment(b, day);
+  if (!at) return {};
+  const term = termNow(b, at.date), on = term.day ?? dayOfMonth(term.start);
+  // One on the 31st is on the last day of every month, which the bill says itself.
+  const short = (term.unit === "month" || term.unit === "year") && on < 31 && on > dayOfMonth(at.date) && at.date === lastDayOf(monthOf(at.date));
+  return term.once ? {} : { ...(short ? { usualDay: on } : {}), ...(!b.varies && at.amount !== term.amount ? { usual: toDecimal(term.amount, cash) } : {}) };
+}
 function sentence(b: BillOut, cash: Cash): string {
   const stands = b.waiting ? b.when : b.next ? `next ${b.when}` : b.when;
   return `${sayIn(cash)(b.amount, b.changesEachTime)} ${b.howOften}${stands ? `, ${stands}` : ""}.`;
@@ -222,7 +237,7 @@ export default defineWorker<Actions & OffersData>({
   async "bills.bill.v1"(input, ctx) {
     const { bills, cash } = await readAll(ctx), day = today(), b = input?.id ? bills.find((x) => x.id === input.id) : findByName(bills, input?.name);
     if (!b) throw notThere();
-    return { bill: billOut(b, cash, day), ...billPage(b, cash, day, readSpent((await values(ctx, [SPENT + b.id]))[SPENT + b.id]).done) };
+    return { bill: billOut(b, cash, day), ...billPage(b, cash, day, readSpent((await values(ctx, [SPENT + b.id]))[SPENT + b.id]).done), ...usual(b, cash, day) };
   },
 
   async "bills.year.v1"(_input, ctx) {

@@ -301,6 +301,15 @@ it("deletes the copy once the login has the password, and only then", async () =
   expect(names()).not.toContain(KEPT);
 });
 
+it("does not call the copy still there when the person deleted it somewhere else first", async () => {
+  await copied();
+  mock.remove.mockImplementation(async (id: string) => { if (!mock.items.some(i => i.id === id)) throw Object.assign(new Error("no such vault item"), { code: "not_found" }); mock.items = mock.items.filter(i => i.id !== id); return { ok: true, id }; });
+  mock.items = mock.items.filter(i => i.name !== KEPT); // in Settings, once it was pasted
+  await press("Save new password");
+  expect(text()).toContain("Vault now holds the new password for Pear Mail.");
+  expect([alert(), find("Delete the extra copy")]).toEqual(["", undefined]);
+});
+
 it("says plainly that the copy is still there when Mini does not allow its deletion, and where to delete it", async () => {
   await copied();
   mock.remove.mockRejectedValueOnce(denied());

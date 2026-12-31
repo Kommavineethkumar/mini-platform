@@ -13,6 +13,7 @@
 // Nothing here writes to the room except the round's own end (through round.ts's shape); the rest is presence and display.
 import { ALIKE, likeness, themeName, wordsOf } from "./helper";
 import type { Entry, Item, Person } from "./model";
+import { writtenAt } from "./roomTime";
 import type { Round } from "./round";
 
 /** Creative's own Labs switch, in its manifest (default off). It adds to the Writing round, which must be on too. */
@@ -130,12 +131,14 @@ export function echoesOf(entries: Iterable<Entry<Item>>, r: Round, max = 3): Ech
   const cards: { id: string; who: string; name: string; words: Map<string, string>; at: number }[] = [];
   for (const e of entries) {
     const v = e.value;
-    if (v.t !== "card" || v.at < r.starts || v.at >= r.ends) continue;
+    if (v.t !== "card") continue;
+    const at = writtenAt(v.at, e.at);
+    if (at < r.starts || at >= r.ends) continue;
     // A person's card, or one written with names off (an anonymous card is a person's too); never a card an app wrote.
     if (v.by === undefined && (v as { anon?: unknown }).anon !== true) continue;
     const words = wordsOf(v.text);
     if (words.size === 0) continue;
-    cards.push({ id: e.id, who: v.by?.id ?? `anon:${e.id}`, name: v.by?.name ?? "", words, at: v.at });
+    cards.push({ id: e.id, who: v.by?.id ?? `anon:${e.id}`, name: v.by?.name ?? "", words, at });
   }
   cards.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   const parent = cards.map((_, i) => i);

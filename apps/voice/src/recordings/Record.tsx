@@ -61,7 +61,8 @@ export function RecordCard({ v, rec, sentTo, first, onOpen }: { v: VoiceView; re
     const id = now.id, ok = await rec.ask(op);
     setBusy(false);
     if (!ok) mini.ui.toastError("Voice did not answer. Try again in a moment.");
-    else if (op === "stop" && id) onOpen(id);
+    // When the end of it was lost, or all of it, that is said here, above the list it is in.
+    else if (op === "stop" && id && !(typeof ok === "object" && (ok.why || ok.problem))) onOpen(id);
   };
   const live = now.phase !== "off";
   // The button that was pressed goes, and the keyboard goes to the one in its place.

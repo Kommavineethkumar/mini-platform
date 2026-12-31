@@ -18,6 +18,7 @@ import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
 import { RunBody, StatusPill } from "./parts";
+import { failureLine } from "./runFailure";
 import { RunAnnouncer } from "./RunAnnouncer";
 import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
@@ -237,7 +238,7 @@ function CircuitAlert({ c, s, conv }: { c: Controller; s: UiState; conv: Convers
   return (
     <div class="bs-circuit bs-wide" role="alert">
       <div class="br-title"><Icon name="warn" size={14} />{conv.title} stopped running by itself</div>
-      <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stampText(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
+      <div class="br-body">{(h.circuitReason && failureLine(h.circuitReason)) || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stampText(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
       <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Let it run again"}</Button></div>
       {note && <div class="muted" role="status">{note}</div>}
     </div>
@@ -262,7 +263,7 @@ function HealthCard({ conv }: { conv: Conversation }) {
       <dl class="bs-health-strip">
         {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
-      {h?.lastRunAt ? <div class="hint">Last run {stampText(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${h.lastError.slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
+      {h?.lastRunAt ? <div class="hint">Last run {stampText(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${failureLine(h.lastError).slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
       {quiet && <div class="bs-quiet"><Icon name="check" size={12} />{quiet}</div>}
     </section>
   );

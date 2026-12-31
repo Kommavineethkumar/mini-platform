@@ -23,6 +23,8 @@ function toBase64(bytes: Uint8Array): string {
 export async function openCapture(deviceId: string): Promise<MicCapture> {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("This browser cannot record audio."), { name: "NotSupportedError" });
   const stream = await openStream(deviceId);
+  // Unplugged, or taken away in the system's settings. Letting go of it here does not say so.
+  const onLost = (fn: () => void) => { for (const t of stream.getAudioTracks()) t.addEventListener("ended", fn, { once: true }); };
   const release = (ctx?: AudioContext) => { try { void ctx?.close(); } catch { /* closed */ } stream.getTracks().forEach((t) => { t.enabled = false; t.stop(); }); };
   let ctx: AudioContext | undefined;
   try {
@@ -46,7 +48,7 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
       const end = () => { if (!over) { over = true; listening.stop(); release(ctx); } };
       const cut = async () => { const { bytes, mime } = await fileOf(await listening.cut()); return { audio: toBase64(bytes), mime }; };
       return {
-        mime: "audio/ogg;codecs=opus", level, cut, abort: end,
+        mime: "audio/ogg;codecs=opus", level, cut, abort: end, onLost,
         async finish() {
           // Heard to the end first; the microphone does not wait for the file to be written.
           const samples = await listening.cut();
@@ -76,6 +78,7 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
     return {
       mime: type,
       level,
+      onLost,
       async finish() {
         const clip = clipOf(now);
         await clip.catch(() => {});

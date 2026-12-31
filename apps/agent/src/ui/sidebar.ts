@@ -13,6 +13,7 @@ import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../cor
 import { fileElsewhere } from "../core/worksIn";
 import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
+import { shownRunStatus } from "./childRequests";
 import { openInEditor } from "./common";
 import { gravityLab } from "./gravity";
 import { gitRenames } from "./kinGitMoves";
@@ -44,9 +45,10 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
-    // The chat's kept status says how its run began and ended; that it waits for the person, the run itself says.
+    // The chat's kept status says how its run began and ended; that it waits for the person, the run itself says, or the
+    // helper it waits on (`shownRunStatus`), as the chat's own row in the Agent does.
     const own = c.lastRunId ? runs?.[c.lastRunId] : undefined;
-    const waits = c.lastStatus === "waiting" || (going && own?.conversationId === c.id && own.status === "waiting");
+    const waits = c.lastStatus === "waiting" || (going && own?.conversationId === c.id && shownRunStatus({ runs: (runs ?? {}) as Record<string, Run>, sessions: isRunning(c.id) ? { [c.id]: { running: true, runId: own.id, queue: [] } } : {} }, own) === "waiting");
     // A run that failed while nobody looked says so until its chat is opened; the dot alone read as an answer to come back to.
     const failed = c.lastStatus === "error" && !going && !!c.unread && c.id !== openId;
     const original = c.forkOf?.conversationId;
