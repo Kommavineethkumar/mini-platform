@@ -1010,6 +1010,16 @@ async fn host_watches_take_none_of_an_apps_own() {
     }
 }
 
+#[tokio::test]
+async fn an_id_from_an_earlier_run_of_mini_names_no_watch_of_this_one() {
+    let f = fx();
+    let id = f.call("watch", json!({"path": "."})).await.unwrap()["watchId"].as_str().unwrap().to_string();
+    // The first ids of a run begin at the time it started, not at 1 again.
+    assert!(id.strip_prefix("fsw_").unwrap().parse::<u64>().unwrap() > 1_700_000_000_000, "{id}");
+    assert_eq!(f.call("unwatch", json!({"watchId": "fsw_1"})).await.unwrap()["stopped"], false);
+    assert_eq!(f.call("unwatch", json!({"watchId": id})).await.unwrap()["stopped"], true);
+}
+
 #[test]
 fn a_folder_to_watch_follows_the_grant_and_says_where_it_is() {
     let f = fx();
