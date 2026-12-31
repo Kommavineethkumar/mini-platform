@@ -706,6 +706,57 @@ async fn disable_disconnect_and_workspace_delete_wait_off_the_runtime() {
     t.host.stop().await.unwrap();
 }
 
+/// A request that was already let in when a removal began starts nothing: while the removal waits for a shell that ignores the
+/// hang-up, the app's token still works, and a terminal or a call it opened then used to keep the app or outlive it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_new_starts_for_an_app_that_is_being_removed() {
+    const LEAVING: &str = "dev.test.leaving";
+    let dir = tempfile::tempdir().unwrap();
+    let worker = HangWorker::default();
+    let host = HostBuilder::new(dir.path().join("profile"))
+        .memory_keystore()
+        .port(0)
+        .capabilities(mini_host::default_capabilities())
+        .worker(Arc::new(worker.clone()))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell) = (host.url(), host.shell_token.clone());
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    install(&base, &shell, &pkgs, LEAVING, json!({"kind": "user"})).await;
+    let (_, r) = call("POST", format!("{base}/api/v1/apps/{LEAVING}/token"), shell.clone(), json!({ "instance": "i1" })).await;
+    let tk = r["token"].as_str().unwrap().to_string();
+    let hupfile = dir.path().join("hup");
+    let trap = format!("trap 'echo hup > {}' HUP; ", hupfile.display());
+    let (_sid, pid) = spawn_with_pid(&base, &shell, LEAVING, &dir.path().join("pid"), &trap).await;
+
+    let removal = tokio::spawn(call("DELETE", format!("{base}/api/v1/apps/{LEAVING}"), shell.clone(), json!({})));
+    read_when_written(&hupfile, "the hang-up").await;
+    let terminal = call("POST", format!("{base}/api/v1/cap/host.pty/spawn"), tk.clone(), json!({ "shell": "/bin/sh", "cols": 80, "rows": 24 }));
+    let work = call("POST", format!("{base}/api/v1/actions/invoke"), shell.clone(), json!({ "action": format!("{LEAVING}.hang.v1"), "input": {} }));
+    let view = call("POST", format!("{base}/api/v1/actions/invoke"), shell.clone(), json!({ "action": format!("{LEAVING}.ui.v1"), "input": {} }));
+    let asked = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(terminal, work, view) }).await.expect("something new started");
+    for (st, r) in [asked.0, asked.1, asked.2] {
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("removing")), "{r}");
+        assert!(r["error"]["message"].as_str().unwrap().contains("is being removed"), "{r}");
+    }
+    let (st, r) = removal.await.unwrap();
+    assert_eq!(st, 200, "a terminal that started meanwhile kept the app: {r}");
+    assert!(!alive(&pid), "the shell was still running when the removal returned");
+    assert_eq!(running_ids(&base, &shell).await, Vec::<String>::new());
+    assert_eq!(worker.0.running.load(Ordering::SeqCst), 0);
+
+    // It can be installed again, and works.
+    install(&base, &shell, &pkgs, LEAVING, json!({"kind": "user"})).await;
+    spawn_in(&base, &shell, LEAVING, None, None).await;
+    host.stop().await.unwrap();
+}
+
 /// Two uninstalls of one app at the same time run one after the other: one removes it, the other finds it gone.
 /// The shell ignores the hang-up, so the first uninstall is still waiting when the second arrives.
 #[cfg(unix)]

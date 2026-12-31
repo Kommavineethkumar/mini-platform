@@ -446,6 +446,7 @@ impl HostBuilder {
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
+            removing: Default::default(),
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
