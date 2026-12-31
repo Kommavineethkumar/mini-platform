@@ -27,6 +27,7 @@ vi.mock("../src/api", () => {
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string, checkpoint = true) => worker["files.write.v1"]({ path, content, expectedRevision, checkpoint }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
+      createFreeFolder: (path: string) => worker["files.folder.create.v1"]({ path, ifTaken: "number" }, ctx()),
       createFolder: (path: string) => worker["files.folder.create.v1"]({ path }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
       checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
@@ -560,6 +561,21 @@ it("a drop on a folder's row adds the files there, says so first, and one Undo t
   expect(disk.fake.files.get("Plans/one.txt")?.content).toBe("1");
   expect(sdk.toast).toHaveBeenLastCalledWith("Added 2 files to Plans", "Undo");
   expect(root.querySelector(".error-note")?.textContent).toBe("Error: id.key was not added. Secret or private-key files are blocked.");
+  await pressUndo();
+  expect([...disk.fake.files.keys()].filter((p) => p.startsWith("Plans/"))).toEqual(["Plans/a.md"]);
+});
+
+it("a dropped folder comes with what is in it, and one Undo takes all of it back", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  const entry = (name: string, inside?: unknown[]) => ({ name, isDirectory: !!inside, file: (yes: (f: File) => void) => yes(new File([name], name)),
+    // A hundred at a time in a browser, and nothing at the end.
+    createReader: () => { const left = [...inside ?? []]; return { readEntries: (yes: (some: unknown[]) => void) => yes(left.splice(0, 2)) }; } });
+  const trip = entry("Trip", [entry("one.txt"), entry("two.txt"), entry("Day 1", [entry("three.txt")])]);
+  const event = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [], items: [{ kind: "file", getAsFile: () => new File([], "Trip"), webkitGetAsEntry: () => trip }], dropEffect: "none" } });
+  await act(() => { optionRow("Plans")?.dispatchEvent(event); });
+  await vi.waitFor(async () => { await settle(); expect(disk.fake.files.size).toBe(5); });
+  expect([...disk.fake.files.keys()].filter((p) => p.startsWith("Plans/")).sort()).toEqual(["Plans/Trip/Day 1/three.txt", "Plans/Trip/one.txt", "Plans/Trip/two.txt", "Plans/a.md"]);
+  expect(sdk.toast).toHaveBeenLastCalledWith("Added Trip with 3 files to Plans", "Undo");
   await pressUndo();
   expect([...disk.fake.files.keys()].filter((p) => p.startsWith("Plans/"))).toEqual(["Plans/a.md"]);
 });

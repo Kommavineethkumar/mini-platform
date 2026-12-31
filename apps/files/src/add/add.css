@@ -3,3 +3,4 @@
 .add-drop > span { max-width: 100%; overflow: hidden; padding: var(--sp-15) var(--sp-35); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 @media (forced-colors: active) { .add-drop > span { border: 1px solid CanvasText; } }
 .file-row.add-over { background: var(--a-drop); }
+.folder-summary.add-progress { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

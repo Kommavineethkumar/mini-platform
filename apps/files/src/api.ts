@@ -23,6 +23,7 @@ export const api = {
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
   write: (path: string, content: string, expectedRevision: string, checkpoint = true) => did(files.call("files.write.v1", { path, content, expectedRevision, ...(checkpoint ? {} : { checkpoint }) }), () => ({ did: "wrote", path })),
   create: (path: string, content = "") => did(files.call("files.create.v1", { path, content }), () => ({ did: "wrote", path })),
+  createFreeFolder: (path: string) => did(files.call("files.folder.create.v1", { path, ifTaken: "number" }), (out) => ({ did: "wrote", path: out.path })),
   createFolder: (path: string) => did(files.call("files.folder.create.v1", { path }), () => ({ did: "wrote", path })),
   rename: (path: string, name: string) => did(files.call("files.rename.v1", { path, name }), (out) => ({ did: "moved", from: path, to: out.path })),
   /** With `expectedState` only while nothing in it changed since (layouts/make.ts). */
