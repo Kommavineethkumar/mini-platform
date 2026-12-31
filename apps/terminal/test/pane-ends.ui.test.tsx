@@ -103,3 +103,35 @@ it("keeps a name given to a tab whose shell stopped, for the shell that starts t
   expect(fixture.spawn.mock.calls[0]?.[0]).toMatchObject({ cwd: "/w/api", name: "Server" });
   expect(tabs()[0]!.textContent).toContain("Server");
 });
+
+it("leaves a tab closed that was closed while its new shell was starting", async () => {
+  await start({ tabs: [one("a"), one("b")], active: "t-a", schemes: {}, places: { a: { cwd: "/w/api" } } }, [{ id: "b", status: "running", cwd: "/w/b" }]);
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Session ended"]')).not.toBeNull());
+  let answer = () => {};
+  const spawn = fixture.spawn.getMockImplementation()!;
+  fixture.spawn.mockImplementation((a) => new Promise((done) => { answer = () => { void spawn(a).then(done); }; }));
+  await act(async () => { root.querySelector<HTMLElement>('[aria-label="Session ended"] button')?.click(); });
+  await press("Close api");
+  await settle();
+  expect(tabs()).toHaveLength(1);
+  await act(async () => { answer(); });
+  await settle();
+  expect(tabs()).toHaveLength(1);
+  expect(fixture.sessions.map((s) => s.id)).toEqual(["b"]);
+  // Nothing is left that waits for it.
+  expect([...document.querySelectorAll<HTMLButtonElement>("[aria-label^=\"New \"]")].map((b) => b.disabled)).not.toContain(true);
+});
+
+it("goes on with the other stopped shells when one of them is closed while it starts", async () => {
+  await start({ tabs: [one("a"), one("b")], active: "t-a", schemes: {}, places: { a: { cwd: "/w/api" }, b: { cwd: "/w/web" } } }, []);
+  await vi.waitFor(() => button("Start all 2"));
+  let answer = () => {};
+  const spawn = fixture.spawn.getMockImplementation()!;
+  fixture.spawn.mockImplementationOnce((a) => new Promise((done) => { answer = () => { void spawn(a).then(done); }; }));
+  await press("Start all 2");
+  await press("Close api");
+  await act(async () => { answer(); });
+  await settle();
+  expect(tabs().map((t) => t.textContent)).toEqual([expect.stringContaining("web")]);
+  expect(fixture.sessions.map((s) => s.cwd)).toEqual(["/w/web"]);
+});
