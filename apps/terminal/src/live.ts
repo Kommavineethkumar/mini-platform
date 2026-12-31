@@ -177,6 +177,9 @@ export function bufferTail(buf: { length: number; getLine(i: number): { isWrappe
   return lastLines(out.join("\n"), n);
 }
 
+/** A web address in the output: the web-links addon's own pattern, and with it a pair of brackets inside the address (`/wiki/Rust_(language)`), where the addon stops. The star of bold Markdown after it is not of it. */
+const WEB_ADDRESS = /(?:https?|HTTPS?):\/\/(?:[^\s"'!*(){}|\\^<>`]|\([^\s"'!*(){}|\\^<>`]*\))*(?:[^\s"':,.!?*{}|\\^~[\]`()<>]|\([^\s"'!*(){}|\\^<>`]*\))/;
+
 let webglMod: Promise<typeof import("@xterm/addon-webgl")> | null = null;
 const loadWebgl = () => (webglMod ??= import("@xterm/addon-webgl"));
 let searchMod: Promise<typeof import("@xterm/addon-search")> | null = null;
@@ -379,6 +382,8 @@ export class LiveSession {
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
   private findGeneration = 0;
+  /** The look for matches in new output that waits for the end of a drag. */
+  private lookLater: (() => void) | null = null;
   private offs: (() => void)[] = [];
   /** Stream position handed to xterm so far (`null`: nothing yet, or the host gives no positions). It belongs to the session, not to a link. */
   private at: number | null = null;
@@ -490,7 +495,7 @@ export class LiveSession {
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
-    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
+    this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }, { urlRegex: WEB_ADDRESS }));
     this.term.open(this.el);
     // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
     this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
@@ -865,6 +870,9 @@ export class LiveSession {
   private onMouseUp = () => {
     this.stopListeningForUp();
     this.dragging = false;
+    const look = this.lookLater;
+    this.lookLater = null;
+    look?.();
     this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
   };
@@ -989,11 +997,13 @@ export class LiveSession {
   }
 
   /**
-   * Insert a single-line history entry at the terminal cursor without submitting it.
+   * Insert a single-line history entry at the terminal cursor without submitting it. The shell reports its commands in its output, so
+   * any program can report one: like a paste, it goes in without control characters, which could start it or end the paste early.
    */
   insert(text: string): void {
-    if (this.ended || !text) return;
-    this.term.paste(text);
+    const clean = sanitizePaste(text);
+    if (this.ended || !clean) return;
+    this.term.paste(clean);
     this.term.focus();
   }
 
@@ -1027,7 +1037,11 @@ export class LiveSession {
   }
 
   /** Clear the screen and the scrollback, keeping the current prompt line. */
-  clear(): void { this.term.clear(); this.search?.clearDecorations(); if (this.log) this.o.hooks.onLogChange?.(); }
+  clear(): void {
+    // vim, less and top own the whole screen and don't draw it again by themselves: it would stay blank.
+    if (this.term.buffer.active.type === "alternate") return;
+    this.term.clear(); this.search?.clearDecorations(); if (this.log) this.o.hooks.onLogChange?.();
+  }
 
   // ---- Labs: Co-pilot terminal (copilot.ts). Only reads the screen and the keys already typed; it never sends anything itself.
 
@@ -1225,7 +1239,12 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.tap?.wipe(); this.pictures?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
+      if (wipe) {
+        this.tap?.wipe();
+        // In its turn: xterm may still hold output from before it, which would be drawn on the new screen a second time. The CAN ends a
+        // title or colour that was cut off there, which would swallow the start of the new screen.
+        this.term.write("\x18", () => { if (this.disposed) return; this.pictures?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); });
+      }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
@@ -1406,6 +1425,19 @@ export class LiveSession {
         this.term.loadAddon(addon);
         const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
         this.offs.push(() => res.dispose());
+        // New output has the addon look again, by itself (`noScroll`), and it selects the match it finds: over what the person had selected
+        // meanwhile, which was then not what Copy copied. So theirs is put back, and nothing is looked for while they drag.
+        type Inner = { noScroll: boolean };
+        const look = addon.findPrevious.bind(addon) as (q: string, so?: ISearchOptions, inner?: Inner) => boolean;
+        const previous = (q: string, so?: ISearchOptions, inner?: Inner): boolean => {
+          if (!inner?.noScroll) return look(q, so, inner);
+          if (this.dragging) { this.lookLater = () => { previous(q, so, inner); }; return false; }
+          const own = this.foundSelection ? undefined : this.term.getSelectionPosition();
+          const hit = look(q, so, inner);
+          if (own) this.term.select(own.start.x, own.start.y, (own.end.y - own.start.y) * this.term.cols + own.end.x - own.start.x);
+          return hit;
+        };
+        addon.findPrevious = previous;
         this.search = addon;
         return addon;
       }, () => { this.searchReady = null; return null; });
@@ -1415,6 +1447,7 @@ export class LiveSession {
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
     const generation = ++this.findGeneration;
+    this.lookLater = null;
     if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); this.highlights?.finding(false); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
@@ -1431,7 +1464,7 @@ export class LiveSession {
     this.setFound(true, hit);
     return hit;
   }
-  clearFind(): void { this.findGeneration++; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.lookLater = null; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** The colours that mark something found, readable in this session's scheme. */
   findColors(): ReturnType<typeof findColors> { return findColors(themeIsDark(this.themeId, this.dark)); }

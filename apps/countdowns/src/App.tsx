@@ -15,7 +15,7 @@ import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
 import type { Line } from "./pasted";
 import { standingOf } from "./runs";
-import { sentLine } from "./sent";
+import { type Given, sentCountdown, sentLine } from "./sent";
 import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import { alongOf, nextStep } from "./way";
@@ -31,7 +31,7 @@ const SEARCH_FROM = 8;
 const MORE_WIDTH = 230;
 const BUSY = "Finish or close what is open in Countdowns first.";
 /** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
-type Open = { row?: Row; line?: string; /** The day that was pressed in the year. */ day?: string; turn?: number; pasted?: Line[] };
+type Open = { row?: Row; line?: string; /** A name and a day from another app. */ given?: Given; /** The day that was pressed in the year. */ day?: string; turn?: number; pasted?: Line[] };
 
 const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
 
@@ -64,9 +64,9 @@ export function App() {
   /** The countdown whose page is on screen. */
   const [place, setPlace] = useState<string | null>(null), shown = place ? rows?.find((r) => r.id === place) : undefined, down = useRef(0), left = useRef<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
-  /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [past, setPast] = useState<Row | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  /** What another app handed over for the form: its words as a line, or a name and a day. It waits for the list, and for what is half written. */
+  const [sent, setSent] = useState<Pick<Open, "line" | "given"> | null>(null);
   /** A calendar file that was chosen, to choose from. */
   const [brought, setBrought] = useState<Brought | null>(null), picker = useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(false), [query, setQuery] = useState(""), [more, setMore] = useState<{ x: number; y: number } | null>(null), [bin, setBin] = useState(false);
@@ -76,15 +76,15 @@ export function App() {
   useKeepFocus(main);
   useRowStops(column);
   useEffect(() => mini.onViewParams((params, handoff) => {
-    const line = sentLine(params, localDay(Date.now()));
-    if (line === null) setWant(asked(params));
+    const today = localDay(Date.now()), given = sentCountdown(params, today), line = sentLine(params, today);
+    if (!given && line === null) setWant(asked(params));
     // A view that was drawn again is told what it was opened with once more: those words have been here already.
-    else if (!handoff?.resume) setSent(line);
+    else if (!handoff?.resume) setSent(given ? { given } : { line: line ?? "" });
   }), []);
   useEffect(() => {
     if (sent === null || !rows) return;
     setSent(null);
-    if (typed.current) failed(new Error(BUSY)); else setOpen({ line: sent, turn: ++toastId.current });
+    if (typed.current) failed(new Error(BUSY)); else setOpen({ ...sent, turn: ++toastId.current });
   }, [sent, rows]);
   useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) show(row); }, [want, rows]);
   useEffect(() => mini.shared?.onOpen(setLinked), []);
@@ -216,7 +216,7 @@ export function App() {
           </>}
       </div>
       {past && <HistoryDialog ns="countdowns" item={`count:${past.id}`} title={past.name} onClose={() => setPast(null)} onChanged={(r) => { steps.did(r.undo.input.undo); return reload(); }} />}
-      {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
+      {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} given={open.given} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       {more && rows && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="copy" onClick={() => { setMore(null); void copyAll(); }}>Copy all as text</MenuItem>
         <MenuItem icon="cal" onClick={() => { setMore(null); picker.current?.click(); }}>Add from a calendar file…</MenuItem>
