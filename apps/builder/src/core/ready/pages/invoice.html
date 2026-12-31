@@ -220,7 +220,8 @@ function read(text) {
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
 }
-const written = (n) => (n ? String(Math.round(n * 10000) / 10000) : "");
+/** A number with the sign of the place before its decimals: "1.125" is a thousand and more where that is a comma. */
+const written = (n) => { const t = n ? String(Math.round(n * 10000) / 10000) : ""; return (1.5).toLocaleString().includes(",") ? t.replace(".", ",") : t; };
 
 function el(tag, attrs, ...kids) {
   const node = document.createElement(tag);
