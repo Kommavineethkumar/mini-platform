@@ -413,3 +413,18 @@ describe("a day counted from another one", () => {
     ["Trip for 3 days from Friday", "Trip for 3 days | 2027-01-01 09:00-10:00"], ["Call 5 from the pool Friday 3pm", "Call 5 from the pool | 2027-01-01 15:00-16:00"],
   ])("%s", (line, is) => expect(form(line, eve)).toBe(is));
 });
+
+describe("how long an event keeps coming back", () => {
+  // Thursday 31 December 2026, in the afternoon.
+  const eve = new Date(2026, 11, 31, 14, 23).getTime();
+  const series = (line: string) => { const t = readLine(line, { now: eve, weekStart: 1, names: [], several: true }); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat, t.until]; };
+  it.each([
+    ["Pills every day at 8pm for 2 weeks", ["Pills", "2026-12-31", "daily", "2027-01-13"]], ["Pills daily at 8am for a week", ["Pills", "2027-01-01", "daily", "2027-01-07"]],
+    ["Gym every Friday 7am for 4 weeks", ["Gym", "2027-01-01", "weekly", "2027-01-28"]], ["Class every Tue and Thu 5pm for eight weeks", ["Class", "2026-12-31", "weekly", "2027-02-24"]],
+    ["Standup every weekday at 9 for the next month", ["Standup", "2027-01-01", "weekdays", "2027-01-31"]], ["Rent on the 31st of every month 9pm for 6 months", ["Rent", "2026-12-31", "monthly", "2027-06-29"]],
+    ["Standup daily for 10 days from 4 January 9am", ["Standup", "2027-01-04", "daily", "2027-01-13"]],
+    // How long each one lasts, or what it is for, is not when the series ends.
+    ["Off site every month for 2 days", ["Off site for 2 days", "", "monthly", ""]], ["Plan every Friday 9am for next year", ["Plan for next year", "2027-01-01", "weekly", ""]],
+    ["Trip on Friday for 2 days", ["Trip for 2 days", "2027-01-01", "none", ""]], ["Gym every Friday 7am for 4 weeks until 5 March", ["Gym for 4 weeks", "2027-01-01", "weekly", "2027-03-05"]],
+  ])("%s", (line, is) => expect(series(line)).toEqual(is));
+});

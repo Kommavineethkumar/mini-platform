@@ -571,6 +571,16 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     });
   }
 
+  // "Every day for 2 weeks" ends with them. "Every month for 2 days" is how long each one lasts, and stays in the title.
+  let spans: { many: number; unit: number } | null = null;
+  if (repeat !== "none" && until === null) cut(`\\bfor\\s+(?:the\\s+next|(?:the\\s+)?(?:next\\s+)?(\\d{1,3}|an?|${HOUR_WORD}))\\s+(day|week|month|year)s?${WORD_END}`, ([n = "one", unit = ""]) => {
+    const size = ["day", "week", "month", "year"].indexOf(unit.toLowerCase()), many = NUMBER[n.toLowerCase()] ?? hourOf(n);
+    const step = repeat === "yearly" ? 3 : repeat === "monthly" ? 2 : repeat === "weekly" ? 1 : 0;
+    if (many < 1 || size < step || (size === step && many <= every)) return null;
+    spans = { many, unit: size };
+    return CUT;
+  });
+
   // Which day, now that the time is known: the next one still ahead.
   let day: number | null = null;
   // TypeScript cannot see the assignments made inside `cut`.
@@ -612,7 +622,9 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     day = nightOf(day);
   }
   const first = day ?? today, last = until as DayRef | null;
-  const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
+  const span = spans as { many: number; unit: number } | null;
+  const spanEnd = span && addDays(span.unit > 1 ? addMonths(first, span.many * (span.unit === 3 ? 12 : 1)) : addDays(first, span.many * (span.unit === 1 ? 7 : 1)), -1);
+  const ending = last === null ? spanEnd : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : last.on === "monthday" ? nextDate(last.date, first) : weekdayFrom(last.weekday, first);
 
   const title = titleOf(text, kept);
   // Today the form starts at the next half hour, and a meal at its own time while that is ahead.
