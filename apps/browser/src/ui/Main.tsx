@@ -27,7 +27,7 @@ import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs"
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../pageNotOpen";
-import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
+import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, pageTitle, securityOf } from "../core/url";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
@@ -1105,7 +1105,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   async function reopenClosed() {
     try {
       const e = await reopenClosedTab();
-      quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
+      quietToast(e ? `Reopened ${pageTitle(e).slice(0, 50)}` : "No closed tabs to reopen");
     } catch {
       quietToast("Couldn’t confirm a closed tab reopened. Check your open tabs before trying again.");
     }
