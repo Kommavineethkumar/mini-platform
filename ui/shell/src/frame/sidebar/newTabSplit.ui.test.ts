@@ -50,4 +50,11 @@ describe("New tab button in the sidebar", () => {
   it("the title carries the shortcut and the hint", () => {
     expect(button().title).toMatch(/^New tab \(.+\) · (⌥|Alt)-click: in a split$/);
   });
+  it("stays beside Day, Groups and Tabs when the person chose one of them", () => {
+    act(() => render(h(ThreadHeader, {}), root));
+    const plus = root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]');
+    expect(root.querySelector('[role="radio"]')).not.toBeNull();
+    act(() => { plus?.click(); });
+    expect(call.fn).toHaveBeenCalledWith("bv", "toolbar.item", { id: "menu:newTab" });
+  });
 });

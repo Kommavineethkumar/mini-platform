@@ -187,7 +187,7 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? sidebarSheet.value ? [...s.model.visible, ...s.model.more].slice(0, 3) : (compact ? [...s.model.visible, ...s.model.more] : s.model.more).slice(0, actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
-  const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
+  const toolbar = f ? toolbarStates.value[f.id] : undefined;
   const create = toolbar?.items.find((item) => item.id === "menu:newTab");
   const downloads = toolbar?.items.find((item) => item.id === "downloads");
   const press = (id: string) => {
@@ -195,17 +195,18 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
     sidebarSheet.value = false;
     void toolbarCall(f.id, "toolbar.item", { id });
   };
+  const newTab = (e: MouseEvent) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else if (create) press(create.id); };
+  const newTabTitle = create && `${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`;
   const corePage = compact && !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
   return (
     <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
       {/* In the tab sidebar the row is always there, so the list below never jumps when focus moves to a core page or is still
           settling: the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
       {compact && !v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
-      {toolbar && create ? (
+      {compact && toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
           <button type="button" class="sb-allapps" disabled={create.disabled}
-            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id); }}
-            title={`${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`}>
+            onClick={newTab} title={newTabTitle}>
             <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
           </button>
           {children}
@@ -234,6 +235,8 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
         <div data-rest-scope="" style={{ display: "flex", alignItems: "center", gap: "var(--sp-05)", minWidth: 0 }}>
           <LensControl appId={v.appId} />
           {children}
+          {/* With a view chosen by hand the row of tab buttons is not there, and a new tab was only in a menu. */}
+          {create && <button type="button" class="sb-ib" aria-label={create.title} title={newTabTitle} disabled={create.disabled} onClick={newTab}><Icon name={create.icon} size={15} /></button>}
           {acts.map((a) => (
             <button key={a.id} type="button" class="sb-ib" data-rest="hover" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
               disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
