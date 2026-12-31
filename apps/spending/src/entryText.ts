@@ -68,7 +68,9 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   if (!month) return null;
   if (m[3]) return found(m.index, makeDay(Number(m[3]), month, day));
   const year = Number(today.slice(0, 4));
-  const thisYear = makeDay(year, month, day);
+  const thisYear = makeDay(year, month, day), nextYear = makeDay(year + 1, month, day);
+  // In December, "5 jan" is as likely the one about to come as the one almost a year ago.
+  if (nextYear && nextYear <= addDays(today, LAST_YEAR_DAYS)) return null;
   if (thisYear && thisYear <= today) return found(m.index, thisYear);
   // A day still to come could mean last year's or the next one: only last winter's is certain.
   const lastYear = makeDay(year - 1, month, day);
@@ -100,7 +102,7 @@ const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})$
 const SIGNS = "$€£¥₹₽₺₩₫₴₪₦₱฿₡₲₵₸₮₭₼₾֏؋৳៛";
 const OTHER_NAMES: Record<string, readonly string[]> = {
   INR: ["rs.", "rs", "/-"], PKR: ["rs.", "/-"], LKR: ["rs.", "/-"], NPR: ["rs."], MUR: ["rs."], SEK: ["kr."], NOK: ["kr."], DKK: ["kr."], ISK: ["kr."],
-  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
+  CHF: ["fr.", "sfr."], CNY: ["元", "rmb"], JPY: ["円"], KRW: ["원"], KWD: ["kd"], BHD: ["bd"], JOD: ["jd"], TND: ["dt"], KES: ["sh"], TZS: ["sh"], UGX: ["sh"], EUR: ["eur", "euro", "euros"], AED: ["dhs", "dh"],
 };
 
 /** What may stand beside an amount in this currency. Codes count in capitals only: "try", "all" and "pen" are words too. */
@@ -220,6 +222,7 @@ function amountIn(text: string, cash: Cash): { minor: number; what: string } | {
   if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
   if (f && !f.marked && !f.foreign && f.start === 0 && dayFirst(text)) return { help: `Put the day at the end, like ${example(cash)} lunch 3 dec.` };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
+  if (f.foreign && ownMarks(cash).exact.includes(f.foreign)) return { help: `Leave a space after the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };
   if (f.signed) return { help: `Leave out the plus or minus. For money back, write refund, like ${f.digits} refund shoes.` };
   if (IN_WORDS.test(text.slice(f.end))) return { help: IN_FULL };

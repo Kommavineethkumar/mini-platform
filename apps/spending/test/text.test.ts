@@ -157,6 +157,11 @@ describe("the entry line", () => {
     expect(line("lunch 12 GBP")).toContain("without GBP");
     expect(line("$5 lunch", { code: "CAD", scale: 2 })).toBe("5|lunch|2026-12-24");
   });
+  it("knows the letters dinars go by, and asks for a space where a word touches the amount", () => {
+    expect([line("KD 3.500 lunch", KWD), line("lunch 1,250.500 kd", KWD), line("3.250 KD lunch", KWD)]).toEqual(["3.5|lunch|2026-12-24", "1250.5|lunch|2026-12-24", "3.25|lunch|2026-12-24"]);
+    expect(line("₹300uber", INR)).toBe("Leave a space after the amount, like 600 lunch.");
+    expect(line("$300uber", INR)).toContain("without $");
+  });
   it("says what to type when there is no certain amount", () => {
     expect(line("lunch")).toBe("Start with the amount, like 12.50 lunch.");
     expect(line("bus 42 home")).toBe("Start with the amount, like 12.50 lunch.");
@@ -203,6 +208,13 @@ describe("the day at the end of the line", () => {
   it("never takes the only number there is", () => {
     expect(line("3 dec")).toBe("3|dec|2026-12-24");
     expect(line("5 may")).toBe("5|may|2026-12-24");
+  });
+  it("in December, leaves a day of January that may be the next one", () => {
+    expect(line("12 train 5 jan")).toBe("12|train 5 jan|2026-12-24");
+    expect(takeDay("train jan 5", "2026-12-31")).toBeNull();
+    expect(takeDay("train 5 jan 2026", "2026-12-31")).toEqual({ rest: "train", date: "2026-01-05" });
+    expect(takeDay("train 5 jan", "2026-10-31")).toEqual({ rest: "train", date: "2026-01-05" });
+    expect(takeDay("train 5 june", "2026-12-31")).toEqual({ rest: "train", date: "2026-06-05" });
   });
   it("in January, takes a day of last December for last year's", () => {
     expect(takeDay("lunch 28 dec", "2027-01-02")).toEqual({ rest: "lunch", date: "2026-12-28" });
