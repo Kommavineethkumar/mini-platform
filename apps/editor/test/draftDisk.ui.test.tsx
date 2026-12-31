@@ -159,3 +159,15 @@ it("saves the copy of a text in an older form with the line ends that text has, 
   await act(async () => { make?.click(); }); await flush();
   expect(host.disk["notes copy.txt"]).toBe("caf\u00e9,1\r\ntea,2\r\nmilk,3");
 });
+
+it("brings unsaved text back also when many files have texts from long ago", async () => {
+  await open("notes.txt"); await type("mine");
+  const start = await again();
+  const [key, kept] = Object.entries(host.kv).find(([, v]) => JSON.stringify(v)?.includes("mine")) as [string, { at: number }];
+  const old: Record<string, unknown> = {};
+  for (let i = 0; i < 25; i++) { host.disk[`old${i}.txt`] = "one\n"; old[key.replace("notes.txt", `old${i}.txt`)] = { ...kept, at: Date.now() - 60 * 86_400_000 }; }
+  host.kv = { ...old, [key]: kept }; // and no list of tabs
+  localStorage.clear();
+  await start();
+  await vi.waitFor(() => expect(root.querySelector(".cm-content")?.textContent).toContain("mine"), { timeout: 5000 });
+});
