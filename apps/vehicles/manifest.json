@@ -139,6 +139,10 @@
           "version": {
             "type": "string",
             "description": "This change in the history"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of its cost in the Spending app, when it was written there"
           }
         },
         "required": [
@@ -253,6 +257,10 @@
           "version": {
             "type": "string",
             "description": "This change in the history"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of its cost in the Spending app, when it was written there"
           }
         },
         "required": [
@@ -940,6 +948,10 @@
           "version": {
             "type": "string",
             "description": "This change in the history"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of its cost in the Spending app, when it was written there"
           }
         },
         "required": [
@@ -977,6 +989,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of its cost in the Spending app, when it was written there"
           }
         },
         "required": [
@@ -988,6 +1004,112 @@
       "preview": {
         "kind": "text",
         "template": "Takes the change back"
+      }
+    },
+    {
+      "id": "vehicles.spending.state.v1",
+      "title": "See which costs are in Spending",
+      "description": "Whether what a vehicle cost can be written into the Spending app, why not, and which of its fill-ups and work are there.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why not"
+          },
+          "differs": {
+            "type": "boolean",
+            "description": "True when Spending keeps another currency"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the fill-ups and work that are there"
+          }
+        },
+        "required": [
+          "ready",
+          "ids"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.spending.set.v1",
+      "title": "Write what it cost in Spending",
+      "description": "Writes the cost of one fill-up or work into the Spending app, once, or takes it out again. Use this when the person wants a cost of the car counted as spending. It follows later changes here; an entry they changed there stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the fill-up or work, from vehicles.get.v1"
+          },
+          "there": {
+            "type": "boolean",
+            "description": "False takes it out of Spending"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes the cost of a fill-up or work into Spending, or takes it out"
       }
     },
     {
@@ -2063,9 +2185,12 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Set a reminder that opens a vehicle again, only when you press Remind me about it",
+      "reason": "Write what a fill-up or work cost into Spending, only when you press Write in Spending, and keep that entry right after a change here. Set a reminder that opens a vehicle again, only when you press Remind me about it",
       "actions": [
-        "platform.reminder.set.v1"
+        "platform.reminder.set.v1",
+        "spending.add.v1",
+        "spending.linked.v1",
+        "spending.linked.update.v1"
       ]
     }
   ],

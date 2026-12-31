@@ -6,6 +6,7 @@ import { explain } from "./api";
 import { type Book, distanceText, distanceWord, economiesOf, type Economy, economyOf, economyUnit, type FillRow, fuelWords, isUse, type Kind, type PaperRow, rateOf, readAmount, readOdometer, type VehicleRow, type WorkRow } from "./core";
 import { CURRENCIES } from "@mini/types/currencies";
 import { addMonths, isDay } from "./days";
+import { InSpending, type SpendingPress } from "./InSpending";
 import { odometerHint, offered } from "./known";
 import { readPrice, toDecimal, toKept } from "./money";
 import { sayMoney } from "./viewMoney";
@@ -65,7 +66,7 @@ const wrongAt = (at: string, text: string): { wrong: Wrong } => ({ wrong: { at, 
 
 interface Common { book: Book; today: string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onHistory?: () => void; onClose: () => void }
 
-export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow }) {
+export function FillForm({ row, book, today, spending, ...rest }: Common & { row?: FillRow; spending?: SpendingPress }) {
   const v = book.vehicle, words = fuelWords(v.fuel);
   const [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [amount, setAmount] = useState(shownNumber(row?.amount)), [cost, setCost] = useState(shownNumber(row?.cost));
   const [full, setFull] = useState(row?.full ?? true), [missed, setMissed] = useState(row?.missed ?? false), [day, setDay] = useState(row?.day ?? today);
@@ -89,6 +90,7 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
       <Checkbox checked={full} onChange={setFull} label={v.fuel === "kwh" ? "Charged to full" : "Filled to the top"} sub={`${isUse(v) ? "What it uses" : "How far it goes"} is worked out from one full ${v.fuel === "kwh" ? "charge" : "tank"} to the next.`} />
       {(book.fills.length > (row ? 1 : 0) || missed) && <Checkbox checked={missed} onChange={setMissed} label="I left out a fill-up before this one" />}
       <DateField label="Date" value={day} max={today} onInput={setDay} />
+      {row && spending && <InSpending row={row} {...spending} />}
     </>}</Form>
   );
 }
@@ -106,7 +108,7 @@ function What({ label, value, onChange, starters, focus, error }: { error: strin
   );
 }
 
-export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow }) {
+export function WorkForm({ row, book, today, spending, ...rest }: Common & { row?: WorkRow; spending?: SpendingPress }) {
   const v = book.vehicle;
   const [what, setWhat] = useState(row?.what ?? ""), [day, setDay] = useState(row?.day ?? today), [odometer, setOdometer] = useState(shownNumber(row?.odometer)), [cost, setCost] = useState(shownNumber(row?.cost)), [note, setNote] = useState(row?.note ?? "");
   const read = () => {
@@ -125,6 +127,7 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
       </div>
       <Field label={`${costLabel(v)}, optional`} value={cost} onInput={setCost} error={err("cost")} />
       <Field label="Note, optional" value={note} onInput={setNote} placeholder="The garage, the make of the tyres" />
+      {row && spending && <InSpending row={row} {...spending} />}
     </>}</Form>
   );
 }
