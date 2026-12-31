@@ -13,7 +13,7 @@ import { type BudgetFields, budgetFrom, budgetIn, heldBudget } from "./budgetCha
 import { budgetNews, type BudgetOut, sharedLine } from "./budgetWords";
 import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
+import { andWords, type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, toDecimal } from "./money";
 import { insightsOf, isPeriod, type Period, PERIODS, type Range, rangeFrom } from "./insights";
@@ -60,7 +60,7 @@ export type Actions = FileActions & {
   "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; expected?: Record<string, unknown> } & BudgetFields; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
-  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean; expected?: Record<string, unknown> }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean; /** Whether they moved out or went home, or are back. */ hasLeft?: boolean; expected?: Record<string, unknown> }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
   "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
   "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
@@ -153,9 +153,13 @@ const groupHolds = (g: Group): Record<string, unknown> => ({ name: g.name, curre
  *  after, like a new way to split, they go back together. */
 function whatChanged(before: object, after: object): object {
   const was = Object.entries(before), now = after as Record<string, unknown>, only = (f: object) => Object.fromEntries(Object.entries(f).filter(([k]) => !isStill({ [k]: now[k] }, before)));
-  const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), back = alike ? only(before) : before;
+  const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), some = alike ? only(before) : before;
+  // A rate belongs to its currency, and goes when that changes: one that happens to be the same for both is given again.
+  const back = "currency" in some ? { ...some, ...Object.fromEntries(was.filter(([k]) => k === "rate" || k === "rateOtherWay")) } : some;
   return Object.keys(back).length ? { ...back, expected: leftAs(alike ? only(after) : after) } : before;
 }
+/** The same shares, in whatever order. */
+const alike = (a: Cost["of"], b: Cost["of"]): boolean => a.length === b.length && a.every(([id, n]) => b.some(([x, m]) => x === id && m === n));
 /** An undo leaves alone what was changed again since. */
 function asLeft(what: string, expected: unknown, now: object): void {
   if (!isStill(expected, now)) throw refuse(`${what} was changed again since, so it was left as it is.`, "conflict");
@@ -176,6 +180,13 @@ function asked(d: Draft, id: string): { e: Cost; me: string } {
   if (!d.group.team) throw refuse("Only you keep this group, so there is nobody to ask.", "conflict");
   if (!me) throw refuse("Say first who you are in this group.", "conflict");
   return { e, me };
+}
+
+function personAs({ hasLeft: had, ...p }: Person, name: string, hasLeft = !!had): Person { return { ...p, name, ...(hasLeft ? { hasLeft: true as const } : {}) }; }
+/** A cost that comes every month is added like the last one, so with whoever has left. */
+function stillMonthly(d: Draft, id: string, name: string): string {
+  const next = comingUp(d.entries), its = [...new Set(d.entries.flatMap((e) => (!isPayment(e) && next.has(e.id) && [...e.paid, ...e.of].some(([p]) => p === id) ? [e.what] : [])))];
+  return its.length ? `${andWords(its)} still ${its.length === 1 ? "comes" : "come"} every month with ${name} in it: change that too.` : "";
 }
 
 const deleting = (e: Entry, what: string): Undo => ({ action: "sharedcosts.entry.delete.v1", input: { id: e.id }, title: `Take back ${what}` });
@@ -284,6 +295,9 @@ export default defineWorker<Actions>({
       const before = fieldsOf(was, d.group.currency);
       asLeft(was.what, expected, before);
       const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}), ...(was.category ? { category: was.category } : {}) }));
+      // Who takes a cent left over goes by the order of the shares, and a file may have brought another one than the group's.
+      if (alike(cost.paid, was.paid)) cost.paid = was.paid;
+      if (alike(cost.of, was.of)) cost.of = was.of;
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...whatChanged(before, fieldsOf(cost, d.group.currency)) }, title: `Put ${was.what} back as it was` });
@@ -394,9 +408,10 @@ export default defineWorker<Actions>({
   async "sharedcosts.entry.restore.v1"(input, ctx) {
     const id = input?.id, group = groupOfEntry(id);
     const r = await change(ctx, group, (d) => {
-      const e = d.unbin(id);
+      const were = d.group.people.length, e = d.unbin(id), back = d.group.people.slice(were).map((p) => p.name);
       d.put(e);
-      return saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
+      const answer = saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
+      return back.length ? () => { const r = answer(); return { ...r, message: `${r.message} ${andWords(back)} ${back.length === 1 ? "is" : "are"} back in the group with it.` }; } : answer;
     });
     if (!r.entry.inSpending) return withSpending(ctx, r);
     // Its share comes back when it was taken out with it, and not when the person had taken it out before.
@@ -506,12 +521,17 @@ export default defineWorker<Actions>({
       const was = input.person === undefined ? undefined : person(d, input.person);
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
       // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
-      if (was) asLeft(was.name, input.expected, { name: was.name });
+      if (was) asLeft(was.name, input.expected, { name: was.name, hasLeft: !!was.hasLeft });
+      if (!was && input.hasLeft && !input.again) throw refuse("Say in person who has left.");
       const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
       const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team))) ?? (d.group.team ? null : ownNameProblem(name, mine));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
-      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: who, name }] };
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? personAs(p, name, input.hasLeft) : p)) : [...d.group.people, personAs({ id: who, name }, name, input.hasLeft)] };
+      if (was && input.hasLeft !== undefined && input.hasLeft !== !!was.hasLeft) {
+        const undo: Undo = { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, hasLeft: !!was.hasLeft, expected: { name, hasLeft: input.hasLeft } }, title: input.hasLeft ? `Put ${name} back` : `${name} has left again` };
+        return groupSaved(d, input.hasLeft ? [`${name} has left ${d.group.name}. New costs are not split with ${name}, and what is owed stays.`, stillMonthly(d, was.id, name)].filter(Boolean).join(" ") : `${name} is back in ${d.group.name} and joins new costs again.`, undo);
+      }
       return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, expected: { name } }, title: `Call ${name} ${was.name} again` })
         : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: who }, title: `Remove ${name}` });
     });
@@ -525,7 +545,7 @@ export default defineWorker<Actions>({
       if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
       if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
-      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id }, title: `Add ${p.name} again` });
+      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id, ...(p.hasLeft ? { hasLeft: true } : {}) }, title: `Add ${p.name} again` });
     });
   },
 

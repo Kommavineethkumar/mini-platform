@@ -695,7 +695,7 @@ describe("groups and people", () => {
     await open();
     await press("More");
     await press("People", "[role=menuitem]");
-    expect(lines(".person")).toEqual(["MeYou keep this group", "In 1 entry", "Remove"]);
+    expect(lines(".person")).toEqual(["MeYou keep this group", "In 1 entryHas left", "Remove"]);
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("Someone with costs or payments stays");
     await type("Add a person", "Dan");
     await press("Add");
@@ -715,6 +715,26 @@ describe("groups and people", () => {
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
     expect(lines(".balance-text")).toEqual(["You get back ₹10", "Ann owes ₹10", "Dan is even"]);
+  });
+
+  it("splits a new cost without somebody who has left, who can still be picked", async () => {
+    await goa(["Ana", "Ben"]);
+    await run("cost.add", { what: "Rent", amount: 90, paidBy: "Ben" });
+    await open();
+    await press("More");
+    await press("People", "[role=menuitem]");
+    await press("Ben has left");
+    expect(document.querySelector("#person-says")?.textContent).toBe("Ben has left Goa. New costs are not split with Ben, and what is owed stays.");
+    expect(lines(".person").at(-1)).toBe("Has leftIs back");
+    await press("Done");
+    expect(lines(".balance-text")).toEqual(["You owe ₹30", "Ana owes ₹30", "Ben gets back ₹60"]);
+    await press("Add cost");
+    const chips = (at: string): string[] => all(`[data-at="${at}"] [aria-pressed="true"]`).map(nameOf);
+    // Ben paid last, and is gone.
+    expect(chips("paid")).toEqual(["Me"]);
+    expect(chips("for")).toEqual(["Me", "Ana"]);
+    expect(all('[data-at="for"] button').map(nameOf)).toContain("Ben");
+    expect(all('[data-at="for"] button').map(nameOf)).not.toContain("Everyone");
   });
 
   it("takes the contact picked in Mini's own list: into the names of a new group, and straight into one there is", async () => {

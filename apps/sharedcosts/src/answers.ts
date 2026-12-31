@@ -15,7 +15,7 @@ import { called, capital, checkWords, confirmWords, forWords, groupState, needsC
 export interface SharedOut { with: string; by: string; mine: boolean; notRead?: boolean }
 export type { BudgetOut };
 export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string; /** The day the group settles up by, while something is still to be paid. */ settleBy?: string; /** What the group wants to spend, in all or this month, and how much of it is left. */ budget?: BudgetOut; /** Payments to me that I have not confirmed. */ toConfirm?: number; /** Costs of mine that a teammate asks to check. */ toCheck?: number }
-export interface PersonOut { /** Someone in the workspace said that this is them. */ linked?: boolean; id: string; name: string; me: boolean; balance: number; state: string; entries: number }
+export interface PersonOut { /** Someone in the workspace said that this is them. */ linked?: boolean; /** New costs are not split with them unless somebody says so. */ hasLeft?: boolean; id: string; name: string; me: boolean; balance: number; state: string; entries: number }
 export interface PayOut { from: string; to: string; amount: number; text: string }
 export interface EntryOut {
   id: string; kind: "cost" | "payment"; date: string; what: string; about: string;
@@ -82,7 +82,7 @@ export function groupOut(g: Group, entries: readonly Entry[], today: string = no
   const say = sayIn(g.currency), dec = (n: number): number => toDecimal(n, g.currency), { balances, named, total, costs } = tally(g, entries), moves = settle(balances);
   return {
     id: g.id, name: g.name, currency: g.currency, archived: !!g.archived, state: stateOf(g, { entries: entries.length, payments: moves.length }), total: dec(total), costs,
-    people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0, ...(p.user ? { linked: true } : {}) })),
+    people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0, ...(p.user ? { linked: true } : {}), ...(p.hasLeft ? { hasLeft: true } : {}) })),
     payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...budgetOut(g, { total, byMonth: byMonthOf(g, entries) }, today),
   };
 }

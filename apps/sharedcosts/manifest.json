@@ -422,6 +422,10 @@
         "linked": {
          "type": "boolean",
          "description": "In a shared group: a teammate said that this is them"
+        },
+        "hasLeft": {
+         "type": "boolean",
+         "description": "They left the group: new costs are not split with them unless they are named"
         }
        },
        "required": [
@@ -843,6 +847,10 @@
         "linked": {
          "type": "boolean",
          "description": "In a shared group: a teammate said that this is them"
+        },
+        "hasLeft": {
+         "type": "boolean",
+         "description": "They left the group: new costs are not split with them unless they are named"
         }
        },
        "required": [
@@ -1923,7 +1931,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+      "description": "The people it is split between equally, by name. Without it, everyone in the group who has not left."
      },
      "split": {
       "type": "string",
@@ -1977,7 +1985,7 @@
          "items": {
           "type": "string"
          },
-         "description": "Who had it, by name. Without it, everyone in the group."
+         "description": "Who had it, by name. Without it, everyone in the group who has not left."
         }
        },
        "required": [
@@ -2486,7 +2494,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+      "description": "The people it is split between equally, by name. Without it, everyone in the group who has not left."
      },
      "split": {
       "type": "string",
@@ -2540,7 +2548,7 @@
          "items": {
           "type": "string"
          },
-         "description": "Who had it, by name. Without it, everyone in the group."
+         "description": "Who had it, by name. Without it, everyone in the group who has not left."
         }
        },
        "required": [
@@ -5619,7 +5627,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+      "description": "The people it is split between equally, by name. Without it, everyone in the group who has not left."
      },
      "split": {
       "type": "string",
@@ -5673,7 +5681,7 @@
          "items": {
           "type": "string"
          },
-         "description": "Who had it, by name. Without it, everyone in the group."
+         "description": "Who had it, by name. Without it, everyone in the group who has not left."
         }
        },
        "required": [
@@ -5852,7 +5860,7 @@
       "items": {
        "type": "string"
       },
-      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+      "description": "The people it is split between equally, by name. Without it, everyone in the group who has not left."
      },
      "split": {
       "type": "string",
@@ -5906,7 +5914,7 @@
          "items": {
           "type": "string"
          },
-         "description": "Who had it, by name. Without it, everyone in the group."
+         "description": "Who had it, by name. Without it, everyone in the group who has not left."
         }
        },
        "required": [
@@ -7941,7 +7949,7 @@
   {
    "id": "sharedcosts.person.save.v1",
    "title": "Add or rename a person",
-   "description": "Adds a person to a group, or renames one when person is given. Someone new joins new costs only.",
+   "description": "Adds a person to a group, or renames one when person is given, or says that they left or are back. Someone new joins new costs only.",
    "input": {
     "type": "object",
     "properties": {
@@ -7965,6 +7973,10 @@
      "other": {
       "type": "boolean",
       "description": "True only when the person said that this is someone else who has their own name."
+     },
+     "hasLeft": {
+      "type": "boolean",
+      "description": "With person, and their name in name: true when they moved out or went home. Their costs and what is owed stay, and new costs are not split with them unless they are named. False when they are back."
      },
      "expected": {
       "type": "object",
