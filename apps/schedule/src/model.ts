@@ -510,9 +510,16 @@ export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): Schedu
     const k = at === null ? null : indexOfDay(series, at);
     return k === null ? shifted(key) : dayKey(nthDay(next, k + before));
   };
+  // Its last time stays its last: one on the 1st moved to the end of the month before is not the same number of days on in every month.
+  const lasts = (until: string) => {
+    const at = dayFromKey(until);
+    if (at === null) return shifted(until);
+    const k = firstIndexFrom(series, addDays(at, 1)) - 1 + before, there = dayFromKey(shifted(until)) ?? at;
+    return dayKey(Math.max(nthDay(next, k), Math.min(there, addDays(nthDay(next, k + 1), -1))));
+  };
   return {
     ...next,
-    ...(series.until !== undefined ? { until: shifted(series.until) } : {}),
+    ...(series.until !== undefined ? { until: lasts(series.until) } : {}),
     ...(before && series.count !== undefined ? { count: series.count + before } : {}),
     ...(series.skipped || before ? { skipped: [...Array.from({ length: before }, (_, n) => dayKey(nthDay(next, n))), ...(series.skipped ?? []).map(sameTime)] } : {}),
   };

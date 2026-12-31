@@ -146,6 +146,21 @@ describe("words, validation and moving of the richer repeats", () => {
     expect(mid).toMatchObject({ start: on(2024, 1, 18), skipped: ["2024-02-18"] });
   });
 
+  it("keeps the last time of a monthly or a yearly series that ends on a date and moves over the end of a month", () => {
+    // The 1st of January to April goes to the 29th of the month before: four times before, and four after.
+    const first = { start: on(2027, 1, 1), end: on(2027, 1, 1, 10) }, all = [on(2026, 1, 1, 0), on(2034, 1, 1, 0)] as const;
+    const back = shiftSeries(event({ ...first, repeat: "monthly", until: "2027-04-01" }), first, { start: on(2026, 12, 29), end: on(2026, 12, 29, 10) });
+    expect(days(back, ...all)).toEqual(["2026-12-29", "2027-01-29", "2027-02-28", "2027-03-29"]);
+    const to30 = shiftSeries(event({ repeat: "monthly", until: "2024-02-29" }), { start: on(2024, 1, 31), end: on(2024, 1, 31, 10) }, { start: on(2024, 1, 30), end: on(2024, 1, 30, 10) });
+    expect(days(to30, on(2024, 1, 1, 0), on(2025, 1, 1, 0))).toEqual(["2024-01-30", "2024-02-29"]);
+    const leap = { start: on(2028, 3, 1), end: on(2028, 3, 1, 10) };
+    const yearly = shiftSeries(event({ ...leap, repeat: "yearly", until: "2030-03-01" }), leap, { start: on(2028, 2, 28), end: on(2028, 2, 28, 10) });
+    expect(days(yearly, ...all)).toEqual(["2028-02-28", "2029-02-28", "2030-02-28"]);
+    // No later time comes in either, and an end on another day than the last time moves along as before.
+    const on5 = shiftSeries(event({ ...first, repeat: "monthly", until: "2027-04-20" }), first, { start: on(2027, 1, 4), end: on(2027, 1, 4, 10) });
+    expect(on5.until).toBe("2027-04-23");
+  });
+
   it("takes a change of day for a series that skips days, and ignores it only for every single day", () => {
     expect(ignoresDayChange(event({ repeat: "daily", every: 2 }))).toBe(false);
     expect(ignoresDayChange(event({ repeat: "daily", every: 1 }))).toBe(true);
