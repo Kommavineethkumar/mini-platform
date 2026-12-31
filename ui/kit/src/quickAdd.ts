@@ -552,6 +552,7 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   }
   if (w.repeat && w.repeat !== "other") {
     if ("repeats" in w.repeat) return null;
+    if ("every" in w.repeat && (w.clocks.length || w.day || w.part)) notes.push(`A reminder every few ${w.repeat.every.endsWith("d") ? "days" : w.repeat.every.endsWith("h") ? "hours" : "minutes"} counts from when you set it, so the ${w.clocks.length || w.part ? "time" : "day"} was not used.`);
     if ("every" in w.repeat) return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
     const minute = w.clocks[0] ?? partAt(w.part);
     const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, days = readDays(w.repeat.days);
