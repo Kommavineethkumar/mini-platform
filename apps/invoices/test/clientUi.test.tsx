@@ -160,4 +160,14 @@ describe("a statement", () => {
     await key("Escape");
     expect(at()).toBe("Statement");
   });
+  it("opens on the last three months while the new year is empty, and on the year when the person asks for it", async () => {
+    await sent("Tern", "2026-12-15", 100);
+    host.clock.set(new Date(2027, 0, 2, 10));
+    await open();
+    await press("More"); await press("Clients"); await press(/^Tern/); await press("Statement");
+    expect((control("Time") as HTMLSelectElement).value).toBe("last-3-months");
+    expect(paper()).toContain("Invoice 2026-001");
+    await type("Time", "this-year"); await settle();
+    expect(paper()).toContain("Nothing was invoiced or paid in this time.");
+  });
 });

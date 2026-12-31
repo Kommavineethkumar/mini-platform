@@ -104,7 +104,7 @@ it("a block that should not count is taken out, also right after it began, and U
   expect(root.querySelector(".stats")?.textContent).toContain("1 block completed today");
   await act(async () => button("Change or remove")?.click());
   // No other end fits in its first minute, but the pencil still opens.
-  expect(root.querySelector(".fix-end input")).toBeNull();
+  expect(root.querySelector(".fix-end input[type=time]")).toBeNull();
   expect(root.querySelector(".fix-end p")?.textContent).toBe("Counts under a minute.");
   const before = log();
   await press("Remove"); await act(async () => { await vi.advanceTimersByTimeAsync(50); }); await flush();
@@ -115,4 +115,55 @@ it("a block that should not count is taken out, also right after it began, and U
   await press("Undo");
   expect(log()).toEqual(before);
   expect(root.querySelector(".stats")?.textContent).toContain("1 block completed today");
+});
+
+it("a block gets another name after it ended, which every list of the week goes by, and Undo gives the old one back", async () => {
+  host.setLab("labsFocusGoal", true); host.store().set("focus.weekGoal", { minutes: 600, things: [] });
+  await mount(); await press("Start"); await go(26);
+  const open = async () => { await act(async () => button("Change or remove")?.click()); };
+  const name = () => { const i = root.querySelector<HTMLInputElement>(".fix-name input"); if (!i) throw new Error("no name"); return i; };
+  await open();
+  await act(async () => { name().value = "  Tax\n return "; name().dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { root.querySelector<HTMLFormElement>(".fix-end")?.requestSubmit(); }); await flush();
+  expect(log()).toMatchObject([{ title: "Tax return", focusedMin: 25, summary: 'Focused 25 min on "Tax return"' }]);
+  expect(root.querySelector(".recent .fixed-end")?.textContent).toContain("Deep block is now Tax return.");
+  expect(root.querySelector(".recent strong")?.textContent).toBe("Tax return");
+  await press("Undo");
+  expect(log()).toMatchObject([{ title: "Deep block", focusedMin: 25 }]);
+  // The goal for the week counts another end at once.
+  expect(root.querySelector(".goal-line")?.textContent).toContain("25 min of 10 h");
+  await open();
+  const field = root.querySelector<HTMLInputElement>(".fix-end input[type=time]"); if (!field) throw new Error("no field");
+  await act(async () => { field.value = "18:55"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { root.querySelector<HTMLFormElement>(".fix-end")?.requestSubmit(); }); await flush();
+  expect(root.querySelector(".goal-line")?.textContent).toContain("15 min of 10 h");
+});
+
+it("the name of a block for a task is the task's, and is not changed here", async () => {
+  const at = new Date(START - 60 * MIN).toISOString();
+  host.store().set("focus.digests", [{ id: at, startedAt: at, title: "Write spec", linkedTaskId: "t1", completedAt: new Date(START - 30 * MIN).toISOString(), plannedMin: 30, focusedMin: 30, summary: "" }]);
+  await mount(); await act(async () => button("Change or remove")?.click());
+  expect(root.querySelector(".fix-end input[type=time]")).not.toBeNull();
+  expect(root.querySelector(".fix-name")).toBeNull();
+});
+
+it("a block left on pause overnight says since when, and finished the next day it counts for the day it was worked on", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 17, 40));
+  await mount(); await press("Start"); await go(12); await press("Pause");
+  expect(root.querySelector(".ends-since")).toBeNull();
+  act(() => render(null, root));
+  vi.setSystemTime(new Date(2027, 0, 1, 9, 0));
+  await mount();
+  expect(root.querySelector(".ends-since")?.textContent).toMatch(/^On pause since yesterday 5:52\sPM\. Finish early counts it for that day\.$/);
+  await press("Finish early");
+  expect(log()).toMatchObject([{ focusedMin: 12, completedAt: new Date(2026, 11, 31, 17, 52).toISOString() }]);
+  expect(root.querySelector(".recent time")?.textContent).toMatch(/^Yesterday 5:52\sPM$/);
+});
+
+it("a block paused, resumed the next day and finished then counts for that day", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31, 17, 40));
+  await mount(); await press("Start"); await go(12); await press("Pause");
+  act(() => render(null, root)); vi.setSystemTime(new Date(2027, 0, 1, 9, 0)); await mount();
+  await press("Resume"); await go(5); await press("Finish early");
+  expect(log()).toMatchObject([{ focusedMin: 17, completedAt: new Date(2027, 0, 1, 9, 5).toISOString() }]);
 });

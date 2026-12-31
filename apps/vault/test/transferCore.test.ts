@@ -61,13 +61,14 @@ describe("reading a password export", () => {
     expect(p.skipped).toEqual([
       { line: 2, label: "No pass", reason: "no_password" },
       { line: 3, label: "Blank pass", reason: "no_password" },
-      { line: 4, label: "No site", reason: "no_site" },
       { line: 6, label: "short row", reason: "no_site" },
     ]);
+    expect(p.notes).toEqual([{ line: 4, name: "No site", text: "Username: ava\nPassword: secret" }]);
+    expect(p.madeNotes).toBe(1);
     expect(p.total).toBe(5);
     expect(skipSummary(p.skipped)).toEqual([
       { reason: "no_password", count: 2, text: "2 rows have no password" },
-      { reason: "no_site", count: 2, text: "2 rows have no site address" },
+      { reason: "no_site", count: 1, text: "1 row has no site address" },
     ]);
   });
 
@@ -93,6 +94,12 @@ describe("reading a password export", () => {
     expect(p.skipped.map(s => [s.label, s.reason])).toEqual([["Page", "in_vault"], ["Front", "in_vault"]]);
     // A login for one page of a site says nothing about another page of it.
     expect(plan(text, [login("v1", "https://shop.example/admin", "ava")]).logins).toHaveLength(7);
+  });
+
+  it("keeps what only the second of two equal rows has: its 2FA key, its notes and its folder", () => {
+    const p = plan("folder,name,login_uri,login_username,login_password,login_totp,notes\nWork,Mail,https://a.example,ava,one,,Old phone\nHome,Mail,https://a.example,ava,one,JBSWY3DPEHPK3PXP,Backup code 12\nHome,Mail,https://a.example,ava,one,,Old phone\n");
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://a.example", username: "ava", password: "one", totpSecret: "JBSWY3DPEHPK3PXP", notes: "Old phone\nBackup code 12", tags: ["Work", "Home"] }]);
+    expect(p.skipped.map(s => s.reason)).toEqual(["repeat", "repeat"]);
   });
 
   it("skips a row with a field the vault would refuse as too long", () => {

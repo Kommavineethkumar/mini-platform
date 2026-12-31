@@ -1,7 +1,7 @@
 // Every open to-do across the notes, for other apps, recipes and agents (`notes.todos.open.v1`). Pure: bundled into worker.js.
 // (The ones ticked lately are ticked.ts.)
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
-import { clampLimit, type Note } from "../core";
+import { clampLimit, type Note, wrongInput } from "../core";
 import { filterTodos, plainWords, todosIn, withoutDate } from "./model";
 
 const DAY = 86_400_000;
@@ -28,12 +28,12 @@ export interface OpenTodosAnswer { todos: OpenTodo[]; count: number; notes: numb
 /** A whole number of days, or undefined when left out. */
 function daysOf(v: unknown, what: string, least: number): number | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < least || v > 36_500) throw new Error(`"${what}" must be a whole number of days, ${least} or more`);
+  if (typeof v !== "number" || !Number.isInteger(v) || v < least || v > 36_500) throw wrongInput(`"${what}" must be a whole number of days, ${least} or more`);
   return v;
 }
 export function msOf(v: unknown, what: string): number | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`"${what}" must be a time in milliseconds`);
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw wrongInput(`"${what}" must be a time in milliseconds`);
   return v;
 }
 
@@ -63,8 +63,8 @@ function byNote(items: readonly { noteId: string; noteTitle: string; said: strin
 export interface OpenAsk { before: number; limit: number; query: string; noteId?: string }
 export function openAsk(input: OpenTodosInput | undefined, now: number): OpenAsk {
   const older = daysOf(input?.olderThanDays, "olderThanDays", 0);
-  if (input?.query !== undefined && input.query !== null && typeof input.query !== "string") throw new Error('"query" must be a string');
-  if (input?.noteId !== undefined && input.noteId !== null && typeof input.noteId !== "string") throw new Error('"noteId" must be a string');
+  if (input?.query !== undefined && input.query !== null && typeof input.query !== "string") throw wrongInput('"query" must be a string');
+  if (input?.noteId !== undefined && input.noteId !== null && typeof input.noteId !== "string") throw wrongInput('"noteId" must be a string');
   return { ...(input?.noteId ? { noteId: input.noteId } : {}), before: older ? now - older * DAY : Number.POSITIVE_INFINITY, limit: clampLimit(input?.limit, TODOS, TODOS_MOST), query: input?.query ?? "" };
 }
 

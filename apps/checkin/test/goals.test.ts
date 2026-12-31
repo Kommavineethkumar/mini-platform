@@ -50,6 +50,9 @@ it("refuses what does not fit", () => {
 
 it("names its time in words and goes on into the next one", () => {
   expect(periodChoices(NOW).slice(0, 3).map(p => [p.label, p.from, p.to])).toEqual([["This quarter: October to December", "2026-10-01", "2026-12-31"], ["Next quarter: January to March 2027", "2027-01-01", "2027-03-31"], ["This month: December", "2026-12-01", "2026-12-31"]]);
+  // In the last week of a quarter the next one is the usual pick, over the new year too.
+  const first = (y: number, m: number, d: number) => periodChoices(new Date(y, m - 1, d, 12).getTime())[0]?.from;
+  expect([first(2026, 12, 24), first(2026, 12, 25), first(2026, 12, 31), first(2027, 1, 1), first(2027, 3, 31)]).toEqual(["2026-10-01", "2027-01-01", "2027-01-01", "2027-01-01", "2027-04-01"]);
   expect(periodWords({ from: "2027-01-01", to: "2027-12-31" }, NOW)).toBe("2027");
   expect(nextPeriod({ from: "2026-10-01", to: "2026-12-31" })).toEqual({ from: "2027-01-01", to: "2027-03-31" });
   expect(nextPeriod({ from: "2028-01-01", to: "2028-01-31" })).toEqual({ from: "2028-02-01", to: "2028-02-29" });

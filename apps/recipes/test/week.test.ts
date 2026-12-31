@@ -97,8 +97,8 @@ describe("the rest", () => {
     const w = planWeek([
       r("a", { kind: "daily", at: "18:00" }, { enabled: false, history: [run(WED - HOUR)] }),
       r("b", { kind: "daily", at: "18:00" }, { triggerOnEvent: "teamboard.task.assigned" }),
-      r("c", { kind: "cron", cron: "0 9 * * 1-5" }, { host: { nextAt: WED + 23 * HOUR } }),
-      r("d", { kind: "cron", cron: "0 9 1 * *" }, { host: { nextAt: WED + 23 * 24 * HOUR }, triggerOnEvent: "acme.thing.done" }),
+      r("c", { kind: "cron", cron: "*/10 9-10 * * 1-5" }, { host: { nextAt: WED + 23 * HOUR } }),
+      r("d", { kind: "cron", cron: "*/5 9 1 * *" }, { host: { nextAt: WED + 23 * 24 * HOUR }, triggerOnEvent: "acme.thing.done" }),
     ], UTC, WED);
     expect([w.paused, w.on]).toEqual([1, 3]);
     expect(JSON.stringify(w.days)).not.toContain('"A"');
@@ -106,6 +106,11 @@ describe("the rest", () => {
     expect(w.patterns.map((p) => p.id)).toEqual(["c", "d"]);
     expect(times(w)[1]).toEqual(["09:00 C", "18:00 B"]);
     expect(times(w).flat().filter((x) => x.endsWith("D"))).toEqual([]);
+  });
+  it("a custom schedule that runs a few times a day has every run in the week", () => {
+    const w = planWeek([r("c", { kind: "cron", cron: "0 9,18 * * 1-5" }, { host: { nextAt: WED + 8 * HOUR } })], UTC, WED);
+    expect(w.patterns).toEqual([]);
+    expect(times(w)).toEqual([["18:00 C"], ["09:00 C", "18:00 C"], ["09:00 C", "18:00 C"], [], [], ["09:00 C", "18:00 C"], ["09:00 C", "18:00 C"]]);
   });
   it("three routines within five minutes are said once for the week; two, or a band, are not", () => {
     const daily = (id: string, at: string) => r(id, { kind: "daily", at });

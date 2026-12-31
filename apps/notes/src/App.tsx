@@ -255,6 +255,8 @@ export function App() {
   const pending = useRef<string | null>(null);
   const editorGeneration = useRef(0);
   const uncheckedSave = useRef<{ id: string; text: string; ws: string | undefined; account: string | undefined }>();
+  /** A new note whose save got no answer in time: it may be there after all, so it is looked for before it is made once more. */
+  const unsureNew = useRef<{ text: string; at: number; ws: string | undefined }>();
   const unconfirmedSave = "Notes could not confirm this save. Your draft is still open.";
   const timer = useRef<number>();
   /** When the typing that waits for a save began. */
@@ -576,6 +578,7 @@ export function App() {
       saving.current = true;
       setSave("saving");
       const s = selRef.current, s0 = s.kind;
+      let tried = 0;
       const personalEdit = s.kind === "note" && store.current === api;
       const gen = editorGeneration.current, ws = workspace.current, account = mini.context?.account;
       const samePersonalEditor = () => gen === editorGeneration.current && ws === workspace.current &&
@@ -623,7 +626,20 @@ export function App() {
           // A copy looks like the note it is made of, until another note is begun.
           const as = copyLook.current?.nav === navigation.current ? copyLook.current.look : undefined;
           copyLook.current = undefined;
+          const unsure = store.current === api && unsureNew.current?.ws === ws ? unsureNew.current : undefined;
+          const there = unsure && (await store.current.list()).find((n) => n.text === unsure.text && n.createdAt >= unsure.at);
+          if (there) {
+            unsureNew.current = undefined;
+            upsert(there); ownNote.stand(there); batonSaved(there.id, there.text);
+            const its: Sel = { kind: "note", id: there.id };
+            selRef.current = its; setSel(its);
+            // What was typed since then is saved over it, as in any note.
+            if (text !== there.text) { pending.current ??= text; window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void saveNow.current(), 0); setSave("saving"); return true; }
+            setSave("saved"); setSaveErr(null); return true;
+          }
+          tried = Date.now();
           const r = await (as ? store.current.create(text, false, workspace.current, undefined, undefined, as) : store.current.create(text, false, workspace.current));
+          unsureNew.current = undefined;
           upsert(r.note);
           if (store.current === api) ownNote.stand(r.note);
           batonSaved(r.id, text);
@@ -636,6 +652,7 @@ export function App() {
       } catch (e) {
         if (personalEdit && !samePersonalEditor()) return false;
         // The room had a newer version, and it is laid into the note now: what is left to save goes again, nothing failed.
+        if (tried && store.current === api && (e as { code?: unknown }).code === "timeout") unsureNew.current = { text, at: tried, ws };
         const answered = s.kind === "note" && !!roomRef.current && sync.failed(s.id, text);
         if (answered && e instanceof CollabConflictError && !conflictRef.current) return true;
         pending.current ??= text;

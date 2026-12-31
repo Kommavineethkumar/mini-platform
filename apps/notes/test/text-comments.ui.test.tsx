@@ -108,6 +108,23 @@ const quotes = (p: Person, list: string) => [...(p.panel?.querySelectorAll(`ul[a
 const PLACED = "Comments on the text", REMOVED = "Comments on text that was removed";
 
 describe("comments on the text of a team note", () => {
+  it("one that is written and not sent is told to Mini, so that quitting asks first and the page is not dropped, also with another note open", async () => {
+    const told: boolean[] = [];
+    vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage: (m: { type?: string; on?: boolean }) => { if (m?.type === "unsaved") told.push(!!m.on); } } as never);
+    try {
+      const { net, shared } = team(), asha = new Person(net, shared, "Asha");
+      await asha.open();
+      await asha.select("the red balloon"); await asha.key(asha.text, "N", { code: "KeyN", altKey: true, shiftKey: true });
+      expect(told).toEqual([]);
+      await asha.write("Your comment", "Is it paid for?");
+      expect(told).toEqual([true]);
+      await asha.row("Other note");
+      expect(told).toEqual([true]);
+      await asha.row("Plan");
+      await asha.press("Post comment");
+      expect(told).toEqual([true, false]);
+    } finally { vi.restoreAllMocks(); }
+  });
   it("with the format bar on, Comment is in that bar and nothing else stands by the chosen words", async () => {
     mocks.settings = { labsNoteComments: true, labsFormat: true };
     const { asha } = await two();

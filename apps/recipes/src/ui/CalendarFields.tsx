@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { type CalendarKind, type Day, type MonthOn, type Nth, calendarNote, dayName, dayWords, daysFrom, isCalendarKind, MONTH_NAMES, MONTH_STEPS, monthStep, monthsIn, ordinal, readDay, readMonthOn, writeMonthOn } from "../calendar";
 import { type ScheduleForm, deviceTzOffset, deviceZone, effectiveZone, localParts, nextRuns, runsFrom, zonedParts } from "../core";
 import { onceOver } from "../once";
+import { saidAt } from "../saidClock";
 import { dayField } from "../skip";
 import type { ScheduleKind, useScheduleFields } from "./scheduleFields";
 import { usePaused } from "./PauseAll";
@@ -127,11 +128,12 @@ function NextDates({ form, tz, routine }: { form: ScheduleForm; tz: number; rout
   }
   if (!next.length) return again ? <div class="rc-next rc-sub" role="status">Its day has gone by. Choose a later one to run it again.</div> : null;
   const zone = effectiveZone(form);
-  const dates = next.map((t) => { const p = zone ? zonedParts(t, zone) : localParts(t, tz); return dayWords(p); });
+  // The time is that run's own, by the person's clock: where the clocks go forward at 02:00, one for 02:30 runs at 03:00 that day.
+  const dates = next.map((t) => { const p = zone ? zonedParts(t, zone) : localParts(t, tz); return `${dayWords(p)} at ${saidAt(`${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`)}`; });
   return (
     <div class="rc-next" role="status">
       <div class="lbl">{next.length === 1 ? "It will run on" : "Next dates"}</div>
-      <ol>{dates.map((d) => <li key={d}>{d} at {form.at}</li>)}</ol>
+      <ol>{dates.map((d) => <li key={d}>{d}</li>)}</ol>
       {again && <div class="rc-sub">It is off now. Saving turns it on again.</div>}
     </div>
   );

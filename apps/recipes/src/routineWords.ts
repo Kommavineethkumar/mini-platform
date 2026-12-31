@@ -1,14 +1,15 @@
 // What a routine does, in a sentence: when it runs, when it runs next and how the last run went. Pure.
 import { saidAt } from "./saidClock";
-import { type Routine, type RunRecord, type ScheduleForm, formatWhen, scheduleDays } from "./core";
+import { type Routine, type RunRecord, type ScheduleForm, andTimes, formatWhen, scheduleDays } from "./core";
 import { calendarWords } from "./calendar";
+import { plainCron } from "./cron";
 import { afterWords } from "./chainWords";
 import { waitWords } from "./when";
 import { namesOf } from "./runDid";
 
 const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/** "Every Friday at 17:00", "Every weekday at 09:00", "Every 5 minutes". A schedule written by hand has no plain words: "On its own schedule". */
+/** "Every Friday at 17:00", "Every weekday at 09:00", "Every 5 minutes". A schedule written by hand that has no such words: "On its own schedule". */
 export function scheduleWords(f: ScheduleForm): string {
   const every = Number(f.every);
   switch (f.kind) {
@@ -16,7 +17,7 @@ export function scheduleWords(f: ScheduleForm): string {
     case "hours": return every === 1 ? "Every hour" : `Every ${every} hours`;
     case "daily": return `Every day at ${saidAt(f.at)}`;
     case "weekdays": return `Every weekday at ${saidAt(f.at)}`;
-    case "cron": return "On its own schedule";
+    case "cron": { const as = plainCron(f.cron); return as ? andTimes(scheduleWords(as.form), as.more) : "On its own schedule"; }
     case "event": return "When something happens";
     case "monthly": case "weeks": case "once": return calendarWords(f);
     default: {

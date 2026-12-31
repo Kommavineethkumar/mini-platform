@@ -72,7 +72,7 @@ describe("each tool's own file", () => {
       { line: 3, name: "Both", site: "https://b.example", username: "ava", password: "pw-2", notes: "Email: ava@example.com", tags: ["Personal"] },
     ]);
     expect(p.notes).toEqual([{ line: 4, name: "Door", text: "Code 12", tags: ["Personal"] }]);
-    expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["2 rows are cards, identities or other things Vault does not keep"]);
+    expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["2 rows are cards, identities or other things with nothing in them that Vault can read"]);
   });
 
   it("NordPass: folders, cards, notes and more addresses", () => {
@@ -88,8 +88,10 @@ describe("each tool's own file", () => {
     ].join("\n"));
     expect(p.format).toBe("nordpass");
     expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Other addresses: https://m.example", tags: ["Home"] }]);
-    expect(p.notes.map((n) => n.name)).toEqual(["Door", "Old note"]);
-    expect(p.skipped.map((s) => s.label)).toEqual(["Visa", "Old card"]);
+    expect(p.notes.map((n) => n.name)).toEqual(["Visa", "Door", "Old card", "Old note"]);
+    expect(p.notes[0]?.text).toBe("Card number: 4111");
+    expect(p.skipped).toEqual([]);
+    expect(p.madeNotes).toBe(2);
     expect(p.leftBehind).toEqual([]);
   });
 
@@ -127,7 +129,43 @@ describe("each tool's own file", () => {
     ] }));
     expect(p).toMatchObject({ format: "bitwarden", word: "item", total: 4, leftBehind: ["folders", "passkeys"], extrasInNotes: 1 });
     expect(p.logins).toEqual([{ line: 1, name: "Mail", site: "https://mail.example", username: "ava", password: " pw ", totpSecret: KEY, notes: "Other addresses: androidapp://com.mail\nPIN: 12" }]);
-    expect(skipSummary(p.skipped, p.word).map((s) => s.text)).toEqual(["1 item has no site address", "1 item is a card, an identity or something else Vault does not keep"]);
+    expect(p.notes).toEqual([{ line: 2, name: "Door", text: "Code 12" }, { line: 3, name: "Visa", text: "Card number: 4111" }, { line: 4, name: "No uris", text: "Username: ava\nPassword: x" }]);
+    expect(p.skipped).toEqual([]);
+  });
+
+  it("what Vault has no kind for comes as a note with every part under a name, and nothing is left behind", () => {
+    const p = plan(JSON.stringify({ items: [
+      { type: 3, name: "Visa", notes: "Shared with Bo", card: { cardholderName: "Ava K", brand: "Visa", number: "4111 1111", expMonth: "3", expYear: "2029", code: "123" }, fields: [{ name: "Limit", value: "500" }] },
+      { type: 4, name: "Me", identity: { firstName: "Ava", lastName: "K", passportNumber: "X1", address1: null } },
+      { type: 5, name: "Server", sshKey: { privateKey: "-----BEGIN KEY-----\nabc\n-----END KEY-----", publicKey: "ssh-ed25519 AAA" } },
+      { type: 1, name: "Router", login: { username: "admin", password: " pw ", totp: KEY }, notes: "In the hall" },
+      { type: 1, name: "Only words", login: { uris: [{ uri: "https://a.example" }] }, notes: "Ask at the desk" },
+      { type: 1, name: "Signs in with another", login: { uris: [{ uri: "https://b.example" }], username: "ava" } },
+    ] }));
+    expect(p.notes.map((n) => n.text)).toEqual([
+      "Name on the card: Ava K\nBrand: Visa\nCard number: 4111 1111\nSecurity code: 123\nValid until: 3/2029\nLimit: 500\nShared with Bo",
+      "First name: Ava\nLast name: K\nPassport number: X1",
+      "Private key: -----BEGIN KEY-----\nabc\n-----END KEY-----\nPublic key: ssh-ed25519 AAA",
+      `Username: admin\nPassword:  pw \n2FA setup key: ${KEY}\nIn the hall`,
+      "Site: https://a.example\nAsk at the desk",
+    ]);
+    expect(p.madeNotes).toBe(5);
+    expect(p.skipped).toEqual([{ line: 6, label: "Signs in with another", reason: "no_password" }]);
+  });
+
+  it("RoboForm: its password column is called Pwd, and the boxes it fills run on past the last column name", () => {
+    const p = plan('Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2\nMail,https://mail.example,https://mail.example,ava,"p,w",Main one,/Home,"User ID$,,,txt,ava","Password$,,,pwd,p,w","Customer number$,,,txt,12,34","Stay$,,,chk,1"\nOld,https://old.example,,bo,x,,,-no-name-:1:y:z\n');
+    expect(p.format).toBe("roboform");
+    expect(p.skipped).toEqual([]);
+    expect(p.logins).toEqual([
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "p,w", notes: "Main one\nCustomer number: 12,34", tags: ["Home"] },
+      { line: 3, name: "Old", site: "https://old.example", username: "bo", password: "x", notes: "Field: y:z" },
+    ]);
+  });
+
+  it("an email beside an empty sign-in name is what they sign in with", () => {
+    const p = plan("title,website,username,email,password\nA,https://a.example,,ava@example.com,pw\nB,https://b.example,bo,bo@example.com,pw2\n");
+    expect(p.logins.map((l) => [l.username, l.notes])).toEqual([["ava@example.com", undefined], ["bo", "email: bo@example.com"]]);
   });
 });
 

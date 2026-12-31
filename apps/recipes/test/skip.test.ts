@@ -36,9 +36,9 @@ describe("what is offered", () => {
   it("does not name one thing twice: a week of a Monday routine is its next run", () => {
     expect(skipChoices(weekly, KOLKATA, NOW)).toEqual([{ id: "next", until: ist(28, 9) + 1, back: Date.UTC(2027, 0, 4, 3, 30) }]);
   });
-  it("a custom schedule can be skipped, with no promise of when it runs again", () => {
+  it("a custom schedule can be skipped, and says when it runs again", () => {
     const cron: SkipRoutine = { ...daily, schedule: { kind: "cron", cron: "0 9 * * *" } };
-    expect(skipChoices(cron, KOLKATA, NOW)).toEqual([{ id: "next", until: ist(25, 9) + 1 }, { id: "week", until: ist(31, 0) }]);
+    expect(skipChoices(cron, KOLKATA, NOW)).toEqual([{ id: "next", until: ist(25, 9) + 1, back: ist(26, 9) }, { id: "week", until: ist(31, 0), back: ist(31, 9) }]);
   });
   it("nothing for a paused routine or one with no next run", () => {
     expect(skipChoices({ ...daily, enabled: false }, KOLKATA, NOW)).toEqual([]);

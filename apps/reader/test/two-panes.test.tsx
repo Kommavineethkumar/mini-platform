@@ -68,7 +68,7 @@ describe("a review", () => {
     await act(async () => { render(<View />, host); await new Promise((r) => setTimeout(r, 10)); });
     await act(async () => { api.start(); });
     for (const grade of [4, 3] as const) { await act(async () => { api.show(); }); await act(async () => { api.grade(grade); await new Promise((r) => setTimeout(r, 10)); }); }
-    expect(told).toEqual(["Review done: 2 excerpts. The next one comes back in 1 day."]);
+    expect(told).toEqual(["Review done: 2 excerpts. The next one comes back tomorrow."]);
     await act(async () => { render(null, host); });
   });
   it("goes on with the next excerpt when the one it is at is removed, and ends when none is left", async () => {

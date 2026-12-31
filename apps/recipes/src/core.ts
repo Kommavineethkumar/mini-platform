@@ -39,6 +39,7 @@ import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./q
 import type { RunAnswerInput } from "./waitingRuns";
 import type { Retry, RunRetryInput } from "./retryRun";
 import type { RunHistoryInput, RunHistoryOutput } from "./runHistory";
+import { MOST_DATED, plainCron, readCron } from "./cron";
 import { MONTH_STEPS, calendarProblem, calendarWords, daysBack, daysFrom, hintDays, isCalendarKind, readDay, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
@@ -1033,7 +1034,7 @@ export function validateSchedule(f: ScheduleForm): string | null {
     return null;
   }
   if (f.kind === "event") return null;
-  if (f.kind === "cron") return /^\s*\S+(\s+\S+){4}\s*$/.test(f.cron ?? "") ? null : "Cron needs five fields: minute hour day month weekday.";
+  if (f.kind === "cron") { const c = readCron(f.cron); return typeof c === "string" ? c : null; }
   if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(f.at ?? "")) return "Pick a time like 08:30.";
   if (f.kind === "days" && !scheduleDays(f).length) return "Pick at least one day.";
   return calendarProblem(f);
@@ -1134,7 +1135,14 @@ export const effectiveZone = (f: Pick<ScheduleForm, "timeZone">): string | undef
 export const isZoned = (f: ScheduleForm) => zonedKind(f) || isCalendarKind(f.kind);
 /** The kinds that run at a time of day, so an IANA zone means something for them. */
 export const hasTimeOfDay = (f: ScheduleForm) => f.kind === "daily" || f.kind === "weekdays" || f.kind === "days" || isCalendarKind(f.kind);
-const zonedKind = (f: ScheduleForm) => !!effectiveZone(f) && hasTimeOfDay(f);
+/** Does the routine go by a clock, so that a time zone says something of it? */
+export const hasClock = (f: ScheduleForm) => hasTimeOfDay(f) || f.kind === "cron";
+const zonedKind = (f: ScheduleForm) => !!effectiveZone(f) && (hasTimeOfDay(f) || datedCron(f));
+/** A custom schedule at a few hours of the day: with a zone it keeps those hours when the clocks change, as a daily one does. */
+function datedCron(f: ScheduleForm): boolean {
+  const c = f.kind === "cron" ? readCron(f.cron) : "";
+  return typeof c !== "string" && !c.everyHour && c.times.length <= MOST_DATED;
+}
 
 const civilOf = (ms: number, zone: string | undefined, tz: number) => {
   const p = zone ? zonedParts(ms, zone) : localParts(ms, tz);
@@ -1180,6 +1188,13 @@ export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: num
     const p = localParts(first, off);
     return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *`, calendarSlots }, tzOffsetMinutes: off, zoned: true };
   }
+  if (f.kind === "cron" && zonedKind(f)) {
+    const calendarSlots = nextRuns(f, tzOffsetMinutes, from, 16), [t] = calendarSlots;
+    if (t !== undefined) {
+      const off = offsetFor(f, tzOffsetMinutes, t), p = localParts(t, off);
+      return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *`, calendarSlots, calendarFallbackCron: (f.cron ?? "").trim() }, tzOffsetMinutes: off, zoned: true };
+    }
+  }
   if (zonedKind(f) && f.at && !validateSchedule(f)) {
     const calendarSlots = nextRuns(f, tzOffsetMinutes, from, 16);
     const t = calendarSlots[0];
@@ -1196,7 +1211,7 @@ export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: num
       };
     }
   }
-  return { args: scheduleArgs(f), tzOffsetMinutes, zoned: false };
+  return { args: scheduleArgs(f), tzOffsetMinutes: f.kind === "cron" ? offsetFor(f, tzOffsetMinutes, from) : tzOffsetMinutes, zoned: false };
 }
 
 /**
@@ -1234,6 +1249,12 @@ export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "a
   return when ? `${describeSchedule(r.schedule)}, and when ${when}` : describeSchedule(r.schedule);
 }
 
+/** What a custom schedule is called that has no plain words. */
+export const CUSTOM_SCHEDULE = "Custom schedule";
+/** "Weekdays 09:00", and the other times of the same day: "Weekdays 09:00, 13:00 and 18:00". */
+export const andTimes = (words: string, more: readonly string[]): string =>
+  words + more.map((t, i) => `${i === more.length - 1 ? " and" : ","} ${saidAt(t)}`).join("");
+
 export function describeSchedule(f: ScheduleForm): string {
   switch (f.kind) {
     case "monthly": case "weeks": case "once": return calendarWords(f);
@@ -1242,7 +1263,7 @@ export function describeSchedule(f: ScheduleForm): string {
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
     case "daily": return `Daily ${saidAt(f.at)}`;
     case "weekdays": return `Weekdays ${saidAt(f.at)}`;
-    case "cron": return `Cron ${f.cron}`;
+    case "cron": { const as = plainCron(f.cron); return as ? andTimes(describeSchedule(as.form), as.more) : CUSTOM_SCHEDULE; }
     default: {
       const d = scheduleDays(f);
       if (d.length === 1) return `${DAYS[d[0]]}s ${saidAt(f.at)}`;
@@ -1256,13 +1277,29 @@ export function describeSchedule(f: ScheduleForm): string {
  * runs at) or of the pause of all routines (`held`, pauseAll.ts). Past everything that is planned while nobody knows when that ends.
  */
 export const runsFrom = (r: Pick<Routine, "skipUntil"> & { held?: { until?: number } }, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1, r.held ? (r.held.until ?? NEVER) - 1 : 0);
+/** How far to look for a custom schedule's next day: 29 February is up to eight years away. */
+const CRON_DAYS = 8 * 366 + 1;
 /** Later than any date a routine can have. */
 const NEVER = Date.UTC(9000, 0, 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event" || from >= NEVER - 1) return [];
+  if (validateSchedule(f) || f.kind === "event" || from >= NEVER - 1) return [];
   const out: number[] = [];
+  if (f.kind === "cron") {
+    const c = readCron(f.cron), zone = effectiveZone(f), today = civilOf(from, zone, tz);
+    if (typeof c === "string") return out;
+    for (let i = 0; out.length < n && i < CRON_DAYS; i++) {
+      const day = civilAdd(today, i);
+      if (!c.on(day.m, day.d, day.wd)) continue;
+      for (const min of c.times) {
+        const at = zone ? wallToInstant(zone, day.y, day.m, day.d, Math.floor(min / 60), min % 60) : Date.UTC(day.y, day.m - 1, day.d, 0, min) - tz * 60_000;
+        // An hour the clocks leave out is one moment, however many of its minutes were named.
+        if (at > from && at > (out[out.length - 1] ?? 0) && out.length < n) out.push(at);
+      }
+    }
+    return out;
+  }
   if (isCalendarKind(f.kind)) {
     const zone = effectiveZone(f);
     // Two more than asked: today's may be over, and two days can fall on one instant.
@@ -1701,7 +1738,9 @@ export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
     form = a.weekdays === true ? { kind: "weekdays", at } : days.length ? { kind: "days", at, days } : { kind: "daily", at };
   }
   const bad = validateSchedule(form);
-  if (bad) throw new Error(bad);
+  // The person's sheet has a field for these; an agent is told which of its own words is missing.
+  const said = form.kind === "weeks" && !readDay(form.date) ? '"weeks" counts from a day: give from, the first day it runs, like 2027-01-04.' : form.kind === "once" && !readDay(form.date) ? '"once" is a day that exists, like 2027-01-04.' : bad;
+  if (bad) throw Object.assign(new Error(said ?? bad), { code: "invalid_input" });
   return form;
 }
 

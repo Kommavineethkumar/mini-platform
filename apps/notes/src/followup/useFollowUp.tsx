@@ -3,7 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Portal, Segmented, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Portal, Segmented, Sheet, TextArea, useUnsaved } from "@mini/kit";
 import { useLabSwitch } from "../labSwitch";
 import { focusMore } from "../ui/EditorMenus";
 import type { Sel } from "../ui/types";
@@ -64,6 +64,7 @@ function FollowUpSheet({ work: first, keep, onClose, save }: {
     change({ off: nextOff, format: nextFormat, made: next, text: carryOver(made, text, next) });
   };
   const edited = useMemo(() => text !== messageText(made), [text, made]);
+  useUnsaved(edited);
   const sub = `From ${found.title}`;
 
   if (isEmpty(found)) {

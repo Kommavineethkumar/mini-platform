@@ -31,6 +31,8 @@ export interface Chosen {
   events: IcsEvent[];
   skipped: IcsSkipped[];
   shortened: number;
+  /** Repeats that come in as single dates (ics.ts). */
+  dated: NonNullable<IcsRead["dated"]>;
   /** Events that are over, whether or not they come along. */
   past: number;
   /** Events that more than one of the calendars hold: they come in once. */
@@ -39,11 +41,12 @@ export interface Chosen {
 
 /** The events of the ticked calendars, each once, with or without the ones that are over. */
 export function chosenEvents(calendars: readonly Calendar[], o: { fromToday: boolean; today: number }): Chosen {
-  const out: Chosen = { events: [], skipped: [], shortened: 0, past: 0, twice: 0 };
+  const out: Chosen = { events: [], skipped: [], shortened: 0, dated: [], past: 0, twice: 0 };
   const seen = new Set<string>();
   for (const { read } of calendars) {
     out.skipped.push(...read.skipped);
     out.shortened += read.shortened;
+    out.dated.push(...(read.dated ?? []));
     for (const e of read.events) {
       if (seen.has(e.id)) { out.twice++; continue; }
       seen.add(e.id);

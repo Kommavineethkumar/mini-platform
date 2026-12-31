@@ -30,7 +30,7 @@ const known = (at: number | null | undefined): number | undefined => (typeof at 
 
 /**
  * The first run at or after `from`. An interval is counted on from the host's own next run, which is where its rhythm is.
- * Undefined when it cannot be told: a custom schedule beyond the host's next run, or no next run known.
+ * Undefined when it cannot be told: no next run is known.
  */
 export function runAt(r: SkipRoutine, from: number, now: number): number | undefined {
   if (r.schedule.kind === "event") return undefined; // the host's next look at Schedule is not a run

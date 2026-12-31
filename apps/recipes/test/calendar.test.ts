@@ -185,7 +185,7 @@ describe("words and checks", () => {
     expect(scheduleFromArgs({ weeks: 2, from: "2027-01-05", at: "08:00" })).toEqual({ kind: "weeks", every: 2, date: "2027-01-05", at: "08:00" });
     expect(scheduleFromArgs({ once: "2027-01-05" })).toEqual({ kind: "once", date: "2027-01-05", at: "09:00" });
     expect(() => scheduleFromArgs({ monthly: "sometimes" })).toThrow(/day of the month/);
-    expect(() => scheduleFromArgs({ weeks: 2 })).toThrow("Choose the day it starts from.");
+    expect(() => scheduleFromArgs({ weeks: 2 })).toThrow("give from, the first day it runs");
     expect(() => scheduleFromArgs({ monthly: "1", daily: "09:00" })).toThrow(/exactly one/);
   });
 });

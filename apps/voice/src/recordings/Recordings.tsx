@@ -20,12 +20,12 @@ export interface Open { id: string; at?: number; query?: string }
 export const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const HITS_SHOWN = 3;
 
-/** "Today", "Yesterday", "This week", "October" or "October 2025". */
+/** "Today", "Yesterday", "Last 7 days", "October" or "October 2025". */
 export function dayGroup(at: number, now: number): string {
   const day = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }, days = Math.round((day(now) - day(at)) / 86_400_000), d = new Date(at);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  if (days < 7) return "This week";
+  if (days < 7) return "Last 7 days";
   return d.toLocaleDateString(undefined, { month: "long", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }
 
@@ -68,14 +68,14 @@ export function RecordingsPage({ v, host, cfg, rec, open, onOpen }: { v: VoiceVi
         <RecordCard v={v} rec={rec} sentTo={sentTo} first={rec.read === "ready" && !rec.list.length} onOpen={(id) => onOpen({ id })} />
         {rec.read === "failed" && <Banner tone="warn" role="alert" action={<Button size="sm" onClick={rec.again}>Try again</Button>}>Your recordings could not be read. They are still kept.</Banner>}
         {rec.read === "loading" && <div class="note" role="status"><Spinner size={14} /><span>Loading your recordings…</span></div>}
-        {rec.read === "ready" && <Shelf rec={rec} query={query} onQuery={setQuery} onOpen={onOpen} onMore={(x) => void more(x)} onRename={setRenaming} onRemove={(x) => void remove(x)} />}
+        {rec.read === "ready" && <Shelf rec={rec} sentTo={sentTo} query={query} onQuery={setQuery} onOpen={onOpen} onMore={(x) => void more(x)} onRename={setRenaming} onRemove={(x) => void remove(x)} />}
       </div>
       {rename}
     </div>
   );
 }
 
-function Shelf({ rec, query, onQuery, onOpen, onMore, onRename, onRemove }: { rec: Recordings; query: string; onQuery: (q: string) => void; onOpen: (o: Open) => void; onMore: (r: Recording) => void; onRename: (r: Recording) => void; onRemove: (r: Recording) => void }) {
+function Shelf({ rec, sentTo, query, onQuery, onOpen, onMore, onRename, onRemove }: { rec: Recordings; sentTo: string | null; query: string; onQuery: (q: string) => void; onOpen: (o: Open) => void; onMore: (r: Recording) => void; onRename: (r: Recording) => void; onRemove: (r: Recording) => void }) {
   const list = rec.list.filter((r) => r.id !== rec.now.id || rec.now.phase === "off"), now = Date.now();
   const found = useMemo(() => (query.trim() ? findIn(list.map((r) => ({ id: r.id, name: nameOf(r), words: rec.transcripts.get(r.id)?.words ?? [], marks: r.marks })), query) : null), [query, rec.list, rec.transcripts, rec.now.id]);
   const ul = useRef<HTMLDivElement>(null);
@@ -91,12 +91,19 @@ function Shelf({ rec, query, onQuery, onOpen, onMore, onRename, onRemove }: { re
       </ul>}
     </>;
   }
+  // One is written down where it is opened; several, as after days without a speech model, need not be opened one by one.
+  const waiting = list.filter((r) => textState(r) !== "written" && !rec.now.writing.includes(r.id)), many = waiting.length > 1 && rec.now.phase === "off";
+  const writeAll = async () => {
+    ul.current?.querySelector<HTMLElement>(".rc-open")?.focus({ preventScroll: true });
+    for (const r of waiting) if (!(await rec.ask("write", r.id))) { mini.ui.toastError("Voice did not answer. Try again in a moment."); return; }
+  };
   const total = list.reduce((a, r) => a + r.ms, 0), size = rec.list.reduce((a, r) => a + r.size, 0);
   let group = "";
   return (
     <>
       <div class="rc-tools"><SearchField label="Search your recordings" placeholder="Search what was said" value={query} onInput={onQuery} /></div>
       {undo}
+      {many && !found && <p class="un-said sub" role="status"><span>{waiting.length} recordings are not written down yet.{sentTo === null ? " That needs a speech model." : sentTo ? ` Their sound goes to ${sentTo} for that.` : ""}</span> <LinkButton size="inline" onClick={() => (sentTo === null ? openModels() : void writeAll())}>{sentTo === null ? "Open Models" : "Write them all down"}</LinkButton></p>}
       {found ? <Results found={found} rec={rec} query={query} onOpen={onOpen} /> : (
         <div ref={ul} class="rc-shelf" role="list">
           {list.map((r) => {

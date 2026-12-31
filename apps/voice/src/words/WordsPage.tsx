@@ -8,7 +8,7 @@ import { ownFixesKey } from "../session/teamOf";
 import type { Speech } from "../ui/useDictation";
 import { useTeamWords, useWordFixes } from "../ui/useWordFixes";
 import { WordFixSettings } from "../ui/WordFixList";
-import { type AllWords, type Merge, toCsv } from "./file";
+import { type AllWords, type Merge, fileOf } from "./file";
 import { ImportWords } from "./Import";
 import type { HeardWords } from "./made";
 import type { Say } from "./say";
@@ -67,7 +67,7 @@ export function WordsPage({ lang, speech, deaf, service, said = "", onDone }: {
     say(n === 1 ? "Added 1 from your list." : `Added ${n} from your list.`, () => put(was));
     return true;
   };
-  const save = () => { setMenu(null); say(saveFile("words-and-snippets.csv", toCsv(all)) ? "Saved as words-and-snippets.csv." : "The file could not be saved from here."); };
+  const save = () => { setMenu(null); say(saveFile("words-and-snippets.csv", fileOf(all)) ? "Saved as words-and-snippets.csv." : "The file could not be saved from here."); };
   const undo = async () => { const back = msg?.undo; if (!back) return; try { await back(); setMsg({ text: "Put back." }); } catch { setMsg({ text: "That could not be put back. Try again.", undo: back }); } };
   const many = tab === "words" ? all.fixes.length + all.terms.length : tab === "snippets" ? all.snippets.length : 0;
   return (

@@ -1,6 +1,6 @@
 // A note for today (labs): which note is a day's note, the neighbours to walk to, and moving the open to-dos of an earlier
 // day into today's note. Pure logic over text and dates; reading and saving are in useToday.tsx.
-import { TASK_LINE, extractActionItemLines, scanLines, titleOf, type Note } from "../core";
+import { TASK_LINE, closeCode, extractActionItemLines, scanLines, titleOf, type Note } from "../core";
 import { unread } from "../unread";
 
 /** What is kept per workspace (kv `DAY_KEY`): each day's note by its date, and the day "Not now" was pressed on. */
@@ -142,7 +142,7 @@ export const underList = (body: string): boolean => body.includes("\n") && /^\s*
 
 /** Today's note with the lines at its end: right under a list, else after an empty line. */
 export function addTodos(markdown: string, added: readonly string[]): string {
-  const body = markdown.trimEnd();
+  const body = closeCode(markdown.trimEnd());
   return `${body}${underList(body) ? "\n" : "\n\n"}${added.join("\n")}\n`;
 }
 

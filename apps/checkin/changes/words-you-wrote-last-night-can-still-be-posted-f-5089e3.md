@@ -1,0 +1,1 @@
+minor: Words you wrote last night can still be posted for that day. Two windows show one unposted check-in, so nothing typed is lost or posted twice, times like Just now go on with the clock, and in the last week of a quarter a new goal is for the next one.
