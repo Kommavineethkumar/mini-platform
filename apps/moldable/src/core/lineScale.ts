@@ -11,7 +11,7 @@ export interface Scale { min: number; max: number; ticks: number[] }
 export function scaleOf(values: readonly (number | null)[], wanted = 4): Scale {
   const all = values.filter((n): n is number => n !== null && Number.isFinite(n));
   // Counted one by one: a call can't take a list of some hundred thousand numbers.
-  let lo = all.length ? all.reduce((a, b) => (b < a ? b : a)) : 0, hi = all.length ? all.reduce((a, b) => (b > a ? b : a)) : 1;
+  let lo = all.length ? all.reduce((a, b) => Math.min(a, b)) : 0, hi = all.length ? all.reduce((a, b) => Math.max(a, b)) : 1;
   if (lo === hi) { const by = Math.abs(lo) || 1; if (lo > 0) lo = 0; else if (hi < 0) hi = 0; else { lo -= by; hi += by; } }
   // A line may leave zero out, but only when zero would press it flat.
   else if (lo > 0 && lo < (hi - lo) * 2) lo = 0;

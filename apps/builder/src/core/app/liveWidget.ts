@@ -172,10 +172,10 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
         for (const d of t.dates) {
           const day = dayOf(r[d.day]);
           if (!day) continue;
-          const end = d.until ? dayOf(r[d.until]) : "", last = end > day ? end : day;
+          const until = d.until ? dayOf(r[d.until]) : "", end = until > day ? until : "", last = end || day;
           const from = String(r[d.day]).slice(0, 16), to = String((d.until && r[d.until]) || r[d.day]).slice(0, 16);
           const over = last < today || (d.timed && last === today && to.length > 10 && to.slice(11) < clock);
-          const it = { at: d.timed ? from : day, end: end > day ? end : "", on: !over && (day < today || (d.timed && day === today && from.slice(11) <= clock)), late: over && d.late, label: d.label };
+          const it = { at: d.timed ? from : day, end, on: !over && (day < today || (d.timed && day === today && from.slice(11) <= clock)), late: over && d.late, label: d.label };
           if (over) { if (d.late && (!past || it.at > past.at)) past = it; }
           else if (!next || it.at < next.at) next = it;
         }

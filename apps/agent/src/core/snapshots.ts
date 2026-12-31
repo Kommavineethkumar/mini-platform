@@ -93,7 +93,7 @@ export function snapshotRefs(f: Pick<FileSnapshot, "contentRef" | "afterRef" | "
 
 /** Read one out-of-band snapshot; let callers distinguish a failed read from an absent copy. */
 export async function loadSnapshotText(store: KvStore, ref: string | undefined, onUnreadable?: () => void): Promise<string | undefined> {
-  if (!ref || !ref.startsWith("snap:")) return undefined;
+  if (!ref?.startsWith("snap:")) return undefined;
   const v = await store.get<unknown>(ref).catch(() => { onUnreadable?.(); return undefined; });
   return typeof v === "string" ? v : undefined;
 }

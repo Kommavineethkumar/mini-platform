@@ -224,7 +224,7 @@ export class RecordingService {
     // The sound and the list that names it are kept in one write, so neither is ever there without the other.
     void this.inTurn(async () => {
       // Its number once those before it are settled: one that could not be kept has left the list.
-      const n = info.parts.findIndex((x) => x === part);
+      const n = info.parts.indexOf(part);
       try {
         await this.d.kv.setMany({ [keyOf("sound", who, info.id, n)]: { mime: p.mime, audio: p.audio }, [keyOf("info", who, info.id)]: { ...info, live: true, cut: false } }, ws);
         info.live = true; info.cut = false;

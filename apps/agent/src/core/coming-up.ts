@@ -348,7 +348,9 @@ async function habits(call: Call, a: Ask): Promise<Said> {
       return done !== null && of !== null && done < of && a.from === a.today ? [thing(begins, "Habits", what, { any: true, repeats, detail: `${done} of ${of} done this week`, open })] : [];
     }
     const on = Array.isArray(h.days) ? h.days : [], settled = now.state === "done" || now.state === "skipped";
-    for (let day = begins > a.from ? begins : a.from; day <= a.to; day = addDays(day, 1)) {
+    let day = a.from;
+    if (begins > day) day = begins;
+    for (; day <= a.to; day = addDays(day, 1)) {
       if ((day === a.today && settled) || (h.every === "days" && !on.includes(WEEKDAYS[weekdayOf(day)]))) continue;
       return [thing(day, "Habits", what, { repeats, open })];
     }

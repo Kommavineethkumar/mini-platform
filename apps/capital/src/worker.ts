@@ -169,9 +169,6 @@ async function change(ctx: WorkerCtx, c: Collection, input: Input, patch: Input)
   await set(ctx, c, next, input.expectedWorkspace);
   return { before: row, next };
 }
-async function update(ctx: WorkerCtx, c: Collection, input: Input, patch: Input) {
-  return (await change(ctx, c, input, patch)).next;
-}
 async function remove(ctx: WorkerCtx, collection: Collection, input: Input) {
   guard(input, ctx);
   const id = required(input, "id");

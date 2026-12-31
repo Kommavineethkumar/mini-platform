@@ -465,7 +465,7 @@ export function App() {
 
   /** What to do with a check-in whose post was never confirmed: only look, send the same one again, or let it go. The last two once it is known that it was not recorded. */
   const checkSavedCheckin = (go: "check" | "retry" | "discard" = "check") => {
-    const pending = heldCheckin, revision = contextRevision.current, retry = go === "retry";
+    const pending = heldCheckin, revision = contextRevision.current;
     if (!pending || posting.current || (go !== "check" && !pending.canRetry)) return;
     if (go !== "check") setHeldCheckin({ ...pending, canRetry: false });
     posting.current = true;

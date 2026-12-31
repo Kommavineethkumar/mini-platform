@@ -17,7 +17,9 @@ export const emptyDays = (week: Pick<PlannedWeek, "days">, today: string): strin
 function lastDays(rows: readonly TeamRow[], dinners: readonly Dinner[]): Map<string, string> {
   const byId = new Map<string, string>(), byName = new Map<string, string>(), later = (m: Map<string, string>, k: string, day: string): void => { if (day > (m.get(k) ?? "")) m.set(k, day); };
   for (const d of dinners) { if (d.from) later(byId, d.from, d.date); later(byName, flat(d.name), d.date); }
-  return new Map(rows.map((r) => { const a = byId.get(r.id) ?? "", b = byName.get(flat(r.name)) ?? ""; return [r.id, a > b ? a : b]; }));
+  const last = new Map(rows.map((r) => [r.id, byId.get(r.id) ?? ""]));
+  for (const r of rows) later(last, r.id, byName.get(flat(r.name)) ?? "");
+  return last;
 }
 /** Those that are not planned already. */
 const open = (rows: readonly TeamRow[], last: ReadonlyMap<string, string>, today: string): TeamRow[] => rows.filter((r) => (last.get(r.id) ?? "") < today);

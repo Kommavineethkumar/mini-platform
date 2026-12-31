@@ -1866,7 +1866,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       let renumbering: ReturnType<typeof setTimeout> | undefined;
       const renumberSoon = () => {
-        if (numbered.length) renumbering ??= setTimeout(() => { renumbering = undefined; renumber(); }, 200);
+        if (numbered.length && renumbering === undefined) renumbering = setTimeout(() => { renumbering = undefined; renumber(); }, 200);
       };
       const byName = (name: string) => cfg.tables.find((t) => t.name === String(name).toLowerCase());
       /** A name typed for a record of another app is that record, where the page knows just one of that name (sharedRecordLinks.ts). */

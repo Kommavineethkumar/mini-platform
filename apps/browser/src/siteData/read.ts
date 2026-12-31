@@ -111,7 +111,7 @@ function fits(s: Subject, input: Readonly<Record<string, string>>, like: readonl
     const rows = set.rows.map((r) => Object.fromEntries(s.fields.map((f) => [f.id, as[f.id] ? r[as[f.id] as string] ?? null : null])) as Row);
     if (!check(rows, {}, s.fields, s.look, [], s.one).ok) continue;
     // The addresses it was found at hold this read's inputs; the source keeps the place for them.
-    const ways = set.ways.map((w) => renamed(w, as)).filter((w) => "pick" in w && Object.keys(w.pick).length > 0).map((w) => s.inputs.reduce<Way>((x, i) => ({ ...x, url: slotted(x.url, input[i.id] ?? i.example, i.id) }), w)).filter((w) => s.inputs.every((i) => w.url.includes(`{${i.id}}`)));
+    const ways = set.ways.map((w) => renamed(w, as)).filter((w) => "pick" in w && Object.keys(w.pick).length > 0).map((w) => ({ ...w, url: s.inputs.reduce((url, i) => slotted(url, input[i.id] ?? i.example, i.id), w.url) })).filter((w) => s.inputs.every((i) => w.url.includes(`{${i.id}}`)));
     const n = Object.keys(as).length;
     if (ways.length && n > (best?.n ?? 0)) best = { rows, ways, n, ...(set.more ? { more: true } : {}) };
   }

@@ -721,7 +721,7 @@ const FOLLOW_HISTORY_MS = 400;
 let followTimer: ReturnType<typeof setTimeout> | undefined;
 /** The stored list changed, here or elsewhere: the address bar and History of this window go by it too, also after pages were deleted. */
 function followHistory() {
-  followTimer ??= setTimeout(() => {
+  if (followTimer === undefined) followTimer = setTimeout(() => {
     followTimer = undefined;
     const workspace = historyWorkspace();
     void enqueueHistory(async () => {

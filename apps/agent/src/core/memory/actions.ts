@@ -59,7 +59,7 @@ function aliasesOf(v: unknown): string[] | undefined {
 
 export async function remember(engine: MemoryEngine, input: RememberInput | undefined, c: Caller) {
   const text = str(input?.text);
-  if (!text || !text.trim()) return bad("text is required");
+  if (!text?.trim()) return bad("text is required");
   if (input?.type !== undefined && !oneOf(input.type, MEMORY_TYPES)) bad(`type must be one of ${MEMORY_TYPES.join(", ")}`);
   if (input?.scope !== undefined && !oneOf(input.scope, SCOPE_KINDS)) bad(`scope must be one of ${SCOPE_KINDS.join(", ")}`);
   const task = input?.kind === "task";
@@ -108,7 +108,7 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
 
 export async function forget(engine: MemoryEngine, input: { text?: string; id?: string } | undefined, c: Caller) {
   const ref = str(input?.id) || str(input?.text);
-  if (!ref || !ref.trim()) return bad("text is required");
+  if (!ref?.trim()) return bad("text is required");
   const r = await engine.forget(ref, c.ctx);
   return { removed: r.removed.map((i) => i.text), ...(r.candidates ? { candidates: r.candidates } : {}) };
 }

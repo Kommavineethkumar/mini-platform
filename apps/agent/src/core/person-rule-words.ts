@@ -103,14 +103,14 @@ function takeWhen(text: string): Taken {
   });
   take(new RegExp(`\\b(?:(?:start(?:s|ing)?|begin(?:s|ning)?)\\s+)?(?:before|earlier than|prior to)\\s+(?:${CLOCK})(?![\\w:.]*\\d|\\s*[$€£₹¥₩%])`, "g"), (g) => {
     const c = clockOf(g[0], g[1], g[2], g[3]);
-    if (!c || !c.minute || to !== undefined) return false;
+    if (!c?.minute || to !== undefined) return false;
     to = morning(c);
     return true;
   });
   take(new RegExp(`\\b(?:after|later than|past|from)\\s+(?:${CLOCK})(?![\\w:.]*\\d|\\s*[$€£₹¥₩%])(?:\\s+(?:on|onwards?))?`, "g"), (g) => {
     const c = clockOf(g[0], g[1], g[2], g[3]);
     // After midnight is until when?
-    if (!c || !c.minute) return false;
+    if (!c?.minute) return false;
     if (from !== undefined && to === undefined) return false;
     from = only ? morning(c) : pm(c); // "only after 10" is the morning, "never after 10" the evening
     return true;

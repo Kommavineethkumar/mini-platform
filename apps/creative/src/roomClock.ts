@@ -54,7 +54,7 @@ export class RoomClock {
   }
   now(): number {
     this.check();
-    return this.wall() + (this.least > 0 ? this.least : this.most < 0 ? this.most : 0);
+    return this.wall() + (this.least > 0 ? this.least : Math.min(this.most, 0));
   }
   leave(): void { this.steady = null; this.reset(); }
 }

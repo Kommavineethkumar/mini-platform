@@ -617,7 +617,7 @@ export class RunGuard {
     // The approval card shows the page's dialog text. It is filled from what the Browser reported, not from the model, so it is true.
     if (action.id === "browser.prompt.answer.v1" && "dialogText" in props) {
       const seen = typeof out.promptId === "string" ? this.prompts.get(out.promptId) : undefined;
-      if (seen && seen.message) out.dialogText = seen.message;
+      if (seen?.message) out.dialogText = seen.message;
       else delete out.dialogText;
     }
     if (kin) {
