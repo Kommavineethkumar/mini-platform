@@ -266,7 +266,7 @@ function drawTrip() {
   if (view !== "trip") { mini.viewing?.(); return; }
   if (!t) { show(TABS.some((x) => x.dataset.view === from) ? from : "trips"); return; }
   mini.viewing?.("trips", t.id);
-  const all = bookingsOf(t), people = travellersOf(t), said = changesOf(t), open = openOf(t).sort(soon), cost = all.filter(goes).reduce((n, b) => n + (b.price || 0), 0), money = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const all = bookingsOf(t), people = travellersOf(t), said = changesOf(t), open = openOf(t).sort(soon), cost = Math.round(all.filter(goes).reduce((n, b) => n + (b.price || 0), 0) * 1000) / 1000, money = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
   const fact = (name, inside) => inside && make("div", "", make("dt", "", name), make("dd", "", inside));
   $("trip").replaceChildren(...[make("div", "", tripState(t), make("h2", "", t.trip)),
     make("dl", "facts", fact("Client", t.client?.name && (t.client.ref ? button(t.client.name, "press", () => clients.show(t.client), "client") : t.client.name)), fact("When", t.start ? range(t.start, t.back) : "No dates yet"), fact("Who looks after it", takes(t)), fact("How far", t.state), fact("Price agreed", t.price !== null && money(t.price)), fact("Costs us", cost > 0 && money(cost))),
