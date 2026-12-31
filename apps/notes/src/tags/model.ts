@@ -3,6 +3,7 @@
 //
 // A tag is what `extractTags` (core.ts) reads, with three kinds left out so that a rewrite never touches them: a "#" inside a link
 // or an address, one that belongs to a path or a host name, and one straight after a letter (`é#x`).
+import { unaccent } from "../accents";
 import { TAG_BODY, WIKI_LINK, extractWikiLinks, nameKey, scanLines, titleOf, type Note } from "../core";
 
 const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
@@ -83,10 +84,10 @@ export const sortTags = (rows: readonly TagRow[], by: SortBy): TagRow[] =>
   [...rows].sort((a, b) => (by === "count" ? b.count - a.count : 0) || byName(a.tag, b.tag));
 /** The tags whose name holds what was typed ("#" or not), the ones that start with it first. */
 export function filterTags(rows: readonly TagRow[], query: string): TagRow[] {
-  const q = nameKey(query.trim().replace(/^#+/, ""));
+  const q = unaccent(nameKey(query.trim().replace(/^#+/, "")));
   if (!q) return [...rows];
-  const hit = rows.filter((r) => r.tag.includes(q));
-  return [...hit.filter((r) => r.tag.startsWith(q)), ...hit.filter((r) => !r.tag.startsWith(q))];
+  const hit = rows.filter((r) => unaccent(r.tag).includes(q)), leads = (r: TagRow) => unaccent(r.tag).startsWith(q);
+  return [...hit.filter(leads), ...hit.filter((r) => !leads(r))];
 }
 /** The notes that have `tag`, the one changed last first. */
 export const notesWith = (library: Library, tag: string): Entry[] =>

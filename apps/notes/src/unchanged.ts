@@ -1,7 +1,7 @@
 // The notes nobody has changed for a while (`notes.unchanged.v1`), to go through and clear out. Notes keeps when a note was last
 // changed, not when it was last opened, so that is all this says. Pure: bundled into worker.js.
 import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
-import { clampLimit, titleOf, type Note } from "./core";
+import { clampLimit, titleOf, type Note, wrongInput } from "./core";
 
 const DAY = 86_400_000;
 export const UNCHANGED_DAYS = 90;
@@ -15,7 +15,7 @@ export interface UnchangedAsk { days: number; before: number; limit: number }
 
 export function unchangedAsk(input: UnchangedInput | undefined, now: number): UnchangedAsk {
   const days = input?.olderThanDays ?? UNCHANGED_DAYS;
-  if (!Number.isInteger(days) || days < 1 || days > 36_500) throw new Error('"olderThanDays" must be a whole number of days, 1 or more');
+  if (!Number.isInteger(days) || days < 1 || days > 36_500) throw wrongInput('"olderThanDays" must be a whole number of days, 1 or more');
   return { days, before: now - days * DAY, limit: clampLimit(input?.limit, LISTED, LISTED_MOST) };
 }
 

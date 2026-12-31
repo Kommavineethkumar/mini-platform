@@ -758,6 +758,13 @@ async function again<T>(change: (attempt: number) => Promise<T>): Promise<T> {
   }
 }
 
+/** Runs a change to one line that is found by its words, again when the note was written since it was read: the person may be typing in it at this moment. */
+async function onItsLine<T>(change: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await change(); } catch (e) { if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e; }
+  }
+}
+
 async function updateNote(input: NotesActions["notes.update.v1"]["input"], ctx: WorkerCtx): Promise<NotesActions["notes.update.v1"]["output"]> {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
   const id = requireId(input?.id);
@@ -1068,7 +1075,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
   },
 
   /** Tick (or untick) one line of a note, by its words: a note that no longer has them is left as it is. */
-  async "notes.todo.set.v1"(input, ctx) {
+  "notes.todo.set.v1": (input, ctx) => onItsLine(async () => {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
@@ -1077,10 +1084,10 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoTick(input, text) };
-  },
+  }),
 
   /** Change the words of one open to-do, found by what it said: how the widget moves its date to another day, and moves it back. */
-  async "notes.todo.reword.v1"(input, ctx) {
+  "notes.todo.reword.v1": (input, ctx) => onItsLine(async () => {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
@@ -1088,7 +1095,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     const text = rewordIn(cur.text, input);
     const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
     return { note, undo: undoReword(input, text) };
-  },
+  }),
 
   /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
   async "notes.todo.add.v1"(input, ctx) {
@@ -1098,13 +1105,13 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     const words = input?.day === undefined ? todoWords(input?.text) : wordsWithDay(todoWords(input.text), input.day, today);
     // To a note that is named, as the widget does when it shows one note: only there, never in the To-dos note instead. The manifest does
     // not list `id`: the command bar draws every listed field as a box, and nobody can type one.
-    if (input?.id !== undefined) {
+    if (input?.id !== undefined) return onItsLine(async () => {
       const named = await kv.get(ctx, requireId(input.id), input.expectedWorkspace);
       if (!named) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
       if (isTrashed(named)) throw inTrash(IN_TRASH);
       const { note } = await worker["notes.update.v1"]({ id: named.id, text: withTodo(named.text, words), expectedUpdatedAt: named.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
       return { note, undo: undoTodo(note, words) };
-    }
+    });
     // Several may add at once, and the first one of all makes the note: each reads it again until its own line is in.
     for (let attempt = 1; ; attempt++) {
       const kept = (await ctx.cap<{ value?: { id?: unknown } | null }>("storage.kv", "get", { key: TODO_NOTE_KEY }))?.value?.id;
@@ -1128,7 +1135,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
   },
 
   /** Take one open to-do out again, found by what it says: how one just added is undone. A note made for it goes to Trash with its last one. */
-  async "notes.todo.remove.v1"(input, ctx) {
+  "notes.todo.remove.v1": (input, ctx) => onItsLine(async () => {
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
@@ -1138,7 +1145,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
       ? await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx)
       : await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace, keepVersion: true }, ctx);
     return { removed: true, ...(undo ? { undo } : {}) };
-  },
+  }),
 
   async "notes.launcher.search.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
@@ -1229,7 +1236,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     const { trashedAt: _trashedAt, ...next } = cur;
     const expected = input.expectedTrashedAt;
     if (expected !== undefined) {
-      const changed = () => new Error("This note changed in Trash after that action. Review it in Trash before restoring.");
+      const changed = () => Object.assign(new Error("This note changed in Trash after that action. Review it in Trash before restoring."), { code: "conflict" });
       if (!Number.isSafeInteger(expected) || expected < 0 || cur.trashedAt !== expected) throw changed();
       const key = KEY_PREFIX + id;
       const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {

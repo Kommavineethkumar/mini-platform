@@ -8,7 +8,7 @@
 //
 // Pure: bundled into worker.js, which reads the note, checks that it may be changed and saves it with `notes.update.v1`.
 import type { AppendPut } from "./append";
-import { titleOf, type UndoHint } from "./core";
+import { titleOf, type UndoHint, wrongInput } from "./core";
 import { markOf } from "./mark";
 
 export const APPEND_UNDO = "notes.append.undo.v1";
@@ -112,6 +112,6 @@ export const undoAppend = (id: string, updatedAt: number, text: string, a: Added
 export function addedLines(input: unknown): AddedLines & { updatedAt: number } {
   const i = (input ?? {}) as Record<string, unknown>;
   const n = (v: unknown, least: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= least;
-  if (!n(i.lines, 1) || !n(i.chars, 1) || !n(i.line, 0) || !n(i.above, 0) || !n(i.below, 0) || !n(i.gap, 0) || !n(i.updatedAt, 0) || typeof i.mark !== "string" || i.mark.length > 40) throw new Error("This takes the undo that adding to a note answered with, as it was given.");
+  if (!n(i.lines, 1) || !n(i.chars, 1) || !n(i.line, 0) || !n(i.above, 0) || !n(i.below, 0) || !n(i.gap, 0) || !n(i.updatedAt, 0) || typeof i.mark !== "string" || i.mark.length > 40) throw wrongInput("This takes the undo that adding to a note answered with, as it was given.");
   return { lines: i.lines, chars: i.chars, line: i.line, above: i.above, below: i.below, gap: Math.min(i.gap, 1000), updatedAt: i.updatedAt, mark: i.mark, ...(i.last === true ? { last: true } : {}), ...(i.head === true ? { head: true } : {}), ...(i.twice === true ? { twice: true } : {}) };
 }

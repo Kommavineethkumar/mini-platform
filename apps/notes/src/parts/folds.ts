@@ -1,5 +1,6 @@
 // "Move and split parts of a note" (labs): folding in Preview. Which headings hold something, what a folded one hides, and
 // which are folded in each note, as kept on this device. A heading is known by its words, so the text can change around it.
+import { folded } from "../accents";
 import { extractActionItemLines, wordCount } from "../core";
 import { levelsOf } from "./model";
 
@@ -48,10 +49,10 @@ export function holdsWords(text: string, fold: Fold): string {
 /** The folded headings that hide `line`. */
 export const hiding = (folds: readonly Fold[], closed: ReadonlySet<string>, line: number): Fold[] => folds.filter((f) => closed.has(f.key) && f.line < line && line < f.end);
 
-/** The folded headings with `words` under them, whatever their letters' size: a search that found them leaves them open. */
+/** The folded headings with `words` under them, whatever their letters' size and accents: a search that found them leaves them open. */
 export function holding(text: string, folds: readonly Fold[], closed: ReadonlySet<string>, words: readonly string[]): Fold[] {
-  const looked = words.map((w) => w.trim().toLowerCase()).filter(Boolean);
-  return looked.length ? folds.filter((f) => { if (!closed.has(f.key)) return false; const under = text.slice(f.from, f.to).toLowerCase(); return looked.some((w) => under.includes(w)); }) : [];
+  const looked = words.map((w) => folded(w.trim())).filter(Boolean);
+  return looked.length ? folds.filter((f) => { if (!closed.has(f.key)) return false; const under = folded(text.slice(f.from, f.to)); return looked.some((w) => under.includes(w)); }) : [];
 }
 
 // ---------------------------------------------------------------- what is kept
