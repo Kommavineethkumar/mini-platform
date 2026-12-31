@@ -2237,6 +2237,14 @@ When the person opens the command palette while typing in a pane and picks a sni
 * **Only the person's own pick.** The SDK refuses (answers `{inserted: false}`) a `text.insert` that carries an `invocation`, a `task` or an `actor`, so a run can never type into a page through it. The shell sends it only from the palette, with none of these.
 * **Older apps and no field.** An app on an older SDK answers `not_found`, and an app with no focused field answers `{inserted: false}`; the shell then copies the text, as it always did, and its toast says it copied. Fields on Mini's own pages are filled by the shell in place. Nothing leaves the device.
 
+### Words not sent when a workspace is gone
+
+Somebody can be taken out of a team, or its workspace removed, while they write in it. Mini closes the apps of that place and says "You are no longer in Studio, so its apps are closed here."; what was typed and not sent would go with them. Types and checks: `sdk/types/typedWords.ts`, shared by the SDK and the shell.
+
+* **`typed.words`** (shell → app `command`; no manifest can declare it, so the host never routes it). `args: {}`. Answer `{text}`: what is still in the text boxes the person typed in, at most 20,000 characters, `""` for none. The shell asks each view of the place once, just before it closes them, and waits at most 800 ms. With words, it says the sentence in a dialog that shows them to this person, with Copy text. They are kept nowhere and sent to nobody.
+* **The SDK answers it by itself** for every app: a textarea and a text, url or tel input a person typed in, never a password, a search, an editable page or a box nobody typed in. It answers `""` to one that carries an `invocation`, a `task` or an `actor`, so a run can never read what somebody types. An app on an older SDK answers `not_found`, and nothing is shown for it.
+* Not asked when the person signs the account out, or goes to another workspace: an app keeps its own unfinished words for that.
+
 ### Opening where you were reading (Passing paper, labs)
 
 With Passing paper on (`labs.paper`), a pane lent, given or copied to another Room or window on this device opens where the person was reading it, unless they turned "Open it where I am reading" off in the pass dialog. Only a scroll position crosses, on this device: no text, selection, form state or address. Types and checks: `sdk/types/viewPosition.ts`, shared by the SDK and the shell.

@@ -72,6 +72,7 @@ import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
 import { insertText, noteField, TEXT_INSERT } from "./textInsert";
+import { noteTyped, TYPED_WORDS, typedWords } from "./typedWords";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 /** Which actions to list: those with these ids, and every action of these apps. Neither: all of them. */
@@ -963,6 +964,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (m.id) b.reply(m.id, "commandResult", { output: fromRun ? { inserted: false } : insertText(getEnv().document, m.args) });
       return;
     }
+    if (!h && name === TYPED_WORDS) {
+      // The workspace of this view is gone: the person gets back what they had typed (./typedWords.ts). Never for a run's call.
+      const fromRun = m.invocation !== undefined || m.task !== undefined || m.actor !== undefined;
+      if (m.id) b.reply(m.id, "commandResult", { output: fromRun ? { text: "" } : typedWords(getEnv().document) });
+      return;
+    }
     if (!h && name === VIEW_POSITION) {
       // Passing paper: where the pane was being read goes with it. The SDK reads it by itself, for every app (./viewPosition.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: positionView(getEnv().document) });
@@ -1023,8 +1030,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) {
-        const stopReport = installSelection(bridge, e.document), stopNoting = noteField(e.document);
-        stopSelection = () => { stopReport(); stopNoting(); };
+        const stopReport = installSelection(bridge, e.document), stopNoting = noteField(e.document), stopTyped = noteTyped(e.document);
+        stopSelection = () => { stopReport(); stopNoting(); stopTyped(); };
         // Living seams: selected text says where it was made (the app's `mini.seam.place`, ids only), so a quote of it leads back there.
         selectionPlace(bridge, () => seam.placeNow());
       }

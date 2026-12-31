@@ -65,6 +65,7 @@ import { BROWSER_APP_ID, DASHBOARD_START, startTarget } from "./startPage";
 import { BOOK_KEY, parseBook, welcomeWaits } from "./newHere";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
+import { goneLine, goneQuestion, placeGone, wordsThere } from "./leftPlace";
 import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { innerIdOf, isOtherItem, otherPaneOf, paneIdOf } from "./otherWorkspaceModel";
@@ -2119,6 +2120,9 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   const ws = tree.active?.workspace ?? "";
   const prevActiveBeforeLoad = activeContext.peek();
   const isSwitch = !!prevActiveBeforeLoad && !sameContext(prevActiveBeforeLoad, tree.active) && !prefetched;
+  // Taken out of the team they are in: what they had typed there is asked for while its apps are still open.
+  const gone = isSwitch ? placeGone(contexts.peek(), prevActiveBeforeLoad, tree) : null, unsent = gone && prevActiveBeforeLoad ? await wordsThere(prevActiveBeforeLoad) : "";
+  if (my !== loadSeq) return;
   // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
   const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
   // Undefined when they could not be read: the ones shown stay, and they are read again.
@@ -2225,6 +2229,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       });
     });
   }
+  if (gone && unsent) askConfirm(goneQuestion(gone, unsent, (ok) => toast(ok ? "Copied." : "Mini could not copy that.")));
+  else if (gone) toast(goneLine(gone), { icon: "info", ttl: 15_000 });
   rememberWorkspaceSnapshot(tree.active);
   broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
   return "loaded";
