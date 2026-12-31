@@ -189,6 +189,31 @@
       "handler": "worker"
     },
     {
+      "id": "workouts.days.v1",
+      "title": "See which days had a workout",
+      "description": "For another app that follows it, like a habit in Habits: how many workouts were finished on each of the last 7 days, today first. It never says which exercises, weights or notes. For what the person did, use workouts.recent.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {"type": "string", "description": "The person's own calendar day, as YYYY-MM-DD"},
+                "workouts": {"type": "integer", "minimum": 0}
+              },
+              "required": ["date", "workouts"]
+            }
+          }
+        },
+        "required": ["days"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "workouts.get.v1",
       "title": "See one workout",
       "description": "Use this to read one workout again by its id.",

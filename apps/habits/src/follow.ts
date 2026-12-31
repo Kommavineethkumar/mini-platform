@@ -1,18 +1,19 @@
-// A habit that ticks itself: what the person did in Flashcards or Focus in the last days, counted once. Habits asks when it is opened
+// A habit that ticks itself: what the person did in Flashcards, Focus or Workouts in the last days, counted once. Habits asks when it is opened
 // and before the evening reminder; the other app answers how much was done on which day, never more than it shows the person itself.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Habit, type Mark, num, pausedOn, planOn, type Ticker } from "./core";
-import { dateText, localDay, parseDate } from "./days";
+import { dateText, localDay, parseDate, wordList } from "./days";
 import { changeMark, claim, type Found, readHabits, unclaim } from "./store";
 
 /** What Habits asks each app, and may ask it. */
 export const ASKS: Record<Ticker, { action: string; input: object }> = {
   flashcards: { action: "flashcards.answered.v1", input: {} },
   focus: { action: "focus.digest.list.v1", input: { sinceDays: 7, limit: 200 } },
+  workouts: { action: "workouts.days.v1", input: {} },
 };
 const DAYS = 7, WAIT_MS = 4_000;
 
-/** Something done on a day: answers given in a deck, or the minutes of a focus block. */
+/** Something done on a day: answers given in a deck, the minutes of a focus block, or the workouts of the day, which have no name here. */
 export interface Done { day: number; name: string; n: number }
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => typeof x === "object" && x !== null) : []);
 const count = (v: unknown): number => (typeof v === "number" && v > 0 ? Math.min(9999, Math.round(v)) : 0);
@@ -23,6 +24,7 @@ export function readDone(app: Ticker, answer: unknown): Done[] {
   if (app === "flashcards") {
     return list(a.days).flatMap((d) => { const day = parseDate(d.date); return day === null ? [] : list(d.decks).flatMap((x) => { const n = count(x.answers); return n ? [{ day, name: String(x.name ?? ""), n }] : []; }); });
   }
+  if (app === "workouts") return list(a.days).flatMap((d) => { const day = parseDate(d.date), n = count(d.workouts); return day === null || !n ? [] : [{ day, name: "", n }]; });
   // A block that was finished counts for a minute at least, however short it was.
   return list(a.digests).flatMap((x) => { const at = Date.parse(String(x.completedAt)); return Number.isNaN(at) ? [] : [{ day: localDay(new Date(at)), name: String(x.title ?? ""), n: Math.max(1, count(x.focusedMin)) }]; });
 }
@@ -72,10 +74,10 @@ export async function follow(ctx: WorkerCtx, today: number): Promise<Followed[]>
   return out;
 }
 
-const NAMES: Record<Ticker, string> = { flashcards: "Flashcards", focus: "Focus" };
+const NAMES: Record<Ticker, string> = { flashcards: "Flashcards", focus: "Focus", workouts: "Workouts" };
 /** What was ticked, in one line. `when` gives a day before today in words. */
 export function followedText(ticked: readonly Followed[], today: string, when: (date: string) => string): string {
-  const from = [...new Set(ticked.map((t) => NAMES[t.app]))].join(" and "), habits = new Set(ticked.map((t) => t.id)), [first] = ticked;
+  const from = wordList([...new Set(ticked.map((t) => NAMES[t.app]))]), habits = new Set(ticked.map((t) => t.id)), [first] = ticked;
   if (!first) return "";
   if (habits.size > 1) return `${habits.size} habits ticked, from ${from}.`;
   const last = ticked.reduce((a, b) => (b.date > a.date ? b : a)), day = ticked.length > 1 ? ` on ${ticked.length} days` : last.date === today ? "" : ` for ${when(last.date)}`;

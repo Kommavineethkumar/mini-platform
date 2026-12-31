@@ -7,7 +7,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, FOUND_WORKOUTS, type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { addExercise, bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
-import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
+import { addDays, dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
 import { byName, COMMON, type Exercise, findExact, isRest, meantBy, NAME_MAX, nameKey, oneLine, REST_MAX, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
@@ -34,6 +34,7 @@ export interface CurrentOut { current: UnderWay | null; exercises: Exercise[]; l
 export type Actions = {
   "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Added };
   "workouts.recent.v1": { input: { limit?: number; before?: string }; output: { workouts: WorkoutOut[]; thisWeek: number; next?: string; text: string } };
+  "workouts.days.v1": { input: Record<string, never>; output: { days: { date: string; workouts: number }[] } };
   "workouts.get.v1": { input: { id: string }; output: { workout: WorkoutOut } };
   "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[]; expected?: Record<string, unknown> }; output: Saved };
   "workouts.delete.v1": { input: { id: string }; output: Saved };
@@ -72,6 +73,8 @@ export type Actions = {
 const RECENT = 20, RECENT_MAX = 200, HISTORY = 20, HISTORY_MAX = 2000;
 /** Workouts the widget and the plans' "last done" look back on. */
 const GLANCE_MONTHS = 2;
+/** The days another app hears of, today with them. */
+const DAYS_TOLD = 7;
 
 const today = (): string => dayOf(new Date());
 /** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
@@ -305,6 +308,13 @@ export default defineWorker<Actions>({
     const [k, r] = await Promise.all([read(ctx), recent(ctx, limit, input?.before)]);
     const workouts = r.workouts.map((w) => out(k, w)), last = r.workouts[r.workouts.length - 1];
     return { workouts, thisWeek: thisWeek(workouts, now, k.setup.week).length, ...(r.more && last ? { next: cursorOf(last) } : {}), text: recentText(workouts, now) };
+  },
+
+  /** What is under way is not done yet, so it does not count. */
+  async "workouts.days.v1"(_input, ctx) {
+    const now = today(), days = Array.from({ length: DAYS_TOLD }, (_, i) => ({ date: addDays(now, -i), workouts: 0 }));
+    await eachMonth(ctx, [...new Set(days.map((d) => monthOf(d.date)))], (_m, workouts) => { for (const d of days) d.workouts += workouts.filter((w) => w.date === d.date).length; });
+    return { days };
   },
 
   async "workouts.get.v1"(input, ctx) {

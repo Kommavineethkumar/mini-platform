@@ -46,6 +46,33 @@ it("declares exactly the actions it has, and none that looks may change somethin
   expect(manifest.actions.filter((a) => commands.includes(a.title))).toEqual([]);
 });
 
+describe("for another app", () => {
+  const days = async () => (await run("workouts.days.v1", {})).days;
+  it("tells how many workouts each of the last 7 days had, across months, and nothing that was in them", async () => {
+    host.clock.set(new Date(2027, 0, 2, 10));
+    expect(await days()).toEqual(["2027-01-02", "2027-01-01", "2026-12-31", "2026-12-30", "2026-12-29", "2026-12-28", "2026-12-27"].map((date) => ({ date, workouts: 0 })));
+    for (const text of ["squat 100 kg 3x5", "ran 5 km in 28 min", "plank 1 min 2026-12-31", "plank 1 min 2026-12-26"]) await log(text);
+    expect((await days()).map((d) => d.workouts)).toEqual([2, 0, 1, 0, 0, 0, 0]);
+    for (const d of await days()) expect(Object.keys(d)).toEqual(["date", "workouts"]);
+  });
+  it("counts a workout once it is finished, on the day it was begun, and no longer when it is deleted", async () => {
+    host.clock.set(new Date(2026, 11, 23, 23, 50));
+    const c = (await run("workouts.start.v1", { starter: "no-equipment" })).current;
+    if (!c) throw new Error("not begun");
+    const [first, ...rest] = c.items;
+    if (!first) throw new Error("nothing in it");
+    await run("workouts.current.save.v1", { current: { ...c, items: [{ ...first, sets: [{ v: { reps: 20 } }] }, ...rest] } });
+    expect((await days())[0]).toEqual({ date: "2026-12-23", workouts: 0 });
+    host.clock.set(new Date(2026, 11, 24, 0, 10));
+    const { workout } = await run("workouts.finish.v1", {});
+    expect((await days()).slice(0, 2)).toEqual([{ date: "2026-12-24", workouts: 0 }, { date: "2026-12-23", workouts: 1 }]);
+    const gone = await run("workouts.delete.v1", { id: workout.id });
+    expect((await days())[1]?.workouts).toBe(0);
+    await undo(gone.undo);
+    expect((await days())[1]?.workouts).toBe(1);
+  });
+});
+
 describe("writing down", () => {
   it("takes a line, says how it was understood, and takes it back", async () => {
     const r = await run("workouts.log.v1", { text: "ran 5 km in 28 min yesterday" });
