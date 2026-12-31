@@ -12,11 +12,12 @@ import { fakeVoice } from "./fakeVoice";
 import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
+const opened = vi.hoisted((): unknown[] => []);
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "local:mine" }, on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async (k: string) => voice.kv.get(k), set: async () => undefined, compareExchange: async (k: string, _was: unknown, v: unknown) => { voice.kv.set(k, v); return true; } },
-  ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
+  ui: { setTitle: () => {}, toastError: () => {}, openView: async (v: unknown) => { opened.push(v); } },
   activeInterval: () => () => {},
 } }));
 vi.mock("../src/ui/useVoice", () => ({
@@ -146,6 +147,9 @@ describe("an error", () => {
   it("without a model for the Agent leads to one, offers the words as something else, and the box to type in stays while words go out", async () => {
     const el = await error({ kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Agent › Models, or keep your words as something else." }, "Is the lift booked?");
     expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Add a model"]);
+    opened.length = 0;
+    buttonByText(el, "Add a model")?.click();
+    expect(opened).toEqual([{ app: "core", view: "settings", params: { section: "models", row: "add-provider", connect: "found" } }]);
     expect(buttonByText(el, "Say it again")).toBeUndefined();
     expect([...el.querySelectorAll(".wd-keep button")].map((b) => b.textContent)).toEqual(["Note", "Task", "Event"]);
     // The box is the same one through the whole of a send, so the keyboard stays in it for the next line.
@@ -241,7 +245,7 @@ describe("a first look", () => {
   beforeEach(() => { extra.host = { browserVoice: true, platform: { webSpeech: null, tts: fakeVoice().tts } as unknown as Host["platform"] }; });
   it("without a speech model says what Voice is for, with one thing to do and two that work already", async () => {
     const el = await mount({ engineLabel: "No voice model" }, {}, false);
-    expect(el.textContent).toContain("With one, say what you need and your words go to the Agent.");
+    expect(el.textContent).toContain("A speech model turns what you say into words for the Agent.");
     // The missing Agent waits its turn: one thing at a time.
     expect(el.querySelectorAll(".mini-banner")).toHaveLength(0);
     expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
