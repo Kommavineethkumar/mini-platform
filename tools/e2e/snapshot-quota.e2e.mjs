@@ -153,16 +153,19 @@ try {
     if(await fav.count()) await fav.click(); else {await page.getByRole("button",{name:/All apps/}).first().click();await page.getByRole("dialog").getByRole("button",{name:"Portal",exact:true}).first().click();}
     const frame=await until("Portal frame",()=>page.frames().filter(x=>x!==page.mainFrame()&&!x.isDetached()&&x.url().includes(`/apps/${PORTAL}/`)).at(-1),45000,150);
     await (await portalNav(frame,/^Policies(\s*\d+)?$/)).click({timeout:15000});
-    await frame.getByRole("tab",{name:"Data and sync"}).click({timeout:15000});
-    await frame.getByText(/Retained snapshot payload: 6 bytes/).waitFor({timeout:15000});
-    must((await renderedText(frame.locator("body"))).includes("24 of 30 bytes remaining"),"quota readout not correct");
+    // The policy areas are a list beside the editor.
+    await frame.getByRole("navigation",{name:"Policy areas"}).getByRole("button",{name:/^Data and sync/}).click({timeout:15000});
+    await frame.getByText(/Shared items take 6 (B|bytes)\./).waitFor({timeout:15000});
+    must((await renderedText(frame.locator("body"))).match(/24 (B|bytes) of 30 (B|bytes) is left/),"quota readout not correct");
+    // An area with many settings shows the first few until asked for all of them.
+    await frame.getByRole("button",{name:/^Show all \(\d+\)$/}).click({timeout:15000});
     const input=frame.getByRole("spinbutton",{name:"Shared snapshot storage limit"});
     must(await input.inputValue()==="30","published policy not shown");
     await input.fill("20");
     await frame.getByRole("button",{name:"Publish…",exact:true}).click();
     await frame.getByRole("dialog").getByRole("button",{name:/Publish v/}).click();
     await until("published limit", async()=> {const r=await api("GET",`/orgs/${org}/snapshot-storage`,who.op.token);return r.limitBytes===20;},10000,100);
-    await frame.getByText(/14 of 20 bytes remaining/).waitFor({timeout:10000});
+    await frame.getByText(/14 (B|bytes) of 20 (B|bytes) is left/).waitFor({timeout:10000});
     say("PASS: packaged Portal usage and policy publish");
   } finally { await browser.close(); }
   }
