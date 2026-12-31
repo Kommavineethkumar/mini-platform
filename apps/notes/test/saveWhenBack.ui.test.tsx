@@ -66,3 +66,30 @@ it("makes again only what cannot end up there twice", () => {
   expect(reachedNothing(lost("timeout"), true)).toBe(false);
   expect(reachedNothing(lost("invalid_input"), false)).toBe(false);
 });
+
+it("a new note whose save got no answer is not made twice: Try again finds the one that is there and goes on in it", async () => {
+  const words = "Ideas\nOne", made = view({ id: "n_2", text: words, pinned: false, createdAt: Date.now() + 5_000, updatedAt: Date.now() + 5_000 });
+  await act(async () => { (root.querySelector('[aria-label="New note"]') as HTMLElement).click(); });
+  await pass(50);
+  api.create.mockRejectedValueOnce(lost("timeout"));
+  await type(words); await pass(800);
+  expect(root.textContent).toContain("Not saved");
+  api.list.mockResolvedValue([made, view(NOTE)]);
+  api.update.mockImplementation(async (id: string, patch: { text: string }) => view({ ...made, id, text: patch.text, updatedAt: made.updatedAt + 1 }));
+  await type(`${words}\nTwo`); await pass(800);
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.update.mock.calls.map(([id, patch]) => [id, patch.text])).toEqual([["n_2", `${words}\nTwo`]]);
+  expect(root.textContent).toContain("Saved");
+  expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe(`${words}\nTwo`);
+});
+
+it("and one that never arrived is made", async () => {
+  await act(async () => { (root.querySelector('[aria-label="New note"]') as HTMLElement).click(); });
+  await pass(50);
+  api.create.mockRejectedValueOnce(lost("timeout"));
+  await type("Ideas"); await pass(800);
+  api.create.mockImplementation(async (text: string) => ({ id: "n_2", note: view({ id: "n_2", text, pinned: false, createdAt: 9, updatedAt: 9 }) }));
+  await type("Ideas and more"); await pass(800);
+  expect(api.create.mock.calls.map(([text]) => text)).toEqual(["Ideas", "Ideas and more"]);
+  expect(root.textContent).toContain("Saved");
+});
