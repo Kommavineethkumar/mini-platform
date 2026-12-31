@@ -355,7 +355,10 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       const from = map.flatMap((name, i) => (name === field.name ? [i] : []));
       return from.length > 0 ? [{ field, columns: from }] : [];
     });
-  const cellOf = (g: Goes, row: readonly string[]) => g.columns.map((c) => row[c] ?? "").filter((c) => c.trim()).join(" ");
+  /** Without what `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it. */
+  const own = (s: string) => (/^'+[=+\-@]/.test(s) ? s.slice(1) : s);
+  /** What a row says for a field. The word of a choice or the name of a record is looked for as it is; `value` reads the others. */
+  const cellOf = (g: Goes, row: readonly string[]) => g.columns.map((c) => row[c] ?? "").filter((c) => c.trim()).map((c) => (g.field.type === "choice" || g.field.type === "link" ? own(c) : c)).join(" ");
   const wordOf = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
   /** The words of a choice or link column that mean nothing to the app yet, most used first, with the closest option. */
@@ -396,14 +399,17 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
       return b;
     }
     if (f.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`${short} is not an email address.`);
-    if (f.type === "list") return s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean);
+    if (f.type === "list") {
+      // "a;b" in quotation marks is one word with a semicolon, as `sheetWriter` (takeOut.ts) writes it.
+      const words = own(s), all: string[] = /[;\n]/.test(words) ? (words.match(/\s*"(?:[^"]|"")*"\s*(?=[;\n]|$)|[^;\n]+/g) ?? []) : words.split(",");
+      return all.map((x) => x.trim()).map((x) => (/^".*;.*"$/.test(x) ? x.slice(1, -1).replace(/""/g, '"') : x)).filter(Boolean);
+    }
     // A column of dates in a field of words: written the one way that everybody and every app reads the same.
     if (how.dates && f.type === "text") {
       const d = columns.date(s, how.order);
       if (d) return `${d.day}${d.time ? ` ${d.time}` : ""}`;
     }
-    // What `sheetWriter` (takeOut.ts) puts in front so that a spreadsheet does not run it.
-    return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
+    return own(s);
   };
 
   /** What is still missing before the rows can come in, as words for the person. */
