@@ -69,6 +69,17 @@ describe("address bar work", () => {
     },
   );
 
+  it("finds the tabs of a group by the group's name, and says which group a tab is in", () => {
+    const here = { id: "here", url: "https://home.example/", title: "Home", group: null, pinned: false, private: false, agent: false, lastActive: NOW };
+    const tabs = [here, { ...here, id: "bed", url: "https://beds.example/", title: "Hotel Mira", group: "g", lastActive: NOW - 2 }, { ...here, id: "train", url: "https://rail.example/", title: "Timetable", group: "g", lastActive: NOW - 1 },
+      { ...here, id: "post", url: "https://blog.example/", title: "A trip to Lisbon", lastActive: NOW - 9 }, { ...here, id: "bare", url: "https://bare.example/", title: "Bare", group: "nameless" }];
+    const source = { ...input([]), tabs, groups: [{ id: "g", name: " Trip ", color: "#3b82f6", collapsed: false }, { id: "nameless", name: "", color: "#3b82f6", collapsed: false }] };
+    // A page that says the word itself comes first, then the group's tabs, the last used first.
+    expect(addressSuggestions("@tabs trip", here, source).map(r => [r.tabId, r.sub])).toEqual([["post", "blog.example"], ["train", "Trip · rail.example"], ["bed", "Trip · beds.example"]]);
+    expect(addressSuggestions("@tabs trip hotel", here, source).map(r => r.tabId)).toEqual(["bed"]);
+    expect(addressSuggestions("@tabs bare", here, source)[0]?.sub).toBe("bare.example");
+  });
+
   it("keeps case-sensitive paths and queries visible when focusing an existing page", () => {
     const current = { id: "here", url: "https://docs.example/Plan?id=A", title: "Plan", pinned: false, private: false, agent: false, lastActive: NOW };
     const visits = ["plan?id=A", "Plan?id=a", "Plan?id=A#summary"].map(path => ({
