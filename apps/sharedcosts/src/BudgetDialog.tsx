@@ -5,7 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import type { BudgetFields } from "./budgetChange";
 import type { BudgetOut } from "./budgetWords";
 import { dayCount, monthOf } from "./days";
-import { stillIn } from "./group";
+import { budgetFor } from "./group";
 import { monthName, spanOf } from "./insights";
 import { decimalsToShow, example, readAmount } from "./money";
 import { type Desk, type GroupFull, messageOf, minorOf } from "./shared";
@@ -45,7 +45,7 @@ export function BudgetDialog({ desk, group: g, onSave, onClose }: { desk: Desk; 
     await keep({ budget: amount, budgetEach: each, budgetMonthly: of === "month", budgetFrom: from, budgetTo: to });
   }
 
-  const still = stillIn(g.people).length, people = countWord(still, "person", "people"), all = "minor" in whole ? whole.minor : 0, month = monthName(monthOf(desk.today), desk.today);
+  const still = budgetFor(g.people, of === "month"), people = countWord(still, "person", "people"), all = "minor" in whole ? whole.minor : 0, month = monthName(monthOf(desk.today), desk.today);
   const comesTo = each && all ? `${people} now, ${say(all * still)} together${of === "month" ? " a month" : ""}` : `${people} in the group now`;
   return (
     <Dialog title="Budget" sub={g.shared ? "Everyone in the group sees it, and how much is left." : "See how much is left as costs come in."} width={400} typed={[amount, each, of, days]} onClose={onClose} footer={
