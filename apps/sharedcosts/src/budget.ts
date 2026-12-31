@@ -37,7 +37,7 @@ export function toKeep(b: Budget | null): Kept {
 }
 export const sameBudget = (a: Kept, b: Kept): boolean => JSON.stringify(budgetOf(a)) === JSON.stringify(budgetOf(b));
 
-/** What it comes to for everyone who is in the group now. */
+/** What it comes to for everyone who is in the group now: `people` counts those who have not left. */
 export const limitOf = (b: Budget, people: number): number => (b.each ? b.amount * people : b.amount);
 /** The month a budget for each month is looked at in: this one, or the one asked for when it had a budget by then. */
 export const monthFor = (b: Budget, today: string, asked?: string): string | undefined => (!b.since ? undefined : asked && asked >= b.since && asked < monthOf(today) ? asked : monthOf(today));

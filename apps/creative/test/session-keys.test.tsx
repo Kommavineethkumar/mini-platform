@@ -193,6 +193,18 @@ describe("keyboard on cards", () => {
     expect(room.update).not.toHaveBeenCalled();
   });
 
+  it("says no count while the votes are hidden", async () => {
+    const amy = { id: "amy", name: "Amy" };
+    await openLive([...board(), { id: voteId("a1", "amy"), value: { t: "vote", card: "a1", by: amy, at: 1 } }, { id: "rules", value: { t: "rules", votes: 0, hidden: true, by: amy, at: 1 } }]);
+    await focus(card("First idea"));
+    await key(card("First idea"), "v");
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Voted for First idea, votes hidden");
+    await key(card("First idea"), "v");
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Took back your vote for First idea, votes hidden");
+  });
+
   it("votes with V and says the result to screen readers", async () => {
     const entries = board();
     const room = await openLive(entries);

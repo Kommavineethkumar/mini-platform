@@ -181,6 +181,29 @@ describe("a vote limit", () => {
     expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: voteId("a", "u1") }]);
   });
 
+  it("tells someone over a lowered limit how many votes to take back, not one", async () => {
+    // Five votes given while voting was free, then the host sets a limit of 3.
+    const five = ["a", "b", "c", "d", "e"];
+    await open([...five.map((id) => card(id)), card("f"), ...five.map((id) => vote(id)), rules(3)]);
+    expect(meter()?.textContent).toContain("2 votes over the limit");
+    const why = "The limit is 3 votes each and you have given 5. Take 3 back to vote for another card.";
+    expect(voteOf("f").title).toBe(why);
+    vi.useFakeTimers();
+    try {
+      await click(voteOf("f"));
+      await act(() => { vi.advanceTimersByTime(1); });
+      expect(meter()?.textContent).toContain(why);
+      expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe(why);
+    } finally { vi.useRealTimers(); }
+    await act(() => render(null, root));
+    // One vote over a limit of one, and exactly at the limit.
+    await open([card("a"), card("b"), vote("a"), vote("b"), rules(1)]);
+    expect(meter()?.textContent).toContain("1 vote over the limit");
+    await act(() => render(null, root));
+    await open([card("a"), card("b"), vote("a"), vote("b"), rules(2)]);
+    expect(meter()?.textContent).toContain("No votes left");
+  });
+
   it("is set from More, Voting, by whoever runs the session", async () => {
     const room = await open([card("a")]);
     await click(more());

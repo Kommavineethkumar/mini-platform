@@ -1,6 +1,6 @@
 // What may be in the room, when a subscription renews and what is asked about it.
 import { describe, expect, it } from "vitest";
-import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, search, stateText, type Sub, tell, type Told, usersText, useText, spareText, yearly } from "../src/teamSubs";
+import { changeText, countedFrom, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, search, stateText, type Sub, tell, type Told, usersText, useText, spareText, yearly } from "../src/teamSubs";
 
 const TODAY = "2026-12-24", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
 const sub = (x: Partial<Sub> = {}): Sub => ({ kind: "sub", name: "Hosting", amount: 1800000, currency: "INR", every: 1, unit: "year", start: "2027-01-10", owner: asha, ...x });
@@ -33,6 +33,15 @@ describe("when it renews", () => {
     [{ every: 10, unit: "day", start: "2026-12-24" }, "2026-12-24", "2026-12-24"],
     [{ every: 1, unit: "month", start: "2027-03-01" }, "2026-12-24", "2027-03-01"],
   ] as const)("%o from %s is %s", (r, from, day) => { expect(renewalFrom(r, from)).toBe(day); });
+  it.each([
+    [1, "month", 30, "2027-02-10", "2027-01-30"], [2, "month", 30, "2027-02-10", "2026-12-30"], [1, "year", 29, "2027-02-10", "2024-02-29"], [1, "month", 29, "2027-02-28", "2027-01-29"],
+    // The 30th of January is still to come: counted from there it would seem to be paid then.
+    [1, "month", 30, "2027-01-20", "2027-02-28"],
+  ] as const)("every %i %s on the %ith, next on 28 February, told on %s, counts from %s", (every, unit, day, today, from) => {
+    const start = countedFrom({ every, unit, next: "2027-02-28" }, day, today);
+    expect(start).toBe(from);
+    expect(renewalFrom({ every, unit, start }, today)).toBe("2027-02-28");
+  });
   it("asks only about what is paid seldom", () => {
     expect([isLong({ every: 1, unit: "month" }), isLong({ every: 2, unit: "month" }), isLong({ every: 1, unit: "year" }), isLong({ every: 8, unit: "week" }), isLong({ every: 90, unit: "day" })]).toEqual([false, true, true, false, true]);
   });

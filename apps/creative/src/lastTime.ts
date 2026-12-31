@@ -11,6 +11,7 @@
 // The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
 import { withRecord } from "./cardRecord";
 import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { calmOf, withoutCalm } from "./calm";
 import { sourceOn } from "./cardSource";
 import type { MadeCardTask } from "./cardTaskItems";
 import { tasksOf } from "./cardTasks";
@@ -50,7 +51,8 @@ export function earlierSessions(sessions: Iterable<{ id: string; value: SessionI
 
 /** The actions in a session's entries that are still to do and that no other session listed here has taken up. */
 export function openActions(entries: readonly Entry<Item>[], kind: Kind, into: string, listed: (session: string) => boolean): LastTime["cards"] {
-  return boardOf(entries, kind, "").lanes.flatMap(({ lane, cards }) => cards
+  // What the host hid from that board stays hidden here too.
+  return boardOf(withoutCalm(entries, calmOf(entries)), kind, "").lanes.flatMap(({ lane, cards }) => cards
     .filter((c) => toDo(lane, c) && !c.card.changed && !(c.card.taken && c.card.taken.session !== into && listed(c.card.taken.session)))
     .map((c) => ({ id: c.id, card: { ...c.card, lane: lane.id } })));
 }

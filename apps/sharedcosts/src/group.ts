@@ -17,6 +17,8 @@ export interface Person {
 }
 /** Whom a new cost is for when nobody says so: everyone who has not left. */
 export const stillIn = <P extends { hasLeft?: boolean }>(people: readonly P[]): P[] => { const still = people.filter((p) => !p.hasLeft); return still.length ? still : [...people]; };
+/** How many a budget for each person is for: in the month that runs those still in. A whole trip, and a month that is over, has the costs of who left since, so it counts them too. */
+export const budgetFor = (people: readonly { hasLeft?: boolean }[], thisMonth: boolean): number => (thisMonth ? stillIn(people) : people).length;
 /** A teammate, as the workspace names them. */
 export interface Teammate { id: string; name: string }
 

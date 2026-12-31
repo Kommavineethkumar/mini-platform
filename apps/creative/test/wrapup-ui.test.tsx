@@ -142,6 +142,13 @@ describe("when the session ends", () => {
     expect(byText(root, "Wrap-up")).toBeUndefined();
   });
 
+  it("is not laid over the board of a session that was over before this person came", async () => {
+    fx.snap = snap("ended");
+    await open("wu-late");
+    expect(root.querySelector("section.recap")).toBeTruthy();
+    expect(dialog()).toBeNull();
+  });
+
   it("does not open over a card being written", async () => {
     await open("wu-3");
     const field = root.querySelector<HTMLTextAreaElement>(".lane-add textarea");

@@ -173,8 +173,10 @@ function Landing({ entry, me, hues, chip, onDone }: { entry: Entry<Kudos>; me: s
 }
 
 /** The give sheet: who, which stamp, a line, and the note as it will look. */
-function GiveSheet({ me, people, about, hues, busy, onGive, onClose }: {
+function GiveSheet({ me, people, about, hues, busy, problem, onGive, onClose }: {
   me: Person; people: readonly Person[]; about: KudosFor | null; hues: ReadonlyMap<string, number>; busy: boolean;
+  /** Why the last try did not go through; the sheet stays open with what was written. */
+  problem: string | null;
   onGive: (to: Person, stamp: Stamp, note: string) => void; onClose: () => void;
 }) {
   const [to, setTo] = useState<string>(() => about?.to.id ?? people[0]?.id ?? "");
@@ -215,6 +217,7 @@ function GiveSheet({ me, people, about, hues, busy, onGive, onClose }: {
             onInput={(e) => setNote((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); give(); } }} />
         </label>
+        {problem && <p class="kd-problem" role="alert"><Icon name="warn" size={12} /><span>{problem}</span></p>}
         {preview && <div class="kd-preview" aria-hidden="true"><KudosNote id={`preview:${to}`} k={preview} me={me.id} hues={hues} inert /></div>}
       </div>
     </Dialog>
@@ -281,12 +284,13 @@ export function KudosLayer({ room, entries, me, peers, session, title, readonly,
   const [list, setList] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
   const chip = useRef<HTMLButtonElement | null>(null);
 
   // The board opens the give sheet through this, from a card's menu.
   useEffect(() => {
     if (readonly) { opener.current = null; return; }
-    opener.current = (about) => { setList(false); setGive({ about: about ?? null }); };
+    opener.current = (about) => { setList(false); setProblem(null); setGive({ about: about ?? null }); };
     return () => { opener.current = null; };
   }, [opener, readonly]);
 
@@ -316,12 +320,12 @@ export function KudosLayer({ room, entries, me, peers, session, title, readonly,
     if (!k) return;
     const id = kudosId(me.id, k.at, Math.random());
     setBusy(true);
+    setProblem(null);
     try {
       await room.update(id, k);
     } catch {
       setBusy(false);
-      setSaid("");
-      setTimeout(() => setSaid(`Your kudos for ${to.name} did not go through. Try again.`), 0);
+      setProblem(`Your kudos for ${to.name} did not go through. Try again.`);
       return;
     }
     setBusy(false);
@@ -342,8 +346,8 @@ export function KudosLayer({ room, entries, me, peers, session, title, readonly,
       </button>
       <span class="kd-said" role="status" aria-live="polite">{said}</span>
       {queue[0] && <Landing key={queue[0].id} entry={queue[0]} me={me.id} hues={hues} chip={chip} onDone={landed} />}
-      {list && <SessionKudos kudos={kudos} me={me.id} hues={hues} canGive={!readonly} onGive={() => { setList(false); setGive({ about: null }); }} onClose={() => setList(false)} />}
-      {give && <GiveSheet me={me} people={people} about={give.about} hues={hues} busy={busy} onGive={(to, s, n) => { void giveNow(to, s, n); }} onClose={() => setGive(null)} />}
+      {list && <SessionKudos kudos={kudos} me={me.id} hues={hues} canGive={!readonly} onGive={() => { setList(false); setProblem(null); setGive({ about: null }); }} onClose={() => setList(false)} />}
+      {give && <GiveSheet me={me} people={people} about={give.about} hues={hues} busy={busy} problem={problem} onGive={(to, s, n) => { void giveNow(to, s, n); }} onClose={() => setGive(null)} />}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { dateText, fullDate, spokenDates } from "./days";
 import { useChanged } from "./motion";
-import { type BillOut, type BillPage as Page, capital, nextText, type PastPayment, paymentsWord, type PriceChange } from "./outlook";
+import { type BillOut, capital, nextText, type PastPayment, paymentsWord, type PriceChange } from "./outlook";
 import { NewPrice, type PriceActs, PricePagePart } from "./PricePagePart";
 import { bills, explain } from "./useBills";
 import { payId } from "./forSchedule";
@@ -21,20 +21,21 @@ export interface PageActs extends PriceActs {
   /** The person pays it, so it waits for Paid from now on. */ onMine: (b: BillOut) => void;
 }
 
+const read = (id: string) => bills.call("bills.bill.v1", { id });
 const headline = (b: BillOut): string => (b.group === "over" ? capital(b.when) : nextText(b));
 
 export function BillPage({ bill, today, version, spending, onPaid, onEdit, onResume, onMenu, onPayment, onUnlink, onMine, change, watches, reminding, ...on }: PageActs & { bill: BillOut; /** The morning reminder is on. */ reminding: boolean; /** A new price that waits for an answer. */ change?: PriceChange; watches: boolean; today: string; version: number; spending: Spending }) {
   const m = useMoney();
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<Awaited<ReturnType<typeof read>> | null>(null);
   const [all, setAll] = useState(false);
   const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const beside = spending.there && spending.ready;
   useEffect(() => {
     let live = true;
-    const show = (p: Page) => { if (live) { setPage(p); setError(""); } };
+    const show = (p: NonNullable<typeof page>) => { if (live) { setPage(p); setError(""); } };
     void (async () => {
       try {
-        const p = await bills.call("bills.bill.v1", { id: bill.id });
+        const p = await read(bill.id);
         show(p);
         if (!beside || !p.payments.some((x) => x.inSpending)) return;
         // Bills remembers what it wrote; what was deleted there since does not count as being there.
@@ -48,6 +49,8 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   useKeepFocus(box);
 
   const say = (n: number, about?: boolean) => sayAmount(m, n, about);
+  // The next payment may have an amount of its own: that is not what it costs every month.
+  const price = page?.usual ?? bill.amount;
   const year = page?.thisYear, counted = year && !year.since.endsWith("-01-01") ? `, counted from ${dateText(year.since, year.since)}` : "";
   // Said on the bill itself: a bill typed in one line is one of these, and nothing else here says why it has no Paid.
   const byItself = !bill.payMyself && !bill.cancelled && bill.group !== "over";
@@ -71,12 +74,12 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
   return (
     <div ref={box} class="bi-page">
       <div class="bi-top">
-        <p class="bi-price-now"><b class="num"><RollingFigures text={capital(say(bill.amount, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
-        <p>{headline(bill)}{bill.waiting > 1 && `, ${say(bill.waitingAmount, bill.estimated)} together`}</p>
+        <p class="bi-price-now"><b class="num"><RollingFigures text={capital(say(price, bill.changesEachTime))} /></b> <span class="muted">{bill.howOften}</span></p>
+        <p>{headline(bill)}{bill.waiting > 1 && `, ${say(bill.waitingAmount, bill.estimated)} together`}{price !== bill.amount && bill.waiting < 2 && `, ${say(bill.amount)} this time`}</p>
         {bill.was && <p class="muted">{`It was ${say(bill.was.amount)} until ${bill.was.until}.`}</p>}
         {bill.becomes && <p class="muted">{`It will be ${say(bill.becomes.amount)} from ${bill.becomes.from}.`}</p>}
       </div>
-      {change && <NewPrice bill={bill} change={change} yourPrice={say(bill.amount)} today={today} onEdit={onEdit} {...on} />}
+      {change && <NewPrice bill={bill} change={change} yourPrice={say(price)} today={today} onEdit={onEdit} {...on} />}
       <div class="bi-acts">
         {bill.cancelled ? <Button onClick={() => onResume(bill)}>Use it again</Button> : <>
           {bill.payMyself && bill.group !== "over" && <Button haspopup={bill.changesEachTime ? "dialog" : undefined} onClick={() => onPaid(bill)}>{bill.waiting ? "Paid" : "Paid already"}</Button>}

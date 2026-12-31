@@ -115,6 +115,15 @@ describe("open asks", () => {
     expect(asks.remove).toHaveBeenCalledWith(inId(A, "me"));
   });
 
+  it("says in the new session that the ask is not on its board, where the person is by then", async () => {
+    fx.settings = { labsAsks: true };
+    const { asks, onOpen } = await home([{ id: A, value: { ...anaAsk, by: me } }, { id: inId(A, "ana"), value: { t: "in", ask: A, by: ana, at: NOW - 1_000 } }]);
+    asks.update.mockImplementationOnce(async () => { throw new Error("offline"); });
+    await act(() => { button("Start with Ana")?.click(); });
+    await settle();
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ session: expect.any(String) }), undefined, undefined, "This session is new, but your ask could not be put on its board. Add it as the first card.");
+  });
+
   it("starts a session with the people who answered", async () => {
     fx.settings = { labsAsks: true };
     const mine = { ...anaAsk, by: me, help: "look" };

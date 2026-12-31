@@ -97,6 +97,9 @@ export function GameStage(props: GameStageProps) {
   const picks = useMemo(() => picksOf(entries, game), [entries, game]);
   const builds = useMemo(() => buildsOf(entries, game), [entries, game]);
   const [small, setSmall] = useState(false);
+  // What this person is writing for a card in the hot seat, and which card it is for. It stays theirs when the minute ends
+  // mid-sentence, when the game is made smaller and when every seat is done: it goes to the card it was written for.
+  const [draft, setDraft] = useState<{ game: number; card: string; text: string } | null>(null);
 
   const gameNow = useRef(game);
   gameNow.current = game;
@@ -126,10 +129,9 @@ export function GameStage(props: GameStageProps) {
     track(room.update(pickId(g.starts, g.step, me.id), p as unknown as Item)).catch(failed(PICK_FAILED));
   }, [room, me, readOnly, track, failed]);
 
-  const build = useCallback((text: string) => {
+  const build = useCallback((card: string, text: string) => {
     const g = gameNow.current;
-    const card = g?.cards[g.step];
-    if (!g || !card || readOnly || gameDone(g)) return;
+    if (!g || !g.cards.includes(card) || readOnly) return;
     const b: Build = { t: "build", game: g.starts, card, text: text.trim().slice(0, BUILD_MAX), by: personOf(me), at: roomNow() };
     track(room.update(`${BUILD_PREFIX}${g.starts}:${Math.random().toString(36).slice(2, 10)}`, b as unknown as Item)).catch(failed(BUILD_FAILED));
   }, [room, me, readOnly, track, failed]);
@@ -195,6 +197,10 @@ export function GameStage(props: GameStageProps) {
   const share = done ? 0 : left / STEP_MS[game.mode];
   const mine = stepPicks?.get(me.id)?.card ?? null;
   const hue = (id: string) => hueFor(id, peers);
+  // Whose card the words in the build field go to: the one they were begun for, else the one in the seat now.
+  const begun = draft !== null && draft.game === game.starts && draft.text.trim() !== "" ? draft : null;
+  const seated = game.mode === "hotseat" && !done ? game.cards[game.step] ?? null : null;
+  const aim = begun?.card ?? seated;
 
   if (small) {
     return (
@@ -234,7 +240,7 @@ export function GameStage(props: GameStageProps) {
           <Results game={game} textOf={textOf} builds={builds} hue={hue} canRun={canRun && !readOnly} onAgain={() => onChooser(true)} />
         ) : game.mode === "hotseat" ? (
           <HotSeat key={`seat${game.step}`} game={game} textOf={textOf} cardBy={(id) => cards.get(id)?.card.by ?? null} me={me}
-            builds={builds.get(game.cards[game.step] ?? "") ?? []} hue={hue} share={share} left={left} readOnly={readOnly} onBuild={build} />
+            builds={builds.get(game.cards[game.step] ?? "") ?? []} hue={hue} share={share} left={left} />
         ) : (() => {
           const pair = matchOf(game);
           return pair ? (
@@ -242,6 +248,11 @@ export function GameStage(props: GameStageProps) {
               onPick={readOnly ? undefined : pick} share={share} left={left} />
           ) : null;
         })()}
+        {/* One field for the whole game, so the seat changing never takes it, or the keyboard, from someone writing. */}
+        {game.mode === "hotseat" && !readOnly && aim !== null && (
+          <SeatField text={begun?.text ?? ""} own={cards.get(aim)?.card.by?.id === me.id} late={aim === seated ? null : textOf(aim)}
+            onText={(text) => setDraft({ game: game.starts, card: aim, text })} onBuild={(text) => { build(aim, text); setDraft(null); }} />
+        )}
 
         {game.mode === "bracket" && <BracketTree game={game} textOf={textOf} current={done || settled ? -1 : game.step} />}
         {game.mode === "battle" && !done && game.won.length > 0 && <Leaders game={game} textOf={textOf} />}
@@ -371,21 +382,13 @@ function BracketTree({ game, textOf, current }: { game: Game; textOf: (id: strin
 }
 
 /** The hot seat: the card on now, the ring draining around it, and the builds landing as they are written. */
-function HotSeat({ game, textOf, cardBy, me, builds, hue, share, left, readOnly, onBuild }: {
+function HotSeat({ game, textOf, cardBy, me, builds, hue, share, left }: {
   game: Game; textOf: (id: string) => string; cardBy: (id: string) => Person | null; me: Person; builds: readonly (Build & { id: string })[]; hue: (id: string) => number;
-  share: number; left: number; readOnly: boolean; onBuild: (text: string) => void;
+  share: number; left: number;
 }) {
   const card = game.cards[game.step] ?? "";
   const by = cardBy(card);
   const mineCard = by?.id === me.id;
-  const [draft, setDraft] = useState("");
-  const fieldId = useId();
-  const send = (e: Event) => {
-    e.preventDefault();
-    if (draft.trim() === "") return;
-    onBuild(draft);
-    setDraft("");
-  };
   const who = mineCard ? "Your card is in the hot seat" : by ? `${by.name}'s card is in the hot seat` : "In the hot seat";
   return (
     <div class="game-seat">
@@ -406,15 +409,24 @@ function HotSeat({ game, textOf, cardBy, me, builds, hue, share, left, readOnly,
           </li>
         ))}
       </ul>
-      {!readOnly && (
-        <form class="seat-add" onSubmit={send}>
-          <label class="sr-only" for={fieldId}>{mineCard ? "Add to your own card" : "Build on this card"}</label>
-          <input id={fieldId} class="inp" value={draft} maxLength={BUILD_MAX} autoComplete="off"
-            placeholder={mineCard ? "Add to your own idea…" : "And what if…"} onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)} />
-          <Button type="submit" size="sm" kind="primary" disabled={draft.trim() === ""} icon="send">Build</Button>
-        </form>
-      )}
     </div>
+  );
+}
+
+/** Where people build on the card in the hot seat. `late` names the card the words are for once its time is up. */
+function SeatField({ text, own, late, onText, onBuild }: { text: string; own: boolean; late: string | null; onText: (text: string) => void; onBuild: (text: string) => void }) {
+  const fieldId = useId();
+  const send = (e: Event) => { e.preventDefault(); if (text.trim() !== "") onBuild(text); };
+  return (
+    <>
+      {late !== null && <p class="game-hint muted" role="status">{`Time was up. This still goes to “${oneLine(late, 60)}”.`}</p>}
+      <form class="seat-add" onSubmit={send}>
+        <label class="sr-only" for={fieldId}>{late !== null ? `Build on “${oneLine(late, 60)}”` : own ? "Add to your own card" : "Build on this card"}</label>
+        <input id={fieldId} class="inp" value={text} maxLength={BUILD_MAX} autoComplete="off"
+          placeholder={own ? "Add to your own idea…" : "And what if…"} onInput={(e) => onText((e.currentTarget as HTMLInputElement).value)} />
+        <Button type="submit" size="sm" kind="primary" disabled={text.trim() === ""} icon="send">Build</Button>
+      </form>
+    </>
   );
 }
 

@@ -160,6 +160,29 @@ describe("sessions over days", () => {
     expect(board.batch).not.toHaveBeenCalled();
   });
 
+  it("holds voting for several selected cards, and for one more vote on a card, until the Vote part opens", async () => {
+    const now = Date.now();
+    const card = (id: string) => ({ id, value: { t: "card", text: `Card ${id}`, lane: "ideas", by: { id: "ben", name: "Ben" }, at: now - 60_000 } });
+    // A vote from before the session was run over days, and a limit, so another could go on that card.
+    const mine = { id: "v:c3:me", value: { t: "vote", card: "c3", by, at: now - 70_000 } };
+    const rules = { id: "rules", value: { t: "rules", votes: 5, hidden: false, by, at: now - 80_000 } };
+    await open({ labsOverDays: true, labsCoins: true }, [{ id: PLAN_ID, value: newPlan(3, by, now - 60_000) }], [card("c1"), card("c2"), card("c3"), mine, rules]);
+    const board = fx.rooms.get("board") as ReturnType<typeof fakeRoom>;
+    const el = (id: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"]`);
+    const key = (id: string, k: string) => act(async () => { el(id)?.focus(); el(id)?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await key("c1", "x");
+    await key("c2", "x");
+    await key("c2", "v");
+    await settle();
+    expect(board.batch).not.toHaveBeenCalled();
+    expect(root.querySelector(".creative-notice")?.textContent).toMatch(/Voting opens /);
+    const more = el("c3")?.querySelector<HTMLButtonElement>("button.vote-more");
+    expect(more).toBeTruthy();
+    await act(() => { more?.click(); });
+    await settle();
+    expect(board.update).not.toHaveBeenCalled();
+  });
+
   it("hides the counts while the Vote part is on", async () => {
     const now = Date.now();
     const p = newPlan(3, by, now - 50 * 3_600_000); // voting opened a little before now
