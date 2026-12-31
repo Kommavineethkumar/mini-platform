@@ -31,7 +31,7 @@ export class Rows {
   use(set: string, table: Table): void {
     this.turn++;
     this.m.put({ tables: { ...this.m.state.tables, [set]: { table } }, inRow: undefined, ...(this.m.state.grid?.set === set ? { grid: undefined } : {}) });
-    saveTable(this.m.host.cap, set, { table }).catch((e) => this.m.put({ saveError: `The table is not being saved. ${explain(e)}` }));
+    void this.m.keep(`table:${set}`, async () => { const now = this.m.state.tables[set]; if (now) await saveTable(this.m.host.cap, set, now); }, "The table is");
   }
   drop(set: string): void {
     const old = this.m.state.tables[set], { [set]: _gone, ...tables } = this.m.state.tables;

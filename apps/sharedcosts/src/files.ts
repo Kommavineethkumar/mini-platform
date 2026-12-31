@@ -13,7 +13,7 @@ import { isDay, monthOf } from "./days";
 import { type Cost, effectsOf, type Entry, ENTRIES_MAX, freeName, type Group, isPayment, ME, NAME_MAX, nameProblem, NOTE_MAX, oneLine, PEOPLE_MAX, type Person, readEntry, sameName, type Share, SPLITS, WHAT_MAX } from "./group";
 import type { Item } from "./items";
 import { isStoredKind } from "./kinds";
-import { readAmount } from "./money";
+import { digitsOf, readAmount } from "./money";
 
 export const CSV_CHARS_MAX = 1_000_000;
 /** A group's months are each a record of their own, read together. */
@@ -58,6 +58,15 @@ export interface CostsFile {
 
 /** The apostrophe the app's own export puts before what a spreadsheet would run. */
 const unguard = (s: string): string => (/^'\s*'*[=+\-@\t\r|]/.test(s) ? s.slice(1) : s);
+
+/**
+ * This app writes 1.250 dinars with a point and all three decimals. A spreadsheet set to German or French makes 1,250 of it, which anywhere
+ * else would be a thousand and more. A file with a point before decimals was not saved like that.
+ */
+function pointsAgain(t: CsvTable): (cell: string, code: string) => string {
+  const point = t.rows.some((r) => r.cells.some((c) => /^[-−]?[\d,]*\.\d+$/.test(c.trim())));
+  return (cell, code) => (!point && digitsOf(code) === 3 && /^\s*[-−]?\d+,\d{3}\s*$/.test(cell) ? cell.replace(",", ".") : cell);
+}
 
 /** "-12.50" in the smallest parts. */
 function signed(cell: string, code: string): number | null {
@@ -126,15 +135,16 @@ function ownFile(t: CsvTable, keys: string[]): CostsFile {
   const note = keys.indexOf("note"), last = keys.lastIndexOf(columnKey(KEPT)), end = last > note ? last : keys.length;
   const people = namesOf(t.columns.slice(note + 1, end).map(unguard)), { days, unclear } = daysOf(t, 6);
   const out: CostsFile = { kind: "own", people, currency: "", rows: [], left: [], totals: new Map(), categories: false, unclear };
+  const money = pointsAgain(t);
   t.rows.forEach(({ line, cells }, i) => {
     if (!cells.some((c) => c.trim())) return;
-    const at = (n: number): string => unguard(cells[n] ?? ""), code = at(6).trim().toUpperCase(), what = oneLine(at(2)), date = days[i] ?? null, amount = signed(at(5), code);
-    const nets = people.map((_, k) => signed((cells[note + 1 + k] ?? "").trim() || "0", code)), text = what || `${oneLine(at(3))} to ${oneLine(at(4))}`;
+    const at = (n: number): string => unguard(cells[n] ?? ""), code = at(6).trim().toUpperCase(), what = oneLine(at(2)), date = days[i] ?? null, amount = signed(money(at(5), code), code);
+    const nets = people.map((_, k) => signed(money((cells[note + 1 + k] ?? "").trim() || "0", code), code)), text = what || `${oneLine(at(3))} to ${oneLine(at(4))}`;
     if (!isDay(date)) { out.left.push({ line, text, reason: "date" }); return; }
     if (!isCurrency(code) || amount === null || amount <= 0 || nets.some((n) => n === null)) { out.left.push({ line, text, reason: "amount" }); return; }
     out.rows.push({
       line, date, what, code, amount, nets: nets as number[], payment: at(1).trim().toLowerCase() === "payment", note: at(note).replace(/\r\n?/g, "\n").trim().slice(0, NOTE_MAX),
-      own: { paid: at(3), for: at(4), kept: last > note ? at(last) : "", otherAmount: at(7).trim(), otherCode: at(8).trim().toUpperCase(), rate: at(9).trim() },
+      own: { paid: at(3), for: at(4), kept: last > note ? at(last) : "", otherAmount: money(at(7), at(8).trim().toUpperCase()).trim(), otherCode: at(8).trim().toUpperCase(), rate: at(9).trim() },
     });
   });
   out.currency = mostly(out.rows.map((r) => r.code));

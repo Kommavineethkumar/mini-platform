@@ -221,6 +221,18 @@ describe("the day at the end of the line", () => {
     for (const t of ["lunch on thursday", "tickets for friday", "black friday", "train last friday", "party on the 31st"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
   });
 
+  it("takes a number of the month that was a few days ago for last month's, also over the year end", () => {
+    expect(takeDay("taxi on the 31st", "2027-01-01")).toEqual({ rest: "taxi", date: "2026-12-31" });
+    expect(takeDay("taxi on 28th", "2027-03-02")).toEqual({ rest: "taxi", date: "2027-02-28" });
+    // Too long ago, or no such day in the month before.
+    expect(takeDay("taxi on the 25th", "2027-01-01")).toBeNull();
+    expect(takeDay("taxi on the 31st", "2026-12-02")).toBeNull();
+  });
+  it("never takes a day with points at the start for the amount", () => {
+    for (const t of ["24.12. lunch 12", "31.12. taxi 12.50"]) expect(line(t), t).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
+    expect(line("12.50. lunch")).toBe("12.5|lunch|2026-12-24");
+  });
+
   it("stays in the text when it could mean something else", () => {
     for (const t of ["parking until 3 dec", "milk for yesterday", "cake for today", "the best of yesterday", "ticket 28 dec", "tax 31 feb", "drinks friday", "lunch 3/12", "lunch 03.12.2026", "song: jan 2025", "book the 3rd december", "pass 3 dec 25"]) {
       expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);

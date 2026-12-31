@@ -101,3 +101,15 @@ it("goes with a backup and comes back from one, and an older backup still works"
   expect(await list(two)).toEqual([]);
   expect((await two.run("backup.import", { backup: { version: 1, hours: [], backlog: [], tasks: [] } })).imported).toEqual({ hours: 0, backlog: 0, tasks: 0, reviews: 0 });
 });
+it("puts all of them in a project or none: where one cannot be kept, the ones before it come out again", async () => {
+  const h = host();
+  await h.run("project.add", { name: "Site" });
+  const ids: string[] = [];
+  for (const startTime of ["09:00", "10:00", "11:00"]) ids.push(String((await h.run("hour.plan", { ...PLAN, startTime })).hour?.id));
+  const set = h.store.set.bind(h.store);
+  h.store.set = (k, v) => { if (k.endsWith(ids[2] ?? "")) throw new Error("The disk is full."); return set(k, v); };
+  await expect(h.run("project.put", { project: "Site", hours: ids })).rejects.toThrow("The disk is full.");
+  h.store.set = set;
+  expect(await list(h)).toMatchObject([{ name: "Site", hoursPlanned: 0 }]);
+  expect(await h.run("project.put", { project: "Site", hours: ids })).toMatchObject({ moved: 3 });
+});

@@ -80,7 +80,8 @@ export function shapeOf(w: Work, from: Cells, grouped = false): Shape {
   const a = unitOf(w.a, from), b = unitOf(w.b, from), u = resultUnit(w.op, a, b), all = [a, b];
   if (u.percent) return percents(w.digits);
   // Whole figures put together stay whole, so money without cents gets none; anything else may have some.
-  const whole = w.op !== "by" && all.every((x) => x.whole), sides = { prefix: u.prefix, suffix: u.suffix };
+  const whole = w.op !== "by" && all.every((x) => x.whole), lakh = [w.a, w.b].some((t) => isCol(t) && from.column(t.col)?.look.lakh);
+  const sides = { prefix: u.prefix, suffix: u.suffix, ...(lakh ? { lakh } as const : {}) };
   if (u.money || (grouped && whole)) {
     const d = whole ? 0 : Math.min(w.digits, Math.max(2, ...all.filter((x) => x.money).map((x) => x.decimals)));
     return numbers({ ...sides, decimals: d }, true, `${quoted(u.prefix)}${digitsCode(grouped ? "#,##0" : "0", d)}${quoted(u.suffix)}`, d);

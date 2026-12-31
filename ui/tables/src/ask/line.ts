@@ -68,7 +68,7 @@ const TOKEN = new RegExp([
   `"(?<q1>[^"]*)"|“(?<q2>[^”]*)”`,
   String.raw`(?<iso>\d{4}-\d{1,2}-\d{1,2})(?![\d-])`,
   String.raw`(?<dmy>\d{1,2}(?<sep>[/.-])\d{1,2}\k<sep>\d{4})(?!\d)`,
-  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th))?)(?![\p{L}\p{N}])`,
+  String.raw`(?<num>(?:(?<![\p{L}\p{N}])[-−])?(?<cur>\p{Sc}\s?)?(?<n>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?<f>\.\d+|,\d\d(?!\d)|(?<=(?<!\d)0),\d+)?(?:\s?(?<sign>%|\p{Sc})|(?<unit>k|m|st|nd|rd|th)|\s?(?<many>lakhs?|lacs?|crores?|cr|million|thousand))?)(?![\p{L}\p{N}])`,
   String.raw`(?<word>[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)*['’]?)`,
   `(?<mark>>=|<=|[≥≤><=,;&%]| - )`,
 ].join("|"), "giu");
@@ -77,6 +77,9 @@ const SHORT: Record<string, string[]> = { cant: ["can", "not"], cannot: ["can", 
 
 /** Those of them that are no word without the apostrophe either, and "wat", which is one letter away. */
 const BARE: Record<string, string[]> = { ...Object.fromEntries(["whats", "whos", "hows", "wheres", "thats", "isnt", "arent", "wasnt", "werent", "didnt", "doesnt", "dont", "hasnt", "havent", "cant", "ive", "weve"].map((w) => [w, SHORT[w]])), wat: ["what"], wats: ["what", "is"] };
+
+/** Words that say how large the number before them is: "2.5 lakh", "1 crore". */
+const MANY: Readonly<Record<string, number>> = { thousand: 1e3, lakh: 1e5, lac: 1e5, million: 1e6, crore: 1e7, cr: 1e7 };
 
 /** Longer than this is a letter, not a question. */
 export const LONGEST = 500;
@@ -95,7 +98,7 @@ export function lineOf(words: string, dateOf: (y: number, m: number, d: number) 
       continue;
     }
     if (g.num) {
-      const unit = g.unit?.toLowerCase(), n = Number(`${g.n.replace(/,/g, "")}${g.f?.replace(",", ".") ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1);
+      const unit = g.unit?.toLowerCase(), n = Number((Number(`${g.n.replace(/,/g, "")}${g.f?.replace(",", ".") ?? ""}`) * (unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : MANY[g.many?.toLowerCase().replace(/s$/, "") ?? ""] ?? 1)).toPrecision(15));
       line.push(line.mark({ is: "number", n: /^[-−]/.test(raw) ? -n : n, money: !!g.cur || (!!g.sign && g.sign !== "%"), percent: g.sign === "%", year: /^(19|20)\d\d$/.test(raw), text: raw.toLowerCase() }), raw);
       continue;
     }

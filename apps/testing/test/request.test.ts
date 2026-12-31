@@ -73,6 +73,12 @@ describe("the request that is sent", () => {
     expect(wire(r)).toEqual({ method: "POST", url: "https://a.test", headers: { A: "1, 2", "Content-Type": "application/x-www-form-urlencoded" }, body: "x%20y=1%262" });
     expect(wire(newReq({ url: "https://a.test", options: { follow: false, ownCertificate: true, timeoutMs: 5000 } }))).toMatchObject({ followRedirects: false, ownCertificate: true, timeoutMs: 5000 });
   });
+  it("keeps the address whole around a value with a # in it", () => {
+    const to = (url: string, v: string) => wire(newReq({ url }), { v }).url;
+    expect(to("https://a.test/{{v}}/info?x=1", "C#")).toBe("https://a.test/C%23/info?x=1");
+    expect(to("https://a.test/i?x={{v}}&y=1", "C#")).toBe("https://a.test/i?x=C%23&y=1");
+    expect(to("{{v}}", "https://a.test/page#top")).toBe("https://a.test/page");
+  });
   it("says in words why an address or a header cannot be sent", () => {
     expect(build(newReq(), look({}))).toMatchObject({ problem: "Type an address first." });
     expect(build(newReq({ url: "ftp://a.test" }), look({}))).toMatchObject({ problem: "Only http and https addresses can be tested here." });
