@@ -68,7 +68,7 @@ it("writes no rules where the first has none of its own, and says so when they c
   fx.rooms.clear();
   await duplicate("Copy of Planning");
   expect(titles().filter((t) => t === "Copy of Planning")).toHaveLength(2);
-  expect(root.querySelector(".creative-notice:not(.creative-undo)")?.textContent).toContain("voting rules could not be read");
+  expect(root.querySelector(".creative-notice:not(.creative-undo)")?.textContent).toContain("its own lanes and voting rules could not be copied");
 });
 
 it("says why when it did not go through, and is not offered to someone who can only look", async () => {

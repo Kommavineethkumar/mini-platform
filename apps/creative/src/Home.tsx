@@ -829,7 +829,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         await room.remove(session);
         return true;
       } });
-      if (!copied) setNotice("The session was duplicated, but its voting rules could not be read. Set them in the new session under More, Voting.");
+      if (!copied) setNotice("The session was duplicated, but its own lanes and voting rules could not be copied. Set them in the new session. Voting is under More.");
     }).catch((e: unknown) => setNotice(`The session could not be duplicated: ${explain(e)}`)).finally(() => { duplicating.current = false; });
   };
   // Pins, groups and the archive (shelf.ts). What is shared can be taken back for a few seconds, as a removal can.
