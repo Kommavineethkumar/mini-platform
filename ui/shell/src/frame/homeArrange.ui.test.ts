@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // "Arrange Home": opened from the page, a section's menu and the command bar; a part is hidden, shown and moved with the page following;
 // Undo and "Put back as it was"; the cover; the apps; another window's change; and nothing of it on a page nobody arranged.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -189,4 +190,12 @@ it("a save that fails puts the page back", async () => {
 it("Settings search finds it, by its name and by what a person would call it", () => {
   const sections = [{ value: "general", label: "General", icon: "gear" }];
   for (const words of ["arrange home", "home cover", "hide sections"]) expect(searchSettings(sections, words)[0], words).toMatchObject({ value: "general", row: "arrange-home" });
+});
+
+it("in a short window the panel stands beside the page or takes most of the height, so its list is more than one row", () => {
+  const css = readFileSync("src/frame/homeArrange.css", "utf8"), short = css.slice(css.indexOf("@media (max-height: 560px)"));
+  // After the rule for a narrow pane, which gives the panel about half the height.
+  expect(css.indexOf("@media (max-height: 560px)")).toBeGreaterThan(css.indexOf(".harr { inset: 46%"));
+  expect(short).toMatch(/\(min-width: 560px\) and \(max-width: 720px\) \{\s*\.home-slot:has\(> \.harr\) > \.home \{ width: calc\(100% - var\(--harr-w\)\); height: 100%; \}/);
+  expect(short).toMatch(/\.harr \{ inset-block-start: 18%; \}/);
 });
