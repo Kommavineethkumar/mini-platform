@@ -12,31 +12,56 @@ export function textOf(bytes: Uint8Array): string {
   try { return decodeText(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
-/** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
+/**
+ * The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes, and may stand after a space. A quote
+ * that is never closed is a letter like any other: read as the beginning of a field, it would hold every row that follows.
+ */
 export function csvFields(text: string, separator: string): string[][] {
   const out: string[][] = [];
-  let row: string[] = [], field = "", quoted = false, i = 0;
+  let row: string[] = [], field = "", quoted = false, i = 0, opened = 0, before = "";
+  // An old Mac ends its lines with "\r" alone.
+  const mac = !text.includes("\n");
   const endRow = () => { row.push(field); field = ""; if (row.length > 1 || row[0]) out.push(row); row = []; };
-  for (; i < text.length; i++) {
+  for (; i <= text.length; i++) {
+    if (i === text.length) {
+      if (!quoted) break;
+      i = opened;
+      field = `${before}"`;
+      quoted = false;
+      continue;
+    }
     const c = text[i];
     if (quoted) {
       if (c !== '"') field += c;
       else if (text[i + 1] === '"') { field += '"'; i++; }
       else quoted = false;
-    } else if (c === '"' && field === "") quoted = true;
+    } else if (c === '"' && field.length < 9 && !field.trim()) { quoted = true; opened = i; before = field; field = ""; }
     else if (c === separator) { row.push(field); field = ""; }
-    else if (c === "\n") endRow();
+    else if (c === "\n" || (mac && c === "\r")) endRow();
     else if (c !== "\r" || text[i + 1] !== "\n") field += c;
   }
   if (field || row.length) endRow();
   return out;
 }
 
-/** The separator the first line uses most, outside quotes: a comma, a semicolon or a tab. */
+/** The separator the first line uses most, outside quotes: a comma, a semicolon or a tab. A name in quotes may hold a line break. */
 export function separatorOf(text: string): string {
-  const line = (text.split(/\r?\n/, 1)[0] ?? "").replace(/"[^"]*"/g, "");
-  const count = (s: string) => line.split(s).length;
-  return [",", ";", "\t"].reduce((best, s) => (count(s) > count(best) ? s : best));
+  const counts = new Map([",", ";", "\t"].map((s) => [s, 0]));
+  let end = text.search(/[\r\n]/), blank = true;
+  if (end < 0) end = text.length;
+  for (let i = 0; i < end; i++) {
+    const c = text[i], n = counts.get(c);
+    if (n !== undefined) { counts.set(c, n + 1); blank = true; continue; }
+    const opens = c === '"' && blank;
+    if (c !== " ") blank = false;
+    if (!opens) continue;
+    const close = text.indexOf('"', i + 1);
+    if (close < 0) continue;
+    // The line goes on after the quote.
+    if (close >= end) for (end = close; end < text.length && text[end] !== "\n" && text[end] !== "\r";) end++;
+    i = close;
+  }
+  return [...counts].reduce((best, s) => (s[1] > best[1] ? s : best))[0];
 }
 
 // "007", "+44 20" and "1e5" stay text: they are codes and phone numbers far more often than amounts. So does what a number can't hold.
@@ -73,10 +98,9 @@ function readDecimalCommas(rows: Record<string, unknown>[], lines: readonly stri
 
 /** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
 export function parseCsv(source: string): Record<string, unknown>[] {
-  // Excel's own way to name the separator, in a line before the first.
-  const named = /^\uFEFF?"?sep=(.)"?(?:\r\n|\r|\n)/i.exec(source);
-  const text = named ? source.slice(named[0].length) : source.replace(/^\uFEFF/, "");
-  const separator = named?.[1] ?? separatorOf(text);
+  // Excel reads, and other programs write for it, a first line that only names the separator: "sep=;".
+  const named = /^\uFEFF?"?sep=([,;\t])"?(?:\r\n?|\n)/i.exec(source);
+  const text = named ? source.slice(named[0].length) : source.replace(/^\uFEFF/, ""), separator = named?.[1] ?? separatorOf(text);
   return records(csvFields(text, separator), separator);
 }
 
