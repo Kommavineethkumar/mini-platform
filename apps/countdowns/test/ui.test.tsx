@@ -206,6 +206,12 @@ it("clears what has passed in one go, and brings all of it back", async () => {
   expect(text()).not.toContain("Passed"); expect(text()).toContain("Exam"); expect(document.body.textContent).toContain("Deleted 3 countdowns that passed");
   await press("Undo"); expect(text()).toContain("Passed (3)");
 });
+it("brings all of it back when more has passed than goes back at once", async () => {
+  await shell.call("countdowns.add.many.v1", { countdowns: Array.from({ length: 100 }, (_, i) => ({ name: `Old ${i}`, date: "2026-11-20", up: false })) });
+  await add("", { name: "Older", date: "2026-10-02", up: false }); await mount(); await press("Passed (101)"); await press("Delete all 101");
+  expect(document.body.textContent).toContain("Deleted 101 countdowns that passed");
+  await press("Undo"); await settle(); expect(text()).toContain("Passed (101)"); expect(document.body.textContent).toContain("Undone: 101 changes");
+});
 it("goes through the list with the arrow keys, and deletes with one", async () => {
   await add("Dentist 29 December"); await add("Exam 14 March"); await add("Trip 3 May"); await mount();
   const rows = () => [...root.querySelectorAll<HTMLElement>(".cd-row")], on = () => document.activeElement?.textContent ?? "";

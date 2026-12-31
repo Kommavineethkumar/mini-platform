@@ -5,7 +5,8 @@
 //   <StepButtons steps={steps} />                 // Ctrl+Z and Shift+Ctrl+Z work without them too
 //
 // A step is the versions one press made. Undo asks the app to take exactly those back, all or none, and only where nothing newer was
-// written in the same field; that answer's own versions are what Redo takes back. Nothing is remembered beyond this window: what was
+// written in the same field; that answer's own versions are what Redo takes back. A step of more than the app takes at once goes back in
+// parts, and what could not go stays a step. Nothing is remembered beyond this window: what was
 // done earlier, or by somebody else, is in the history of the item.
 import { mini } from "@mini/sdk";
 import type { RestoreAnswer } from "@mini/sdk/history";
@@ -13,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 
 /** The steps that can go back. */
 const STEPS = 100;
+/** Changes that an app takes back at once (HISTORY_LIMITS.group). */
+const AT_ONCE = 100;
 export type Call = <T>(action: string, input: unknown) => Promise<T>;
 export interface Steps {
   canUndo: boolean; canRedo: boolean; busy: boolean;
@@ -44,10 +47,19 @@ export function useSteps({ ns, onDone, onError, call = (a, i) => mini.call(a, i 
     if (!step?.length || running.current) return;
     running.current = true; setBusy(true);
     try {
-      const done = await on.current.call<RestoreAnswer>(`${ns}.history.restore.v1`, { undo: step });
-      const without = (all: string[][]) => all.filter((x) => x !== step && x.join() !== step.join()), next = done.undo.input.undo;
-      put(way === "undo" ? { back: without(now.current.back), forth: [...now.current.forth, next] } : { back: [...now.current.back, next], forth: without(now.current.forth) });
-      await on.current.onDone(way === "undo" ? done.text : done.text.replace(/^Undone/, "Redone"), way);
+      const next: string[] = [], without = (all: string[][]) => all.filter((x) => x !== step && x.join() !== step.join());
+      let text = "", left = step, failed: unknown;
+      while (left.length) {
+        try {
+          const done = await on.current.call<RestoreAnswer>(`${ns}.history.restore.v1`, { undo: left.slice(0, AT_ONCE) });
+          text = done.text; next.unshift(...done.undo.input.undo); left = left.slice(AT_ONCE);
+        } catch (e) { if (!next.length) throw e; failed = e; break; }
+      }
+      const to = (all: string[][]) => [...without(all), ...(left.length ? [left] : [])];
+      put(way === "undo" ? { back: to(now.current.back), forth: [...now.current.forth, next] } : { back: [...now.current.back, next], forth: to(now.current.forth) });
+      if (step.length > AT_ONCE) text = `Undone: ${next.length} changes`;
+      await on.current.onDone(way === "undo" ? text : text.replace(/^Undone/, "Redone"), way);
+      if (failed) on.current.onError(failed);
     } catch (e) {
       // One that is no longer possible would stand in the way of the ones before it.
       const code = (e as { code?: string } | null)?.code;
