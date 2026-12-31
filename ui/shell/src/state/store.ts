@@ -1,3 +1,4 @@
+import { eventTaps } from "./eventTaps";
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
@@ -2494,7 +2495,7 @@ function shownHere(ev: MiniEvent): boolean {
 }
 
 /** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
-export const eventTaps = new Set<(ev: MiniEvent) => void>();
+export { eventTaps };
 
 export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed") {

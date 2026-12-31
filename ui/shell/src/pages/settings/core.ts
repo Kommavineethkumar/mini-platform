@@ -2,7 +2,7 @@
 // ("agent.mode"); the object may hold them flat or nested, so reads accept both and writes keep the shape.
 import { useCallback, useEffect } from "preact/hooks";
 import { api } from "../../api/client";
-import { eventTaps } from "../../state/store";
+import { eventTaps } from "../../state/eventTaps";
 import { useLoad } from "../common/hooks";
 
 type Obj = Record<string, unknown>;
