@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUND_ID } from "../src/round";
 import { Session } from "../src/Session";
 
-const fx = vi.hoisted(() => ({ setLive: (() => {}) as (x: unknown) => void, presence: [] as unknown[], room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
+const fx = vi.hoisted(() => ({ setLive: (() => {}) as (x: unknown) => void, presence: [] as unknown[], room: undefined as unknown, settings: {} as Record<string, unknown>, live: {} as object, heard: [] as ((s: Record<string, unknown>) => void)[] }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -23,7 +23,7 @@ vi.mock("@mini/sdk", async original => {
     liveSession: () => ({
       snapshot: () => ({
         state: null, phase: "idle", people: [], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
-        hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+        hostHere: false, canStart: true, canControl: false, canTakeOver: false, ...fx.live,
       }),
       subscribe: () => () => {}, close() {}, lookAt: vi.fn(), setLive: fx.setLive,
     }),
@@ -59,6 +59,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   fx.settings = {};
+  fx.live = {};
   fx.heard = [];
   fx.presence = [];
   vi.restoreAllMocks();
@@ -130,5 +131,23 @@ describe("reveal together", () => {
     expect(room.update).toHaveBeenCalledWith(ROUND_ID, expect.objectContaining({ t: "round", starts }));
     const sent = (room.update.mock.calls.at(-1) as unknown as [string, { ends: number }])[1];
     expect(sent.ends).toBeLessThanOrEqual(Date.now() + 3000);
+  });
+
+  it("leaves the round to its own end when everyone is done but only someone who may not run the session could end it", async () => {
+    const starts = Date.now() - 10_000, cara = { id: "cara", name: "Cara" };
+    fx.presence = [{ id: "ben", name: "Ben", hue: 2, live: { "creative.draft": { r: starts, lane: null, done: true } } }];
+    const everyoneDone = async (live: object) => {
+      fx.live = { phase: "live", state: { on: true, host: cara, at: starts }, ...live };
+      const room = await open({ labsRound: true, labsReveal: true }, roundRows(starts, Date.now() + 60_000));
+      await act(() => { [...root.querySelectorAll<HTMLElement>(".draft-strip button")].find((b) => b.textContent === "I'm done")?.click(); });
+      await settle();
+      expect(root.querySelector('.draft-strip [aria-label="You: done"]')).not.toBeNull();
+      const ended = (room.update.mock.calls as unknown as [string][]).filter(([id]) => id === ROUND_ID).length;
+      await act(() => render(null, root));
+      return ended;
+    };
+    // Cara runs it and her window is gone. This window comes first of those who are here, and still may not end it.
+    expect(await everyoneDone({ hostHere: false, canControl: false })).toBe(0);
+    expect(await everyoneDone({ state: { on: true, host: by, at: starts }, hostHere: true, canControl: true })).toBe(1);
   });
 });
