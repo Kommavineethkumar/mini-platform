@@ -6,7 +6,7 @@ import { accentHex } from "./pinAccent";
 import { readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { defaultLatest, mayWait, OPEN_ENDED_MS } from "./snoozeChange";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
-import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
+import { getSingleReplace, groupsInUse, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { backWords } from "./groupFrom";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
@@ -290,7 +290,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (!t.private) {
     if (isWebUrl(t.url)) out.push({ id: READ_LATER_ACTION, label: "Read later" });
     out.push({ id: "group:new", label: "Add to new group" });
-    for (const g of s.groups.filter((x) => x.id !== t.group).slice(0, 5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
+    for (const g of groupsInUse(s).filter((x) => x.id !== t.group).slice(-5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
     if (t.group) out.push({ id: "group:none", label: "Remove from group" });
     out.push({ id: "copyLink", label: "Copy link" });
     // The same test the planner uses, so a row is never offered for an address the action then refuses (too long, not on the web).
@@ -471,6 +471,7 @@ interface CachedTabEntry {
   ownerIcon: string | undefined;
   group: Group | undefined;
   groupsRef: readonly Group[];
+  groupsInUse: readonly Group[];
   parent: string | undefined;
   openerPrivate: boolean | undefined;
   originalId: string | undefined;
@@ -509,6 +510,7 @@ interface HoistedEnv {
   readonly stateActiveId: string | null;
   readonly groupsRef: readonly Group[];
   readonly hasGroups: boolean;
+  readonly groupsInUse: readonly Group[];
   readonly owners: EntryEnv["owners"];
   readonly mute: EntryEnv["mute"];
   readonly loading: ReadonlySet<string> | undefined;
@@ -544,6 +546,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     stateActiveId: s.activeId,
     groupsRef: s.groups,
     hasGroups: s.groups.length > 0,
+    groupsInUse: groupsInUse(s),
     owners: env.owners,
     mute: env.mute,
     loading: env.loading && env.loading.size > 0 ? env.loading : undefined,
@@ -635,6 +638,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.ownerIcon === ownerIcon &&
     prev.group === g &&
     prev.groupsRef === h.groupsRef &&
+    prev.groupsInUse === h.groupsInUse &&
     prev.parent === parent &&
     prev.openerPrivate === opener?.private &&
     prev.originalId === original?.id &&
@@ -674,7 +678,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine, ownerIcon,
-    group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
+    group: g, groupsRef: h.groupsRef, groupsInUse: h.groupsInUse, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
     inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, openLinks: h.openLinks, reopenGroup, copyAll, copyGroup, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
@@ -1371,7 +1375,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
         else {
           act.groupId = str(a.groupId, "groupId", 120);
           if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
-          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, s.groups.map((g) => g.name)); act.autoNamed = true; }
+          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, groupsInUse(s).map((g) => g.name)); act.autoNamed = true; }
         }
       }
       if (a.order !== undefined) {
@@ -1570,7 +1574,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith("group:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
     const g = action.slice(6);
-    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id, autoNamed: true }); }
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, groupsInUse(s).map((g) => g.name)), tabId: t.id, autoNamed: true }); }
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });
