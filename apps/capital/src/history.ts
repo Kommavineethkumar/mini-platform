@@ -14,15 +14,6 @@ function parseDay(day: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
-/** Made once for each way of writing a day: `toLocaleDateString` with options makes one for every day it writes. */
-const writers = new Map<string, Intl.DateTimeFormat>();
-function written(d: Date, how: Intl.DateTimeFormatOptions): string {
-  const key = JSON.stringify(how);
-  let w = writers.get(key);
-  if (!w) { w = new Intl.DateTimeFormat(undefined, how); writers.set(key, w); }
-  return w.format(d);
-}
-
 /** "Today", "Yesterday", "Tomorrow", or a short date as this device writes one, "Mon, Dec 14" (with the year when it is not this year). */
 export function dayLabel(day: string, today: string): string {
   const d = parseDay(day);
@@ -32,7 +23,7 @@ export function dayLabel(day: string, today: string): string {
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
   if (diff === -1) return "Tomorrow";
-  return written(d, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === t.getFullYear() ? {} : { year: "numeric" }) });
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === t.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -45,7 +36,7 @@ interface DayNames { names: string[]; day: string; date: string }
 function dayNames(date: string, today: string): DayNames | null {
   const d = parseDay(date);
   if (!d) return null;
-  const said = (["long", "short"] as const).flatMap((style) => [written(d, { weekday: style }), written(d, { month: style })]);
+  const said = (["long", "short"] as const).flatMap((style) => [d.toLocaleDateString(undefined, { weekday: style }), d.toLocaleDateString(undefined, { month: style })]);
   const near = dayLabel(date, today);
   if (/^(Today|Yesterday|Tomorrow)$/.test(near)) said.push(near);
   return { names: said.map(fold), day: String(d.getDate()), date };
