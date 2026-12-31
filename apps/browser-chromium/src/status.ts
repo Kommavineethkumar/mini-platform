@@ -26,7 +26,8 @@ export function statusLine(e: Status): string {
   const d = e.download;
   if (d?.phase === "error") return d.error ? `Download failed: ${d.error}` : "Download failed";
   if (d && downloadActive(d)) {
-    return `${phaseLabel(d.phase)} ${formatBytes(d.received)} of ${formatBytes(d.total)}`;
+    // Until the size is known, and in the steps after the download, there is nothing to count.
+    return d.total ? `${phaseLabel(d.phase)} ${formatBytes(d.received)} of ${formatBytes(d.total)}` : phaseLabel(d.phase);
   }
   const p = problemOf(e);
   if (p) return `Cannot start. ${p}`;
