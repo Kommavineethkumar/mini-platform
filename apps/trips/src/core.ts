@@ -273,10 +273,13 @@ export function parsePlanLine(typed: string): { text: string; time?: string } {
   return { time: end && dash ? startBefore(s, start.rest.slice(dash[0].length))?.time ?? start.time : start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
 }
 
-/** One typed line as something to pack: "3 socks", "socks x3", "socks (3)". */
+/** "50 ml shampoo" and "1 kg rice" say how much is in it, not how many. */
+const MEASURE = /^\d+\s*(?:m?l|cl|m?g|kg|oz|lbs?|[cm]?m|inch|in|[mg]b|tb|k?wh|mah)\s/i;
+/** One typed line as something to pack: "3 socks", "socks x3", "socks 3x", "socks (3)". */
 export function parsePackLine(typed: string): { name: string; amount: number } {
   const s = line(typed, NAME_MAX, "An item");
-  const m = /^(\d{1,2})\s*(?:x|×)?\s+(\D.*)$/i.exec(s) ?? /^(.*\S)(?:\s+x|\s*×)\s?(\d{1,2})$/i.exec(s) ?? /^(.*\S)\s*\((\d{1,2})\)$/.exec(s);
+  if (MEASURE.test(s)) return { name: s, amount: 1 };
+  const m = /^(\d{1,2})\s*(?:x|×)?\s+(\D.*)$/i.exec(s) ?? /^(.*\S)\s+(\d{1,2})\s?[x×]$/i.exec(s) ?? /^(.*\S)(?:\s+x|\s*×)\s?(\d{1,2})$/i.exec(s) ?? /^(.*\S)\s*\((\d{1,2})\)$/.exec(s);
   if (!m) return { name: written(s), amount: 1 };
   const [name, n] = /^\d/.test(s) ? [m[2], m[1]] : [m[1], m[2]];
   const amount = Number(n);

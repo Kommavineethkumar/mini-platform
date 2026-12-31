@@ -118,7 +118,10 @@ describe("what is typed on one line", () => {
     expect(read("Socks (3)")).toEqual(["Socks", 3]);
     expect(read("3-in-1 charger")).toEqual(["3-in-1 charger", 1]);
     expect(read("Box 12")).toEqual(["Box 12", 1]);
+    expect(read("socks 3x")).toEqual(["Socks", 3]);
     expect(read("0 socks")).toEqual(["0 socks", 1]);
+    for (const s of ["50 ml shampoo", "1 l water", "2 kg rice", "64 GB card", "3 m cable"]) expect(read(s)).toEqual([s, 1]);
+    expect(read("2 lamps")).toEqual(["Lamps", 2]);
   });
 });
 
