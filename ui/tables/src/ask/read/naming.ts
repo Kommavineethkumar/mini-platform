@@ -13,6 +13,7 @@ export function readPhrases(draft: Draft): void {
   line.take("(more|greater|higher|bigger|larger|less|lower|smaller|fewer) (?:than )?or (?:is|equal|equals)(?: to)?(?= N)", (m) => /^(more|greater|higher|bigger|larger)$/.test(m[1]) ? "atleast" : "atmost");
   line.take("(?:not (?:between|from)|outside(?: of)?(?: between| from)?)(?= N)", () => "outside");
   line.take("neither", () => "not");
+  line.take("(?<=(?:over|above|under|below|than|is|not|atleast|atmost|equal|equals|equal to|<|>) )zero", () => line.mark({ is: "number", n: 0, money: false, percent: false, year: false, text: "zero" }));
   line.take("(?:at least|no less than|not less than|no fewer than|not under|not below|a minimum of|minimum of)", () => "atleast");
   line.take("(?:at most|no more than|not more than|not over|not above|a maximum of|maximum of|up to(?= N))", () => "atmost");
   line.take("(?:from )?(high|highest|biggest|largest|most|low|lowest|smallest|least|fewest) to (?:high|highest|biggest|largest|most|low|lowest|smallest|least|fewest)", (m) => { draft.sorted = /^(low|small|least|few)/.test(m[1]) ? "least" : "most"; return ";"; });

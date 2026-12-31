@@ -96,6 +96,14 @@ export function readConditions(draft: Draft): void {
     return c.length === 1 ? draft.where(at, { column: c[0], is: "any", values: [draft.yesno(c[0], false)] }) : null;
   });
 
+  // "Amount is negative", "negative amounts".
+  for (const pattern of [`${intro}${C} (?:is )?(not )?(negative|positive)`, `(?:only )?(not )?(negative|positive) ${C}`]) line.take(pattern, (m, at) => {
+    const c = draft.col(m.slice(1).find((x) => x?.startsWith("C")), (i) => draft.kind(i) === "number"), below = m.includes("negative");
+    if (c === null) return null;
+    draft.unsaidLimit = true;
+    const past = stepOf(draft.sheet, c), not = m.includes("not ");
+    return draft.where(at, { column: c, is: "between", ...(below === not ? { from: not ? 0 : past } : { to: not ? 0 : -past }) });
+  });
   limitPatterns(draft, (cmp) => [`${intro}${C} (?:is )?(?:of )?${cmp}`, `${intro}${cmp} ${C}`]);
 }
 

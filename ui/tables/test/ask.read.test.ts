@@ -208,6 +208,9 @@ describe("plain words", () => {
     expect(kept("rows where amount is between 50 and 10")).toEqual([b.span("Amount", 10, 50)]);
     expect([kept("amount less than or equal to 10"), kept("rows where amount is greater than or equal to 10"), kept("amount more or equal to 10")]).toEqual([[b.to("Amount", 10)], [b.from("Amount", 10)], [b.from("Amount", 10)]]);
     expect(kept("rows where category is neither food nor travel")).toEqual([b.none("Category", "Food", "Travel")]);
+    // Below zero, in the words people have for it.
+    for (const w of ["rows where amount is negative", "negative amounts", "rows where amount is below zero", "amount less than zero"]) expect(kept(w), w).toEqual([b.to("Amount", -0.01)]);
+    expect([kept("rows where amount is not negative"), kept("rows where amount is positive"), kept("rows where amount is not positive")]).toEqual([[b.from("Amount", 0)], [b.from("Amount", 0.01)], [b.to("Amount", 0)]]);
     for (const w of ["rows where what does not contain lunch", "rows not containing lunch", "what doesn't contain lunch"]) expect(kept(w), w).toEqual([b.none("What", "Lunch")]);
     expect(kept('rows where what does not contain "gro"')).toEqual([b.none("What", "Groceries")]);
     expect(kept("rows where what does not contain zebra") ?? []).toEqual([]);
