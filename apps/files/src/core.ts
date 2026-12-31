@@ -345,9 +345,20 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
 export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy, back = false): T[] =>
   by === "name" && !back && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by, back);
 
-/** What a search found, in the order of the list: names before words, or the newest or largest first. */
-export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false): T[] {
-  if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
+/** Sooner for a name that begins with `words`, then one with a word that does, then one that only has them inside, then the words in a file. */
+function nearness(row: { path: string; snippet?: string }, words: string): number {
+  if (row.snippet !== undefined) return 3;
+  const name = (row.path.split("/").at(-1) ?? "").normalize("NFC").toLowerCase(), at = name.indexOf(words);
+  if (at <= 0) return at ? 2 : 0;
+  for (let i = at; i > 0; i = name.indexOf(words, i + 1)) if (!/[\p{L}\p{N}]/u.test(name[i - 1] ?? "")) return 1;
+  return 2;
+}
+/** What a search for `words` found, in the order of the list: the names nearest to it first and words in files last, or the newest or largest first. */
+export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false, words = ""): T[] {
+  if (by === "name") {
+    const wanted = words.trim().normalize("NFC").toLowerCase();
+    return rows.map((row) => ({ row, near: nearness(row, wanted) })).sort((a, b) => a.near - b.near).map(({ row }) => row);
+  }
   return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by, back).map(({ row }) => row);
 }
 /** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */

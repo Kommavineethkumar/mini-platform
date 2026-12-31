@@ -1094,7 +1094,7 @@ export function App() {
   // Opening a file adds it to Recent: only that filter's list is made again for it, or each arrow key sorted a long folder anew.
   const recentShown = filter === "recent" ? recentSet : null;
   const listed = useMemo(() => {
-    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back);
+    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back, query);
     const source = entries.filter((e) => !e.hidden || e.blocked);
     const sorted = (rows: FileEntry[]) => sortListing(rows, order.by, order.back);
     switch (filter) {
