@@ -128,10 +128,10 @@ describe("Canvas opt-in headless Agent board actions", () => {
 
   it("looks over a large board once to list it, and adds nothing to a full one", async () => {
     const host = createTestHost(), agentOpts = { actor: { kind: "agent" as const, appId: "dev.mini.agent", runId: "r1" }, settings: { [AGENT_KEY]: true } };
-    for (let i = 1; i <= 1999; i++) host.kv.set(`collab/v1/p/canvas/e/u:${i}`, { value: { kind: "rect", parent: { id: "root", pos: "V" }, x: i * 10, y: 0, w: 8, h: 8, rot: 0, fill: "neutral", stroke: "none" }, seq: i, by: "me", at: 1000 });
+    for (let i = 1; i <= 1998; i++) host.kv.set(`collab/v1/p/canvas/e/u:${i}`, { value: { kind: "rect", parent: { id: "root", pos: "V" }, x: i * 10, y: 0, w: 8, h: 8, rot: 0, fill: "neutral", stroke: "none" }, seq: i, by: "me", at: 1000 });
     vi.mocked(offBoard).mockClear();
     const listed = await host.run<Out<"canvas.boards.list.v1">>(worker, "canvas.boards.list.v1", {}, agentOpts);
-    expect(listed.boards).toMatchObject([{ id: "main", shapes: 1999 }]);
+    expect(listed.boards).toMatchObject([{ id: "main", shapes: 1998 }]);
     expect(vi.mocked(offBoard).mock.calls.length).toBeLessThan(5);
     await expect(host.run(worker, "canvas.notes.add.v1", { frame: "More", notes: ["One"] }, agentOpts)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("full") });
     await expect(host.run(worker, "canvas.notes.add.v1", { notes: ["The last one"] }, agentOpts)).resolves.toMatchObject({ notes: [{ text: "The last one" }] });

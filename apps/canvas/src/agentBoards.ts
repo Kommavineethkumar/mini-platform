@@ -10,6 +10,7 @@
 import { isStill, leftAs } from "@mini/sdk/undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { COLLAB_LIMITS } from "@mini/types";
+import { ROOM_MAX } from "./collab";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
 import { ARRIVAL_SPACE, cut, GAP, line, NOTE_MIN, NOTE_W, readingOrder, withoutVotes } from "./handoff";
@@ -410,8 +411,8 @@ interface MadeNotes {
 
 /** The notes, and the frame round them, to the right of what is on the board. */
 function notesBeside(doc: Doc, notes: readonly NewNote[], frameTitle: string, now: number, random: () => number): MadeNotes {
-  if (doc.size + notes.length + (frameTitle ? 1 : 0) > COLLAB_LIMITS.roomEntries) {
-    throw fail("conflict", `This board is full: it holds at most ${COLLAB_LIMITS.roomEntries} shapes. Use another board, or take something off this one first.`);
+  if (doc.size + notes.length + (frameTitle ? 1 : 0) > ROOM_MAX) {
+    throw fail("conflict", `This board is full: it holds at most ${ROOM_MAX} shapes. Use another board, or take something off this one first.`);
   }
   const tree = buildTree(doc);
 
