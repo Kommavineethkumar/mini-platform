@@ -24,7 +24,7 @@ pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
-pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreSetting, RestoredFile, RestoreTable, RowState, WayBackSize, VAULT_MARK};
+pub use restore::{counting_passed_over, RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreSetting, RestoredFile, RestoreTable, RowState, WayBackSize, VAULT_MARK};
 pub use restore_undo::{UndoDone, UndoOutside, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
@@ -1230,6 +1230,21 @@ impl Store {
         let mut out = serde_json::Map::with_capacity(raw.len());
         for (k, v) in raw {
             out.insert(k, from_json(&v)?);
+        }
+        Ok(out)
+    }
+
+    /// Those of [`Store::settings_all`] that can be read, for a backup: one the disk damaged is passed over.
+    pub fn settings_readable(&self) -> MiniResult<serde_json::Map<String, Value>> {
+        let conn = self.reader();
+        let mut st = conn.prepare_cached("SELECT key, value FROM settings ORDER BY key").map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+        let mut out = serde_json::Map::new();
+        for row in rows {
+            let (key, text) = row.map_err(db_err)?;
+            if let Some(value) = self.passed_over(from_json(&text))? {
+                out.insert(key, value);
+            }
         }
         Ok(out)
     }
@@ -2526,7 +2541,7 @@ impl Store {
         drop(conn);
         let opener = self.protection.batch_opener("requests");
         rows.iter()
-            .filter_map(|(id, s)| self.unless_damaged(self.request_value_with(&opener, id, s)).transpose())
+            .filter_map(|(id, s)| self.passed_over(self.request_value_with(&opener, id, s)).transpose())
             .collect()
     }
 
@@ -3110,7 +3125,7 @@ impl Store {
                     let Some(js) = js else { continue };
                     let keys = [id.as_str()];
                     let aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
-                    let Some(ev) = self.unless_damaged(opener.open_with_ref(aad, &js, from_json))? else {
+                    let Some(ev) = self.passed_over(opener.open_with_ref(aad, &js, from_json))? else {
                         damaged = true;
                         continue;
                     };

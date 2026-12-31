@@ -175,6 +175,18 @@ pub(crate) fn write_setting(tx: &Connection, store: &Store, app: Option<&str>, k
     tx.prepare_cached(WRITE_ROW).map_err(db_err)?.execute(params![APP_SETTINGS, id, sealed, now]).map(|_| ()).map_err(db_err)
 }
 
+thread_local! {
+    /// The damaged rows that lists read on this thread went on without.
+    static PASSED_OVER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What `read` gives, and how many damaged rows its lists went on without, so that a backup can say what is not in it.
+pub fn counting_passed_over<T>(read: impl FnOnce() -> T) -> (T, usize) {
+    let before = PASSED_OVER.get();
+    let out = read();
+    (out, PASSED_OVER.get() - before)
+}
+
 impl Store {
     /// `None` for a value here that the disk damaged. A backup must still be made of everything else, and a restore is what brings
     /// such a value back, so it may stop neither. While Mini is locked nothing can be read, and that is an error.
@@ -184,6 +196,15 @@ impl Store {
             Err(e) if !self.protection.is_ready() && !self.protection.is_off() => Err(e),
             Err(_) => Ok(None),
         }
+    }
+
+    /// The same for a row of a list, which goes on without it. [`counting_passed_over`] tells how many there were.
+    pub fn passed_over<T>(&self, read: MiniResult<T>) -> MiniResult<Option<T>> {
+        let value = self.unless_damaged(read)?;
+        if value.is_none() {
+            PASSED_OVER.set(PASSED_OVER.get() + 1);
+        }
+        Ok(value)
     }
 
     /// Compare a backup's settings with those here, without writing.

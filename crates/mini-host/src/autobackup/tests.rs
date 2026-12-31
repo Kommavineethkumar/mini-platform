@@ -381,6 +381,43 @@ fn the_newest_backup_with_everything_in_it_stays_when_newer_ones_miss_something(
     assert_eq!((f.names().len(), &f.names()[0]), (2, &good));
 }
 
+/// One damaged entry, wherever it is, is left out and counted. It stopped every backup from then on.
+#[test]
+fn a_damaged_entry_of_any_kind_is_left_out_and_the_backup_is_made() {
+    let f = Fx::new().on(json!({ "keep": 1 }));
+    let store = &f.state().store;
+    let app = mini_contract::InstalledApp {
+        id: "dev.test.app".into(), version: "1.0.0".into(), manifest: crate::dispatch::blank_manifest().into(), scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+        enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: f.dir.path().to_path_buf(),
+    };
+    store.app_upsert(&app).unwrap();
+    store.kv_set("core:app-settings", "dev.test.app", &json!({ "size": 1 })).unwrap();
+    store.setting_set("appearance.mode", &json!("dark")).unwrap();
+    store.setting_set("theme", &json!("dark")).unwrap();
+    let request = json!({ "id": "r1", "kind": "action", "status": "allowed", "actor": { "kind": "user" }, "summary": "May it", "risk": "low", "routedTo": "user", "createdAt": 1, "expiresAt": 99 });
+    store.request_insert(&serde_json::from_value(request).unwrap()).unwrap();
+    let event = json!({ "id": "a1", "at": 1, "actor": { "kind": "user" }, "kind": "test", "summary": "Did", "result": "ok" });
+    store.activity_insert(&serde_json::from_value(event).unwrap()).unwrap();
+    assert!(made(f.auto.look()));
+    let whole = f.names()[0].clone();
+    assert_eq!(f.status()["last"]["unreadable"], 0);
+    let db = rusqlite::Connection::open(f.state().profile.join("mini.db")).unwrap();
+    for (n, damage) in [
+        "UPDATE kv SET value = 'damaged' WHERE namespace = 'core:app-settings'",
+        "UPDATE settings SET value = '{\"half' WHERE key = 'appearance.mode'",
+        "UPDATE requests SET json = substr(json, 1, 20) WHERE id = 'r1'",
+        "UPDATE activity SET json = substr(json, 1, 20) WHERE id = 'a1'",
+    ].iter().enumerate() {
+        assert_eq!(db.execute(damage, []).unwrap(), 1, "{damage}");
+        assert!(made(f.after(DAY_MS)), "{damage}");
+        assert_eq!(f.status()["last"]["unreadable"], n + 1, "{damage}");
+    }
+    let doc = f.open(f.names().last().unwrap(), &BackupSecret::Passphrase("correct horse battery"));
+    let keys: Vec<&str> = doc["settings"].as_array().unwrap().iter().filter_map(|r| r["key"].as_str()).collect();
+    assert!(keys.contains(&"theme") && !keys.contains(&"appearance.mode"), "{keys:?}");
+    assert_eq!(f.names()[0], whole, "the last one with everything in it stays");
+}
+
 /// The plan as the Mini before kept it does not say which files have the passwords: the files themselves do.
 #[test]
 fn a_backup_with_the_passwords_from_an_earlier_mini_stays_too() {

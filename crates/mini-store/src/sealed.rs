@@ -670,7 +670,7 @@ impl Store {
             }
             for (id, at, kind, run, app, url, title, profile, workspace) in raw {
                 let read = opener.open(&hist_aad(&id, "url"), &url).and_then(|url| Ok((url, opener.open(&hist_aad(&id, "title"), &title)?)));
-                let Some((url, title)) = self.unless_damaged(read)? else {
+                let Some((url, title)) = self.passed_over(read)? else {
                     damaged = true;
                     continue;
                 };
