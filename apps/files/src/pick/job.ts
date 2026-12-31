@@ -2,13 +2,14 @@
 // Pure but for the functions it is handed, so what it says can be checked.
 import { roughly } from "../sendready/plan";
 import { parentPath } from "../policy";
+import { asMade, type AsMade } from "../undoLast";
 
 export type JobKind = "move" | "copy" | "rename" | "trash";
 
 /** One item's step. `name` is the new name of a rename; `to` is this item's own folder, where a move has several. */
 export interface JobItem { path: string; name?: string; to?: string }
 /** What happened to an item that worked, and what takes it back. */
-export interface Done { from: string; to: string; trashId?: string; skipped?: number; trackingIncomplete?: boolean }
+export interface Done { from: string; to: string; trashId?: string; skipped?: number; trackingIncomplete?: boolean; /** What a copy was like when it was made: one written in since is left alone. */ as?: AsMade }
 export interface Failed { path: string; why: string }
 export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean;
   /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[]; /** That tidy, by which its Undo finds it. */ tidy?: string;
@@ -20,9 +21,9 @@ export interface JobResult { kind: JobKind; total: number; done: Done[]; failed:
 
 export interface JobSteps {
   move(path: string, to: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
-  copy(path: string, to?: string): Promise<{ from?: string; path?: string; skipped?: number }>;
+  copy(path: string, to?: string): Promise<{ from?: string; path?: string; skipped?: number; undo?: Parameters<typeof asMade>[0] }>;
   rename(path: string, name: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
-  trash(path: string): Promise<{ item?: { id?: string; from?: string } }>;
+  trash(path: string, as?: AsMade): Promise<{ item?: { id?: string; from?: string } }>;
   restore(id: string): Promise<{ from?: string; path?: string }>;
 }
 
@@ -58,10 +59,11 @@ export async function runJob(kind: JobKind, items: readonly JobItem[], folder: s
         watch.moved(from, null);
         continue;
       }
-      const out: { from?: string; path?: string; skipped?: number; trackingIncomplete?: true } = kind === "move" ? await steps.move(from, item.to ?? folder ?? "")
+      const out: { from?: string; path?: string; skipped?: number; trackingIncomplete?: true; undo?: Parameters<typeof asMade>[0] } = kind === "move" ? await steps.move(from, item.to ?? folder ?? "")
         : kind === "copy" ? await steps.copy(from, folder) : await steps.rename(from, item.name ?? leaf(from));
       if (out?.from !== from || !text(out.path) || out.path === from) throw new Error("Files could not confirm this. Check the folder before trying again.");
-      result.done.push({ from, to: out.path, ...(out.skipped ? { skipped: out.skipped } : {}), ...(out.trackingIncomplete ? { trackingIncomplete: true } : {}) });
+      const as = kind === "copy" ? asMade(out.undo) : undefined;
+      result.done.push({ from, to: out.path, ...(as ? { as } : {}), ...(out.skipped ? { skipped: out.skipped } : {}), ...(out.trackingIncomplete ? { trackingIncomplete: true } : {}) });
       if (kind !== "copy") watch.moved(from, out.path);
     } catch (error) { result.failed.push({ path: from, why: watch.words(error) }); }
   }
@@ -80,7 +82,7 @@ export async function undoJob(job: JobResult, steps: JobSteps, watch: JobWatch):
       const held = watch.hold?.(at);
       if (held) throw new Error(held);
       if (job.kind === "copy") {
-        const out = await steps.trash(item.to);
+        const out = await steps.trash(item.to, item.as);
         if (out?.item?.from !== item.to || !text(out.item.id)) throw new Error("Files could not confirm the move to Trash. Open Trash to check.");
         watch.moved(item.to, null);
         result.done.push({ from: item.to, to: "", trashId: out.item.id });

@@ -1,3 +1,4 @@
+import type { AsMade } from "./undoLast";
 import { mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
@@ -28,10 +29,13 @@ export const api = {
   rename: (path: string, name: string) => did(files.call("files.rename.v1", { path, name }), (out) => ({ did: "moved", from: path, to: out.path })),
   /** With `expectedState` only while nothing in it changed since (layouts/make.ts). */
   trashItem: (path: string, expectedState?: string) => did(files.call("files.trash.v1", { path, ...(expectedState === undefined ? {} : { expectedState }) }), () => ({ did: "gone", path })),
+  /** To Trash, only while it is as it was made (undoLast.ts). */
+  trashIf: (path: string, as: AsMade) => did(files.call("files.trash.v1", { path, ...as }), () => ({ did: "gone", path })),
   trash: () => files.call("files.trash.list.v1", undefined),
   lookInTrash: (id: string) => files.call("files.trash.look.v1", { id }),
   restoreTrash: (id: string) => did(files.call("files.trash.restore.v1", { id }), (out) => ({ did: "wrote", path: out.path })),
-  emptyTrash: () => files.call("files.trash.empty.v1", undefined),
+  /** Deletes these items for good, and nothing that came to Trash since they were listed. */
+  emptyTrash: (ids: string[]) => files.call("files.trash.empty.v1", { ids }),
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => did(files.call("files.copy.v1", to === undefined ? { path } : { path, to }), (out) => ({ did: "wrote", path: out.path })),
   /** What a tidy moved is the person's own doing too, for each file and each folder it made. */

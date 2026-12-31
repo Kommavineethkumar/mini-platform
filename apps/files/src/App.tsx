@@ -107,6 +107,9 @@ import { useTidy } from "./tidy/useTidy";
 import { useBelongs } from "./belongs/useBelongs";
 import { useTree } from "./tree/useTree";
 import { useTwoFolders } from "./twofolders/useTwoFolders";
+import type { FilesUndo } from "./undo";
+import { useClip } from "./clip/useClip";
+import { asMade } from "./undoLast";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useZip } from "./zip/useZip";
 import { useLayouts } from "./layouts/useLayouts";
@@ -1423,6 +1426,11 @@ export function App() {
     if (file !== null && !holdsDraft(file) && within(file, back)) void openFile(file, true);
     refreshShownFolder(); searchAgain();
   };
+  /** One new item, made here: said with an Undo, which leaves it alone once it was written in. */
+  const madeHere = (out: { path: string; undo?: FilesUndo }, words: string) => {
+    const as = asMade(out.undo);
+    if (as) undoLast.did({ kind: "add", paths: [out.path], as }, words); else mini.ui.toast(words);
+  };
   const duplicateItem = (target: string) => {
     if (!itemsAvailable()) return;
     const draft = holdsDraft(target);
@@ -1430,7 +1438,7 @@ export function App() {
       const out = await api.copy(target);
       if (!current()) return;
       if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this duplicate. Check the folder before trying again.");
-      mini.ui.toast(`Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+      madeHere(out, `Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
       refreshShownFolder();
     });
   };
@@ -1480,7 +1488,7 @@ export function App() {
         if (!current()) return;
         if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this copy. Check the destination before trying again.");
         setPicker(null);
-        mini.ui.toast(`Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+        madeHere(out, `Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
         refreshShownFolder();
         return;
       }
@@ -1540,7 +1548,9 @@ export function App() {
     open: (file, words) => guard(() => { showItem(file, "file"); if (words) find.at(file, words); }),
     versions: () => openCheckpoints(), wrote: (files) => diskChanged(files, []), undo: () => undoLast.pressed(), back: () => previewPane.current?.focus({ preventScroll: true }),
   });
+  const undoJob = useRef<(id: number) => void>(() => {});
   const undoLast = useUndoLast({
+    job: (id) => undoJob.current(id),
     workspace: itemWorkspace, available: itemsAvailable, run: runItem, heard: story.heard,
     moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
     gone: (item) => followItem(item, null), holdsDraft, changed: (back, gone) => diskChanged(back, gone),
@@ -1714,7 +1724,7 @@ export function App() {
         setNameDialog(null);
         if (workspace === mini.context?.workspace) {
           // The exact creation is confirmed before the optional folder and preview reads.
-          try { mini.ui.toast(`Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
+          try { madeHere(created, `Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
         }
         if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) return;
         const refresh = loadFolder(folder, true);
@@ -1737,7 +1747,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!sameWorkspace()) return;
-        mini.ui.toast(`Created the folder ${name}`);
+        madeHere(made, `Created the folder ${name}`);
         if (pathRef.current !== folder) return;
         // The open file, and an edit in it, stay as they are. The list shows the new folder, whatever it was filtered to.
         setQuery(""); setFilter("all");
@@ -1784,9 +1794,10 @@ export function App() {
             setNameError("Files could not confirm this copy. Your draft is still open. Check the destination before trying again.");
           } else if (mounted.current && activeNameDialog.current === nameDialog) setNameDialog(null);
         };
+        let saved: Awaited<ReturnType<typeof api.create>>;
         try {
-          const created = await api.create(destination, text);
-          if (created?.path !== destination || created.bytes !== bytes) { unconfirmed(); return; }
+          saved = await api.create(destination, text);
+          if (saved?.path !== destination || saved.bytes !== bytes) { unconfirmed(); return; }
         } catch (error) {
           const code = (error as { code?: unknown } | null)?.code;
           if (code !== "timeout" && code !== "network_error" && code !== "not_ready") throw error;
@@ -1795,7 +1806,7 @@ export function App() {
         }
         setNameDialog(null);
         if (!mounted.current || workspace !== mini.context?.workspace) return;
-        mini.ui.toast(`Saved a copy as ${name}`);
+        madeHere(saved, `Saved a copy as ${name}`);
         // With the file itself gone the edits live in the copy now, so the copy opens in its place. Newer typing stays where it is.
         if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === typed) { void loadFolder(folder, true); void openFile(destination, true); return; }
         if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);
@@ -2225,8 +2236,10 @@ export function App() {
     follow: (from, to) => { story.follow(from, to); followItem(from, to, true); },
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { story.settled(); void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
+    did: (id) => undoLast.did({ kind: "job", id }), undone: undoLast.jobGone,
     focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks, project: (items) => [...look.pickRows(items), ...toProject(items), ...across(items)], pages: pdfPages.fromPicks, table: filesTable.fromPicks, smaller: smallPdf.fromPicks, mark: flags.many, collect: collections.many, runOn: (rows) => runOnPicked(rows, runOnHost),
   });
+  undoJob.current = picking.undoJob;
   const two = useTwoFolders({ // Two folders side by side (twofolders/)
     folder: path, workspace: itemWorkspace, narrow, jobs: picking.jobs, available: itemsAvailable, guard, show: (target, kind) => { start.leave(); showItem(target, kind); }, compareTwo: comparing.pair, keys: () => setKeysOpen(true),
   });
@@ -2285,9 +2298,18 @@ export function App() {
   const toName = useToName();
   // Among icons the preview opens on a press or Enter, and follows the arrows from then on.
   const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
+  const clip = useClip({ // Copy, cut and paste files (clip/)
+    folder: path, workspace: itemWorkspace, open: !noFolder && !folderGone && !two.view && !start.open && !panelUp,
+    begin: picking.begin, add: adding.paste, focusList: () => listRef.current?.focus({ preventScroll: true }),
+  });
   const onListKey = (event: KeyboardEvent) => {
     if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
+    if (clip.key(event, () => {
+      if (picking.active) return picking.chosen;
+      const at = listKeyRow(event), entry = shown.find((item) => item.path === at);
+      return entry && !("gone" in entry) && !("blocked" in entry && entry.blocked) ? [entry.path] : [];
+    })) return;
     // The row menu's own Rename and Move to Trash, on the row the keys are on. Not from the filter, and not while several are picked.
     const doing = event.key === "F2" ? "rename" : event.key === "Delete" || (event.metaKey && event.key === "Backspace") ? "trash" : "";
     if (doing && event.target !== filterRef.current && !picking.active && !event.ctrlKey && !event.altKey && !event.shiftKey && (!event.metaKey || event.key === "Backspace")) {

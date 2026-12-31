@@ -8,7 +8,7 @@ import { Icon } from "@mini/kit";
 import { FolderPicker, RenameSheet } from "../later";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
-import { countItems, failedWords, resultWords, runJob, undoable, undoJob, type JobItem, type JobKind } from "./job";
+import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { wayBack } from "../handle/wayBack";
@@ -71,6 +71,12 @@ export interface Picking {
   layers: ComponentChildren;
   /** The one job over many items, and its Undo, which tidying a folder (tidy/) runs through too. */
   jobs: Jobs;
+  /** Takes back the job with this id, asking about unsaved edits first. */
+  undoJob: (id: number) => void;
+  /** What Copy and Cut take (clip/): the picked items, without those that go along with a picked folder. */
+  chosen: readonly string[];
+  /** Moves or copies these as one job, whether picking is on or not. False while Files is busy. */
+  begin: (kind: "move" | "copy", paths: readonly string[], folder: string) => boolean;
 }
 
 export function usePicking(host: PickHost): Picking {
@@ -83,20 +89,21 @@ export function usePicking(host: PickHost): Picking {
   const [renaming, setRenaming] = useState<{ items: PickedItem[]; scope: string }>();
   // What was chosen belongs to the list it was chosen in, and a job's line to its workspace.
   useEffect(() => { setChooser(undefined); setRenaming(undefined); }, [scope, on]);
-  const start = (kind: JobKind, items: JobItem[], folder?: string) => {
+  const start = (kind: JobKind, items: JobItem[], folder?: string, owner = PICK_KEY) => {
     if (!items.length || !host.available()) return;
     const go = () => {
       setChooser(undefined); setRenaming(undefined); picks.clear();
-      jobs.start({ owner: PICK_KEY, kind, total: items.length, run: (watch) => runJob(kind, items, folder, steps, watch), back: (job, watch) => undoJob(job, steps, watch) });
+      jobs.start({ owner, kind, total: items.length, run: (watch) => runJob(kind, items, folder, steps, watch), back: (job, watch) => undoJob(job, steps, watch) });
     };
     // Unsaved edits are asked about before their file is moved or trashed, as for one file. A rename and a copy keep them.
     if ((kind === "move" || kind === "trash") && items.some((item) => host.holdsDraft(item.path))) { setChooser(undefined); host.guard(go); } else go();
   };
-  const undo = () => {
-    const job = jobs.ended?.result;
-    if (!job || !undoable(job).length || !host.available()) return;
-    const go = () => { setChooser(undefined); setRenaming(undefined); picks.clear(); jobs.undo(); };
-    if (undoable(job).some((d) => d.to && host.holdsDraft(d.to))) host.guard(go); else go();
+  const undo = (id = jobs.ended?.id) => {
+    if (id === undefined) return;
+    const back = jobs.toUndo(id);
+    if (!back.length || !host.available()) return;
+    const go = () => { setChooser(undefined); setRenaming(undefined); picks.clear(); jobs.undoOne(id); };
+    if (back.some((d) => d.to && host.holdsDraft(d.to))) host.guard(go); else go();
   };
   const choose = (verb: "Move" | "Copy") => { if (host.available()) setChooser({ verb, items: topMost(picks.picked), scope }); };
   const pickFolder = (folder: string) => {
@@ -146,13 +153,18 @@ export function usePicking(host: PickHost): Picking {
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
     return <>
       <span class="sr-only" role="status">{said}</span>
-      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onShow={jobs.ended?.show} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
+      {result && !running && <JobLine job={result} busy={busy} onUndo={() => undo()} onShow={jobs.ended?.show} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
       {state}
     </>;
   };
 
   return {
-    on, active, foot, jobs,
+    on, active, foot, jobs, undoJob: undo, chosen: topMost(picks.picked).map((row) => row.path),
+    begin(kind, paths, folder) {
+      if (!host.available()) return false;
+      start(kind, paths.map((path) => ({ path })), folder, "");
+      return true;
+    },
     has: picks.has,
     press(event, row, open) {
       if (!on) return false;

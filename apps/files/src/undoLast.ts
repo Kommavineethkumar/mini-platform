@@ -7,10 +7,21 @@ import { parentPath } from "./policy";
 export type Change =
   | { kind: "trash"; id: string; from: string; /** It was the open file, so undoing opens it again. */ wasOpen: boolean }
   | { kind: "move" | "rename"; from: string; to: string }
-  /** Files added from this computer: undoing moves them to Trash. */
-  | { kind: "add"; paths: readonly string[] }
+  /** Files added from this computer, or one made here: undoing moves them to Trash. `as`: only while it is as it was made. */
+  | { kind: "add"; paths: readonly string[]; as?: AsMade }
   /** Files put back from a kept folder (keepfolder/): one step, taken back by its id. `paths` are the ones it touched. */
-  | { kind: "putBack"; id: string; paths: readonly string[] };
+  | { kind: "putBack"; id: string; paths: readonly string[] }
+  /** A job over several items (pick/useJobs.ts), which keeps what takes it back itself. */
+  | { kind: "job"; id: number };
+
+/** What a new file, folder or copy was like (worker.ts `files.trash.v1`), so one written in since is not taken away. */
+export interface AsMade { expectedState?: string; expectedRevision?: string }
+/** The same, from the undo that Files' own action answers with. Undefined when it can't be told. */
+export function asMade(undo: { action: string; input: Record<string, unknown> } | undefined): AsMade | undefined {
+  if (undo?.action !== "files.trash.v1") return undefined;
+  const { expectedState, expectedRevision } = undo.input;
+  return typeof expectedState === "string" ? { expectedState } : typeof expectedRevision === "string" ? { expectedRevision } : undefined;
+}
 
 export interface HeldChange { change: Change; workspace: string | undefined; at: number }
 
@@ -41,14 +52,14 @@ export function afterUndo(held: readonly HeldChange[], wanted: string, got: stri
   const rest = held.slice(0, -1);
   if (wanted === got) return rest;
   const moved = (path: string) => path === wanted ? got : path.startsWith(`${wanted}/`) ? got + path.slice(wanted.length) : path;
-  return rest.map((h) => h.change.kind === "trash" || h.change.kind === "putBack" ? h : { ...h, change: h.change.kind === "add" ? { ...h.change, paths: h.change.paths.map(moved) } : { ...h.change, to: moved(h.change.to) } });
+  return rest.map((h) => h.change.kind === "trash" || h.change.kind === "putBack" || h.change.kind === "job" ? h : { ...h, change: h.change.kind === "add" ? { ...h.change, paths: h.change.paths.map(moved) } : { ...h.change, to: moved(h.change.to) } });
 }
 
 export interface UndoSteps {
   restore: (id: string) => Promise<{ path: string; from: string }>;
   move: (path: string, to: string) => Promise<{ path: string; from: string }>;
   rename: (path: string, name: string) => Promise<{ path: string; from: string }>;
-  trash: (path: string) => Promise<{ item: { id: string; from: string } }>;
+  trash: (path: string, as?: AsMade) => Promise<{ item: { id: string; from: string } }>;
 }
 
 const UNSURE = "Files could not confirm the undo. Check the folder before trying again.";
@@ -58,15 +69,15 @@ const confirmed = (out: { path?: unknown; from?: unknown } | undefined, from: st
 };
 
 /** Take added files away again, to Trash and one at a time. `gone` hears each one, so one that fails does not hide the ones before it. */
-export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void): Promise<void> {
+export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void, as?: AsMade): Promise<void> {
   for (const path of paths) {
-    if ((await steps.trash(path))?.item?.from !== path) throw new Error(UNSURE);
+    if ((await steps.trash(path, as))?.item?.from !== path) throw new Error(UNSURE);
     gone(path);
   }
 }
 
 /** Take one change back. Answers where the item is now; `reached` hears each place on the way, so a second step that fails loses nothing. */
-export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack" }>, steps: UndoSteps, reached: (at: string) => void): Promise<string> {
+export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack" | "job" }>, steps: UndoSteps, reached: (at: string) => void): Promise<string> {
   if (change.kind === "trash") return confirmed(await steps.restore(change.id), change.from);
   let at = change.to;
   const step = (path: string) => { at = path; reached(path); };
@@ -80,9 +91,11 @@ export async function takeBack(change: Exclude<Change, { kind: "add" | "putBack"
 }
 
 /** What the undo did, in a line. */
-export function undoneWords(change: Exclude<Change, { kind: "putBack" }>, now: string): string {
+export function undoneWords(change: Exclude<Change, { kind: "putBack" | "job" }>, now: string): string {
   if (change.kind === "add") return change.paths.length === 1 ? `Moved ${leaf(change.paths[0] ?? "")} to Trash` : `Moved ${change.paths.length} added files to Trash`;
   const folder = parentPath(change.from) || "the workspace folder";
+  // Its folder has another name or place since: it went back there.
+  if (change.kind === "trash" && now !== change.from && leaf(now) === leaf(change.from)) return `Put back ${now}`;
   if (now !== change.from) return `Put back as ${now}, because ${change.from} is in use now`;
   return change.kind === "trash" ? `Put back ${change.from}` : change.kind === "move" ? `Moved ${leaf(now)} back to ${folder}` : `Renamed back to ${leaf(now)}`;
 }

@@ -49,7 +49,7 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.trash.list.v1": { input: undefined; output: { items: TrashItem[] } };
   "files.trash.look.v1": { input: { id: string }; output: TrashLook };
   "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean; undo: FilesUndo } };
-  "files.trash.empty.v1": { input: undefined; output: { removed: number } };
+  "files.trash.empty.v1": { input: { /** Only these items, by their ids. Left out: all of Trash. */ ids?: string[] } | undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string; name?: string; makeFolder?: boolean }; output: { path: string; from: string; text: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.recording.keep.v1": { input: { name: string; mediaType: RecordingType; data: string }; output: { path: string; name: string; bytes: number } };
@@ -311,6 +311,11 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
       const draft = await kv.get<{ path?: unknown }>(ctx, key), to = typeof draft?.path === "string" ? moved(draft.path) : undefined;
       if (to !== undefined && to !== draft?.path) writes.push(kv.set(ctx, draftKey(to), { ...draft, path: to }).then(() => kv.remove(ctx, key)));
     }
+    // What is in Trash goes back to its folder, wherever that is now, and not to a new one with the old name.
+    for (const row of await trashRows(ctx)) {
+      const at = row.now ?? row.from, folder = parentPath(at), next = folder ? joinPath(moved(folder), leafOf(at)) : at;
+      if (next !== at) { const { now: _was, ...kept } = row; writes.push(kv.set(ctx, TRASH_PREFIX + row.id, next === row.from ? kept : { ...kept, now: next })); }
+    }
     writes.push(...await handle.moved(ctx, moved));
     writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
@@ -475,6 +480,7 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
   const item = await kv.get<TrashItem>(ctx, TRASH_PREFIX + id) ?? await strayItem(ctx, id);
   if (!item || item.id !== id) throw gone();
   const from = requireItemPath(item.from, "That item is no longer in Trash.");
+  const to = item.now === undefined ? from : requireItemPath(item.now, "That item is no longer in Trash.");
   const name = item.name;
   if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
   const slot = `${TRASH_DIR}/${item.id}`, at = `${slot}/${name}`;
@@ -485,7 +491,7 @@ async function heldInTrash(ctx: WorkerCtx, id: unknown) {
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     throw gone();
   }
-  return { item, from, name, slot, at, held };
+  return { item, from, to, name, slot, at, held };
 }
 
 /** A new place in Trash. Each item gets its own folder, so two items with one name never meet. */
@@ -867,8 +873,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   },
 
   async "files.trash.restore.v1"(input, ctx) {
-    const { item, from, name, slot, held } = await heldInTrash(ctx, input?.id);
-    const folder = parentPath(from);
+    const { item, from, to, name, slot, held } = await heldInTrash(ctx, input?.id);
+    const folder = parentPath(to);
     if (folder) {
       const parent = await stat(ctx, folder);
       if (parent.exists && parent.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${folder} is no longer a folder. It is still in Trash.`);
@@ -880,26 +886,32 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);
     await origins.follow(ctx, inside(`${slot}/${name}`, path), path);
-    return { path, from, keptBoth: path !== from, undo: undoFromTrash(path) };
+    return { path, from, keptBoth: path !== to, undo: undoFromTrash(path) };
   },
 
-  async "files.trash.empty.v1"(_input, ctx) {
+  async "files.trash.empty.v1"(input, ctx) {
+    const ids = input?.ids;
+    if (ids !== undefined && (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && TRASH_ID.test(id)))) throw coded("invalid_input", '"ids" must be the ids of items in Trash.');
+    // With ids, what came to Trash after the person looked stays there.
+    const asked = ids && new Set(ids), wanted = (id: string) => !asked || asked.has(id);
     let slots: EntryWire[] = [];
     if ((await stat(ctx, TRASH_DIR)).exists) slots = (await listWire(ctx, TRASH_DIR)).filter((entry) => entry.name !== ".gitignore");
     // With the disk away its place is there and empty: what Files knows of Trash is needed when it is back.
     else if ((await kv.keys(ctx, TRASH_PREFIX)).length && !(await listWire(ctx, "")).length) throw coded("not_found", "The workspace folder is empty right now, so Trash was not emptied. If it is on another disk, connect it and try again.");
     const left = new Set<string>();
-    let removed = 0;
+    let removed = 0, failed = 0;
     for (const slot of slots) {
+      if (!wanted(slot.name)) { left.add(slot.name); continue; }
       // Only ever a direct child of the Trash folder, by the exact name the host listed.
-      if (!slot.name || /[\\/]/.test(slot.name) || slot.name === "." || slot.name === "..") { left.add(slot.name); continue; }
+      if (!slot.name || /[\\/]/.test(slot.name) || slot.name === "." || slot.name === "..") { left.add(slot.name); failed++; continue; }
       try { await ctx.cap("host.fs", "remove", { path: hostPath(`${TRASH_DIR}/${slot.name}`), recursive: true }); removed++; }
-      catch { left.add(slot.name); }
+      catch { left.add(slot.name); failed++; }
     }
-    for (const key of await kv.keys(ctx, TRASH_PREFIX)) if (!left.has(key.slice(TRASH_PREFIX.length))) await kv.remove(ctx, key);
-    if (!left.size) await origins.emptied(ctx);
+    // A row is written before its item arrives, so one that was not asked for stays even with nothing under it yet.
+    for (const key of await kv.keys(ctx, TRASH_PREFIX)) { const id = key.slice(TRASH_PREFIX.length); if (!wanted(id)) left.add(id); else if (!left.has(id)) await kv.remove(ctx, key); }
+    await origins.emptied(ctx, left);
     await dropTrashed(ctx, left);
-    if (left.size) throw new Error(`Files could not delete ${left.size} ${left.size === 1 ? "item" : "items"} from Trash. The rest of Trash was emptied.`);
+    if (failed) throw new Error(`Files could not delete ${failed} ${failed === 1 ? "item" : "items"} from Trash.${asked?.size === 1 ? "" : " The rest of Trash was emptied."}`);
     return { removed };
   },
 
