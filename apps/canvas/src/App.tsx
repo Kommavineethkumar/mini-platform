@@ -939,7 +939,7 @@ export function App() {
     edits.current.travel(dir);
     // What a step leaves of a stack when part of it stayed as someone else made it is put right too.
     const after = store.current.doc;
-    if (after !== before && anyStack(before)) stackTouched([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)), before);
+    if (after !== before && (anyStack(before) || mindForest(before).nodes.size)) stackTouched([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)), before);
   };
   const stackTouched = useStackMend({
     doc: store.current.doc, ready: !!room && !readOnly && rs.status === "live", layout: () => store.current, idle: () => mode.current.kind === "idle",

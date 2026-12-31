@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BRANCH_FILLS, addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf,
-  outlineOps, removeNodeOps, reorderOps, reparentOps, textOps, type MindCtx, type MindEdit,
+  crowded, mapMendOps, outlineOps, removeNodeOps, reorderOps, reparentOps, textOps, type MindCtx, type MindEdit,
 } from "../src/mindOps";
 import { isMindNode, mindForest, subtreeOf } from "../src/mindTree";
 import {
@@ -457,5 +457,29 @@ describe("any run of edits", () => {
       while (b.undo.length > steps) b.back();
       expect(b.doc).toEqual(start);
     }
+  });
+});
+
+describe("one map, two people at once", () => {
+  it("two nodes on one spot are moved apart, the same way for everyone, and then there is nothing left to do", () => {
+    const b = new Board(), r = b.root(), a = b.child(r, "A"), n = b.child(a, "N"), m = b.child(a, "M"), under = b.child(m, "Under");
+    expect(crowded(b.doc, r)).toBe(false);
+    expect(mapMendOps(b.doc, buildTree(b.doc), r)).toEqual([]);
+    const spot = b.box(n), by = spot.y - b.box(m).y;
+    b.apply([m, under].map((id) => ({ op: "update", id, patch: { y: b.box(id).y + by } })));
+    expect(crowded(b.doc, r)).toBe(true);
+    const ops = mapMendOps(b.doc, buildTree(b.doc), r), other = new Map([...b.doc].reverse());
+    expect(mapMendOps(other, buildTree(other), r)).toEqual(ops);
+    b.apply(ops);
+    expect(crowded(b.doc, r)).toBe(false);
+    sound(b.doc);
+    expect(mapMendOps(b.doc, buildTree(b.doc), r)).toEqual([]);
+  });
+
+  it("nodes that a folded branch hides are not in anybody's way", () => {
+    const b = new Board(), r = b.root(), a = b.child(r, "A"), n = b.child(a, "N"), m = b.child(a, "M");
+    b.run((c) => foldOps(c, a));
+    b.apply([{ op: "update", id: m, patch: { x: b.box(n).x, y: b.box(n).y } }]);
+    expect(crowded(b.doc, r)).toBe(false);
   });
 });

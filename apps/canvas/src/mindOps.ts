@@ -3,10 +3,10 @@
 // the layout moved, together, so the edit is one undo step and nothing is written for a node that stayed where it was.
 // The root never moves. All pure: the ids and the text measure come from whoever calls.
 //
-// The layout runs here and only here, on the edit of the person who made it. A teammate's change arriving is never laid
-// out: two clients tidying the same map at once would write over each other for ever. What their change left untidy
-// (two children added to one node at the same moment sit on one spot) is put right by the next edit anyone makes there,
-// because the layout never leaves two branches overlapping.
+// The layout runs here and only here, on the edit of the person who made it. A teammate's change arriving is not laid out,
+// but for one case: two people changed one map at the same moment and branches now lie on each other (two children added to
+// one node sit on one spot). Whoever changed the map last puts that right once (`mapMendOps`, useStackMend.ts). The layout never
+// leaves two branches overlapping, so the answer to it is nothing more to write.
 import { between } from "./fractional";
 import { approxMeasure, nodeSize } from "./graph/measure";
 import { relayoutMindMap, step } from "./graph/mindmap";
@@ -225,6 +225,26 @@ function settle(ctx: MindCtx, d: Draft): DocOp[] {
   const updates: DocOp[] = [];
   for (const [id, change] of d.patches) updates.push({ op: "update", id, patch: change });
   return [...d.first, ...creates, ...updates, ...lines];
+}
+
+/** Whether two nodes that are shown in this map lie on each other. */
+export function crowded(doc: Doc, root: ShapeId): boolean {
+  const { hidden } = mindForest(doc);
+  const boxes = subtreeOf(mindForest(doc), root).filter((id) => !hidden.has(id)).map((id) => doc.get(id) as BoxShape).sort((a, b) => a.x - b.x);
+  return boxes.some((a, i) => {
+    for (let k = i + 1; k < boxes.length; k++) {
+      const b = boxes[k];
+      if (!b || b.x >= a.x + a.w) return false;
+      if (a.y < b.y + b.h && b.y < a.y + a.h) return true;
+    }
+    return false;
+  });
+}
+
+/** What moves the branches of this map off each other: nothing when none are. Everyone who asks gets the same answer. */
+export function mapMendOps(doc: Doc, tree: Tree, root: ShapeId): DocOp[] {
+  const d = crowded(doc, root) ? draftOf(doc, root) : null;
+  return d ? settle({ doc, tree, nextId: () => root }, d).filter((op) => op.op === "update") : [];
 }
 
 // ---------------------------------------------------------------- the edits

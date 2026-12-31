@@ -1,9 +1,12 @@
 // Two people change one stack at the same moment: each writes where everything goes as they see it, and once both have arrived two
 // items stand in one place and the frame is too small for them. Whoever changed the stack puts it right, as the board does by itself
 // (`settle` in edits.ts): no step of Undo, and the same places whoever writes them. A stack nobody here changed is left as it is, so
-// what an older Canvas, which knows no stacks, did in one stays.
+// what an older Canvas, which knows no stacks, did in one stays. A mind map two people add to at once is put right the same way, but
+// only when it was tidy as this person left it: branches somebody laid on each other stay.
 import { useEffect, useRef } from "preact/hooks";
 import { isStack, mendOps } from "./autoStack";
+import { crowded, mapMendOps } from "./mindOps";
+import { isMindNode, mindForest, subtreeOf } from "./mindTree";
 import type { Doc, DocOp, ShapeId } from "./model";
 import type { Layout } from "./spatial";
 
@@ -25,6 +28,8 @@ export interface StackMendHost {
   glide(ids: readonly ShapeId[]): void;
 }
 
+const rootOf = (doc: Doc, id: ShapeId): ShapeId => mindForest(doc).nodes.get(id)?.root ?? id;
+
 /** Gives back what to call after each change of this person's own, with the shapes it wrote and the board as it was before. */
 export function useStackMend(host: StackMendHost): (ids: Iterable<ShapeId>, before: Doc) => void {
   const h = useRef(host);
@@ -35,16 +40,19 @@ export function useStackMend(host: StackMendHost): (ids: Iterable<ShapeId>, befo
   const step = useRef(async () => {});
   step.current = async () => {
     const { ready, layout, idle, pending, settle, glide } = h.current, { doc, tree } = layout();
+    const inside = (id: ShapeId) => isMindNode(doc.get(id)) ? subtreeOf(mindForest(doc), rootOf(doc, id)) : tree.children.get(id) ?? [];
+    const sending = (id: ShapeId) => pending(id) || inside(id).some(pending);
     for (const id of [...touched.current.keys()]) {
-      if (!isStack(doc.get(id))) touched.current.delete(id);
+      if (!isStack(doc.get(id)) && !isMindNode(doc.get(id))) touched.current.delete(id);
       // Made offline, or still on its way: the others have yet to hear of it.
-      else if (pending(id) || (tree.children.get(id) ?? []).some(pending)) touched.current.set(id, Date.now());
+      else if (sending(id)) touched.current.set(id, Date.now());
       else if (Date.now() - (touched.current.get(id) ?? 0) > MEND_FOR_MS) touched.current.delete(id);
     }
     // Not connected: this runs again when it is.
     if (!touched.current.size || !ready) return;
-    if (!idle() || [...touched.current.keys()].some((id) => pending(id) || (tree.children.get(id) ?? []).some(pending))) { later(1000); return; }
-    const ops = mendOps(doc, [...touched.current.keys()]);
+    if (!idle() || [...touched.current.keys()].some(sending)) { later(1000); return; }
+    const all = [...touched.current.keys()], maps = new Set(all.filter((id) => isMindNode(doc.get(id))).map((id) => rootOf(doc, id)));
+    const ops = [...mendOps(doc, all), ...[...maps].flatMap((root) => mapMendOps(doc, tree, root))];
     if (!ops.length) return;
     // The same answer over and over is one that cannot be written: leave it.
     const sig = JSON.stringify(ops);
@@ -56,11 +64,13 @@ export function useStackMend(host: StackMendHost): (ids: Iterable<ShapeId>, befo
   useEffect(() => { if (touched.current.size) later(wait()); }, [host.doc, host.ready]);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (ids, before) => {
-    const { doc, tree } = h.current.layout();
+    const { doc, tree } = h.current.layout(), maps = new Set<ShapeId>();
     for (const id of ids) {
+      if (isMindNode(doc.get(id))) maps.add(rootOf(doc, id));
       const was = before.get(id)?.parent.id;
       for (const x of [id, was, tree.parents.get(id)]) if (x && x !== "root" && isStack(doc.get(x))) touched.current.set(x, Date.now());
     }
+    for (const root of maps) if (crowded(doc, root)) touched.current.delete(root); else touched.current.set(root, Date.now());
     stuck.current = { sig: "", n: 0 };
     if (touched.current.size) later(wait());
   };

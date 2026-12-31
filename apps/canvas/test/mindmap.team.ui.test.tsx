@@ -480,17 +480,23 @@ describe("two people editing one mind map at the same moment", () => {
     expect(overlaps(mine.doc())).toEqual([]);
   });
 
-  it("both add a child under the same node: both are kept, and neither Canvas lays the other's out", async () => {
+  it("both add a child under the same node: both are kept, and neither is left on top of the other", async () => {
     const after = await atOnce(
       async () => { await mine.pick("B"); await mine.key("Tab"); await mine.type("M", "Enter"); },
       async () => { await asha.pick("B"); await asha.key("Tab"); await asha.type("N", "Enter"); },
     );
-    expect(after).toEqual([]);
     const doc = agreed();
     expect(labels(doc)).toEqual(["A", "B", "B1", "M", "N", "Plan"]);
     expect(maps(doc)[0]).toMatch(/^Plan\(A,B\((B1,M,N|B1,N,M)\)\)$/);
     expect(lines(doc)).toBe(5);
-    // The next edit there lays the whole map out: nothing is left on top of anything else, on either Canvas.
+    // Both were put on one spot. Whoever added there moves the one that comes after (useStackMend.ts), and that is all that is written.
+    const sent = net.log.length;
+    await vi.waitFor(async () => { await tick(50); expect(overlaps(agreed())).toEqual([]); }, { timeout: 8000 });
+    await tick(1500);
+    const mended = [...after, ...net.log.slice(sent)];
+    expect(mended.every((w) => w.op === "set")).toBe(true);
+    expect(mended.length).toBeLessThanOrEqual(2);
+    expect(maps(agreed())).toEqual(maps(doc));
     await asha.pick("B1");
     await asha.key("Enter");
     await asha.type("B2", "Enter");
