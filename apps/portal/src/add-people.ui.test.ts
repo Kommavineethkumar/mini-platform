@@ -3,7 +3,6 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PortalError } from "./host";
 import { ToastHost } from "./kitx";
 import { MembershipEditor } from "./sections/Memberships";
 
@@ -21,7 +20,7 @@ vi.mock("./portal", async (original) => ({
   ...await original<typeof import("./portal")>(),
   scopeMembers: vi.fn(async (kind: string, id: string) => { if (id === "old") await portal.held; return [...(portal.seats[`${kind}:${id}`] ?? [])]; }),
   addScopeMember: vi.fn(async (kind: string, id: string, userId: string, role: string) => {
-    if (userId === portal.refuse) throw new PortalError("invalid", "They are not active any more.", 400);
+    if (userId === portal.refuse) throw { code: "invalid_input", status: 400, message: `${userId} is not an active member of the organisation.` }; // as the portal says it
     const all = [...(portal.seats[`${kind}:${id}`] ?? []), seat(userId, role)];
     portal.seats[`${kind}:${id}`] = all;
     return all;
@@ -70,7 +69,7 @@ it("keeps who could not be added ticked, and says why", async () => {
   portal.refuse = "u2";
   await tick("Ben"); await tick("Cal"); await press(button("Add 2 people"));
   expect(seats()).toEqual(["Asha manager", "Cal member"]);
-  expect(dialog()?.textContent).toContain("Ben could not be added. They are not active any more.");
+  expect(dialog()?.textContent).toContain("Ben could not be added. They are not in the organisation any more.");
   expect(button("Add 1 person").disabled).toBe(false);
   expect([...document.querySelectorAll(".add-people .mini-check")].map((x) => x.textContent)).toEqual(["Benu2@example.test", "Deeu4@example.test"]);
 });
