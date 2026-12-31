@@ -2,6 +2,7 @@
 // session room while the switch is on. Nothing here is stored but the shelf, which lives in the session's own room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Card, Item, Person } from "./model";
+import { bringBack } from "./mineGone";
 import { isAnonCard } from "./namesOff";
 import type { Room } from "./rooms";
 import {
@@ -224,7 +225,7 @@ export function useHistory(opts: {
     const ops = putBackOps(shelf, (id) => r.get(id)?.value);
     try {
       // The card coming back is an ordinary step of mine, so Undo can take it away again.
-      await r.batch(ops.map((o) => (o.op === "set" ? { op: "set" as const, id: o.id, value: o.value } : { op: "del" as const, id: o.id })));
+      await bringBack(r, ops.flatMap((o) => (o.op === "set" ? [{ id: o.id, value: o.value }] : [])), ops.flatMap((o) => (o.op === "del" ? [{ op: "del" as const, id: o.id }] : [])));
       const card = shelf.items[0]?.value;
       say(`Put back “${card?.t === "card" ? card.text.replace(/\s+/g, " ").slice(0, 48) : "the card"}” in ${card?.t === "card" ? live.current.laneTitle(card.lane) : "its lane"}.`);
       return true;
