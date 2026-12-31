@@ -97,3 +97,15 @@ export function runFailure(run: Pick<Run, "error" | "attempts">, now = Date.now(
   if (words && last?.notUsed) words = { ...words, text: `${words.text} Your backup model was not used: ${last.notUsed.model} ${REFUSED_WORDS[last.notUsed.why]}.` };
   return words;
 }
+
+/**
+ * A run that ended well by its own account and left the person nothing to read: some models stop after thinking, or after a
+ * tool's answer, without a word. A card, a question or a plan is an answer too, and nobody reads a run that a schedule began.
+ */
+export function noAnswer(run: Run): string | undefined {
+  if (run.status !== "done" || !(run.reason === undefined || run.reason === "end_turn") || run.parentRunId || run.triggerSource || run.plan || run.review || run.liveBoard) return undefined;
+  if (run.segments.some((s) => s.type === "text" && s.text.trim()) || run.steps.some((s) => s.surface || s.together || s.ask || s.virtual === "handoff")) return undefined;
+  return run.steps.some((s) => s.kind !== "model")
+    ? "The model ended without writing an answer. Ask it what it found or did."
+    : "The model did not write an answer. Try again, or choose another model.";
+}

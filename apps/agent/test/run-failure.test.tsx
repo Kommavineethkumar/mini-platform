@@ -8,7 +8,7 @@ import { troubleOf } from "../src/core/backup-model";
 import type { Run } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
-import { runFailure, runFailureWords } from "../src/ui/runFailure";
+import { noAnswer, runFailure, runFailureWords } from "../src/ui/runFailure";
 import { runSaid } from "../src/ui/runSaid";
 
 let host: HTMLElement;
@@ -104,4 +104,26 @@ it("an answer cut off at its length limit offers Continue first, and still Retry
   expect(buttons()).toContain("Retry");
   await press("Continue");
   expect(calls).toEqual(["continue"]);
+});
+
+describe("a run that ended without a word", () => {
+  const step = (over: object = {}) => [{ id: "s1", kind: "tool", action: "files.read.v1", title: "Read a file", status: "ok", startedAt: 1, endedAt: 2, ...over }] as unknown as Run["steps"];
+  const line = () => host.querySelector(".run-stopped")?.textContent;
+  it("says so, on screen and aloud, instead of showing nothing", async () => {
+    const r = run({ status: "done", reason: "end_turn", segments: [{ type: "thinking", text: "hmm" }] } as Partial<Run>);
+    await show(r);
+    expect(line()).toBe("The model did not write an answer. Try again, or choose another model.");
+    expect(runSaid({ runs: { r1: r } } as never, r)?.text).toBe(line());
+  });
+  it("does not suggest trying again once steps were taken: they would be taken twice", async () => {
+    await show(run({ status: "done", reason: "end_turn", steps: step(), segments: [{ type: "step", stepId: "s1" }] } as Partial<Run>));
+    expect(line()).toBe("The model ended without writing an answer. Ask it what it found or did.");
+  });
+  it("keeps quiet about an answer, a card, and a scheduled run", () => {
+    const ended = (over: object) => noAnswer(run({ status: "done", reason: "end_turn", ...over } as Partial<Run>));
+    expect(ended({ segments: [{ type: "text", text: "Yes." }] })).toBeUndefined();
+    expect(ended({ steps: step({ surface: {} }) })).toBeUndefined();
+    expect(ended({ triggerSource: "schedule" })).toBeUndefined();
+    expect(ended({ status: "running" })).toBeUndefined();
+  });
 });

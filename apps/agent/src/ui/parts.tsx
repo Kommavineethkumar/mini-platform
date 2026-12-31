@@ -19,7 +19,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openModelSettings, openRun, openView, PlanHelp, toastError } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
-import { runFailure } from "./runFailure";
+import { noAnswer, runFailure } from "./runFailure";
 import { OtherModel, WaitWords } from "./run/ModelDown";
 import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
@@ -1444,6 +1444,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const failure = run.status === "error" ? runFailure(run) : undefined;
   // What it did before its model failed is in the chat: going on costs less than asking all of it again, and does nothing twice.
   const goesOn = run.status === "error" && acts.latest && !!run.attempts?.at(-1)?.trouble && run.steps.some((s) => s.kind === "tool" && s.status === "ok");
+  const wordless = live ? undefined : noAnswer(run);
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1503,6 +1504,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
       {!one && buttons && <div class="msg-actions">{buttons}</div>}
+      {wordless && <div class="run-stopped"><span>{wordless}</span></div>}
       {run.status === "interrupted" && (
         <div class="run-stopped">
           <span>Interrupted before it finished. It can go on from the last saved step.</span>
