@@ -241,6 +241,13 @@ export function taskAbove(tasks: readonly Task[], id: string, column: string, in
   return list.slice(0, Math.max(0, index)).filter((t) => there(t.id)).at(-1)?.id;
 }
 
+/** Where `at` is by now, when it was counted a while ago: still under the card it was under (`above`), where that is in the column. */
+export function placeNow(tasks: readonly Task[], id: string, column: string, at: number | undefined, above: string | undefined): number | undefined {
+  if (at === undefined || !above) return at;
+  const i = tasks.filter((t) => t.column === column && t.id !== id).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt).findIndex((t) => t.id === above);
+  return i < 0 ? at : i + 1;
+}
+
 /**
  * The same placement the portal does: remove the task, insert it at `index` (clamped, default the end) in
  * `column`, renumber the two columns it touches. Used to show a drop at once, before the portal answers.

@@ -1466,7 +1466,18 @@ describe("risk and the approval gate for Run with Agent", () => {
     expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
     expect(runWithAgent(mk("h2", "Open", "todo", 0, { risk: "high", approvalStatus: "approved" }), board)).toBe(true);
     expect(runWithAgent(mk("h3", "Personal", "todo", 0, { risk: "high" }), { ...board, personal: true })).toBe(true);
-    expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(2));
+  });
+
+  it("runWithAgent says so where the Agent is not installed, and not that something was sent", async () => {
+    const { runWithAgent } = await import("../src/Board");
+    const m = sdk.mini as unknown as { cap?: unknown };
+    m.cap = async () => ({ actions: [{ id: "teamboard.tasks.list.v1" }] });
+    try {
+      runWithAgent(mk("h4", "Open", "todo", 0), { id: "b", columns, fields: [], cardFields: [], workspace: null, project: null, personal: true } as any);
+      await vi.waitFor(() => expect(sdk.mini.ui.toast).toHaveBeenCalledWith("The Agent is not installed. Add it from the Library, then try again."));
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+    } finally { delete m.cap; }
   });
 });
 

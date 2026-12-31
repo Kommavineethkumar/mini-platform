@@ -11,7 +11,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, indexFromY, isEmptyValue, missingRequired, moveLocal, taskAbove, valueWords, visibleFields } from "./core";
+import { FILTERABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, indexFromY, isEmptyValue, missingRequired, moveLocal, placeNow, taskAbove, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -40,6 +40,7 @@ import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
+import { agentIsHere } from "./installed";
 import { agentHandoff, mayHandOff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
 import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, dayLabel, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
@@ -299,8 +300,12 @@ const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", 
 export function runWithAgent(task: Task, board: BoardData["board"] | undefined, extra?: HandoffContext): boolean {
   const why = runBlockedReason(task, board);
   if (why) { mini.ui.toast(why); return false; }
-  mini.ui.openView(agentHandoff(task, board, extra));
-  mini.ui.toast("Sent to the Agent. Review the prompt, then send it.");
+  // Mini may be used without the Agent: nothing is sent then. Where it can't be told, it is tried.
+  void agentIsHere().then((here) => {
+    if (!here) { mini.ui.toast("The Agent is not installed. Add it from the Library, then try again."); return; }
+    mini.ui.openView(agentHandoff(task, board, extra));
+    mini.ui.toast("Sent to the Agent. Review the prompt, then send it.");
+  });
   return true;
 }
 
@@ -493,8 +498,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
-  const [held, setHeld] = useState<{ id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean; row?: RowChange | undefined } | null>(null);
-  type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
+  const [held, setHeld] = useState<{ id: string; fromColumn: string; column: string; at: number | undefined; above?: string | undefined; blockers: BlockedBy[]; refused?: boolean; row?: RowChange | undefined } | null>(null);
+  type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; above?: string | undefined; record: boolean; force: boolean; workflowRevision: string };
   type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
   type CompletionPreview = { request: CompletionRequest } & (
     { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; snapshot: TaskReview & { completionProof: string } }
@@ -1981,14 +1986,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (confirmCompletion && row) { mini.ui.toast("A task that is reviewed keeps its row. Move it to another one after that."); row = undefined; }
     if (confirmCompletion && !reviewed) {
       if (pendingReview.current?.api === api) return;
-      const request = { api, id, column, at, record, force, workflowRevision: workflow.revision };
+      const request = { api, id, column, at, above: taskAbove(tasks, id, column, at), record, force, workflowRevision: workflow.revision };
       pendingReview.current = request;
       setCompletion({ request, kind: "loading" });
       await readCompletionPreview(request, cur.boardId, workflow.reviewColumn, cur.column);
       return;
     }
     // a blocked task leaving the first column: ask before starting it anyway (the portal would answer 409)
-    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur), row }); return; }
+    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, above: taskAbove(tasks, id, column, at), blockers: openBlockers(cur), row }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at ?? (row && cur.column === column ? (totalByColumn[column] ?? []).findIndex((t) => t.id === id) : undefined), Date.now(), row && { change: row, back: rowBack(row, cur) }) : null;
     const before = tasks;
     // A teammate may have changed the column since this board was read, so the place goes by the card it was put under.
@@ -2094,7 +2099,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setData((d) => (d ? { ...d, tasks: before } : d));
             setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn));
           }
-          setHeld({ id, fromColumn: cur.column, column, at, blockers: gate.blockers, refused: force, row });
+          setHeld({ id, fromColumn: cur.column, column, at, above: taskAbove(before, id, column, at), blockers: gate.blockers, refused: force, row });
         } else {
           const reason = typeof e === "object" && e !== null && "detail" in e
             && typeof e.detail === "object" && e.detail !== null && "reason" in e.detail ? e.detail.reason : undefined;
@@ -2266,7 +2271,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     const now = tasks.find((t) => t.id === u.id);
     if (u.row && now && !stillIn(u.row.change, now)) { mini.ui.toast("This task was changed since, so it stays as it is."); return; }
-    void applyMove(u.id, u.fromColumn, u.fromIndex, false, false, undefined, () => say(undoAnnouncement(u)), u.row?.back);
+    void applyMove(u.id, u.fromColumn, placeNow(tasks, u.id, u.fromColumn, u.fromIndex, u.fromAbove), false, false, undefined, () => say(undoAnnouncement(u)), u.row?.back);
   };
   // the undo bar goes by itself
   useEffect(() => {
@@ -3112,7 +3117,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               const { request, snapshot } = completion;
               if (pendingReview.current !== request || completionRead.current) return;
               closeCompletion();
-              void applyMove(request.id, request.column, request.at, request.record, request.force,
+              void applyMove(request.id, request.column, placeNow(tasks, request.id, request.column, request.at, request.above), request.record, request.force,
                 { task: snapshot.completionProof, workflow: request.workflowRevision, authorized: snapshot.completionAuthority?.canComplete,
                   view: {
                     title: snapshot.task.title, notes: snapshot.task.notes || "",
@@ -3243,7 +3248,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               mini.ui.toast("The task changed columns. Review its current status before moving it.");
               return;
             }
-            void applyMove(held.id, held.column, held.at, true, true, undefined, undefined, held.row);
+            void applyMove(held.id, held.column, placeNow(tasks, held.id, held.column, held.at, held.above), true, true, undefined, undefined, held.row);
           } : undefined} />
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} week={labs.week} table={view === "table"} calendar={view === "calendar"} onClose={() => setHelpOpen(false)} />}

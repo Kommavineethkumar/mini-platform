@@ -12,7 +12,8 @@ vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini:
   view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, kv: { get: async () => undefined, set: async () => {} }, ui: { toast() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request }, request: async () => ({ comments: [] }),
 } }));
-vi.mock("../src/live", () => ({ useLiveSync: () => false }));
+const others = vi.hoisted(() => ({ changed: () => {} }));
+vi.mock("../src/live", () => ({ useLiveSync: (o: { onChange: () => void }) => { others.changed = o.onChange; return false; } }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
 
 const task = (order: number): Task => ({
@@ -32,7 +33,7 @@ async function mount(tasks: Task[]) {
   request.mockImplementation(async (_account: string, method: string, path: string, body?: unknown) => {
     if (method === "GET" && path.endsWith("/board")) return {
       board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [] },
-      tasks, people: [], can: { write: true, columns: true },
+      tasks: [...tasks], people: [], can: { write: true, columns: true },
     };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
     if (method === "POST" && path.endsWith("/move")) return { task: { ...tasks.find((t) => path.includes(`/${t.id}/`)), ...body as object, order: 9, updatedAt: 2 } };
@@ -113,4 +114,20 @@ it("a move says which card it goes under, so a teammate's change of the column d
   expect(last()).toMatchObject({ column: "todo", index: 1, above: "task-1" });
   await key(card("task-0"), "Home", { altKey: true });
   expect(last()).toEqual({ column: "todo", index: 0 });
+});
+
+it("Undo puts a card back under the card it was under, also when a teammate changed that column in the meantime", async () => {
+  const tasks = [task(0), task(1), task(2)];
+  await mount(tasks);
+  const last = () => request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/move")).at(-1)?.[3];
+  await key(card("task-2"), "ArrowRight", { altKey: true });
+  expect(last()).toMatchObject({ column: "done" });
+  tasks[2] = { ...task(2), column: "done", updatedAt: 2 };
+  tasks.push({ ...task(3), title: "From a teammate", order: -1 });
+  await act(async () => { others.changed(); });
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(4));
+  const undo = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("Undo"));
+  expect(undo).toBeTruthy();
+  await act(async () => { undo?.click(); await new Promise((r) => setTimeout(r, 30)); });
+  expect(last()).toMatchObject({ column: "todo", index: 3, above: "task-1" });
 });

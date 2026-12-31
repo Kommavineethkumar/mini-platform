@@ -2,7 +2,7 @@
 // task. One level, eight seconds; a deleted task takes more to make again, so it can be put back for longer. Pure.
 import type { Origin } from "./arrive";
 import type { LinePlan } from "./lineTime";
-import { groupByColumn, moveLocal } from "./core";
+import { groupByColumn, moveLocal, taskAbove } from "./core";
 import type { Column, Task } from "./core";
 import { freedWords, type TimeLeft } from "./timeLeft";
 import type { DeletedTask, ProjectMade } from "./personal";
@@ -21,6 +21,8 @@ export interface UndoMove {
   fromName: string;
   /** Where the task was in its column (counting the whole column, filters aside): the index to move it back to. */
   fromIndex: number;
+  /** The task it was under there: a teammate may change that column before Undo. */
+  fromAbove?: string;
   toColumn: string;
   toName: string;
   /** Where it landed, and how many tasks the target column then holds. */
@@ -68,9 +70,9 @@ export function planUndo(tasks: Task[], columns: Column[], id: string, column: s
   const after = groupByColumn(columns, moveLocal(tasks, id, column, index));
   const toIndex = (after[column] ?? []).findIndex((x) => x.id === id);
   if (toIndex < 0 || (!row && t.column === column && fromIndex === toIndex)) return null;
-  const name = (c: string) => columns.find((x) => x.id === c)?.name ?? c;
+  const name = (c: string) => columns.find((x) => x.id === c)?.name ?? c, fromAbove = taskAbove(tasks, id, t.column, fromIndex);
   return {
-    id, title: t.title, fromColumn: t.column, fromName: name(t.column), fromIndex: Math.max(0, fromIndex),
+    id, title: t.title, fromColumn: t.column, fromName: name(t.column), fromIndex: Math.max(0, fromIndex), ...(fromAbove ? { fromAbove } : {}),
     toColumn: column, toName: name(column), toIndex, toCount: (after[column] ?? []).length, ...(row ? { row } : {}), expires: now + UNDO_MS,
   };
 }

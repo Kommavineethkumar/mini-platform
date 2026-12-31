@@ -437,7 +437,7 @@ describe("Board view in a local workspace", () => {
     const titleId = run.getAttribute("aria-describedby")!;
     const title = host.querySelector(`#${titleId}`)!.textContent;
     await act(async () => { run.click(); });
-    expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1));
     const opts = sdk.mini.ui.openView.mock.calls[0][0] as ReturnType<typeof agentHandoff>;
     expect(opts).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { send: false, source: "teamboard" } });
     expect(opts.params.prompt).toContain(`Task: ${title}`);
@@ -472,7 +472,7 @@ describe("Board view in a local workspace", () => {
     await act(async () => { card.click(); });
     const run = await sheetButton("Run with Agent");
     await act(async () => { run.click(); });
-    expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }));
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" })));
   });
   it("saves an external agent assignee cleanly without failing Bot dispatch, and coalesces BotRun lookups", async () => {
     sdk.mini.call.mockImplementation(async (action: string) => {
