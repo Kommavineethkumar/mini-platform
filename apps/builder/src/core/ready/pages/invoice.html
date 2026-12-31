@@ -190,9 +190,11 @@ function sumOf(v) {
 /** What came in for it in parts, and what is still to come. An invoice from before there were parts has none. */
 const cameIn = (v) => { const unit = 10 ** digitsOf(v.cur); return Math.round((v.got || []).reduce((n, g) => n + g.amount * unit, 0)) / unit; };
 const leftOf = (v) => { const unit = 10 ** digitsOf(v.cur); return v.paid ? 0 : Math.max(0, Math.round((sumOf(v).all - cameIn(v)) * unit) / unit); };
+/** The day all of it was in: the one it was marked on, or the last part's where the sum was changed to no more than came in. */
+const paidOn = (v) => v.paid || (cameIn(v) > 0 && sumOf(v).all > 0 && !leftOf(v) ? v.got.map((g) => g.date).sort().at(-1) : "");
 /** Paid, late or waiting, in words a person says. */
 function stateOf(v) {
-  if (v.paid) return { is: "paid", words: `Paid on ${said(v.paid)}` };
+  if (paidOn(v)) return { is: "paid", words: `Paid on ${said(paidOn(v))}` };
   const n = v.due ? between(today(), v.due) : 1, part = cameIn(v) ? `${money(cameIn(v), v.cur)} came in. ` : "";
   if (v.due && n < 0) return { is: "late", words: `${part}${count(-n, "day", "days")} late` };
   return { is: "open", words: part + (!v.due ? "Waiting" : n === 0 ? "Due today" : `Due in ${count(n, "day", "days")}`) };
@@ -234,7 +236,7 @@ function keep() {
   save("current", currentId);
   save("me", me);
   // Only invoices the person wrote are on the widget.
-  const open = invoices.filter((v) => !v.demo && !v.paid && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+  const open = invoices.filter((v) => !v.demo && !paidOn(v) && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
   save("widget", open.length ? { value: together(open, leftOf), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(leftOf(v), v.cur) })) } : null);
 }
 /** After a change by the person the example is theirs. */
@@ -263,7 +265,7 @@ function drawSheet() {
     v.note ? el("p", { class: "quiet-ink" }, v.note) : "",
     v.paid ? el("span", { class: "stamp" }, "Paid") : "");
   $("paid").textContent = v.paid ? "Not paid after all" : "Mark as paid";
-  $("part").hidden = !!v.paid || !(leftOf(v) > 0);
+  $("part").hidden = !!v.paid || !(leftOf(v) > 0 || v.got?.length);
   $("headline").textContent = `${v.no || "No number"}${v.to ? ` for ${v.to}` : ""}. ${state.words}.`;
 }
 function check() {
@@ -362,10 +364,10 @@ $("drop").addEventListener("click", () => {
   draw();
   undoToast(`${v.no || "Invoice"} removed`, undo);
 });
-/** Paid in full, or not after all. With parts, the rest is one more part, and taking it back takes the last one back. */
+/** Paid in full, or not after all. With parts, the rest is one more part, and taking it back takes the last one back, unless the sum was changed since: then all that came in stays. */
 function pay(v) {
   const undo = before(), some = (v.got ||= []), rest = leftOf(v);
-  if (v.paid) { if (some.length) some.pop(); v.paid = ""; } else { if (some.length && rest) some.push({ id: uid(), date: today(), amount: rest }); v.paid = today(); }
+  if (v.paid) { if (some.length && cameIn(v) === sumOf(v).all) some.pop(); v.paid = ""; } else { if (some.length && rest) some.push({ id: uid(), date: today(), amount: rest }); v.paid = today(); }
   if (v.demo) delete v.demo;
   keep();
   draw();
@@ -434,10 +436,10 @@ $("text-close").addEventListener("click", () => $("text-out").close());
 
 // ---- All of them ----------------------------------------------------------------------------------
 function drawAll() {
-  const year = today().slice(0, 4), open = invoices.filter((v) => !v.paid), late = open.filter((v) => stateOf(v).is === "late"), inYear = (v) => (v.got?.length ? cameIn({ ...v, got: v.got.filter((g) => g.date.startsWith(year)) }) : v.paid.startsWith(year) ? sumOf(v).all : 0), paid = invoices.filter((v) => inYear(v) > 0 || v.paid.startsWith(year));
+  const year = today().slice(0, 4), open = invoices.filter((v) => !paidOn(v)), late = open.filter((v) => stateOf(v).is === "late"), inYear = (v) => (v.got?.length ? cameIn({ ...v, got: v.got.filter((g) => g.date.startsWith(year)) }) : v.paid.startsWith(year) ? sumOf(v).all : 0), paid = invoices.filter((v) => inYear(v) > 0 || v.paid.startsWith(year));
   $("figures").replaceChildren(...[["Still to be paid", open, false, leftOf], ["Late", late, late.length > 0, leftOf], [`Paid in ${year}`, paid, false, inYear]].map(([word, list, hot, of]) => el("div", { class: "panel figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list, of)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
   const q = $("find").value.trim().toLowerCase();
-  const list = invoices.filter((v) => (only === "all" || stateOf(v).is === only || (only === "open" && !v.paid)) && `${v.to} ${v.no} ${v.lines.map((l) => l.what).join(" ")}`.toLowerCase().includes(q)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.no.localeCompare(a.no));
+  const list = invoices.filter((v) => (only === "all" || stateOf(v).is === only || (only === "open" && !paidOn(v))) && `${v.to} ${v.no} ${v.lines.map((l) => l.what).join(" ")}`.toLowerCase().includes(q)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.no.localeCompare(a.no));
   $("find-bar").hidden = invoices.length < 2 && !q && only === "all";
   $("list").replaceChildren(...(list.length ? list.map((v) => {
     const state = stateOf(v), name = v.to || "No customer yet";

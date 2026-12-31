@@ -105,3 +105,24 @@ it("Shared costs: a part of what somebody owes can be given back", () => use(spl
   await by.press("Undo");
   expect(by.text("#gives")).toContain("Ben$33.33A");
 }, trip([dinner])));
+
+// A line taken out after the deposit left an invoice "late" with nothing to pay, and the deposit could not be taken back.
+it("Invoice: one whose sum goes down to what came in is not late any more, and its parts can still be taken back", () => use(invoice, async (by) => {
+  await by.press("All invoices");
+  expect(by.text("#figures")).toContain("Still to be paid$100.00");
+  expect(by.text("#list")).not.toContain("late");
+  await by.press("Invoice");
+  await by.press("A part was paid");
+  await by.press("Take back $200.00 from " + new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }));
+  expect(by.text("#part-left")).toBe("$150.00 of $150.00 is still to come.");
+}, { "app:invoices": [old("5", 150, { got: [{ id: "a", date: day(0), amount: 200 }] }), old("6", 100, { due: day(3) })], "app:current": "5" }));
+
+// Work added to an invoice that was paid in parts: taking "paid" off to ask for it threw away the last payment.
+it("Invoice: more work on one that is paid leaves what came in as it was", () => use(invoice, async (by) => {
+  await by.type('[aria-label="Price each, line 1"]', "600");
+  await by.press("Not paid after all");
+  expect(by.text("#sheet")).toContain("Still to pay$100.00");
+  await by.press("Mark as paid");
+  await by.press("Not paid after all");
+  expect(by.text("#sheet")).toContain("Still to pay$100.00");
+}, { "app:invoices": [old("7", 500, { got: [{ id: "a", date: day(-2), amount: 200 }, { id: "b", date: day(0), amount: 300 }], paid: day(0) })], "app:current": "7" }));
