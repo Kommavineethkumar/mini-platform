@@ -70,7 +70,8 @@ function readCells(text: string, between: string): Line[] {
   let cells: string[] = [], cell = "", quoted = false, line = 1, from = 1;
   const endRow = (): void => {
     cells.push(cell);
-    if (cells.some((c) => c.trim())) out.push({ line: from, cells: cells.map((c) => c.trim()) });
+    // ="0123" is how some banks keep a spreadsheet from changing a cell.
+    if (cells.some((c) => c.trim())) out.push({ line: from, cells: cells.map((c) => c.trim().replace(/^="([^"]*)"$/, "$1")) });
     cells = [];
     cell = "";
   };
@@ -81,7 +82,7 @@ function readCells(text: string, between: string): Line[] {
       if (c !== '"') cell += c;
       else if (text.charAt(i + 1) === '"') { cell += '"'; i++; }
       else quoted = false;
-    } else if (c === '"' && !cell.trim() && opensCell(text, i, between)) { quoted = true; cell = ""; }
+    } else if (c === '"' && /^\s*=?$/.test(cell) && opensCell(text, i, between)) { quoted = true; cell = ""; }
     else if (c === between) { cells.push(cell); cell = ""; }
     else if (c === "\n") { endRow(); from = line; }
     else cell += c;
@@ -95,11 +96,11 @@ function readCells(text: string, between: string): Line[] {
 type Column = "date" | "what" | "amount" | "debit" | "credit" | "kind" | "category" | "currency" | "note" | "status";
 /** Column names, the best first. A name also counts when the header starts with it ("Amount (INR)"). */
 const NAMES: Record<Column, readonly string[]> = {
-  date: ["transaction date", "txn date", "tran date", "trans. date", "trans date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "buchungsdatum", "buchung", "datum", "fecha", "data contabile", "data operazione", "data", "dato", "dateop", "bokforingsdag", "value date"],
-  what: ["description", "transaction description", "details", "transaction details", "narration", "narrative", "particulars", "transaction remarks", "payee", "merchant", "partner name", "name", "what", "title", "memo", "text", "reference", "verwendungszweck", "vorgang/verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle", "descrizione", "descricao", "naam/omschrijving", "naam tegenpartij", "omschrijving", "tekst"],
-  amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "importo", "valor", "bedrag", "belopp", "beløb", "umsatz", "sum", "value"],
-  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito", "cargo", "cargos", "uscite", "saida", "saidas"],
-  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito", "abono", "abonos", "entrate", "entrada", "entradas"],
+  date: ["transaction date", "txn date", "tran date", "trans. date", "trans date", "date", "posting date", "posted date", "booking date", "completed date", "started date", "buchungstag", "buchungsdatum", "buchung", "datum", "fecha", "data contabile", "data operazione", "data", "dato", "dateop", "bokforingsdag", "value date", "日付", "取引日", "お取引日", "年月日", "日期", "交易日期", "거래일", "거래일자", "거래일시"],
+  what: ["description", "transaction description", "details", "transaction details", "narration", "narrative", "particulars", "transaction remarks", "payee", "merchant", "partner name", "name", "what", "title", "memo", "text", "reference", "verwendungszweck", "vorgang/verwendungszweck", "buchungstext", "beschreibung", "concepto", "descripcion", "libelle", "descrizione", "descricao", "naam/omschrijving", "naam tegenpartij", "omschrijving", "tekst", "摘要", "内容", "お取引内容", "적요", "내용"],
+  amount: ["amount spent", "amount", "transaction amount", "txn amount", "betrag", "importe", "montant", "importo", "valor", "bedrag", "belopp", "beløb", "umsatz", "sum", "value", "gross", "金額", "거래금액"],
+  debit: ["debit", "withdrawal", "withdrawals", "paid out", "money out", "out", "spent", "dr amount", "dr", "dr.", "soll", "belastung", "lastschrift", "dare", "debito", "cargo", "cargos", "uscite", "saida", "saidas", "出金", "出金額", "出金金額", "お支払金額", "支出", "출금", "출금액", "출금금액"],
+  credit: ["credit", "deposit", "deposits", "paid in", "money in", "in", "cr amount", "cr", "cr.", "haben", "gutschrift", "avere", "credito", "abono", "abonos", "entrate", "entrada", "entradas", "入金", "入金額", "入金金額", "お預り金額", "收入", "입금", "입금액", "입금금액"],
   kind: ["cr/dr", "dr/cr", "debit/credit", "credit/debit", "soll/haben", "af bij", "af/bij", "type", "transaction type"],
   category: ["category", "kategorie", "categoria", "categorie"],
   currency: ["currency", "ccy", "wahrung", "moneda", "devise"],
@@ -110,6 +111,8 @@ const NAMES: Record<Column, readonly string[]> = {
 const NOT_PAID = /^(?:(?:payment|transaction) )?(?:failed|failure|declined|rejected|reverted|reversed|cancell?ed|voided|expired|unsuccessful)$/i;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** The names as a header is looked at: Korean letters come apart in it too. */
+const KNOWN = Object.fromEntries(Object.entries(NAMES).map(([col, names]) => [col, names.map(plain)])) as Record<Column, string[]>;
 
 function columnsOf(header: readonly string[]): Partial<Record<Column, number>> {
   const cells = header.map((h) => plain(h).replace(/ ?\/ ?/g, "/"));
@@ -117,8 +120,8 @@ function columnsOf(header: readonly string[]): Partial<Record<Column, number>> {
   const taken = new Set<number>();
   // "Debit/Credit" is one column that says which way the money went, so it is looked for before "Debit".
   for (const col of ["kind", "date", "debit", "credit", "amount", "what", "category", "currency", "note", "status"] as const) {
-    const exact = NAMES[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
-    const starts = NAMES[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b(?! card)`).test(c))).find((i) => i >= 0);
+    const exact = KNOWN[col].map((n) => cells.indexOf(n)).find((i) => i >= 0 && !taken.has(i));
+    const starts = KNOWN[col].filter((n) => n.length > 3 && col !== "kind").map((n) => cells.findIndex((c, i) => !taken.has(i) && new RegExp(`^${n}\\b(?! card)`).test(c))).find((i) => i >= 0);
     const at = exact ?? starts;
     if (at !== undefined) { out[col] = at; taken.add(at); }
   }
@@ -171,10 +174,10 @@ type DateParts = { date: string | null } | { a: number; b: number; year: number 
 
 /** A day as files write it. `03/12/2026` comes back as its parts: which one is the month is a question for the whole file. */
 function dateParts(cell: string): DateParts | null {
-  const t = cell.replace(/[T ]\d{1,2}:\d\d.*$/, "").trim();
+  const t = cell.replace(/,?[T ]\d{1,2}:\d\d.*$/, "").trim().replace(/^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? (?=.*\d{4}$)/i, "").replace(/^(\d{1,2})(?:st|nd|rd|th)(?= )|(?<=^[A-Za-z]{3,9}\.? \d{1,2})(?:st|nd|rd|th)(?=,? )/i, "$1");
   // Two digits: 99 has been, and 70 is the first year an entry can be in.
   const full = (y: string): number => (y.length === 2 ? (Number(y) >= 70 ? 1900 : 2000) + Number(y) : Number(y));
-  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t);
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t) ?? /^((?:19|20)\d\d)(\d\d)(\d\d)$/.exec(t) ?? /^(\d{4})[年년] ?(\d{1,2})[月월] ?(\d{1,2})[日일]$/.exec(t);
   if (m) return { date: makeDay(Number(m[1]), Number(m[2]), Number(m[3])) };
   m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d\d)$/.exec(t);
   if (m) {

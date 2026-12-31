@@ -106,6 +106,21 @@ describe("a bank's file", () => {
       expect(read(`${head}\n30/12/2026;Sueldo;2.000,00;\n31/12/2026;Tienda;;12,50\n`, EUR), head).toEqual({ rows: [["2026-12-31", 1250, "Tienda"]], left: ["in"] });
     }
   });
+  it("reads a day with its weekday, its time or 3rd in it, and one written in Japan or Korea", () => {
+    const day = (cell: string): unknown => read(`Date\tDescription\tAmount\n${cell}\tShop\t5\n`, USD).rows[0]?.[0];
+    for (const cell of ["Dec 3, 2026, 10:20 AM", "03 Dec, 2026, 10:20 am", "3rd Dec 2026", "December 3rd, 2026", "Thu, 3 Dec 2026", "Thursday 3 December 2026", "2026年12月3日", "2026년 12월 3일", '="03 Dec 2026"']) expect(day(cell), cell).toBe("2026-12-03");
+    for (const cell of ["32nd Dec 2026", "Thu, 3", "3 Dec", "2026年13月3日"]) expect(day(cell), cell).toBeUndefined();
+  });
+  it("never takes pay for money spent in a file from Japan, Korea or China, whichever row comes first", () => {
+    for (const head of ["日付,摘要,入金,出金", "거래일시,적요,입금액,출금액", "日期,摘要,收入,支出"]) {
+      expect(read(`${head}\n2026/12/02,Pay,300000,\n2026/12/03,Shop,,500\n`, { code: "JPY", scale: 0 }), head).toEqual({ rows: [["2026-12-03", 500, "Shop"]], left: ["in"] });
+    }
+  });
+  it("reads cells a bank wrote with an equals sign before them, also with a comma inside, and names a payment by who was paid", () => {
+    expect(read('Date,Narration,Amount,Type\n="01/12/2026",="UPI A",="1,20,000.00",Dr\n"=""02/12/2026""",B,20.00,Cr\n', INR)).toEqual({ rows: [["2026-12-01", 12_000_000, "UPI A"]], left: ["in"] });
+    const paypal = "Date,Time,TimeZone,Name,Type,Status,Currency,Gross,Fee,Net\n12/13/2026,10:00:00,PST,Book Shop,Express Checkout Payment,Completed,USD,-20.00,0.00,-20.00\n";
+    expect(read(paypal, USD).rows).toEqual([["2026-12-13", 2000, "Book Shop"]]);
+  });
   it("finds the separator when the words are full of commas", () => {
     const text = "Datum;Verwendungszweck;Betrag\n01.02.2026;Laden, Berlin, Mitte, DE, EC, Karte;-12,50\n02.02.2026;A, B, C, D;-1.234,56\n";
     expect(read(text, EUR).rows).toEqual([["2026-02-01", 1250, "Laden, Berlin, Mitte, DE, EC, Karte"], ["2026-02-02", 123_456, "A, B, C, D"]]);
