@@ -226,6 +226,14 @@ export function unreadRows(v: unknown, month: string, people: readonly Person[])
   return isObj(v) && Array.isArray(v.entries) ? v.entries.filter((e) => { const r = readEntry(e, people); return !r || monthOf(r.date) !== month; }) : null;
 }
 
+/** What stands in a stored value beside what this version reads of it: a newer version wrote it, or it is damaged. */
+export const besideIn = (stored: unknown, read: object): Record<string, unknown> => Object.fromEntries(isObj(stored) ? Object.entries(stored).filter(([k, v]) => v !== undefined && v !== null && !(k in read)) : []);
+/** The same for each of a list, by its id, where there is something. */
+export function besideAll(stored: unknown, read: readonly { id: string }[]): Map<string, Record<string, unknown>> {
+  const by = new Map(read.map((r) => [r.id, r]));
+  return new Map(list(stored).flatMap((one) => { const id = isObj(one) ? text(one.id) : "", r = by.get(id), more = r ? besideIn(one, r) : {}; return Object.keys(more).length ? [[id, more] as const] : []; }));
+}
+
 /** Newest day first, and inside a day the one written last. */
 export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);
 

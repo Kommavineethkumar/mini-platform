@@ -10,6 +10,9 @@ body { margin: 0; overflow: hidden; }
 .column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-12); }
 .column > * { flex-shrink: 0; }
 .paper-column { max-width: 860px; }
+/* What was being written when Mini closed, above whatever is open. */
+.left-form { box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-4) 0; }
+.left-form:empty { display: none; }
 .grow { flex: 1; min-width: 0; }
 .plain { font-size: var(--fs-sm); text-wrap: pretty; }
 .money { white-space: nowrap; font-variant-numeric: tabular-nums; }

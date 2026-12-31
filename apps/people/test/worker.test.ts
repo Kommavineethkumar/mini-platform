@@ -36,6 +36,20 @@ describe("saving a contact", () => {
     expect(change.label).toBe("Changed Asha Rao");
   });
 
+  it("keeps what a newer version wrote in a card when it is changed, filled from a file or merged", async () => {
+    const more = { pronouns: "she/her", pets: ["Miso"] }, asha = { ...contact(id(1), "Asha", { role: "Editor" }), ...more } as Contact, twin = { ...contact(id(2), "Asha R"), allergy: "nuts" } as Contact;
+    const h = keeping([asha, twin]);
+    const { contact: c } = await h.run("people.save.v1", { contact: { ...draft("Asha Rao"), id: id(1) }, was: 1 });
+    expect(h.contacts().get(id(1))).toMatchObject({ name: "Asha Rao", ...more });
+    expect(h.contacts().get(id(1))).not.toHaveProperty("role");
+    tick();
+    await h.run("people.import.v1", { fileName: "a.vcf", add: [], fill: [{ ...draft("Asha Rao", { company: "Northlight" }), id: id(1), createdAt: 1, updatedAt: c.updatedAt }] });
+    expect(h.contacts().get(id(1))).toMatchObject({ company: "Northlight", ...more });
+    tick();
+    await h.run("people.merge.v1", { keep: id(1), drop: id(2), result: draft("Asha Rao") });
+    expect(h.contacts().get(id(1))).toMatchObject({ ...more, allergy: "nuts" });
+  });
+
   it("refuses to write over a change it has not seen", async () => {
     const h = keeping([contact(id(1), "Asha Rao", { updatedAt: 50 })]);
     const e = await thrown(h.run("people.save.v1", { contact: { ...draft("Asha"), id: id(1) }, was: 49 }));

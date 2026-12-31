@@ -84,12 +84,42 @@ export function newCountdown(id: string, input: Fields & { text?: string }, toda
   if (fields.up === undefined && !fields.yearly && !fields.every && isDay(fields.date) && fields.date < today) fields.up = true;
   return withFields({ v: 1, id, name: "", date: "" }, fields);
 }
-/** What was stored, or null when it is not a countdown. */
+const isRow = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** What must be there for it to be a countdown at all. */
+const NEEDED: readonly string[] = ["v", "id", "name", "date"];
+/** The steps of a stored list that cannot be read, each by itself. */
+const oddSteps = (all: readonly unknown[]): unknown[] => all.filter((s) => { try { return !stepsOf([s]).length; } catch { return true; } });
+/** What was stored, or null when it is not a countdown. A part that cannot be read, as a newer version may write one, is left out of it here, and stays in storage (`toStore`). */
 export function fromStore(v: unknown): Countdown | null {
   const c = v as Countdown | null;
-  if (typeof c !== "object" || c === null || typeof c.id !== "string") return null;
-  try { return withFields(c, {}); } catch { return null; }
+  if (!isRow(c) || typeof c.id !== "string") return null;
+  try { return withFields(c, {}); } catch { /* one part of it, or all */ }
+  const kept: Record<string, unknown> = { v: 1, id: c.id, name: c.name, date: c.date };
+  try {
+    withFields(kept as unknown as Countdown, {});
+    for (const [k, x] of Object.entries(c)) {
+      if (NEEDED.includes(k)) continue;
+      const odd = k === "steps" && Array.isArray(x) ? oddSteps(x) : [], value = odd.length ? (x as unknown[]).filter((s) => !odd.includes(s)) : x;
+      try { withFields({ ...kept, [k]: value } as unknown as Countdown, {}); kept[k] = value; } catch { /* left out */ }
+    }
+    return withFields(kept as unknown as Countdown, {});
+  } catch { return null; }
 }
+/** A changed countdown as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read here. */
+export function toStore(kept: unknown, before: Countdown, after: Countdown): Countdown {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(isRow(kept) ? kept : {})) {
+    if (v === undefined || v === null) continue;
+    if (JSON.stringify(was[k]) === JSON.stringify(out[k])) out[k] = v;
+    else if (k === "steps") {
+      if (!Array.isArray(v)) throw problem(`The steps of “${before.name}” could not be read. Nothing was changed, and what was kept is still there. An update of Countdowns, or a backup, may bring them back.`, "conflict");
+      out[k] = [...(after.steps ?? []).map((s) => ({ ...moreOf(v.find((x) => isRow(x) && x.id === s.id)), ...s })), ...oddSteps(v)];
+    }
+  }
+  return out as unknown as Countdown;
+}
+/** What a stored step says beside what is known of one. */
+const moreOf = (step: unknown): Record<string, unknown> => (isRow(step) ? Object.fromEntries(Object.entries(step).filter(([k]) => !["id", "text", "date", "done"].includes(k))) : {});
 /** Starts it again on `on`: the time until then is kept beside the ones before. */
 export function restarted(c: Countdown, on: string | undefined, note: string | undefined, now: number): Countdown {
   const today = localDay(now), day = on || today;

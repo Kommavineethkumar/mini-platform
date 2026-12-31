@@ -7,7 +7,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
 import { isDay, monthOf, MONTHS } from "./days";
-import { andWords, type Cost, ENTRIES_MAX, type Entry, find, freeName, type Group, type GroupPart, isPayment, newestFirst, PEOPLE_MAX, type Person, readEntry, readGroup, readMonth, readPeople, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
+import { andWords, besideAll, besideIn, type Cost, ENTRIES_MAX, type Entry, find, freeName, type Group, type GroupPart, isPayment, newestFirst, PEOPLE_MAX, type Person, readEntry, readGroup, readMonth, readPeople, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
 import { changesFrom, LIST_ROOM, roomOf, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
@@ -151,15 +151,23 @@ export class Draft {
   private readonly lost: string[];
   private readonly lostParts: GroupPart[];
   private readonly oddTrash: unknown[];
+  /** What a newer version wrote in the entries, the people and the group: it goes along wherever they are written again. */
+  private readonly more = new Map<string, Values>();
+  private readonly morePeople: Map<string, Values>;
+  private readonly moreGroup: Values;
 
   constructor(group: Group, private readonly before: Values, readonly now: number) {
     this.group = group;
     this.most = group.team ? TEAM_ENTRIES_MAX : ENTRIES_MAX;
     this.lostParts = unreadParts(this.stored);
+    this.moreGroup = besideIn(this.stored, group);
+    this.morePeople = besideAll((this.stored as { people?: unknown } | undefined)?.people, group.people);
     this.lost = this.lostParts.map((p) => `${PARTS[p]} “${group.name}”`);
     for (const m of group.months) {
       const stored = before[monthKey(group.id, m)], odd = unreadRows(stored, m, group.people);
-      this.months.set(m, readMonth(stored, m, group.people));
+      const read = readMonth(stored, m, group.people);
+      this.months.set(m, read);
+      for (const [id, more] of besideAll((stored as { entries?: unknown } | undefined)?.entries, read)) this.more.set(id, more);
       if (!odd) this.lost.push(`The costs of ${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} in “${group.name}”`); else if (odd.length) this.odd.set(m, odd);
     }
     if (group.team) {
@@ -172,6 +180,7 @@ export class Draft {
     const read = new Set<unknown>();
     this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown; currency?: unknown; people?: unknown } | null) => { const gone = readPeople(t?.people).filter((p) => !group.people.some((x) => x.id === p.id)), entry = readEntry(t?.entry, [...group.people, ...gone]); if (entry) read.add(t); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry, ...(typeof t.currency === "string" ? { currency: t.currency } : {}), ...(gone.length ? { people: gone } : {}) }] : []; });
     this.oddTrash = (Array.isArray(items) ? items : []).filter((t: { at?: unknown; entry?: unknown } | null) => typeof t?.at === "number" && t.at > now - KEEP_MS && !read.has(t));
+    for (const [id, more] of besideAll((Array.isArray(items) ? items : []).map((t: { entry?: unknown } | null) => t?.entry), this.trash.map((t) => t.entry))) if (!this.more.has(id)) this.more.set(id, more);
   }
 
   get lostMine(): boolean { return lostMine(this.before[mineKey(this.group.id)]); }
@@ -233,13 +242,14 @@ export class Draft {
     const { id } = this.group, entries: Values = {}, deleteKeys: string[] = [], [lost] = this.lost, was = readGroup(this.stored);
     if (lost && (this.touched.size || this.lostParts.some((p) => !same(this.group[p] ?? null, was?.[p] ?? null)))) throw unreadable(lost);
     for (const m of this.touched) {
-      const kept = [...(this.months.get(m) ?? []).sort(newestFirst), ...(this.odd.get(m) ?? [])];
+      const kept = [...(this.months.get(m) ?? []).sort(newestFirst).map((e) => this.whole(e)), ...(this.odd.get(m) ?? [])];
       if (!kept.length) { this.months.delete(m); deleteKeys.push(monthKey(id, m)); continue; }
       entries[monthKey(id, m)] = { v: 1, entries: kept };
       if (JSON.stringify(entries[monthKey(id, m)]).length > MONTH_BYTES) throw refuse("That month is full. Settle this group and start a new one.", "conflict");
     }
     this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: lost && was ? was.sums : sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
-    entries[groupKey(id)] = { v: 1, ...this.group, ...Object.fromEntries(this.lostParts.map((p) => [p, (this.stored as Values)[p]])) };
+    const people = this.group.people.map((p) => ({ ...this.morePeople.get(p.id), ...p }));
+    entries[groupKey(id)] = { ...this.moreGroup, v: 1, ...this.group, people, ...Object.fromEntries(this.lostParts.map((p) => [p, (this.stored as Values)[p]])) };
     if (was && was.currency !== this.group.currency) for (const t of this.trash) t.currency ??= was.currency;
     const out = was?.people.filter((p) => !this.group.people.some((x) => x.id === p.id)) ?? [];
     if (out.length) for (const t of this.trash) { const its = new Set(inside(t.entry)), people = out.filter((p) => its.has(p.id) && !t.people?.some((x) => x.id === p.id)); if (people.length) t.people = [...(t.people ?? []), ...people]; }
@@ -249,7 +259,8 @@ export class Draft {
     return { entries, deleteKeys };
   }
   /** What is in the trash now, with what is in it and cannot be read. */
-  trashed(): unknown[] { return [...this.trash, ...this.oddTrash]; }
+  trashed(): unknown[] { return [...this.trash.map((t) => ({ ...t, entry: this.whole(t.entry) })), ...this.oddTrash]; }
+  private whole(e: Entry): Entry { const more = this.more.get(e.id); return more ? { ...more, ...e } : e; }
   /** Whether what is kept as the trash may go: not when it could not be read. */
   trashToo(): boolean { const v = this.before[trashKey(this.group.id)] as { items?: unknown } | null | undefined; return v !== undefined && (v === null || Array.isArray(v.items)); }
 }

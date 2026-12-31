@@ -39,16 +39,24 @@ function whereCardsAre(raw: unknown, deck: Deck): boolean {
   return chunks === undefined ? deck.total === 0 : Array.isArray(chunks) && chunks.filter((c) => !(Array.isArray(c) && c[1] === 0)).length === deck.chunks.length;
 }
 
-/** `lost`: the chunks that are there and cannot be read. `odd`: single cards that cannot be, by chunk: they stay in it as they are. */
-interface Read { book: Book; lost: number[]; odd: Map<number, unknown[]> }
+type More = Record<string, unknown>;
+/** What stands in a stored deck or card beside what this version reads of it: a newer version wrote it, and it goes along wherever that is written again. */
+const besideIn = (stored: unknown, read: object): More => Object.fromEntries(Object.entries(stored as object).filter(([k, v]) => v !== undefined && v !== null && !(k in read)));
+/** A deck as it is written over `raw`. When it went is for one that is gone. */
+const deckOver = (raw: unknown, was: Deck, now: Deck): More => { const { goneAt: _went, ...more } = besideIn(raw, was); return { ...more, ...now }; };
+
+/** `lost`: the chunks that are there and cannot be read. `odd`: single cards that cannot be, by chunk: they stay in it as they are. `more`: what stands beside the cards that can be, by their ids. */
+interface Read { book: Book; lost: number[]; odd: Map<number, unknown[]>; more: Map<string, More> }
 async function bookOf(ctx: WorkerCtx, deck: Deck, numbers: readonly number[]): Promise<Read> {
-  const out: Read = { book: { deck, chunks: new Map(), touched: new Set() }, lost: [], odd: new Map() };
+  const out: Read = { book: { deck, chunks: new Map(), touched: new Set() }, lost: [], odd: new Map(), more: new Map() };
   if (!numbers.length) return out;
   const { values } = await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys: numbers.map((n) => chunkKey(deck.id, n)) });
   for (const n of numbers) {
     const v = values[chunkKey(deck.id, n)], cards = cleanCards(v), list = listIn(v);
     out.book.chunks.set(n, cards);
     if (!list) { if (v !== undefined && v !== null) out.lost.push(n); continue; }
+    const read = new Map(cards.map((c) => [c.id, c]));
+    for (const raw of list) { const c = read.get(String((raw as { id?: unknown } | null)?.id)), more = c ? besideIn(raw, c) : {}; if (c && Object.keys(more).length) out.more.set(c.id, more); }
     if (cards.length < list.length) out.odd.set(n, list.filter((c) => !cleanCards({ cards: [c] }).length));
   }
   return out;
@@ -101,19 +109,22 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const checks: Record<string, Check> = {};
     const books: Book[] = [], reads: Read[] = [];
-    const was: string[] = [];
+    const was: string[] = [], asKept: ((now: Deck) => More)[] = [];
     for (const w of wants) {
       if (w.create) {
         checks[DECK + w.id] = { present: false };
         const book: Book = { deck: JSON.parse(JSON.stringify(w.create)) as Deck, chunks: new Map(), touched: new Set() };
         books.push(book);
-        reads.push({ book, lost: [], odd: new Map() });
+        reads.push({ book, lost: [], odd: new Map(), more: new Map() });
         was.push("");
+        asKept.push((now) => ({ ...now }));
         continue;
       }
       const { raw, deck } = await readRecord(ctx, w.id);
       checks[DECK + w.id] = { present: true, value: raw };
       was.push(JSON.stringify(deck));
+      const first = { ...deck };
+      asKept.push((now) => deckOver(raw, first, now));
       if (!whereCardsAre(raw, deck)) throw unreadable(deck.name);
       const read = await bookOf(ctx, deck, w.chunks?.(deck) ?? everyChunk(deck));
       if (w.chunks && read.lost.length) throw unreadable(deck.name);
@@ -127,12 +138,12 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
     const entries: Record<string, unknown> = {}, deleteKeys: string[] = [];
     for (const k of besideKeys) checks[k] = Object.hasOwn(kept, k) ? { present: true, value: kept[k] } : { present: false };
     for (const k of other) if (beside[k] === undefined) deleteKeys.push(k); else entries[k] = beside[k];
-    for (const { book: { deck, chunks, touched }, lost, odd } of reads) {
+    for (const [i, { book: { deck, chunks, touched }, lost, odd, more }] of reads.entries()) {
       if (lost.some((n) => touched.has(n))) throw unreadable(deck.name);
-      const full = new Map([...touched].map((n) => [n, [...(chunks.get(n) ?? []), ...(odd.get(n) ?? [])]]));
+      const full = new Map([...touched].map((n) => [n, [...(chunks.get(n) ?? []).map((c) => ({ ...more.get(c.id), ...c })), ...(odd.get(n) ?? [])]]));
       // A chunk that keeps a card nobody can read is as full as it is, and is not begun again.
       for (const n of odd.keys()) if (touched.has(n)) deck.chunks = [...deck.chunks.filter(([c]) => c !== n), [n, full.get(n)?.length ?? 0]];
-      entries[DECK + deck.id] = { ...deck, changedAt: at };
+      entries[DECK + deck.id] = { ...(asKept[i]?.(deck) ?? deck), changedAt: at };
       for (const [n, cards] of full) {
         if (cards.length) entries[chunkKey(deck.id, n)] = { v: 1, cards };
         else deleteKeys.push(chunkKey(deck.id, n));
@@ -155,7 +166,7 @@ export async function deleteDeck(ctx: WorkerCtx, id: string, emptyOnly = false, 
   }
   if (emptyOnly && (deck.total > 0 || deck.team)) return deck;
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-    checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deck, ...(whereCardsAre(raw, deck) ? {} : { chunks: (raw as { chunks?: unknown }).chunks }), goneAt: Date.now() } }, deleteKeys: [DECK + id, ...(again === undefined ? [] : [BACK + id])],
+    checks: { [DECK + id]: { present: true, value: raw } }, entries: { [GONE + id]: { ...deckOver(raw, deck, deck), ...(whereCardsAre(raw, deck) ? {} : { chunks: (raw as { chunks?: unknown }).chunks }), goneAt: Date.now() } }, deleteKeys: [DECK + id, ...(again === undefined ? [] : [BACK + id])],
   });
   if (!swapped) throw new Refusal("This deck was changed just now, so it was not deleted. Look at it again first.", "conflict");
   return deck;
@@ -168,7 +179,7 @@ export async function restoreDeck(ctx: WorkerCtx, id: string, withCards = false)
   if (!deck) throw new Refusal("That deck cannot be brought back any more.", "not_found");
   const again = crypto.randomUUID(), mark = deckMark((await bookOf(ctx, deck, everyChunk(deck))).book);
   const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-    checks: { [GONE + id]: { present: true, value: raw }, [DECK + id]: { present: false } }, entries: { [DECK + id]: whereCardsAre(raw, deck) ? deck : { ...deck, chunks: (raw as { chunks?: unknown }).chunks }, ...(withCards ? {} : { [BACK + id]: { id: again, mark, at: Date.now() } }) }, deleteKeys: [GONE + id],
+    checks: { [GONE + id]: { present: true, value: raw }, [DECK + id]: { present: false } }, entries: { [DECK + id]: whereCardsAre(raw, deck) ? deckOver(raw, deck, deck) : { ...deckOver(raw, deck, deck), chunks: (raw as { chunks?: unknown }).chunks }, ...(withCards ? {} : { [BACK + id]: { id: again, mark, at: Date.now() } }) }, deleteKeys: [GONE + id],
   });
   if (!swapped) throw new Refusal("That deck cannot be brought back any more.", "conflict");
   return { deck, again };

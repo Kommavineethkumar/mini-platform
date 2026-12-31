@@ -126,6 +126,29 @@ export function readMonth(stored: unknown, month: string, cash: Cash): Entry[] {
 
 export const writeMonth = (entries: readonly Entry[], cash: Cash): Record<string, unknown> => ({ v: 1, scale: cash.scale, entries });
 
+/** What stands in stored entries, or categories, beside what this version reads of them, by their ids: a newer version wrote it, or it is
+ *  damaged. It goes along with them wherever they are written again. */
+export class Beside {
+  private readonly more = new Map<string, Record<string, unknown>>();
+  note(stored: unknown, read: object & { id: string }): void {
+    const more = isObj(stored) ? Object.entries(stored).filter(([k, v]) => v !== undefined && v !== null && !(k in read)) : [];
+    if (more.length) this.more.set(read.id, Object.fromEntries(more));
+  }
+  /** The same for a list as it is stored, and what was read of it. */
+  noteAll(stored: readonly unknown[], read: readonly { id: string }[]): void {
+    const by = new Map(read.map((e) => [e.id, e]));
+    for (const one of stored) { const e = isObj(one) ? by.get(String(one.id)) : undefined; if (e) this.note(one, e); }
+  }
+  whole<T extends { id: string }>(e: T): T { const more = this.more.get(e.id); return more ? { ...more, ...e } : e; }
+}
+export const entriesOf = (stored: unknown): unknown[] => (isObj(stored) ? list(stored.entries) : []);
+/** How a changed book is written over the stored one, which was read as `was`. */
+export function bookOver(stored: unknown, was: Book): (now: Book) => Record<string, unknown> {
+  const of = isObj(stored) ? stored : {}, read = writeBook(was), more = Object.fromEntries(Object.entries(of).filter(([k, v]) => v !== undefined && v !== null && !(k in read))), beside = new Beside();
+  beside.noteAll(list(of.categories), was.categories);
+  return (now) => ({ ...more, ...writeBook({ ...now, categories: now.categories.map((c) => beside.whole(c)) }) });
+}
+
 /** Newest day first, and inside a day the one written last. The parts of one entry stay in their order. */
 export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at || (a.part && a.part.id === b.part?.id ? a.part.at - b.part.at : 0) : a.date < b.date ? 1 : -1);
 

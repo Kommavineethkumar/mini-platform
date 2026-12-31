@@ -76,3 +76,20 @@ it("what was deleted lately and cannot be read stays while other things change",
   await spent("Hotel", 900);
   expect(host.kv.get(`trash:${id}`)).toBe("{\"v\":1,");
 });
+
+it("what a newer version wrote in a group, a person or a cost stays when something else changes, also through the trash", async () => {
+  const id = await goa(), key = `costs:${id}:2026-12`, more = { receipt: "r1", place: { name: "Baga" } };
+  const { entry } = await spent("Hotel", 900);
+  damaged(key, { entries: [{ ...(host.kv.get(key) as { entries: object[] }).entries[0], ...more }] });
+  const { people } = host.kv.get(`group:${id}`) as { people: { name: string }[] };
+  damaged(`group:${id}`, { cover: "beach", people: people.map((p) => (p.name === "Ana" ? { ...p, payTo: "ana@upi" } : p)) });
+  await spent("Tea", 30);
+  const hotel = () => (host.kv.get(key) as { entries: { what: string }[] }).entries.find((e) => e.what.startsWith("Hotel"));
+  expect(hotel()).toMatchObject(more);
+  await run("sharedcosts.group.update.v1", { group: id, name: "Goa trip" });
+  expect(host.kv.get(`group:${id}`)).toMatchObject({ name: "Goa trip", cover: "beach", people: expect.arrayContaining([expect.objectContaining({ name: "Ana", payTo: "ana@upi" })]) });
+  await run("sharedcosts.entry.delete.v1", { id: entry.id });
+  await run("sharedcosts.cost.add.v1", { what: "Bus", amount: 30 });
+  await run("sharedcosts.entry.restore.v1", { id: entry.id });
+  expect(hotel()).toMatchObject(more);
+});

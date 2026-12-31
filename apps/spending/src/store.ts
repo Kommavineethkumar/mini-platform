@@ -6,7 +6,7 @@
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { ASIDE } from "./aside";
-import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
+import { Beside, type Book, bookOver, type Entry, entriesOf, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { isMonth, monthOf, monthTitle } from "./days";
 import { BINS_MAX, STEP_BYTES, TRASH_BYTES, TRASH_MAX, TRASH_MS } from "./limits";
@@ -145,19 +145,25 @@ export class Draft {
   private readonly cameFrom = new Map<string, number>();
   /** The keys that would lose something when they are written. */
   private readonly unread = new Set<string>();
+  /** What stands in the entries that a newer version wrote, and in the book. */
+  private readonly beside = new Beside();
+  private readonly bookNow: (now: Book) => Values;
+  private readonly binsWas: Bin[];
+  private readonly importsWas: Imported[];
 
   constructor(private readonly before: Values, months: readonly string[], readonly now: number) {
     this.book = readBook(before[BOOK], firstGuess());
     for (const m of months) {
       const { entries, parts } = readParts(before, m, this.book.cash), at = new Map<string, number>();
-      parts.forEach((list, i) => { for (const e of list) at.set(e.id, i); if (partly(before[partKey(m, i)], "entries", list.length)) this.unread.add(partKey(m, i)); });
+      parts.forEach((list, i) => { for (const e of list) at.set(e.id, i); this.beside.noteAll(entriesOf(before[partKey(m, i)]), list); if (partly(before[partKey(m, i)], "entries", list.length)) this.unread.add(partKey(m, i)); });
       this.months.set(m, entries);
       this.was.set(m, { at, counts: parts.map((list) => list.length) });
     }
-    if (bookPartly(before[BOOK], this.book)) this.unread.add(BOOK);
+    if (bookPartly(before[BOOK], this.book)) { this.unread.add(BOOK); this.bookNow = writeBook; } else this.bookNow = bookOver(before[BOOK], this.book);
     this.kept = readTrash(before[TRASH]);
-    this.bins = readBins(before[BINS]);
-    this.imports = readImports(before[IMPORTS]);
+    this.bins = this.binsWas = readBins(before[BINS]);
+    this.imports = this.importsWas = readImports(before[IMPORTS]);
+    for (const [key, list] of [[TRASH, "items"], [BINS, "sets"], [IMPORTS, "files"]] as const) if (before[key] !== undefined && before[key] !== null && !(isObj(before[key]) && Array.isArray(before[key][list]))) this.unread.add(key);
   }
 
   get trash(): Trashed[] { this.saw = true; return this.kept; }
@@ -237,6 +243,7 @@ export class Draft {
   keptIn(set: string, n?: number): { e: Entry; part: number }[] {
     const here = (scale: unknown, raw: unknown, part: unknown): { e: Entry; part: number }[] => {
       const [e] = readMonth({ scale, entries: [raw] }, monthOf(String((raw as Partial<Entry> | null)?.date)), this.book.cash);
+      if (e) this.beside.note(raw, e);
       return e ? [{ e, part: isCount(part) ? part : 0 }] : [];
     };
     if (n === undefined) return this.trash.flatMap((t) => (t.set === set ? here(t.scale, t.entry, 0) : []));
@@ -249,7 +256,7 @@ export class Draft {
   leave(set: string, n: number | undefined, left: readonly { e: Entry; part: number }[]): void {
     const entries = left.map((x) => x.e), months = [...new Set(entries.map((e) => monthOf(e.date)))];
     if (n === undefined) { const ids = new Set(entries.map((e) => e.id)); this.trash = this.trash.filter((t) => t.set !== set || ids.has(t.entry.id)); return; }
-    this.binned.set(binKey(set, n), left.length ? { ...writeMonth(entries, this.book.cash), in: left.map((x) => x.part) } : undefined);
+    this.binned.set(binKey(set, n), left.length ? { ...writeMonth(entries.map((e) => this.beside.whole(e)), this.book.cash), in: left.map((x) => x.part) } : undefined);
     this.bins = this.bins.flatMap((b) => {
       if (b.set !== set) return [b];
       const steps = b.steps.flatMap((s) => (s.n !== n ? [s] : left.length ? [{ n, count: left.length, months }] : []));
@@ -296,6 +303,7 @@ export class Draft {
     if (!t) return undefined;
     this.trash = this.trash.filter((x) => x !== t);
     const [entry] = readMonth({ scale: t.scale, entries: [t.entry] }, monthOf(String(t.entry.date)), this.book.cash);
+    if (entry) this.beside.note(t.entry, entry);
     return entry;
   }
 
@@ -309,11 +317,13 @@ export class Draft {
     };
     const check = (key: string): void => { checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false }; };
     for (const key of [BOOK, ...(this.saw ? [TRASH] : []), BINS, IMPORTS, ...[...this.months.keys()].map((m) => partKey(m, 0))]) check(key);
-    set(BOOK, writeBook({ ...this.book, decided: true }));
-    if (this.saw && (this.kept.length || this.before[TRASH])) set(TRASH, { v: 1, items: this.kept });
-    if (this.bins.length) set(BINS, { v: 1, sets: this.bins }); else if (this.before[BINS]) deleteKeys.push(BINS);
+    set(BOOK, this.bookNow({ ...this.book, decided: true }));
+    // One in these lists that cannot be read goes along with the others, and a list that this change did not work on stays as it is.
+    const odd = (key: string, name: string, reads: (v: unknown) => readonly unknown[]): unknown[] => listIn(this.before[key], name).filter((one) => !reads({ [name]: [one] }).length);
+    if (this.saw && (this.kept.length || this.before[TRASH])) set(TRASH, { v: 1, items: [...this.kept.map((t) => ({ ...t, entry: this.beside.whole(t.entry) })), ...odd(TRASH, "items", readTrash)] });
+    if (this.bins !== this.binsWas) { const sets = [...this.bins, ...odd(BINS, "sets", readBins)]; if (sets.length) set(BINS, { v: 1, sets }); else if (this.before[BINS]) deleteKeys.push(BINS); }
     for (const [key, value] of this.binned) if (value) entries[key] = value; else deleteKeys.push(key);
-    if (this.imports.length || this.before[IMPORTS]) set(IMPORTS, { v: 1, files: this.imports });
+    if (this.imports !== this.importsWas) set(IMPORTS, { v: 1, files: [...this.imports, ...odd(IMPORTS, "files", readImports)] });
     for (const m of this.touched) {
       const { at, counts } = this.was.get(m) ?? { at: new Map<string, number>(), counts: [] }, list = this.months.get(m) ?? [], parts = list.length ? spread(list.sort(newestFirst), at, this.cameFrom) : [];
       for (let i = 0; i < Math.max(parts.length, counts.length); i++) {
@@ -321,7 +331,7 @@ export class Draft {
         // A value whose entries are the same ones as before is left alone, and not sent. The first says how many there are.
         if (i > 0 && i < parts.length && part.length === counts[i] && !part.some((e) => this.fresh.has(e.id) || at.get(e.id) !== i)) continue;
         check(key);
-        if (part.length || first) set(key, { ...writeMonth(part, this.book.cash), ...(first && parts.length > 1 ? { more: parts.length } : {}) });
+        if (part.length || first) set(key, { ...writeMonth(part.map((e) => this.beside.whole(e)), this.book.cash), ...(first && parts.length > 1 ? { more: parts.length } : {}) });
         else if (Object.hasOwn(this.before, key)) deleteKeys.push(key);
       }
     }
