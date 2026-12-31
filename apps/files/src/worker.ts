@@ -368,7 +368,8 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     // What was trashed out of a folder goes back into that folder, whatever its name is by then. Only the folder counts: a path like the item's own is another file now.
     for (const row of await trashRows(ctx)) {
       const old = row.home ?? row.from, folder = parentPath(old), now = folder && moved(folder);
-      if (!row.placeUnknown && now !== folder) writes.push(kv.set(ctx, TRASH_PREFIX + row.id, { ...row, home: joinPath(now, leafOf(old)) }));
+      // A file that took the name of a folder that is gone is not that folder.
+      if (!row.placeUnknown && now !== folder && (await stat(ctx, now)).kind === "dir") writes.push(kv.set(ctx, TRASH_PREFIX + row.id, { ...row, home: joinPath(now, leafOf(old)) }));
     }
     return !(await Promise.allSettled(writes)).some(result => result.status === "rejected");
   } catch {
@@ -924,7 +925,11 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     const folder = parentPath(home);
     if (folder) {
       const parent = await stat(ctx, folder);
-      if (parent.exists && parent.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${folder} is no longer a folder. It is still in Trash.`);
+      // Where the folder is gone, one above it may be a file now, and nothing can be made inside that.
+      for (let above = folder, at = parent; above; above = parentPath(above), at = above ? await stat(ctx, above) : at) {
+        if (at.exists && at.kind !== "dir") throw coded("invalid_input", `“${name}” cannot go back: ${above} is a file now, not a folder. Rename that file, then put this back. It is still in Trash.`);
+        if (at.exists) break;
+      }
       if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
     }
     const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(home), held.kind ?? item.kind);
