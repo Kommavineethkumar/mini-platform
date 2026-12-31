@@ -10,7 +10,7 @@ export type Prop =
   | { kind: "spread"; value: Expr };
 
 export interface FnNode {
-  type: "Fn"; name: string; params: Pattern[]; rest?: Pattern; body: Stmt[] | Expr;
+  type: "Fn"; name: string; /** A function written as a value under a name, by which it can call itself. */ own?: true; params: Pattern[]; rest?: Pattern; body: Stmt[] | Expr;
   exprBody: boolean; arrow: boolean; async: boolean; p: number; end: number; src: string;
 }
 

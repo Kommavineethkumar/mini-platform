@@ -308,7 +308,7 @@ class Parser {
     return this.fnBody({ name: "", params, rest, arrow: true, async, p });
   }
 
-  private fnBody(h: { name: string; params: Pattern[]; rest?: Pattern; arrow: boolean; async: boolean; p: number }): FnNode {
+  private fnBody(h: { name: string; own?: true; params: Pattern[]; rest?: Pattern; arrow: boolean; async: boolean; p: number }): FnNode {
     const saved = this.awaitOk;
     this.awaitOk = h.async;
     const exprBody = !this.is("{");
@@ -330,7 +330,7 @@ class Parser {
       params.push(this.pattern());
       if (!this.is(")")) this.expect(",");
     }
-    return this.fnBody({ name, params, rest, arrow: false, async, p });
+    return this.fnBody({ name, ...(expr && name ? { own: true } : {}), params, rest, arrow: false, async, p });
   }
 
   private conditional(noIn: boolean): Expr {
