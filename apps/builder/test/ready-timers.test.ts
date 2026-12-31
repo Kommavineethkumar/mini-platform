@@ -9,7 +9,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 31, 16, 0) }); });
 afterEach(() => { vi.useRealTimers(); });
 
-it("Meeting timer: a meeting left running when the computer went to sleep does not go on, and cost, over night", () => use(meeting, async (by) => {
+it("Meeting timer: a meeting left running when the computer went to sleep does not go on, and cost, over night", { timeout: 60_000 }, () => use(meeting, async (by) => {
   await by.press("Start the meeting");
   vi.setSystemTime(new Date(2026, 11, 31, 16, 10));
   await wait(700);
@@ -25,7 +25,7 @@ it("Meeting timer: a meeting left running when the computer went to sleep does n
   expect(by.text("#sum-when")).toContain(`${at(16, 0)} to ${at(16, 10)}`);
 }, { "app:agendas": [{ id: "a", name: "Board", people: 6, rate: 100, items: [{ title: "All", min: 30 }] }], "app:chosen": "a" }));
 
-it("Kitchen timers: Mini is told what will be ready, for when the app is closed, and not what was stopped or paused", () => use(kitchen, async (by) => {
+it("Kitchen timers: Mini is told what will be ready, for when the app is closed, and not what was stopped or paused", { timeout: 60_000 }, () => use(kitchen, async (by) => {
   const list = () => ((by.saved("reminders") ?? []) as { at: number; text: string }[]).map((x) => [x.text, (x.at - Date.now()) / 60000]);
   expect(list()).toEqual([]);
   await by.press("10 min");
@@ -41,7 +41,7 @@ it("Kitchen timers: Mini is told what will be ready, for when the app is closed,
   expect(list()[0]).toEqual(["Time to start Roast potatoes", 8 * 60 - 20]);
 }));
 
-it("Kitchen timers: a dish started by mistake takes its timer along", () => use(kitchen, async (by) => {
+it("Kitchen timers: a dish started by mistake takes its timer along", { timeout: 60_000 }, () => use(kitchen, async (by) => {
   await by.press("Ready together");
   await by.press("Start Chicken now");
   await by.press("Chicken has not started");

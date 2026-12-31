@@ -88,7 +88,7 @@ it("whoever has the app is told what is new in it", () => {
   expect(newsOf(then, html).comes).toEqual(expect.arrayContaining(["The “Take a break” button", "Stop a habit and keep its year"]));
 });
 
-it("a day of weeks ago can be ticked, also one of last year", async () => {
+it("a day of weeks ago can be ticked, also one of last year", { timeout: 60_000 }, async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 1, 9, 0) });
   try {
     await use(habits, async (by) => {

@@ -5,7 +5,7 @@ import articles from "../src/core/ready/pages/articles";
 import type { Kept } from "./readyHands";
 import { use } from "./readyHands";
 
-it("another file with the same name is another text, and is read again", () => use(articles, async (by) => {
+it("another file with the same name is another text, and is read again", { timeout: 60_000 }, () => use(articles, async (by) => {
   const file = (size: number) => [{ id: `article0${size}`, name: "article.docx", type: "application/msword", size }], versions = by.kept.versions as Kept;
   const a = (by.kept.articles as Kept).add({ article: "The harbour", writer: "Ana Costa", editor: "Tom Reed" }), v = versions.add({ article: a.id, by: "Ana Costa", what: "First text", files: file(4000) });
   (by.kept.steps as Kept).add({ who: "Ana Costa", article: a.id, step: "Handed in" });

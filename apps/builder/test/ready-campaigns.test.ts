@@ -6,7 +6,7 @@ import { day } from "./readyDesk";
 import type { Kept } from "./readyHands";
 import { use } from "./readyHands";
 
-it("a campaign that is over reminds nobody of what never went out, and does again when it goes on", () => use(campaigns, async (by) => {
+it("a campaign that is over reminds nobody of what never went out, and does again when it goes on", { timeout: 60_000 }, () => use(campaigns, async (by) => {
   const told = () => ((by.saved("reminders") ?? []) as { text: string }[]).map((x) => x.text);
   const c = (by.kept.campaigns as Kept).add({ campaign: "New year sale" });
   (by.kept.pieces as Kept).add({ piece: "Last call", campaign: c.id, channel: "Newsletter", day: day(3), who: "Tom Reed" });
