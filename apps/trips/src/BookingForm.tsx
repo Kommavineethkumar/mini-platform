@@ -3,7 +3,8 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { WhoField } from "./ForEveryone";
-import { BOOKING_TYPES, type BookingType } from "./core";
+import { BOOKING_TYPES, type BookingType, endsOn } from "./core";
+import { addDays } from "./days";
 import { enterSaves, useOpened, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
@@ -84,11 +85,11 @@ export function BookingForm({ booking, found, start, trip, people = [], claim = 
           <Select label="Kind" value={v.type} onChange={(type) => { setChosen(true); set("type")(type); }} options={BOOKING_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
         </div>
         <fieldset class="tr-row"><legend class="lbl">{words.start}</legend>
-          <DateField ariaLabel={`${words.start}, day`} value={v.from} onInput={(from) => setV((all) => ({ ...all, from, ...(all.to && from > all.to ? { to: "" } : {}) }))} />
+          <DateField ariaLabel={`${words.start}, day`} value={v.from} onInput={(from) => setV((all) => ({ ...all, from, ...(all.to && from > all.to && !endsOn({ type: all.type, from }, all.to) ? { to: "" } : {}) }))} />
           <TimeField ariaLabel={`${words.start}, time`} value={v.fromTime} onInput={set("fromTime")} />
         </fieldset>
         <fieldset class="tr-row"><legend class="lbl">{words.end}</legend>
-          <DateField ariaLabel={`${words.end}, day`} value={v.to} min={v.from || undefined} onInput={set("to")} />
+          <DateField ariaLabel={`${words.end}, day`} value={v.to} min={v.from ? (v.type === "flight" ? addDays(v.from, -1) : v.from) : undefined} onInput={set("to")} />
           <TimeField ariaLabel={`${words.end}, time`} value={v.toTime} onInput={set("toTime")} />
           <p class="hint">Leave the day empty when it is the same. Times are local to each place.</p>
         </fieldset>

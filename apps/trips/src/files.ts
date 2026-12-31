@@ -5,8 +5,8 @@
 // all-day event for each trip, and "[Flight]", "[Lodging]" and the like in the notes of the others.
 import type { IcsEvent } from "@mini/bring/ics";
 import type { IcsFile, IcsFound, IcsMoment } from "@mini/bring/icsRead";
-import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, clip, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
-import { dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
+import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, clip, type Contents, DAYS_MAX, endsOn, lastDayOf, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
+import { addDays, dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
 import { readBooking, typeOf } from "./paste";
 import { byDue, doneFor } from "./todo";
 import { byStart, layOut, TYPE_NAMES, whatText, whenText } from "./plan";
@@ -16,6 +16,8 @@ const HOST = "@trips.mini";
 // ------------------------------------------------------------------ out
 
 /** The lines above a booking's own note. They are read back only from a file Trips wrote. */
+/** Behind the time in the note: over the date line a flight lands the day before it left, and a calendar takes no such event. */
+const DAY_BEFORE = "the day before";
 const HEADS = { starts: "Starts at ", ends: "Ends at ", code: "Booking code: ", phone: "Phone: " } as const;
 /** Under those, for what is still to book: an earlier Trips reads the lines above it as ever, and keeps this one in the note. */
 const OPEN = "Not booked yet";
@@ -33,11 +35,11 @@ export function tripEvents(trip: Trip, c: Pick<Contents, "plan" | "bookings">, d
   });
   const bookings = [...c.bookings].sort(byStart).flatMap((b): IcsEvent[] => {
     if (!b.from) return [];
-    const last = b.to ?? b.from, both = b.fromTime && b.toTime && `${last}${b.toTime}` > `${b.from}${b.fromTime}`;
+    const last = lastDayOf(b), early = !!b.to && b.to < b.from, both = !early && b.fromTime && b.toTime && `${last}${b.toTime}` > `${b.from}${b.fromTime}`;
     // A flight west can land before it left by the clocks of both places: it keeps its start, and the note says the rest.
-    const timed = both || (b.fromTime && !b.to);
+    const timed = both || (b.fromTime && (!b.to || early));
     const heads = [
-      !timed && b.fromTime && HEADS.starts + b.fromTime, !both && b.toTime && HEADS.ends + b.toTime,
+      !timed && b.fromTime && HEADS.starts + b.fromTime, !both && (b.toTime || early) && HEADS.ends + [b.toTime, early && DAY_BEFORE].filter(Boolean).join(" "),
       details && b.code && HEADS.code + b.code, details && b.phone && HEADS.phone + b.phone, b.open && OPEN,
     ].filter(Boolean).join("\n");
     const note = [heads, details ? b.note ?? "" : ""].filter(Boolean).join("\n\n");
@@ -138,13 +140,15 @@ function ownPiece(e: IcsFound): Piece | null {
   const head = (words: string): string | undefined => { const l = lines[0]; if (!own || !l?.startsWith(words)) return undefined; lines.shift(); return l.slice(words.length).trim(); };
   const starts = head(HEADS.starts), ends = head(HEADS.ends), code = head(HEADS.code), phone = head(HEADS.phone), open = own && lines[0]?.trim() === OPEN && !!lines.shift(), note = block(lines.join("\n"), NOTE_MAX);
   if (isTime(starts)) booking.fromTime = starts;
-  if (isTime(ends)) booking.toTime = ends;
+  const landed = ends?.endsWith(DAY_BEFORE) ? ends.slice(0, -DAY_BEFORE.length).trim() : ends, before = addDays(e.start.day, -1);
+  if (isTime(landed)) booking.toTime = landed;
+  if (landed !== ends && endsOn(booking, before)) booking.to = before;
   if (open) booking.open = true;
   if (code) booking.code = cutTo(code, NAME_MAX);
   if (phone) booking.phone = cutTo(phone, NAME_MAX);
   if (e.place) booking.place = cutTo(e.place, LINE_MAX);
   if (note) booking.note = note;
-  return { ...base, kind: "booking", to: booking.to ?? booking.from ?? base.to, booking };
+  return { ...base, kind: "booking", to: lastDayOf(booking) || base.to, booking };
 }
 
 function pieceOf(e: IcsFound): Piece {

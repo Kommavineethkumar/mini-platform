@@ -4,7 +4,7 @@
 // This is never part of a trip. It is kept by itself (pageStore.ts), so nothing that carries a trip further can take it along: not the
 // team's rooms, not a file, not a copy of the trip. What a page says is somebody else's text. It is shown as that, and it changes
 // nothing in the trip: the person does, in the booking's own form.
-import { clip, problem, type Booking } from "./core";
+import { clip, lastDayOf, problem, type Booking } from "./core";
 import { isDay } from "./days";
 import { TYPE_NAMES } from "./plan";
 
@@ -96,8 +96,8 @@ export function paceOf(b: Pick<Booking, "type" | "from" | "fromTime" | "to" | "t
   if (!isDay(b.from)) return null;
   const ride = isRide(b), leaves = leavesAt(b), late = LATE + (ride ? DELAY : 0);
   // By the clocks of two places an end can read earlier than the start: then the day itself is the end.
-  const ends = b.toTime && (b.to || !b.fromTime || b.toTime > b.fromTime) ? b.toTime : "23:59";
-  const stop = utc(b.to ?? b.from, ends) + late;
+  const landsBefore = !!b.to && b.to < b.from, ends = b.toTime && !landsBefore && (b.to || !b.fromTime || b.toTime > b.fromTime) ? b.toTime : "23:59";
+  const stop = utc(lastDayOf(b), ends) + late;
   if (now >= stop) return null;
   const first = utc(b.from, b.fromTime ?? "00:00") - EARLY, last = ride || !b.to ? stop : utc(b.from, b.fromTime ?? "23:59") + late;
   const spans: [number, number, number][] = [[0, stop, 24 * 60], [first - 14 * DAY, last, 12 * 60], [first - 3 * DAY, last, 3 * 60], [first - DAY, last, ride ? 60 : 3 * 60]];
