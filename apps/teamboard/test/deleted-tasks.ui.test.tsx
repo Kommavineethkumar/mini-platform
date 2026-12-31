@@ -35,6 +35,8 @@ const task = (id: string, title: string, order: number): Task => ({ id, title, o
   createdBy: { id: "u1", name: "Ravi" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 });
 const goneOf = (was: Task, by: GoneTask["deletedBy"], comments: number, canForget = true) => ({ id: was.id, title: was.title, comments, deletedAt: Date.now() - 3_600_000, deletedBy: by, column: "To do", canForget, was });
 
+const there = (id: string) => { const t = rows.find((x) => x.id === id); if (!t) throw Object.assign(new Error("Task not found."), { code: "not_found", status: 404 }); return t; };
+
 beforeEach(async () => {
   root = document.createElement("div"); document.body.append(root);
   h.kv.clear(); fail = "";
@@ -49,10 +51,11 @@ beforeEach(async () => {
     if (method === "POST" && what === "deletion-review") { const was = must(rows.find((t) => t.id === id)); rows = rows.filter((t) => t !== was); gone.unshift(goneOf(was, { id: "ana", name: "Ana" }, 0)); return { ok: true }; }
     if (method === "POST" && what === "restore") {
       if (fail) throw Object.assign(new Error(fail), { code: "conflict", status: 409 });
+      if (!gone.some((t) => t.id === id)) throw Object.assign(new Error("That deleted task is no longer kept."), { code: "not_found", status: 404 });
       const g = must(gone.find((t) => t.id === id)); gone = gone.filter((t) => t !== g); rows = [...rows, { ...g.was, updatedAt: 9 }].sort((p, q) => p.order - q.order); return { task: structuredClone(g.was) };
     }
     if (method === "DELETE" && what === "deleted") { gone = gone.filter((t) => t.id !== id); return { ok: true }; }
-    if (method === "GET") return path.includes("/milestones") ? { milestones: [] } : path.includes("/comments") ? { comments: [] } : id ? { task: rows.find((t) => t.id === id), comments: [] } : { user: { id: "ana", name: "Ana" } };
+    if (method === "GET") return path.includes("/milestones") ? { milestones: [] } : path.includes("/comments") ? { comments: [] } : id ? { task: there(id), comments: [] } : { user: { id: "ana", name: "Ana" } };
     return {};
   });
 });
@@ -87,6 +90,19 @@ describe("Recently deleted on a team's board", () => {
     await press(button("Close"));
     await settle();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+  });
+
+  it("brings a task back when a teammate did so a moment before, and says when it is really gone", async () => {
+    await mount(); await openGone();
+    const was = must(gone[0]).was;
+    gone = gone.slice(1); rows = [...rows, was]; // Priya was first
+    await press(button("Bring back Fix the login page"));
+    await vi.waitFor(() => expect(card("x")).toBeTruthy());
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Brought back: Fix the login page");
+    gone = [];
+    await press(button("Bring back Hers"));
+    expect(dialog()?.textContent).toContain("That deleted task is no longer kept.");
+    expect(card("y")).toBeNull();
   });
 
   it("is not offered by a Portal that does not keep them, or to somebody who only reads", async () => {
