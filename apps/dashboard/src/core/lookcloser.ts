@@ -10,6 +10,12 @@ const ROOM: Record<Size, number> = { s: 1, m: 2, l: 6, xl: 6 };
 /** Words up to this long are not cut on a row, nor a text of so many on a card. */
 const SHORT = 60, SHORT_TEXT: Record<Size, number> = { s: 60, m: 120, l: 400, xl: 400 };
 
+/** How many rows a built-in has now. The briefing of the day is made of several lists, so it always has more to see. */
+function rowsOf(id: string, data: unknown): number {
+  const d = data as { rows?: unknown; requests?: unknown; runs?: unknown }, n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  return id === "today" ? Infinity : id === "activity" ? n(d.rows) : n(d.requests) + n(d.runs);
+}
+
 /** Whether there is more in it than a card of `size` shows. A figure or a ring alone would only be drawn larger. */
 function holdsMore(d: Partial<WidgetData>, size: Size): boolean {
   const items = d.items ?? [];
@@ -28,7 +34,7 @@ function holdsMore(d: Partial<WidgetData>, size: Size): boolean {
  */
 export function canLook(ref: WidgetRef, data: unknown, level: string, size: Size = "m"): boolean {
   if (data === undefined || data === null || ref.t === "action") return false;
-  if (ref.t === "builtin") return BUILTINS.has(ref.id);
+  if (ref.t === "builtin") return BUILTINS.has(ref.id) && rowsOf(ref.id, data) > ROOM[size];
   return level === "full" && (data as Partial<WidgetData>).kind !== "empty" && holdsMore(data as Partial<WidgetData>, size);
 }
 

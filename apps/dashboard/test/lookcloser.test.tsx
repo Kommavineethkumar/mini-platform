@@ -31,8 +31,8 @@ const CHART: WidgetData = { kind: "chart", title: "Words", chart: "line", series
 const ITEMS: Instance[] = [app("a", "list"), app("b", "chart"), { id: "g", ref: { t: "builtin", id: "clock" }, size: "s" }, { id: "act", ref: { t: "builtin", id: "activity" }, size: "m" }, { id: "n", ref: { t: "builtin", id: "needs-you" }, size: "m" }];
 async function mount(settings: Record<string, unknown> = { labsLookcloser: true }) {
   const host = labHost(DECLS, {
-    async requests() { return { ok: true, requests: [{ id: "q", kind: "action", summary: "Send it", risk: "low", createdAt: 1 }] }; },
-    async activity() { return [{ id: "1", at: 1, kind: "action", summary: "Notes created a note", result: "ok", actorKind: "user" }]; },
+    async requests() { return { ok: true, requests: ["Send it", "Save it", "Close it"].map((summary, i) => ({ id: `q${i}`, kind: "action", summary, risk: "low", createdAt: 1 })) }; },
+    async activity() { return ["Notes created a note", "Files moved a file", "Board added a task"].map((summary, i) => ({ id: `${i + 1}`, at: 1 + i * 86_400_000, kind: "action", summary, result: "ok", actorKind: "user" })); },
   });
   host.data = { "dev.mini.notes/list": LIST, "dev.mini.notes/chart": CHART };
   store = (await mountLab(root, { host, items: ITEMS, settings })).store;
@@ -47,7 +47,8 @@ describe("what is worked out", () => {
     const ref = ITEMS[0].ref;
     expect(canLook(ref, LIST, "full")).toBe(true);
     expect([canLook(ref, undefined, "full"), canLook(ref, { kind: "empty" }, "full"), canLook(ref, LIST, "redacted"), canLook(ref, LIST, "hidden")]).toEqual([false, false, false, false]);
-    expect(["needs-you", "activity", "today", "clock", "links", "greeting", "summary"].filter((id) => canLook({ t: "builtin", id }, {}, "hidden"))).toEqual(["needs-you", "activity", "today"]);
+    expect(["needs-you", "activity", "today", "clock", "links", "greeting", "summary"].filter((id) => canLook({ t: "builtin", id }, { rows: [1, 2, 3], requests: [1, 2], runs: [1] }, "hidden"))).toEqual(["needs-you", "activity", "today"]);
+    expect(["needs-you", "activity"].filter((id) => canLook({ t: "builtin", id }, { rows: [1], requests: [], runs: [1, 2] }, "full"))).toEqual([]);
     expect(canLook({ t: "action", app: "x", action: "y", label: "z" }, {}, "full")).toBe(false);
   });
 
