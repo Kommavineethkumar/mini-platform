@@ -177,7 +177,11 @@ impl PageMaker {
             let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
             frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
         }
+        #[cfg(target_os = "linux")]
+        let close_waits = crate::gtk_window::WaitingKey::default();
         let on_hook = {
+            #[cfg(target_os = "linux")]
+            let close_waits = close_waits.clone();
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
             let shared = shared.clone();
             move |body: &str| {
@@ -198,6 +202,9 @@ impl PageMaker {
                 // A shell shortcut, a recent-tabs step or a run key pressed in the page: the shell of its window acts on it.
                 let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo) });
                 if let Some(call) = key.or(outcome.shell_call) {
+                    // The page handed the key on, so it is not stuck.
+                    #[cfg(target_os = "linux")]
+                    close_waits.set(None);
                     notify(NativeNote::PageShell { window: call.window, script: call.script });
                 }
             }
@@ -219,6 +226,13 @@ impl PageMaker {
         #[cfg(target_os = "linux")]
         if store == Store::Agent {
             crate::gtk_window::full_screen_key(&view);
+        } else {
+            let (shared, notify, page) = (shared.clone(), self.notify.clone(), id.to_string());
+            crate::gtk_window::stuck_close_key(&view, close_waits, move || {
+                if let Some(call) = shared.stuck_page_key(&page, "closeTab") {
+                    notify(NativeNote::PageShell { window: call.window, script: call.script });
+                }
+            });
         }
         #[cfg(target_os = "linux")]
         crate::gtk_window::page_menu(&view, self.page_menu.then(|| {

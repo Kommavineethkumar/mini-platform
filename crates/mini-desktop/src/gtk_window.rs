@@ -327,6 +327,49 @@ pub fn full_screen_key(view: &wry::WebView) {
     });
 }
 
+/// How long after Ctrl+W a page may stop answering and still be closed by it. WebKit calls a page stuck three seconds after a key.
+const STUCK_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// When Ctrl+W was pressed in a page that has not handed it on yet.
+pub type WaitingKey = std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>;
+
+/// Ctrl+W as pressed, on its own: no other modifier with it.
+fn is_close_key(key: gtk::gdk::keys::Key, state: gtk::gdk::ModifierType) -> bool {
+    use gtk::gdk::keys::constants as keys;
+    let mods = gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK | gtk::gdk::ModifierType::MOD1_MASK | gtk::gdk::ModifierType::SUPER_MASK;
+    (key == keys::w || key == keys::W) && state & mods == gtk::gdk::ModifierType::CONTROL_MASK
+}
+
+/// Ctrl+W in a page that has stopped answering. A page's own script hands the key on (`page-peek.js`), which a stuck page never
+/// does. WebKit knows when a page is stuck: at once if it was before the key, otherwise three seconds after it. `close` runs then.
+/// `waiting` holds a key still waiting for that; whoever hears the key from the page itself empties it.
+pub fn stuck_close_key(view: &wry::WebView, waiting: WaitingKey, close: impl Fn() + 'static) {
+    use webkit2gtk::WebViewExt as _;
+    use wry::WebViewExtUnix as _;
+    let close = std::rc::Rc::new(close);
+    let page = view.webview();
+    let (at, now_close) = (waiting.clone(), close.clone());
+    page.connect_key_press_event(move |page, event| {
+        // Only a key the person pressed counts, never one the agent sent.
+        if event.as_ref().send_event != 0 || !is_close_key(event.keyval(), event.state()) {
+            return glib::Propagation::Proceed;
+        }
+        if page.is_web_process_responsive() {
+            at.set(Some(std::time::Instant::now()));
+            return glib::Propagation::Proceed;
+        }
+        at.set(None);
+        now_close();
+        glib::Propagation::Stop
+    });
+    let at = waiting;
+    page.connect_is_web_process_responsive_notify(move |page| {
+        if !page.is_web_process_responsive() && at.take().is_some_and(|t| t.elapsed() < STUCK_WITHIN) {
+            close();
+        }
+    });
+}
+
 // ---------------------------------------------------------------- spell checking
 
 /// The dictionaries to try for the person's languages (`glib::language_names`: `en_IN.UTF-8`, `en_IN`, `en`, `C`), then
@@ -394,6 +437,18 @@ pub fn free_when_closed(view: &wry::WebView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_ctrl_w_on_its_own_closes_a_stuck_page() {
+        use gtk::gdk::{keys::constants as keys, ModifierType as M};
+        assert!(is_close_key(keys::w, M::CONTROL_MASK));
+        assert!(is_close_key(keys::W, M::CONTROL_MASK | M::LOCK_MASK), "with Caps Lock on");
+        assert!(is_close_key(keys::w, M::CONTROL_MASK | M::MOD2_MASK), "with Num Lock on");
+        assert!(!is_close_key(keys::w, M::empty()), "a letter typed in the page");
+        assert!(!is_close_key(keys::W, M::CONTROL_MASK | M::SHIFT_MASK));
+        assert!(!is_close_key(keys::w, M::CONTROL_MASK | M::MOD1_MASK));
+        assert!(!is_close_key(keys::e, M::CONTROL_MASK));
+    }
 
     #[test]
     fn the_title_bars_ink_reads_on_its_ground() {

@@ -256,6 +256,13 @@ impl Shared {
         self.hook_outcome(page, body, nonce).pressed
     }
 
+    /// The Browser's own key `key`, pressed in a page that can't hand it on itself. None for a page the person doesn't see in the Browser.
+    #[cfg(any(target_os = "linux", test))]
+    pub fn stuck_page_key(&self, page: &str, key: &str) -> Option<ShellCall> {
+        let owner = self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent)?;
+        self.forward_shell_keys.then(|| ShellCall { window: owner.window, script: crate::scripts::browser_key_script(key) })
+    }
+
     /// A message from the page hooks, and what it asks of the native side: a press, a shell shortcut.
     pub fn hook_outcome(&self, page: &str, body: &str, nonce: &str) -> HookOutcome {
         let events = parse_hook_message(body, nonce);
@@ -600,6 +607,25 @@ mod tests {
         reg.set_visible("web", false);
         assert_eq!(s.hook_outcome("web", steps, "secret"), HookOutcome::default(), "only a page the person sees");
         assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_stuck_pages_key_goes_to_the_shell_of_its_window_only_for_a_page_the_person_sees() {
+        let (mut s, _, reg) = shared();
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = true;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let close = Some(ShellCall { window: "win_2".into(), script: crate::scripts::browser_key_script("closeTab") });
+        assert_eq!(s.stuck_page_key("web", "closeTab"), close);
+        assert_eq!(s.stuck_page_key("wv_1", "closeTab"), None, "only the Browser's pages");
+        assert_eq!(s.stuck_page_key("agent", "closeTab"), None, "never the agent's");
+        assert_eq!(s.stuck_page_key("gone", "closeTab"), None);
+        reg.set_visible("web", false);
+        assert_eq!(s.stuck_page_key("web", "closeTab"), None);
     }
 
     #[test]
