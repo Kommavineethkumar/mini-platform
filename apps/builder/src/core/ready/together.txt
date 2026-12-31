@@ -26,9 +26,11 @@ const dayOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDat
 const timeOf = (d) => `${dayOf(d)}T${two(d.getHours())}:${two(d.getMinutes())}`;
 const asDate = (date) => new Date(`${date}T12:00`);
 const addDays = (date, n) => { const d = asDate(date); d.setDate(d.getDate() + n); return dayOf(d); };
-const today = () => dayOf(new Date());
+const today = () => once("today", () => dayOf(new Date()));
 const inDays = (n) => addDays(today(), n);
-const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+// Thousands of records share a few hundred days, so each is read as a date once while the page is drawn.
+const noonOf = (date) => once(`noon ${date}`, () => +asDate(date));
+const daysTo = (date) => Math.round((noonOf(date) - noonOf(today())) / 86400000);
 const dateWords = (date) => (date ? written(asDate(date), { weekday: "short", day: "numeric", month: "short", year: Math.abs(daysTo(date)) < 180 ? undefined : "numeric" }) : "");
 /** "Today", "Friday", or a date further away. */
 function nearWords(date) {

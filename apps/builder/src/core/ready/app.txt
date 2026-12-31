@@ -26,12 +26,16 @@ const few = (all, by = ", ") => (all.length > 3 ? `${all.slice(0, 2).join(by)} a
 /** What a table keeps now: kinds, a choice's words, names of fields, how one is shown. tableFields() is Mini's. */
 const keeps = (table) => tableFields(table, { date: dateWords, name: nameOf, link: typeof website === "function" ? website : String });
 
+/** A table, and what is worked out from it, is read once for each drawing. */
+const { once, whileRead } = readsOnce();
 // Dates are kept as "2026-03-31".
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
-const today = () => inDays(0);
+const today = () => once("today", () => inDays(0));
 const asDate = (date) => new Date(`${date}T12:00`);
-const daysTo = (date) => Math.round((asDate(date) - asDate(today())) / 86400000);
+// Thousands of records share a few hundred days, so each is read as a date once while the page is drawn.
+const noonOf = (date) => once(`noon ${date}`, () => +asDate(date));
+const daysTo = (date) => Math.round((noonOf(date) - noonOf(today())) / 86400000);
 function dateWords(date) {
   if (!date) return "";
   const year = Math.abs(daysTo(date)) < 180 ? undefined : "numeric";
@@ -84,8 +88,6 @@ const money = (n) => written(n, { style: "currency", currency: currency(), ...(n
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
 // ---- Records ----
-/** A table is read once for each drawing. */
-const { once, whileRead } = readsOnce();
 const rows = (table) => [...once(table === withOld ? `all ${table}` : table, () => [...TABLES[table].all(), ...(table === withOld ? TABLES[table].archived() : [])])];
 /** The table a summary counts the archived ones of, while it is drawn. */
 let withOld = "";
@@ -459,7 +461,9 @@ function madeView(v) {
   const picks = v.only && v.only.map((x) => kept.was?.[by]?.[x[by]] ?? x[by]);
   // What is late shows only where the app can tell that it is over.
   const near = (r) => at(r) !== "" && daysTo(at(r)) <= v.days && (daysTo(at(r)) >= 0 || Boolean(v.soon && SHOW[table].done)) && !(v.soon && over(r));
-  const byTitle = (a, b) => over(a) - over(b) || titleOf(table, a).localeCompare(titleOf(table, b), undefined, { numeric: true });
+  // Made once: comparing with it made anew each time is the slow part of putting thousands in order.
+  const names = new Intl.Collator(undefined, { numeric: true });
+  const byTitle = (a, b) => over(a) - over(b) || names.compare(titleOf(table, a), titleOf(table, b));
   const base = {
     kind, table, keep: picks ? (r) => picks.includes(r[by]) : v.days ? near : undefined,
     sort: date ? (a, b) => at(a).localeCompare(at(b)) || byTitle(a, b) : byTitle,

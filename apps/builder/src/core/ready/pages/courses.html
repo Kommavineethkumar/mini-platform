@@ -119,7 +119,7 @@ const CHECK = {
 TABLES.sessions = mini.ends?.("sessions", "until", "at") ?? TABLES.sessions;
 
 // ---- One date of a course ----
-const ms = (at) => +new Date(at);
+const ms = (at) => once(`at ${at}`, () => +new Date(at));
 const dayIn = (s) => s.at.slice(0, 10);
 /** Without an end it is taken to be over after two hours. */
 const endOf = (s) => (s.until ? ms(`${s.until <= s.at.slice(11) ? addDays(dayIn(s), 1) : dayIn(s)}T${s.until}`) : ms(s.at) + 7200000);

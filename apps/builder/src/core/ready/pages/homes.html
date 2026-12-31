@@ -122,7 +122,8 @@ const USUAL = "Hall, Kitchen, Living room, Bedroom, Bathroom";
 // ---- Homes, what was asked for, and inspections ----
 const homeOf = (r) => get("homes", r.home);
 const homeName = (r) => homeOf(r)?.home || "A home that is gone";
-const looked = () => once("looked", () => rows("homes").filter((h) => !h.closed).sort((a, b) => new Intl.Collator(undefined, { numeric: true }).compare(a.home, b.home)));
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+const looked = () => once("looked", () => rows("homes").filter((h) => !h.closed).sort((a, b) => byNumber.compare(a.home, b.home)));
 const requestsOf = (h) => partsOf("requests", "home", h.id).sort((a, b) => (b.told || "").localeCompare(a.told || "") || b.createdAt - a.createdAt);
 const checksOf = (h) => partsOf("checks", "home", h.id).sort((a, b) => b.day.localeCompare(a.day) || b.createdAt - a.createdAt);
 const askedBy = (r) => r.from || homeOf(r)?.tenant || "";

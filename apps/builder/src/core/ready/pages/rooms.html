@@ -115,7 +115,8 @@ const CHECK = {
 TABLES.uses = mini.ends?.("uses", "until", "starts") ?? TABLES.uses;
 
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
-const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+const rooms = () => once("rooms in order", () => rows("rooms").sort((a, b) => byNumber.compare(a.name, b.name)));
 const roomName = (id) => get("rooms", id)?.name || "A room that is gone";
 const hueOf = (id) => [250, 150, 50, 330, 190, 90, 290, 20][rooms().findIndex((r) => r.id === id) % 8] ?? 250;
 const dayIs = (u) => u.starts.slice(0, 10);

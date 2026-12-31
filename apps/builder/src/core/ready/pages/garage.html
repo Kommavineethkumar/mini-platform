@@ -385,8 +385,9 @@ function drawDays() {
 // ---- Cars ----
 /** Due in the next thirty days, or already over, and neither here nor booked. */
 const isDue = (c) => !!c.due && daysTo(c.due) <= 30 && !jobsOf(c).some(isOpen);
+const plates = new Intl.Collator(undefined, { numeric: true });
 function drawCars() {
-  const every = rows("cars"), all = every.filter((c) => found("find-cars", c.plate, plain(c.plate), c.kind, c.owner?.name)).sort((a, b) => a.plate.localeCompare(b.plate, undefined, { numeric: true })), due = every.filter(isDue).length;
+  const every = rows("cars"), all = every.filter((c) => found("find-cars", c.plate, plain(c.plate), c.kind, c.owner?.name)).sort((a, b) => plates.compare(a.plate, b.plate)), due = every.filter(isDue).length;
   const partOf = (c) => (isDue(c) ? "Call them" : jobsOf(c).some(isOpen) ? "Here or booked" : "All the others"), order = ["Call them", "Here or booked", "All the others"];
   $("cars-sum").textContent = line(count(every.length, "car"), due && `${due} to call`);
   const c = index("cars", all.sort((a, b) => order.indexOf(partOf(a)) - order.indexOf(partOf(b)) || (isDue(a) ? a.due.localeCompare(b.due) : 0)), partOf, (x) => [stack(x.plate, line(x.kind, x.owner?.name, isDue(x) && `${x.next || "Due"} ${nearly(x.due)}`), isDue(x) && daysTo(x.due) < 0)],
