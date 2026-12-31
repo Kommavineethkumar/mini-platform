@@ -251,7 +251,10 @@ let view = TABS.some((t) => t.dataset.view === load("view", "")) ? load("view", 
 function show(name) { view = name; save("view", name); redraw(); }
 tabsBy(TABS, show);
 /** Everything on screen, after every change by anybody. */
-function redraw() { whileRead(redrawAll); }
+function redraw() { drawnOn = dayOf(new Date()); whileRead(redrawAll); }
+/** A page that stays open says "today" and "late" of the new day by itself, once nobody is writing in it. */
+let drawnOn = "";
+setInterval(() => { if (drawnOn && drawnOn !== dayOf(new Date()) && !document.querySelector("dialog[open]") && !document.activeElement?.matches("input, textarea, select")) redraw(); }, 60000);
 function redrawAll() {
   const held = document.activeElement?.dataset?.key;
   for (const tab of TABS) { const on = tab.dataset.view === view; tab.setAttribute("aria-selected", String(on)); tab.tabIndex = on ? 0 : -1; }
