@@ -73,6 +73,24 @@ describe("edits made without a connection", () => {
     quiet();
   });
 
+  it("a shape and then its frame, deleted one after the other, come back one after the other", async () => {
+    const { net, asha, ben, quiet } = await two();
+    asha.edits.commit([add(A), add(B, { x: 300 })]); await settle();
+    asha.edits.commit(frameAroundOps(new Layout(asha.doc()), [A, B], F) ?? []); await settle();
+    const whole = asha.doc();
+    await asha.offline();
+    asha.edits.commit(remove(asha, A)); await settle();
+    asha.edits.commit(remove(asha, F)); await settle();
+    expect(asha.doc().size).toBe(0);
+    asha.edits.travel("undo"); await settle();
+    asha.edits.travel("undo"); await settle();
+    quiet();
+    expect(asha.doc()).toEqual(whole);
+    await asha.back();
+    expect(net.doc()).toEqual(whole);
+    expect(ben.doc()).toEqual(whole);
+  });
+
   it("a frame put round shapes there goes on whole", async () => {
     const { net, asha, ben, quiet } = await two();
     await asha.offline();

@@ -260,7 +260,8 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (dir && part.some((op) => {
             if (op.op !== "set" || op.ifSeq !== 0 || op.value.parent.id === "root") return false;
             const parent = room.get(op.value.parent.id);
-            return !parent || (parent.pending && !kept.has(op.value.parent.id as ShapeId)) || parent.value.kind !== "frame";
+            // A frame an earlier step put back without a connection waits here, as these shapes will: they are sent after it.
+            return !parent || (parent.pending && !kept.has(op.value.parent.id as ShapeId) && acknowledged.get(op.value.parent.id as ShapeId) !== "waits") || parent.value.kind !== "frame";
           })) throw new Error("The original frame changed. Review it before bringing back its contents.");
           const onApplied = (i: number, seq: number) => {
             if (started !== generation) return;
