@@ -5,7 +5,7 @@
 //! - **Calls** arrive as ordinary requests with `via: "mcp"` and `task` = the MCP session id. The host remembers when it first
 //!   saw each session (`HostState::guest_sessions`) and shows it as the session's timer.
 //! - **Pane scope.** "Always for this…" on a guest's card makes a rule for that one agent: `actorKind: "external"`, pattern
-//!   `{appprefix}.*`, scoped to the project or workspace, with `constraints.agent`. It covers only what the card could allow
+//!   `{appprefix}.*` ([`pane_pattern`]), scoped to the project or workspace, with `constraints.agent`. It covers only what the card could allow
 //!   for good: never a send, pay, delete, share, install, credential or command, never a destructive call, and never a call of
 //!   higher risk than the one it was given for. Anything else still asks.
 //! - **Disconnect** revokes the agent's tokens (as before) and strikes its pane scopes, which no other agent could use.
@@ -92,13 +92,28 @@ pub fn pane_covers(rule: &Rule, id: &str, side: SideEffect) -> bool {
     if !is_pane_rule(rule) {
         return true;
     }
+    // Given for one app before `pane_pattern` told made apps and connected tools apart: it would reach all of them.
+    if matches!(rule.action_pattern.as_str(), "local.*" | "mcp.*") {
+        return false;
+    }
     let given = rule.risk.unwrap_or(Risk::Low);
     side != SideEffect::Destructive && risk_for(side) <= given && !never_by_pane(trust_model::kind_of_action(id, Some("mcp")))
 }
 
-/// The pane prefix of an action id: `notes.create.v1` → `notes`.
-pub fn pane_prefix(action: &str) -> Option<&str> {
-    action.split('.').next().filter(|p| !p.is_empty() && !p.starts_with("cap:") && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+/// What a pane scope for `action` of the app `app_id` covers: that app's actions and no other's. `notes.create.v1` of
+/// `dev.mini.notes` is `notes.*`, `local.crm.clients.add.v1` of `local.crm` is `local.crm.*` and a connected tool is `mcp.<server>.*`:
+/// all made apps begin with `local` and all connected tools with `mcp`. An action that is not named after its own app stands alone.
+pub fn pane_pattern(app_id: &str, action: &str) -> Option<String> {
+    let words: Vec<&str> = action.split('.').collect();
+    if words.len() < 2 || !words.iter().all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) {
+        return None;
+    }
+    let app: Vec<&str> = app_id.split('.').collect();
+    let named = if app_id == crate::mcp_client::APP_ID { Some(2) } else { (1..words.len()).rev().find(|n| if app[0] == "local" { app == words[..*n] } else { app.ends_with(&words[..*n]) }) };
+    Some(match named.filter(|n| *n < words.len() && words[..*n] != ["local"] && words[..*n] != ["mcp"]) {
+        Some(n) => format!("{}.*", words[..n].join(".")),
+        None => action.to_string(),
+    })
 }
 
 /// What an Always on a guest's request makes in place of a rule for the exact action: the pane pattern, the project or
@@ -108,13 +123,13 @@ pub fn pane_scope_for(r: &ApprovalRequest, kind: ActionKind) -> Option<(String, 
     if kind != ActionKind::Guest || r.via.as_deref() != Some("mcp") {
         return None;
     }
-    let prefix = pane_prefix(r.action.as_deref()?)?;
+    let pattern = pane_pattern(r.app_id.as_deref()?, r.action.as_deref()?)?;
     let ctx: Option<Context> = serde_json::from_value(r.detail["context"].clone()).ok();
     let scope = ctx.map(|c| match c.project {
         Some(p) if !p.is_empty() => Scope { kind: ScopeKind::Project, id: Some(p) },
         _ => Scope { kind: ScopeKind::Workspace, id: Some(c.workspace) },
     });
-    Some((format!("{prefix}.*"), scope, agent_id.clone()))
+    Some((pattern, scope, agent_id.clone()))
 }
 
 // ---------------------------------------------------------------- the ledger
@@ -262,10 +277,22 @@ mod tests {
     }
 
     #[test]
-    fn the_pane_prefix_is_the_first_word_of_the_action() {
-        assert_eq!(pane_prefix("notes.create.v1"), Some("notes"));
-        assert_eq!(pane_prefix("cap:vault.fill"), None);
-        assert_eq!(pane_prefix(".x"), None);
-        assert_eq!(pane_prefix("we ird.x"), None);
+    fn a_pane_scope_is_for_the_app_that_was_asked_about_and_no_other() {
+        let of = |app: &str, action: &str| pane_pattern(app, action);
+        assert_eq!(of("dev.mini.notes", "notes.create.v1").as_deref(), Some("notes.*"));
+        assert_eq!(of("local.crm", "local.crm.clients.add.v1").as_deref(), Some("local.crm.*"));
+        assert_eq!(of("local.crm", "local.crm.tidy.v1").as_deref(), Some("local.crm.*"));
+        assert_eq!(of("mcp", "mcp.github.create_issue").as_deref(), Some("mcp.github.*"));
+        assert_eq!(of("com.acme.bills", "acme.bills.add.v1").as_deref(), Some("acme.bills.*"));
+        assert_eq!(of("com.acme.bills", "notes.create.v1").as_deref(), Some("notes.create.v1"), "named after another app");
+        assert_eq!(of("local.crm", "local.payroll.pay.add.v1").as_deref(), Some("local.payroll.pay.add.v1"));
+        assert_eq!(of("local.notes", "notes.create.v1").as_deref(), Some("notes.create.v1"), "not the Notes that came with Mini");
+        for none in ["cap:vault.fill", ".x", "we ird.x"] {
+            assert_eq!(of("dev.mini.vault", none), None);
+        }
+        // a line from before, wider than the card it was given on
+        for wide in ["local.*", "mcp.*"] {
+            assert!(!pane_covers(&rule(wide, Some(ActionKind::Guest), Some(Risk::Medium), Some("ag_1")), "local.crm.clients.list.v1", SideEffect::None));
+        }
     }
 }
