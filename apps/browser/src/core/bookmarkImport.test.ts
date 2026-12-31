@@ -145,3 +145,11 @@ describe("parseBookmarkFile", () => {
     expect(parseBookmarkFile('{"broken":').recognized).toBe(false);
   });
 });
+
+it("reads a long list whole when the site icons in the file make it very big", () => {
+  const icon = `data:image/png;base64,${"A".repeat(2600)}`;
+  const rows = Array.from({ length: 4000 }, (_, i) => `<DT><A HREF="https://s${i}.example/" ICON="${icon}">Site ${i}</A>`);
+  const r = parseBookmarkHtml(`<DL><p>\n${rows.join("\n")}\n</DL><p>`, { max: Number.POSITIVE_INFINITY });
+  expect(r.found).toBe(4000);
+  expect(r.items.at(-1)).toMatchObject({ url: "https://s3999.example/", title: "Site 3999" });
+});
