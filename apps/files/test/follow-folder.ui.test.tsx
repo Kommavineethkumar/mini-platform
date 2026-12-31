@@ -282,3 +282,41 @@ it("says that the open file is gone, keeps what it said, and reads it again when
     root.remove();
   }
 });
+
+it("says that the folder on screen is gone when something else deleted it, and shows it again when it is back", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const inside = { path: "plans", entries: [{ path: "plans/a.txt", name: "a.txt", kind: "file", size: 1 }] };
+  const change = async () => {
+    const before = api.list.mock.calls.length;
+    await act(() => { fs.cb?.([{ name: "a.txt", kind: "removed" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.length).toBe(before + 1), { timeout: 2000 });
+  };
+  const row = () => root.querySelector<HTMLElement>('[role="option"][title="plans/a.txt"]');
+  try {
+    api.list.mockResolvedValueOnce({ path: "", entries: [{ path: "plans", name: "plans", kind: "dir", size: 0 }] });
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="option"][title="plans"]')).not.toBeNull());
+    api.list.mockResolvedValueOnce(inside);
+    await act(() => root.querySelector<HTMLElement>('[role="option"][title="plans"]')?.click());
+    await vi.waitFor(() => expect(row()).not.toBeNull());
+    await act(() => row()?.click());
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")).not.toBeNull());
+    api.list.mockRejectedValueOnce(new Error("plans is not an accessible folder."));
+    await change();
+    await vi.waitFor(() => expect(root.textContent).toContain("The folder “plans” is not here any more."));
+    expect(row()).toBeNull();
+    expect(root.textContent).not.toContain("Folder is empty");
+    expect(root.textContent).toContain("This file is no longer in its folder.");
+    api.list.mockResolvedValueOnce(inside);
+    await change();
+    await vi.waitFor(() => expect(row()).not.toBeNull());
+    expect(root.textContent).not.toMatch(/not here any more|no longer in its folder/);
+    // Any other trouble leaves the last listing.
+    api.list.mockRejectedValueOnce(new Error("The disk is busy."));
+    await change();
+    expect(row()).not.toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
