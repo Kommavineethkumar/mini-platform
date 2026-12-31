@@ -76,6 +76,22 @@ export function upcoming(next: string, day: string, currency: string, used: Read
   return freeFrom(recounted(start, () => most + 1n), used);
 }
 
+/** The year that stands in a number and moves on, and the one it would be on this day. */
+function yearsIn(next: string, day: string, currency: string): { stands: number; on: number } | null {
+  const year = Number(day.slice(0, 4)), two = OVER_TWO.exec(next), last = two?.[3] ?? "";
+  if (two && follows(two[1] ?? "", last) && !isCount(next, two.index + two[0].length - last.length)) return { stands: Number(two[1]), on: Number(day.slice(5, 7)) >= (FROM_JULY.has(currency) ? 7 : 4) ? year : year - 1 };
+  const one = YEAR.exec(next);
+  return one && !isCount(next, one.index) ? { stands: Number(one[1]), on: year } : null;
+}
+/**
+ * What an invoice of `day` gets when it is written on `today`: one of December that is written in January still has a number of the old
+ * year. One that is dated ahead gets the number of today, and so does one from before the year that the numbers stand at.
+ */
+export function upcomingFor(next: string, day: string, today: string, currency: string, used: ReadonlySet<string>): string {
+  const years = yearsIn(next, day, currency);
+  return upcoming(next, day < today && years && years.stands <= years.on ? day : today, currency, used);
+}
+
 /** What comes after `given` was used: one further in the same row, else `next` as it was. The very first invoice sets the row. */
 export function nextAfter(given: string, next: string, first: boolean): string {
   if (!canCount(given)) return next;

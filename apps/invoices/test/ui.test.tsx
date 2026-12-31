@@ -209,6 +209,19 @@ describe("the form", () => {
     expect(all(".editor li")).toHaveLength(1);
     expect(document.activeElement).not.toBe(document.body);
   });
+  it("shows the number an invoice of last year gets, and saves it with that one", async () => {
+    host.kv.set("book", { v: 1, rev: 0, currency: "EUR", dueDays: 14, next: "2026-041" });
+    host.clock.set(new Date(2027, 0, 4, 9));
+    await open({ new: true });
+    const number = (): string => (control("Number") as HTMLInputElement).value;
+    expect(number()).toBe("2027-001");
+    await type("Date", "2026-12-31"); await settle();
+    expect(number()).toBe("2026-041");
+    await type("Client", "Lindgren"); await type("Line 1, description", "Work"); await type("Line 1, price of one in euros", "100");
+    await submit();
+    expect(paper()).toContain("Number2026-041");
+    expect((await run<{ nextNumber: string }>("invoices.setup.v1", {})).nextNumber).toBe("2027-001");
+  });
   it("puts a removed line back where it stood, with what was typed", async () => {
     await open({ new: true });
     const what = (): string[] => all<HTMLInputElement>('.editor [name="what"]').map((f) => f.value);

@@ -10,13 +10,13 @@ import { type CreditActions, creditActions, creditHanded, type CreditSetup, isCr
 import { Credits, creditsBack } from "./creditStore";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
-import { dayOf, daysBetween, shortDay, yearOf } from "./days";
+import { dayOf, daysBetween, isDay, shortDay, yearOf } from "./days";
 import { earlierLines, type EarlierOut, fitting } from "./earlier";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, monthEndIn, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { STATE_NAME } from "./words";
 import { plainMoney, toDecimal } from "./money";
-import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "./numbers";
+import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcomingFor } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
 import { undoRepeats } from "./repeatStore";
 import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type QuoteSetup, setupOfQuotes } from "./quoteActions";
@@ -66,7 +66,7 @@ export type Actions = QuoteActions & CreditActions & {
   "invoices.delete.v1": { input: Which; output: Did };
   "invoices.undo.v1": { input: { change?: string; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
   "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
-  "invoices.setup.v1": { input: Record<string, never>; output: SetupOut };
+  "invoices.setup.v1": { input: { /** The day of an invoice, for the number it would get. */ date?: string }; output: SetupOut };
   "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
   "invoices.lines.v1": { input: { query?: string; currency?: string; limit?: number }; output: EarlierOut };
   "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
@@ -140,11 +140,11 @@ function keepClient(d: Draft, inv: Pick<Invoice, "client" | "currency" | "taxes"
 /** Puts the number in use: the next one goes on from it. */
 function count(d: Draft, inv: Invoice): void { d.book.next = nextAfter(inv.number, d.book.next, d.rows().every((r) => r.id === inv.id)); }
 
-/** A new draft with its number, before anything is put on it. */
-function blank(d: Draft, now: string): Invoice {
+/** A new draft with its number, which goes by the day of the invoice, before anything is put on it. */
+function blank(d: Draft, now: string, day = now): Invoice {
   const { book } = d;
   return {
-    v: 1, id: newId("i"), number: d.upcoming(), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
+    v: 1, id: newId("i"), number: d.upcoming(day), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
     date: now, due: now, note: "", payments: [], rev: 0,
   };
 }
@@ -195,7 +195,7 @@ export default defineWorker<Actions>({
   async "invoices.create.v1"(input, ctx) {
     const now = today();
     return change<Added>(ctx, now, async (d) => {
-      const content: Content = { date: now, ...input }, start = blank(d, now), made = withContent(start, content, around(d, start.id));
+      const content: Content = { date: now, ...input }, start = blank(d, now, isDay(content.date) ? content.date : now), made = withContent(start, content, around(d, start.id));
       const there = assists(ctx) && content.number === undefined ? await draftAs(d, made) : undefined;
       if (there) return { invoice: invoiceOut(there, d.book.details, now), message: `${there.number}${forWhom(there)} is there already, as a draft.`, already: true, undo: null };
       const inv = d.put(made);
@@ -389,9 +389,9 @@ export default defineWorker<Actions>({
     return { ok: true };
   },
 
-  async "invoices.setup.v1"(_input, ctx) {
-    const now = today(), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
-    return setupOut({ book, clients: list }, upcoming(book.next, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes, await setupOfCredits(ctx, rows, now, book.currency));
+  async "invoices.setup.v1"(input, ctx) {
+    const now = today(), day = input?.date === undefined ? now : dayFrom(input.date, "date"), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
+    return setupOut({ book, clients: list }, upcomingFor(book.next, day, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes, await setupOfCredits(ctx, rows, now, book.currency));
   },
 
   async "invoices.setup.save.v1"(input, ctx) {

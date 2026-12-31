@@ -425,6 +425,20 @@ it("makes the same draft once when an assistant asks twice, and twice when a per
   expect(await numbers()).toHaveLength(3);
 });
 
+it("gives an invoice of the old year a number of that year when it is written in the new one", async () => {
+  const on = async (y: number, m: number, d: number): Promise<void> => { restore(); host = createTestHost({ manifest, now: new Date(y, m - 1, d, 10), kv: Object.fromEntries(host.kv) }); restore = host.clock.install(); };
+  const next = async (date?: string): Promise<string> => (await run("invoices.setup.v1", date ? { date } : {})).nextNumber;
+  await create(); await create();
+  await on(2027, 1, 2);
+  await create();
+  expect([await next(), await next("2026-12-31")]).toEqual(["2027-002", "2026-003"]);
+  const late = await run("invoices.create.v1", { client: "Lindgren", lines: LINE, date: "2026-12-31" });
+  expect([late.invoice.number, (await create()).number, (await create("Tern", { date: "2026-12-30" })).number, await next()]).toEqual(["2026-003", "2027-002", "2026-004", "2027-003"]);
+  await undo(late);
+  expect([await next(), await next("2026-12-31"), await next("2025-12-31")]).toEqual(["2027-003", "2026-005", "2027-003"]);
+  expect(await refusal("invoices.setup.v1", { date: "2026-02-30" })).toContain("date must be a real day");
+});
+
 it("takes several changes to one invoice back, the last one first", async () => {
   const made = await run("invoices.create.v1", { client: "Lindgren", lines: LINE }), id = made.invoice.id;
   const steps = [made, await run("invoices.update.v1", { id, set: { note: "Thanks" } }), await run("invoices.sent.v1", { id }), await run("invoices.paid.v1", { id, amount: 40 }), await run("invoices.paid.v1", { id })];
