@@ -51,10 +51,10 @@ export function readStretch(line: string, r: Reading): Stretch | null {
 }
 
 /** "Swimming, Tuesdays 2pm, 12 January to 16 March": a line that comes back between two dates, with these as when it starts and ends. */
-export function readSeries(line: string, r: Reading): Typed {
-  const dates = line.length <= 500 && (AGAIN.test(line) || PLURAL.test(line)) ? datesIn(line, r) : null;
+export function readSeries(typed: string, r: Reading): Typed {
+  const line = inFigures(typed, r), dates = line.length <= 500 && (AGAIN.test(line) || PLURAL.test(line)) ? datesIn(line, r) : null;
   return readLine(dates && dates.first !== null && dates.last !== null && dates.last > dates.first
-    ? `${line.slice(0, dates.m.index)} from ${dayKey(dates.first)} until ${dayKey(dates.last)} ${line.slice(dates.m.index + dates.m[0].length)}` : line, r);
+    ? `${line.slice(0, dates.m.index)} from ${dayKey(dates.first)} until ${dayKey(dates.last)} ${line.slice(dates.m.index + dates.m[0].length)}` : typed, r);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -65,6 +65,9 @@ export const numbersRead = (line: string, dayFirst: boolean): string => line.rep
     const from = said(a, b, y), to = said(c, d, z);
     return from && to ? `${from} to ${to}` : all;
   });
+
+/** The same for a line whose person is known to write the day first, or last. */
+const inFigures = (line: string, r: Reading): string => (r.dayFirst === undefined || line.length > 500 ? line : numbersRead(line, r.dayFirst));
 
 const dayOf = (words: string, from: number, r: Reading): number | null => { const t = readLine(words, { ...r, now: from, names: [] }); return t.dayNamed && !t.title ? t.day : null; };
 /** The first and the last of two dates that a line names together, and where it does. */
@@ -101,7 +104,7 @@ const ALL_DAY = /(?<![\w-])(?:for\s+)?(?:all[\s-]day|the\s+(?:whole|entire)\s+da
 export function readTyped(line: string, r: Reading): Typed {
   const m = line.length <= 500 && !CLOCK.test(line) ? ALL_DAY.exec(line) : null;
   const rest = m ? `${line.slice(0, m.index).replace(/[\s,;:–—-]+$/, "")} ${line.slice(m.index + m[0].length).replace(/^[\s,;:–—-]+/, "")}`.trim() : line;
-  const several = readStretch(rest, r);
+  const several = readStretch(inFigures(rest, r), r);
   if (several) return { ...several.typed, last: several.last };
   if (m) {
     const t = readSeries(rest, r), day = t.day ?? startOfDay(r.now);
