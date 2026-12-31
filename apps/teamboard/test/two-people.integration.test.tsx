@@ -12,7 +12,7 @@ const leave: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const l of leave.splice(0)) await l(); vi.doUnmock("@mini/sdk"); });
 
 /** The task sheet as one person sees it, over their real `mini`; the board under it is read again whenever tasks change. */
-async function sheetOf(mini: Mini, meId: string, taskId: string) {
+async function sheetOf(mini: Mini, meId: string, taskId: string, onClose: () => void = () => {}) {
   vi.resetModules();
   vi.doMock("@mini/sdk", async (importOriginal) => ({ ...await importOriginal<object>(), mini }));
   const [{ render, h }, { act }, hooks, { TaskSheet }, { apiFor }, { onTaskChanges }] = await Promise.all([import("preact"), import("preact/test-utils"),
@@ -23,7 +23,7 @@ async function sheetOf(mini: Mini, meId: string, taskId: string) {
     const [data, setData] = hooks.useState<BoardData>();
     hooks.useEffect(() => { const load = () => void api.board().then(setData); load(); return onTaskChanges(load); }, []);
     const task = data?.tasks.find((t: Task) => t.id === taskId);
-    return data && task ? h(TaskSheet, { task, data, meId, api, today: "2026-12-24", agents: [], onClose() {}, onCommented() {}, onDeleted() {},
+    return data && task ? h(TaskSheet, { task, data, meId, api, today: "2026-12-24", agents: [], onClose, onCommented() {}, onDeleted() {},
       onSaved: (t: Task) => setData((d) => d && { ...d, tasks: d.tasks.map((x) => x.id === t.id ? t : x) }) }) : null;
   }
   const root = document.createElement("div");
@@ -157,5 +157,25 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an open task shows what a teammate chan
     await until("both labels", async () => (await now()).labels.includes("Mine"));
     expect((await now()).labels).toEqual(["Docs", "Web", "Asap", "Mine"]);
     expect(await now()).toMatchObject({ assignee: `user:${asha.id}`, risk: "medium" });
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("notes that two people write in different places at the same moment are both saved, and the sheet does not say otherwise", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(BOARD), ben.mini(BOARD)]);
+    const { task } = await a.portal.request<{ task: Json }>(asha.account, "POST", `projects/${t.project}/tasks`, { title: "Release page", notes: "Copy\nPictures\nLinks" });
+    const closed = vi.fn(), pb = await sheetOf(b, ben.id, task.id, closed);
+    const box = await until("the notes", () => pb.root.querySelector<HTMLTextAreaElement>("#ts-notes"));
+    await pb.write("Notes", "Copy is done\nPictures\nLinks");
+    // Asha's words are saved, and Ben presses Save before his open task shows them.
+    await a.portal.request(asha.account, "PATCH", `tasks/${task.id}`, { notes: "Copy\nPictures\nLinks to the shop", base: { notes: "Copy\nPictures\nLinks" } });
+    expect(box.value).toBe("Copy is done\nPictures\nLinks");
+    await pb.press("Save");
+    await until("the sheet to close", () => closed.mock.calls.length || /could not confirm/.test(pb.root.textContent ?? ""));
+    expect(pb.root.textContent).not.toContain("could not confirm");
+    expect(closed).toHaveBeenCalledOnce();
+    expect((await b.portal.request<BoardData>(ben.account, "GET", `projects/${t.project}/board`)).tasks[0]?.notes).toBe("Copy is done\nPictures\nLinks to the shop");
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 90_000);
