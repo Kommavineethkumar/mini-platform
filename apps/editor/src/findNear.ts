@@ -57,7 +57,7 @@ const toMatch = (range: Parameters<typeof EditorView.scrollIntoView>[0]) => Edit
 
 /** CodeMirror's bar reads "\\n" and "\\t" as a new line and a Tab in a plain text too, so a path like C:\\new was never found. Only a pattern has such signs. */
 const asTyped = EditorState.transactionExtender.of((tr) => {
-  const asked = tr.effects.findLast((e) => e.is(setSearchQuery))?.value as SearchQuery | undefined;
+  const asked = tr.effects.filter((e) => e.is(setSearchQuery)).at(-1)?.value as SearchQuery | undefined;
   if (!asked || asked.regexp === !asked.literal) return null;
   const { search, replace, caseSensitive, regexp, wholeWord } = asked;
   return { effects: setSearchQuery.of(new SearchQuery({ search, replace, caseSensitive, regexp, wholeWord, literal: !regexp })) };
