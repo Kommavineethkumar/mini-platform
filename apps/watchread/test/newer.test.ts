@@ -71,3 +71,14 @@ it("a goal of a kind that is not known here stays when another one is set", asyn
   expect(kept("goals")).toMatchObject({ years: { 2026: { comic: 30 } } });
   expect((kept("goals").years as Record<string, object>)[2026]).not.toHaveProperty("book");
 });
+
+it("a list that was taken away still comes back after another one was taken away too", async () => {
+  const a = await add("Dune book"), b = await add("Emma book");
+  await run("watchread.update.v1", { id: a, lists: ["Summer", "Book club"] });
+  await run("watchread.update.v1", { id: b, lists: ["Book club"] });
+  const first = await run("watchread.lists.change.v1", { list: "Summer", to: "" }), second = await run("watchread.lists.change.v1", { list: "Book club", to: "" });
+  await host.run(worker, first.undo?.action ?? "", first.undo?.input);
+  await host.run(worker, second.undo?.action ?? "", second.undo?.input);
+  expect(kept(`w:${a}`).lists).toEqual(["Summer", "Book club"]);
+  expect(kept(`w:${b}`).lists).toEqual(["Book club"]);
+});

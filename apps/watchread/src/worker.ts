@@ -194,6 +194,14 @@ async function remove(ctx: WorkerCtx, ids: readonly string[]): Promise<Title[]> 
   return gone;
 }
 
+/** Lists that were taken away, the last one first: that one is the value itself, as it was before there were more. */
+interface Unlisted { id: string; name: string; ids: string[] }
+const UNLISTED_MAX = 8;
+async function unlisted(ctx: WorkerCtx): Promise<Unlisted[]> {
+  const v = (await get(ctx, UNLISTED)) as (Partial<Unlisted> & { earlier?: unknown }) | null;
+  return [v, ...(Array.isArray(v?.earlier) ? v.earlier as (Partial<Unlisted> | null)[] : [])].flatMap((l) => (typeof l?.id === "string" && typeof l.name === "string" && Array.isArray(l.ids) ? [{ id: l.id, name: l.name, ids: l.ids.map(String) }] : []));
+}
+
 const lastImport = async (ctx: WorkerCtx): Promise<LastImport | null> => { const v = (await get(ctx, IMPORTED)) as Partial<LastImport> | null; return v && typeof v.id === "string" && typeof v.name === "string" && isDay(v.on) && Number.isInteger(v.count) ? v as LastImport : null; };
 /** Changes what was kept from one title as it is now, and answers what `make` did. */
 async function changeThoughts<T>(ctx: WorkerCtx, id: string, make: (all: Thought[]) => { all: Thought[]; made: T }): Promise<T> {
@@ -345,9 +353,9 @@ export default defineWorker<Actions>({
     const { list, to, restore } = input ?? {};
     // The way back from a list that was taken away: its titles are kept, for they can be too many for an Undo to carry.
     if (restore) {
-      const kept = (await get(ctx, UNLISTED)) as { id?: string; name?: string; ids?: string[] } | null;
-      if (!kept || kept.id !== restore || typeof kept.name !== "string" || !Array.isArray(kept.ids)) throw problem("That list cannot be brought back any more.", "not_found");
-      const { name } = kept, back = await changeEach(ctx, kept.ids.map(String), (t) => { const lists = listNames([...(t.lists ?? []), name]); return lists.length === (t.lists?.length ?? 0) ? t : { ...t, lists }; });
+      const kept = (await unlisted(ctx)).find((l) => l.id === restore);
+      if (!kept) throw problem("That list cannot be brought back any more.", "not_found");
+      const { name } = kept, back = await changeEach(ctx, kept.ids, (t) => { const lists = listNames([...(t.lists ?? []), name]); return lists.length === (t.lists?.length ?? 0) ? t : { ...t, lists }; });
       return { list: name, count: back.length, undo: { action: "watchread.lists.change.v1", input: { list: name, to: "" }, title: `Take the list ${quoted(name)} away again` } };
     }
     const all = await readAll(ctx), lists = listsOf(all), found = typeof list === "string" ? lists.find((l) => fold(l.name) === fold(list.trim())) : undefined;
@@ -356,7 +364,7 @@ export default defineWorker<Actions>({
     const ids = all.filter((t) => t.lists?.some((l) => fold(l) === fold(found.name))).map((t) => t.id), others = (t: Title) => (t.lists ?? []).filter((l) => fold(l) !== fold(found.name));
     if (!to.trim()) {
       const id = newId(Date.now());
-      await ctx.cap("storage.kv", "set", { key: UNLISTED, value: { id, name: found.name, ids } });
+      await ctx.cap("storage.kv", "set", { key: UNLISTED, value: { id, name: found.name, ids, earlier: (await unlisted(ctx)).slice(0, UNLISTED_MAX - 1) } });
       const gone = await changeEach(ctx, ids, (t) => { const { lists: _l, ...rest } = t, left = others(t); return left.length === (t.lists?.length ?? 0) ? t : { ...rest, ...(left.length ? { lists: left } : {}) }; });
       return { list: null, count: gone.length, undo: { action: "watchread.lists.change.v1", input: { restore: id }, title: `Bring back the list ${quoted(found.name)}` } };
     }
