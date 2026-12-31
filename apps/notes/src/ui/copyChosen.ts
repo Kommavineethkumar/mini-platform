@@ -9,6 +9,9 @@ const LEVEL_EM = 1.4;
 const KEPT = new Set(["href", "alt", "colspan", "rowspan", "start", "open", "data-box", "data-fold", "data-title", "data-more", "data-tex", "data-tex-block", "data-mermaid", "data-wiki"]);
 const BLOCK = "p,h1,h2,h3,h4,h5,h6,ul,ol,li,table,blockquote,pre,section,div,hr,details,figure";
 
+/** Buttons that are words or a picture of the note. Any other is a tool beside them. */
+const SAID = ".md-wiki, .md-tag, .md-foot-mark button, .rich-fold, .md-pic-open, .md-pic-small, .record-mention, .record-name, .part-name, .rt-source, .rt-n, .rec-chip";
+
 const wordsIn = (doc: Document, words: string, wiki = false): Element => { const s = doc.createElement("span"); s.textContent = words; if (wiki) s.setAttribute("data-wiki", ""); return s; };
 
 /** The chosen part of a drawn note as HTML of its own; null when the browser copies it as well by itself. */
@@ -18,13 +21,18 @@ export function chosenHtml(part: DocumentFragment, doc: Document = document): st
   root.append(part);
   for (const b of root.querySelectorAll("button")) {
     const words = b.textContent ?? "", to = b.getAttribute("data-to");
-    // A link, a tag, a file, a footnote's number: words of the note. Any other button is a tool beside them.
-    if (b.closest(".md-foot-mark") || (b.matches(".md-wiki, .md-tag") && !(b.closest(".md-foot") && to === null && b.hasAttribute("aria-label")))) b.replaceWith(wordsIn(doc, words, to !== null && to === words.trim()));
-    else b.remove();
+    // "Back" in a footnote leads up the page.
+    if (!b.matches(SAID) || (to === null && b.matches(".md-foot *") && b.hasAttribute("aria-label"))) { b.remove(); continue; }
+    const said = wordsIn(doc, words, to !== null && to === words.trim()), name = b.getAttribute("title") ?? "";
+    if (b.childElementCount) said.replaceChildren(...b.childNodes);
+    // A small picture has its name on the button alone.
+    for (const img of said.querySelectorAll("img")) if (!img.getAttribute("alt")) img.setAttribute("alt", name);
+    b.replaceWith(said);
   }
   for (const box of root.querySelectorAll(".rich-box")) {
     const title = box.querySelector(".rich-title")?.textContent?.trim(), head = box.querySelector(".rich-head");
     if (title) box.setAttribute("data-title", title);
+    if (box.matches(".folds")) box.setAttribute("data-fold", box.matches(".closed") ? "-" : "+");
     if (head) { const p = doc.createElement("p"), strong = doc.createElement("strong"); strong.textContent = title || (head.textContent ?? "").trim(); p.append(strong); head.replaceWith(p); }
   }
   for (const el of root.querySelectorAll("svg, .sr-only, .rich-tool, [aria-hidden=true]:not(.md-marker)")) el.remove();

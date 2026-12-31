@@ -36,6 +36,14 @@ describe("copying from a drawn note", () => {
     const items = root.querySelectorAll(".md-list")[0] as Element;
     expect(clipboardText(chosenHtml(part(items, 1, items, 3)) ?? "")).toBe("• two bold\n☐ open");
   });
+  it("keeps the title of a part that folds, and says where a picture was", () => {
+    draw("> [!note]+ Long story\n> Its words.\n\nend");
+    expect(markdownFromHtml(chosenHtml(all()) ?? "")).toBe("> [!note]+ Long story\n> Its words.\n\nend");
+    root.insertAdjacentHTML("beforeend", '<div class="preview"><p>Look <button class="md-pic-open" title="The garden" aria-label="Open the picture"><img src="blob:x"></button> <button class="btn" aria-haspopup="menu">Change</button></p></div>');
+    const p = root.querySelectorAll(".preview")[1] as Element;
+    expect(clipboardText(chosenHtml(part(p, 0, p, 1)) ?? "").trim()).toBe("Look [Picture: The garden]");
+    p.remove();
+  });
   it("leaves plain words to the browser", () => {
     draw("Only **words** here");
     expect(chosenHtml(all())).toBeNull();
