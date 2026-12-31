@@ -62,6 +62,8 @@ const sendWords = (heard: string, reply: string) => { const w = wordsToSend(hear
 /** The session did it (`forget`, `putBack`). */
 const did = (r: unknown): boolean => (r as { ok?: unknown } | undefined)?.ok === true;
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
+/** The Agent has no model: the shell's own "Connect a model" sheet, as the Agent, the Dashboard and Builder open it. (It does not ask for speech.) */
+const connectModel = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models", row: "add-provider", connect: "found" } });
 const openAgent = async (latest = false, chat = "") => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : chat;
   mini.ui.openView({ app: "dev.mini.agent", view: "main", slot: "full-page", ...(conversationId ? { params: { conversationId } } : {}) });
@@ -413,7 +415,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "With one, say what you need and your words go to the Agent. Download one and your voice never leaves this computer, or use an AI service you already have." : "With one, say what you need and your words go to the Agent. Add one in Settings › Agent › Models, such as OpenAI or Whisper on this computer."}
+        sub={canDownload ? "A speech model turns what you say into words for the Agent. Download one and your voice never leaves this computer, or use an AI service you already have." : "A speech model turns what you say into words for the Agent. Add one in Settings › Agent › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Models</Button>} />
@@ -595,7 +597,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
             <ErrorSteps steps={s.error.steps} />
             {unsent && <p class="said">You said “{s.heard}”</p>}
             <div class="btns">
-              {needsModel(s.error) && <Button size="sm" kind="primary" icon="gear" onClick={openModels}>Add a model</Button>}
+              {needsModel(s.error) && <Button size="sm" kind="primary" icon="gear" onClick={connectModel}>Add a model</Button>}
               <Button size="sm" kind={needsModel(s.error) ? "" : "primary"} icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
               {((unsent && !needsModel(s.error)) || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
               {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(unsentWords || s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
