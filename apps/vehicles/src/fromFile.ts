@@ -45,8 +45,8 @@ export function bookCsv(b: Book): { csv: string; rows: number } {
 // ------------------------------------------------------------------ in: columns
 
 const NAMES = {
-  date: ["data", "date", "fuelupdate", "day"], odometer: ["odo", "odometer", "mileage", "odometerreading"], amount: ["volume", "litres", "liters", "gallons", "gal", "kwh", "energy", "quantity", "fuel", "amount"],
-  cost: ["totalcost", "totalprice", "cost", "total", "price", "value"], per: ["pricel", "pricegal", "priceliter", "pricelitre", "pricegallon", "priceperlitre", "priceperliter", "pricepergallon", "unitprice", "volumeprice"],
+  date: ["data", "date", "fuelupdate", "day"], odometer: ["odo", "odometer", "mileage", "odometerreading", "odometerkm", "odometermiles", "kmreading", "kmsreading", "km", "kms"], amount: ["volume", "litres", "liters", "gallons", "gal", "kwh", "energy", "quantity", "qty", "litre", "liter", "petrol", "diesel", "fuel", "amount"],
+  cost: ["totalcost", "totalprice", "cost", "total", "price", "value", "totalamount", "amountpaid", "amount"], per: ["pricel", "pricegal", "priceliter", "pricelitre", "pricegallon", "priceperlitre", "priceperliter", "pricepergallon", "unitprice", "volumeprice"],
   full: ["full", "fulltank"], partial: ["partialfuelup", "partial"], missed: ["missed", "missedfuelup", "onebeforeleftout"],
   what: ["costtitle", "what", "title", "service", "typeofservice", "typeofexpense", "expense", "type", "description"], note: ["notes", "note", "observation", "observations"], category: ["costtypeid"], income: ["isincome"],
   entry: ["entry"], due: ["dueat"], use: ["fueluse"], vehicle: ["vehicle", "carname"],
@@ -62,6 +62,8 @@ function headOf(row: readonly string[]): { keys: string[]; units: string[] } {
 function tableOf(head: readonly string[], cells: string[][], lines: number[]): Table {
   const { keys, units } = headOf(head);
   const at = Object.fromEntries((Object.keys(NAMES) as Column[]).map((c) => [c, NAMES[c].map((n) => keys.indexOf(n)).find((i) => i >= 0) ?? -1])) as Record<Column, number>;
+  // "Litres, Amount" is what went in and what was paid. Alone, the amount is what went in.
+  if (at.cost === at.amount) at.cost = -1;
   return { cells, lines, keys, units, at };
 }
 
@@ -125,7 +127,7 @@ export function readFile(text: unknown, today: string, usual: boolean, digits: n
     const cell = (r: readonly string[], c: Column): string => { const v = (r[t.at[c]] ?? "").trim(); return own ? unguard(v) : v; };
     if (own) out.economy = economyIn(t.units[t.at.use] ?? "");
     if (fills) {
-      out.distance ??= distanceIn(t.units[t.at.odometer] ?? "") ?? (t.keys.includes("miles") ? "mi" : undefined);
+      out.distance ??= distanceIn(t.units[t.at.odometer] ?? "") ?? (t.keys.includes("miles") || t.keys[t.at.odometer] === "odometermiles" ? "mi" : /^(?:odometer)?kms?(?:reading)?$/.test(t.keys[t.at.odometer] ?? "") ? "km" : undefined);
       out.fuel ??= fuelIn(t.units[t.at.amount] ?? "") ?? fuelIn(t.keys[t.at.amount] ?? "");
       const code = (t.units[t.at.cost] ?? "").toUpperCase();
       if (isCurrency(code)) out.currency = code;
