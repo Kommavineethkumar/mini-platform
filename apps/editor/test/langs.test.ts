@@ -65,6 +65,21 @@ it.each(Object.keys(SAMPLES) as Exclude<Lang, null>[])("%s: colours, and a comme
   expect(state.doc.toString()).toBe(doc);
 });
 
+it.each([
+  ["a text between tags", "<ul>\n  |hello\n</ul>", "<ul>\n  {/* hello */}\n</ul>"],
+  ["a tag between tags", "<ul>\n  <li>|x</li>\n</ul>", "<ul>\n  {/* <li>x</li> */}\n</ul>"],
+  ["a list of tags", "<ul>\n  |{all.map((x) => <li>{x}</li>)}\n</ul>", "<ul>\n  {/* {all.map((x) => <li>{x}</li>)} */}\n</ul>"],
+  ["an attribute on its own line", "<a\n  |href=\"x\"\n/>", "<a\n  // href=\"x\"\n/>"],
+  ["a tag in code", "[\n  |<a/>,\n  <b/>,\n]", "[\n  // <a/>,\n  <b/>,\n]"],
+  ["code", "<p/>;\nlet |a;", "<p/>;\n// let a;"],
+])("Toggle comment in a React file, and once more to take it out: %s", async (_what, typed, commented) => {
+  const at = typed.indexOf("|"), doc = typed.replace("|", "");
+  let state = (await stateOf("tsx", doc)).update({ selection: { anchor: at } }).state;
+  const press = () => { ensureSyntaxTree(state, state.doc.length, 2_000); toggleComment({ get state() { return state; }, dispatch: (tr) => { state = tr.state; } }); return state.doc.toString(); };
+  expect(press()).toBe(commented);
+  expect(press()).toBe(doc);
+});
+
 it("a new line goes in after an opener, and a closer comes back out", async () => {
   const enter = async (lang: Lang, doc: string, unit?: string) => {
     let state = await stateOf(lang, doc, unit);
