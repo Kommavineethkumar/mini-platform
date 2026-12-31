@@ -2,6 +2,7 @@
 import { createTestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import cards from "../../flashcards/src/worker";
+import workouts from "../../workouts/src/worker";
 import manifest from "../manifest.json";
 import { dateText, localDay } from "../src/days";
 import { ASKS, type Followed, followedText, readDone } from "../src/follow";
@@ -10,19 +11,20 @@ import { fakeSchedule } from "./schedule";
 
 const SELF = { kind: "app" as const, appId: "dev.mini.habits" };
 let host: ReturnType<typeof createTestHost>, restore: () => void, plan: ReturnType<typeof fakeSchedule>;
-let blocks: { title: string; completedAt: string; focusedMin: number }[], decks: { date: string; decks: { id: string; name: string; answers: number }[] }[], down: boolean;
+let blocks: { title: string; completedAt: string; focusedMin: number }[], decks: { date: string; decks: { id: string; name: string; answers: number }[] }[], down: boolean, trained: { date: string; name: string; exercises: { name: string }[] }[];
 const day = (back = 0) => dateText(localDay() - back);
 const at = (d: number, h: number) => host.clock.set(new Date(2026, 11, d, h));
 const block = (title: string, focusedMin: number) => { blocks.unshift({ title, focusedMin, completedAt: new Date().toISOString() }); };
 const answers = (name: string, n: number, back = 0) => { decks = [...decks.filter((d) => d.date !== day(back) || d.decks[0]?.name !== name), { date: day(back), decks: [{ id: name, name, answers: n }] }]; };
 
 beforeEach(() => {
-  blocks = []; decks = []; down = false; plan = fakeSchedule();
+  blocks = []; decks = []; trained = []; down = false; plan = fakeSchedule();
   host = createTestHost({
     manifest, now: new Date(2026, 11, 24, 9), caps: plan.caps,
     actions: {
       [ASKS.flashcards.action]: () => { if (down) throw new Error("Flashcards is off."); return { days: decks }; },
       [ASKS.focus.action]: () => ({ digests: blocks }),
+      [ASKS.workouts.action]: () => ({ workouts: trained }),
     },
   });
   restore = host.clock.install();
@@ -54,6 +56,15 @@ describe("a habit that ticks itself", () => {
     expect(h.ticksWith?.text).toBe("Ticks itself when you finish a focus block with “write” in its name.");
     block("Mail", 25); expect(await follow()).toEqual([]);
     block("Write the report", 25); expect(await follow()).toHaveLength(1);
+  });
+  it("is ticked by a workout written down, also for yesterday, and by its name or an exercise in it when it asks for one", async () => {
+    at(23, 9); const gym = await add({ name: "Gym", ticksWith: { app: "workouts" } }), run2 = await add({ name: "Go for a run", ticksWith: { app: "workouts", name: "run" } });
+    expect([gym.ticksWith?.text, run2.ticksWith?.text]).toEqual(["Ticks itself when you write down a workout.", "Ticks itself when you write down a workout with “run” in it."]);
+    at(24, 9); trained = [{ date: day(1), name: "Push day", exercises: [{ name: "Bench press" }] }];
+    expect(await follow()).toMatchObject([{ name: "Gym", app: "workouts", date: day(1), amount: 1 }]);
+    trained.unshift({ date: day(), name: "", exercises: [{ name: "Run" }] });
+    expect((await follow()).map((t) => [t.name, t.date])).toEqual([["Gym", day()], ["Go for a run", day()]]);
+    expect(await follow()).toEqual([]);
   });
   it("counts the minutes or the answers for an amount, and never takes away what the person entered", async () => {
     const h = await add({ name: "Read", amount: 30, unit: "minutes", ticksWith: { app: "focus" } });
@@ -103,7 +114,7 @@ describe("a habit that ticks itself", () => {
     answers("Verbs", 2, 1); expect(await follow()).toMatchObject([{ name: "Spanish verbs", date: "2026-12-24" }]);
     expect((await run("habits.update.v1", { id: h.id, ticksWith: { app: "none" } })).habit.ticksWith).toBeUndefined();
     answers("Verbs", 2); expect(await follow()).toEqual([]);
-    await expect(run("habits.update.v1", { id: h.id, ticksWith: { app: "mail" as never } })).rejects.toThrow("A habit can tick itself with flashcards or focus.");
+    await expect(run("habits.update.v1", { id: h.id, ticksWith: { app: "mail" as never } })).rejects.toThrow("A habit can tick itself with flashcards, focus or workouts.");
   });
   it("is as it was when the other app is off, and counts later what it missed", async () => {
     await add({ name: "Spanish", ticksWith: { app: "flashcards" } });
@@ -132,8 +143,13 @@ describe("what the other apps answer", () => {
     await other.run(cards, "flashcards.review.answer.v1", { deck: deck.id, card: item?.id, answer: "good", reps: item?.plan.reps });
     expect(readDone("flashcards", await other.run(cards, ASKS.flashcards.action, {}))).toEqual([{ day: localDay(), name: "Spanish", n: 1 }]);
   });
+  it("is what Workouts really says after one is written down", async () => {
+    const other = createTestHost({ now: new Date(2026, 11, 24, 9) });
+    await other.run(workouts, "workouts.log.v1", { text: "ran 5 km in 28 min yesterday" });
+    expect(readDone("workouts", await other.run(workouts, ASKS.workouts.action, ASKS.workouts.input))).toEqual([{ day: localDay() - 1, name: "\nRun", n: 1 }]);
+  });
   it("can be anything without harm, and a very short block still counts", () => {
-    for (const odd of [undefined, null, "x", {}, { days: [null, { date: "x", decks: [{ answers: 3 }] }, { date: day(), decks: "x" }], digests: [null, { completedAt: "x" }] }]) expect([readDone("flashcards", odd), readDone("focus", odd)]).toEqual([[], []]);
+    for (const odd of [undefined, null, "x", {}, { days: [null, { date: "x", decks: [{ answers: 3 }] }, { date: day(), decks: "x" }], digests: [null, { completedAt: "x" }], workouts: [null, { date: "x" }] }]) expect([readDone("flashcards", odd), readDone("focus", odd), readDone("workouts", odd)]).toEqual([[], [], []]);
     expect(readDone("focus", { digests: [{ title: "Quick", completedAt: new Date().toISOString(), focusedMin: 0 }] })).toMatchObject([{ n: 1 }]);
   });
 });
@@ -147,6 +163,7 @@ describe("the line that says it", () => {
     expect(say(one({ date: "2026-12-22" }))).toBe("Spanish ticked for Tuesday 22 December, from Flashcards.");
     expect(say(one(), one({ date: "2026-12-22" }))).toBe("Spanish ticked on 2 days, from Flashcards.");
     expect(say(one(), one({ id: "h2", app: "focus" }))).toBe("2 habits ticked, from Flashcards and Focus.");
+    expect(say(one(), one({ id: "h2", app: "focus" }), one({ id: "h3", app: "workouts" }))).toBe("3 habits ticked, from Flashcards, Focus and Workouts.");
     expect(say()).toBe("");
   });
 });

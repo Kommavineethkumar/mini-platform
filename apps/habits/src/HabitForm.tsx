@@ -13,6 +13,7 @@ const EVERY: { value: Every; label: string }[] = [{ value: "day", label: "Every 
 const TICKS: Record<Ticker, { label: string; field: string; placeholder: string; counts: string }> = {
   flashcards: { label: "When I answer cards in Flashcards", field: "Only decks with this in their name", placeholder: "Any deck", counts: "the cards you answer" },
   focus: { label: "When I finish a focus block", field: "Only blocks with this in their name", placeholder: "Any block", counts: "the minutes you focused" },
+  workouts: { label: "When I write down a workout", field: "Only workouts with this in them", placeholder: "Any workout", counts: "the workouts of a day" },
 };
 /** A line may say more than the name, so it may be longer. */
 const LINE_MAX = 200;

@@ -19,10 +19,10 @@ export type Every = "day" | "days" | "week";
 export interface Plan { from: number; every: Every; days: number[]; times: number; amount: number; unit: string }
 /** `to` is the first day it counts again; a pause that is still on has none. */
 export interface Pause { from: number; to?: number }
-/** The apps a habit can tick itself with: cards answered in Flashcards, or a block finished in Focus. */
-export const TICKERS = ["flashcards", "focus"] as const;
+/** The apps a habit can tick itself with: cards answered in Flashcards, a block finished in Focus, or a workout written down in Workouts. */
+export const TICKERS = ["flashcards", "focus", "workouts"] as const;
 export type Ticker = (typeof TICKERS)[number];
-/** `name`: only decks or focus blocks that have this in their name. `since`: the day it was set, so nothing before it is counted. */
+/** `name`: only decks, focus blocks or workouts that have this in their name. `since`: the day it was set, so nothing before it is counted. */
 export interface TicksWith { app: Ticker; name?: string; since: number }
 export interface Habit { id: string; name: string; from: number; plans: Plan[]; pauses: Pause[]; stopped?: number; ticksWith?: TicksWith; created: number }
 
@@ -370,7 +370,7 @@ export function howOften(p: Plan): string {
 
 /** "Ticks itself when you finish a focus block with “Write” in its name." */
 export function ticksText({ app, name }: Pick<TicksWith, "app" | "name">): string {
-  const when = app === "focus" ? `you finish a focus block${name ? ` with “${name}” in its name` : ""}` : `you answer cards in ${name ? `a deck with “${name}” in its name` : "Flashcards"}`;
+  const when = app === "workouts" ? `you write down a workout${name ? ` with “${name}” in it` : ""}` : app === "focus" ? `you finish a focus block${name ? ` with “${name}” in its name` : ""}` : `you answer cards in ${name ? `a deck with “${name}” in its name` : "Flashcards"}`;
   return `Ticks itself when ${when}.`;
 }
 

@@ -62,7 +62,7 @@ function cleanTicksWith(v: Details["ticksWith"], was: TicksWith | undefined, tod
   if (v === undefined) return was ? { ticksWith: was } : {};
   if (v?.app === "none") return {};
   const app = TICKERS.find((t) => t === v?.app), name = oneLine(v?.name, Number.MAX_SAFE_INTEGER);
-  if (!app) throw invalid("A habit can tick itself with flashcards or focus. Say none to tick it yourself.");
+  if (!app) throw invalid("A habit can tick itself with flashcards, focus or workouts. Say none to tick it yourself.");
   if ([...name].length > NAME_MAX) throw invalid(`Keep what the name has in it to ${NAME_MAX} characters.`);
   return { ticksWith: was?.app === app && (was.name ?? "") === name ? was : { app, ...(name ? { name } : {}), since: today } };
 }
