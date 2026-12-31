@@ -6,7 +6,7 @@ import { formulasOf, whyValues } from "../work/formula";
 import { makeFormat, toSerial } from "./formats";
 import { cannotSave, EXCEL_CHARS } from "./limits";
 import { TypedSheet } from "./sheet";
-import { readNumber } from "./values";
+import { onlyWritten, readNumber } from "./values";
 import { Work } from "./work";
 import { escapeAttr, escapeCell, lettersOf } from "./xml";
 import { archive } from "./zip";
@@ -90,9 +90,11 @@ export async function xlsxBytes(sheet: FileSheet, name: string, how: Written = {
     if (text.length > EXCEL_CHARS) throw cannotSave("A cell of an Excel file holds up to 32,767 characters. Shorten this text, or save the table as CSV.");
     return `<c r="${at}"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t xml:space="preserve">${escapeCell(text)}</t></is></c>`;
   };
+  /** What the cell is reckoned with, unless it has to stay as it is written. */
+  const keyIn = (r: number, c: number): number | null => { const k = sheet.columns[c]; return k?.kind === "number" && !k.work && onlyWritten(sheet.text(r, c), k.adds) ? null : sheet.key(r, c); };
   /** What will stand in a cell, as a formula sees it. */
   const raw = (r: number, c: number): Raw => {
-    const text = sheet.text(r, c), key = sheet.key(r, c), kind = sheet.columns[c]?.kind;
+    const text = sheet.text(r, c), key = keyIn(r, c), kind = sheet.columns[c]?.kind;
     if (sheet.columns[c]?.work && sheet instanceof TypedSheet) return sheet.value(r, c);
     return !text.trim() ? null : key !== null && kind === "number" ? numberCell(text, key).value : key !== null && kind === "date" ? dateCell(text, key)?.value ?? text : kind === "yesno" && /^(?:true|false)$/i.test(text.trim()) ? /^t/i.test(text.trim()) : text;
   };
@@ -109,7 +111,7 @@ export async function xlsxBytes(sheet: FileSheet, name: string, how: Written = {
     const line = i + 2, bold = how.strong?.(r) ?? false;
     if ((i & 511) === 511 && work.due()) await work.rest(0);
     out.push(`<row r="${line}">${cols.map((c, k) => {
-      const text = sheet.text(r, c), key = sheet.key(r, c), kind = sheet.columns[c]?.kind, at = `${lettersOf(k)}${line}`;
+      const text = sheet.text(r, c), key = keyIn(r, c), kind = sheet.columns[c]?.kind, at = `${lettersOf(k)}${line}`;
       if (sheet.columns[c]?.work && sheet instanceof TypedSheet) { widths[k] = Math.max(widths[k] ?? 0, Math.min(60, text.length)); return result(at, r, c, line, sheet); }
       if (!text.trim()) return "";
       widths[k] = Math.max(widths[k] ?? 0, Math.min(60, text.length));

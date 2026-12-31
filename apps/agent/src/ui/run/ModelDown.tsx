@@ -7,6 +7,7 @@ import { chatModel, moveCost, moveWords, nameOf, otherModels } from "../../core/
 import { modelKey } from "../../core/tools";
 import type { ModelInfo, ModelTrouble, ModelWait, Run } from "../../core/types";
 import type { Controller } from "../controller";
+import { runFailure } from "../runFailure";
 import { useNow } from "./RunClock";
 
 const WAITS: Record<ModelTrouble, string> = {
@@ -42,7 +43,7 @@ export function offersFor(run: Run, c: Controller): ModelInfo[] {
   const s = c.state as Controller["state"] | undefined;
   if (!s?.models?.length || typeof c.goOnWith !== "function" || run.parentRunId || s.conv?.id !== run.conversationId || s.conv.bot) return [];
   const last = run.attempts?.at(-1), trouble = run.modelWait?.trouble ?? last?.trouble;
-  if (run.status === "running" ? !run.modelWait || run.modelWait.tries < OFFER_AFTER_TRIES || !c.canGoOnWith(run.id) : !trouble) return [];
+  if (run.status === "running" ? !run.modelWait || run.modelWait.tries < OFFER_AFTER_TRIES || !c.canGoOnWith(run.id) : !trouble && (run.status !== "error" || runFailure(run)?.help !== "model")) return [];
   return otherModels({ models: s.models, from: { provider: last?.provider, model: last?.model ?? run.model }, trouble, tokens: s.conv.context?.used, first: s.fallbackModel || undefined }).slice(0, OFFERED);
 }
 

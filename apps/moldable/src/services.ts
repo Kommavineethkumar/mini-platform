@@ -8,6 +8,7 @@ import type { TeamBook } from "./teamBook";
 import type { TeamPins } from "./teamPins";
 import type { TeamValue } from "./teamValue";
 import type { TeamViews } from "./teamViews";
+import type { KeptTools } from "./tools";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
@@ -69,6 +70,8 @@ export interface Services {
    * a function that stops it. Absent where storage sends no word.
    */
   onStored?(fn: (key?: string) => void): () => void;
+  /** The person's own views as they are stored, with those that could not be (tools.ts). Absent where nothing is kept. */
+  views?: KeptTools;
 }
 
 export interface FolderAccess {

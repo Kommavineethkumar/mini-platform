@@ -72,6 +72,51 @@ describe("a block that ran out while Mini was closed", () => {
   });
 });
 
+describe("a paused block that is finished later", () => {
+  type Digests = { digests: { completedAt: string; focusedMin: number }[] };
+  it("counts on the day it was paused, also when it was given more time meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      // New Year's Eve, paused after 40 minutes and finished the next morning.
+      vi.setSystemTime(new Date(2026, 11, 31, 17));
+      const c = fake();
+      await worker["focus.session.start.v1"]({ minutes: 50, title: "Spec" }, c);
+      vi.setSystemTime(new Date(2026, 11, 31, 17, 40));
+      await worker["focus.session.pause.v1"]({}, c);
+      await worker["focus.session.extend.v1"]({ minutes: 5 }, c);
+      vi.setSystemTime(new Date(2027, 0, 1, 9));
+      await worker["focus.session.complete.v1"]({}, c);
+      expect(c.store.get("focus.session")).toMatchObject({ status: "completed", completedAt: new Date(2027, 0, 1, 9).toISOString() });
+      expect((await worker["focus.digest.list.v1"]({}, c) as Digests).digests).toMatchObject([{ completedAt: new Date(2026, 11, 31, 17, 40).toISOString(), focusedMin: 40 }]);
+      const { days } = await worker["focus.session.digest.v1"]({}, c) as { days: { date: string; focusedMinutes: number }[] };
+      expect(days.filter((d) => d.focusedMinutes > 0)).toEqual([{ date: "2026-12-31", completed: 1, focusedMinutes: 40 }]);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ todayCount: 0 });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("goes by the end it had when an older Focus paused it, and by now once it has gone on", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 11, 30, 17));
+      const c = fake();
+      await worker["focus.session.start.v1"]({ minutes: 50 }, c);
+      vi.setSystemTime(new Date(2026, 11, 30, 17, 40));
+      await worker["focus.session.pause.v1"]({}, c);
+      const { pausedAt: _new, ...old } = c.store.get("focus.session") as Record<string, unknown>;
+      c.store.set("focus.session", old);
+      vi.setSystemTime(new Date(2026, 11, 31, 9));
+      await worker["focus.session.complete.v1"]({}, c);
+      await worker["focus.session.start.v1"]({ minutes: 50 }, c);
+      await worker["focus.session.pause.v1"]({}, c);
+      vi.setSystemTime(new Date(2027, 0, 1, 9));
+      await worker["focus.session.resume.v1"]({}, c);
+      vi.setSystemTime(new Date(2027, 0, 1, 9, 10));
+      await worker["focus.session.complete.v1"]({}, c);
+      expect((await worker["focus.digest.list.v1"]({}, c) as Digests).digests.map((d) => d.completedAt)).toEqual([new Date(2027, 0, 1, 9, 10), new Date(2026, 11, 30, 17, 40)].map((d) => d.toISOString()));
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("more time for a block", () => {
   it("counts the added minutes when the block ends, and asks to be woken at the new end", async () => {
     vi.useFakeTimers();
@@ -226,7 +271,7 @@ describe("another end for a block, before a meeting", () => {
       await expect(end({ endsAt: 12 }, c)).rejects.toMatchObject({ code: "invalid_input" });
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", minutes: 5 }, c)).rejects.toMatchObject({ code: "invalid_input" });
       await expect(end({ endsAt: "2026-06-03T10:00:30Z" }, c)).rejects.toMatchObject({ code: "conflict" });
-      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict", message: "That time has passed, so the block stays as it is." });
       await expect(end({ endsAt: "2026-06-03T13:30:00Z" }, c)).rejects.toThrow("at most 180 minutes long");
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
       await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");

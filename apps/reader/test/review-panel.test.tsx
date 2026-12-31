@@ -490,6 +490,29 @@ describe("review panel", () => {
     } finally { window.removeEventListener("keydown", escapedPastReview); }
   });
 
+  it("restores a kept draft on a long passage, also one whose quote was kept with a space at its end", async () => {
+    const text = `${"abcd ".repeat(79)}wxyz tail end of the page`, sha256 = "a".repeat(64);
+    const pages = [{ page: 1, text: "Intro", hasText: true }, { page: 2, text, hasText: true }], first = { ...meta, sha256 };
+    const request = vi.fn(async () => ({ revision: first, textLayer: true, pages }));
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct"), device = draftDevice();
+    const review = active({ view: { ...view, revisions: [first, must(view.revisions[1])] }, pages });
+    const show = () => act(() => render(<ReviewPanel {...base} client={c} active={review} draftWorkspace="fixture" draftKv={device} selection={() => text.slice(0, 410)} />, host));
+    const field = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const back = async () => { await press("Restore saved draft"); await vi.waitFor(() => expect(field().value || host.textContent).toBe("On all of this")); };
+    await show();
+    await type(field(), "On all of this");
+    await press("Keep draft on device");
+    await vi.waitFor(() => expect(field().value).toBe(""));
+    await back();
+    // As it was kept before.
+    render(null, host);
+    const other = draftDevice(), quote = text.slice(0, 400);
+    await reviewDraftStore(other, "acct", "fixture").keep(sha256, { ref: { reviewId: "drv_1", revision: 1, page: 2, quote }, body: "On all of this", passage: { quote, prefix: "", suffix: text.slice(400, 432) } });
+    device.get = other.get;
+    await show();
+    await back();
+  });
+
   it("closes immediately after the comment was explicitly kept on this device", async () => {
     const { c, request } = client();
     const device = draftDevice();

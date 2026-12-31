@@ -99,7 +99,7 @@ const dayIs = (s) => s.starts.slice(0, 10);
 const from = (s) => +new Date(s.starts);
 /** One that ends before it starts goes on into the next day. */
 const to = (s) => { const end = `T${s.until.slice(0, 5)}`, day = dayIs(s); return +new Date((s.starts.slice(10, 16) < end ? day : addDays(day, 1)) + end); };
-const hours = (some) => `${+some.reduce((n, s) => n + (to(s) - from(s)) / 3600000, 0).toFixed(1)} h`;
+const hours = (some) => `${+some.reduce((n, s) => n + (to(s) - from(s)) / 3600000, 0).toFixed(2)} h`;
 const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
 const times = (s) => `${brief(from(s))} to ${brief(to(s))}`;
 const inWords = (s) => `${s.what}, ${nearly(dayIs(s))}, ${times(s)}`;
@@ -222,7 +222,7 @@ function planner(who, d) {
 function drawLists() {
   const all = rows("shifts").sort(byStart), open = all.filter((s) => atHere(s) && isOpen(s)), own = me() ? all.filter((s) => isMe(s.who) && isComing(s)) : [];
   // The hours nobody is planned for, as far ahead as there are shifts.
-  const gaps = [...new Set(all.filter((s) => atHere(s) && isComing(s)).map((s) => `${dayIs(s)} ${s.branch}`))].flatMap((k) => { const b = TABLES.branches.get(k.slice(11)); return b ? gapsOf(b, k.slice(0, 10)) : []; });
+  const gaps = [...new Set(all.filter((s) => atHere(s) && daysTo(dayIs(s)) >= -1).map((s) => `${dayIs(s)} ${s.branch}`))].flatMap((k) => { const b = TABLES.branches.get(k.slice(11)); return b ? gapsOf(b, k.slice(0, 10)) : []; });
   const many = open.length + gaps.length;
   document.querySelector('[data-view="open"]').textContent = many ? `Needs somebody (${many})` : "Needs somebody";
   $("open").replaceChildren(...[...open.map((s) => [s, row(s, "open")]), ...gaps.map((g) => [g, make("li", "item row", make("div", "grow", make("strong", "", `${nearWords(dayIs(g))}, ${times(g)}`), make("p", "bad", `Nobody is planned at ${branchName(g.branch)}`)), adder("Plan a shift", "", "shifts", () => plan(g), `gap ${g.branch} ${g.starts}`))])].sort((x, y) => x[0].starts.localeCompare(y[0].starts)).map(([, el]) => el));

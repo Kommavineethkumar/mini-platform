@@ -35,7 +35,8 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   const views = useMemo(() => session.views.viewsFor(pane.value), [session, pane.value, rev]);
   const [remembered, setRemembered] = useState<string | undefined | null>(null); // null: not read yet
   const [chosen, setChosen] = useState<string | null>(null);
-  const [notice, setNotice] = useState(false);
+  /** The view that failed here, until another one is picked. */
+  const [failed, setFailed] = useState<ViewDef>();
   const [, rebuilt] = useState(0);
   // Another view the person picks settles in the panel; the one a pane opens on does not.
   const panel = useRef<HTMLDivElement>(null);
@@ -66,7 +67,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
       if (!session.views.list().includes(shown)) return;
       cache.current.set(k, result);
       if ("error" in result && shown.id !== RAW_ID) {
-        setNotice(true);
+        setFailed(shown);
         if (shown.origin === "tool") session.reportViewError(shown.id, result.error);
       }
       rebuilt((n) => n + 1);
@@ -75,7 +76,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
 
   const select = (v: ViewDef) => {
     setChosen(v.id);
-    setNotice(false);
+    setFailed(undefined);
     void store.set(`pref:tab:${type}`, v.title);
   };
   const tabId = (v: ViewDef) => `mo-${pane.id}-tab-${v.id}`;
@@ -123,6 +124,9 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     setSaid(how === "copy" ? (ok ? "Copied the picture." : "Could not copy it here. Save it as a picture instead.") : ok ? "Sent to your downloads." : "Could not make the picture.");
   };
 
+  // Mended and turned on again, there is nothing to say of it.
+  const off = failed && session.listTools().find((t) => failed.id === `tool:${t.id}` && !t.enabled && t.error);
+
   // Past MAX_TABS: the first four, plus the shown view when it sits further along; the rest fold under "More views".
   const folds = views.length > MAX_TABS;
   const tabs = folds ? views.filter((_, i) => i < MAX_TABS - 1 || i === shownAt) : views;
@@ -166,7 +170,9 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
         )}
       </div>
       <div ref={panel} class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
-        {notice && <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>}
+        {failed && (failed.origin === "tool"
+          ? off && <Banner tone="warn" role="alert">The view “{failed.title}” failed and is turned off: {off.error}. You can change it in Tools.</Banner>
+          : <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>)}
         {!built ? <Skeleton height={48} /> : "error" in built ? <ErrorNote error={built.error} />
           : <ViewHost key={shown?.id} spec={built.spec} onInspect={onInspect} raw={shown?.id === RAW_ID} shownRows={shownRows} />}
       </div>

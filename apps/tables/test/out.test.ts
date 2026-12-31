@@ -33,6 +33,7 @@ describe("the table as a file", () => {
     const s = tableOut(await spent(), [2, 0]);
     expect(markdown(s).split("\n").slice(0, 3)).toEqual(["| What | Date | Amount | Paid | Part |", "| --- | --- | ---: | --- | ---: |", "| Cafe \\| bar<br>next \\*day\\* |  | $3.25 |  |  |"]);
     expect(JSON.parse(json(s))).toEqual([{ What: "Cafe | bar\nnext *day*", Date: null, Amount: 3.25, Paid: null, Part: null }, { What: "Rail", Date: "2026-03-02", Amount: 1204.5, Paid: true, Part: 0.12 }]);
+    expect(JSON.parse(json(tableOut(await sheet(["WhatsApp", "Change"], [["+919876543210", "+5"]]), [0])))).toEqual([{ WhatsApp: "+919876543210", Change: 5 }]);
     expect(fields(["A", "A 2", "A", "A"])).toEqual(["A", "A 2", "A 3", "A 4"]);
   });
 });

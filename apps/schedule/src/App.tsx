@@ -27,7 +27,7 @@ import { LabelField, LabelLine, LabelTag, known as labelKnown } from "./LabelVie
 import { SHOW_ALL, labelSaid, onlySaid, paint, passes, putSaid, relabel, stillThere, type Label, type Only } from "./labels";
 import { useLabels } from "./useLabels";
 import { COMMON, HOURS_KEY, hoursOf, hoursSaid, hoursShort, reachSaid, sameHours, usualOf, worksOn, type WorkHours } from "./workHours";
-import { isWholeDays, wholeSaid } from "./wholeDays";
+import { fromTo, isWholeDays, wholeSaid } from "./wholeDays";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
@@ -337,7 +337,7 @@ const matches = (e: ScheduleEvent, q: string, label?: Label): boolean =>
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
 /** "Thursday, December 24, 10:00 – 11:00": when an event is, said in full. */
 const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
-  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${isWholeDays(v) ? wholeSaid(v) : rangeLabel(v.start, v.end, hour12)}`;
+  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${isWholeDays(v) ? wholeSaid(v) : fromTo(v, hour12)}`;
 
 /** How many events a search found, said once the typing rests. */
 function SearchSaid({ query, count, elsewhere }: { query: string; count: number; elsewhere: number }) {
@@ -3773,7 +3773,7 @@ export function App() {
               <article key={o.id} class={`card ${helps || on ? "prep " : ""}${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}${labelOf(o) ? " labelled" : ""}`} style={paint(labelOf(o))}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={kindSaid(v)}><Icon name={iconFor(v)} size={14} /></span><span class="sr-only">{kindSaid(v)}{labelOf(o) ? `, ${labelSaid(labelOf(o))}` : ""}, </span><span class="t">{v.title}</span></span>
-                  <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
+                  <span class="card-when">{dayWord(v.start, now)} · {fromTo(v, hour12)}</span>
                   <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={leaving || status === "live" ? null : leaveSaid(v, way, hour12)} bell={bellOf(o)} />
                 </button>
                 <div class="card-foot">

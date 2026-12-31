@@ -106,7 +106,7 @@ export function runMarkdown(run: Run): string {
   }
   const reply = replyText(run);
   if (reply) parts.push(`## Reply\n\n${closeOpenFence(reply)}`);
-  if (run.error) parts.push(`## Error\n\n${run.error}`);
+  if (run.error) parts.push(`## Error\n\n${redactSecrets(run.error).text}`);
   const { read } = shownSources(run);
   const cited = read.map(sourceMarkdown).filter(Boolean);
   if (cited.length) parts.push(`## Sources\n\n${cited.map((s) => `- ${s}`).join("\n")}`);

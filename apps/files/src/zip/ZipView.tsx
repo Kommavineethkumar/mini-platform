@@ -114,7 +114,9 @@ export function ZipView(p: ZipViewProps) {
     setTicked((now) => { const next = new Set(now); for (const i of which) if (all) next.delete(i); else next.add(i); return next; });
   };
   const chosen = items.filter((_, i) => ticked.has(i));
-  const stay = [...items.filter((item) => item.why).map((item) => ({ name: item.path, why: item.why ?? "" })), ...layout.left];
+  // The ones the card names already are not listed a second time under it.
+  const told = new Set(p.ended && !p.ended.undo ? p.ended.failed.map((one) => one.path) : []);
+  const stay = [...items.filter((item) => item.why).map((item) => ({ name: item.path, why: item.why ?? "" })), ...layout.left].filter((one) => !told.has(one.name));
 
   const warn = (which: readonly Item[]) => { const said = programLine(which.filter((item) => item.program).length, which.length); return said && checked ? <p class="zip-warn"><Icon name="shield" size={14} />{said}</p> : null; };
   const nameFor = (goal: Goal, which: readonly Item[]) => goal.kind === "folder" ? nextFreeName(goal.name, names, "dir") : nextFreeName((which[0]?.path ?? "").split("/").at(-1) ?? "", names);

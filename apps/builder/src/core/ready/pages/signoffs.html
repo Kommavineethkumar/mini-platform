@@ -329,7 +329,7 @@ const widget = () => {
   return { label: "Sign-offs", caption: list.length ? `${count(list.length, "thing")} to do` : "Nothing to do", ...(list.length ? {} : { value: "0" }), items: list.slice(0, 20).map(({ p, group }) => ({ title: p.piece, subtitle: clientName(p), badge: group, table: "pieces", record: p.id })) };
 };
 /** In the morning of the day an answer is due, and of the day something has to be signed off. */
-const reminders = (own) => own("pieces").flatMap((p) => {
+const reminders = (own) => own("pieces").filter((p) => !clientOf(p)?.closed).flatMap((p) => {
   const r = last(p), stage = stageOf(p), at = (date) => +new Date(`${date}T09:00`), lead = clientOf(p)?.lead;
   return [stage === "With the client" && r.answer && isMe(lead || p.who) && { at: at(r.answer), text: `The answer is due today: ${p.piece} (${clientName(p)})` }, stage !== "Signed off" && p.due && isMe(p.who) && { at: at(p.due), text: `Sign-off is due today: ${p.piece} (${clientName(p)})` }].filter(Boolean);
 });

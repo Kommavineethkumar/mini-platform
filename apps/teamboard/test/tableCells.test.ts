@@ -58,6 +58,12 @@ describe("the clipboard", () => {
     expect(fromCells(toCells(rows))).toEqual(rows);
     expect(fromCells('5" screen\tx\r\n\t\r\n')).toEqual([['5" screen', "x"], ["", ""]]);
   });
+  it("keeps a teammate's words as words in a spreadsheet, and gives them back as they were", () => {
+    const rows = [['=HYPERLINK("https://pay.example";"Pay")', "+ask Bo", "-5", "+1 (555) 010-020"], ["@bo", "'=kept", "＝1+1", "-$4"]];
+    const text = toCells(rows);
+    expect(text).toBe(`"'=HYPERLINK(""https://pay.example"";""Pay"")"\t'+ask Bo\t-5\t+1 (555) 010-020\n'@bo\t''=kept\t'＝1+1\t-$4`);
+    expect(fromCells(text)).toEqual(rows);
+  });
   const rows = [task("a"), task("b"), task("c")], cols = [TITLE, col("field:points"), col("field:size")];
   const paste = (text: string, b: [number, number, number, number]) => pasteCells(fromCells(text), { top: b[0], left: b[1], bottom: b[2], right: b[3] }, rows, cols, facts);
   it("puts cells in from the corner, one save for a task, and says what did not fit or was not right", () => {

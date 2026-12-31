@@ -1679,6 +1679,8 @@ export function App() {
     } else void restoreNow(target);
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
+  /** No other folder was asked for since `request`. The one on screen read again, which the change itself brings about, is not leaving it. */
+  const sameFolder = (request: number) => folderRequest.current === request || (pathRef.current === path && folderListing.current !== "foreground");
   const submitName = async (checkOnly: boolean) => {
     if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current || composingName.current) return;
     if (nameDialog.mode === "copy" && fileTextComposing()) {
@@ -1716,7 +1718,7 @@ export function App() {
           // The exact creation is confirmed before the optional folder and preview reads.
           try { mini.ui.toast(`Created ${created.path}`); } catch { /* Feedback must not interrupt the refresh. */ }
         }
-        if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) return;
+        if (folder !== path || !sameFolder(originalFolder) || !samePreview()) return;
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
@@ -1821,7 +1823,7 @@ export function App() {
           ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
           : `Renamed to ${renamed.path}`;
         if (sameWorkspace() && renamed.from !== renamed.path) undoLast.did({ kind: "rename", from: renamed.from, to: renamed.path }, renameNotice);
-        if (folderRequest.current !== originalFolder || !samePreview()) return;
+        if (!sameFolder(originalFolder) || !samePreview()) return;
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
         const folder = inside(path) ? moved(path) : path;

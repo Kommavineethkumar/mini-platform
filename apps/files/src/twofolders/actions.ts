@@ -9,7 +9,7 @@ import { coded, codeOf, inTurns, keepDisk, type KeepHost } from "../keepfolder/d
 import { KEPT_DIR } from "../keepfolder/keep";
 import { joinPath, parentPath } from "../policy";
 import type { FilesUndo } from "../undo";
-import { cannotCompare, comparedWords, inPathOrder, pairUp, stateText, type Compared, type FileFacts } from "./model";
+import { cannotCompare, comparedWords, inPathOrder, pairUp, pathOn, stateText, type Compared, type FileFacts } from "./model";
 
 export type IfTaken = "stop" | "number" | "replace";
 export interface PutAsk { path: string; to: string; ifTaken?: IfTaken; /** What `path` and what is at `to` were like when the person chose. */ state?: string; over?: string }
@@ -101,7 +101,7 @@ export function twoFoldersActions(host: TwoHost) {
       const [a, b] = await Promise.all([disk.scan(ctx, left, false), disk.scan(ctx, right, false)]);
       const { items, unsure } = pairUp(a, b), known = unsure.length ? await readSame(ctx) : [], had = new Set(known), fresh: string[] = [], until = Date.now() + READ_MS;
       await inTurns(unsure, (one) => one.left?.size ?? 0, async (one) => {
-        const at = [joinPath(left, one.path), joinPath(right, one.path)] as const, x = one.left ?? { size: 0, mtime: null }, y = one.right ?? { size: 0, mtime: null };
+        const at = [joinPath(left, one.path), joinPath(right, pathOn(one, "right"))] as const, x = one.left ?? { size: 0, mtime: null }, y = one.right ?? { size: 0, mtime: null };
         const key = pairKey(at[0], x, at[1], y);
         if (had.has(key)) { items.push({ ...one, state: "same", why: undefined }); return; }
         // One that can't be read is not known either: it is never called the same.

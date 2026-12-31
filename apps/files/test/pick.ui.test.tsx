@@ -215,6 +215,32 @@ it("an Undo that could not take everything back can be asked for again, for what
   expect(buttonIn(line(), "Undo the rest")).toBeNull();
 });
 
+it("picks the ones that could not be moved again, so they can be tried once more", async () => {
+  await mount(FILES);
+  for (const name of ["agenda.md", "budget.csv", "plan.md"]) await click(name, { metaKey: true });
+  const moveThem = async (title: string) => {
+    await press(buttonIn(bar(), "Move to…"));
+    await settle();
+    await press(buttonIn(modal(title), "Reports"));
+    await settle();
+    await press(buttonIn(modal(title), "Move here"));
+    await settle();
+  };
+  calls.fail.add("agenda.md"); calls.fail.add("plan.md");
+  await moveThem("Move 3 items");
+  expect(line()?.textContent).toContain("Moved 1 of 3 items to “Reports”.");
+  expect(line()?.textContent).toContain("2 were not moved");
+  await press(buttonIn(line(), "Pick them again"));
+  expect(picked()).toEqual(["agenda.md", "plan.md"]);
+  expect(document.activeElement).toBe(list());
+  expect(buttonIn(line(), "Pick them again")).toBeNull();
+  calls.fail.clear();
+  await moveThem("Move 2 items");
+  expect(on("Reports/agenda.md") && on("Reports/plan.md")).toBe(true);
+  expect(line()?.textContent).toContain("Moved 2 items to “Reports”.");
+  expect(buttonIn(line(), "Pick them again")).toBeNull();
+});
+
 it("tells Mini how a long job ended when Files is not on screen, and nothing when it is", async () => {
   await mount(FILES);
   const move = async (names: string[]) => {

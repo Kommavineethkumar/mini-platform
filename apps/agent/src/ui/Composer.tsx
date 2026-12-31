@@ -488,8 +488,8 @@ function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: st
 
 /** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
-  const q = s.budgetAsk;
-  if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const q = s.budgetAsks?.find((x) => x.runId === s.session.runId);
+  if (!q || !s.session.running || s.session.waiting) return null;
   const w = budgetWords(q, c.budgetStep());
   return (
     <div class="req" role="alertdialog" aria-label={w.label}>
@@ -1218,7 +1218,9 @@ const CANCEL_TEXT: Record<BotCancelState, string> = {
   kept: "Not sent from here; still saved as unsent:",
 };
 
-type QueuedEdit = { id: string; convId: string | undefined };
+type QueuedEdit = { id: string; convId: string | undefined; /** The message as it was when its editor opened. */ was: string };
+/** Said when a queued message left while it was being changed: the change comes too late for it, and is not thrown away. */
+const EDIT_TOO_LATE = "That message went out before your change was saved. Your changed words are in the message box.";
 
 function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText: (text: string) => void; onFinish: (text?: string) => void }) {
   const [composing, setComposing] = useState(false);
@@ -1293,7 +1295,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const beginEdit = (id: string, text: string) => {
     const convId = s.conv?.id;
     if (activeEdit.current?.id === id && activeEdit.current?.convId === convId) return;
-    const next = { id, convId };
+    const next = { id, convId, was: text };
     activeEdit.current = next;
     setEditText(text);
     setEditing(next);
@@ -1304,9 +1306,23 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
     setEditing(undefined);
     if (!text) return;
     const current = c.state;
-    if (current.conv?.id !== edit.convId || current.conv?.bot || !current.session.queue.some((q) => q.id === edit.id)) return;
+    if (current.conv?.id !== edit.convId || current.conv?.bot) return;
+    if (!current.session.queue.some((q) => q.id === edit.id)) { keepLate(edit, text); return; }
     c.updateQueuedMessage(edit.id, { text });
   };
+  const keepLate = (edit: QueuedEdit, text: string) => {
+    if (!text.trim() || text.trim() === edit.was.trim()) return;
+    c.set({ prefill: { text: text.trim(), n: (c.state.prefill?.n ?? 0) + 1 }, info: EDIT_TOO_LATE });
+  };
+  // Its turn came while it was being changed: its row goes, and what was typed goes on in the message box.
+  const editLeft = !!editing && editing.convId === s.conv?.id && !st.queue.some((q) => q.id === editing.id);
+  useEffect(() => {
+    const edit = activeEdit.current;
+    if (!editLeft || !edit || edit !== editing || c.state.conv?.id !== edit.convId) return;
+    activeEdit.current = undefined;
+    setEditing(undefined);
+    keepLate(edit, editText);
+  }, [editLeft]);
   const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
     <div class="queue" role="status">
       {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={14} color="var(--muted)" />}

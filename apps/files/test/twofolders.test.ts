@@ -47,6 +47,21 @@ describe("what differs", () => {
     expect(items).toEqual([{ path: "Empty", kind: "dir", state: "onlyLeft" }, expect.objectContaining({ path: "x", state: "differs", why: "kind" })]);
     expect(choicesFor(items[1] as DiffItem)).toEqual(["leave"]);
   });
+  it("takes names that differ only in capitals or in how an accent is written as one file, as a Mac does", async () => {
+    const f = fakeCtx({ "A/Trip/Photo.JPG": "new", "A/Trip/Cafe\u0301.md": "one", "A/Trip/more.txt": "m", "B/trip/photo.jpg": "older", "B/trip/Caf\u00e9.md": "one", "B/trip/extra.txt": "x" });
+    const set = (path: string, mtime: number) => { const at = f.files.get(path); if (at) at.mtime = mtime; };
+    set("A/Trip/Photo.JPG", 900); set("A/Trip/Cafe\u0301.md", 500);
+    const { items } = await compare(f);
+    expect(items.map((i) => [i.path, i.rightPath, i.state])).toEqual([["Trip/Cafe\u0301.md", "trip/Caf\u00e9.md", "same"], ["Trip/extra.txt", "trip/extra.txt", "onlyRight"], ["Trip/more.txt", "trip/more.txt", "onlyLeft"], ["Trip/Photo.JPG", "trip/photo.jpg", "newerLeft"]]);
+    const { result } = await match(stepsOf(items, planOf(items, "toRight", true, new Map()), "A", "B"), apiOf(f), watching());
+    expect(result.failed).toEqual([]);
+    expect(Object.fromEntries(Object.entries(seen(f)).filter(([path]) => path.startsWith("B/")))).toEqual({ "B/trip/photo.jpg": "new", "B/trip/Caf\u00e9.md": "one", "B/trip/more.txt": "m" });
+    expect((await compare(f)).items.every((i) => i.state === "same")).toBe(true);
+  });
+  it("two files on one side whose names differ only in capitals stay two files", async () => {
+    const f = fakeCtx({ "A/a.txt": "1", "A/A.txt": "22", "B/a.txt": "1", "B/B.txt": "3", "A/b.txt": "3", "A/c": "4", "A/C": "55", "B/ĉ": "6" });
+    expect(Object.fromEntries((await compare(f)).items.map((i) => [i.rightPath ? `${i.path} ${i.rightPath}` : i.path, i.state]))).toEqual({ "a.txt": "same", "A.txt": "onlyLeft", "b.txt B.txt": "same", c: "onlyLeft", C: "onlyLeft", "ĉ": "onlyRight" });
+  });
   it("refuses folders that can't be compared", async () => {
     const f = setup();
     expect(cannotCompare("A", "A")).toContain("same folder"); expect(cannotCompare("", "A")).toContain("inside"); expect(cannotCompare("A", "AB")).toBeUndefined();
@@ -134,6 +149,17 @@ describe("a job", () => {
     expect(f.files.has("B/In/old.txt")).toBe(false);
     expect((await takeBack(out.result, out.trail, watching())).failed).toEqual([]);
     expect(seen(f)).toEqual(before);
+  });
+  it("replaces what is there also when its name differs in capitals, and Undo gives it its own name back", async () => {
+    for (const verb of ["copy", "move"] as const) {
+      const f = fakeCtx({ "A/Trip/new.txt": "new", "A/Photo.JPG": "newer", "B/trip/old.txt": "old", "B/photo.jpg": "older" }), before = seen(f);
+      f.dirs.add("A"); // On a disk a folder stays when its last file leaves.
+      const out = await carry(verb, [{ path: "A/Trip", kind: "dir", size: 0, taken: "replace" }, { ...file("A/Photo.JPG"), taken: "replace" }], "B", apiOf(f), watching());
+      expect(out.result).toMatchObject({ failed: [], said: `${verb === "copy" ? "Copied" : "Moved"} 2 items to “B”. 2 were replaced; the old ones are in Trash.` });
+      expect(Object.keys(seen(f)).filter((path) => path.startsWith("B/")).map((path) => path.toLowerCase()).sort()).toEqual(["b/photo.jpg", "b/trip/new.txt"]);
+      expect((await takeBack(out.result, out.trail, watching())).failed).toEqual([]);
+      expect(seen(f)).toEqual(before);
+    }
   });
   it("never replaces a folder with something from inside it", async () => {
     const f = setup(); f.files.set("A/In/In", { content: "x", kind: "file", mtime: 100 });

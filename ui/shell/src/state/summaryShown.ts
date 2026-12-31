@@ -6,11 +6,11 @@
 // Only for what is shown: what is sent or decided (the request, its id, Tell the agent's line) never reads through this. Pure.
 
 import { askSentence, type Asked } from "./askWords";
-import { numbersMasked } from "./stainNumber";
+import { numbersMasked, turnsShown } from "./stainNumber";
 
 /** A summary, or a request's, with the app that asks by its name (./askWords.ts) and every card and routing number the shared
- *  rule finds masked. "" for none. */
+ *  rule finds masked, and a character that turns the text around it as a mark (`turnsShown`). "" for none. */
 export function summaryShown(r: string | Asked | null | undefined): string {
   const s = typeof r === "string" ? r : r && askSentence(r);
-  return typeof s === "string" && s ? numbersMasked(s) : "";
+  return typeof s === "string" && s ? turnsShown(numbersMasked(s)) : "";
 }

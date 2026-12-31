@@ -15,6 +15,7 @@ import type { OnlyMeRead } from "./shareFree";
 import { samePerson } from "./freeTime";
 import { askSaid, askWords, type Turnout } from "./replies";
 import { HOUR_PX } from "./WeekGrid";
+import { fromTo } from "./wholeDays";
 
 /** What a column holds: an event, or time its person shares as busy. */
 type EventSlot = Occurrence["value"] & { occ: Occurrence };
@@ -115,7 +116,7 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     const title = occ.private ? "Busy" : v.title;
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
-    const time = rangeLabel(v.start, v.end, hour12);
+    const time = fromTo(v, hour12);
     const who = turnout?.(occ);
     const answer = (c.me ? who?.mine : who?.people.find((p) => samePerson(p.person, c.person)))?.answer;
     // Coming is what being on the event already says.

@@ -183,11 +183,16 @@ function drawPast() {
 function openRecord(table, r) { show(table === "points" || onCall().some((s) => s.id === r.id) ? "now" : r.end > now() ? "shifts" : "past"); }
 $("new").addEventListener("click", () => addShifts());
 $("add-point").addEventListener("click", () => edit("points", { given: { who: onCall().find((s) => isMe(s.who))?.who || onCall()[0]?.who || me() }, title: "What is still open", why: "It stays here until it is done, whoever is on call." }));
+/** Where one person has the whole week, the others take their turn: whoever came after this one the time before, or else who had it longest ago. */
+function turnOf(all) {
+  const by = [...all].sort((a, b) => a.start.localeCompare(b.start)), last = by.pop(), i = by.findLastIndex((s) => same(s.who, last.who));
+  return ((i >= 0 ? by[i + 1] : by.find((s, n) => !by.slice(n + 1).some((x) => same(x.who, s.who)))) || last).who;
+}
 /** The last seven days of the plan once more, as it was planned, each a week later. A plan that is over goes on from now. */
 $("week").addEventListener("click", () => {
   const all = shifts().map((s) => ({ who: s.who, start: s.planStart || s.start, end: s.planEnd || s.end })), last = all.reduce((at, s) => (s.start > at ? s.start : at), ""), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
   const later = (s) => { let n = 7; while (on(s.end, n) <= now()) n += 7; return { who: s.who, start: on(s.start, n), end: on(s.end, n) }; };
-  const added = all.filter((s) => s.start > on(last, -7)).map((s) => add("shifts", later(s)));
+  const again = all.filter((s) => s.start > on(last, -7)), added = again.map((s) => add("shifts", { ...later(s), ...(again.length < 2 && { who: turnOf(all) }) }));
   undoToast(`${count(added.length, "shift")} added`, () => { for (const s of added) TABLES.shifts.remove(s.id); });
 });
 let minute = now();

@@ -361,7 +361,7 @@ const widget = () => {
 /** In the morning of the day something goes out, and of the last day a picture may be used. */
 const reminders = (own) => own("pieces").flatMap((p) => {
   const at = (date) => +new Date(`${date}T09:00`), x = pictureOf(p);
-  return isMe(p.who) ? [!p.done && p.day && { at: at(p.day), text: `Goes out today: ${p.piece} (${p.channel})` }, p.done && !p.down && x?.until && { at: at(x.until), text: `The last day ${x.name} may be used: ${p.piece}` }].filter(Boolean) : [];
+  return isMe(p.who) ? [!p.done && p.day && !campaignOf(p)?.done && { at: at(p.day), text: `Goes out today: ${p.piece} (${p.channel})` }, p.done && !p.down && x?.until && { at: at(x.until), text: `The last day ${x.name} may be used: ${p.piece}` }].filter(Boolean) : [];
 });
 function draw() { drawWhich(); drawWork(); drawMonth(); drawTodo(); drawPictures(); drawAll(); }
 

@@ -1,9 +1,11 @@
 // Whole days: read from words, told apart, and placed in the week's All day row.
 import { describe, expect, it } from "vitest";
 import { newDraft } from "../src/form";
+import { printedOf } from "../src/print/sheets";
 import { readStretch, readTyped } from "../src/stretch";
 import { chipsOf, opensAs, typedDraft } from "../src/typeEvent";
-import { barsOf, isWholeDays, movedDays, wholeSaid, wholeSpan } from "../src/wholeDays";
+import { addedSaid, movedSaid } from "../src/undo";
+import { barsOf, fromTo, isWholeDays, movedDays, wholeSaid, wholeSpan } from "../src/wholeDays";
 import { atMinute, dayKey, eventProblem, type Occurrence, type ScheduleEvent } from "../src/model";
 
 const NOW = new Date(2026, 11, 24, 9, 5).getTime(); // a Thursday
@@ -86,4 +88,35 @@ describe("whole days", () => {
       ["over", 0, 1, 0, true, false], ["trip", 1, 3, 1, false, false], ["late", 5, 6, 0, false, true],
     ]);
   });
+});
+
+describe("an event with hours that goes on for days", () => {
+  const at = (y: number, m: number, d: number, h: number) => new Date(y, m - 1, d, h).getTime();
+  const camp = { start: at(2026, 12, 31, 9), end: at(2027, 1, 2, 10) };
+  it("says on which day it ends, where its hours alone would read as one hour", () => {
+    expect(fromTo(camp, true)).toBe("9 AM – Sat, Jan 2, 10 AM");
+    expect(fromTo({ start: camp.start, end: at(2027, 1, 1, 9) }, false)).toBe("09:00 – Fri, Jan 1, 09:00");
+    expect(fromTo({ start: at(2026, 12, 31, 23), end: at(2027, 1, 1, 1) }, true)).toBe("11 PM – 1 AM");
+    expect(movedSaid({ start: camp.start, end: at(2027, 1, 1, 10) }, camp, false, NOW, true)).toBe("Now ends on Sat, Jan 2, 2027 at 10 AM");
+    expect(movedSaid({ start: at(2026, 12, 31, 22), end: at(2026, 12, 31, 23) }, { start: at(2026, 12, 31, 22), end: at(2027, 1, 1, 0) }, false, NOW, true)).toBe("Now ends at 12 AM");
+    expect(addedSaid(camp, NOW, true)).toBe("Added to Thu, Dec 31, 9 AM – Sat, Jan 2, 10 AM");
+  });
+  it("and on paper, on each of its days", () => {
+    const host = { id: "me", name: "Ravi" }, value: ScheduleEvent = { title: "Camp", kind: "meeting", host, attendees: [], ...camp };
+    const { sheets } = printedOf({ range: "week", at: camp.start, layout: "list", size: "a4", grey: false, notes: false, events: [{ id: "a", private: false, readOnly: false, value }], away: [], now: NOW, hour12: true, weekStart: 1, place: "Acme" });
+    const said = sheets.flatMap((s) => s.ops).flatMap((o) => (o.k === "text" ? [o.s] : [])).join(" ");
+    expect(said).toContain("9 AM – Sat, Jan 2, 10 AM Camp");
+    expect(said).toContain("Goes on all day Camp");
+    expect(said).toContain("Until 10 AM Camp");
+  });
+});
+
+it.each([
+  ["Goa 31/12 - 2/1", true, "Goa 2026-12-31 2027-01-02 none"], ["Goa 12/31 to 1/2", false, "Goa 2026-12-31 2027-01-02 none"], ["Goa 30/12/2026 - 2/1/2027", true, "Goa 2026-12-30 2027-01-02 none"],
+  ["Swim every Tue 2pm 12/1 - 16/3", true, "Swim 2027-01-12 - weekly 2027-03-16"],
+  // Two dates that are no stretch of days are read as before.
+  ["Goa 1/2 - 3/4", true, "Goa 3/4 2027-02-01 - none"],
+])("two dates in figures, over New Year, are the days from one to the other: %s", (line, dayFirst, is) => {
+  const t = readTyped(line, { now: new Date(2026, 11, 31, 14, 23).getTime(), weekStart: 1, names: [], dayFirst, several: true });
+  expect([t.title, dayKey(t.day ?? 0), t.last === undefined ? "-" : dayKey(t.last), t.repeat, t.until].join(" ").trim()).toBe(is);
 });

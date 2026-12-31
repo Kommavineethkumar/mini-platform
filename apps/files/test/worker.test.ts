@@ -546,6 +546,22 @@ describe("Files actions", () => {
       expect(files.has("dir/x.txt")).toBe(true);
       expect([...files.keys()].some((k) => k.startsWith(".rename-"))).toBe(false);
     });
+    it("renames a name whose accents are written the other way, on a disk that takes both ways for one name", async () => {
+      const apart = "Re\u0301sume\u0301.txt", whole = "R\u00e9sum\u00e9.txt";
+      const { ctx, files } = fakeCtx({ [`docs/${apart}`]: "mine", "docs/caf\u00e9.txt": "another" });
+      const cap = ctx.cap.bind(ctx), fold = (path: string) => path.normalize("NFC").toLowerCase();
+      // As a Mac's disk has it: any way to write the name finds the file.
+      ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+        const { path, to } = (args ?? {}) as { path: string; to?: string };
+        const on = (asked: string) => [...files.keys()].find((k) => fold(asked).endsWith(`/${fold(k)}`));
+        if (capability === "host.fs" && op === "stat" && on(path)) return cap<T>(capability, op, { path: on(path) });
+        if (capability === "host.fs" && op === "rename" && to && on(to)) throw Object.assign(new Error("something already exists at the destination"), { code: "conflict" });
+        return cap<T>(capability, op, args);
+      };
+      await expect(worker["files.rename.v1"]({ path: `docs/${apart}`, name: whole.toLowerCase() }, ctx)).resolves.toMatchObject({ path: `docs/${whole.toLowerCase()}` });
+      expect([...files.keys()].sort()).toEqual(["docs/caf\u00e9.txt", `docs/${whole.toLowerCase()}`].sort());
+      await expect(worker["files.rename.v1"]({ path: `docs/${whole.toLowerCase()}`, name: "CAFE\u0301.txt" }, ctx)).rejects.toThrow(/already exists/);
+    });
     it.each([false, true])("reports the recovery name only if rollback also fails (destination taken: %s)", async occupied => {
       const { ctx, files, flags, calls } = fakeCtx({ "docs/a.txt": "Original content" });
       flags.caseInsensitive = true;

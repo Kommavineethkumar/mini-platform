@@ -61,6 +61,50 @@ describe("saving", () => {
     expect(host.text("a.csv")).toBe(CSV);
   });
 
+  it("saves and keeps an added row again that Undo brings back after a save without it", async () => {
+    await desk.open("a.csv");
+    desk.typeAll([{ row: 3, col: 0, text: "lime" }, { row: 3, col: 1, text: "4" }]);
+    await desk.removeRows([3]);
+    desk.type(0, 0, "plum");
+    await desk.save();
+    await desk.undo(); await desk.undo();
+    expect([cell(3, 0), left()]).toEqual(["lime", 2]);
+    desk.type(0, 0, "plum");
+    expect(left()).toBe(1);
+    desk.flush();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([cell(3, 0), cell(3, 1), left()]).toEqual(["lime", "4", 2]);
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe(`${CSV.replace("pear", "plum")}lime,4\n`);
+  });
+
+  it("keeps every cell of a column that Undo brings back after a save without it", async () => {
+    await desk.open("a.csv");
+    await desk.addColumn();
+    desk.typeAll([{ row: 0, col: 2, text: "ripe" }, { row: 3, col: 0, text: "lime" }, { row: 3, col: 1, text: "4" }]);
+    await desk.removeColumn(2); await desk.removeColumn(1);
+    await desk.save();
+    expect(host.text("a.csv")).toBe("Item\npear\nfig\napple\nlime\n");
+    await desk.undo(); await desk.undo();
+    const all = () => [0, 3].map((r) => [cell(r, 0), cell(r, 1), cell(r, 2)]), then = [["pear", "10", "ripe"], ["lime", "4", ""]];
+    expect(all()).toEqual(then);
+    desk.flush();
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(all()).toEqual(then);
+  });
+
+  it("shows no row that is not there when a new name is taken back in a table without rows", async () => {
+    host.put("a.csv", "Item,Cost\n");
+    await desk.open("a.csv");
+    await desk.renameColumn(1, "Price");
+    await desk.undo();
+    expect([desk.view()?.shown.columns[1].name, desk.view()?.rows]).toEqual(["Cost", []]);
+  });
+
   it("adds a row at the end, and writes no row that was left empty", async () => {
     await desk.open("a.csv");
     expect(desk.addRow()).toBe(3);
@@ -224,6 +268,45 @@ describe("changes not saved yet", () => {
     desk = fresh();
     await desk.open("a.csv");
     expect(desk.front?.notice).toEqual({ kind: "back", cells: 1 });
+  });
+
+  it("go on waiting when the file changes once more, and with those typed since", async () => {
+    await desk.open("a.csv");
+    desk.typeAll([{ row: 0, col: 0, text: "plum" }, { row: 1, col: 0, text: "date" }, { row: 3, col: 0, text: "lime" }]);
+    desk.close();
+    await settle();
+    host.put("a.csv", `${CSV}kiwi,3\n`);
+    desk = fresh();
+    await desk.open("a.csv");
+    // Another app saves it again while the line about them is on screen.
+    host.put("a.csv", `${CSV}kiwi,4\n`);
+    await desk.look();
+    expect([cell(3, 1), desk.front?.notice]).toEqual(["4", { kind: "aside", cells: 3 }]);
+    // And once more, with something typed in between.
+    desk.typeAll([{ row: 1, col: 0, text: "sloe" }, { row: 4, col: 0, text: "leek" }]);
+    await settle();
+    host.put("a.csv", `${CSV}kiwi,5\n`);
+    desk.flush();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 4 });
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 4 });
+    await desk.putBack();
+    expect([0, 1, 3, 4, 5].map((r) => cell(r, 0))).toEqual(["plum", "sloe", "kiwi", "leek", "lime"]);
+  });
+
+  it("are no longer asked about when the file is as it was again", async () => {
+    await desk.open("a.csv");
+    desk.type(0, 0, "plum");
+    host.put("a.csv", `${CSV}kiwi,3\n`);
+    await desk.look();
+    expect(desk.front?.notice).toEqual({ kind: "changed" });
+    host.put("a.csv", CSV);
+    await desk.look();
+    expect([desk.front?.notice, left()]).toEqual([null, 1]);
   });
 
   it("are asked about before closing when they are too many to keep", async () => {

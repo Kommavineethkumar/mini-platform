@@ -12,31 +12,56 @@ export function textOf(bytes: Uint8Array): string {
   try { return decodeText(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
-/** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
+/**
+ * The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes, and may stand after a space. A quote
+ * that is never closed is a letter like any other: read as the beginning of a field, it would hold every row that follows.
+ */
 export function csvFields(text: string, separator: string): string[][] {
   const out: string[][] = [];
-  let row: string[] = [], field = "", quoted = false, i = 0;
+  let row: string[] = [], field = "", quoted = false, i = 0, opened = 0, before = "";
+  // An old Mac ends its lines with "\r" alone.
+  const mac = !text.includes("\n");
   const endRow = () => { row.push(field); field = ""; if (row.length > 1 || row[0]) out.push(row); row = []; };
-  for (; i < text.length; i++) {
+  for (; i <= text.length; i++) {
+    if (i === text.length) {
+      if (!quoted) break;
+      i = opened;
+      field = `${before}"`;
+      quoted = false;
+      continue;
+    }
     const c = text[i];
     if (quoted) {
       if (c !== '"') field += c;
       else if (text[i + 1] === '"') { field += '"'; i++; }
       else quoted = false;
-    } else if (c === '"' && field === "") quoted = true;
+    } else if (c === '"' && field.length < 9 && !field.trim()) { quoted = true; opened = i; before = field; field = ""; }
     else if (c === separator) { row.push(field); field = ""; }
-    else if (c === "\n") endRow();
+    else if (c === "\n" || (mac && c === "\r")) endRow();
     else if (c !== "\r" || text[i + 1] !== "\n") field += c;
   }
   if (field || row.length) endRow();
   return out;
 }
 
-/** The separator the first line uses most, outside quotes: a comma, a semicolon or a tab. */
+/** The separator the first line uses most, outside quotes: a comma, a semicolon or a tab. A name in quotes may hold a line break. */
 export function separatorOf(text: string): string {
-  const line = (text.split(/\r?\n/, 1)[0] ?? "").replace(/"[^"]*"/g, "");
-  const count = (s: string) => line.split(s).length;
-  return [",", ";", "\t"].reduce((best, s) => (count(s) > count(best) ? s : best));
+  const counts = new Map([",", ";", "\t"].map((s) => [s, 0]));
+  let end = text.search(/[\r\n]/), blank = true;
+  if (end < 0) end = text.length;
+  for (let i = 0; i < end; i++) {
+    const c = text[i], n = counts.get(c);
+    if (n !== undefined) { counts.set(c, n + 1); blank = true; continue; }
+    const opens = c === '"' && blank;
+    if (c !== " ") blank = false;
+    if (!opens) continue;
+    const close = text.indexOf('"', i + 1);
+    if (close < 0) continue;
+    // The line goes on after the quote.
+    if (close >= end) for (end = close; end < text.length && text[end] !== "\n" && text[end] !== "\r";) end++;
+    i = close;
+  }
+  return [...counts].reduce((best, s) => (s[1] > best[1] ? s : best))[0];
 }
 
 // "007", "+44 20" and "1e5" stay text: they are codes and phone numbers far more often than amounts. So does what a number can't hold.
@@ -73,10 +98,9 @@ function readDecimalCommas(rows: Record<string, unknown>[], lines: readonly stri
 
 /** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
 export function parseCsv(source: string): Record<string, unknown>[] {
-  // Excel's own way to name the separator, in a line before the first.
-  const named = /^\uFEFF?"?sep=(.)"?(?:\r\n|\r|\n)/i.exec(source);
-  const text = named ? source.slice(named[0].length) : source.replace(/^\uFEFF/, "");
-  const separator = named?.[1] ?? separatorOf(text);
+  // Excel reads, and other programs write for it, a first line that only names the separator: "sep=;".
+  const named = /^\uFEFF?"?sep=([,;\t])"?(?:\r\n?|\n)/i.exec(source);
+  const text = named ? source.slice(named[0].length) : source.replace(/^\uFEFF/, ""), separator = named?.[1] ?? separatorOf(text);
   return records(csvFields(text, separator), separator);
 }
 
@@ -99,6 +123,22 @@ function records([head = [], ...lines]: string[][], separator = ","): Record<str
 /** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
 const CODE = /[;{}(,]\s*$|=>|^\s*\/\//;
 
+/**
+ * What a JSON text holds. An id of 16 digits or more is more than a number can hold, and its last digits would be made up: it is kept
+ * as text, as in a CSV. Throws like JSON.parse.
+ */
+function parseJson(text: string): unknown {
+  const value = JSON.parse(text) as unknown;
+  if (!/\d{16}/.test(text)) return value;
+  let long = false;
+  const kept = text.replace(/"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (part) => {
+    if (!/^-?\d{16,}$/.test(part) || Number.isSafeInteger(Number(part))) return part;
+    long = true;
+    return `"${part}"`;
+  });
+  return long ? JSON.parse(kept) : value;
+}
+
 const JSON_RECORDS = /^\uFEFF?\s*\[\s*\{/;
 /** The end of a script that a value completes: an operator, an open bracket, "return". Not a finished "i++". */
 const WAITING = /(?:[=([{,:?&|<>!*/%~]|(?<!\+)\+|(?<!-)-|\b(?:return|of|in|yield|await|default))\s*$/;
@@ -106,7 +146,7 @@ const WAITING = /(?:[=([{,:?&|<>!*/%~]|(?<!\+)\+|(?<!-)-|\b(?:return|of|in|yield
 /** A JSON list that holds records and nothing else, or null: a list written as code (names without quotes) stays a script. */
 function jsonRecords(text: string): Record<string, unknown>[] | null {
   try {
-    const rows = JSON.parse(text.replace(/^\uFEFF/, "")) as unknown[];
+    const rows = parseJson(text.replace(/^\uFEFF/, "")) as unknown[];
     return rows.every((r) => !!r && typeof r === "object" && !Array.isArray(r)) && rows.some((r) => Object.keys(r as object).length) ? (rows as Record<string, unknown>[]) : null;
   } catch { return null; }
 }
@@ -161,16 +201,21 @@ export function readData(name: string, text: string): unknown {
   if (!body.trim()) throw new Error("The file is empty.");
   if (OTHER_SHEETS.has(kind ?? "")) throw new Error("Play can’t read this kind of spreadsheet. Save it as .xlsx or CSV and open that, or copy its cells and paste them here.");
   if (!isText(body)) throw new Error("It is not a text file. Play opens CSV, Excel, JSON and text files.");
-  if (kind === "json") { try { return JSON.parse(body); } catch { throw new Error("The file is not valid JSON."); } }
-  if (kind === "jsonl" || kind === "ndjson") {
-    return body.split(/\r?\n/).flatMap((line, i) => {
-      if (!line.trim()) return [];
-      try { return [JSON.parse(line) as unknown]; } catch { throw new Error(`Line ${i + 1} is not valid JSON.`); }
-    });
+  if (kind === "json") {
+    try { return parseJson(body); } catch { /* it may be a value on each line */ }
+    try { const values = jsonLines(body); if (values.length > 1) return values; } catch { /* nor is it that */ }
+    throw new Error("The file is not valid JSON.");
   }
+  if (kind === "jsonl" || kind === "ndjson") return jsonLines(body);
   if (kind === "txt") return body;
   return parseCsv(body);
 }
+
+/** A JSON value on each line, as many programs export a list, whatever they call the file. */
+const jsonLines = (body: string): unknown[] => body.split(/\r?\n/).flatMap((line, i) => {
+  if (!line.trim()) return [];
+  try { return [parseJson(line)]; } catch { throw new Error(`Line ${i + 1} is not valid JSON.`); }
+});
 
 /** Whether the name is of a workbook, which @mini/bring/sheet turns into CSV text first. */
 export const isWorkbook = (name: string): boolean => /\.xls[xmb]?$/i.test(name);

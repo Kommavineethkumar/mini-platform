@@ -72,7 +72,9 @@ describe("session state transitions", () => {
       const f = fake();
       await f.call("focus.session.start.v1", { minutes: 25 });
       await f.call("focus.session.pause.v1");
-      await expect(f.call("focus.session.pause.v1")).rejects.toThrow("Cannot pause this block");
+      await expect(f.call("focus.session.pause.v1")).rejects.toThrow("The focus block is already paused.");
+      // Nor does another start: the one that waits is easily forgotten, so it is named for what it is.
+      await expect(f.call("focus.session.start.v1", { minutes: 25 })).rejects.toMatchObject({ code: "conflict", message: "A focus block is paused. Resume it or finish it first." });
     });
   });
   it("cancelling twice reports no active block", async () => {
@@ -186,6 +188,23 @@ describe("aggregate digest", () => {
     expect(week.streakDays).toBe(75);
     expect(week.totals.completed).toBe(7);
     expect(day.streakDays).toBe(75);
+  });
+  it("a streak goes on past the 200 blocks Focus keeps, and a day without one still ends it", async () => {
+    await withTime(async () => {
+      const f = fake(), streak = async () => (await f.call("focus.session.digest.v1", { days: 7 })).streakDays;
+      const work = async (days: number, from: Date) => {
+        for (let i = 0; i < days; i++) for (let n = 0; n < 8; n++) {
+          vi.setSystemTime(new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, 9 + n));
+          await finishBlock(f, 25);
+        }
+      };
+      await work(60, new Date(2026, 10, 20)); // to 18 January, over New Year
+      expect(await streak()).toBe(60);
+      vi.setSystemTime(new Date(2027, 0, 19, 8));
+      expect(await streak()).toBe(60);
+      await work(40, new Date(2027, 0, 20)); // the 19th had none
+      expect(await streak()).toBe(40);
+    });
   });
   it("counts the day the clocks went forward when the summary is read just after midnight", async () => {
     const prior = process.env.TZ;

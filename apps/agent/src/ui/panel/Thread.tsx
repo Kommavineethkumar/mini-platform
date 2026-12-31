@@ -10,7 +10,7 @@ import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { OtherModel, WaitWords } from "../run/ModelDown";
 import { onToNew, useScrollStop } from "../keyFocus";
-import { runFailure } from "../runFailure";
+import { noAnswer, runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
 import { lazyModule } from "../lazy";
 import { AppsUsed } from "../AppsUsed";
@@ -396,6 +396,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       <PutBack c={c} run={run} showSources />
       {needs}
       {run.status === "running" && run.modelWait && <div class="pn-wait muted"><WaitWords wait={run.modelWait} c={c} /></div>}
+      {!live && noAnswer(run) && <div class="pn-wait muted">{noAnswer(run)}</div>}
       {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailure(run)?.text ?? run.error}</div>}
       <OtherModel run={run} c={c} />
     </div>

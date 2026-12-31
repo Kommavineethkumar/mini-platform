@@ -136,6 +136,9 @@ export function usePicking(host: PickHost): Picking {
     const beside = jobs.shownBeside.current, running = jobs.running?.tag && jobs.running.tag === beside ? undefined : jobs.running;
     const result = jobs.ended && ownerOn(jobs.ended.owner) && !(jobs.ended.tag && jobs.ended.tag === beside) ? jobs.ended.result : undefined;
     if (!on && !running && !result) return summary;
+    // What did not work can be tried again without looking for each of them in the list.
+    const missed = on && !active && jobs.ended?.owner === PICK_KEY && result && !result.undo ? result.failed.map((f) => f.path) : [];
+    const again = missed.length && host.shown.some((row) => missed.includes(row.path)) ? () => { picks.these(missed); host.focusList(); } : undefined;
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
@@ -146,7 +149,7 @@ export function usePicking(host: PickHost): Picking {
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";
     return <>
       <span class="sr-only" role="status">{said}</span>
-      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onShow={jobs.ended?.show} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
+      {result && !running && <JobLine job={result} busy={busy} onUndo={undo} onShow={jobs.ended?.show} onPick={again} onDismiss={() => { jobs.dismiss(); host.focusList(); }} />}
       {state}
     </>;
   };

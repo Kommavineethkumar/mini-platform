@@ -31,7 +31,7 @@ function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-/** Does this value read as a secret by its shape: a card number, a signed token, a well-known key prefix, a long random string? */
+/** Does this value read as a secret by its shape: a card number, a signed token, a well-known key prefix, a sign-in header, an address with a password in it, a long random string? */
 export function looksSecret(v: unknown): boolean {
   if (typeof v === "number") return Number.isInteger(v) && looksSecret(String(v));
   if (typeof v !== "string") return false;
@@ -39,6 +39,7 @@ export function looksSecret(v: unknown): boolean {
   const digits = s.replace(/[\s-]/g, "");
   if (/^\d{13,19}$/.test(digits) && /^[\d\s-]+$/.test(s) && luhn(digits)) return true;
   if (/^eyJ[\w-]+\.[\w-]+\./.test(s)) return true;
+  if (/^gl(?:pat|dt|rt)-[\w-]{16,}$|^(?:bearer|basic)\s+(?=\S*\d)\S{12,}$|-----BEGIN [A-Z ]*PRIVATE KEY|^[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:[^\s/@]+@/i.test(s)) return true;
   if (/^(sk|pk|rk)[-_](live|test)?[-_]?[\w]{16,}$|^gh[pousr]_\w{20,}$|^xox[abprs]-[\w-]{10,}$|^AKIA[0-9A-Z]{16}$/.test(s)) return true;
   return s.length >= 32 && !/\s/.test(s) && /^[\w+/=-]+$/.test(s) && /\d/.test(s) && /[a-z]/.test(s) && /[A-Z]/.test(s);
 }

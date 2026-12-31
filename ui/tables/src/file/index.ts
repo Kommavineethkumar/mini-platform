@@ -13,7 +13,7 @@ export { cellsOf, type Changed, countFilled, type Filled, withCells, withChanges
 export { type Making, newTable, pastedTable } from "./made";
 export { countRows, cut, put, rowsIn, runsOf, within } from "./runs";
 export { asNumber } from "./typed";
-export { localDayFirst, readWhen } from "./values";
+export { localDayFirst, onlyWritten, readWhen } from "./values";
 export { Work } from "./work";
 export { csvBytes, holdsAnything, plainCell, type Written, xlsxBytes } from "./write";
 

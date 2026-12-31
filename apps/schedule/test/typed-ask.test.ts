@@ -28,6 +28,8 @@ describe("eventFromLine", () => {
   it("says what is missing instead of guessing it", () => {
     expect(refused("   ")).toMatch(/Type what and when/);
     expect(refused("Lunch with Sam")).toMatch(/Add a time/);
+    // Another day than today, in words that name none: it is not put on today.
+    for (const line of ["Lunch next week 1pm", "Trip Mar 2-5 3pm", "Dentist in a fortnight 3pm", "Rent the 5th 9am"]) expect(refused(line), line).toMatch(/That day could not be read/);
     expect(refused("Lunch tomorrow")).toMatch(/Add a time/);
     expect(refused("Dentist 5/3 10:00")).toBe("Write the day with its month in words, like 5 March.");
     // It would repeat for good, with the end only in its name.

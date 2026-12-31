@@ -156,6 +156,14 @@ describe("what is different between two lists", () => {
     expect([c.shared, c.onlyMine, c.onlyTheirs, c.counts]).toEqual([[key, { mine: 1, theirs: 1 }], [], [], [0, 1]]);
   });
 
+  it("tells which line of an order is gone, and which one changed", async () => {
+    const a = await csv(lines("Order,Item,Qty", "1,Tea,5", "1,Jam,6", "1,Oil,7", "2,Tea,1")), b = await csv(lines("Order,Item,Qty", "1,Jam,6", "1,Oil,8", "2,Tea,1"));
+    const c = await compareTables(a, b, { mine: 0, theirs: 0 });
+    expect([[...c.mine], [...c.theirs], [...c.changed.mine], [...c.changed.theirs], c.counts]).toEqual([[0], [], [2], [1], [0, 0, 1]]);
+    const d = await compareTables(b, a, { mine: 0, theirs: 0 });
+    expect([[...d.mine], [...d.theirs], [...d.changed.mine], [...d.changed.theirs]]).toEqual([[], [0], [1], [2]]);
+  });
+
   it("pairs columns by name in any order, two of one name as they stand", async () => {
     const a = await csv(lines("Order Date,Note,Note", "x,y,z")), b = await csv(lines("Note,note,order_date", "x,y,z"));
     expect(sharedColumns(a, b).shared).toEqual([{ mine: 0, theirs: 2 }, { mine: 1, theirs: 0 }, { mine: 2, theirs: 1 }]);

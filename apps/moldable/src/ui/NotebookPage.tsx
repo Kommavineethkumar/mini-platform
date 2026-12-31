@@ -72,7 +72,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   // What teammates wrote runs in a workbench of its own, so it never meets the person's Play, examples or views.
   const session = useMemo(() => (shared && services.team ? services.team.session() : services.session), [services, page.id]);
   const examples = useExamples(session);
-  const { runs, run, runPage } = useSnippetRuns(session);
+  const { runs, run, runPage, stop } = useSnippetRuns(session);
   const pins = useTeamPins(shared && services.team), pinned = pins?.book;
   const [pinning, setPinning] = useState<{ part: string; run: DoneRun }>();
   // What came of the last "Run page", until it is shared or run again, and the one the dialog to share it is open for.
@@ -327,7 +327,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
           const question = asked.questions.get(s.id), ranHere = runs[s.id];
           const change = showing && book ? news.find((c) => c.id === s.id) : undefined;
           return <SnippetView key={s.id} snippet={s} index={i} count={page.snippets.length} run={runs[s.id]} examples={examples.filter((e) => e.origin === s.id)}
-            onRun={() => void run(s, page.snippets)}
+            onRun={() => void run(s, page.snippets)} onStop={() => { focusAfter(() => part(s.id)); stop(s.id); }}
             asks={question && { id: s.id, owner: services.team ?? services.session, question, source: s.source, problem: asked.problems.get(s.id), last: book?.last(page.id, s.id), onAnswer: edits ? (source, over) => saveAnswer(s.id, source, over) : undefined }}
             answers={asked.questions.size > 0 || ranHere?.used.size ? { older: ranHere ? olderSaid(ranHere.used, asked) : "", missing: ranHere ? missingSaid(ranHere.used, asked) : "", given: pinned?.of(page.id, s.id).some((x) => x.given) ? answersMark(usedBy(s, page.snippets, asked)) : undefined } : undefined}
             session={session} onInspect={inspect} onOpenTitle={onOpenTitle}

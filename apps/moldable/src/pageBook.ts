@@ -34,8 +34,11 @@ export class PageBook {
   /** Pages whose last save did not go through. */
   private failed = new Set<string>();
 
-  /** `onUnsaved`: which pages here are newer than what is stored, because a save did not go through. Told when that changes. */
-  constructor(private store: Store, private onChange: (pages: Page[]) => void, private onUnsaved?: (pages: Page[]) => void) {}
+  /**
+   * `onUnsaved`: which pages here are newer than what is stored, because a save did not go through. Told when that changes.
+   * `onKept`: a page that could not be deleted, which is shown again.
+   */
+  constructor(private store: Store, private onChange: (pages: Page[]) => void, private onUnsaved?: (pages: Page[]) => void, private onKept?: (page: Page) => void) {}
 
   private tell(id: string, ok: boolean): void {
     if (ok ? !this.failed.delete(id) : this.failed.has(id)) return;
@@ -116,15 +119,19 @@ export class PageBook {
     bump(this.edits, id);
     this.gone.add(id);
     this.waiting.delete(id);
+    const page = this.pages?.find((p) => p.id === id);
     this.set((this.pages ?? []).filter((p) => p.id !== id));
     this.tell(id, true);
     // A save already on its way would bring the page back: delete after it.
     void (async () => {
       await this.saving.get(id);
       this.waiting.delete(id);
-      try { await deletePage(this.store, id); } catch { /* still stored: the read below shows it again */ }
+      let kept = false;
+      try { await deletePage(this.store, id); } catch { kept = true; }
       this.gone.delete(id);
-      void this.reread(id);
+      // One that is still stored shows again.
+      await this.reread(id);
+      if (kept && page && this.has(id)) this.onKept?.(page);
     })();
   }
 

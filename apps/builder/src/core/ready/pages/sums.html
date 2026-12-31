@@ -240,6 +240,7 @@ function wayTo(q) {
   if (q.op === TIMES) {
     const [s, b] = q.a <= q.b ? [q.a, q.b] : [q.b, q.a];
     if (s === 1) return "One times a number is the number itself.";
+    if (b % 10 === 0 && b > 12) return `${s} ${TIMES} ${b / 10} is ${s * b / 10}, and ten times that is ${r}.`;
     if (b > 12) return `${s} ${TIMES} ${b - b % 10} is ${s * (b - b % 10)}, and ${s} ${TIMES} ${b % 10} is ${s * (b % 10)}.`;
     if (b === 10) return `Ten times ${s} is ${s} with a nought after it.`;
     if (b === 9) return `${s} ${TIMES} 10 is ${s * 10}, and ${s} less is ${r}.`;

@@ -1,5 +1,5 @@
 // Keys that look like they hold a secret. Values under these keys are never shown or exported.
-export const SECRET_KEY = /pass(word)?|secret|token|api[-_]?key|otp|totp|private[-_]?key|credential/i;
+export const SECRET_KEY = /pass(word)?|secret|token|api[-_]?key|otp|totp|private[-_]?key|credential|^(?:proxy-)?authorization$|^(?:set-)?cookie$/i;
 
 export function redactSecrets<T>(value: T, depth = 0): T {
   if (depth > 8 || value === null || typeof value !== "object") return value;

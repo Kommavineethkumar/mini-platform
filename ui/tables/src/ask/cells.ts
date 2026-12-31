@@ -2,8 +2,10 @@
 // their order. Pressing a word of the sentence asks again and again of the same cells, so the second answer costs very little.
 import type { Sheet } from "../types";
 
+// A file from a Mac may hold "á" as an "a" with a mark behind it. It looks the same and is the same.
+const APART = /[\u0300-\u036f\u3099\u309a\u1161-\u11ff]/, composed = (s: string): string => (APART.test(s) ? s.normalize("NFC") : s);
 /** Two cells read the same whatever the case and the space around them. */
-export const fold = (s: string): string => s.trim().toLowerCase();
+export const fold = (s: string): string => composed(s.trim()).toLowerCase();
 
 export const NUMBER = 0, EMPTY = 1, OTHER = 2;
 export interface Keys {
@@ -66,7 +68,7 @@ export function wordsOf(sheet: Sheet, col: number): Words {
   // Few words are written in more than one way, so only those that are have their ways counted.
   const ways = new Map<number, Map<string, number>>();
   for (let r = 0; r < n; r++) {
-    const raw = sheet.text(r, col).trim(), f = raw.toLowerCase();
+    const raw = composed(sheet.text(r, col).trim()), f = raw.toLowerCase();
     let c = known.get(f);
     if (c === undefined) { c = folds.length; known.set(f, c); folds.push(f); labels.push(raw); counts.push(0); }
     else if (labels[c] !== raw) {
@@ -184,7 +186,7 @@ export function hayOf(sheet: Sheet): string[] {
   for (let r = 0; r < sheet.rows; r++) {
     let line = "";
     for (let c = 0; c < width; c++) line += c ? `\n${sheet.text(r, c)}` : sheet.text(r, c);
-    hay[r] = line.toLowerCase();
+    hay[r] = composed(line).toLowerCase();
   }
   k.hay = hay;
   return hay;

@@ -49,7 +49,7 @@ export function pastedTable(lines: readonly (readonly string[])[]): (Making & { 
   const peeks = rows.slice(0, LOOKED_AT).map((r) => r.map(peekText));
   const { at } = findHeading((r, c) => peeks[r]?.[c] ?? { text: "", kind: "" }, peeks.length, cols.length, (r) => r);
   // A plain list of words has no names: its first word is one of them. Nothing that was copied may go missing but one title.
-  const names = cols.length < 2 && peeks.every((r) => r[0]?.kind !== "number" && r[0]?.kind !== "date") ? -1 : at, title = names === 1 ? rows[0]?.find((c) => c) : undefined;
+  const names = cols.length < 2 && peeks.every((r) => r[0]?.kind !== "number" && r[0]?.kind !== "date") ? -1 : at, title = names === 1 ? rows[0]?.filter((c) => c.trim()).join(" ") : undefined;
   if (names > 1 || names < 0) return { columns: cols.map(() => ""), rows };
   return { columns: rows[names] ?? [], rows: rows.slice(names + 1), ...(title ? { title } : {}) };
 }

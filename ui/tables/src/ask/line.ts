@@ -1,6 +1,7 @@
 // A typed question on its way to being understood: a line of small marks. A word stays a word until something of the table is
 // found in it, and is then a mark that points there: C1 a column, V2 a value, N3 a number, T4 a time, Q5 words in quotation
 // marks, D6 days of the week. What has been understood becomes ";" (or "F" for a condition), so what is left at the end is what was not.
+import { fold } from "./cells";
 import type { Span } from "./time";
 
 export interface Hit { col: number; value: string }
@@ -15,7 +16,7 @@ export type Ref =
 const MARK = { col: "C", value: "V", number: "N", time: "T", quote: "Q", days: "D" } as const;
 
 /** A name or a value as plain words: lower case, no apostrophes, nothing but letters and digits. */
-export const plain = (s: string): string[] => s.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const plain = (s: string): string[] => fold(s).replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 export class Line {
   marks: string[] = [];
@@ -86,7 +87,7 @@ export const LONGEST = 500;
 
 export function lineOf(words: string, dateOf: (y: number, m: number, d: number) => Span | null, count: ReadonlyMap<string, number>): Line {
   const line = new Line();
-  for (const m of words.slice(0, LONGEST).matchAll(TOKEN)) {
+  for (const m of words.slice(0, LONGEST).normalize("NFC").matchAll(TOKEN)) {
     const g = m.groups ?? {}, raw = m[0].trim();
     if (g.q1 !== undefined || g.q2 !== undefined) { const text = (g.q1 ?? g.q2).trim(); if (text) line.push(line.mark({ is: "quote", text }), raw); continue; }
     if (g.iso || g.dmy) {

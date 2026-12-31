@@ -138,8 +138,8 @@ legend { padding: 0 0 7px; font-size: 13px; color: var(--muted); }
 <script>
 const $ = (id) => document.getElementById(id);
 const VIEWS = ["costs", "even", "people"];
-const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
-const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "UAH", "TRY", "INR", "PKR", "BDT", "LKR", "JPY", "CNY", "KRW", "TWD", "SGD", "HKD", "MYR", "THB", "VND", "PHP", "IDR", "AED", "SAR", "QAR", "KWD", "BHD", "OMR", "JOD", "ILS", "EGP", "MAD", "TND", "BRL", "MXN", "ARS", "CLP", "COP", "PEN", "NGN", "GHS", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", HU: "HUF", RO: "RON", TR: "TRY", IS: "ISK", UA: "UAH", PK: "PKR", BD: "BDT", LK: "LKR", TW: "TWD", HK: "HKD", MY: "MYR", TH: "THB", VN: "VND", PH: "PHP", ID: "IDR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD", OM: "OMR", JO: "JOD", IL: "ILS", EG: "EGP", MA: "MAD", TN: "TND", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", NG: "NGN", GH: "GHS", KE: "KES" };
 const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
@@ -198,6 +198,8 @@ function payments(g) {
 const spent = (g) => g.costs.filter((c) => !c.back).reduce((n, c) => n + c.amount, 0);
 /** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
 const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
+/** A number in a field, with the sign before the cents that is read back here. */
+const inField = (n) => ((1.5).toLocaleString().includes(",") ? String(n).replace(".", ",") : String(n));
 function read(text) {
   let t = String(text).replace(/[^\d.,-]/g, "");
   if (THOUSANDS.test(t)) t = t.replace(/[.,]/g, "");
@@ -295,16 +297,21 @@ function clearForm() {
   for (const f of [$("what"), $("amount")]) f.removeAttribute("aria-invalid");
   drawPicks(g.people.some((p) => last && p.id === last.by) ? last.by : g.people[0] && g.people[0].id, g.people.map((p) => p.id));
 }
+/** The people or their names are others now. A cost that is being written stays, and is for `more` too. */
+function newFaces(more = []) {
+  if (!$("what").value.trim() && !$("amount").value.trim()) clearForm();
+  else drawPicks(picked("by")[0] || (now().people[0] || {}).id, [...picked("for"), ...more]);
+}
 function change(c) {
   changing = c.id;
   $("what").value = c.what;
-  $("amount").value = String(c.amount / unitOf(now().cur));
+  $("amount").value = inField(c.amount / unitOf(now().cur));
   $("date").value = c.date;
   $("form-title").textContent = "Change this cost";
   $("save-cost").textContent = "Save";
   $("leave").hidden = false;
   uneven = !!c.own;
-  parts = Object.fromEntries(Object.entries(c.own || {}).map(([id, n]) => [id, String(n / unitOf(now().cur))]));
+  parts = Object.fromEntries(Object.entries(c.own || {}).map(([id, n]) => [id, inField(n / unitOf(now().cur))]));
   drawPicks(c.by, c.for);
   $("what").focus();
 }
@@ -327,7 +334,7 @@ $("form").addEventListener("submit", (e) => {
   $("error").textContent = wrong ? wrong[1] : "";
   if (wrong) { if (wrong[0]) wrong[0].focus(); return; }
   const undo = before(), was = g.costs.find((c) => c.id === changing), own = ownParts(), next = { what, amount, by, for: who, date: $("date").value || today(), ...(Object.keys(own).length && { own }) };
-  if (was) delete was.own;
+  if (was) { delete was.own; delete was.typed; }
   if (was) Object.assign(was, next); else g.costs.push({ id: uid(), ...next });
   touched();
   clearForm();
@@ -407,12 +414,12 @@ function drawPeople() {
   const g = now();
   $("title").value = g.name;
   $("currency").value = g.cur;
-  $("people").replaceChildren(...(g.people.length ? g.people.map((p) => el("div", { class: "person" }, face(p), el("input", { class: "field", value: p.name, maxlength: 40, "aria-label": `Name of ${p.name}`, onchange: (e) => { const name = e.target.value.trim(); if (name) { p.name = name; touched(); clearForm(); } else e.target.value = p.name; } }), cross(`Remove ${p.name}`, () => {
+  $("people").replaceChildren(...(g.people.length ? g.people.map((p) => el("div", { class: "person" }, face(p), el("input", { class: "field", value: p.name, maxlength: 40, "aria-label": `Name of ${p.name}`, onchange: (e) => { const name = e.target.value.trim(); if (name) { p.name = name; touched(); newFaces(); } else e.target.value = p.name; } }), cross(`Remove ${p.name}`, () => {
     if (g.costs.some((c) => c.by === p.id || c.for.includes(p.id))) { undoToast(`${p.name} is part of a cost. Change or remove those first.`); return; }
     const undo = before();
     g.people = g.people.filter((x) => x !== p);
     touched();
-    clearForm();
+    newFaces();
     $("person").focus();
     undoToast(`${p.name} removed`, undo);
   }))) : [el("p", { class: "sub" }, "Nobody yet. Add yourself first.")]));
@@ -431,10 +438,11 @@ $("add-person").addEventListener("submit", (e) => {
   e.preventDefault();
   const g = now(), names = $("person").value.split(",").map((n) => n.trim()).filter(Boolean);
   if (!names.length) { $("person").focus(); return; }
+  const all = !changing && picked("for").length === g.people.length, were = g.people.length;
   for (const name of names) g.people.push({ id: uid(), name: name.slice(0, 40), tone: Math.max(-1, ...g.people.map((p) => p.tone)) + 1 });
   $("person").value = "";
   touched();
-  clearForm();
+  newFaces(all ? g.people.slice(were).map((p) => p.id) : []);
   $("person").focus();
   $("said").textContent = `${names.join(", ")} added`;
 });
@@ -447,7 +455,19 @@ function evened(c) {
   for (; over > 0; over--) c.own[most()]--;
   if (over < 0 && ids.length === c.for.length) c.own[most()] -= over;
 }
-$("currency").addEventListener("change", (e) => { const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value); g.cur = e.target.value; const to = (n) => Math.max(1, Math.round(n / was * is)); for (const c of g.costs) { c.amount = to(c.amount); if (c.own) { for (const id in c.own) c.own[id] = to(c.own[id]); evened(c); } } touched(); clearForm(); });
+$("currency").addEventListener("change", (e) => {
+  const g = now(), was = unitOf(g.cur), is = unitOf(e.target.value);
+  g.cur = e.target.value;
+  for (const c of g.costs) {
+    // What was typed is kept beside it (`typed`), so a currency without cents that was picked by mistake takes none away.
+    const { typed = { unit: was, amount: c.amount, own: c.own } } = c, to = (n) => Math.max(1, Math.round(n / typed.unit * is));
+    c.amount = to(typed.amount);
+    if (c.own) { c.own = Object.fromEntries(Object.entries(typed.own).map(([id, n]) => [id, to(n)])); evened(c); }
+    if (is < typed.unit) c.typed = typed; else delete c.typed;
+  }
+  touched();
+  clearForm();
+});
 function start(name) {
   const g = blank(name);
   groups.push(g);
@@ -488,6 +508,16 @@ for (const tab of document.querySelectorAll('[role="tab"]')) {
   tab.addEventListener("click", () => openView(tab.dataset.view));
   tab.addEventListener("keydown", (e) => { const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (by) { e.preventDefault(); openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length], true); } });
 }
+/** Left open overnight, "Today" is another day, and a cost of the morning is not of yesterday. */
+let known = today();
+function wake() {
+  if (document.hidden || known === today()) return;
+  if ($("date").value === known && !$("what").value.trim() && !$("amount").value.trim()) $("date").value = today();
+  known = today();
+  drawCosts();
+}
+document.addEventListener("visibilitychange", wake);
+setInterval(wake, 30000);
 groupId = now().id;
 draw();
 clearForm();

@@ -127,6 +127,8 @@ function stageOf(c) {
 const full = (date) => asDate(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 /** The same day a year later: 365 days are one too few where a 29 February lies between. */
 const yearOn = (date) => { const d = asDate(date), was = d.getDate(); d.setFullYear(d.getFullYear() + 1); if (d.getDate() !== was) d.setDate(0); return dayOf(d); };
+/** One that went on for years while nobody said so goes on to a day that is still to come. */
+const nextEnd = (date) => { do date = yearOn(date); while (date < today()); return date; };
 const cancelBy = (c) => (c.goesOn === GOES && c.ends ? addDays(c.ends, -(c.notice || 0)) : "");
 const LIVES = ["Tell them we cancel", "Keep or cancel", "It went on", "Ends soon", "Running", "Over"];
 function lifeOf(c) {
@@ -226,17 +228,19 @@ const askFor = (d) => ask("asks", ["who", "about"], { given: { draft: d.id }, ti
 function stageNext(c, stage, d, n) {
   const on = (words, name, press) => runs() && button(words, name, press, words), draft = (name) => on("Add a draft", name, () => newDraft(c)), theirs = () => on("They sent one", "", () => newDraft(c, "Theirs")), again = d ? before(c, d) : [];
   const yes = [again.length && on("Ask the same people again", "primary", () => askAll(d, again)), on("Ask for a yes", again.length ? "" : "primary", () => askFor(d))], out = (name) => on("It is sent", name, () => sent(c, d)), mail = (again) => on("Copy a mail", "quiet", () => copyText(`To ${c.other}`, () => letter(c, d, again)));
-  const heard = [on("They agree", "primary", () => changeAll("drafts", [[d.id, { state: "They agree" }]], `${c.other} agrees`, d)), on("They want changes", "", () => tell(d, "They want changes", { shown: ["said"], title: `What ${c.other} wants changed` })), theirs()];
+  // What somebody pressed too early, or heard since, is changed without another draft.
+  const agree = (words, name) => on(words, name, () => changeAll("drafts", [[d.id, { state: "They agree" }]], `${c.other} agrees`, d)), not = d?.state === "They agree" && on("They do not agree yet", "quiet", () => changeAll("drafts", [[d.id, { state: "With them" }]], `With ${c.other}`, d));
+  const heard = [agree("They agree", "primary"), on("They want changes", "", () => tell(d, "They want changes", { shown: ["said"], title: `What ${c.other} wants changed` })), theirs()];
   const said = d ? asksOf(d).map((a) => [a, answerOf(a)]) : [], noes = said.filter(([, x]) => x && !x.yes), when = d?.sentOn && line(`Sent ${nearly(d.sentOn)}`, d.answer && `answer by ${nearly(d.answer)}`), they = d?.state === "They want changes";
   return {
     "To draft": ["Nothing to read yet", "Add our draft, or the one they sent.", [draft("primary"), theirs()]],
-    "To check": [d && agreed(d) ? `${c.other} ${d.state === "Here" ? "sent this one" : "agrees"}` : "A new draft", "Read it, then ask whoever has to say yes.", [...yes, ...(d && !agreed(d) ? [out(""), mail()] : [draft("")])]],
+    "To check": [d && agreed(d) ? `${c.other} ${d.state === "Here" ? "sent this one" : "agrees"}` : "A new draft", "Read it, then ask whoever has to say yes.", [...yes, ...(d && !agreed(d) ? [out(""), mail()] : [draft(""), not])]],
     "Waits for a yes": [`Waits for ${said.filter(([, x]) => !x).map(([a]) => a.who).join(", ")}`, when, d?.state === "With them" ? heard : [d?.state === "Here" && d.side === "Ours" && out(""), draft("quiet")]],
-    "To change": [they ? `${c.other} wants changes` : `Not yet: ${noes.map(([a]) => a.who).join(", ")}`, [they && d.said, ...noes.map(([a, x]) => `${a.who}: ${x.said}`)].filter(Boolean).join("\n"), [draft("primary"), theirs()]],
+    "To change": [they ? `${c.other} wants changes` : `Not yet: ${noes.map(([a]) => a.who).join(", ")}`, [they && d.said, ...noes.map(([a, x]) => `${a.who}: ${x.said}`)].filter(Boolean).join("\n"), [draft("primary"), theirs(), they && agree("They agree after all", "quiet")]],
     "To send": ["Everybody here said yes", "Mini sends nothing: send it as you always do, then say so here.", [out("primary"), mail(), draft("quiet")]],
     "With them": [`${c.other} has it`, when, heard],
     "No answer yet": [`No answer from ${c.other}`, when, [...heard, on("Another day", "quiet", () => sent(c, d)), mail(true)]],
-    "To sign": [`Ready to sign: draft ${n}`, "Everybody said yes to this one. Mini signs nothing: sign it as you always do, then keep the signed copy here.", [on("It is signed", "primary", () => sign(c)), draft("quiet")]],
+    "To sign": [`Ready to sign: draft ${n}`, "Everybody said yes to this one. Mini signs nothing: sign it as you always do, then keep the signed copy here.", [on("It is signed", "primary", () => sign(c)), draft("quiet"), not]],
     Stopped: ["Stopped", c.stopped, [on("Go on with it", "", () => change(c, { stopped: "" }, "Goes on"))]],
   }[stage];
 }
@@ -249,8 +253,8 @@ function lifeNext(c) {
   const [title, why, ...acts] = {
     "Tell them we cancel": [`${daysTo(by) < 0 ? "The last day to cancel was" : `Tell ${c.other} by`} ${full(by)}`, `We cancel, and it ends ${full(c.ends)}.`, on("They were told", "primary", () => change(c, { told: today() }, "Told")), on("Copy the notice", "", () => copyText(`To ${c.other}`, () => notice(c))), plan("Keep", "Keep it after all", "quiet")],
     "Keep or cancel": [`Keep or cancel by ${full(by)}`, `Without a word it goes on ${full(c.ends)}.`, plan("Keep", "Keep it"), plan("Cancel", "Cancel it")],
-    "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: yearOn(c.ends), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
-  }[life] || [lifeWords(c), c.told ? `We told them ${full(c.told)}.` : by && `${c.plan === "Keep" ? "We keep it. " : ""}Without a word it goes on ${full(c.ends)}.`, by && !c.told && c.plan === "Keep" && plan("Not decided", "Decide again", "quiet")];
+    "It went on": [`It was to renew ${full(c.ends)}`, "Say until when it goes on now.", on("It went on", "primary", () => ask("contracts", ["ends", "notice"], { id: c.id, is: "part", set: { ends: nextEnd(c.ends), plan: "Not decided" }, title: "Until when?", then: undone("contracts", "It goes on") }))],
+  }[life] || [lifeWords(c), c.told ? `We told them ${full(c.told)}.` : by && `${c.plan === "Keep" ? "We keep it. " : ""}Without a word it goes on ${full(c.ends)}.`, c.told ? on("It goes on after all", "quiet", () => change(c, { told: "", plan: "Keep" }, "It goes on")) : by && (c.plan === "Keep" ? plan("Not decided", "Decide again", "quiet") : daysTo(by) >= 0 && plan("Cancel", "Cancel it", "quiet"))];
   return [title, [why, `Signed ${full(c.signedOn)}${c.signedBy ? ` by ${c.signedBy}` : ""}.`].filter(Boolean).join("\n"), [...acts, copy]];
 }
 
@@ -318,6 +322,7 @@ const reminders = (own) => own("contracts").filter((c) => !c.stopped).flatMap((c
     ...(d && !c.signedOn ? asksOf(d).filter((a) => isMe(a.who) && !answerOf(a)).map(() => say(at(today()) > Date.now() ? today() : inDays(1), "Your yes is asked for")) : []),
     own && !c.signedOn && d?.state === "With them" && say(d.answer, "The answer is due today"),
     ...(own && isSigned(c) && by && !c.told && c.plan !== "Keep" ? [say(addDays(by, -7), "One week left to cancel"), say(by, "The last day to cancel")] : []),
+    own && isSigned(c) && !by && lifeOf(c) !== "Over" && c.goesOn !== NO_END && c.ends && say(addDays(c.ends, -30), "It ends in 30 days"),
     ...dutiesOf(c).filter((x) => !x.done && isMe(x.who)).map((x) => say(x.due, `Due today: ${x.duty}`)),
   ].filter(Boolean);
 });

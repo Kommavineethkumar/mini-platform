@@ -68,6 +68,16 @@ const LARGE_LIMITS = { items: 20_000, depth: 24, ms: 8_000, at: 6 };
 export const isKept = (value: Kept | null): value is Kept => !!value && typeof value.path === "string" && typeof value.at === "number"
   && Array.isArray(value.made) && Array.isArray(value.moves);
 
+/** A folder moved: the same list with the tidied folder, and those its files went to, under the names they have now. Nothing when it was not about them. */
+export function movedTidy(kept: Kept, moved: (path: string) => string): Kept | undefined {
+  const path = moved(kept.path);
+  // What went out of the tidied folder is named as before: an Undo says that it is no longer there.
+  const place = (folder: string) => { const to = moved(joinPath(kept.path, folder)); return !path ? to : to.startsWith(`${path}/`) ? to.slice(path.length + 1) : folder; };
+  const follow = (moves: Kept["moves"]) => moves.map(([name, folder, ...as]): Kept["moves"][number] => [name, place(folder), ...as]);
+  const next: Kept = { ...kept, path, made: kept.made.map(place), moves: follow(kept.moves), ...(kept.stayed ? { stayed: follow(kept.stayed) } : {}) };
+  return JSON.stringify(next) === JSON.stringify(kept) ? undefined : next;
+}
+
 export function tidyActions(host: TidyHost) {
   const entriesOf = async (ctx: WorkerCtx, path: string): Promise<Entry[]> => (await host.list(ctx, path)).map((entry) => ({
     path: joinPath(path, entry.name), name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null,

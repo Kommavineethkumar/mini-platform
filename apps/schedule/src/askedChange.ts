@@ -66,7 +66,11 @@ function whenAsked(e: ScheduleEvent, input: Record<string, unknown>, now: number
     return daysAsked(first, until ?? (day === null ? first : dayKey(addDays(day, whole ? daysOf(e) - 1 : 0))), now);
   }
   if (whole && !given(time)) return { message: "That event is for whole days. Give the time it starts too." };
-  return timeAsked(date ?? dayKey(e.start), time ?? localStamp(e.start).slice(11), minutes ?? (whole ? 30 : Math.round((e.end - e.start) / MINUTE)), now);
+  const at = (from: number) => timeAsked(date ?? dayKey(e.start), time ?? localStamp(e.start).slice(11), minutes ?? (whole ? 30 : Math.round((e.end - e.start) / MINUTE)), from), read = at(now);
+  if (!("message" in read) || whole || e.start > now || e.end <= now) return read;
+  // One that is on now has begun already, and may still go on for longer or end sooner. Its start is not for an ask to move back.
+  const own = at(e.start);
+  return !("message" in own) && own.start === e.start ? own : read;
 }
 
 // ------------------------------------------------------------------ the way back

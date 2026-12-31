@@ -66,7 +66,7 @@ export function JobProgress({ job, onStop }: { job: Running; onStop: () => void 
   </div>;
 }
 
-export function JobLine({ job, busy, onUndo, onDismiss, onShow }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void; onShow?: () => void }) {
+export function JobLine({ job, busy, onUndo, onDismiss, onShow, onPick }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void; onShow?: () => void; /** Pick the ones that did not work, to try them again. */ onPick?: () => void }) {
   const wrong = job.failed.length > 0, undo = undoLabel(job);
   return <div class="pick-bar" data-mini-region="file-column/job-result" data-mini-region-label="What happened">
     <div class={`pick-head pick-result${onShow ? " wide" : ""}`}>
@@ -78,6 +78,7 @@ export function JobLine({ job, busy, onUndo, onDismiss, onShow }: { job: JobResu
     </div>
     {wrong && <details class="pick-failed" open={job.failed.length < 3}>
       <summary>{failedWords(job)}</summary>
+      {onPick && <Button size="sm" disabled={busy} onClick={onPick}>{job.failed.length === 1 ? "Pick it again" : "Pick them again"}</Button>}
       <ul>{job.failed.map((f) => <li key={f.path}><strong>{leafName(f.path)}</strong> <span>{f.why}</span></li>)}</ul>
     </details>}
   </div>;

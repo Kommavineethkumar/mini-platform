@@ -1,6 +1,6 @@
 // Which rows: what is said of a column, a value on its own, a limit on a number.
 import type { Sheet } from "../../types";
-import { keysOf, NUMBER, wordsOf } from "../cells";
+import { fold, keysOf, NUMBER, wordsOf } from "../cells";
 import { canAdd } from "../fits";
 import { COMMON } from "../lexicon";
 import { plain } from "../line";
@@ -26,12 +26,13 @@ export function readConditions(draft: Draft): void {
 
   line.take(`${intro}${C} (not )?(?:do(?:es)? (not )?)?(?:contains|has|with|says?)(?: the word)? (Q\\d+|V\\d+|\\p{L}+)`, (m, at) => {
     const col = draft.line.ref(m[1], "col"), text = line.ref(m[4], "quote")?.text ?? line.ref(m[4], "value")?.has ?? (line.ref(m[4], "value") ? line.raws[line.marks.indexOf(m[4])] : /^\p{Ll}/u.test(m[4]) && !COMMON.has(m[4]) ? m[4] : undefined);
-    if (m[2] || m[3] || !text || !col) return null;
+    if (!text || !col) return null;
     // "People who had lunch" are not people called Lunch.
     if (/ (has|with) /.test(m[0]) && m[4][0] !== "Q") return null;
     const c = draft.col(m[1]);
     if (c === null) return null;
     partOfWords(draft, c, text, m[4][0] === "Q");
+    if (m[2] || m[3]) return hasNot(draft, at, c, text);
     return draft.where(at, { column: c, is: "has", text });
   });
   line.take(`(?:with |has )?(Q\\d+) in (?:the )?${C}`, (m, at) => { const q = line.ref(m[1], "quote"), c = draft.col(m[2]); return q && c !== null ? draft.where(at, { column: c, is: "has", text: q.text }) : null; });
@@ -40,19 +41,25 @@ export function readConditions(draft: Draft): void {
     if (cols.length !== 1) return null;
     return draft.where(at, { column: cols[0], is: "has", text });
   });
-  line.take(`contains ${V}`, (m, at) => {
-    const v = line.ref(m[1], "value");
-    if (v?.hits.length !== 1) return null;
+  line.take(`(?:do(?:es)? )?(not )?contains ${V}`, (m, at) => {
+    const v = line.ref(m[2], "value");
+    if (v?.hits.length !== 1) return m[1] ? "?" : null;
     const { col, value } = v.hits[0], text = v.has ?? value;
     partOfWords(draft, col, text);
+    if (m[1]) return hasNot(draft, at, col, text);
     return draft.where(at, { column: col, is: "has", text });
   });
 
   // "Out of stock": none of it left.
   line.take(`(?:(?:is|are|what|which|all) )*out of ${C}`, (m, at) => { const c = draft.col(m[1], (i) => canAdd(draft.sheet.columns[i]) && !isRowNumber(draft.sheet, i)); return c === null ? null : draft.where(at, { column: c, is: "between", to: 0 }); });
 
+  // "Status is empty or open" is one condition: as two, no row could ever hold both.
+  line.take(`${intro}${C} (?:is )?(not )?(?:empty (?:or|nor) ${V}|${V} (?:or|nor) empty)`, (m, at) => {
+    const hit = line.ref(m[3] ?? m[4], "value")?.hits.find((h) => line.ref(m[1], "col")?.cols.includes(h.col));
+    return hit ? draft.where(at, { column: hit.col, is: m[2] ? "none" : "any", values: [hit.value, ""] }) : null;
+  });
   // Its column beside it settles which value is meant.
-  line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|, or|, and) V\\d+)*)`, (m, at) => {
+  line.take(`${intro}${C} (?:is )?(not |except )?(?:is )?(?:in |for )?${V}((?: (?:,|or|and|nor|, or|, and) V\\d+)*)`, (m, at) => {
     const col = line.ref(m[1], "col"), hits = [m[3], ...(m[4].match(/V\d+/g) ?? [])].map((v) => ({ v, hit: line.ref(v, "value")?.hits.find((h) => col?.cols.includes(h.col)) }));
     const c = hits[0].hit?.col;
     if (c === undefined || hits.some((h) => h.hit?.col !== c)) return null;
@@ -89,6 +96,14 @@ export function readConditions(draft: Draft): void {
     return c.length === 1 ? draft.where(at, { column: c[0], is: "any", values: [draft.yesno(c[0], false)] }) : null;
   });
 
+  // "Amount is negative", "negative amounts".
+  for (const pattern of [`${intro}${C} (?:is )?(not )?(negative|positive)`, `(?:only )?(not )?(negative|positive) ${C}`]) line.take(pattern, (m, at) => {
+    const c = draft.col(m.slice(1).find((x) => x?.startsWith("C")), (i) => draft.kind(i) === "number"), below = m.includes("negative");
+    if (c === null) return null;
+    draft.unsaidLimit = true;
+    const past = stepOf(draft.sheet, c), not = m.includes("not ");
+    return draft.where(at, { column: c, is: "between", ...(below === not ? { from: not ? 0 : past } : { to: not ? 0 : -past }) });
+  });
   limitPatterns(draft, (cmp) => [`${intro}${C} (?:is )?(?:of )?${cmp}`, `${intro}${cmp} ${C}`]);
 }
 
@@ -99,10 +114,18 @@ export function partOfWords(draft: Draft, col: number, text: string, quoted = fa
   if (!quoted && folds.some((f) => f.includes(t) && !` ${plain(f).join(" ")} `.includes(` ${plain(t).join(" ")} `))) draft.doubt = true;
 }
 
+/** "Does not contain lunch": not one of the things that do, by their names. Of very many no sentence could say that, and it is better not understood than turned round. */
+function hasNot(draft: Draft, at: number, col: number, text: string): string {
+  const { folds, labels } = wordsOf(draft.sheet, col), t = fold(text), values = labels.filter((_, i) => i > 0 && folds[i].includes(t));
+  if (draft.kind(col) !== "text" || !values.length || values.length > 50) return "?";
+  return draft.where(at, { column: col, is: "none", values });
+}
+
 const N = "(N\\d+)";
 /** The ways to put a limit in words, and the span each stands for. `step`: how far "over 5" is from 5. */
 export const LIMITS: [pattern: string, span: (a: number, b: number, step: number) => { from?: number; to?: number }][] = [
-  [`(?:between ${N} and|from ${N} to|${N} to) ${N}`, (a, b) => ({ from: a, to: b })],
+  [`(?:between ${N} and|from ${N} to) ${N}`, (a, b) => ({ from: Math.min(a, b), to: Math.max(a, b) })],
+  [`${N} to ${N}`, (a, b) => ({ from: a, to: b })],
   // "4 or 5" is one span when nothing can lie between them.
   [`${N} or ${N}`, (a, b) => Number.isInteger(a) && b === a + 1 ? { from: a, to: b } : {}],
   [`${N} (?:or|and) (?:more|over|up)`, (a) => ({ from: a })],
@@ -114,16 +137,22 @@ export const LIMITS: [pattern: string, span: (a: number, b: number, step: number
   [`(?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
 ];
 
+/** What a number must not be. Only rows can be kept that way, not groups. */
+const NOT: typeof LIMITS = [
+  [`outside ${N} (?:and|to|or) ${N}`, LIMITS[0][1]],
+  [`(?:not|except) (?:exactly |to )*${N}`, (a) => ({ from: a, to: a })],
+];
+
 /** Limits on numbers. `shape` puts a column before or after the limit, or neither. */
 export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): void {
   const { line } = draft;
-  for (const [cmp, limits] of LIMITS) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
+  for (const [cmp, limits] of [...NOT, ...LIMITS]) for (const pattern of shape(cmp)) line.take(pattern, (m, at) => {
     const marks = m.slice(1).filter(Boolean), c = marks.find((x) => x[0] === "C"), ns = marks.filter((x) => x[0] === "N").map((x) => line.ref(x, "number"));
     const [a, b] = ns;
     if (!a || (ns.length > 1 && !b)) return null;
     const last = marks[marks.length - 1];
     if (last[0] === "N" && /^(to|-)$/.test(draft.next(last))) return null;
-    const percent = ns.some((n) => n?.percent), money = ns.some((n) => n?.money), bare = cmp.startsWith("(?:exactly");
+    const percent = ns.some((n) => n?.percent), money = ns.some((n) => n?.money), not = NOT.some(([pattern]) => pattern === cmp), bare = cmp.includes("(?:exactly");
     // "Top 5 categories" and "5 hours" are not "category is 5".
     if (bare && (!c || (!m[0].includes(`${c} `) && !/exactly/.test(m[0])) || /^(top|bottom|first|last|highest|lowest|most|fewest)$/.test(draft.before(marks[1] ?? "")))) return null;
     let col: number | null;
@@ -164,7 +193,7 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
     if (!/\b(where|only|whose|if)\b(?!.*\b(which|who|what)\b)/.test(`${said} ${m[0]}`) && !(c && opens === "for" && !draft.which)) draft.unsaidLimit = true;
     // "How many hours over 7": the hours past the seventh, or the rows with more than seven?
     if (/^(many|much)$/.test(opens) && !/^(where|only|with|that|which)/.test(m[0]) && !isLevel(draft.sheet, col)) draft.doubt = true;
-    return draft.where(at, { column: col, is: "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
+    return draft.where(at, { column: col, is: not ? "outside" : "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
   });
 }
 

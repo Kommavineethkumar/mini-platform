@@ -153,8 +153,15 @@ export function readNumber(text: string): number | null {
 
 // ---------------------------------------------------------------- cells of a spreadsheet
 
+/** What a spreadsheet would work out instead of showing: a teammate, a form or an imported file can have written it. A number, a dash or a phone number is none. */
+const FORMULA = /^[\s']*[=+\-@＝＋－＠]/, HARMLESS = /^'*[-+][-+\d\s().,/]*$/;
+const risky = (s: string): boolean => FORMULA.test(s) && !HARMLESS.test(s) && readNumber(s.replace(/^'+/, "")) === null;
+/** An apostrophe in front keeps such words as words, as in Board's CSV file. Pasted back here, that one is taken off again. */
+const guard = (s: string): string => (risky(s) ? `'${s}` : s);
+const unguard = (s: string): string => (s.startsWith("'") && risky(s.slice(1)) ? s.slice(1) : s);
+
 /** Rows of cells as spreadsheets write them on the clipboard. */
-export const toCells = (rows: readonly (readonly string[])[]): string => rows.map((r) => r.map((c) => (/["\t\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join("\t")).join("\n");
+export const toCells = (rows: readonly (readonly string[])[]): string => rows.map((r) => r.map(guard).map((c) => (/["\t\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join("\t")).join("\n");
 export function fromCells(text: string): string[][] {
   const s = text.replace(/\r\n?/g, "\n").replace(/\n$/, ""), rows: string[][] = [[]];
   for (let i = 0; ;) {
@@ -164,7 +171,7 @@ export function fromCells(text: string): string[][] {
     const shut = s[i] === '"' ? /^"((?:[^"]|"")*)"(?=\t|\n|$)/.exec(s.slice(i)) : null;
     if (shut) { cell = (shut[1] ?? "").replace(/""/g, '"'); end = i + shut[0].length; }
     else { while (end < s.length && s[end] !== "\t" && s[end] !== "\n") end++; cell = s.slice(i, end); }
-    row.push(cell);
+    row.push(unguard(cell));
     if (end >= s.length) return rows;
     if (s[end] === "\n") rows.push([]);
     i = end + 1;

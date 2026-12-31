@@ -2,6 +2,7 @@
 // The currency of a ready-made app: kept with its records, so that everybody who shares them reads the same amounts.
 import { describe, expect, it } from "vitest";
 import { makeReady } from "../src/core/ready";
+import { desk } from "./readyDesk";
 import { openApp } from "./smokeRun";
 
 interface Kept { all(): { id: string; demo?: true; currency?: string }[]; add(v: object): { id: string }; update(id: string, v: object): void }
@@ -40,4 +41,16 @@ describe("the currency of a ready-made app", () => {
       expect(win.document.body.textContent).not.toMatch(/€1,234|\$1,234/);
     } finally { await close(); }
   });
+
+  it("goes with the archived ones too, so one that is brought back does not change it", { timeout: 30_000 }, () => desk("stock", async (by) => {
+    const items = by.kept.items as unknown as Kept & { archive(id: string): void; unarchive(id: string): void };
+    const old = items.add({ item: "Soap", inStock: 2, price: 5, currency: "USD" });
+    items.add({ item: "Tea", inStock: 2, price: 5, currency: "USD" });
+    items.archive(old.id);
+    await drawn();
+    await by.pick("Currency", "EUR");
+    items.unarchive(old.id);
+    await drawn();
+    expect((by.win.document.querySelector("#currency select") as unknown as HTMLSelectElement).value).toBe("EUR");
+  }));
 });

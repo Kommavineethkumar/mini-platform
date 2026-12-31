@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { Interpreter } from "@mini/moldscript";
 import { useEffect, useState } from "preact/hooks";
+import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../src/core/session";
 import { RAW_ID } from "../src/core/views";
+import { App } from "../src/ui/App";
 import { defaultView, Pane } from "../src/ui/Pane";
 import { MAX_PANES, pushPane, type PaneState } from "../src/ui/panes";
 import { click, fakeServices, menuItem, mount, must, settle } from "./ui-helpers";
@@ -236,10 +238,27 @@ describe("a view that fails", () => {
     await services.session.saveTool({ id: "bad", title: "Bad", enabled: true, source: 'defineView({ title: "Bad", build: (v) => v.nope.deeper })' });
     showPane(services, [1]);
     await settle();
-    expect(current!.q('[aria-live="assertive"]')!.textContent).toContain("This view failed. Showing Raw instead.");
+    expect(current!.q('[aria-live="assertive"]')!.textContent).toMatch(/The view “Bad” failed and is turned off: .*deeper.*\. You can change it in Tools\./);
     expect(selectedTab()).toBe("Raw");
     expect(current!.q('[role="treegrid"]')).not.toBeNull();
     expect(services.session.listTools()[0].enabled).toBe(false);
     expect(services.session.listTools()[0].error).toContain("deeper");
+  });
+  it("names it over the tab that took its place, until it is mended", async () => {
+    const { services } = fakeServices(), source = 'defineView({ title: "Bad", build: (v) => v.nope.deeper })';
+    await services.session.saveTool({ id: "bad", title: "Bad", enabled: true, source });
+    await services.session.run("const rows = [{ a: 1 }, { a: 2 }];");
+    current = mount(<App services={services} />);
+    const ui = current;
+    await settle();
+    await act(async () => { const ta = must(ui.q("textarea")) as HTMLTextAreaElement; ta.value = "inspect(rows)"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    click(ui.byText("button", "Run"));
+    await vi.waitFor(async () => { await settle(); expect(ui.q(".mo-dock")?.textContent).toContain("The view “Bad” failed and is turned off"); });
+    expect(ui.q('.mo-dock [role="tab"][aria-selected="true"]')?.textContent).toBe("Table");
+    expect(ui.q(".mo-dock")?.textContent).not.toContain("Showing Raw");
+    await act(async () => { await services.session.saveTool({ id: "bad", title: "Bad", enabled: true, source: source.replace("v.nope.deeper", "text('fine')") }); });
+    await settle();
+    expect(ui.q(".mo-dock")?.textContent).not.toContain("turned off");
+    expect(ui.q('.mo-dock [role="tab"][aria-selected="true"]')?.textContent).toBe("Bad");
   });
 });

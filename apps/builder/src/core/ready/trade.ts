@@ -167,18 +167,18 @@ const hours: ReadySpec = {
   description: "The hours you work for each client, and how much there is to invoice.",
   tables: {
     clients: { one: "client", many: "clients", title: "name", fields: { name: "text!", hourlyRate: "number", currency: "text", contact: "text", notes: "long" } },
-    work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", invoiced: "yesno" } },
+    work: { one: "entry", many: "entries", title: "what", fields: { what: "text!", client: "link!: clients", date: "date!", hours: "number!", rate: "number", invoiced: "yesno" }, labels: { rate: "Hourly rate, if it is another one" } },
   },
   main: "work",
   views: {
     invoice: { kind: "summary", label: "To invoice", about: "the hours not invoiced yet, and what they come to, by client", table: "work", of: js(`() => {
       const open = rows("work").filter((r) => !r.invoiced);
       const week = rows("work").filter((r) => daysTo(r.date) > -7 && daysTo(r.date) <= 0);
-      const clients = rows("clients").filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a));
+      const all = [...rows("clients"), ...TABLES.clients.archived()].filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a)), old = new Set(TABLES.clients.archived().map((c) => c.id)), clients = all.filter((c) => !old.has(c.id));
       return {
-        figures: [["To invoice", money(total(rows("clients"), due)), hoursWords(open)], ["Last 7 days", hoursWords(week), "worked"]],
-        charts: [{ label: "By client", kind: "bars", format: money, empty: "Give your clients an hourly rate to see this.", rows: clients.map((c) => ({ label: c.name, value: due(c) })).filter((x) => x.value > 0) }],
-        lists: [{ label: "Clients to invoice", table: "clients", records: clients, empty: "Everything is invoiced." }],
+        figures: [["To invoice", money(total(open, worth)), hoursWords(open)], ["Last 7 days", hoursWords(week), "worked"]],
+        charts: [{ label: "By client", kind: "bars", format: money, empty: "Give your clients an hourly rate to see this.", rows: all.map((c) => ({ label: c.name, value: due(c) })).filter((x) => x.value > 0) }],
+        lists: [{ label: "Clients to invoice", table: "clients", records: clients, empty: open.length ? "What is left is for clients who are archived." : "Everything is invoiced." }],
       };
     }`) },
     work: { kind: "list", label: "Work", about: "everything you did, the newest first; tick what is invoiced", table: "work", search: js('(r) => [r.what, nameOf("clients", r.client)]'),
@@ -187,25 +187,37 @@ const hours: ReadySpec = {
   },
   show: {
     clients: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.hourlyRate === null ? \"No rate yet\" : `${money(r.hourlyRate)} an hour`, openOf(r).length ? `${hoursWords(openOf(r))} to invoice` : \"all invoiced\")"), side: js('(r) => (due(r) ? money(due(r)) : "")') },
-    work: { lead: js("(r, from) => (from === \"clients\" ? leaf(r.date) : mark(\"\", nameOf(\"clients\", r.client)))"), sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]))'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
+    work: { lead: js("(r, from) => (from === \"clients\" ? leaf(r.date) : mark(\"\", nameOf(\"clients\", r.client)))"), sub: js('(r, from) => line(dateWords(r.date), from !== "clients" && nameOf("clients", r.client), hoursWords([r]), r.rate != null && `${money(r.rate)} an hour`)'), side: js("(r) => (worth(r) ? money(worth(r)) : \"\")"), done: js("(r) => r.invoiced"), tick: js("(r) => ({ invoiced: !r.invoiced })"), tickWord: "Invoiced" },
   },
   pages: {
     clients: { sub: js("(r) => r.contact"), figures: js('(r) => [["To invoice", money(due(r)), hoursWords(openOf(r))], ["All hours", hoursWords(linked("work", "client", r.id)), "since you started"]]'), facts: [["Hourly rate", js("r.hourlyRate === null ? \"\" : money(r.hourlyRate)")]], texts: ["notes"],
       lists: [{ table: "work", by: "client", sort: js('(a, b) => a.invoiced - b.invoiced || newestFirst("date")(a, b)'), empty: "No work for this client yet.", every: { words: "All invoiced", keep: js("(r) => !r.invoiced"), makes: js("() => ({ invoiced: true })") } }] },
   },
-  headline: js('() => `${money(total(rows("clients"), due))} to invoice`'),
-  helpers: js(`const worth = (r) => r.hours * (TABLES.clients.get(r.client)?.hourlyRate || 0);
+  headline: js('() => `${money(total(rows("work").filter((r) => !r.invoiced), worth))} to invoice`'),
+  helpers: js(`const worth = (r) => r.hours * (r.rate ?? TABLES.clients.get(r.client)?.hourlyRate ?? 0);
 const openOf = (client) => linked("work", "client", client.id).filter((r) => !r.invoiced);
 /** What a client still has to be invoiced: the hours times the rate. */
 const due = (client) => total(openOf(client), worth);
-const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) * 100) / 100, "hour", "hours");`),
+const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) * 100) / 100, "hour", "hours");
+/** A new rate is for the work from now on: what was done before keeps the one it was done for. Undo gives it the new one too. */
+function newRate(v, { id, hourlyRate: was }) {
+  if (id && was != null && v.hourlyRate !== undefined && v.hourlyRate !== was) setTimeout(() => {
+    if (TABLES.clients.get(id)?.hourlyRate !== v.hourlyRate) return;
+    const done = TABLES.work.all().filter((r) => r.client === id && r.rate == null && mini.can("edit", "work", r.id)).map((r) => [r, change("work", r.id, { rate: was })]);
+    if (done.length) undoToast(\`\${count(done.length, "entry", "entries")} so far \${done.length === 1 ? "stays" : "stay"} at \${money(was)} an hour\`, () => { for (const [before, now] of done) TABLES.work.restore(before, now); });
+  });
+  return {};
+}`),
+  after: { clients: js("newRate") },
   fresh: { work: js("() => ({ date: today(), hours: 1 })") },
-  check: { work: js('(v) => (v.hours > 0 && v.hours <= 24 ? "" : "Give the hours as a number up to 24, like 1.5.")') },
+  check: { work: js('(v) => (!(v.hours > 0 && v.hours <= 24) ? "Give the hours as a number up to 24, like 1.5." : v.rate < 0 ? "Give a rate of zero or more." : "")') },
   widget: js(`(own) => {
   const open = own("clients").filter((c) => openOf(c).length).sort((a, b) => due(b) - due(a));
   return open.length
     ? { label: "To invoice", caption: money(total(open, due)), items: open.map((c) => ({ title: c.name, subtitle: hoursWords(openOf(c)), badge: money(due(c)), table: "clients", record: c.id })) }
-    : { label: "To invoice", value: money(0), caption: "Everything is invoiced" };
+    : own("work").some((r) => !r.invoiced)
+      ? { label: "To invoice", value: money(total(own("work").filter((r) => !r.invoiced), worth)), caption: "For archived clients" }
+      : { label: "To invoice", value: money(0), caption: "Everything is invoiced" };
 }`),
   examples: {
     clients: [
@@ -226,7 +238,7 @@ const hoursWords = (records) => count(Math.round(total(records, (r) => r.hours) 
   plan: {
     who: "Someone who works for clients by the hour and sends their own invoices.",
     features: ["Add, edit and remove work and clients, with Undo", "See what there is to invoice, in all and for each client", "Tick work off when it is invoiced, or all of a client's at once", "Search the work, and filter by client or by what is not invoiced", "Open a client for their rate, hours and everything done for them"],
-    rules: ["To invoice: the hours that are not ticked off, times the client's hourly rate", "A client with no rate counts hours and no money"],
+    rules: ["To invoice: the hours that are not ticked off, times the client's hourly rate", "A client's new rate is for the work from then on: what was done before keeps the rate it was done for", "A client with no rate counts hours and no money"],
     widget: "what to invoice, by client", doneWhen: ["Adding 2 hours for a client with a rate of 45 raises To invoice by 90; ticking it off lowers it again"],
   },
 };
@@ -247,9 +259,9 @@ const contracts: ReadySpec = {
     suppliers: { kind: "list", label: "Suppliers", about: "everyone you buy from and what they cost a year", table: "suppliers", search: js("(r) => [r.name, r.whatFor, r.contact, r.email, r.notes]"), sort: js('byName("name")'), empty: ["No suppliers yet", "Add who you buy from, then their contract."] },
   },
   show: {
-    suppliers: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
+    suppliers: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.whatFor, r.contact)"), side: js('(r) => { const cost = total(linked("contracts", "supplier", r.id).filter((c) => c.plan !== "Cancel"), (c) => c.yearlyCost); return cost ? `${money(cost)} a year` : ""; }') },
     contracts: { lead: js('(r) => (planOf(r) === "Not decided" ? leaf(cancelBy(r), daysTo(cancelBy(r)) <= 30) : mark("", nameOf("suppliers", r.supplier)))'), sub: js('(r, from) => line(from !== "suppliers" && nameOf("suppliers", r.supplier), r.plan === "Cancel" ? `${daysTo(r.renewsOn) < 0 ? "ended" : "ends"} ${dateWords(r.renewsOn)}` : daysTo(renewsOn(r)) < 0 ? `renewed ${dateWords(r.renewsOn)}` : planOf(r) === "Keep" ? `renews ${dateWords(renewsOn(r))}` : `cancel by ${dateWords(cancelBy(r))}`)'),
-      tag: js('(r) => (daysTo(renewsOn(r)) < 0 ? "Date has passed" : planOf(r))'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
+      tag: js('(r) => (daysTo(renewsOn(r)) < 0 && r.plan !== "Cancel" ? "Date has passed" : planOf(r))'), side: js('(r) => (r.yearlyCost === null ? "" : `${money(r.yearlyCost)} a year`)') },
   },
   pages: {
     suppliers: { sub: js("(r) => r.whatFor"), facts: ["contact", "email", "phone"], texts: ["notes"], lists: [{ table: "contracts", by: "supplier", sort: js("(a, b) => renewsOn(a).localeCompare(renewsOn(b))"), empty: "No contract yet." }] },
@@ -342,14 +354,14 @@ const accounts: ReadySpec = {
       sort: js('newestFirst("date")'), group: js('(r) => (daysTo(r.date) > 0 ? "Coming up" : written(asDate(r.date), { month: "long", year: "numeric" }))'), empty: ["No meetings yet", "Write down a call or a meeting while you still remember it."] },
   },
   show: {
-    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `renews ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
+    accounts: { lead: js("(r) => mark(\"\", r.name)"), sub: js("(r) => line(r.owner, stays(r) && spoken(r), r.why)"), side: js("(r) => { const next = nextOf(r); return next && stays(r) ? `${goes(next)} ${nearWords(next.renewsOn)}` : \"\"; }"), done: js("(r) => !stays(r)") },
     renewals: { title: js('(r, from) => (from === "accounts" ? r.plan : line(nameOf("accounts", r.account), r.plan))'), sub: js('(r, from) => line(from !== "accounts" && ownerOf(r), !settled(r) && r.status, r.yearlyValue !== null && `${money(r.yearlyValue)} a year`, !r.comesBack && "only once")'),
       due: js("(r) => r.renewsOn"), done: js("settled"), tick: js('(r) => ({ status: settled(r) ? "In talks" : "Renewed" })'), tickWord: "Renewed" },
     followups: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "accounts" && nameOf("accounts", r.account), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
     meetings: { lead: js("(r) => leaf(r.date)"), sub: js('(r, from) => { const left = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return line(from !== "accounts" && nameOf("accounts", r.account), dateWords(r.date), r.who, left > 0 && `${left} to do`); }') },
   },
   pages: {
-    accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [["Renews", dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
+    accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [[capital(goes(next)), dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
       lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }],
       others: { kind: "request", many: "requests", ask: ["Do your customers ask for help in {app}?", "What each one asked for then stands here, as far as you may see it there."], person: js('(r) => (r.contact || "").split(/[,;(@\\d]/)[0]'), by: ["from", "customer", "client", "askedBy"], over: ["Done"],
         sub: js("(v) => line(v.came && dateWords(v.came.slice(0, 10)), v.topic, v.who || v.takenBy)"), sort: js('(a, b) => String(b.values.came || "").localeCompare(String(a.values.came || ""))'), empty: "They have not asked for anything." } },
@@ -359,7 +371,7 @@ const accounts: ReadySpec = {
   hues: { Good: HUE.green, Watch: HUE.amber, "At risk": HUE.red, Left: HUE.grey },
   headline: js(`() => {
   const all = rows("accounts").filter(stays), risk = all.filter((r) => r.health === "At risk").length;
-  const soon = rows("renewals").filter((r) => isOpen(r) && daysTo(r.renewsOn) <= 30).length;
+  const soon = rows("renewals").filter((r) => isOpen(r) && goes(r) === "renews" && daysTo(r.renewsOn) <= 30).length;
   const value = total(all, worth);
   return line(count(all.length, "account", "accounts"), value > 0 && \`\${money(value)} a year\`, risk > 0 && \`\${risk} at risk\`, soon > 0 && \`\${count(soon, "renewal", "renewals")} in 30 days\`);
 }`),
@@ -368,6 +380,7 @@ const stays = (r) => r.health !== "Left";
 const settled = (r) => r.status === "Renewed";
 /** One the customer said no to counts until its day. */
 const isOpen = (r) => !settled(r) && TABLES.accounts.get(r.account)?.health !== "Left" && (r.status !== "Not renewing" || daysTo(r.renewsOn) >= 0);
+const goes = (r) => (r.status === "Not renewing" ? "ends" : "renews");
 const nextOf = (account) => linked("renewals", "account", account.id).filter(isOpen).sort(byDate("renewsOn"))[0];
 const worth = (account) => total(linked("renewals", "account", account.id).filter(isOpen), (r) => r.yearlyValue);
 const ownerOf = (r) => (r.account && TABLES.accounts.get(r.account)?.owner) || "";
@@ -384,7 +397,7 @@ const spoken = (account) => { const date = lastMet(account); return date ? \`las
     ? { label: "Follow-ups", caption: \`\${open.length} to do\`, items: open.map((r) => glance(r.what, nameOf("accounts", r.account), r.due, "followups", r.id)) }
     : { label: "Follow-ups", value: "0", caption: "Nothing to do" };
 }`),
-  reminders: js(`(own) => [...own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(r.what, nameOf("accounts", r.account)) })), ...own("renewals").filter((r) => r.status === "Not started").map((r) => {
+  reminders: js(`(own) => [...own("followups").filter((r) => !r.done && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: line(r.what, nameOf("accounts", r.account)) })), ...own("renewals").filter((r) => r.status === "Not started" && isOpen(r)).map((r) => {
   const early = asDate(r.renewsOn);
   early.setDate(early.getDate() - 60);
   return { date: dayOf(early), set: r.updatedAt, text: \`\${line(nameOf("accounts", r.account), r.plan)} renews \${dateWords(r.renewsOn)}\` };

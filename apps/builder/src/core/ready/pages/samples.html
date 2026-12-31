@@ -221,7 +221,7 @@ function drawOne(s) {
   const set = (label, name, values, said) => changer(label, name, "samples", s.id, () => changeAll("samples", [[s.id, values]], said), `${label} ${s.id}`);
   $("one-acts").replaceChildren(...[taker("samples", s.id, s.who, s.code, () => changeAll("samples", [[s.id, { who: me() }]], `You look after ${s.code}`), "Look after it", "Nobody looks after it yet"),
     tests.length > 0 && button("Results as text", stage === "Ready to send" ? "primary" : "", () => copyText(`Results of ${s.code}`, () => asText(s)), "text"),
-    stage === "Ready to send" && set("They are sent", "", { sent: today() }, `Sent: ${s.code}`), s.sent && !s.gone && set("Not sent after all", "quiet", { sent: "" }), s.sent && !s.gone && set("Thrown away", "quiet", { gone: today() }, `Thrown away: ${s.code}`), s.gone && set("Still here", "quiet", { gone: "" }),
+    stage === "Ready to send" && set("They are sent", "", { sent: today() }, `Sent: ${s.code}`), s.sent && !s.gone && set("Not sent after all", "quiet", { sent: "" }), !s.gone && set("Thrown away", "quiet", { gone: today() }, `Thrown away: ${s.code}`), s.gone && set("Still here", "quiet", { gone: "" }),
     adder("Another like it", "quiet", "samples", () => another(s), "another"), changer("Change", "quiet", "samples", s.id, () => edit("samples", { id: s.id }), "change"), ...talk("samples", s)].filter(Boolean));
   $("tests").hidden = !tests.length;
   $("tests").replaceChildren(...tests.map((t) => testRow(t)));

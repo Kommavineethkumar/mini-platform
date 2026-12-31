@@ -1,5 +1,6 @@
 // The sheets of an Excel workbook, read one at a time and only as far as is shown. A long sheet is cut in its text before any of
 // it is parsed, so 100,000 rows cost no more than 500. Reads through pack.ts; makes no HTML.
+import { plainCell } from "@mini/tables/csv";
 import { attr, clean, first, flag, keeping, kids, optional, PackError, parseXml, type Pack, relId } from "./pack";
 import { codeOf, isDateCode, writeCell } from "./numbers";
 
@@ -163,5 +164,5 @@ export async function openBook(pack: Pack): Promise<Book> {
   };
 }
 
-/** The rows shown, with tabs between the cells, as a spreadsheet takes them. */
-export const sheetText = (sheet: Sheet): string => sheet.rows.map((row) => Array.from({ length: sheet.columns }, (_, i) => { const text = row.cells[i]?.text ?? ""; return /[\t\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; }).join("\t").replace(/\t+$/, "")).join("\n");
+/** The rows shown, with tabs between the cells, as a spreadsheet takes them. To `paste`, words that only look like a formula stay words. */
+export const sheetText = (sheet: Sheet, paste = false): string => sheet.rows.map((row) => Array.from({ length: sheet.columns }, (_, i) => { const cell = row.cells[i], text = paste && cell && !cell.formula ? plainCell(cell.text) : cell?.text ?? ""; return /[\t\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; }).join("\t").replace(/\t+$/, "")).join("\n");

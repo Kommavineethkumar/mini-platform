@@ -56,3 +56,19 @@ it("are written so that they read as the same clocks again, by a rule only where
   // The Friday before the last Sunday of March is no nth Friday.
   expect(zoneLines("Asia/Jerusalem", 2027).some((l) => l.startsWith("RRULE"))).toBe(false);
 });
+
+it("are known by Windows' own names all over the world, also when the file does not describe them", () => {
+  // Nine in the morning there on 5 January, as an instant, from the hours Windows gives with each name.
+  const nine: [string, string][] = [
+    ["Fiji Standard Time", "2027-01-04T21:00"], ["Venezuela Standard Time", "2027-01-05T13:00"], ["Central Pacific Standard Time", "2027-01-04T22:00"],
+    ["Ekaterinburg Standard Time", "2027-01-05T04:00"], ["Afghanistan Standard Time", "2027-01-05T04:30"], ["Georgian Standard Time", "2027-01-05T05:00"],
+    ["Azores Standard Time", "2027-01-05T10:00"], ["Jordan Standard Time", "2027-01-05T06:00"], ["Pacific Standard Time (Mexico)", "2027-01-05T17:00"],
+    ["Tonga Standard Time", "2027-01-04T20:00"], ["Lord Howe Standard Time", "2027-01-04T22:00"], ["tzone://Microsoft/Utc", "2027-01-05T09:00"],
+  ];
+  for (const [name, at] of nine) {
+    const r = parseIcs(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "SUMMARY:x", `DTSTART;TZID="${name}":20270105T090000`, "DURATION:PT1H", "END:VEVENT", "END:VCALENDAR"].join("\r\n"), { host });
+    expect([name, "problem" in r ? r.problem : r.skipped.map((s) => s.reason).join() || new Date(r.events[0]?.value.start ?? 0).toISOString().slice(0, 16)]).toEqual([name, at]);
+  }
+  // A clock no big city has, described under a name nobody knows.
+  expect(starts(read("Customized Time Zone", ...part("STANDARD", "000000", "+1200", "+1200")))).toEqual(["2027-04-04T21:00:00.000Z"]);
+});

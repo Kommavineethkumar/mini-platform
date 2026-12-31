@@ -37,7 +37,8 @@ export function showNumber(column: Column, value: number, average = false): stri
 /** A round number standing at the edge of a range, without the cents it does not have. */
 export function showEdge(column: Column, value: number): string {
   const digits = Number.isInteger(value) ? 0 : isMoney(column) ? Math.max(column.look.decimals, 1) : 0;
-  const text = format(digits, 6, column.adds || column.look.percent, column.look.lakh).format(Math.abs(value));
+  // Of 0.0000002 six digits leave nothing, and then every range is "0 to 0".
+  const text = format(digits, Number(value.toFixed(6)) === value ? 6 : 20, column.adds || column.look.percent, column.look.lakh).format(Math.abs(value));
   return `${value < 0 ? "−" : ""}${column.look.prefix}${text}${column.look.suffix}`;
 }
 

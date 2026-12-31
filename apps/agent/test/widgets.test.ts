@@ -57,6 +57,7 @@ describe("Agent widgets and intent", () => {
     expect([w.value, w.subtitle]).toEqual([2, "going now"]);
     expect(w.glance).toEqual({ text: "1 needs you", icon: "hand", tint: "warn" });
     expect(runsWidget([{ ...sum("r1", "done", NOW - 600_000), endedAt: NOW - 420_000 }], undefined, NOW).items?.[0]).toMatchObject({ subtitle: "Ran for 3 min", badge: "Done", time: NOW - 420_000 });
+    expect(runsWidget([{ ...sum("r1", "error", NOW), error: "<html><head><title>403 Forbidden</title></head></html>" }], undefined, NOW).items?.[0]?.subtitle).toMatch(/^The AI service did not send an answer that Mini can read\./);
     const empty = runsWidget([], undefined, NOW);
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", add: { id: "agent.ask.v1", field: "prompt" } });

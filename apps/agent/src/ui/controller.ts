@@ -235,6 +235,10 @@ const UNRESPONSIVE_SEND = "The view that handed that message to a run stopped re
 const UNCERTAIN_SEND = "That message was handed to a run that may have sent it (or may still be sending it, in a view that is not responding). Check the chat, then choose “It was sent” or “Not sent: restore”.";
 /** The new chat's typed words are saved this long after the last keystroke (structural changes are saved at once). */
 const SLOT_SAVE_MS = 400;
+/** A chat's typed words are saved this long after the last keystroke; ones storage did not take, again after this long at first. */
+const DRAFT_SAVE_MS = 600;
+const DRAFT_RETRY_MS = 3_000;
+const DRAFT_NOT_SAVED = "What you typed here could not be saved yet. Mini keeps trying while this window is open.";
 /** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
 const BIND_RETRY_MS = [300, 1_000, 3_000];
 const idleSession = (): SessionState => ({ running: false, queue: [] });
@@ -483,6 +487,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat `open` went to last (it may still be being read). */
+  private navTo: string | undefined;
   /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
   broughtBack?: { id?: string };
   private skillListSeq = 0;
@@ -542,7 +548,8 @@ export class Controller {
     this.set({ runs });
   }
   private platform: AgentPlatform;
-  private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
+  /** Chats run side by side, so more than one run can wait at its budget: each question has its own answer. */
+  private readonly budgetResolves = new Map<BudgetQuestion, (a: "continue" | "stop") => void>();
   private listeners = new Set<() => void>();
   /** Who draws one run's streamed text: updated once per frame, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
   private runListeners = new Map<string, Set<() => void>>();
@@ -2012,13 +2019,18 @@ export class Controller {
     this.set({ attaching: undefined, attachRetry: undefined });
   }
 
-  /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
-  private startAttachmentRead(kind: AttachSource["kind"]) {
+  /** Whether the composer on screen now still is, later, the one on screen. */
+  private sameComposer(): () => boolean {
     const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey;
     const scope = this.goalWorkspaceScope();
-    const read = {};
-    const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
+    return () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
+  }
+
+  /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
+  private startAttachmentRead(kind: AttachSource["kind"]) {
+    const current = this.sameComposer();
+    const read = {};
     const alone = !this.attachmentReads.size;
     if (alone) { this.attachmentErrors = []; this.tabFailures = []; }
     this.attachmentReads.add(read);
@@ -2969,6 +2981,7 @@ export class Controller {
       return true;
     }
     const seq = ++this.navSeq;
+    this.navTo = id;
     this.retireAttachmentRead();
     const gen = this.failedSendGen;
     const sameBot = this.state.conv?.id === id;
@@ -4096,13 +4109,35 @@ export class Controller {
       void this.unsent.schedule(SLOT_SAVE_MS);
       return;
     }
-    clearTimeout(this.draftTimers.get(convId));
     this.lastTyped = { id: convId, text };
     this.pendingDrafts.set(convId, text);
-    this.draftTimers.set(convId, setTimeout(() => {
-      this.draftTimers.delete(convId);
-      this.persistDraft(convId).catch(() => {});
-    }, 600));
+    this.persistDraftLater(convId, DRAFT_SAVE_MS);
+  }
+
+  /**
+   * Store chat `id`'s draft after `wait`. One that storage does not take is tried again, later each time, for as long as the
+   * view is open: nothing else would save it until the person types again. The second failure in a row is said.
+   */
+  private persistDraftLater(id: string, wait: number, failures = 0) {
+    clearTimeout(this.draftTimers.get(id));
+    const workspace = this.selWorkspace;
+    this.draftTimers.set(id, setTimeout(() => {
+      this.draftTimers.delete(id);
+      // Storage is each workspace's own: words from another one are not written here.
+      if (failures && workspace !== this.selWorkspace) return;
+      this.persistDraft(id).then(() => {
+        if (this.state.error === DRAFT_NOT_SAVED) this.set({ error: undefined });
+      }, () => {
+        if (failures && !this.disposed && !this.state.error?.includes(DRAFT_NOT_SAVED)) this.note(DRAFT_NOT_SAVED);
+        this.retryDraft(id, failures + 1);
+      });
+    }, wait));
+  }
+
+  /** The draft of `id` could not be stored: try again, unless something typed since does. */
+  private retryDraft(id: string, failures = 1) {
+    if (this.disposed || this.draftTimers.has(id) || !this.pendingDrafts.has(id)) return;
+    this.persistDraftLater(id, DRAFT_RETRY_MS * 2 ** Math.min(failures - 1, 4), failures);
   }
 
   /**
@@ -4138,7 +4173,7 @@ export class Controller {
 
   /** Every chat draft still waiting for its debounce is stored now, and the unsent records with them. */
   async flushDrafts(): Promise<void> {
-    await Promise.all([...new Set([...this.draftTimers.keys(), ...this.pendingDrafts.keys()])].map((id) => this.persistDraft(id).catch(() => undefined)));
+    await Promise.all([...new Set([...this.draftTimers.keys(), ...this.pendingDrafts.keys()])].map((id) => this.persistDraft(id).catch(() => this.retryDraft(id))));
     await this.unsent.flush();
   }
 
@@ -5383,15 +5418,15 @@ export class Controller {
     return new Promise((resolve) => {
       const done = (a: "continue" | "stop") => {
         signal?.removeEventListener("abort", onAbort);
-        this.budgetResolve = undefined;
-        this.set({ budgetAsk: undefined });
+        this.budgetResolves.delete(q);
+        this.set({ budgetAsks: this.state.budgetAsks?.filter((x) => x !== q) });
         resolve(a);
       };
       const onAbort = () => done("stop");
-      this.budgetResolve = done;
       if (signal?.aborted) return done("stop");
+      this.budgetResolves.set(q, done);
       signal?.addEventListener("abort", onAbort, { once: true });
-      this.set({ budgetAsk: q });
+      this.set({ budgetAsks: [...(this.state.budgetAsks ?? []), q] });
     });
   }
 
@@ -5402,9 +5437,9 @@ export class Controller {
 
   /** Only the budget challenge shown in the active run can be answered from its card. */
   answerBudget(a: "continue" | "stop", shown: BudgetQuestion) {
-    const { session, budgetAsk } = this.state;
-    if (this.disposed || !shown || shown !== budgetAsk || !session.running || session.waiting || session.runId !== shown.runId) return;
-    this.budgetResolve?.(a);
+    const { session } = this.state;
+    if (this.disposed || !shown || !session.running || session.waiting || session.runId !== shown.runId) return;
+    this.budgetResolves.get(shown)?.(a);
   }
 
   // ---------------------------------------------------------------- memory (MEM4: type, scope and source on every item)
@@ -8206,14 +8241,18 @@ export class Controller {
    */
   async branchChatFromItem(itemId: string, opts: { edit?: boolean; label?: string } = {}): Promise<boolean> {
     let res: ReturnType<typeof branchFromItem> | undefined;
+    // The chat it was pressed in, whatever is opened while its words are read and the branch is saved.
+    const id = this.state.conv?.id;
+    const moved = this.movedFrom(id);
     const box = await this.takeDirectionDraft();
+    if (moved()) { box?.back(); return false; }
     try {
       await this.editConv((c) => {
         res = branchFromItem(c, itemId, { ...(opts.label ? { label: opts.label } : {}), includeItem: !opts.edit });
         if (!res.ok) return false;
         const from = res.branch.parentBranchId;
         box?.leave(c.branches?.find((b) => b.id === from));
-      });
+      }, id);
     } catch (e) {
       box?.back();
       this.set({ error: errMessage(e) });
@@ -8225,9 +8264,18 @@ export class Controller {
       this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not try another direction there." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
     const add = (r.prefillAttachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
+    if (id && !moved()) await this.open(id);
+    if (id && moved()) {
+      // Its message to change waits in its own box, never in the box of the chat on screen now.
+      const typed = r.prefillText ? await this.draftOf(id) : "";
+      if (r.prefillText) this.saveDraft(id, typed.trim() ? `${typed}\n\n${r.prefillText}` : r.prefillText);
+      if (add.length) {
+        this.chipsOf.set(id, [...(this.chipsOf.get(id) ?? []), ...add]);
+        void this.unsent.schedule(0);
+      }
+      return true;
+    }
     this.set({
       error: undefined,
       ...(r.prefillText ? { prefill: { text: r.prefillText, n: (this.state.prefill?.n ?? 0) + 1 } } : {}),
@@ -8247,10 +8295,18 @@ export class Controller {
     const text = await this.draftOf(id);
     if (this.state.conv?.id !== id) return undefined;
     if (text !== next) this.saveDraft(id, next);
+    const rev = this.draftRevs.get(id);
     return {
       leave: (b) => { if (b) { if (text.trim()) b.draft = text; else delete b.draft; } },
-      back: () => { if (text !== next) this.saveDraft(id, text); },
+      // What was typed since is newer than the words taken out.
+      back: () => { if (text !== next && this.draftRevs.get(id) === rev) this.saveDraft(id, text); },
     };
+  }
+
+  /** Taken as a press begins, answers later: whether the person has since gone, or is on the way, from chat `id` to another. */
+  private movedFrom(id: string | undefined): () => boolean {
+    const nav = this.navSeq;
+    return () => this.disposed || this.state.conv?.id !== id || (nav !== this.navSeq && this.navTo !== id);
   }
 
   /** Runs of the open chat read for its map and for a direction whose history was let go; the runs on screen are used as they are. */
@@ -8269,12 +8325,16 @@ export class Controller {
     const before = this.state.conv;
     const target = before?.branches?.find((b) => b.id === branchId);
     if (before && branchId === (before.activeBranchId ?? MAIN_BRANCH_ID)) return true;
+    const id = before?.id, moved = this.movedFrom(id);
     let box: Awaited<ReturnType<Controller["takeDirectionDraft"]>>;
     try {
       // Storage lets the model's history of an old direction go to save space: it is made again from what was said.
       const runIds = target && !target.history.length ? target.items.flatMap((it) => (it.kind === "run" ? [it.runId] : [])) : [];
       const runs = runIds.length ? await this.readChatRuns(runIds) : {};
+      // Another chat opened meanwhile has directions and words of its own: the press was not for them.
+      if (moved()) return false;
       box = await this.takeDirectionDraft(target?.draft ?? "");
+      if (moved()) { box?.back(); return false; }
       await this.editConv((c) => {
         const to = c.branches?.find((b) => b.id === branchId);
         const from = c.activeBranchId;
@@ -8287,7 +8347,7 @@ export class Controller {
           box.leave(c.branches?.find((b) => b.id === from));
           delete c.branches?.find((b) => b.id === branchId)?.draft;
         }
-      });
+      }, id);
     } catch (e) {
       box?.back();
       this.set({ error: errMessage(e) });
@@ -8298,8 +8358,7 @@ export class Controller {
       this.set({ error: "Could not switch to that direction." });
       return false;
     }
-    const id = this.state.conv?.id;
-    if (id) await this.open(id);
+    if (id && !moved()) await this.open(id);
     return true;
   }
 
@@ -9879,7 +9938,9 @@ export class Controller {
 
   /** Attach one memory note to the next message. */
   async attachMemory(itemId: string): Promise<void> {
+    const current = this.sameComposer();
     const item = this.state.memory.items.find((m) => m.id === itemId) ?? (await this.memory.items(this.memoryContext(), { all: true })).find((m) => m.id === itemId);
+    if (!current()) return;
     if (!item) throw new Error("That memory is no longer kept.");
     const label = item.text.length > 40 ? `${item.text.slice(0, 39)}…` : item.text;
     const text = item.detail ? `${item.text}\n${item.detail}` : item.text;
@@ -9893,11 +9954,12 @@ export class Controller {
    * Untrusted, like any page: the model reads it as data.
    */
   async attachChat(chatId: string): Promise<void> {
+    const current = this.sameComposer();
     const read = await readChatWithRuns(this.store, chatId);
+    // Another chat opened while it was read: the words were not asked for there.
+    if (!current()) return;
     if (!read) throw new Error(BRING_WORDS.gone);
     const { conv, runs, children } = read;
-    // The open chat can change while the reads above wait, so it is read only now.
-    if (this.disposed) return;
     const brought = bringChat(conv, runs, { currentId: this.state.conv?.id, max: ATTACH_MAX_CHARS, children });
     if (!brought.ok) throw new Error(brought.message);
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
@@ -11053,7 +11115,7 @@ export class Controller {
 
   async discardInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
-      const run = await discardInterruptedRun(this.store, runId);
+      const run = await discardInterruptedRun(this.store, runId, this.platform);
       const conv = await this.store.getConversation(run.conversationId);
       this.set({ runs: { ...this.state.runs, [run.id]: run }, ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
       await this.refreshList();

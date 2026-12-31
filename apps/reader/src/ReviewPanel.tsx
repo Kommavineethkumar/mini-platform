@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass, PresenceStack, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, MAX_SHARE_BYTES, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
+import { anchorFor, anchorHolds, explainReview, MAX_SHARE_BYTES, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
 import { PeopleHere } from "./live/PeopleHere";
 import { useSeen, useSteady } from "./live/panelHooks";
@@ -590,7 +590,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!current()) return;
     const text = exact.pages.find(x => x.page === ref.page);
     if (exact.revision.revision !== ref.revision || exact.revision.sha256 !== saved.hash || !exact.revision.readable || !text
-        || (passage && !samePassage(anchorFor(text.text, passage.quote), passage))) {
+        || (passage && !anchorHolds(text.text, passage))) {
       throw new Error("Reader couldn't verify the original revision and passage. The draft is still saved on this device.");
     }
     const rows = await storage.list();

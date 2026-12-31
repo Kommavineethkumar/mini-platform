@@ -24,6 +24,7 @@ interface Found { work: Work; sure: boolean }
 const no = (note: string): Asked => ({ work: null, sure: false, note });
 class Said extends Error {}
 const LONGEST = 300;
+const ONE_STEP = "One step at a time. Add a column for the first part, then work out another one from it.";
 
 // ---------------------------------------------------------------------------------------------- one side of a sum
 
@@ -71,6 +72,9 @@ function columnOf(sheet: Sheet, phrase: string, want: Kind): { col: number; sure
 function termIn(sheet: Sheet, phrase: string): { term: Term; sure: boolean; less?: boolean } | null {
   const s = phrase.trim().replace(FRONT, ""), n = numberIn(s), extra = new RegExp(`^(.+?(?:%|percent|per cent))(?: (?:of|for|as))? (?:${EXTRA})$`, "i").exec(s) ?? new RegExp(`^(?:${EXTRA})(?: (?:of|at))? (.+(?:%|percent))$`, "i").exec(s);
   if (n) return { term: n, sure: true };
+  // "Price minus 10% of tax", where there is a Tax, is a percentage of that and not of the price.
+  const its = /^(.+(?:%|percent|per cent)) of (.+)$/i.exec(s);
+  if (its && numberIn(its[1]) && columnIn(sheet, its[2], "number")) throw new Said(ONE_STEP);
   const e = extra && numberIn(extra[1]);
   if (e) return { term: e, sure: true, less: LESS.test(s) };
   const c = columnIn(sheet, s, "number");
@@ -93,6 +97,8 @@ function together(sheet: Sheet, op: Op, left: string, right: string, how: string
   const a = termIn(sheet, left), b = termIn(sheet, right);
   if (!a || !b) return null;
   if (!isCol(a.term) && !isCol(b.term)) return null;
+  // Two halves of one column's name ("Cost - fixed") are that column, and not it less itself.
+  if (isCol(a.term) && isCol(b.term) && a.term.col === b.term.col && plain(left.replace(FRONT, "")).join() !== plain(right.replace(FRONT, "")).join()) return null;
   const kinds = [a.term, b.term].map((t) => (isCol(t) ? sheet.columns[t.col].kind : "number")), sure = a.sure && b.sure;
   if (kinds.every((k) => k === "number")) {
     // "Amount with tax" would be a guess, "amount with 18% tax" is none. And "without 18%" is not 18% less.
@@ -141,6 +147,17 @@ const share = (sheet: Sheet, x: string | undefined): Found | null => {
   const start = x?.trim() ? null : startWith(sheet, "share");
   return start && { work: start, sure: sheet.columns.filter((k) => k.kind === "number" && k.adds).length === 1 };
 };
+/** One column as a part of another in the same row. It comes out as 0.25 and not as 25%, so it is only the closest there is. */
+const ratio = (sheet: Sheet, x: string, y: string): Found | null => { const a = columnOf(sheet, x, "number"), b = columnOf(sheet, y, "number"); return a && b && a.col !== b.col ? { work: math("by", { col: a.col }, { col: b.col }), sure: false } : null; };
+/** "Tax as a percentage of total" is of all of Tax, unless a column is called Total: then it is that one, in the same row. */
+const partOfWhole = (sheet: Sheet, x: string, whole: string, rest: string | undefined): Found | null => {
+  const called = (s: string): number | undefined => namedInFull(sheet, plain(s.replace(FRONT, ""))).find((c) => sheet.columns[c].kind === "number");
+  if (called(whole) !== undefined) { const r = ratio(sheet, x, whole); if (r) return r; }
+  const f = share(sheet, x), of = rest === undefined ? undefined : called(rest);
+  // "Of the total for each customer" is not of the whole column, and "of total price" is of another one.
+  if (!f || rest === undefined || (f.work.do === "share" && of === f.work.col) || /^(?:(?:for|of|in|from|over|across) )?(?:(?:all|the|every|this|whole) )*(?:rows?|table|column|sheet|file|it|them)?$/i.test(rest)) return f;
+  return of === undefined ? { ...f, sure: false } : null;
+};
 const days = (sheet: Sheet, s: string): Found | null => { const t = two(sheet, s, "date"); return t && { work: { do: "days", from: t.a, to: t.b }, sure: t.sure }; };
 const part = (sheet: Sheet, which: Extract<Work, { do: "part" }>["part"], x: string | undefined): Found | null => {
   const all = sheet.columns.flatMap((c, i) => (c.kind === "date" ? [i] : [])), c = x?.trim() ? columnOf(sheet, x, "date") : all.length ? { col: all[0], sure: all.length === 1 } : null;
@@ -170,8 +187,9 @@ const RULES: readonly Rule[] = [
   rule(`(?:a |one )?quarter of ${X}`, (m, s) => half(s, m[1], { n: 25, percent: true }, "of")),
   rule(`(?:double|twice) ${X}|${X} doubled`, (m, s) => half(s, m[1] ?? m[2], { n: 2 }, "times")),
   // A part of the whole
-  rule(`${X} (?:as|as a|as an) (?:a )?${PER} of ${TOTAL}(?: .+)?`, (m, s) => share(s, m[1])),
+  rule(`${X} (?:as|as a|as an) (?:a )?${PER} of (${TOTAL}(?: (.+))?)`, (m, s) => partOfWhole(s, m[1], m[2], m[3])),
   rule(`(?:what )?${PER} of ${TOTAL}(?: (?:is )?${X})?`, (m, s) => share(s, m[1] ?? (columnIn(s, "total") ? "total" : undefined))),
+  rule(`${X} (?:as|as a|as an) (?:a )?${PER} of ${X}`, (m, s) => ratio(s, m[1], m[2])),
   rule(`(?:share|proportion|part) of ${X}`, (m, s) => share(s, m[1].replace(/^(?:all|total|the total|the whole) /i, ""))),
   rule(`${X} (?:share|percentage)`, (m, s) => share(s, m[1])),
   rule(`${X} (?:divided by|out of|/) (?:the )?(?:total|sum)(?: of)? ${X}`, (m, s) => { const a = columnIn(s, m[1], "number"), b = columnIn(s, m[2], "number"); return a && b && a.col === b.col ? share(s, m[1]) : null; }),
@@ -295,6 +313,6 @@ export function read(sheet: Sheet, typed: string): Asked {
   if (/^(?:what is |what's |the |show |show me )*(?:average|mean|median|highest|lowest|biggest|smallest|largest|max|maximum|min|minimum|total|sum|count|how many|how much|number of)\b/i.test(s)) return no("That is one figure for all the rows. Ask for it in the field over the table instead.");
   const lost = notKnown(sheet, s);
   if (lost.length) return no(`${unknown(lost)}${example()}`);
-  if (steps(s) > 1) return no("One step at a time. Add a column for the first part, then work out another one from it.");
+  if (steps(s) > 1) return no(ONE_STEP);
   return no(`Not sure what you mean.${example()}`);
 }

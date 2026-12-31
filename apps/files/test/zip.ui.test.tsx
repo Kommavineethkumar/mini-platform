@@ -227,6 +227,23 @@ it("offers Unpack in a zip's own menu and Make a zip in any other", async () => 
   expect(paths()).toContain("Trip/Plan.md");
 });
 
+it("says which files stayed in the zip when all of it was unpacked, and does not offer to throw it away", async () => {
+  const mixed: Part[] = [{ name: "Trip/Plan.md", data: "# Lisbon" }, { name: "Trip/Map.txt", data: "Up." }, { name: "Trip/Pay.pdf", data: "%PDF", flags: 0x801 }, { name: "Trip/.env", data: "KEY=1" }, { name: "Trip/.DS_Store", data: "x" }];
+  await mount({}, { "Trip.zip": mixed });
+  await act(() => { [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes("Trip.zip"))?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })); });
+  await press(menuItem("Unpack"));
+  await until(() => expect(card()?.textContent).toContain("Unpacked 2 of 4 files into “Trip”"));
+  const missed = card()?.querySelector(".zip-missed");
+  expect(missed?.getAttribute("aria-label")).toBe("2 files were not unpacked");
+  expect([...(missed?.querySelectorAll("li") ?? [])].map((li) => [...li.children].map((el) => el.textContent))).toEqual([
+    ["Trip/Pay.pdf", "It needs a password, which Mini can't open yet."], ["Trip/.env", "Secret or private-key files are blocked."]]);
+  // They are named once, not in the list under the card too.
+  expect(root.querySelector(".zip-left")).toBeNull();
+  expect(paths()).toEqual(["Trip.zip", "Trip/Map.txt", "Trip/Plan.md"]);
+  expect(buttonIn(card(), "Undo")).not.toBeNull();
+  expect(buttonIn(card(), "Move the zip to Trash")).toBeNull();
+});
+
 it("says how the unpacking went, and how many files a filter leaves, in lines that were there before", async () => {
   await mount({}, { "Many.zip": Array.from({ length: 14 }, (_, i) => ({ name: `f${i}.txt`, data: `${i}` })) });
   await open("Many.zip");

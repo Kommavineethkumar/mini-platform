@@ -30,6 +30,7 @@ export function endProblem(at: number | null, paused: boolean, endsAt: number, d
   if (at === null) return { code: "invalid_input", text: "Give the time the block should end." };
   if (paused) return { code: "conflict", text: "Resume the block first, then choose when it ends." };
   if (at === endsAt) return { code: "conflict", text: "The block already ends then." };
+  if (at <= now) return { code: "conflict", text: "That time has passed, so the block stays as it is." };
   if (at - now < 60_000) return { code: "conflict", text: "That is less than a minute away, so the block stays as it is." };
   if (lengthUntil(at, endsAt, durationMin) > BLOCK_MAX) return { code: "conflict", text: `A focus block can be at most ${BLOCK_MAX} minutes long.` };
   return null;

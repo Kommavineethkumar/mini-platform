@@ -4,6 +4,7 @@ import { nextFreeName } from "../core";
 import { countItems, type JobKind, type JobResult, type JobWatch } from "../pick/job";
 import { joinPath, parentPath } from "../policy";
 import type { Put, PutAsk, PutBackAsk } from "./actions";
+import { fold } from "../tidy/plan";
 import { itemsWord, type Step } from "./model";
 
 const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -50,11 +51,17 @@ export async function carry(kind: "copy" | "move", items: readonly Going[], fold
   }
   const at = (index: number) => watch.progress(index, kind === "copy" && bytes ? Math.min(1, copied / bytes) : undefined);
 
-  const copyFolder = async (item: Going, index: number): Promise<{ path: string; back: Back }> => {
+  /** What an item replaces, by the name it has there: that may differ in capitals or accents, and it gets it back on Undo. */
+  const standsAt = async (item: Going) => {
+    const name = leaf(item.path), names = (await api.list(folder)).entries.map((e) => e.name);
+    return joinPath(folder, names.includes(name) ? name : names.find((n) => fold(n) === fold(name)) ?? name);
+  };
+
+  const copyFolder = async (item: Going, index: number, over: string): Promise<{ path: string; back: Back }> => {
     const list = lists.get(item.path) ?? await api.listAll(item.path);
     let to = joinPath(folder, leaf(item.path)), old: string | undefined;
     if (item.taken === "both") to = joinPath(folder, nextFreeName(leaf(item.path), (await api.list(folder)).entries.map((e) => e.name), "dir"));
-    if (item.taken === "replace") old = (await api.trashItem(to)).item.id;
+    if (item.taken === "replace") old = (await api.trashItem(over)).item.id;
     let made = false;
     const clear = async () => { if (made) await api.trashItem(to); if (old) await api.restoreTrash(old); };
     try {
@@ -73,19 +80,18 @@ export async function carry(kind: "copy" | "move", items: readonly Going[], fold
     if (old) replaced++;
     return { path: to, back: async (w) => { await clear(); w.moved(to, null); } };
   };
-  const copyFile = async (item: Going) => {
-    const out = await api.put({ path: item.path, to: joinPath(folder, leaf(item.path)), ifTaken: item.taken === "both" ? "number" : item.taken === "replace" ? "replace" : "stop" });
+  const copyFile = async (item: Going, over: string) => {
+    const out = await api.put({ path: item.path, to: over, ifTaken: item.taken === "both" ? "number" : item.taken === "replace" ? "replace" : "stop" });
     copied += item.size + 1;
     if (out.trashId) replaced++;
     return { path: out.path, back: async (w: JobWatch) => { await api.unput(putBackOf(out)); if (!out.trashId) w.moved(out.path, null); } };
   };
-  const moveOne = async (item: Going) => {
-    const wanted = joinPath(folder, leaf(item.path));
-    const old = item.taken === "replace" ? (await api.trashItem(wanted)).item.id : undefined;
+  const moveOne = async (item: Going, over: string) => {
+    const old = item.taken === "replace" ? (await api.trashItem(over)).item.id : undefined;
     let out: { path: string; from: string };
     try { out = await api.move(item.path, folder); }
     catch (error) {
-      if (old) await api.restoreTrash(old).catch(() => { throw new Error(`${watch.words(error)} The “${leaf(wanted)}” that was there is in Trash.`); });
+      if (old) await api.restoreTrash(old).catch(() => { throw new Error(`${watch.words(error)} The “${leaf(over)}” that was there is in Trash.`); });
       throw error;
     }
     if (out?.from !== item.path || !out.path) throw new Error("Files could not confirm this. Check both folders before trying again.");
@@ -106,9 +112,10 @@ export async function carry(kind: "copy" | "move", items: readonly Going[], fold
     try {
       const held = watch.hold?.(item.path);
       if (held) throw new Error(held);
-      if (item.taken === "replace" && item.path.startsWith(`${joinPath(folder, leaf(item.path))}/`)) throw new Error("It is inside the folder it would replace.");
-      const one = kind === "move" ? await moveOne(item) : item.kind === "dir" ? await copyFolder(item, index) : await copyFile(item);
-      if (leaf(one.path) !== leaf(item.path)) numbered++;
+      const over = item.taken === "replace" ? await standsAt(item) : joinPath(folder, leaf(item.path));
+      if (item.taken === "replace" && item.path.startsWith(`${over}/`)) throw new Error("It is inside the folder it would replace.");
+      const one = kind === "move" ? await moveOne(item, over) : item.kind === "dir" ? await copyFolder(item, index, over) : await copyFile(item, over);
+      if (fold(leaf(one.path)) !== fold(leaf(item.path))) numbered++;
       result.done.push({ from: item.path, to: one.path });
       trail.push(one);
     } catch (error) {

@@ -7,9 +7,9 @@
 import { deadlineOf } from "./fitTasks";
 import { dayLabel, samePerson, spacedTimes, takesTimeOf } from "./freeTime";
 import { isPlanned } from "./landedOn";
-import { addDays, dayFromKey, expandEvents, rangeLabel, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { addDays, dayFromKey, expandEvents, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import type { PlanTask } from "./taskBlocks";
-import { isWholeDays, lastDayOf, wholeSaid } from "./wholeDays";
+import { fromTo, isWholeDays, lastDayOf, wholeSaid } from "./wholeDays";
 import { COMMON, worksOn, type WorkHours } from "./workHours";
 
 // ------------------------------------------------------------------ which days
@@ -106,7 +106,7 @@ export const NOTHING_FALLS = "Nothing falls in those days.";
 export const lineSaid = (l: AwayList, done: boolean): string => (countOf(l) > 0 ? `While you are away: ${countsSaid(l)}` : done ? "Nothing is left in those days." : NOTHING_FALLS);
 
 /** "Thu, Feb 8, 2 – 3 PM", "Mon, Feb 5, all day". */
-export const timeSaid = (s: Span, hour12: boolean): string => (isWholeDays(s) ? `${dayLabel(s.start)}, ${wholeSaid(s).replace(/^A/, "a")}` : `${dayLabel(s.start)}, ${rangeLabel(s.start, s.end, hour12)}`);
+export const timeSaid = (s: Span, hour12: boolean): string => (isWholeDays(s) ? `${dayLabel(s.start)}, ${wholeSaid(s).replace(/^A/, "a")}` : `${dayLabel(s.start)}, ${fromTo(s, hour12)}`);
 /** When a meeting is, and how often in those days when it repeats. */
 export function timesOf(m: AwayMeeting, hour12: boolean): string {
   const first = m.times[0]?.value, last = m.times.at(-1)?.value;
