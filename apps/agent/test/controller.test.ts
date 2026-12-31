@@ -2398,7 +2398,7 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     const m = await make();
     expect(await m.c.send("hello")).toBe(true);
     await m.c.session.idle();
-    const id = m.c.state.conv!.id;
+    const id = m.c.state.conv?.id ?? "";
     const real = m.c.store.setDraft.bind(m.c.store);
     let away = true;
     const write = vi.spyOn(m.c.store, "setDraft").mockImplementation(async (...a) => { if (away) throw new Error("The host is away"); await real(...a); });
