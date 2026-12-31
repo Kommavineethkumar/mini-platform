@@ -682,6 +682,12 @@ pub fn finalize_removal(
     mut m: OrgMember,
 ) -> MiniResult<OrgMember> {
     let now = now_ms();
+    // Whoever was to take the work over may have left since the day was set. Then it goes the way it does with nobody named.
+    if let Some(to) = m.transfer_to.clone() {
+        if !tx.org_member(&m.org_id, &to)?.is_some_and(|x| x.status == MemberStatus::Active) {
+            m.transfer_to = None;
+        }
+    }
     tx.remove_user_from_org_scopes(&m.org_id, &m.user_id)?;
     super::messages::leave_channels(tx, &m.org_id, &m.user_id)?;
     // Coming back, and whoever they had asked in, takes a new invite from someone who is here. The operator still manages

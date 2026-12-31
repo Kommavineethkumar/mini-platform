@@ -305,6 +305,24 @@ fn scheduling_an_offboarding_closes_the_invites_already_out_to_that_person() {
     assert_eq!(status_of(&p, &w.op, &w.org, &ana_id), "active");
 }
 
+/// Whoever was to take the work over can leave before the day comes. The work then goes the way it does with nobody named.
+#[test]
+fn work_is_not_handed_to_somebody_who_left_before_the_day() {
+    let p = start();
+    let w = world(&p);
+    let (_, ana) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    let (_, bo) = p.join(&w.op, &w.org, "bo@acme.test", "member", &[&w.eng]);
+    let at = mini_portal::mini_contract::now_ms() + DAY;
+    p.ok(p.post(&format!("/orgs/{}/members/{ana}/offboard", w.org), &w.op, json!({"at": at, "transferTo": bo})));
+    p.ok(remove(&p, &w.op, &w.org, &bo));
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let n = p.rt.block_on(state.store.write(move |tx| mini_portal::service::orgs::process_due_offboarding(tx, at + 1))).unwrap();
+    assert_eq!(n, 1);
+    let rows = p.ok(p.get(&format!("/orgs/{}/audit?action=member.remove&limit=20", w.org), &w.op));
+    let row = rows["audit"].as_array().unwrap().iter().find(|r| r["targetId"] == ana.as_str()).unwrap().clone();
+    assert!(row["detail"]["transferTo"].is_null(), "{row}");
+}
+
 /// A removal scheduled for later can be called off: the person is back where they were, with their places and sign-ins.
 #[test]
 fn a_scheduled_offboarding_is_called_off_by_whoever_may_schedule_it() {
