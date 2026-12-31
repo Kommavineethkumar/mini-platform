@@ -94,9 +94,22 @@
   .home-slot:has(> .harr) > .home { width: 100%; height: 46%; }
   .harr { inset: 46% var(--sp-15) var(--sp-15); width: auto; animation-name: harr-up; }
 }
+/* A short window (a small one, or one at 200% zoom): half of its height would leave the list one row. The panel stands beside the page
+   where there is any room for that, and else takes most of the height. */
+@media (max-height: 560px) {
+  @container home-slot (min-width: 560px) and (max-width: 720px) {
+    .home-slot:has(> .harr) > .home { width: calc(100% - var(--harr-w)); height: 100%; }
+    .harr { inset: var(--sp-2) var(--sp-2) var(--sp-2) auto; width: calc(var(--harr-w) - var(--sp-2)); animation-name: harr-in; }
+  }
+  @container home-slot (max-width: 559.98px) {
+    .home-slot:has(> .harr) > .home { height: 18%; }
+    .harr { inset-block-start: 18%; }
+  }
+}
 @container home (max-width: 460px) {
   .home-head { position: relative; }
   .home-tune { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+  .home-hi { padding-inline-end: var(--sp-8); } /* the greeting breaks before the button, not under it */
 }
 :root[data-motion="reduced"] .harr { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .harr { animation-name: mini-fade; } }

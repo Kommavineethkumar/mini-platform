@@ -51,6 +51,9 @@
   font: var(--fw-regular) var(--fs-lead)/var(--lh) var(--sans);
   -webkit-font-smoothing: antialiased;
 }
+/* A pane keeps its layout to itself (`contain` in styles.css), which also holds a fixed box inside it: the desk stood in the pane, with a
+   sidebar and a band around it that did nothing (Frame.tsx makes them inert under a page that covers the window). */
+.pane:has(.th-desk) { contain: style; }
 :root.dark .th-desk {
   --desk: #0d0d0f;
   --ink: #f3f3f4;
@@ -83,13 +86,20 @@
 
 /* Pressed: one more wash over the hover fill. */
 :is(.th-txt, .th-tab, .th-seg button:not([aria-pressed="true"])):active { background-image: linear-gradient(var(--chip), var(--chip)); }
-/* On a phone the header has to hold Light/Dark, Strength and Done in one row: the title gives way, the choices sit to the right, and the
+/* On a phone the header has to hold Light/Dark/System, Strength and Done in one row: the title gives way, the choices sit to the right, and the
    reason Strength is dimmed stays in its accessible description (and the group's tooltip). */
 @media (max-width: 560px) {
   .th-top { gap: var(--sp-2); padding: 0 var(--sp-3); }
   .th-top h1, .th-top .th-meta { display: none; }
   .th-top .th-seg:first-of-type { margin-left: auto; }
   .th-seg button { padding: 0 var(--sp-25); }
+}
+/* Narrower still, or with 44px buttons: tighter, then the choices scroll sideways and Done stays in sight at the end. */
+@media (max-width: 460px) {
+  .th-top { gap: var(--sp-15); padding: 0 0 0 var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+  .th-top > * { flex: none; }
+  .th-seg button { padding: 0 var(--sp-15); font-size: var(--fs-sm); }
+  .th-txt { position: sticky; right: 0; padding: 0 var(--sp-25); border-radius: 0; background: var(--desk); }
 }
 /* Under the middle window: the names, what the theme is about, and Use. */
 .th-info { position: absolute; top: var(--below); left: 0; right: 0; bottom: 0; overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--sp-25); padding: 0 var(--sp-6) var(--sp-4); text-align: center; }

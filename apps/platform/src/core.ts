@@ -194,12 +194,13 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 /** The moment a one-time reminder is for (unix ms), or null when it repeats. It has to say its offset, so no time zone is guessed. */
-export function reminderAt(at: unknown, now: number): number | null {
+/** `yearly`: it comes on that date each year, and 29 February can be four years off (eight around 2100). */
+export function reminderAt(at: unknown, now: number, yearly = false): number | null {
   if (at == null || at === "") return null;
   const t = typeof at === "string" && AT_RE.test(at) ? Date.parse(at) : Number.NaN;
   if (!Number.isFinite(t)) throw invalid('at is a date and time with its offset, such as "2026-03-14T17:00+05:30".');
   if (t <= now - MINUTE_MS) throw invalid("That time has already passed. Pick a later one.");
-  if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
+  if (t > now + (yearly ? 8 : 1) * 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
   return t;
 }
 /** How a reminder for a moment comes again: by the month or the year, on which day of the month, at which minute of the day, and where. */

@@ -711,6 +711,9 @@ describe("guests (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)",
 
   it("says a pane scope and a connection in one sentence each", () => {
     expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.*", whereLabel: "Anywhere" })).toBe("Let Claude Code edit in Notes");
+    // One made app or one connected tool, by its own name.
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "local.crm.*", whereLabel: "Anywhere" })).toBe("Let Claude Code edit in Crm");
+    expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "mcp.github.*", whereLabel: "Anywhere" })).toBe("Let Claude Code edit in Github");
     expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "connect", action: "connect", whereLabel: "Mini" })).toBe("Let Claude Code connect as a guest");
     // a guest's single action keeps the usual words
     expect(sentenceFor({ decision: "allow", who: "Claude Code", kind: "guest", action: "notes.create.v1", whereLabel: "Anywhere" })).toBe("Let Claude Code work (notes.create)");

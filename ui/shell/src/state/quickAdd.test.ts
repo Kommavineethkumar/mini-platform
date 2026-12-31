@@ -258,3 +258,32 @@ describe("a reminder on days of the week", () => {
   });
 });
 
+describe("times that are none, and the clock written other ways", () => {
+  const rem = (s: string) => { const q = read(s); return q?.kind === "reminder" ? q : null; };
+  it("asks again for a time that does not exist, and never makes it nine in the morning", () => {
+    for (const [s, note] of [["remind me to call Sam tomorrow at 25:00", "25:00 is not a time of day."], ["remind me at 13:60 to call Sam", "13:60 is not a time of day."], ["remind me to call Sam at 13pm", "13pm is not a time of day."], ["remind me to call Sam in 0 min", "Choose a time later than now."], ["remind me every day at 25:00 to call Sam", "25:00 is not a time of day."]] as const) {
+      expect(rem(s), s).toMatchObject({ title: "Call Sam", needsTime: true, notes: [note] });
+    }
+    expect(say(rem("remind me to call Sam tomorrow at 25:00")?.at ?? 0)).toBe("2026-12-25 09:00");
+    // A real time left in the words is there for a reason.
+    expect(rem("remind me 10 minutes before 5pm to call Sam")?.notes).toEqual([]);
+  });
+  it("reads 17h30 and 1730 as the times they are", () => {
+    for (const s of ["remind me at 17h30 to call Sam", "remind me to call Sam at 1730", "remind me at 1730 hours to call Sam"]) expect(say(rem(s)?.at ?? 0), s).toBe("2026-12-24 17:30");
+    expect(say(rem("remind me to call Sam at 17h")?.at ?? 0)).toBe("2026-12-24 17:00");
+    expect(say(rem("remind me to call Sam tomorrow at 0530")?.at ?? 0)).toBe("2026-12-25 05:30");
+    expect(rem("remind me to look at 1984 again")?.title).toBe("Look at 1984 again");
+  });
+  it("repeats every other day, says what it cannot keep, and never asks for more than a week apart", () => {
+    expect(rem("remind me every other day to water the plants")).toMatchObject({ title: "Water the plants", repeat: { every: "2d" }, notes: [] });
+    expect(rem("remind me every 2 days at 9 to water the plants")).toMatchObject({ repeat: { every: "2d" }, notes: ["A reminder every few days counts from when you set it, so the time was not used."] });
+    expect(rem("remind me every 7 days to water the plants")?.repeat).toEqual({ every: "7d" });
+    expect(rem("remind me every 10 days to water the plants")).toMatchObject({ repeat: null });
+  });
+  it("starts a timer that is named first, or that says only a number", () => {
+    for (const s of ["pasta timer 9 min", "pasta timer for 9 minutes", "9 min pasta timer", "set a 9 minute pasta timer", "timer 9 min pasta"]) expect(rem(s), s).toMatchObject({ title: "Pasta", minutes: 9 });
+    expect(rem("timer 10")).toMatchObject({ title: "10-minute timer is up", minutes: 10 });
+    expect(read("focus timer 25 min")).toMatchObject({ kind: "focus", minutes: 25 });
+    for (const s of ["timer 0", "timer settings", "pasta timer", "timer app 2"]) expect(read(s), s).toBeNull();
+  });
+});

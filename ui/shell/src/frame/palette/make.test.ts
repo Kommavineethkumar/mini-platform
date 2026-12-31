@@ -52,6 +52,8 @@ describe("with a name", () => {
   const data = (typed: string) => makeOf(rows(typed)[0]);
   it("takes the name from what follows", () => {
     expect(rows("new note Groceries")[0]?.title).toBe("New note: Groceries");
+    expect(rows("note: buy milk")[0]?.title).toBe("New note: buy milk");
+    for (const t of ["note:", "notes: buy milk", "file: todo", "note buy milk"]) expect(rows(t), t).toEqual([]);
     expect(data("new note Groceries")).toEqual({ make: "note", name: "Groceries" });
     expect(data("new file notes/todo.md")).toEqual({ make: "file", name: "notes/todo.md" });
     expect(data("new folder called Plans")).toEqual({ make: "folder", name: "Plans" });

@@ -109,3 +109,13 @@ it("says aloud that the group is full, as the other boxes turn off", () => {
   expect(boxes().filter((b) => b.disabled)).toHaveLength(1);
   expect(waiting.map((x) => x.textContent)).toContain(`A group holds ${MAKE_STACK_MAX} tabs at most.`);
 });
+
+it("tabs with one name show their addresses in the dialog, and say them on their rows", () => {
+  act(() => { sidebarEntries.value = [tab("a", { title: "Inbox", url: "https://mail.example/work" }), tab("b", { title: "Inbox", url: "https://mail.example/home" }), tab("c")]; });
+  const rows = [...root.querySelectorAll<HTMLButtonElement>("button.sb-r")];
+  expect(rows.map((b) => b.getAttribute("aria-label")?.includes("mail.example/"))).toEqual([true, true, false]);
+  expect(rows[1]?.title).toBe("Inbox\nmail.example/home");
+  rightClick("Tab c");
+  act(() => { must(menuItem("Make a group"), "menu item").click(); });
+  expect([...must(dialog(), "dialog").querySelectorAll(".mk-stack-tabs label")].map((l) => l.textContent)).toEqual(["Tab c", "Inboxmail.example/work", "Inboxmail.example/home"]);
+});

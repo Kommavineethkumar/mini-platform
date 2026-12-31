@@ -6,6 +6,7 @@ import type { Layout } from "@mini/types";
 import { api, HostError } from "../api/client";
 import { PREVIEW } from "./packPreview";
 import { contexts, readWorkspaceLayout, refreshContexts, switchContext, writeWorkspaceStoredLayout } from "./store";
+import { recentWorkspaces } from "./workspaceRecent";
 import { addBackName, keptEntry, parseKept, withKept, withoutKept, type KeptWorkspace, type RemoveChoice } from "./keptWorkspaces";
 
 export const KEPT_KEY = "mini.workspaces.kept";
@@ -33,11 +34,13 @@ export interface RemoveResult { choice: RemoveChoice; kept?: KeptWorkspace; wasO
 /**
  * Remove a local workspace. With "keep", its name, folder and layout are written to this device first, and only then does
  * the host remove it (a removal that fails takes the copy back out). With "delete", the host removes it and nothing is kept.
- * If it was the open one, the next local workspace opens. Throws what the host said, with nothing changed.
+ * If it was the open one, the personal workspace used before it opens. Throws what the host said, with nothing changed.
  */
 export async function removeLocalWorkspace(ws: { id: string; name: string; folder?: string }, choice: RemoveChoice, now = Date.now()): Promise<RemoveResult> {
   const tree = contexts.peek();
   const wasOpen = tree?.active?.workspace === ws.id;
+  // Read now: the host opens one of the others by itself while this goes on.
+  const before = recentWorkspaces.peek().find((id) => id !== ws.id && tree?.local.some((w) => w.id === id));
   let kept: KeptWorkspace | undefined;
   if (choice === "keep") {
     const layout = await readWorkspaceLayout(ws.id);
@@ -52,7 +55,8 @@ export async function removeLocalWorkspace(ws: { id: string; name: string; folde
   }
   await refreshContexts().catch(() => {});
   if (wasOpen) {
-    const next = (contexts.peek() ?? tree)?.local.find((w) => w.id !== ws.id);
+    const left = (contexts.peek() ?? tree)?.local.filter((w) => w.id !== ws.id) ?? [];
+    const next = left.find((w) => w.id === before) ?? left[0];
     if (next && contexts.peek()?.active?.workspace !== next.id) await switchContext({ workspace: next.id }).catch(() => {});
   }
   return { choice, ...(kept ? { kept } : {}), wasOpen };

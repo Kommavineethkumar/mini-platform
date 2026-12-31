@@ -6,11 +6,12 @@ import { act } from "preact/test-utils";
 import { Sidebar } from "../Sidebar";
 import { apps, layout, toasts, winH } from "../../state/store";
 import { launcher, togglePin } from "../../state/launcher";
-import { deleteSpace, goToSpace, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
-import { appsOf, type SpaceItem, type SpacesState } from "../../state/spacesModel";
+import { deleteSpace, goToSpace, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceAsk, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
+import { MAX_SPACE_NAME, appsOf, type SpaceItem, type SpacesState } from "../../state/spacesModel";
 import { activeBindings } from "../../state/shortcuts";
 import { NEXT_SPACE } from "../../state/shortcutsModel";
 import { SPACES_COMMANDS, spacePaletteCommands } from "../spacesCommands";
+import { SpaceDialogs } from "./SpaceDialogs";
 import { stripPlan } from "./Spaces";
 import { dropTile, sideOf, type TileCarry } from "./spacesDrag";
 
@@ -202,5 +203,12 @@ describe("with the rest of Mini", () => {
     act(() => setFolderOpen("f", true));
     act(() => setFolderOpen("g", true));
     expect([...root.querySelectorAll(".sp-panel")].map((e) => e.getAttribute("aria-label"))).toEqual(["B"]);
+  });
+});
+
+describe("the dialogs", () => {
+  it.each([{ kind: "space" as const }, { kind: "folder" as const }])("a $kind's name box takes no more letters than are kept", (ask) => {
+    act(() => { spaceAsk.value = ask; render(h(SpaceDialogs, {}), root); });
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input.inp')?.maxLength).toBe(MAX_SPACE_NAME);
   });
 });

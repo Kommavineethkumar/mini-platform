@@ -443,12 +443,14 @@ export function useWanted(...ids: readonly string[]): boolean {
   return wanted;
 }
 
+/** Looks before the row nearest to a missing one is taken: a section that is slow to load has had its time. */
+const INSTEAD_AFTER = 12;
 /**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
  * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
  * unless the person has moved on. Without it, the row itself is where Tab goes on from (`goOnFrom`). Returns the cancel.
  */
-export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
+export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false, instead }: { tries?: number; every?: number; focus?: boolean; /** For a row that its page does not show now (rowInstead.ts): the row nearest to it, and what to do once that one is lit. */ instead?: { at?: string; said: () => void } } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
   // A key, a press or typing since the pick means the person has moved on: the row still shows, and the keyboard stays with them.
@@ -473,6 +475,7 @@ export function focusSettingSoon(id: string, root: ParentNode = document, { trie
       done();
       return;
     }
+    if (instead && n >= INSTEAD_AFTER && (!instead.at || n + 1 >= tries || focusSetting(instead.at, root, { focus: focus && !moved }))) { instead.said(); done(); return; }
     if (++n >= tries) { done(); return; }
     if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
     t = setTimeout(look, every);

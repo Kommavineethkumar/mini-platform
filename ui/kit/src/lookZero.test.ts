@@ -92,6 +92,7 @@ const ADDED_RULES: readonly string[] = [
   ".wv-s .wv-small > .wv-when{order: 1;}",
   ".wv-s .wv-first[data-badged] > .wv-title{-webkit-line-clamp: 1;line-clamp: 1;}",
   ".wv-s .wv-first[data-badged] > :first-child:not(.wv-title){display: none;}",
+  ".wv-headline{overflow-wrap: anywhere;}",
   ".wv-s .wv-say .wv-headline{font-size: min(var(--fs-lead), calc(var(--sp-4) * 1.05));}",
   ".wv-s .wv-empty-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 4;line-clamp: 4;overflow: hidden;}",
   ".wv-s:has(.wv-acts) .wv-empty-t{-webkit-line-clamp: 3;line-clamp: 3;}",

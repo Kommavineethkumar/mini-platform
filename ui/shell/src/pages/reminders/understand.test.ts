@@ -45,6 +45,42 @@ describe("everyday words", () => {
     expect(read("drink water every 2 hours until done").keep).toBe(false);
   });
 
+  it("reads the hour where a line says it, before what it is", () => {
+    expect(read("tomorrow at 8 swim")).toMatchObject({ what: "Swim", next: [at(12, 27, 8)] });
+    expect(read("in 2 days at 8 swim")).toMatchObject({ what: "Swim", next: [at(12, 28, 8)] });
+    expect(read("every weekend at 10 long run")).toMatchObject({ what: "Long run", input: { daily: "10:00", days: [0, 6] } });
+    expect(read("tomorrow at 8pm swim")).toMatchObject({ what: "Swim", next: [at(12, 27, 20)] });
+    expect(read("meet at 8 oaks tomorrow").what).toBe("Meet at 8 oaks");
+  });
+
+  it("every few days keeps the time of day that was said", () => {
+    expect(read("water plants every 3 days at 9am")).toMatchObject({ what: "Water plants", when: "Every 3 days at 9:00 AM", input: { every: "3d", starts: new Date(at(12, 27, 9)).toISOString() }, next: [at(12, 27, 9), at(12, 30, 9), at(1, 2, 9, 0, 2027)] });
+    expect(read("pills every other day at 8pm until done")).toMatchObject({ what: "Pills", keep: true, input: { every: "2d", starts: new Date(at(12, 26, 20)).toISOString(), keep: true } });
+    expect(read("drinks every other friday at 5pm")).toMatchObject({ what: "Drinks", when: "Every 2 weeks on Friday at 5:00 PM" });
+  });
+
+  it("several days in a row are every one of them", () => {
+    expect(read("gym mon, wed, fri at 6pm")).toMatchObject({ what: "Gym", input: { daily: "18:00", days: [1, 3, 5] } });
+    expect(read("gym on mon and thu at 6pm")).toMatchObject({ what: "Gym", input: { days: [1, 4] } });
+    expect(read("call sam and mon at 5pm").what).toBe("Call sam");
+  });
+
+  it("several times of the day are one reminder each", () => {
+    expect(read("pills every day at 8am, 2pm and 8pm")).toMatchObject({ what: "Pills", when: "Every day at 8:00 AM, 2:00 PM and 8:00 PM", input: { daily: "08:00" }, more: [{ daily: "14:00" }, { daily: "20:00" }], next: [at(12, 26, 20), at(12, 27, 8), at(12, 27, 14)] });
+    expect(read("pills every morning and evening").more).toHaveLength(1);
+    expect(read("call mum at 9am and 5pm")).toMatchObject({ next: [at(12, 26, 17), at(12, 27, 9)] });
+    expect(read("call at 8 and 10pm").next).toEqual([at(12, 26, 20), at(12, 26, 22)]);
+    // A number of things is not a time.
+    expect(read("buy at 8 and 2 eggs tomorrow").more).toBeUndefined();
+    expect(read("call ann and bob at 5pm").more).toBeUndefined();
+  });
+
+  it("a repeat that Mini does not have is never read as another one", () => {
+    for (const line of ["change filter every 3 months at 9", "rent on the last friday of every month", "report quarterly at 9am", "call mum every first monday at 9", "drinks second friday of the month at 5pm"])
+      expect(understand(line, NOW, "mdy"), line).toMatchObject({ ask: true, cannot: true });
+    expect(read("backup every last day of the month").input).toMatchObject({ repeats: "month", day: 31 });
+  });
+
   it("with no time it asks, and with nothing it says nothing", () => {
     expect(understand("call mum", NOW, "mdy")).toEqual({ ask: true, what: "Call mum", keep: false });
     expect(understand(" ", NOW, "mdy")).toBeNull();

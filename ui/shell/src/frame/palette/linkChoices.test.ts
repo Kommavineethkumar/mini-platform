@@ -11,6 +11,11 @@ const URL_ = "https://example.com/plans";
 const rows = (typed: string, actions = [SNOOZE]) => { const ask = readLink(typed); return ask ? linkRows(ask, actions, NOW) : []; };
 const titles = (typed: string, actions?: ActionInfo[]) => rows(typed, actions).map((r) => r.title);
 
+it("reads an address typed without https", () => {
+  for (const [t, url] of [["example.com", "https://example.com/"], ["www.bbc.co.uk/news", "https://www.bbc.co.uk/news"], ["docs.example.org/a?b=1", "https://docs.example.org/a?b=1"], ["localhost:3000", "http://localhost:3000/"], ["192.168.1.1/admin", "http://192.168.1.1/admin"]] as const) expect(new URL(readLink(t)?.url ?? "about:blank").href, t).toBe(url);
+  for (const t of ["notes.md", "main.rs", "index.html", "node.js", "report.v2.pdf", "e.g.", "1.5", "192.168.1.1", "sam@example.com", "example.com is down", "a..com", "-x.com", "localhost"]) expect(readLink(t), t).toBeNull();
+});
+
 describe("a link in the launcher", () => {
   it("is a web address alone, or a job and a web address", () => {
     expect(readLink(` ${URL_} `)).toEqual({ url: URL_, job: null, rest: "" });
@@ -18,7 +23,7 @@ describe("a link in the launcher", () => {
     expect(readLink(`Snooze ${URL_} until friday 9am`)).toEqual({ url: URL_, job: "snooze", rest: "until friday 9am" });
   });
   it("is nothing else: another kind of address, a word", () => {
-    for (const t of ["javascript:alert(1)", "file:///etc/hosts", "mini://open?app=x", "snooze", "snooze friday", "snooze javascript:alert(1)", "example.com"]) expect(readLink(t), t).toBeNull();
+    for (const t of ["javascript:alert(1)", "file:///etc/hosts", "mini://open?app=x", "snooze", "snooze friday", "snooze javascript:alert(1)"]) expect(readLink(t), t).toBeNull();
   });
   it("is found in a message, without the punctuation around it", () => {
     for (const t of [`${URL_} is nice`, `Hi Sam, have a look at ${URL_}. Thanks!`, `[10:42] Ana: ${URL_}, tell me`, `the plans (${URL_}) are out`, `see <${URL_}> now`, `both ${URL_} and ${URL_}`]) expect(readLink(t), t).toEqual({ url: URL_, job: null, rest: "", amongWords: true });

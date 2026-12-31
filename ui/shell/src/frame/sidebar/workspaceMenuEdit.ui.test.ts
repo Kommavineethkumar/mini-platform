@@ -98,6 +98,18 @@ describe("renaming and removing from the workspace menu", () => {
     expect(toasts.value.some((t) => t.action === "Undo")).toBe(true);
   });
 
+  it("goes back to the workspace used before the one removed, not to the first in the list", async () => {
+    host.local = [{ id: "ws-a", name: "Personal" }, { id: "ws-b", name: "Recipes" }, { id: "ws-d", name: "Garden" }];
+    const at = (workspace: string) => { host.active = workspace; contexts.value = { local: host.local, accounts: [], active: { workspace } } as never; };
+    at("ws-d"); at("ws-b");
+    menu();
+    await press("Remove this workspace…");
+    await act(async () => { button("Remove workspace").click(); });
+    await flush();
+    expect(contexts.value?.active.workspace).toBe("ws-d");
+    expect(host.active).toBe("ws-d");
+  });
+
   it("removes nothing when the dialog is cancelled", async () => {
     menu();
     await press("Remove this workspace…");

@@ -98,6 +98,52 @@ describe("frame lifecycle", () => {
     void one;
   });
 
+  it("one pane and back to more brings the same views back, as wide as they were", async () => {
+    const { s, f } = await setup(["a.one", "a.two", "a.three"]);
+    s.openView({ appId: "a.one" });
+    const two = must(s.openView({ appId: "a.two", placement: "beside" }));
+    s.openView({ appId: "a.three", placement: "beside" });
+    s.setLayout({ ...s.layout.value, items: s.layout.value.items.map((i, n) => ({ ...i, size: [500, 300, 400][n] })) });
+    const before = s.layout.value;
+    s.focusView(two);
+    s.setMode(1);
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([two]);
+    s.setMode(3);
+    expect(s.layout.value).toEqual(before);
+    expect(f.parked.value).toEqual([]);
+    // Step by step, down and up.
+    s.setMode(2); s.setMode(1); s.setMode(2);
+    expect(s.layout.value.items).toHaveLength(2);
+    s.setMode(3);
+    expect(s.layout.value.items.map((i) => [i.id, i.size])).toEqual(before.items.map((i) => [i.id, i.size]));
+  });
+
+  it("a pane made the full page gives the others back with more panes again", async () => {
+    const { s } = await setup(["a.two"], [app("a.one", [{ id: "main", slots: ["pane", "full-page"] }])]);
+    const one = must(s.openView({ appId: "a.one" }));
+    const two = must(s.openView({ appId: "a.two", placement: "beside" }));
+    s.openView({ appId: "a.one", slot: "full-page" });
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([one]);
+    s.setMode(2);
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([one, two]);
+  });
+
+  it("a view closed meanwhile stays away, and after another was opened the new pane is empty", async () => {
+    const { s, f } = await setup(["a.one", "a.two", "a.three"]);
+    const one = must(s.openView({ appId: "a.one" }));
+    s.openView({ appId: "a.two", placement: "beside" });
+    s.focusView(one);
+    s.setMode(1);
+    f.closeParked("a.two");
+    s.setMode(2);
+    expect(s.layout.value.items.map((i) => i.id)).toEqual([one]);
+    s.openView({ appId: "a.two" });
+    s.setMode(1);
+    s.openView({ appId: "a.three" });
+    s.setMode(2);
+    expect(s.layout.value.items.map((i) => i.appId)).toEqual(["a.three"]);
+  });
+
   it("closing a view discards its frame at once", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));

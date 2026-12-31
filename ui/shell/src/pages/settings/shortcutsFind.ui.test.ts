@@ -16,6 +16,8 @@ vi.mock("../../state/shortcuts", async (orig) => {
   return { ...m, saveShortcutPrefs: vi.fn(async (p: import("../../state/shortcutsModel").ShortcutPrefs) => { m.shortcutPrefs.value = p; return true; }) };
 });
 
+import { apps } from "../../state/store";
+import { shortcut as talk } from "../../frame/voice/hostState";
 import { labHyper } from "../../state/labs";
 import { mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
@@ -203,5 +205,27 @@ describe("copy list", () => {
     expect(writeText.mock.calls[0][0]).toContain("Open inbox");
     expect(writeText.mock.calls[0][0]).not.toContain("Dock pane");
     expect(toast).toHaveBeenCalledWith("Copied 1 action and their keys.");
+  });
+});
+
+describe("the keys that start Voice", () => {
+  const voice = { id: "dev.mini.voice", enabled: true, scope: { kind: "user" }, manifest: { id: "dev.mini.voice", name: "Voice", version: "1", entry: { ui: "index.html" }, views: [{ id: "main", title: "Voice" }] } };
+  const press = (sel: string, init: KeyboardEventInit) => act(() => { root.querySelector(sel)?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+  const F8 = { key: "F8", code: "F8" };
+  beforeEach(() => { act(() => { apps.value = [voice] as never; talk.value = "F8"; }); });
+  afterEach(() => { act(() => { apps.value = []; talk.value = "Mod+Shift+Space"; }); });
+
+  it("cannot be given to an action, which would never hear them", () => {
+    click("Record a key for Open inbox");
+    press(".sc-rec-box", F8);
+    expect(root.querySelector(".sc-msg")?.textContent).toBe("F8 starts Voice. Change that in Settings, Voice. Press another.");
+    expect(saveShortcutPrefs).not.toHaveBeenCalled();
+    expect([...root.querySelectorAll(".sc-free-key")].map((b) => b.getAttribute("aria-label"))).not.toContain("Use F8");
+  });
+  it("are not called free by Find by key", () => {
+    act(() => { root.querySelector<HTMLButtonElement>(".sc-look-btn")?.click(); });
+    press(".sc-look-box", F8);
+    expect(root.textContent).toContain("F8 starts Voice.");
+    expect(root.textContent).not.toContain("No action uses F8");
   });
 });

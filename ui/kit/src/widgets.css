@@ -253,6 +253,8 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wg[data-wsize="l"] .wv-sum .wv-value, .wg[data-wsize="xl"] .wv-sum .wv-value { font-size: calc(46px * var(--text-scale, 1)); }
 .wv-sum .wv-unit { color: var(--wg-ink-2); }
 .wv-headline { font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-bold); line-height: 1.25; letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* A name with no space in it, like a web address, goes on to the next line instead of being cut off. */
+.wv-headline { overflow-wrap: anywhere; }
 .wv-label { font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wg-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-sum-meta { margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding-top: var(--sp-15); }
 .wv-meta { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wg-ink-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

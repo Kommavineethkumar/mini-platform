@@ -1,7 +1,8 @@
 // Core settings helpers. The host stores one JSON object (GET/PUT /api/v1/settings). Keys are dotted
 // ("agent.mode"); the object may hold them flat or nested, so reads accept both and writes keep the shape.
-import { useCallback } from "preact/hooks";
+import { useCallback, useEffect } from "preact/hooks";
 import { api } from "../../api/client";
+import { eventTaps } from "../../state/eventTaps";
 import { useLoad } from "../common/hooks";
 
 type Obj = Record<string, unknown>;
@@ -32,6 +33,15 @@ export function withSetting(s: Obj | undefined, key: string, value: unknown): Ob
 
 export function useCoreSettings() {
   const l = useLoad(() => api.coreSettings(), []);
+  // Changed from somewhere else (the results of a search in Settings, the command bar, another window, the agent): the rows follow.
+  // A moment later, so that a run of changes is read once.
+  const { reload } = l;
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const tap = (ev: { type?: string }) => { if (ev.type === "settings.changed") { clearTimeout(wait); wait = setTimeout(() => void reload(), 60); } };
+    eventTaps.add(tap);
+    return () => { clearTimeout(wait); eventTaps.delete(tap); };
+  }, [reload]);
   const get = <T,>(key: string, fallback: T): T => getSetting(l.data, key, fallback);
   const save = useCallback(async (key: string, value: unknown) => {
     // Read-modify-write on the latest copy from the host so concurrent edits elsewhere are not lost.

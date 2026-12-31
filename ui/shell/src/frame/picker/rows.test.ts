@@ -49,6 +49,14 @@ describe("command rows", () => {
     expect(doubled([bare("Add a book")], []).size).toBe(0);
   });
 
+  it("an app's own list stands for that app's actions of the same name, and for no other app's", () => {
+    const rows = appCommandRows([app()]), title = rows.find((r) => r.id === "launch:dev.t.books/find")?.title ?? "";
+    const named = (id: string, appId: string) => ({ id: `action:${id}`, kind: "action" as const, title, data: { id, appId } });
+    const some = [...rows, named("books.search.v1", "dev.t.books"), named("shop.search.v1", "dev.t.shop")];
+    expect([...doubled(some, [])]).toEqual([["action:books.search.v1", "launch:dev.t.books/find"]]);
+    expect(doubled(some, ["action:books.search.v1"]).size).toBe(0);
+  });
+
   it("a short group of one kind has no heading while something is typed", () => {
     const g = (n: number, extra = {}) => ({ kind: "note" as const, title: "Notes", items: Array.from({ length: n }, (_, i) => ({ id: `n${i}`, kind: "note" as const, title: "x" })), ...extra });
     expect([needsNoHeading(g(2), true), needsNoHeading(g(3), true), needsNoHeading(g(2), false), needsNoHeading(g(1, { key: "k" }), true), needsNoHeading(g(1, { key: "note:named" }), true), needsNoHeading(g(1, { title: "Found by words" }), true)]).toEqual([true, false, false, false, true, false]);

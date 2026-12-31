@@ -10,7 +10,8 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { ownWidgetIcon } from "../../frame/widgetIcon";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { placeWidget, sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { placeWithUndo } from "../../state/widgetPlaced";
+import { sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { removeFromSidebarWithUndo, removeFromTopbarWithUndo } from "../../state/widgetsOff";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
 import { homeTakesWidgets, homeWidgetsFull, keepWidget, takeWidgetOff, widgetOnHome } from "../../state/homeWidgetsStore";
@@ -92,9 +93,9 @@ function placesOf(w: GalleryWidget) {
   return { onHome, inTopbar, inSidebar, offered };
 }
 
-/** Puts it there. The sentence to say, or nothing where the place says it itself, with Undo. */
-async function putWidget(w: GalleryWidget, t: Target, size: WidgetSize): Promise<string | undefined> {
-  if (t !== "home") return placeWidget({ widget: w, target: t, size });
+/** Puts it there, and says so with an Undo. Home says it itself. */
+async function putWidget(w: GalleryWidget, t: Target, size: WidgetSize, say: (text: string, undo?: { label: string; run: () => void }) => void): Promise<void> {
+  if (t !== "home") { const { said, undo } = await placeWithUndo({ widget: w, target: t, size }); say(said, undo && { label: "Undo", run: undo }); return; }
   keepWidget({ app: w.appId, widget: w.widget }, w.title);
 }
 
@@ -103,7 +104,7 @@ export function AddWidget({ w }: { w: GalleryWidget }) {
   const [busy, setBusy] = useState(false);
   const pick = async (t: Target) => {
     setBusy(true);
-    try { const said = await putWidget(w, t, w.defaultSize); if (said) shellToast(said); } catch (e) { shellToast(explain(e), undefined, "error"); } finally { setBusy(false); }
+    try { await putWidget(w, t, w.defaultSize, shellToast); } catch (e) { shellToast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };
   return <AddTo title={w.title} places={placesOf(w).offered} busy={busy} quiet onPick={(t) => void pick(t)} />;
 }
@@ -197,7 +198,7 @@ function AddTo({ title, places, busy, quiet, onPick }: { title: string; places: 
 export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, level = "h3" }: {
   /** The page around the cards has its own main button (an app's details: Install, Open), so the cards' buttons stay plain. */
   quiet?: boolean;
-  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string; action?: ComponentChildren };
+  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: { label: string; run: () => void }, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string; action?: ComponentChildren };
   /** The heading level of each card's title: under the page's h2, or under a caption (h3) in an app's Library page. */
   level?: "h3" | "h4";
 }) {
@@ -207,8 +208,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
   const place = async (w: GalleryWidget, t: Target, size: WidgetSize) => {
     setBusy(true);
     try {
-      const said = await putWidget(w, t, size);
-      if (said) toast(said);
+      await putWidget(w, t, size, toast);
       onPlaced?.();
     } catch (e) { toast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };

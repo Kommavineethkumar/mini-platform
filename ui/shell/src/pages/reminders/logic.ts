@@ -26,12 +26,19 @@ function whenInput(r: Reminder): Record<string, unknown> | null {
   return r.daily ? { id: r.id, text: r.text, daily: r.daily, ...(r.days ? { days: r.days } : {}), tzOffsetMinutes: -new Date().getTimezoneOffset() } : null;
 }
 
+const UNITS: Record<string, string> = { m: "minute", h: "hour", d: "day" };
+/** "Every 2 hours", "Every day", "Every 2 weeks". The host has words only for what its own timer repeats; one with a first day comes as "14d". */
+export function everySaid(every: string): string {
+  const [, n = "1", of = "d"] = EVERY.exec(every) ?? [], weeks = of === "d" && Number(n) % 7 === 0, count = weeks ? Number(n) / 7 : Number(n), unit = weeks ? "week" : UNITS[of]!;
+  return count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`;
+}
+
 /** An answer of `platform.reminder.list.v1`, soonest first. */
 export function readReminders(out: unknown): Reminder[] {
   const list = (out as { reminders?: unknown } | null | undefined)?.reminders;
   if (!Array.isArray(list)) return [];
   return list.flatMap((r: Record<string, unknown> | null) => (r && typeof r.id === "string" && r.id && typeof r.text === "string"
-    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
+    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.every === "string" && EVERY.test(r.every) ? everySaid(r.every) : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
       ...(typeof r.timer === "number" ? { timer: r.timer } : {}), ...(typeof r.leftMs === "number" ? { leftMs: r.leftMs } : {}), ...(typeof r.movedFrom === "number" ? { movedFrom: r.movedFrom } : {}),
       ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
       ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}) } : {}), ...(r.skipped === true ? { skipped: true } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}), ...(r.keep === true ? { keep: true } : {}) }] : []))
@@ -46,6 +53,11 @@ export function groupOf(r: Reminder, now: number): Group {
   return r.at < dayStart(now, 1) ? "Today" : r.at < dayStart(now, 2) ? "Tomorrow" : "Later";
 }
 const ORDER: readonly Group[] = ["Now", "Today", "Tomorrow", "Later", "Repeating"];
+/** The moment whose date says how it repeats: a yearly one for 29 February stands at the 28th in most years, and is still for the 29th. */
+export function saidAt(r: Pick<Reminder, "repeats" | "day">, at: number): number {
+  const d = new Date(at);
+  return r.repeats === "year" && r.day === 29 && d.getMonth() === 1 && d.getDate() === 28 ? new Date(2028, 1, 29, d.getHours(), d.getMinutes()).getTime() : at;
+}
 /** The groups that hold something, in the order of time. */
 export const grouped = (all: readonly Reminder[], now: number): { name: Group; rows: Reminder[] }[] =>
   ORDER.map((name) => ({ name, rows: all.filter((r) => groupOf(r, now) === name) })).filter((g) => g.rows.length > 0);

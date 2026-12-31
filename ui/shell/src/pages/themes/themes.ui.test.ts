@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
 import { choosePack } from "../../state/packLayout";
-import { closeView, layout, openCore } from "../../state/store";
+import { closeView, layout, openCore, themePref } from "../../state/store";
 import { BUILTIN_PACKS, installedPacks, themePackPref } from "../../state/themePack";
 import { PACK_STRENGTH_LS, packStrength, setPackStrength } from "../../state/packStrength";
 import { lookPref, setGlassSupported } from "../../state/glass";
@@ -244,11 +244,23 @@ describe("the keyboard on the desk", () => {
     layer.remove();
   });
 
+  it("offers light, dark and following the system, and marks the one that was chosen", () => {
+    themePref.value = "system";
+    page();
+    const seg = () => [...must(root.querySelector('[aria-label="Light, dark or system"]')).querySelectorAll<HTMLButtonElement>("button")];
+    const on = () => seg().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    expect(on()).toEqual(["System"]);
+    act(() => must(seg()[1]).click());
+    expect([themePref.value, on()]).toEqual(["dark", ["Dark"]]);
+    act(() => must(seg()[2]).click());
+    expect([themePref.value, on()]).toEqual(["system", ["System"]]);
+  });
+
   it("wraps Tab from the last control to the first and back", () => {
     themePackPref.value = "night";
     page();
     const all = stops();
-    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "Low", "Medium", "High", "Done", "Night"]);
+    expect(all.map((b) => b.textContent)).toEqual(["Light", "Dark", "System", "Low", "Medium", "High", "Done", "Night"]);
     act(() => must(all[all.length - 1]).focus());
     expect(press("Tab").defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(all[0]);
@@ -303,6 +315,15 @@ describe("the desk's contrast", () => {
     expect(ratio(tok("on-btn"), tok("btn"), desk)).toBeGreaterThanOrEqual(4.5);
     // The dot and the focus ring are ink on the desk.
     expect(ratio(tok("ink"), desk, desk)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("the desk over the window", () => {
+  it("is not held inside its pane, which keeps its layout to itself", () => {
+    const pane = /^\.pane \{[^}]*\bcontain:\s*([^;}]+)/m.exec(readFileSync("src/styles.css", "utf8"))?.[1] ?? "";
+    const own = /^\.pane:has\(\.th-desk\) \{[^}]*\bcontain:\s*([^;}]+)/m.exec(readFileSync("src/pages/themes/themes.css", "utf8"))?.[1] ?? pane;
+    // Each of these makes a pane the containing block of a fixed box in it.
+    expect(own).not.toMatch(/layout|paint|strict|content/);
   });
 });
 

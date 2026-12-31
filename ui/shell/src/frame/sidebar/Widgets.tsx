@@ -11,12 +11,13 @@ import { normalizeWidgetStyle, widgetPreset } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { WidgetIcon } from "../widgetIcon";
-import { openCore, failToast, toast } from "../../state/store";
+import { openCore, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import { coverAgain, coverWidgets, isCovered, widgetsCovered } from "../../state/widgetsCovered";
 import {
-  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, unwatchWidgets, watchWidgets, widgetStates,
+  appById, moveInSidebar, openWidgetTarget, readWidget, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, unwatchWidgets, watchWidgets, widgetStates,
 } from "../../state/widgets";
+import { placeAndTell } from "../../state/widgetPlaced";
 import { removeFromSidebarWithUndo } from "../../state/widgetsOff";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
@@ -241,7 +242,7 @@ export function SidebarWidgets() {
     if (!g || !e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return;
     e.preventDefault();
     if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
-    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
+    void placeAndTell({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" });
   };
   const addName = full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
   const addTitle = full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined;
