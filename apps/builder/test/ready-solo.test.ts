@@ -8,6 +8,7 @@ import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
 import samples from "../src/core/ready/pages/samples";
 import shifts from "../src/core/ready/pages/shifts";
+import starters from "../src/core/ready/pages/starters";
 import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
 import workout from "../src/core/ready/pages/workout";
@@ -105,3 +106,23 @@ it("Price calculator: a tax and a markup are said as they were typed", () => use
   expect(by.text("#amount-more")).toBe("for one, with 8.875% tax");
   expect(by.text("#pct-words")).toContain("you add 33.33% to the cost");
 }, { "app:products": [{ id: "p", name: "Mug", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 33.33, tax: 8.875, round: "none", batch: 1, off: 0, stuff: [{ name: "Clay", qty: 1, price: 3 }], others: [] }], "app:current": "p" }));
+/** The page looks every minute whether a new day began. Here it looks at once. */
+const hasty = <T extends { html: string }>(page: T): T => { const html = page.html.replaceAll("}, 60000);", "}, 10);"); expect(html).not.toBe(page.html); return { ...page, html }; };
+it("A page that stays open overnight says the new day's words by itself, but not while somebody writes", async () => {
+  on("2026-12-31T22:00:00");
+  await use(hasty(starters), async (by) => {
+    by.kept.starters!.add({ name: "Ana Costa", start: "2027-01-01" });
+    await drawn();
+    expect(by.text("#one-day")).toBe("Starts tomorrow");
+    await by.press("Change");
+    vi.setSystemTime(new Date("2027-01-01T07:00:00"));
+    await drawn();
+    expect(by.text("#one-day")).toBe("Starts tomorrow");
+    by.every("#editor-cancel")[0]?.click();
+    // A browser gives the keyboard back to the button that opened the form.
+    (by.win.document.activeElement as unknown as HTMLElement).blur();
+    await drawn();
+    await drawn();
+    expect(by.text("#one-day")).toBe("First day today");
+  });
+});
