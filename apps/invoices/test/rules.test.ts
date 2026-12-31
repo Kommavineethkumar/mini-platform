@@ -86,6 +86,11 @@ describe("a year", () => {
     expect(yearSums(entriesOf(rows, 2026, "invoiced"))).toEqual([{ currency: "EUR", count: 1, beforeTax: 1000, taxes: vat(250), tax: 250, total: 1250 }, { currency: "JPY", count: 1, beforeTax: 5000, taxes: [], tax: 0, total: 5000 }]);
     expect(yearsOf(rows, "2027-01-02")).toEqual([2027, 2026, 2025]);
   });
+  it("is its four quarters together, each day in one of them", () => {
+    for (const by of ["invoiced", "paid"] as const) for (const year of [2025, 2026]) expect([1, 2, 3, 4].flatMap((q) => entriesOf(rows, year, by, q))).toEqual(entriesOf(rows, year, by));
+    const on = (date: string): number[] => [1, 2, 3, 4].filter((q) => entriesOf([row({ date })], 2026, "invoiced", q).length);
+    expect(["2026-01-01", "2026-03-31", "2026-04-01", "2026-06-30", "2026-07-01", "2026-09-30", "2026-10-01", "2026-12-31"].map(on)).toEqual([[1], [1], [2], [2], [3], [3], [4], [4]]);
+  });
   it("counts by the day of payment, and the tax in the parts adds up to the tax of the invoice", () => {
     const [before] = yearSums(entriesOf(rows, 2025, "paid")), [now] = yearSums(entriesOf(rows, 2026, "paid"));
     expect([before?.total, before?.tax, now?.total, now?.tax]).toEqual([333, 67, 667, 133]);

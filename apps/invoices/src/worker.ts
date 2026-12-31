@@ -50,7 +50,7 @@ export interface SetupOut {
 }
 export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; dueEndOfNextMonth?: boolean; currency?: string; nextNumber?: string; nextQuoteNumber?: string; nextCreditNumber?: string; logo?: string | null }
 export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
-export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
+export interface YearOut { year: number; quarter?: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; /** Credit notes, or by paid what was given back. Only there with one. */ takenBack?: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
 export type Filter = "open" | "overdue" | "draft" | "paid" | "credited" | "cancelled";
 
 export type Actions = QuoteActions & CreditActions & {
@@ -71,7 +71,7 @@ export type Actions = QuoteActions & CreditActions & {
   "invoices.lines.v1": { input: { query?: string; currency?: string; limit?: number }; output: EarlierOut };
   "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
   "invoices.client.forget.v1": { input: { client: string }; output: Did };
-  "invoices.year.v1": { input: { year?: number; by?: YearBy; file?: boolean }; output: YearOut };
+  "invoices.year.v1": { input: { year?: number; /** 1 to 4; the whole year without it. */ quarter?: number; by?: YearBy; file?: boolean }; output: YearOut };
   "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
@@ -467,14 +467,15 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.year.v1"(input, ctx) {
-    const now = today(), { rows } = await read(ctx, now), year = input?.year ?? yearOf(now), by = input?.by ?? "invoiced";
+    const now = today(), { rows } = await read(ctx, now), year = input?.year ?? yearOf(now), by = input?.by ?? "invoiced", quarter = input?.quarter;
     if (!Number.isInteger(year)) throw refuse("year must be a number like 2026.");
     if (by !== "invoiced" && by !== "paid") throw refuse("by must be invoiced or paid.");
-    const entries = entriesOf(rows, year, by);
+    if (quarter !== undefined && ![1, 2, 3, 4].includes(quarter)) throw refuse("quarter must be 1, 2, 3 or 4. Leave it out for the whole year.");
+    const entries = entriesOf(rows, year, by, quarter);
     return {
-      year, by, years: yearsOf(rows, now), count: entries.length,
+      year, ...(quarter ? { quarter } : {}), by, years: yearsOf(rows, now), count: entries.length,
       totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, ...(s.notes ? { takenBack: s.notes } : {}), beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
-      ...(input?.file === true ? { file: { name: `invoices-${year}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
+      ...(input?.file === true ? { file: { name: `invoices-${year}${quarter ? `-q${quarter}` : ""}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
     };
   },
 

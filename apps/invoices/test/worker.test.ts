@@ -341,6 +341,9 @@ describe("finding and adding up", () => {
     const y = await run("invoices.year.v1", { file: true });
     expect(y).toMatchObject({ year: 2026, count: 1, totals: [{ currency: "EUR", beforeTax: 100, tax: 25, total: 125 }], file: { name: "invoices-2026.csv" } });
     expect((await run("invoices.year.v1", { by: "paid", file: true })).file?.name).toBe("invoices-2026-paid.csv");
+    expect(await run("invoices.year.v1", { quarter: 4, file: true })).toMatchObject({ quarter: 4, count: 1, totals: [{ total: 125 }], file: { name: "invoices-2026-q4.csv" } });
+    expect(await run("invoices.year.v1", { quarter: 3 })).toMatchObject({ quarter: 3, count: 0, totals: [], years: [2026] });
+    for (const quarter of [0, 5, 1.5, "1"]) expect(await refusal("invoices.year.v1", { quarter })).toBe("quarter must be 1, 2, 3 or 4. Leave it out for the whole year.");
     expect(await refusal("invoices.year.v1", { year: 1.5 })).toBe("year must be a number like 2026.");
   });
   it("stays quick with ten years of invoices", async () => {

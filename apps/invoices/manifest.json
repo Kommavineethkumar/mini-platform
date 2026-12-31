@@ -13239,6 +13239,10 @@
       "type": "integer",
       "description": "Like 2026. This year without it"
      },
+     "quarter": {
+      "type": "integer",
+      "description": "1 to 4, for January to March and so on. The whole year without it"
+     },
      "by": {
       "type": "string",
       "description": "invoiced: by the invoice's date; paid: by the day of each payment",
@@ -13257,6 +13261,9 @@
     "type": "object",
     "properties": {
      "year": {
+      "type": "integer"
+     },
+     "quarter": {
       "type": "integer"
      },
      "by": {

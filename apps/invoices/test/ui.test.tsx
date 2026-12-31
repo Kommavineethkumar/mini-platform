@@ -586,6 +586,21 @@ describe("behind More", () => {
     await press("Save as CSV");
     expect(files).toEqual(["invoices-2026.csv"]);
   });
+  it("adds up a quarter, for who pays tax four times a year", async () => {
+    await sent("Tern", "2026-08-20", 100); await sent("Tern", "2026-12-20", 40);
+    const files: string[] = [];
+    URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { files.push(this.download); });
+    await open();
+    await press("More"); await press("Total for a year");
+    const choose = async (label: string): Promise<void> => { const s = control("Part of it") as HTMLSelectElement; await type("Part of it", [...s.options].find((o) => o.textContent === label)?.value ?? "?"); await settle(); };
+    await choose("April to June");
+    expect(document.querySelector(".year")?.textContent).toBe("No invoices are from April to June 2026.");
+    await choose("July to September");
+    expect(document.querySelector(".year")?.textContent).toBe("1 invoice in eurosInvoiced€100.00");
+    await press("Save as CSV");
+    expect(files).toEqual(["invoices-2026-q3.csv"]);
+  });
   it("says one day and more days right in the details", async () => {
     await sent("Tern", "2026-12-20", 100);
     await open();
