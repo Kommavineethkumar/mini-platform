@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { doneOf, doneReminder, fireReminder, moveReminder, remindersOf, restoreReminder, setReminder, waitingOf } from "../../platform/src/reminders";
+import { doneOf, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setReminder, waitingOf } from "../../platform/src/reminders";
 import { emptySnapshot } from "../src/model";
 import type { RemoteCommandResult, RemoteLiveActivity } from "../src/protocol";
 import type { RemoteCtl } from "../src/ui/state";
+import { SetTimer } from "../src/ui/RunningNow";
 import { WentOff, useWentOff } from "../src/ui/WentOff";
 
 const T0 = Date.parse("2026-03-01T10:00:00Z"), MIN = 60_000, ABOUT = { app: "dev.mini.notes", params: { note: "n1" } };
@@ -33,6 +34,7 @@ function computer() {
     "platform.reminder.list.v1": async () => ({ reminders: await remindersOf(ctx), came: await waitingOf(ctx), done: await doneOf(ctx) }),
     "platform.reminder.set.v1": (i) => setReminder(ctx, i), "platform.reminder.move.v1": (i) => moveReminder(ctx, i),
     "platform.reminder.done.v1": (i) => doneReminder(ctx, i), "platform.reminder.restore.v1": (i) => restoreReminder(ctx, i),
+    "platform.reminder.remove.v1": (i) => removeReminder(ctx, i),
   };
   const send = vi.fn(async (cmd: { action: string; input: never }): Promise<RemoteCommandResult> => {
     try { return { ok: true, status: "ok", output: await does[cmd.action]!(cmd.input) }; } catch (e) { return { ok: false, error: { code: String((e as { code?: unknown }).code), message: (e as Error).message } }; }
@@ -44,12 +46,12 @@ const roots: HTMLElement[] = [];
 beforeEach(() => { vi.useFakeTimers({ now: T0 }); });
 afterEach(() => { for (const r of roots.splice(0)) { render(null, r); r.remove(); } vi.useRealTimers(); });
 
-/** A paired phone that shows what came. */
-function phone(c: ReturnType<typeof computer>, id: string, title: string) {
+/** A paired phone that shows what came, or with `set` the list of what is set. */
+function phone(c: ReturnType<typeof computer>, id: string, title: string, set = false) {
   const empty = emptySnapshot(), a: RemoteLiveActivity = { key: `core.timer/${id}`, appId: "core.timer", appName: "Timer", id, kind: "timer", title, endsAt: T0 + MIN };
   const apps = [{ id: "dev.mini.platform", name: "Platform tools", actions: Object.keys(c.does).map((x) => ({ id: x })) }], say = vi.fn();
   const ctl = { snapshot: { ...empty, apps, shell: { ...empty.shell, activities: [a] } }, settings: { showTopbarActivities: true }, feedback: {}, visible: true, haptic: vi.fn(), say, send: c.send } as unknown as RemoteCtl;
-  const Card = () => <WentOff ctl={ctl} went={useWentOff(ctl, true)} />;
+  const Card = () => (set ? <SetTimer ctl={ctl} onClose={() => {}} /> : <WentOff ctl={ctl} went={useWentOff(ctl, true)} />);
   const root = document.createElement("div");
   document.body.append(root); roots.push(root);
   act(() => { render(<Card />, root); });
@@ -118,5 +120,19 @@ describe("a reminder answered on the phone", () => {
     await p.press("Again in 10 min");
     expect(await remindersOf(c.ctx)).toEqual([expect.objectContaining({ id: "r1", about: ABOUT })]);
     expect(p.root.textContent).toBe("");
+  });
+});
+
+describe("a reminder taken off on the phone", () => {
+  it("is put back exactly as it was on the computer, one that was moved this once and is kept until done included", async () => {
+    const c = computer();
+    await setReminder(c.ctx, { id: "r1", text: "Water plants", every: "7d", starts: new Date(T0 + 60 * MIN).toISOString(), about: ABOUT, keep: true });
+    await moveReminder(c.ctx, { id: "r1", to: "soon" });
+    const was = await remindersOf(c.ctx), p = phone(c, "other", "Tea", true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+    await p.press("Take off");
+    expect(await remindersOf(c.ctx)).toEqual([]);
+    await p.press("Put back");
+    expect(await remindersOf(c.ctx)).toEqual(was);
   });
 });
