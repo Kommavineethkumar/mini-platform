@@ -23,6 +23,27 @@ describe("redactSecrets", () => {
     expect(r.count).toBe(2);
     expect(r.text).toBe(`${REDACTED}\n${REDACTED}`);
   });
+
+  const mix = (n: number) => "a1B2c3D4e5F6g7H8".repeat(8).slice(0, n);
+  it("takes a whole private key out, not only its first line, also one that was cut before its end", () => {
+    const of = (word: string, kind = "RSA PRIVATE") => `-----${word} ${kind} ${"KEY"}-----`, rows = [`MII${mix(61)}`, mix(64)];
+    for (const [key, text] of [
+      ["whole", [of("BEGIN"), ...rows, of("END")].join("\n")], ["cut", [of("BEGIN"), ...rows].join("\n")], ["in JSON", [of("BEGIN"), ...rows, of("END")].join("\\n")],
+      ["cut in JSON", [of("BEGIN"), ...rows].join("\\n")], ["on one line", [of("BEGIN"), ...rows].join(" ")], ["with a header", [of("BEGIN"), "Proc-Type: 4,ENCRYPTED", "", ...rows].join("\n")],
+    ] as const) {
+      expect(redactSecrets(`The key:\n${text}\nThat was it.`), key).toEqual({ text: `The key:\n${REDACTED}\nThat was it.`, count: 1 });
+    }
+  });
+
+  it("knows the keys of the common services, and a name that ends in password, key or token", () => {
+    const keys = [`gh${"r_"}${mix(36)}`, `glp${"at-"}${mix(20)}`, `AI${"za"}${mix(35)}`, `sk${"_live_"}${mix(24)}`, `AS${"IA"}${"Q7ZX3M2K".repeat(2)}`, `xa${"pp-1-"}${mix(40)}`, `np${"m_"}${mix(36)}`, `Bearer ${mix(20)}.${mix(8)}`];
+    for (const k of keys) expect(redactSecrets(`Use ${k} there`), k).toEqual({ text: `Use ${REDACTED} there`, count: 1 });
+    for (const line of ["DB_PASSWORD=corr3ctHorse", "AWS_SECRET_ACCESS_KEY = corr3ctHorse", '"client_secret": "corr3ctHorse"', '"token": "corr3ctHorse"', "https://a.example/?access_token=corr3ctHorse"]) {
+      expect(redactSecrets(line).text, line).not.toContain("corr3ctHorse");
+      expect(looksSecret(line), line).toBe(true);
+    }
+    for (const line of ["DB_PASSWORD=$DB_PASSWORD", "MY_API_KEY = process.env.MY_API_KEY", "max_tokens: 100000", "token_type: bearer", "The bearer of this letter", "Set client_secret in the Vault"]) expect(redactSecrets(line), line).toEqual({ text: line, count: 0 });
+  });
 });
 
 describe("a card or routing number however its digits are separated (round two hundred and fifteen)", () => {

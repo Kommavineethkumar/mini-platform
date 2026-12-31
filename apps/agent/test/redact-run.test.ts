@@ -1,7 +1,9 @@
 // What is taken out of a run that leaves the Agent (core/redact-run.ts): a password is found by where it is given away, not by
 // how it looks, and is then gone everywhere.
 import { describe, expect, it } from "vitest";
+import { runMarkdown } from "../src/core/chat-export";
 import { HIDDEN, hider, linesHidden, redactRun, secretsIn } from "../src/core/redact-run";
+import type { Run } from "../src/core/types";
 
 describe("a password that is an ordinary word", () => {
   it.each([
@@ -68,4 +70,18 @@ describe("people's contact details in a file", () => {
     expect(hider({ words: ["priya", "Maple Street"] }).value(v)).toEqual({ text: `Lunch with ${HIDDEN} at ${HIDDEN}. Priyanka comes too.` });
     expect(v.text).toContain("Priya at");
   });
+});
+
+it("takes a private key out of a text line by line, with as many lines as before", () => {
+  const of = (word: string) => `-----${word} PRIVATE ${"KEY"}-----`, row = "a1B2c3D4e5F6g7H8".repeat(4);
+  expect(linesHidden(["one", of("BEGIN"), row, row, of("END"), "six"].join("\n")).split("\n")).toEqual(["one", HIDDEN, "", "", "", "six"]);
+  expect(linesHidden(["one", of("BEGIN"), row, "two words"].join("\n")).split("\n")).toEqual(["one", HIDDEN, "", "two words"]);
+  expect(JSON.stringify(redactRun({ output: [of("BEGIN"), row, row].join("\n") }))).not.toContain(row);
+});
+
+it("a run saved as Markdown says why it failed without the key the answer repeated", () => {
+  const key = `gl${"pat-"}${"a1B2c3D4".repeat(3)}`;
+  const md = runMarkdown({ title: "Run", status: "error", mode: "ask", startedAt: 0, steps: [], segments: [], error: `The server refused ${key}` } as unknown as Run);
+  expect(md).toContain("The server refused [redacted]");
+  expect(md).not.toContain(key);
 });
