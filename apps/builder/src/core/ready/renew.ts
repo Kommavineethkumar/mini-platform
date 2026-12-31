@@ -120,6 +120,7 @@ const CAN: readonly (readonly [has: string, words: string])[] = [
   ["readsOnce()", "Stays quick with many records"],
   ["changeLater(", "Change a booking on all later weeks at once, or remove the later ones"],
   ["renewsOn(r) {", "A contract you keep goes on to its next year by itself"],
+  ["live(h)", "Stop a habit and keep its year"],
 ];
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
