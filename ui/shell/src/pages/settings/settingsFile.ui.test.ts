@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import * as MINI from "@mini/types/appIds";
 import { api } from "../../api/client";
+import { region } from "../../state/region";
 import { apps } from "../../state/store";
 import { must } from "../../testSupport";
 import { writeSettings, type FileSetting } from "./settingsFile";
@@ -122,4 +123,18 @@ it("takes only values a setting can have, for every setting there is", async () 
     expect(s.takes(s.value), s.id).toBe(true);
     for (const v of [{ a: 1 }, "no such thing", -5]) if (!/homePage|customSearch|more\//.test(s.id)) expect(s.takes(v), `${s.id} ${JSON.stringify(v)}`).toBe(false);
   }
+});
+
+it("brings a country to a Mini that has none yet, and Undo takes it off again", async () => {
+  region.value = null;
+  expect((await gatherSettings()).here.has("more/region")).toBe(false); // nothing to save
+  await press("Choose a file");
+  await give(file(S("more/region", { country: "DE", clock: 24 }, "Country")));
+  expect(dialog()).toContain("This computer’s own");
+  await press("Bring back 1 setting");
+  expect(core["general.region"]).toEqual({ country: "DE", clock: 24 });
+  expect(region.value).toEqual({ country: "DE", clock: 24 });
+  await press("Undo");
+  expect(core["general.region"]).toBeNull();
+  expect(region.value).toBeNull();
 });
