@@ -282,7 +282,8 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     out.push(p.moved ? { id: `${MORE_PLACE_MOVED}${p.id}`, label: `Forget the moved place ${name}` } : { id: `${MORE_PLACE_OPEN}${p.id}`, label: `Back to ${name}` });
   }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
-  else {
+  // A private tab is gone when Mini closes, so it could not come back at the time.
+  else if (!t.private) {
     for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
     if (mayWait(t)) out.push({ id: SNOOZE_CHANGE, label: "Snooze until it changes" });
   }
@@ -1514,10 +1515,12 @@ function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
     : { actions: [activate], effects: [{ kind: "place", id: t.id, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] };
 }
 
+const PRIVATE_NO_SNOOZE = "Private tabs can’t be snoozed: they are gone when Mini closes.";
 /** `quiet`: the shell snoozes several picked tabs at once and says so itself, so this one raises no notice of its own. */
 function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false, repeat?: SnoozeRepeat | null, change?: { latest: boolean }): Plan {
+  if (t.private) throw new CommandError("conflict", PRIVATE_NO_SNOOZE);
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
-  if (change && !mayWait(t)) throw new CommandError("conflict", t.private ? "Mini never looks at the pages of private tabs by itself. Snooze it to a time instead." : "Only a page on the web can come back when it changes. Snooze this tab to a time instead.");
+  if (change && !mayWait(t)) throw new CommandError("conflict", "Only a page on the web can come back when it changes. Snooze this tab to a time instead.");
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now, ...(repeat !== undefined ? { repeat } : {}), ...(change ? { change } : {}) }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
 }
 
@@ -1563,6 +1566,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
   if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
+  if (action === SNOOZE_PICK && t.private) throw new CommandError("conflict", PRIVATE_NO_SNOOZE);
   if (action === SNOOZE_PICK) return { actions: [], effects: [{ kind: "askSnooze", id: t.id }] };
   if (action === SNOOZE_STOP) return t.snoozeRepeat ? { actions: [{ type: "stopRepeat", id: t.id }], effects: [{ kind: "stoppedRepeat", id: t.id }] } : { actions: [], effects: [] };
   if (action === SNOOZE_CHANGE) return snoozePlan(t, defaultLatest(env.now), env, false, undefined, { latest: true });
