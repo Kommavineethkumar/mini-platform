@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listCsv, type ListRead, parseCsv, readList, type Said } from "../src/listFile";
+import { endedIn, listCsv, type ListRead, parseCsv, readList, type Said } from "../src/listFile";
 import { rowOf } from "../src/rows";
 import { newTitle, type TitleFields } from "../src/title";
 
@@ -81,6 +81,16 @@ describe("any other table", () => {
     const help = (text: string) => { const r = readList(text, "x.csv", {}, TODAY); return "help" in r ? r.help : ""; };
     expect(help("")).toBe("This file is empty."); expect(help("a,b\n1,2")).toContain("no column named Title or Name"); expect(help("Title,Year")).toContain("no titles under them"); expect(help(`Title,Year\n${"x,1\n".repeat(5001)}`)).toContain("up to 5000 titles");
     expect(read('Title,Year\nHeat,1995\n"open,3').notes).toContain("The file could be read only up to row 3: a quotation mark there never closes.");
+  });
+});
+
+describe("a list that is exported again", () => {
+  it("knows what was finished since, and leaves alone what is finished here, not out yet, or begun once more after it", () => {
+    const row = (f: TitleFields, i: number) => rowOf(newTitle(`t${i}`, { kind: "book", ...f }, TODAY), TODAY);
+    const rows = [{ name: "Dune" }, { name: "Circe", state: "underway", began: "2026-12-01", before: ["2024-02-29"] }, { name: "Emma", state: "finished", ended: "2020-01-01" }, { name: "Soon", out: "2027-02-01" }, { name: "Ulysses", state: "underway" }].map(row);
+    const items = [["Dune", "2025-12-31"], ["Circe", "2024-02-29"], ["Emma", "2026-01-01"], ["Soon", "2026-01-01"], ["Ulysses", ""]].map(([name = "", ended]) => ({ name, kind: "book" as const, state: "finished" as const, ...(ended ? { ended } : { stopped: true as const }) }));
+    expect(endedIn(rows, items)).toEqual([{ id: "t0", name: "Dune", fields: { state: "finished", ended: "2025-12-31" } }, { id: "t4", name: "Ulysses", fields: { state: "finished", stopped: true } }]);
+    expect(endedIn(rows, [{ name: "Dune", kind: "book", state: "waiting" }])).toEqual([]);
   });
 });
 

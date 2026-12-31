@@ -243,6 +243,16 @@ describe("files", () => {
     await press("Add 2 titles"); expect(rows("To watch or read")).toEqual(["Emma", "Dune"]); expect(text()).toContain("Added 2 titles from goodreads.csv.");
     await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
   });
+  it("marks what is here as finished when the file has it so, only when asked, and takes all of it back", async () => {
+    await seed("Dune book\nCirce book\nHeat film"); await run("watchread.move.v1", { name: "Circe", to: "underway" }); await mount(); await press("More"); await press("Import a list");
+    const titles = async () => (await run<{ titles: Record<string, unknown>[] }>("watchread.list.v1", {})).titles.map((t) => [t.name, t.state, t.ended, t.verdict, t.began]).sort(), was = await titles();
+    await file("goodreads.csv", "Title,Author,Exclusive Shelf,Date Read,My Rating\nDune,Frank Herbert,read,2024/02/29,5\nCirce,Madeline Miller,read,,3\nEmma,Jane Austen,to-read,,0");
+    const box = [...document.querySelectorAll<HTMLInputElement>("label.mini-check input")].find((i) => i.closest("label")?.textContent?.startsWith("Mark 2 titles here as finished"));
+    expect(box?.checked).toBe(false); await act(async () => { box?.click(); }); await settle();
+    await press("Add 1 title"); expect(text()).toContain("Added 1 title from goodreads.csv. Marked 2 titles as finished.");
+    expect((await titles()).filter(([, state]) => state === "finished")).toEqual([["Circe", "finished", undefined, "fine", expect.any(String)], ["Dune", "finished", "2024-02-29", "loved", undefined]]);
+    await press("Undo"); expect(await titles()).toEqual(was);
+  });
   it("asks which number is the day only when nothing in the file says it", async () => {
     await seed("Dune book"); await mount(); await press("More"); await press("Import a list");
     const ended = () => document.querySelector(".wr-sample tbody tr")?.lastElementChild?.textContent;
