@@ -7,7 +7,7 @@ import { NOTE_MAX, type Book, categoryName, type Entry, newestFirst, signed } fr
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
 import { oneLine, ownMarks, WHAT_MAX } from "./entryText";
-import { type Cash, decimalsToShow, readDigits } from "./money";
+import { type Cash, decimalsOf, decimalsToShow, readDigits } from "./money";
 import { isOfx, readOfx } from "./ofx";
 import { isQif, readQif } from "./qif";
 import type { LeftReason, RawFile, Way } from "./rawRows";
@@ -143,10 +143,11 @@ function wordsColumn(rows: readonly (readonly string[])[], taken: readonly (numb
  * A file without column names: the first column of days, and the first of numbers (one with decimals, if there is one, as a cheque or
  * a reference has a number too). `next`: the row after it, to pass over a column that counts the rows.
  */
-function columnsByContent(cells: readonly string[], next?: readonly string[]): Partial<Record<Column, number>> {
+function columnsByContent(cells: readonly string[], cash: Cash, next?: readonly string[]): Partial<Record<Column, number>> {
   const date = cells.findIndex((c) => dateParts(c) !== null);
   const number = (c: string, i: number): boolean => i !== date && readSigned(c, { code: "USD", scale: 3 }) !== null && /\d/.test(c) && !(next && /^\d+$/.test(c) && Number(next[i]) === Number(c) + 1);
-  const exact = cells.findIndex((c, i) => number(c, i) && /[.,]\d\d(?!\d)/.test(c)), amount = exact < 0 ? cells.findIndex(number) : exact;
+  const decimals = decimalsOf(cash) === 3 ? /[.,]\d{2,3}(?!\d)/ : /[.,]\d\d(?!\d)/;
+  const exact = cells.findIndex((c, i) => number(c, i) && decimals.test(c)), amount = exact < 0 ? cells.findIndex(number) : exact;
   return date < 0 || amount < 0 ? {} : { date, amount };
 }
 
@@ -302,9 +303,9 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   let col = at >= 0 ? columnsOf(lines[at]?.cells ?? []) : {};
   let data = lines.slice(at + 1), signed = false;
   if (at < 0) {
-    const first = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsByContent(l.cells)));
+    const first = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsByContent(l.cells, cash)));
     if (first < 0) return { help: "No columns for a date and an amount were found. The file needs a date, a description and an amount in each row." };
-    col = columnsByContent(lines[first]?.cells ?? [], lines[first + 1]?.cells);
+    col = columnsByContent(lines[first]?.cells ?? [], cash, lines[first + 1]?.cells);
     data = lines.slice(first);
     const rows = data.map((l) => l.cells), between = betweenBalances(rows, cash), money = (rows[0] ?? []).findIndex((_c, i) => rows.every((r) => isCurrency(r[i])));
     if (between !== undefined) { col.amount = between; signed = true; }

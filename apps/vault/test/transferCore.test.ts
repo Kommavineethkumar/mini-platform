@@ -86,6 +86,15 @@ describe("reading a password export", () => {
     expect(skipSummary(p.skipped).map(s => s.text)).toEqual(["1 row is repeated in this file", "1 login is already in your vault (same site and username)"]);
   });
 
+  it("knows a login that the Browser saved, which has the name of the site alone, whatever page of it the file names", () => {
+    const text = "name,url,username,password\nPage,https://shop.example/account/sign-in?next=1,ava,one\nFront,https://shop.example/,ava,one\nSomeone else,https://shop.example/login,bo,two\nOther host,https://my.shop.example/login,ava,three\nOther port,https://shop.example:8443/,ava,four\nNo name,https://shop.example/x,,five\nPhone app,android://abc@shop.example/,ava,six\n";
+    const p = plan(text, [login("v1", "shop.example", "ava"), login("v2", "shop.example")]);
+    expect(p.logins.map(l => l.name)).toEqual(["Someone else", "Other host", "Other port", "No name", "Phone app"]);
+    expect(p.skipped.map(s => [s.label, s.reason])).toEqual([["Page", "in_vault"], ["Front", "in_vault"]]);
+    // A login for one page of a site says nothing about another page of it.
+    expect(plan(text, [login("v1", "https://shop.example/admin", "ava")]).logins).toHaveLength(7);
+  });
+
   it("skips a row with a field the vault would refuse as too long", () => {
     const p = plan(`name,url,username,password\nLong,https://a.example,ava,${"x".repeat(16 * 1024 + 1)}\n${"n".repeat(501)},https://b.example,ava,ok\nFine,https://c.example,ava,ok\n`);
     expect(p.logins.map(l => l.name)).toEqual(["Fine"]);

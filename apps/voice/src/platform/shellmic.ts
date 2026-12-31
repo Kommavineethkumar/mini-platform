@@ -46,12 +46,14 @@ const unsupported = () => Object.assign(new Error("This version of Mini cannot g
 function ask(type: string, id: string, payload: Record<string, unknown>, ackMs: number, doneMs: number, final: string[]): Promise<Msg> {
   ensureListener();
   return new Promise<Msg>((resolve, reject) => {
-    const ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
+    // Nobody waits for it any more. A microphone that opens later, once the person has answered the system's question, would stay on for nobody.
+    const giveUp = (e: Error) => { waiters.delete(id); if (type === "mic.start") post("mic.cancel", { id }); reject(e); };
+    const ackTimer = window.setTimeout(() => giveUp(unsupported()), ackMs);
     let doneTimer = 0;
     waiters.set(id, (m) => {
       if (m.type === "mic.pending") {
         window.clearTimeout(ackTimer);
-        doneTimer = window.setTimeout(() => { waiters.delete(id); reject(Object.assign(new Error("The microphone did not answer in time."), { name: "AbortError" })); }, doneMs);
+        doneTimer = window.setTimeout(() => giveUp(Object.assign(new Error("The microphone did not answer in time."), { name: "AbortError" })), doneMs);
       } else if (m.type === "mic.error") { window.clearTimeout(ackTimer); window.clearTimeout(doneTimer); waiters.delete(id); reject(micError(m)); }
       else if (final.includes(m.type)) { window.clearTimeout(ackTimer); window.clearTimeout(doneTimer); waiters.delete(id); resolve(m); }
     });
@@ -103,8 +105,8 @@ export async function startShellRecording(o: { deviceId: string; onLevel: (v: nu
 }
 
 export interface PartClip { mime: string; audio: string; durationMs: number; peak: number }
-/** Why a recording in parts is over. `max`: it is as long as one may be. `hidden`: Mini went to the background. `user`: the person pressed "Mic in use". */
-export type PartsEnd = "stop" | "max" | "hidden" | "user" | "error";
+/** Why a recording in parts is over. `max`: it is as long as one may be. `hidden`: Mini went to the background. `user`: the person pressed "Mic in use". `lost`: the microphone was unplugged. */
+export type PartsEnd = "stop" | "max" | "hidden" | "user" | "lost" | "error";
 export interface PartsOptions { deviceId: string; partMs: number; maxMs: number; onRaw(v: number): void; /** A finished part, in order; the last one comes before `onEnd`. */ onPart(p: PartClip): void; onEnd(why: PartsEnd, e?: Error): void }
 export interface PartsRecording { stop(): void }
 
@@ -112,17 +114,19 @@ export interface PartsRecording { stop(): void }
 export async function startShellParts(o: PartsOptions): Promise<PartsRecording> {
   const id = `mic${++seq}`, level = (raw: number) => o.onRaw(raw);
   onLevel = level;
-  const quiet = () => { waiters.delete(id); if (onLevel === level) onLevel = null; };
+  let late = 0, over = false;
+  const quiet = () => { over = true; waiters.delete(id); if (onLevel === level) onLevel = null; };
   const started = await ask("mic.start", id, { deviceId: o.deviceId || undefined, maxMs: o.maxMs, partMs: o.partMs, levelHz: 25 }, 1500, 60_000, ["mic.started"]).catch((e) => { quiet(); throw e; });
-  let late = 0;
   waiters.set(id, (m) => {
     if (m.type === "mic.error") { window.clearTimeout(late); quiet(); o.onEnd("error", micError(m)); return; }
     if (m.type !== "mic.part" && m.type !== "mic.clip") return;
     o.onPart({ mime: String(m.mime ?? started.mime ?? "audio/webm"), audio: String(m.audio ?? ""), durationMs: Number(m.durationMs ?? 0), peak: Number(m.peak ?? 0) });
-    if (m.type === "mic.clip") { window.clearTimeout(late); quiet(); o.onEnd(m.reason === "max" || m.reason === "hidden" || m.reason === "user" ? m.reason : "stop"); }
+    if (m.type === "mic.clip") { window.clearTimeout(late); quiet(); o.onEnd(m.reason === "max" || m.reason === "hidden" || m.reason === "user" || m.reason === "lost" ? m.reason : "stop"); }
   });
   return {
     stop() {
+      // Once: a second wait would outlive the last part, and end whatever is being recorded by then.
+      if (over || late) return;
       post("mic.stop", { id });
       late = window.setTimeout(() => { quiet(); o.onEnd("error", Object.assign(new Error("The last seconds did not come back from Mini."), { name: "AbortError" })); }, 15_000);
     },
