@@ -3,14 +3,14 @@ import { BusyButton, Button, Checkbox, Dialog, ErrorNote } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { InvoiceOut } from "./answers";
 import { dayOf } from "./days";
-import { termsOf } from "./invoice";
+import { type Terms, termsOf } from "./invoice";
 import { dayIn, filled, following, periodIn, periodOf } from "./repeat";
 import type { RepeatDid } from "./repeatActions";
 import { dueIn, endsIn, rhythmOf, RhythmFields, type RhythmText, startAfter, wrongIn } from "./RhythmFields";
 import { api, messageOf } from "./shared";
 
-export function RepeatDialog({ of, onSaved, onClose }: { of: InvoiceOut; onSaved: (r: RepeatDid) => void; onClose: () => void }) {
-  const today = dayOf(new Date()), [t, setT] = useState<RhythmText>(() => ({ every: 1, unit: "month", first: startAfter(of.date, 1, "month", today), lastDay: false, ends: "never", endOn: "", endAfter: 12, dueDays: termsOf(of.date, of.due).dueDays, monthEnd: !!termsOf(of.date, of.due).dueEndOfNextMonth }));
+export function RepeatDialog({ of, usual, onSaved, onClose }: { of: InvoiceOut; /** The terms the person bills with. */ usual?: Terms; onSaved: (r: RepeatDid) => void; onClose: () => void }) {
+  const today = dayOf(new Date()), terms = termsOf(of.date, of.due, usual), [t, setT] = useState<RhythmText>(() => ({ every: 1, unit: "month", first: startAfter(of.date, 1, "month", today), lastDay: false, ends: "never", endOn: "", endAfter: 12, dueDays: terms.dueDays, monthEnd: !!terms.dueEndOfNextMonth }));
   const [chosen, setChosen] = useState(false), [follow, setFollow] = useState(true), [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   function put(change: Partial<RhythmText>): void {
     setWrong(null); setError("");

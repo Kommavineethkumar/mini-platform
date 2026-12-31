@@ -302,7 +302,7 @@ export function App() {
       {dialog?.kind === "credit" && <CreditDialog of={dialog.of} desk={desk} onMade={(c) => toCredit(c.id, c.invoice.id)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "back" && <RefundDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "sent" && <SentDialog of={dialog.of} onClose={() => setDialog(null)} onAnyway={() => { setDialog(null); toForm(dialog.of); }} onCorrect={() => { setDialog(null); void again(dialog.of, true); }} />}
-      {dialog?.kind === "repeat" && <RepeatDialog of={dialog.of} onClose={() => setDialog(null)} onSaved={(r) => { setDialog(null); sayDone(desk, r, { label: "Show it", run: () => toRepeat({ at: "one", id: r.repeat.id }) }); void reload(); }} />}
+      {dialog?.kind === "repeat" && <RepeatDialog of={dialog.of} usual={setup} onClose={() => setDialog(null)} onSaved={(r) => { setDialog(null); sayDone(desk, r, { label: "Show it", run: () => toRepeat({ at: "one", id: r.repeat.id }) }); void reload(); }} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={gone} />
     </main>
   );

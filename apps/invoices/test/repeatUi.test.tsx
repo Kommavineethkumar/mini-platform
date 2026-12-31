@@ -94,6 +94,14 @@ it("is written in one go, with a button for the month and what the next one says
   expect(await run("invoices.list.v1", {})).toMatchObject({ count: 0 });
 });
 
+it("keeps the end of the next month of who bills that way, also where it is 60 days away", async () => {
+  await run("invoices.setup.save.v1", { dueEndOfNextMonth: true });
+  const { invoice } = await run("invoices.create.v1", { client: "Tern Films", date: "2026-12-02", lines: [{ what: "Rent", price: 900 }] });
+  await open({ invoice: invoice.id });
+  await press("More for 2026-001"); await press("Repeat this invoice…"); await press("Repeat invoice");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ dueEndOfNextMonth: true }] });
+});
+
 it("keeps an amount as it was typed when the currency changes", async () => {
   await open({ place: "repeating" });
   await press("New repeating invoice");
