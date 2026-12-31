@@ -355,6 +355,23 @@ describe("with the keyboard", () => {
     await type("Search all months", "shop"); await settle(200);
     expect(rows()).toHaveLength(300);
   });
+  it("keeps a search to a time and a category, with the sum of what is there", async () => {
+    for (const text of ["75 tea 2025-03-02", "20 tea 2026-11-30", "30 tea 2026-12-01", "500 flight 2026-12-01"]) await run("spending.add.v1", { text });
+    await run("spending.add.v1", { amount: 40, what: "tea towel", category: "Home", date: "2026-12-02" });
+    const choose = async (name: string, v: string): Promise<void> => { const s = control(name) as HTMLSelectElement; await act(async () => { s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(200); };
+    await open(); await press("Search all months");
+    // Without words it is all of that time.
+    await choose("Time to search in", "last-year"); expect(rows()).toEqual(["tea Food₹75"]); expect(page()).toContain("1 entry, ₹75 in all");
+    await choose("Time to search in", "last-month"); expect(page()).toContain("1 entry, ₹20 in all");
+    await type("Search all months", "tea"); await choose("Time to search in", "month");
+    expect(rows().some((r) => r.startsWith("tea towel"))).toBe(true);
+    await choose("Category to search in", "Home"); expect(rows()).toEqual(["tea towel Home₹40"]);
+    await choose("Time to search in", "last-year"); expect(page()).toContain("Nothing found for “tea”");
+    await press("Look at any time and in all categories"); await settle(200);
+    expect([(control("Time to search in") as HTMLSelectElement).value, (control("Category to search in") as HTMLSelectElement).value]).toEqual(["any", ""]); expect(rows().length).toBeGreaterThan(3);
+    await choose("Time to search in", "days"); expect(control("From")).toBeTruthy(); expect(control("To")).toBeTruthy();
+    await key("Escape", control("Time to search in")); expect(document.querySelector("search")).toBeNull();
+  });
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
     await open();

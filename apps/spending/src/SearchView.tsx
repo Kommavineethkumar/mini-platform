@@ -1,10 +1,12 @@
-// Search over all months: the same list as a month's, with how many entries were found and what they add up to.
-import { Button, EmptyPanel, Field, IconButton } from "@mini/kit";
+// Search over all months, or over some days and one category: the same list as a month's, with how many entries were found and what they
+// add up to.
+import { Button, DateField, EmptyPanel, Field, IconButton, Select } from "@mini/kit";
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { EntryList } from "./EntryList";
 import { entriesWord } from "./importPlan";
 import type { EntryOut } from "./answers";
+import { daysOf, type TimeId, TIMES } from "./searchTime";
 import { type Desk, messageOf, minorOf, spending } from "./shared";
 import type { Actions } from "./worker";
 
@@ -18,23 +20,27 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const field = useRef<HTMLDivElement>(null);
-  const q = query.trim();
-  // The words all entries were asked for: other words start again from the newest.
-  const [wholeOf, setWholeOf] = useState(""), most = q && wholeOf === q ? ALL : MOST;
+  const [time, setTime] = useState<TimeId>("any"), [days, setDays] = useState({ from: "", to: "" }), [category, setCategory] = useState("");
+  const q = query.trim(), when = daysOf(time, desk.today, days), wrong = typeof when === "string" ? when : "", span = typeof when === "string" ? {} : when;
+  const narrowed = category !== "" || Object.keys(span).length > 0;
+  /** What is looked for, or nothing. */
+  const find = (q || narrowed) && !wrong ? { ...(q ? { query: q } : {}), ...span, ...(category ? { category } : {}) } : null, asked = find ? JSON.stringify(find) : "";
+  // What all entries were asked for: anything else starts again from the newest.
+  const [wholeOf, setWholeOf] = useState(""), most = asked && wholeOf === asked ? ALL : MOST;
   useEffect(() => { field.current?.querySelector("input")?.focus(); }, []);
   useEffect(() => {
-    if (!q) { setFound(null); return; }
+    if (!find) { setFound(null); setError(null); return; }
     let on = true;
     const t = setTimeout(() => {
-      spending.call("spending.search.v1", { query: q, limit: most }).then((r) => { if (on) { setFound(r); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
+      spending.call("spending.search.v1", { ...find, limit: most }).then((r) => { if (on) { setFound(r); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
     }, WAIT_MS);
     return () => { on = false; clearTimeout(t); };
-  }, [q, version, most]);
+  }, [asked, version, most]);
 
   const sum = found && desk.money.say(minorOf(found.total, desk.money));
   /** Down goes from the box to the first entry that was found. */
   function down(e: KeyboardEvent): void {
-    if (e.key !== "ArrowDown" || e.isComposing || (e.target as HTMLElement).tagName !== "INPUT") return;
+    if (e.key !== "ArrowDown" || e.isComposing || (e.target as HTMLInputElement).type !== "search") return;
     const first = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-entry] .mini-lr-main");
     if (first) { e.preventDefault(); first.focus(BY_KEY); }
   }
@@ -45,14 +51,20 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
         <Field icon="search" ariaLabel="Search all months" placeholder="Search all months" value={query} onInput={setQuery} />
         <IconButton icon="x" label="Close search" onClick={onClose} />
       </div>
+      <div class="search-in">
+        <Select ariaLabel="Time to search in" value={time} onChange={setTime} options={TIMES.map((t) => ({ value: t.id, label: t.title }))} />
+        <Select ariaLabel="Category to search in" value={category} onChange={setCategory} options={[{ value: "", label: "All categories" }, ...[...desk.setup.categories].sort((a, b) => Number(a.hidden) - Number(b.hidden)).map((c) => ({ value: c.name, label: c.name }))]} />
+        {time === "days" && <DateField label="From" value={days.from} onInput={(from) => setDays({ ...days, from })} />}
+        {time === "days" && <DateField label="To" value={days.to} onInput={(to) => setDays({ ...days, to })} error={wrong || undefined} />}
+      </div>
       <div class="found-head">
-      <p class="found-line muted" role="status">{error ?? (q && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : q ? "" : "Type a word, a category or an exact amount.")}</p>
-      {q && !!found?.count && <Button size="sm" kind="ghost" title="Choose several of these entries" onClick={() => setPick(pick + 1)}>Select</Button>}
+      <p class="found-line muted" role="status">{error ?? (find && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : find || wrong ? "" : "Type a word, a category or an exact amount.")}</p>
+      {find && !!found?.count && <Button size="sm" kind="ghost" title="Choose several of these entries" onClick={() => setPick(pick + 1)}>Select</Button>}
       </div>
       {!found && !error && <EntryList desk={desk} entries={shown} />}
-      {q && found && (found.count > 0
-        ? <EntryList desk={desk} entries={found.entries} further={most === MOST ? found.more : 0} onFurther={() => setWholeOf(q)} pick={pick} />
-        : <EmptyPanel size="compact" icon="search" title={`Nothing found for “${q}”`} body="Try fewer words, a category or an exact amount." announce />)}
+      {find && found && (found.count > 0
+        ? <EntryList desk={desk} entries={found.entries} further={most === MOST ? found.more : 0} onFurther={() => setWholeOf(asked)} pick={pick} />
+        : <EmptyPanel size="compact" icon="search" title={q ? `Nothing found for “${q}”` : "Nothing found"} body={narrowed ? undefined : "Try fewer words, a category or an exact amount."} announce action={narrowed && q ? { label: "Look at any time and in all categories", onClick: () => { setTime("any"); setCategory(""); } } : undefined} />)}
     </search>
   );
 }

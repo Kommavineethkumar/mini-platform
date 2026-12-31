@@ -106,6 +106,8 @@ body { overflow: hidden; }
 .search { display: block; max-width: 720px; margin-top: var(--sp-4); }
 .search-bar { display: flex; align-items: center; gap: var(--sp-2); }
 .search-bar > :first-child { flex: 1; min-width: 0; }
+/* The time and the category a search keeps to: one quiet line, and the two days under it where they are asked for. */
+.search-in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); max-width: 420px; padding-top: var(--sp-2); }
 .found-line { min-height: calc(var(--fs-sm) * 1.5); padding: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-sm); }
 .first-note { font-size: var(--fs-sm); text-align: center; }
 .first-ways { display: grid; gap: var(--sp-3); justify-items: center; padding-top: var(--sp-4); }

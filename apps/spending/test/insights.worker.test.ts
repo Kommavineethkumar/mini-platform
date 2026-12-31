@@ -99,6 +99,7 @@ describe("the entries behind a figure", () => {
     expect(await what({ from: "2026-12-12", to: "2026-12-12" })).toEqual(["2026-12-12 Flight"]);
     expect(await what({ query: "bus", to: "2026-10-31" })).toEqual(["2026-09-03 Bus"]);
     expect((await refusal("spending.search.v1", { from: "2026-02-30" })).message).toContain("from must be a real day");
+    expect(await refusal("spending.search.v1", { from: "2026-03-02", to: "2026-03-01" })).toMatchObject({ code: "invalid_input", message: "to is before from. Give a later last day." });
     expect((await refusal("spending.search.v1", { shop: "  " })).code).toBe("invalid_input");
     expect((await refusal("spending.search.v1", {})).code).toBe("invalid_input");
   });

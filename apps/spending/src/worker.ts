@@ -300,6 +300,7 @@ export default defineWorker<Actions>({
     const query = narrowed && input?.query === undefined ? "" : textOf(input?.query, "query", 200), limit = howMany(input?.limit, SEARCH_LIMIT);
     if (!query && !narrowed) throw refuse("query needs a word to look for, like coffee.");
     for (const [name, day] of [["from", from], ["to", to]]) if (day !== undefined && !isDay(day)) throw refuse(`${name} must be a real day written like 2026-12-03.`);
+    if (from !== undefined && to !== undefined && to < from) throw refuse("to is before from. Give a later last day.");
     const { book } = await read(ctx), words = matcher(query, book), cat = category === undefined ? null : categoryOf(category, book, true), key = shop === undefined ? null : shopKey(textOf(shop, "shop", WHAT_MAX));
     if (key === "") throw refuse("shop needs a name, like Tesco.");
     const known = new Set(book.categories.map((c) => c.id));
