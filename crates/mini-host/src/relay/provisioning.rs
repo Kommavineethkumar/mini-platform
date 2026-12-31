@@ -238,7 +238,9 @@ mod tests {
             StatusCode::PAYLOAD_TOO_LARGE
         );
         proxy.stop().await;
-        assert!(tokio::net::TcpStream::connect(addr).await.is_err());
+        // A program that another test starts holds a copy of every open listener until it is loaded.
+        let closed = async { while tokio::net::TcpStream::connect(addr).await.is_ok() { tokio::time::sleep(Duration::from_millis(20)).await } };
+        assert!(tokio::time::timeout(Duration::from_secs(2), closed).await.is_ok(), "the listener stayed open");
         assert!(ProvisioningProxy::start(vec![]).await.is_err());
     }
 

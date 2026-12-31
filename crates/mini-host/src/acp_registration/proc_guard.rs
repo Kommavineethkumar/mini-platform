@@ -205,8 +205,12 @@ pub(crate) mod tests {
     use crate::acp_registration::Registration;
     use std::path::Path;
 
+    /// Whether `pid` still runs. One that ended stays listed until its parent takes note, which process 1 of a
+    /// container may do seconds later.
     pub(crate) fn alive(pid: i32) -> bool {
-        unsafe { libc::kill(pid, 0) == 0 }
+        let ended = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| stat.rsplit(')').next().is_some_and(|rest| rest.trim_start().starts_with('Z')));
+        !ended && unsafe { libc::kill(pid, 0) == 0 }
     }
 
     /// Poll until `pid` is gone or `limit` passes; whether it is gone.
