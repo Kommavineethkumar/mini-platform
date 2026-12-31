@@ -51,6 +51,27 @@ const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const mount = (n = 0) => act(() => { render(<List n={n} />, root); });
 
 describe("a row's card", () => {
+  it("beside a row, opens past the buttons the row shows at its end, not over them", () => {
+    const boxes: Record<string, [number, number]> = { line: [8, 266], "row-a": [8, 207] };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [left, right] = boxes[this.id] ?? [0, 0];
+      return { x: left, y: 100, width: right - left, height: 28, top: 100, left, right, bottom: 128, toJSON: () => ({}) } as DOMRect;
+    });
+    const Beside = () => {
+      const hc = useHoverCard({ id: "a", disabled: false });
+      return (
+        <div id="line" data-rest-scope="">
+          <button id="row-a" type="button" {...hc.props}>a</button><button type="button">Close</button>
+          {hc.open && hc.anchor && hc.describedBy && <HoverCard anchor={hc.anchor} id={hc.describedBy} beside>card a</HoverCard>}
+        </div>
+      );
+    };
+    act(() => { render(<Beside />, root); });
+    enter("a");
+    wait(HOVER_OPEN_MS);
+    expect(card()?.style.left).toBe("274px");
+  });
+
   it("opens after the pointer rests, sits below its row, and names itself on the row", () => {
     mount();
     enter("a");

@@ -159,7 +159,9 @@ export function HoverCard({ anchor, id, fits, live, wide, beside, children }: { 
     const a = anchor.getBoundingClientRect();
     // A wide card is raised over the pages by its owner, so they are not in its way.
     const obstacles = (wide ? [] : getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
-    const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight }, beside);
+    // The row's own buttons (Close, Snooze) stand after the part that opened the card: its end is where they end, never under the card.
+    const end = beside ? Math.max(a.right, anchor.closest("[data-rest-scope]")?.getBoundingClientRect().right ?? 0) : a.right;
+    const spot = placeCard({ x: a.x, y: a.y, w: end - a.x, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight }, beside);
     if (spot) setAt(spot);
     // A card in view that grew past every clear place stays where it is, moved up into the window: it never vanishes as it fills.
     else if (placed.current === anchor) setAt((was) => was && { x: was.x, y: Math.max(EDGE, Math.min(was.y, window.innerHeight - el.offsetHeight - EDGE)) });
