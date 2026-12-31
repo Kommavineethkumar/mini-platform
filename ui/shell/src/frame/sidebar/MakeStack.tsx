@@ -7,6 +7,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Field } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { entries, sidebarLayoutEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
+import { twinPlaces } from "../../state/twinTabs";
 import { toast } from "../../state/store";
 import {
   MAKE_STACK_ACTION, MAKE_STACK_MAX, MAKE_STACK_UNDO_MS, UNSTACK_ACTION, clearPicked, cleanStackName, defaultStackName, madeStack, madeWords, makeStackAsk, stackChoices,
@@ -51,6 +52,7 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
   const list = sidebarLayoutEntries.value;
   const choices = useMemo(() => stackChoices(list, ask), [list, ask]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(ask.picked));
+  const places = useMemo(() => twinPlaces(choices), [choices]);
   const chosen = choices.filter((e) => picked.has(keyOf(e)));
   const suggested = defaultStackName(chosen, list);
   // The name follows the picks until the person types one.
@@ -83,7 +85,7 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
       <fieldset class="mk-stack-tabs" aria-label="Tabs in the group">
         {choices.map((e) => {
           const on = picked.has(keyOf(e));
-          return <Checkbox key={keyOf(e)} checked={on} disabled={!on && full} label={e.title} onChange={(v) => flip(e, v)} />;
+          return <Checkbox key={keyOf(e)} checked={on} disabled={!on && full} label={e.title} sub={places.get(keyOf(e))} onChange={(v) => flip(e, v)} />;
         })}
       </fieldset>
       {/* There before it has words, so it is said when the last tick turns the other boxes off. */}
