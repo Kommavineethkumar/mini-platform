@@ -78,5 +78,19 @@ export function keptFor(login: Item, items: Item[]): Item[] {
   if (items.some(other => other.id !== login.id && other.kind === "login" && keptStart(other) === start)) return [];
   return items.filter(item => isKept(item) && item.name.replace(KEPT_NAME, ": new password") === start);
 }
+/** `keptFor` for every login of a vault: all items are read once, not once for each login. */
+export function keptForEach(items: Item[]): (login: Item) => Item[] {
+  const copies = new Map<string, Item[]>(), called = new Map<string, Set<string>>();
+  for (const item of items) {
+    const start = isKept(item) ? item.name.replace(KEPT_NAME, ": new password") : item.kind === "login" ? keptStart(item) : "";
+    if (!start) continue;
+    if (item.kind === "login") called.set(start, (called.get(start) ?? new Set()).add(item.id));
+    else copies.set(start, [...(copies.get(start) ?? []), item]);
+  }
+  return login => {
+    const start = login.kind === "login" ? keptStart(login) : "", others = called.get(start);
+    return others && [...others].some(id => id !== login.id) ? [] : copies.get(start) ?? [];
+  };
+}
 /** The login was changed after the copy was made, so the copy may be saved on it already. Any change counts: Vault cannot tell which. */
 export const changedSince = (login: Item, copy: Item): boolean => (login.updatedAt ?? 0) > (copy.updatedAt ?? Number.POSITIVE_INFINITY);
