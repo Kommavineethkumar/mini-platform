@@ -99,7 +99,8 @@ const dayIs = (s) => s.starts.slice(0, 10);
 const from = (s) => +new Date(s.starts);
 /** One that ends before it starts goes on into the next day. */
 const to = (s) => { const end = `T${s.until.slice(0, 5)}`, day = dayIs(s); return +new Date((s.starts.slice(10, 16) < end ? day : addDays(day, 1)) + end); };
-const hours = (some) => `${+some.reduce((n, s) => n + (to(s) - from(s)) / 3600000, 0).toFixed(1)} h`;
+/** To the quarter of an hour and closer: 7.75 is not 7.8 when it is paid. */
+const hours = (some) => `${some.reduce((n, s) => n + (to(s) - from(s)) / 3600000, 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} h`;
 const brief = (at) => clock(at).replace(/:00(?=\s?[ap])/i, "");
 const times = (s) => `${brief(from(s))} to ${brief(to(s))}`;
 const inWords = (s) => `${s.what}, ${nearly(dayIs(s))}, ${times(s)}`;

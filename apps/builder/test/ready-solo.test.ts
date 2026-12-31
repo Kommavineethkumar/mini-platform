@@ -207,6 +207,23 @@ it("Till: one that stays open overnight begins the day with nothing taken, and k
     expect(by.text("#total")).toBe("$4.00");
   }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: null }], "app:sales": [] });
 });
+it("Branch shifts and Site diary: quarter hours are not rounded away", async () => {
+  on("2026-12-30T10:00:00");
+  await use(shifts, async (by) => {
+    const b = by.kept.branches!.add({ name: "Harbour" });
+    for (const [day, until] of [["28", "16:15"], ["29", "14:30"]]) by.kept.shifts!.add({ what: "Open", who: "Ana", branch: b.id, starts: `2026-12-${day}T09:00`, until });
+    await drawn();
+    expect(by.text("#sheet .hours")).toBe("12.75 h");
+  });
+  await use(sitelog, async (by) => {
+    const s = by.kept.sites!.add({ site: "Mill Lane" });
+    for (const crew of ["Roofers", "Joiners"]) by.kept.entries!.add({ site: s.id, day: "2026-12-29", crew, people: 3, hours: 7.25 });
+    await drawn();
+    by.every('[data-view="hours"]')[0]?.click();
+    await drawn();
+    expect(by.every("#sheet .sum").map((el) => el.textContent)).toEqual(["21.75", "21.75", "43.5"]);
+  });
+});
 it("Price calculator: a tax and a markup are said as they were typed", () => use(price, async (by) => {
   expect(by.text("#amount-more")).toBe("for one, with 8.875% tax");
   expect(by.text("#pct-words")).toContain("you add 33.33% to the cost");
