@@ -20,6 +20,8 @@ import { hasTyped, leaveTyped, takeTyped } from "../typedKept";
 
 /** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
+/** How the portal refuses an invitation to a workspace or project that is gone. */
+const PLACE_GONE = /^(Workspace|Project) \S+ is not in this organisation/;
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
 const memberLabel = ({ name, email }: Member) => name && email && name !== email ? `${name} (${email})` : name || email;
 /** A person's muted second line: their email, then one dated fact ("Joined 3 Mar 2026") when the date is known. This
@@ -241,7 +243,8 @@ export function Members() {
       return true;
     } catch (e) {
       const pe = toPortalError(e);
-      toast(pe.status === 404 ? "This invitation cannot get a new link. Take it back and invite them again." : pe.message, "error");
+      toast(pe.status === 404 ? "This invitation cannot get a new link. Take it back and invite them again."
+        : PLACE_GONE.test(pe.message) ? "A place this invitation is for was deleted, so it cannot get a new link. Take it back and invite them again." : pe.message, "error");
       // The answer may have been lost after the old link stopped: the list says where it stands.
       await refresh().catch(() => {});
       return false;
@@ -348,14 +351,14 @@ export function Members() {
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <InvitedList rows={rowsI} narrow={narrow} by={(i) => (sentByMe(i) ? "" : i.createdBy?.name ?? "")} actions={inviteActions} />
+            <InvitedList rows={rowsI} narrow={narrow} places={s.org.workspaces} by={(i) => (sentByMe(i) ? "" : i.createdBy?.name ?? "")} actions={inviteActions} />
           )}
         </Async>
       )}
       {(tab === "active" || removedTab) && pager}
       </Panel>
 
-      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} mail={s.nav.params.inviteMail} onClose={() => setInviting(false)} onSent={(made) => { keepLinks(made); pickTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} open={inv.data?.rows} workspace={s.nav.params.inviteTo} mail={s.nav.params.inviteMail} onClose={() => setInviting(false)} onSent={(made) => { keepLinks(made); pickTab("invited"); void refresh(); }} />}
       {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
         manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
           onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); }, onDecided: s.refreshBadges,
@@ -431,18 +434,28 @@ export const inviteGives = (o: { people: number; org: string; role: OrgRole; wor
   return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${/^[AEIOU]/.test(ROLE_LABEL[o.role]) ? "an" : "a"} ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
+/** Said beside the addresses: these people were invited already, by whom and until when, before a second link is made for them. */
+export const alreadyInvited = (open: readonly Invite[], me: string): string => {
+  const [i] = open;
+  if (!i) return "";
+  if (open.length > 1) return `${open.length} of them already have an open invitation. A second one does not replace it. You find it under Invited.`;
+  const by = i.createdBy?.id && bare(i.createdBy.id) !== bare(me) ? ` from ${i.createdBy.name}` : "", day = fmtDate(i.expiresAt);
+  return `${i.email} already has an open invitation${by}${day ? `, until ${day}` : ""}. A second one does not replace it. You find it under Invited.`;
+};
+
 type InviteAccess = { wsIds: string[]; projectIds: string[] };
 /** The invite form as it was typed, for when the sign-in ends in the middle of it. */
 type InviteTyped = { emails: string[]; draft: string; role: OrgRole; access: InviteAccess; days: string; message: string };
 const inviteForm = (account: string, org: string, user: string) => JSON.stringify(["invite", account, org, bare(user)]);
 
-type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string; /** The one it is for, already in the list. */ mail?: string };
+type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string; /** The one it is for, already in the list. */ mail?: string;
+  /** The organisation's invitations as the page knows them: who already has one that is open is said before a second is made. */ open?: readonly Invite[] };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
   return <InviteFlow s={s} {...props} />;
 }
 
-export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, mail }: InviteFlowCallbacks & {
+export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, mail, open: sent }: InviteFlowCallbacks & {
   s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
   checkOnly?: boolean;
 }) {
@@ -453,6 +466,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
   const formKey = inviteForm(s.account, org, s.me.user.id);
   const [before] = useState(() => (checkOnly ? undefined : takeTyped<InviteTyped>(formKey)));
   const [emails, paintEmails] = useState<string[]>(() => before?.emails ?? parseEmails(mail ?? "").emails);
+  /** Workspaces that were ticked and are gone: somebody deleted them while this was being filled in. */
+  const [gone, setGone] = useState(0);
   const [draft, paintDraft] = useState(before?.draft ?? "");
   const currentEmails = useRef<string[]>(emails);
   const currentDraft = useRef(draft);
@@ -538,6 +553,14 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
     currentAccess.current = next;
     paintAccess(next);
   };
+  // A ticked workspace that a teammate deletes has no box to untick any more, and the portal would refuse everyone here for it.
+  useEffect(() => {
+    if (!wsRes.data || wsRes.error || running.current || !isCurrent()) return;
+    const there = new Set(wsRes.data.map((w) => bare(w.id))), lost = currentAccess.current.wsIds.filter((id) => !there.has(id));
+    if (!lost.length) return;
+    for (const id of lost) selectAccess("wsIds", id, false);
+    setGone((n) => n + lost.length);
+  }, [wsRes.data, wsRes.error, operation]);
   const checkActor = async () => {
     if (!isCurrent()) return false;
     const me = await api.withFreshPortalReads(() => api.me(s.account));
@@ -890,6 +913,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
     void wsRes.reload();
   };
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
+  const invited = emails.flatMap((email) => sent?.find((i) => i.state === "pending" && i.email.toLowerCase() === email.toLowerCase()) ?? []);
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Mini makes a link for each person, and you send it to them. It sends no email itself." width={600} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
@@ -927,6 +951,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
             }} />
         </div>
         {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{sendError}</div>}
+        {invited.length > 0 && <p class="hint" role="status">{alreadyInvited(invited, s.me.user.id)}</p>}
         {bad.length > 0 && <div id="invite-emails-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{badEmails(bad)}</div>}
       </div>
       <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -953,6 +978,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>
+      {gone > 0 && <p class="hint" role="status">{gone === 1 ? "A workspace you ticked was deleted, so it is not part of this invitation." : `${gone} workspaces you ticked were deleted, so they are not part of this invitation.`}</p>}
       {role === "guest" && wsIds.length > 0 && <p class="hint" role="status">{GUEST_SEES}</p>}
       {ambiguous && !wsFailure && <p class="hint">Some workspaces share a name. Confirm which workspace you mean before including it in an invitation.</p>}
       {offered.length > 0 && (
@@ -986,7 +1012,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, m
   );
 }
 
-/** The invite dialog's reading of a failed call. */
+/** The invite dialog's reading of a failed call. The portal names a place that is gone by its id, which says nothing to a person. */
 export function plainReason(e: Error): string {
-  return plainText(e.message);
+  const place = PLACE_GONE.exec(e.message)?.[1];
+  return place ? `A ${place.toLowerCase()} this invitation is for was deleted. Invite them again without it.` : plainText(e.message);
 }
