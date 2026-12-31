@@ -3,9 +3,9 @@ import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, Err
 import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
-import { type ChoreFields, type ChoreRow, rhythmWords } from "./core";
+import { type ChoreFields, type ChoreRow, nextDue, rhythmWords } from "./core";
 import { addDays, dateText, MONTHS, type Unit, weekdayDate } from "./days";
-import { daysOf, firstOn, nextOn, readDayWords } from "./fixed";
+import { daysOf, firstOn, readDayWords } from "./fixed";
 import { onEnter } from "./parts";
 import { saidIn } from "./typed";
 import { explain } from "./useChores";
@@ -76,7 +76,7 @@ export function ChoreForm({ form, row, start: given, sub, parts: had, places, na
   const typed = [name, every, unit, onDay, last, date, place, notes, months, parts], [opened] = useState(typed);
   const flip = (m: number) => setMonths((all) => (all.includes(m) ? all.filter((x) => x !== m) : [...all, m].sort((a, b) => a - b)));
   const days = daysOf(unit), keeps = onDay ? readDayWords(onDay, unit) ?? undefined : undefined;
-  const first = keeps && every && last !== "date" ? (last === "today" ? nextOn(keeps, every, today) : firstOn(keeps, today)) : "";
+  const first = keeps && every && last !== "date" ? nextDue({ v: 1, id: "", name: "", every, unit, fixed: { ...keeps, from: firstOn(keeps, today) }, ...(months.length ? { months } : {}), log: last === "today" ? [today] : [], logNotes: {} }, today) : null;
   const same = (n: string) => n.trim().toLowerCase(), taken = !!called.trim() && same(called) !== same(row?.name ?? "") && names.some((n) => same(n) === same(called));
   const hint = taken ? "You have a chore with this name already."
     : reads ? <>{`It is added as “${reads.name}”${reads.every && reads.unit && reads.every === every && reads.unit === unit && (reads.onDay ?? "") === onDay ? `, ${rhythmWords({ every: reads.every, unit: reads.unit, fixed: keeps })}` : ""}${reads.lastDone && last === "date" && date === reads.lastDone ? `, last done ${dateText(reads.lastDone, today)}` : ""}. `}<LinkButton size="inline" onClick={() => setPlain(true)}>Keep all of it as the name</LinkButton></> : undefined;

@@ -110,6 +110,13 @@ describe("a day it keeps", () => {
     await press("More for Sheets"); await press("Edit…"); await pick("Days, weeks, months or years", "year");
     expect(box("Which day of the month")).toBeNull();
   });
+  it("says when it is first due by its months too", async () => {
+    await mount(); await press("Add chore"); await type("What needs doing", "Mow every Monday");
+    await press("May");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("It is due next on Mon 3 May.");
+    await press("Today");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("It is due next on Mon 3 May.");
+  });
 });
 
 describe("a chore marked done", () => {
