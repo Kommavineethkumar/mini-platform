@@ -188,7 +188,14 @@ $("copy-week").addEventListener("click", () => {
   copyText("The week as text", () => [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...all.map((b) => { const days = dates.map((d) => dayOfBranch(b, d)).filter(Boolean), gone = dates.filter((d) => isMissing(b, d)); return line(`${b.name}: ${said(sum(days.map(took)))}`, gone.length && `missing: ${gone.map((d) => asDate(d).toLocaleDateString(undefined, { weekday: "short" })).join(", ")}`); }),
     `All: ${said(sum(all.flatMap((b) => dates.map((d) => took(dayOfBranch(b, d))))))}`, ...all.flatMap((b) => dates.map((d) => dayOfBranch(b, d)).filter((d) => d?.note).map((d) => `- ${b.name}, ${dateWords(d.day)}: ${d.note}`))].join("\n"));
 });
-function openRecord(table, r) { const b = table === "days" ? TABLES.branches.get(r.branch) : r; if (b) see(b); }
+function openRecord(table, r) {
+  const b = table === "days" ? TABLES.branches.get(r.branch) : r;
+  if (!b) return;
+  // A day further back than the list goes.
+  if (table === "days") most = Math.max(most, partsOf("days", "branch", b.id).filter((d) => d.day >= r.day).length);
+  see(b);
+  if (table === "days") document.querySelector(`[data-key$=" ${CSS.escape(r.id)}"]`)?.focus();
+}
 
 const widget = (own) => {
   const all = own("branches").sort((a, b) => a.createdAt - b.createdAt), dates = week(monday(today()));
