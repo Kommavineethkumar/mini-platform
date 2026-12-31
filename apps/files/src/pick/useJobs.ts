@@ -60,7 +60,7 @@ export interface Jobs {
   dismiss: () => void;
 }
 
-export const steps: JobSteps = { move: api.move, copy: api.copy, rename: api.rename, trash: api.trashItem, restore: api.restoreTrash };
+export const steps: JobSteps = { move: api.move, copy: api.copy, rename: api.rename, trash: (path, as) => as ? api.trashIf(path, as) : api.trashItem(path), restore: api.restoreTrash };
 
 /** Whether a job's line may show: its lab is on, or it belongs to none. */
 export const ownerOn = (owner: string): boolean => !owner || labSwitchOn(owner);
