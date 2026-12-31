@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByKind, pinCommandTitleMatch, rankItems, scoreItem, tokenScore, type PaletteItem } from "./rank";
+import { groupByKind, namedInFull, pinCommandTitleMatch, rankItems, scoreItem, tokenScore, type PaletteItem } from "./rank";
 
 const it_ = (id: string, kind: PaletteItem["kind"], title: string, sub?: string, keywords?: string[]): PaletteItem => ({ id, kind, title, sub, keywords });
 const items = [
@@ -250,5 +250,12 @@ describe("palette ranking", () => {
     expect(first("open tras")).toBe("quicklink:trash");
     expect(first("trash")).toBe("app:trash");
     expect(first("search notes")).toBe("launch:dev.mini.notes/search");
+  });
+  it("an app is named in full by its title, or by its title after the word that opens it", () => {
+    const app = it_("app:chores", "app", "Chores");
+    for (const q of ["chores", "Open  Chores", "launch chores", "go to chores"]) expect(namedInFull(app, q), q).toBe(true);
+    for (const q of ["", "open", "open chore", "open chores today", "find chores"]) expect(namedInFull(app, q), q).toBe(false);
+    expect(namedInFull(it_("n", "note", "Chores"), "open chores")).toBe(false);
+    expect(namedInFull(undefined, "chores")).toBe(false);
   });
 });

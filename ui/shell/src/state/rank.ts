@@ -587,10 +587,12 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   return [lead, ...groups.filter((_, j) => j !== gi)];
 }
 
-/** Whether `query` is the whole title of `item`. */
+/** Whether `query` is the whole title of `item`, or says to open the app of that name ("open chores"). */
 export function namedInFull(item: PaletteItem | undefined, query: string): boolean {
   const q = norm(query).trim().replace(/\s+/g, " ");
-  return !!item && !!q && normalizedOf(item).titleClean === q;
+  if (!item || !q) return false;
+  const title = normalizedOf(item).titleClean;
+  return title === q || (item.kind === "app" && /^(?:open|launch|go to) /.test(q) && q.replace(/^(?:open|launch|go to) /, "") === title);
 }
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */
