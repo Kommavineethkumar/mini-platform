@@ -69,7 +69,7 @@ export function IconFields({ id, d, role, onIcon, draw, onDrawn, later }: IconFi
       <div class="bot-create-row">
         <input id={`${id}-wish`} class="inp bot-create-goal" aria-label="What the icon should be" value={wish} maxLength={200} placeholder="A kettle with steam (optional)" disabled={drawing}
           onInput={(e) => { setWish(e.currentTarget.value); setNote(""); }}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!drawing) void go(); } }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!drawing) void go(); } }} />
         <Button size="sm" icon={drawing ? undefined : "wand"} disabled={!draw} onClick={() => void go()}>{drawing ? "Stop" : "Draw a new icon"}</Button>
       </div>
       <div class="muted bot-create-hint" role="status">
