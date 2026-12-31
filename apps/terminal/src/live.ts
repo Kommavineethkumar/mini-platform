@@ -529,6 +529,7 @@ export class LiveSession {
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
     this.el.addEventListener("mousedown", this.onDown);
+    this.el.addEventListener("focusin", this.saySize);
     // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
     this.el.addEventListener("dragenter", this.onDragOver, true);
     this.el.addEventListener("dragover", this.onDragOver, true);
@@ -1242,7 +1243,7 @@ export class LiveSession {
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
     }));
-    conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
+    conn.ready.then(() => { this.safeFit(); if (this.visible) conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
   }
 
   /** Drop the wait for a replay (its timer too); used when its link is lost, replaced or the session is over. */
@@ -1296,6 +1297,12 @@ export class LiveSession {
     this.notice.textContent = text;
   }
 
+  /**
+   * The shell's lines are as wide as this pane. Two Terminals can show one shell, each at its own size, and the shell has the size that
+   * was said last: so the one the person looks at says it again, and one out of sight says none.
+   */
+  private saySize = (): void => { if (this.visible && !this.offline && !this.ended) this.conn?.resize(this.term.cols, this.term.rows); };
+
   safeFit(): void {
     if (!this.visible || !this.el.clientWidth || !this.el.clientHeight) return;
     const { cols, rows } = this.term;
@@ -1317,7 +1324,7 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); this.afterPull?.schedule(); if (focus) this.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); if (!was) this.saySize(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); this.afterPull?.schedule(); if (focus) this.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
@@ -1429,6 +1436,7 @@ export class LiveSession {
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.el.removeEventListener("focusin", this.saySize);
     this.stopListeningForUp();
     this.askPill?.clear();
     this.el.removeEventListener("dragenter", this.onDragOver, true);
