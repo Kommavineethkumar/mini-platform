@@ -89,6 +89,18 @@ describe("a group", () => {
     expect(await refusal("sharedcosts.group.update.v1", { group, currency: "USD" })).toContain("The currency stays as it is once a group has costs.");
     expect((await run("sharedcosts.group.update.v1", { group, currency: "EUR", name: "Goa 2" })).group.name).toBe("Goa 2");
   });
+  it("brings a deleted cost back only in the currency it was written down in", async () => {
+    const group = await goa(["Ana"], "Kyoto", "JPY"), { entry } = await run("sharedcosts.cost.add.v1", { what: "Tea", amount: 1200 });
+    const gone = await run("sharedcosts.entry.delete.v1", { id: entry.id }), moved = await run("sharedcosts.group.update.v1", { group, currency: "USD" });
+    // 1,200 yen came back as 12 dollars.
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: entry.id })).toBe("That was written down in JPY, and “Kyoto” is in USD now. Change its currency back to JPY first.");
+    const cola = await run("sharedcosts.cost.add.v1", { what: "Cola", amount: 2.5 }), late = await run("sharedcosts.entry.delete.v1", { id: cola.entry.id });
+    expect((await takeBack(late.undo) as { entry: unknown }).entry).toMatchObject({ amount: 2.5, currency: "USD" });
+    await run("sharedcosts.entry.delete.v1", { id: cola.entry.id });
+    await takeBack(moved.undo);
+    expect((await takeBack(gone.undo) as { entry: unknown }).entry).toMatchObject({ amount: 1200, currency: "JPY" });
+    expect(await refusal("sharedcosts.entry.restore.v1", { id: cola.entry.id })).toContain("That was written down in USD");
+  });
   it("is deleted with its costs, comes back whole, and is let go after a week", async () => {
     const group = await goa();
     await run("sharedcosts.cost.add.v1", { what: "Boat", amount: 3000 });

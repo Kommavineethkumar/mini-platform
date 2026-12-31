@@ -132,7 +132,7 @@ async function keepMine(ctx: WorkerCtx, id: string, before: Whole, after: Whole)
 /** Forgets shares of costs that a teammate deleted, once they are out of Spending. */
 export const forget = (ctx: WorkerCtx, id: string, costs: ReadonlySet<string>): Promise<void> => changeMine(ctx, id, (m) => ({ ...m, spent: new Map([...m.spent].filter(([k]) => !costs.has(k))) }));
 
-interface Trashed { at: number; entry: Entry }
+interface Trashed { at: number; entry: Entry; /** The currency its amounts are in, when the group has another one since. */ currency?: string }
 
 /** A group with all its entries, as read, and what a change makes of it. */
 export class Draft {
@@ -167,7 +167,7 @@ export class Draft {
       if (!group.team.unread) this.orphans.push(...[...mine.spent.keys()].filter((id) => !all.has(id)));
     }
     const items = (before[trashKey(group.id)] as { items?: unknown } | undefined)?.items;
-    this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown } | null) => { const entry = readEntry(t?.entry, group.people); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry }] : []; });
+    this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown; currency?: unknown } | null) => { const entry = readEntry(t?.entry, group.people); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry, ...(typeof t.currency === "string" ? { currency: t.currency } : {}) }] : []; });
     this.oddTrash = (Array.isArray(items) ? items : []).filter((t: { at?: unknown; entry?: unknown } | null) => typeof t?.at === "number" && t.at > now - KEEP_MS && !readEntry(t.entry, group.people));
   }
 
@@ -214,8 +214,11 @@ export class Draft {
   }
   bin(e: Entry): void { this.trash.unshift({ at: this.now, entry: e }); this.trash.splice(TRASH_MAX); }
   unbin(id: string): Entry {
-    const i = this.entries.some((e) => e.id === id) ? -1 : this.trash.findIndex((t) => t.entry.id === id), [t] = i < 0 ? [] : this.trash.splice(i, 1);
+    const i = this.entries.some((e) => e.id === id) ? -1 : this.trash.findIndex((t) => t.entry.id === id), t = this.trash[i], { name, currency } = this.group;
     if (!t) throw refuse("That entry can no longer be brought back.", "not_found");
+    // 1,200 yen are not 1,200 dollars.
+    if (t.currency && t.currency !== currency) throw refuse(`That was written down in ${t.currency}, and “${name}” is in ${currency} now. Change its currency back to ${t.currency} first.`, "conflict");
+    this.trash.splice(i, 1);
     return t.entry;
   }
 
@@ -231,6 +234,7 @@ export class Draft {
     }
     this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: lost && was ? was.sums : sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
     entries[groupKey(id)] = { v: 1, ...this.group, ...Object.fromEntries(this.lostParts.map((p) => [p, (this.stored as Values)[p]])) };
+    if (was && was.currency !== this.group.currency) for (const t of this.trash) t.currency ??= was.currency;
     const items = this.trashed();
     if (items.length) entries[trashKey(id)] = { v: 1, items };
     else if (this.trashToo()) deleteKeys.push(trashKey(id));
