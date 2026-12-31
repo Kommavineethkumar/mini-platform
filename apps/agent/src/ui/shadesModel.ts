@@ -5,6 +5,7 @@
 // the shell's review, exactly as from the card in the thread (see AskCard.tsx).
 import { platformKind, type PlatformKind } from "@mini/kit";
 import { numbersMasked } from "../core/stain-number";
+import { failureLine } from "../core/run-failure";
 import type { RiskClass, Run, Step } from "../core/types";
 import { haltedWhy } from "./halted";
 
@@ -227,7 +228,7 @@ export function endLine(run: Run | undefined, asked?: string): EndLine | undefin
   const retry = !!run.prompt?.trim();
   if (run.status === "error") {
     const why = run.error?.trim();
-    return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(why)}` : "The run failed", retry };
+    return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(failureLine(why))}` : "The run failed", retry };
   }
   if (run.status === "stopped") {
     if (youStopped(run, asked)) return { kind: "stopped", runId: run.id, text: run.reason === "stop_point" ? "You ended the run at your stop point" : "You stopped the run", retry };

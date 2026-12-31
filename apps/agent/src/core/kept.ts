@@ -316,7 +316,7 @@ export async function keptAbout(input: KeptAboutInput, deps: KeptDeps, withMemor
     if (!chatId) return { sections: [] };
     const [conv, gone] = await Promise.all([deps.kv.get<unknown>(K.conv(chatId)).catch(() => undefined), deps.kv.get<unknown>(tombstoneKey(chatId)).catch(() => null)]);
     // a chat being deleted (or one whose tombstone could not be read) says nothing
-    if (!isRecord(conv) || conv.id !== chatId || gone !== undefined) return { sections: [] };
+    if (!isRecord(conv) || conv.id !== chatId || conv.leaving || gone !== undefined) return { sections: [] };
     const project = typeof conv.projectId === "string" ? conv.projectId : deps.context.project;
     const held = await memoryOf(deps, locs(deps, project, chatId));
     const used = new Set(await usedIn(deps.kv, chatId));
@@ -388,7 +388,7 @@ const AUTHOR_WORDS: Record<MemoryItem["author"], string> = {
 async function chatTitle(kv: KeptDeps["kv"], chatId: unknown): Promise<string | undefined> {
   if (typeof chatId !== "string" || !CHAT_ID.test(chatId)) return undefined;
   const [conv, gone] = await Promise.all([kv.get<unknown>(K.conv(chatId)).catch(() => undefined), kv.get<unknown>(tombstoneKey(chatId)).catch(() => null)]);
-  if (!isRecord(conv) || conv.id !== chatId || gone !== undefined || typeof conv.title !== "string") return undefined;
+  if (!isRecord(conv) || conv.id !== chatId || conv.leaving || gone !== undefined || typeof conv.title !== "string") return undefined;
   return oneLine(conv.title, 80) || undefined;
 }
 

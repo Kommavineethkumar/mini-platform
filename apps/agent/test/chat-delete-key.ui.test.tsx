@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The Delete key on a chat in the list asks first, says it cannot be undone, and offers Archive, which can.
+// The Delete key on a chat in the list asks first, says how long it can be undone, and offers Archive, which always can.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ it("asks on Delete or Backspace, starts away from the delete button, and Archive
   expect(asked()).toBeNull();
   await press("Invoices", { key: "Backspace" });
   const dialog = must(asked(), "question");
-  expect(dialog.textContent).toContain("You cannot undo this. Archive it instead");
+  expect(dialog.textContent).toContain("You have 20 seconds to undo. Then it is gone for good. Archive it instead");
   expect(document.activeElement?.textContent).toBe("Archive instead");
   await act(async () => { button("Archive instead", dialog).click(); });
   await vi.waitFor(() => expect(list().textContent).toContain("Archived “Invoices”"));

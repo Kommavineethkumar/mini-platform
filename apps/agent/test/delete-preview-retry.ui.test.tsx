@@ -19,8 +19,8 @@ const button = (title: string) => [...root.querySelectorAll("button")].find(b =>
 function setup() {
   const cv: ConversationSummary = { id: "fixture-chat", title: "Release notes", updatedAt: 1 };
   const deletePreview = vi.fn<Controller["deletePreview"]>().mockRejectedValueOnce(new Error("Unavailable"));
-  const remove = vi.fn<Controller["remove"]>().mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
-  const c = { mini: { settings: {} }, deletePreview, remove } as unknown as Controller;
+  const remove = vi.fn<Controller["deleteChat"]>().mockResolvedValue(undefined);
+  const c = { mini: { settings: {} }, deletePreview, deleteChat: remove } as unknown as Controller;
   const close = vi.fn();
   const show = (target = cv) => render(<DeleteConfirm c={c} cv={target} running={false} onClose={close} />, root);
   return { cv, deletePreview, remove, show, close };

@@ -306,6 +306,12 @@ describe("counts, order and time", () => {
     expect(plainLine("  ")).toBe("");
   });
 
+  it("a helper that failed says why in plain words, not the service's page", () => {
+    const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", status: "error", error: "Failed: <html><title>502 Bad Gateway</title></html>" })] });
+    const [n] = runFamily(view([root]), root, NOW);
+    expect(n?.preview).toMatch(/^The AI service is busy right now/);
+  });
+
   it("a preview in the family is plain words", () => {
     const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "reviewer", output: { report: "**Keep** the older one.\n\n- `a.md`" } } as Partial<Step>)] });
     const [n] = runFamily(view([root]), root, NOW);
