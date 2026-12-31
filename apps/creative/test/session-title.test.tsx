@@ -30,11 +30,12 @@ vi.mock("@mini/sdk", async original => {
 const by = { id: "me", name: "Rico" };
 function fakeRoom(readOnly = false) {
   const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
+  const heard: ((now: unknown) => void)[] = [];
   return {
-    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly,
+    heard, scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    subscribe: (_what: string, cb: (now: unknown) => void) => { heard.push(cb); return () => {}; }, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -270,4 +271,21 @@ it("opens a long title out on a press for someone who can only look, and never i
   expect([titleButton()?.getAttribute("aria-expanded"), titleButton()?.classList.contains("whole"), titleInput()]).toEqual(["true", true, null]);
   await act(() => { t?.click(); });
   expect(titleButton()?.classList.contains("whole")).toBe(false);
+});
+
+it("a title being typed by someone who may only look by now stays to copy, and can't be saved; one nobody typed in is closed", async () => {
+  const rename = vi.fn<Rename>(async () => undefined);
+  const { room, retitle } = await open({ rename });
+  await act(() => { titleButton()?.click(); });
+  await type(requireFixture(titleInput(), "title input"), "Spring offsite");
+  room.readOnly = true;
+  await retitle("Offsite ideas");
+  await act(() => { for (const cb of room.heard) cb(room); });
+  await vi.waitFor(() => expect(button("Save")?.disabled).toBe(true));
+  expect(titleInput()?.value).toBe("Spring offsite");
+  expect(root.querySelector("header.bar [role=alert]")?.textContent).toContain("You can only look at this session now");
+  await submit();
+  expect(rename).not.toHaveBeenCalled();
+  await type(requireFixture(titleInput(), "title input"), "Offsite ideas");
+  expect(titleInput()).toBeNull();
 });

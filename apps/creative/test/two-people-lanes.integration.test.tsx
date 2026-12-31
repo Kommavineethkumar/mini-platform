@@ -105,6 +105,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keeps both of two changes made online i
   } finally { await t.end(); }
 }, 120_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("keeps two quick changes made offline to a lane that nobody had touched, when a teammate changed it too", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.creative"], project: "Launch" });
+  try {
+    const [a, b] = await Promise.all(["Asha", "Ben"].map(async (n) => lanesOf(await t.of(n).mini("dev.mini.creative"))));
+    if (!a || !b) throw new Error("Someone is missing");
+    await t.of("Ben").offline();
+    await b.does((x) => { x.color("ideas", "teal"); x.rename("ideas", "Wild thoughts"); });
+    await a.does((x) => x.remove("ideas"));
+    await until("Asha's change at the Portal", () => a.room.entries().length === 1 && a.room.entries().every((e) => !e.pending));
+    await t.of("Ben").online();
+    await until("Ben's changes at the Portal", () => b.room.entries().every((e) => !e.pending), 20_000);
+    await a.does((x) => x.back("ideas"));
+    await until("the name and the colour for both", () => [a, b].every((p) => p.lane("ideas")?.title === "Wild thoughts" && p.lane("ideas")?.color === "teal"), 20_000);
+    expect([a.at.failed, b.at.failed]).toEqual([0, 0]);
+  } finally { await t.end(); }
+}, 120_000);
+
 it("says what became of a name that came too late, and nothing where both did the same", () => {
   const by = { id: "a", name: "Asha" }, lane = { t: "lane" as const, title: "Mine", color: "" as const, pos: 1, gone: "", by, at: 1 };
   expect(laneOvertaken(lane, { ...lane, title: "Theirs", at: 2 })).toBe("Someone else renamed this lane first, so it is called “Theirs” and not “Mine”.");

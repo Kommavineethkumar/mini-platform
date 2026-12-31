@@ -66,16 +66,23 @@ export function useLaneTools({ on, room, kind, layout, me, cardsIn, isFree, trac
   /** The lanes as the room has them at this moment: two quick presses each go by the one before. */
   const lanesNow = useCallback((): Layout | null => (now.current.room ? layoutOf(now.current.room.entries(), now.current.kind) : null), []);
 
+  /** What a lane nobody had touched was when this person first changed it, until that change is at the portal. */
+  const untouched = useRef<{ room: Room<Item> | null; of: Map<string, LaneItem> }>({ room: null, of: new Map() });
   const write = useCallback((writes: readonly LaneWrite[], text: string | null) => {
     const r = now.current.room;
     if (!r || r.readOnly || writes.length === 0) return;
     const here = layoutOf(r.entries(), now.current.kind);
+    if (untouched.current.room !== r) untouched.current = { room: r, of: new Map() };
+    const starts = untouched.current.of;
     const was = writes.map(({ id, value }) => {
       const stored = r.get(id)?.value, old = stored?.t === "lane" ? stored : undefined, own = old ?? itemNow(here, id.slice(laneEntryId("").length), value.by, value.at);
       // Who and when stay as they were unless the lane goes or comes back, or two changes at once would never agree on them.
       const keys = own ? changedIn(own, value) : [], next = own && !keys.includes("gone") ? { ...value, by: own.by, at: own.at } : value;
-      return { id, value: next, old, from: own, keys };
+      // Changed again before the first change is sent: made from the lane as it was before both, or the first is lost where a teammate was sooner.
+      if (!r.get(id)?.pending) starts.delete(id);
+      return { id, value: next, old, from: own, keys, base: starts.get(id) ?? own };
     }).filter((w) => !w.from || w.keys.length > 0);
+    for (const w of was) if (w.from && !w.old) starts.set(w.id, w.from);
     const shown = text === null ? null : offerUndo(r, {
       text, items: [], failed: "The lanes were not put back",
       restore: async () => {
@@ -95,7 +102,7 @@ export function useLaneTools({ on, room, kind, layout, me, cardsIn, isFree, trac
       },
     });
     const done = (w: (typeof was)[number]) => has(r.get(w.id)?.value, w.from ? pick(w.value, w.keys) : w.value);
-    const op = ({ id, value, from }: (typeof was)[number]) => ({ op: "set" as const, id, value, ...(from ? { base: from } : {}) });
+    const op = ({ id, value, base }: (typeof was)[number]) => ({ op: "set" as const, id, value, ...(base ? { base } : {}) });
     // The portal joins nothing to a lane it has no entry of. So that one goes as new, and is joined to theirs if somebody was first.
     const first = was.map((w) => (w.from && !w.old ? { op: "set" as const, id: w.id, value: w.value, ifSeq: 0 } : op(w)));
     track(r.batch(first).then(async () => {

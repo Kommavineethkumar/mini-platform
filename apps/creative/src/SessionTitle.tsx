@@ -71,8 +71,8 @@ export interface TitleDraft { base: string; text: string }
 
 /** The field a session's title is changed in, at the top of the session and on its row in the list: Enter or Save keeps it, Escape
  *  or Cancel does not. Saving waits while someone else's new title has not been looked at. */
-export function TitleForm({ draft, title, input, onInput, onSave, onCancel, children }: {
-  draft: TitleDraft; /** The title as it is now. */ title: string; input: MutableRef<HTMLInputElement | null>;
+export function TitleForm({ draft, title, input, locked = false, onInput, onSave, onCancel, children }: {
+  draft: TitleDraft; /** The title as it is now. */ title: string; input: MutableRef<HTMLInputElement | null>; /** The person may only look by now. */ locked?: boolean;
   onInput: (text: string) => void; onSave: () => void; onCancel: () => void; children?: ComponentChildren;
 }) {
   const changed = draft.base !== title;
@@ -84,9 +84,9 @@ export function TitleForm({ draft, title, input, onInput, onSave, onCancel, chil
         onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title))}
         onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       />
-      <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
+      <Button size="sm" kind="primary" type="submit" disabled={locked || changed || draft.text.trim() === ""}>Save</Button>
       <Button size="sm" onClick={onCancel}>Cancel</Button>
-      {changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
+      {locked ? <p class="title-changed" role="alert">You can only look at this session now, so its title stays. Copy yours if you need it.</p> : changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
     </form>
   );
 }
@@ -111,7 +111,7 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   const input = useRef<HTMLInputElement>(null);
   // Focus follows the edit: into the field when it opens, back to the title when it closes.
   const moved = useRef(false);
-  const editing = draft !== null;
+  const editing = draft !== null && (!!rename || draft.text !== draft.base);
   const refusedFrom = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const from = refusedFrom.current;
@@ -157,10 +157,11 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   };
   const word = save ? <span class="save-state" data-state={save} title={SAVE_HINTS[save]}>{SAVE_WORDS[save]}</span> : null;
 
-  if (draft !== null) {
+  // Someone who may only look by now has nothing to save here, unless they had typed a title.
+  if (draft && editing) {
     // The screen keeps its one heading while the title is being edited, for people who move by headings.
     return (
-      <TitleForm draft={draft} title={title} input={input} onInput={(text) => setDraft({ ...draft, text })} onSave={save_} onCancel={cancel}>
+      <TitleForm draft={draft} title={title} input={input} locked={!rename} onInput={(text) => setDraft({ ...draft, text })} onSave={save_} onCancel={cancel}>
         <h1 class="sr-only">{draft.base}</h1>
       </TitleForm>
     );
