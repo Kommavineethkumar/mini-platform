@@ -38,7 +38,12 @@ describe("coming", () => {
   });
   it("lists named days under their own words, from the year they start", () => {
     const dates = [{ label: "Wedding day", month: 12, day: 30, year: 2015 }, { label: "Moves house", month: 12, day: 30, year: 2028 }];
-    expect(of([person("Asha", { dates })])).toEqual([["Asha", "2026-12-30", 6, "Wedding day"]]);
+    expect(of([person("Asha", { dates })])).toEqual([["Asha", "2026-12-30", 6, "Wedding day, 11 years"]]);
+  });
+  it("says how many years a named day is, once it has a year and one has gone by", () => {
+    const day = (label: string, year?: number) => ({ label, month: 1, day: 1, ...(year ? { year } : {}) });
+    expect(of([person("Asha", { dates: [day("Met", 2026), day("Moved", 2027), day("Name day"), day("Founded", 1500)] })], "2026-12-31", 5).map((r) => r[3])).toEqual(["Met, 1 year", "Moved", "Name day", "Founded"]);
+    expect(passed([person("Asha", { dates: [{ label: "Wedding day", month: 2, day: 29, year: 2024 }] })], "2027-03-01", 7).map((c) => [c.day, c.label])).toEqual([["2027-02-28", "Wedding day, 3 years"]]);
   });
   it("lists by day and then by name, and only what is within reach", () => {
     expect(of([person("Zed", born(12, 24)), person("Bea", born(12, 25)), person("Ada", born(12, 24)), person("Late", born(12, 26))], "2026-12-24", 1).map((r) => r[0])).toEqual(["Ada", "Zed", "Bea"]);
