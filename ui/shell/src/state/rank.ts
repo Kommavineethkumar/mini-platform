@@ -276,7 +276,18 @@ const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "the", "is", "are",
 const ASKED_SHORT = /^(who|what|where|when)['’]s$/;
 
 const prepared = (text: string): PreparedToken => ({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
+/** The words of the last few things typed. One key asks for them once for every name and word it looks through, thousands of times. */
+const lately = new Map<string, PreparedToken[]>();
+const LATELY_MAX = 8;
 export function prepareTokens(query: string): PreparedToken[] {
+  const had = lately.get(query);
+  if (had) return had;
+  const tokens = tokensOf(query);
+  if (lately.size >= LATELY_MAX) lately.delete(lately.keys().next().value ?? "");
+  lately.set(query, tokens);
+  return tokens;
+}
+function tokensOf(query: string): PreparedToken[] {
   const words = norm(query).split(/\s+/).filter(Boolean).map((w) => w.replace("\u2019", "'"));
   const asked = words.length > 1 && words.some((w) => !SMALL_WORDS.has(w));
   return words.map((word) => {

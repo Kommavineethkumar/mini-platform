@@ -270,12 +270,20 @@ function namesOf(section: string): { words: readonly string[]; rows: Readonly<Re
 /** The row a word or a name opens on its page. */
 const rowFor = (section: string, word: string): string | undefined => ROW_IDS[section]?.[word.toLowerCase()] ?? namesOf(section).rows[word.toLowerCase()];
 
+/** A name or a word as the ranking reads it, kept from key to key: they are always the same few thousand. */
+const SCORED = new Map<string, PaletteItem>();
+function scored(title: string): PaletteItem {
+  let item = SCORED.get(title);
+  if (!item) SCORED.set(title, (item = { id: title, kind: "setting", title } as PaletteItem));
+  return item;
+}
+
 /** Matching sections, best first; each says which of its settings matched (when it was not the name). */
 export function searchSettings(sections: readonly SearchableSection[], q: string): SettingsHit[] {
   const query = q.trim();
   if (!query) return [];
   const out: SettingsHit[] = [];
-  const score = (title: string) => scoreItem({ id: title, kind: "setting", title } as PaletteItem, query);
+  const score = (title: string) => scoreItem(scored(title), query);
   for (const s of sections) {
     // The hand-kept words for the section's rows, then the few everyday words the nav model lists for it.
     const kws = [...rowWords(s), ...(navTabOf(s.value)?.keywords ?? [])];
