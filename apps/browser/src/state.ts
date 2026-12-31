@@ -366,12 +366,22 @@ const enqueueHistory = <T>(fn: () => Promise<T>): Promise<T> => {
 const pendingTabs: TabAction[][] = [];
 let settledTabs = emptyTabs();
 
+/**
+ * `next` with every row that says what it said before as the very object this view already holds. A read of the store makes all of
+ * them anew, and to the tab strip, the sidebar and the address bar a new object is a changed tab.
+ */
+function keepSame<T extends { id: string }>(was: readonly T[], next: T[]): T[] {
+  const had = new Map(was.map((x) => [x.id, x]));
+  return next.map((x) => { const old = had.get(x.id); return old && same(old, x) ? old : x; });
+}
+
 function publishTabs(base: TabsState) {
   settledTabs = base;
   const next = pendingTabs.reduce((state, actions) => actions.reduce(tabsReducer, state), base);
   const cur = tabs.peek();
-  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups) || !same(next.sets, cur.sets)) {
-    tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
+  const sameTabs = same(next.tabs, cur.tabs), sameGroups = same(next.groups, cur.groups);
+  if (next.activeId !== cur.activeId || !sameTabs || !sameGroups || !same(next.sets, cur.sets)) {
+    tabs.value = { ...next, rev: Math.max(next.rev, cur.rev), tabs: sameTabs ? cur.tabs : keepSame(cur.tabs, next.tabs), groups: sameGroups ? cur.groups : keepSame(cur.groups, next.groups) };
   }
 }
 
@@ -973,6 +983,17 @@ export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.w
 
 export const bookmarksRead = signal<{ workspace: string | undefined; kind: "loading" | "unavailable" }>();
 
+/**
+ * Show the list that was read or saved. Saving one bookmark reads all of them and hears of its own write right after, so only what
+ * differs is new: Bookmarks draws its rows, and the address bar looks at every address, once more for each object it has not seen.
+ */
+function showBookmarks(next: BookmarksState): BookmarksState {
+  const cur = bookmarks.peek(), items = same(next.items, cur.items), folders = same(next.folders, cur.folders);
+  if (items && folders) return cur;
+  bookmarks.value = { items: items ? cur.items : keepSame(cur.items, next.items), folders: folders ? cur.folders : keepSame(cur.folders, next.folders) };
+  return bookmarks.peek();
+}
+
 export function loadBookmarks() {
   const workspace = mini.context?.workspace;
   const pending = { workspace, kind: "loading" as const };
@@ -984,7 +1005,7 @@ export function loadBookmarks() {
       if (mini.context?.workspace !== workspace) return;
       const saved = raw === undefined ? emptyBookmarks() : readCompleteBookmarks(raw);
       if (!saved) throw new Error("Couldn’t read the complete saved bookmarks list.");
-      bookmarks.value = saved;
+      showBookmarks(saved);
     } catch (error) {
       if (bookmarksRead.peek() === pending && mini.context?.workspace === workspace) bookmarksRead.value = { workspace, kind: "unavailable" };
       throw error;
@@ -1012,8 +1033,7 @@ export function reconcileBookmarks(workspace: string | undefined, isCurrent: () 
           (bookmark.private !== undefined && bookmark.private !== true))) return;
       next = complete;
     }
-    bookmarks.value = next;
-    return next;
+    return showBookmarks(next);
   });
 }
 
@@ -1033,8 +1053,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
       requireWorkspace();
-      bookmarks.value = next;
-      return next;
+      return showBookmarks(next);
     }
     throw new Error("Bookmarks kept changing while saving.");
   });
