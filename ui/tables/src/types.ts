@@ -12,6 +12,8 @@ export interface Look {
   decimals: number;
   /** Digits after the point that most of its cells are written with, so that 959.9 in such a column is "959.90". Left out for whole numbers. */
   usual?: number;
+  /** Its large numbers stand in lakhs and crores: "12,34,567". */
+  lakh?: true;
   /** Percentages have an average, but adding them up says nothing. Their `key` is the number as read: 12 for "12%". */
   percent: boolean;
 }
