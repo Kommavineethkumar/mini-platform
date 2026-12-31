@@ -414,3 +414,12 @@ it("lets go of a draft that reads as its file with Windows line ends does, so an
   await open("notes.txt"); await flush();
   expect(Object.keys(host.kv).filter((k) => k.includes("fileDraft"))).toEqual([]);
 });
+
+it("Save on a file with no edits takes in what another program wrote, and speaks of no draft", async () => {
+  await open("notes.txt");
+  outside("notes.txt", "theirs\n");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  expect(root.textContent).not.toContain("changed on disk");
+  expect(text()).toBe("theirs\n");
+  expect(host.disk["notes.txt"]).toBe("theirs\n");
+});

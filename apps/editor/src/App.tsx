@@ -1353,6 +1353,8 @@ export function App() {
           base = ours; same = true;
         }
         if (!base || (missing && !same)) { noteFound(p, disk); return desks.tab(p)?.external ? keepDraft() : !isEdited(p); }
+        // Nothing was typed here, so there is no draft to keep: the new text goes in, as it does when the change is noticed by itself.
+        if (!same && doc.eq(base) && !isEdited(p)) { await reload(p, true); return !desks.tab(p)?.external; }
         if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.
