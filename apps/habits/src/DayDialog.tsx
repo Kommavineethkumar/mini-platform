@@ -12,21 +12,25 @@ const actions = mini.typed<Actions>();
 type Day = Actions["habits.day.v1"]["output"];
 
 export function DayDialog({ date, version, today, onMark, onGo, onDayOff, onClose }: { date: string; version: number; today: number; onMark: (id: string, date: string, to: "done" | "notdone" | "skipped") => Promise<void>; onGo: (date: string) => void; onDayOff: (date: string) => void; onClose: () => void }) {
-  const [day, setDay] = useState<Day | null>(null), [error, setError] = useState(""), at = parseDate(date) ?? today;
+  const [day, setDay] = useState<Day | null>(null), [error, setError] = useState(""), [went, setWent] = useState(false), at = parseDate(date) ?? today;
   useEffect(() => {
     let gone = false;
     actions.call("habits.day.v1", { date }).then((d) => { if (!gone) { setDay(d); setError(""); } }, (e) => { if (!gone) setError(explain(e)); });
     return () => { gone = true; };
   }, [date, version]);
   const here = day?.date === date ? day : null, off = here?.daysOff[0];
+  const how = !here ? "" : off ? `Day off${off.name ? `: ${off.name}` : ""}` : here.text.slice(here.text.indexOf(": ") + 2, -1).replace(/^./, (c) => c.toUpperCase());
+  /** To the day beside it. The keyboard stays on the button, so the day that came is said. */
+  const go = (by: number) => { setWent(true); onGo(dateText(at + by)); };
   async function mark(h: DayRow, to: "done" | "notdone" | "skipped") { setError(""); try { await onMark(h.id, date, to); } catch (e) { setError(explain(e)); } }
   return (
-    <Dialog title={longDate(at, today)} width={440} onClose={onClose} sub={here ? <span class="num">{off ? `Day off${off.name ? `: ${off.name}` : ""}` : here.text.slice(here.text.indexOf(": ") + 2, -1).replace(/^./, (c) => c.toUpperCase())}</span> : undefined}
+    <Dialog title={longDate(at, today)} width={440} onClose={onClose} sub={here ? <span class="num">{how}</span> : undefined}
       footer={<>
-        <span class="day-go"><IconButton icon="left" label="The day before" disabled={at <= today - 366 * YEARS_BACK} onClick={() => onGo(dateText(at - 1))} /><IconButton icon="right" label="The day after" disabled={at >= today} onClick={() => onGo(dateText(at + 1))} /></span>
+        <span class="day-go"><IconButton icon="left" label="The day before" disabled={at <= today - 366 * YEARS_BACK} onClick={() => go(-1)} /><IconButton icon="right" label="The day after" disabled={at >= today} onClick={() => go(1)} /></span>
         {here && !off && here.habits.length > 0 && <Button onClick={() => onDayOff(date)}>Make it a day off</Button>}
         <Button kind="primary" onClick={onClose}>Done</Button>
       </>}>
+      <p class="sr-only" role="status">{went && here ? `${longDate(at, today)}: ${how}` : ""}</p>
       {!here && !error && <Skeleton height={120} radius={10} />}
       {here?.habits.length === 0 && <p class="muted day-none">You had no habits yet on this day.</p>}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}

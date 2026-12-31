@@ -34,7 +34,7 @@ export function useInsights(input: Actions["habits.insights.v1"]["input"], versi
 }
 
 export function InsightsPage({ range, onRange, version, today, daysOff, onBack, onHabit, onDay, onDaysOff }: { range: Range; onRange: (r: Range) => void; version: number; today: number; daysOff: DaysOffView[]; onBack: () => void; onHabit: (id: string) => void; onDay: (date: string) => void; /** Opens the days off, or the form for new ones. */ onDaysOff: (add: boolean) => void }) {
-  const { data, error } = useInsights({ range, map: true }, version), slow = useDelayed(!data), { first } = homeWeek();
+  const { data, error } = useInsights({ range, map: true }, version), slow = useDelayed(!data), { first } = homeWeek(), [chose, setChose] = useState(false);
   const runs = data ? data.habits.filter((h) => h.run.count > 1).sort((a, b) => b.run.count * (b.run.unit === "weeks" ? 7 : 1) - a.run.count * (a.run.unit === "weeks" ? 7 : 1)).slice(0, RUNS) : [];
   const begun = !!data?.map?.length && data.map.reduce((n, d) => n + d.of, 0) >= ENOUGH;
   const back = <IconButton icon="left" label="Back" onClick={onBack} />;
@@ -56,8 +56,10 @@ export function InsightsPage({ range, onRange, version, today, daysOff, onBack, 
           <h1 class="mini-home-figure num" tabIndex={-1}>{data.percent === undefined ? "Nothing was due" : <><RollingTally value={data.percent} />% done</>}</h1>
           <p class="muted">Of what was due in {rangeText(data.range)}{data.change !== undefined && <> · <Change by={data.change} /> {data.change === 0 ? "as in" : "on"} {comparedTo(data.range)}</>}</p>
         </div>
-        <span class="head-acts"><Segmented kind="choice" label="How far back" items={RANGE_ITEMS} value={range} onChange={onRange} /></span>
+        <span class="head-acts"><Segmented kind="choice" label="How far back" items={RANGE_ITEMS} value={range} onChange={(r) => { setChose(true); onRange(r); }} /></span>
       </header>
+      {/* The keyboard stays on the choice, so what it came to is said. */}
+      <p class="sr-only" role="status">{chose && data.range === range ? `${data.percent === undefined ? "Nothing was due" : `${data.percent}% done`} in ${rangeText(data.range)}` : ""}</p>
       <ErrorNote error={error} />
       <div class="panels">
         <TrendPanel data={data} title={TITLES[data.range]} today={today} />

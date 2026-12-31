@@ -1,7 +1,7 @@
 // Days off: the ones that are planned, and a form for new ones or a change. For all habits or a few of them.
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Radio, Skeleton } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { type HabitView, NAME_MAX } from "./core";
 import { dateText, parseDate, weekdayOf } from "./days";
 import { AHEAD_MAX, BACK_MAX, type DaysOffView } from "./daysOff";
@@ -54,14 +54,18 @@ function DaysOffForm({ habits, today, was, onSet, onClose }: { habits: readonly 
   const old = isView(was) ? was : undefined, start = was.from ?? dateText(today + 1);
   const [from, setFrom] = useState(start), [to, setTo] = useState(old?.to ?? start), [name, setName] = useState(old?.name ?? "");
   const [some, setSome] = useState(old ? !old.all : false), [chosen, setChosen] = useState<string[]>(old && !old.all ? old.habits.map((h) => h.id) : []);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [wrong, setWrong] = useState<{ at: "from" | "to"; text: string } | null>(null), form = useRef<HTMLFormElement>(null);
+  // The day that is wrong has the keyboard and its words, until something is changed.
+  useEffect(() => { if (wrong) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
+  useEffect(() => setWrong(null), [from, to]);
+  const err = (at: "from" | "to") => (wrong?.at === at ? wrong.text : undefined);
   const first = parseDate(from), last = parseDate(to), days = first !== null && last !== null && last >= first ? last - first + 1 : 0;
   /** The last day never stays before the first one. */
   const begin = (v: string) => { setFrom(v); setError(""); const a = parseDate(v), b = parseDate(to); if (a !== null && (b === null || b < a)) setTo(v); };
   async function save() {
     if (busy) return;
-    if (first === null) { setError("Choose the first day off."); return; }
-    if (last === null || last < first) { setError("Choose a last day off that is not before the first one."); return; }
+    if (first === null) { setWrong({ at: "from", text: "Choose the first day off." }); return; }
+    if (last === null || last < first) { setWrong({ at: "to", text: "Choose a last day off that is not before the first one." }); return; }
     if (some && !chosen.length) { setError("Choose at least one habit, or all of them."); return; }
     setBusy(true); setError("");
     try { const { daysOff, undo } = await actions.call("habits.daysoff.set.v1", { ...(old ? { id: old.id } : {}), from, to, name, habits: some ? chosen : [] }); await onSet(daysOff, undo, !old); } catch (e) { setError(explain(e)); setBusy(false); }
@@ -70,11 +74,11 @@ function DaysOffForm({ habits, today, was, onSet, onClose }: { habits: readonly 
   return (
     <Dialog title={old ? "Change days off" : "Plan days off"} sub="Nothing is asked on these days, and every run stays as it is." width={440} typed={[from, to, name, some, chosen]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{old ? "Save changes" : days > 1 ? `Plan ${days} days off` : "Plan a day off"}</BusyButton></>}>
-      <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
+      <form ref={form} class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         {!old && <ChipGroup label="Which days">{shortcuts(today).map((s) => <Chip key={s.label} pressed={first === s.from && last === s.to} onClick={() => { setFrom(dateText(s.from)); setTo(dateText(s.to)); setError(""); }}>{s.label}</Chip>)}</ChipGroup>}
         <div class="pair">
-          <DateField label="First day off" value={from} min={dateText(today - BACK_MAX)} max={dateText(today + AHEAD_MAX)} onInput={begin} required />
-          <DateField label="Last day off" value={to} min={from} max={dateText(today + AHEAD_MAX)} onInput={(v) => { setTo(v); setError(""); }} required />
+          <DateField label="First day off" value={from} min={dateText(today - BACK_MAX)} max={dateText(today + AHEAD_MAX)} onInput={begin} required error={err("from")} />
+          <DateField label="Last day off" value={to} min={from} max={dateText(today + AHEAD_MAX)} onInput={(v) => { setTo(v); setError(""); }} required error={err("to")} />
         </div>
         <Field label="What for" value={name} placeholder="Trip (optional)" onInput={(v) => setName([...v].slice(0, NAME_MAX).join(""))} />
         {habits.length > 1 && <fieldset class="often">
