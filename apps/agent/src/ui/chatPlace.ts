@@ -13,6 +13,7 @@ import type { Controller } from "./controller";
 // ---------------------------------------------------------------- the kept spots, per controller
 
 type Listener = () => void;
+const UNREADABLE = "Mini couldn’t read the saved chat places. Try again.";
 
 /** The spots kept on this device, read once and then kept in step with every write made here. */
 export class ChatPlacesStore {
@@ -20,6 +21,8 @@ export class ChatPlacesStore {
   loaded = false;
   private loading: Promise<void> | undefined;
   private listeners = new Set<Listener>();
+  /** One change at a time: each starts from what the one before it wrote. */
+  private changes: Promise<unknown> = Promise.resolve();
   constructor(private kv: PlacesKv | undefined) {}
 
   /** Read what is kept (again when `fresh`, e.g. after a workspace switch: the host's storage is per workspace). */
@@ -48,12 +51,29 @@ export class ChatPlacesStore {
   /** An explicit action needs a confirmed list. The next press can re-read an unavailable one. */
   async requireLoaded(): Promise<void> {
     await this.load();
-    if (!this.loaded) throw new Error("Mini couldn’t read the saved chat places. Try again.");
+    if (!this.loaded) throw new Error(UNREADABLE);
   }
 
-  /** Change what is kept and write it. `pinned`: the chats still pinned, so spots of chats no longer pinned go too. */
-  async change(fn: (p: ChatPlaces) => ChatPlaces, pinned?: ReadonlySet<string>): Promise<ChatPlaces> {
+  /**
+   * Change what is kept and write it. `fn` gets the places as they are stored now: another window writes the same list, so what
+   * this one read earlier may lack a spot kept there since. `pinned`: the chats still pinned, so spots of others go too.
+   */
+  change(fn: (p: ChatPlaces) => ChatPlaces, pinned?: ReadonlySet<string>): Promise<ChatPlaces> {
+    const run = this.changes.then(() => this.write(fn, pinned));
+    this.changes = run.catch(() => undefined);
+    return run;
+  }
+
+  private async write(fn: (p: ChatPlaces) => ChatPlaces, pinned?: ReadonlySet<string>): Promise<ChatPlaces> {
+    const before = this.loaded;
     await this.requireLoaded();
+    const loading = this.loading;
+    if (before && this.kv) {
+      const now = await loadChatPlaces(this.kv).catch(() => { throw new Error(UNREADABLE); });
+      // Read for another workspace meanwhile: that list is the one to change.
+      if (this.loading === loading) this.places = now;
+      else await this.requireLoaded();
+    }
     let next = fn(this.places);
     if (pinned) next = keepPinned(next, pinned);
     this.places = next;
@@ -148,7 +168,7 @@ export async function undoUnpin(c: Ctl, id: string): Promise<string> {
   const back = undoGiveUp(st.places, id, Date.now());
   if (!back) refuse("That place can't be brought back now.");
   await c.pin(id, true);
-  await st.change(() => back as ChatPlaces, pinnedIds(c, id));
+  await st.change((p) => undoGiveUp(p, id, Date.now()) ?? p, pinnedIds(c, id));
   return conv?.title || "this chat";
 }
 
@@ -166,11 +186,10 @@ export async function keepMore(c: Ctl, id: string): Promise<{ placeId: string; n
   const spot = thread?.here();
   if (!spot) return refuse("Couldn't keep a place in this chat. Try again.");
   const placeId = newPlaceId();
-  const st = placesFor(c);
-  await st.requireLoaded();
-  const r = addMorePlace(st.places, id, placeId, spot);
-  if ("why" in r) return refuse(r.why);
-  const next = await st.change(() => r.places, pinnedIds(c, id));
+  const next = await placesFor(c).change((p) => {
+    const r = addMorePlace(p, id, placeId, spot);
+    return "why" in r ? refuse(r.why) : r.places;
+  }, pinnedIds(c, id));
   const items = c.state.conv?.id === id ? itemRefs(c.state.conv.items) : null;
   const name = morePlaceRows(conv?.title ?? "", items, moreOf(next, id)).find((m) => m.id === placeId)?.name ?? conv?.title ?? "this chat";
   return { placeId, name };
@@ -178,20 +197,13 @@ export async function keepMore(c: Ctl, id: string): Promise<{ placeId: string; n
 
 /** Forget one more place (Places' remove button, or "Forget the moved place"); kept a minute for Mini's Undo. */
 export async function forgetMore(c: Ctl, id: string, placeId: string): Promise<void> {
-  const st = placesFor(c);
-  await st.requireLoaded();
-  const next = forgetMorePlace(st.places, id, placeId, Date.now());
-  if (!next) refuse("This place is no longer kept in this chat.");
-  await st.change(() => next as ChatPlaces);
+  await placesFor(c).change((p) => forgetMorePlace(p, id, placeId, Date.now()) ?? refuse("This place is no longer kept in this chat."));
 }
 
 /** Undo on Mini's toast after a more place was forgotten: only that one, within a minute, while there is room. */
 export async function restoreMore(c: Ctl, id: string, placeId: string): Promise<void> {
-  const st = placesFor(c);
-  await st.requireLoaded();
-  const next = restoreMorePlace(st.places, id, placeId, Date.now());
-  if (!next || !c.state.convs.find((x) => x.id === id)?.pinned) refuse("That place can't be brought back now.");
-  await st.change(() => next as ChatPlaces, pinnedIds(c));
+  if (!c.state.convs.find((x) => x.id === id)?.pinned) refuse("That place can't be brought back now.");
+  await placesFor(c).change((p) => restoreMorePlace(p, id, placeId, Date.now()) ?? refuse("That place can't be brought back now."), pinnedIds(c));
 }
 
 /** A thread's items as the place names read them: ids and kinds only, never their text. */
