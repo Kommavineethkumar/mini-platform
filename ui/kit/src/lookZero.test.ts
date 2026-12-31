@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The newest notice stands whole above a request that waits (toasts.tsx `standsAbove`).
+  ".mini-toasts > .mini-toast.above{transform: translateY(calc(var(--y) * -1px));}",
   // The icon of a message pops a beat after the message rose (motion.css).
   ".mini-toast:not(.needs) > .ti > svg{animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards;}",
   ':root[data-motion="reduced"] .mini-toast > .ti > svg{animation-name: mini-fade;animation-delay: 0s;}',
