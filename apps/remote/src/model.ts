@@ -149,6 +149,17 @@ export const fieldTime = (t: number): string => { const d = new Date(t), p = (n:
 
 /** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
 export interface WentOffOne { key: string; title: string; at: number }
+/** What the computer keeps it under, or null for another app's timer. */
+export const wentId = (w: Pick<WentOffOne, "key">): string | null => (/^core\.timer\/([\w.-]{1,40})$/.exec(w.key)?.[1] ?? null);
+export const REMINDER_MOVE = "platform.reminder.move.v1", REMINDER_DONE = "platform.reminder.done.v1", REMINDER_RESTORE = "platform.reminder.restore.v1";
+/** What became of one that came, in the answer of `platform.reminder.list.v1`: it waits there, it was marked as done, or it only comes again by itself. */
+export interface CameThere { waits: boolean; done?: { text: string; about?: ReminderAbout }; about?: ReminderAbout }
+export function cameThere(out: unknown, id: string): CameThere {
+  const find = (key: string) => (isObj(out) && Array.isArray(out[key]) ? (out[key] as unknown[]).filter(isObj).find((x) => x.id === id) : undefined);
+  const done = find("done"), about = readAbout((find("came") ?? done ?? find("reminders"))?.about), more = about ? { about } : {};
+  return { waits: !!find("came"), ...more, ...(typeof done?.text === "string" && done.text ? { done: { text: done.text, ...more } } : {}) };
+}
+
 /** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
 export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
   if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
