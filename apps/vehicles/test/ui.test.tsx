@@ -54,6 +54,7 @@ describe("the first time", () => {
   it("asks what you drive; a name and Enter are enough", async () => {
     await mount();
     expect(text()).toContain("What do you drive or ride?");
+    expect(text()).not.toContain("Recently deleted"); // nothing was deleted yet
     await press("A scooter");
     expect(button("Scooter", top()).getAttribute("aria-checked")).toBe("true");
     await enter(await type("Name", "Activa"));
@@ -199,6 +200,7 @@ describe("with a car", () => {
     await mount();
     await press("More"); await press("Change this vehicle"); await press("Delete", top());
     expect(text()).toContain("What do you drive or ride?");
+    expect(button("Recently deleted")).toBeTruthy();
     await press("Undo");
     expect(rows()).toHaveLength(1);
   });

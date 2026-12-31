@@ -11,8 +11,9 @@ const DAY_CHECK_MS = 30_000;
 /** One change can write several records: they are read once. */
 const GATHER_MS = 60;
 
-/** `elsewhere`: what is due or soon on the vehicles that are not on screen, by vehicle, the most pressing first. */
-export interface Shown { today: string; cars: VehicleRow[]; book: Book | null; dueSoon: number; elsewhere: { id: string; name: string; coming: Coming[] }[] }
+/** `gone`: with no vehicle left, whether something that was deleted can still be brought back.
+ *  `elsewhere`: what is due or soon on the vehicles that are not on screen, by vehicle, the most pressing first. */
+export interface Shown { today: string; cars: VehicleRow[]; book: Book | null; dueSoon: number; gone: boolean; elsewhere: { id: string; name: string; coming: Coming[] }[] }
 
 export function useBook(wanted: string): { shown: Shown | null; error: string; reload: (id?: string) => Promise<void> } {
   const [state, setState] = useState<{ shown: Shown | null; error: string }>({ shown: null, error: "" });
@@ -23,11 +24,13 @@ export function useBook(wanted: string): { shown: Shown | null; error: string; r
     try {
       const list = await vehicles.call("vehicles.list.v1", {}), car = list.vehicles.find((c) => c.id === id) ?? list.vehicles[0];
       const book = car ? await vehicles.call("vehicles.get.v1", { vehicle: car.id }) : null;
+      // Not known is no reason to hide the way back.
+      const gone = !car && (await vehicles.call("vehicles.history.v1", {}).then((r) => (r.deleted ?? []).length > 0, () => true));
       if (mine !== turn.current) return; // a later read is on its way
       day.current = list.today;
       const due = list.coming.filter((c) => c.state !== "later"), others = [...new Set(due.map((c) => c.vehicle))].filter((v) => v !== car?.id);
       const elsewhere = others.flatMap((of) => { const c = list.vehicles.find((x) => x.id === of); return c ? [{ id: of, name: c.name, coming: due.filter((x) => x.vehicle === of) }] : []; });
-      setState({ shown: { today: list.today, cars: list.vehicles, book, dueSoon: due.length, elsewhere }, error: "" });
+      setState({ shown: { today: list.today, cars: list.vehicles, book, dueSoon: due.length, gone, elsewhere }, error: "" });
     } catch (e) {
       if (mine === turn.current) setState((s) => ({ ...s, error: explain(e) }));
     }
