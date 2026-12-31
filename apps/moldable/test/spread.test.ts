@@ -30,6 +30,13 @@ describe("the Spread view", () => {
     for (const none of [["a", "b", "c", "d", "e", "f"], ["a", "a"], Array.from({ length: 200 }, (_, i) => `n${i % 60}`)]) expect(titles(none)).not.toContain("Counts");
   });
 
+  it("counts a list of hundreds of thousands, and draws one over time", async () => {
+    const views = new Session().views, long = Array.from({ length: 300_000 }, (_, i) => (i * 7) % 1001);
+    const spread = await views.viewsFor(long).find((v) => v.title === "Spread")?.build(long);
+    expect(spread?.kind === "bars" ? spread.items.reduce((a, i) => a + i.n, 0) : 0).toBe(300_000);
+    expect(titles(Array.from({ length: 200_000 }, (_, i) => ({ at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(), load: i % 90 })))).toContain("Line");
+  });
+
   it("is offered for enough numbers that differ, which open on their line", () => {
     expect(titles(NUMBERS).slice(0, 2)).toEqual(["Line", "Spread"]);
     expect(titles(NUMBERS.slice(0, SPREAD_FROM - 1))).not.toContain("Spread");

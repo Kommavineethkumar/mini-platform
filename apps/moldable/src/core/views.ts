@@ -175,7 +175,7 @@ export function overTime(value: unknown): Extract<ViewSpec, { kind: "line" }> | 
   const rows = [...v].sort((a, b) => (whenSaid(a[when]) < whenSaid(b[when]) ? -1 : whenSaid(a[when]) > whenSaid(b[when]) ? 1 : 0));
   // One row a moment: with several (an order each), a line would jump between things that do not follow one another.
   if (new Set(rows.map((r) => whenSaid(r[when]))).size !== rows.length) return undefined;
-  const size = (k: string) => Math.max(...rows.map((r) => Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)));
+  const size = (k: string) => rows.reduce((most, r) => Math.max(most, Math.abs(typeof r[k] === "number" ? (r[k] as number) : 0)), 0);
   const numbers = keys.filter((k) => k !== when && !/(?:^|[_-])id$|Id$/.test(k) && rows.every((r) => r[k] == null || typeof r[k] === "number") && rows.some((r) => typeof r[k] === "number"));
   const first = numbers[0];
   if (!first) return undefined;
