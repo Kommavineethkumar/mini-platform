@@ -126,7 +126,7 @@ export function EditItem({ item, items, draft, onDraft, asked, onAsked, hideSign
       {secret("notes", !!item.hasNotes, (value, input) => <label class="field">Notes<textarea rows={3} value={value} onInput={e => input(e.currentTarget.value)} /></label>)}
     </>}
     {item.kind === "api_key" && <>
-      <label class="field" data-field="site">Provider<input value={draft.site} aria-invalid={problem?.field === "site"} onInput={e => set({ site: e.currentTarget.value })} /></label>
+      <label class="field" data-field="site">Service<input value={draft.site} aria-invalid={problem?.field === "site"} onInput={e => set({ site: e.currentTarget.value })} /></label>
       {secret("key", true, (value, input) => <label class="field">New key<input type="password" autoComplete="off" value={value} onInput={e => input(e.currentTarget.value)} /></label>)}
     </>}
     {item.kind === "note" && secret("text", true, (value, input) => <label class="field">New text<textarea rows={6} value={value} onInput={e => input(e.currentTarget.value)} /></label>)}
