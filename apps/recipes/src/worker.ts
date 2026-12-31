@@ -51,7 +51,7 @@ import {
   cleanBotRef,
   dedupeKey,
   describeBotResult,
-  hasTimeOfDay,
+  hasClock,
   hostOn,
   hostSchedule,
   isDurable,
@@ -2631,7 +2631,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     // A name that is not a zone is ignored: the offset behaviour applies, nothing throws.
     const own = input.tzOffsetMinutes === undefined || input.tzOffsetMinutes === null ? await clockOf(ctx) : null;
     const ianaZone = validZone(input.timeZone) ? input.timeZone : own?.timeZone;
-    const calendar = hasTimeOfDay(form);
+    const calendar = hasClock(form);
     if (ianaZone && calendar) form.timeZone = ianaZone;
     const tz = ianaZone && calendar ? zoneOffsetAt(ianaZone, now) : zone.tz;
     const over = overProblem(form, tz, now);
