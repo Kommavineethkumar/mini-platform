@@ -210,3 +210,18 @@ it("what the rules did can still be undone after a folder of it was renamed", as
   expect(await f.undo(id)).toMatchObject({ back: 1, left: [], text: "All of it is undone.", folder: "Inbox" });
   expect(f.paths()).toEqual(["Inbox/new.png", "Inbox/old.txt", "Photos/p.png"]);
 });
+
+it("a folder a rule made goes once its last file is back, also when that took two tries", async () => {
+  const f = start({ "In/old.txt": "o" }, [rule(move("Out/Texts"))]);
+  await f.run(); f.put("In/a.txt", "a"); f.put("In/b.txt", "b");
+  const id = (await f.settle()).runs[0] ?? "";
+  f.put("In/b.txt", "another");
+  expect(await f.undo(id)).toMatchObject({ back: 1, left: [{ name: "b.txt" }] });
+  expect(f.dirs.has("Out/Texts")).toBe(true);
+  f.files.delete("In/b.txt");
+  expect(await f.undo(id)).toMatchObject({ back: 1, left: [] });
+  expect([...f.dirs]).toEqual([]);
+  // A folder of that name the person makes later is theirs.
+  f.dirs.add("Out"); await f.undo(id);
+  expect([...f.dirs]).toEqual(["Out"]);
+});
