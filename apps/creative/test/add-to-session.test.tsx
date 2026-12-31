@@ -203,7 +203,7 @@ describe("the sheet", () => {
     await act(async () => { render(<App />, root); });
     await settle();
     await send(fromBoard());
-    expect(text()).toContain("The sessions here could not be opened, so nothing can be added. Close Creative, then try again.");
+    expect(text()).toContain("The sessions here could not be opened, so nothing can be added. Close this, then press Try again.");
     expect(text()).not.toContain("still opening");
     expect(button("Start session")?.disabled).toBe(true);
   });

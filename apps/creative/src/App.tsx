@@ -475,7 +475,7 @@ export function App() {
     if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
-  const offerBlocked = index.error ? "The sessions here could not be opened, so a new one cannot be started. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const offerBlocked = index.error ? "The sessions here could not be opened, so a new one cannot be started. Close this, then press Try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
   const startOffered = async (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => {
     const room = index.room, h = offer;
@@ -633,7 +633,7 @@ export function App() {
   );
 
   // Add to a session (AddToSession.tsx): a new session is listed first, then its board, or that of the session chosen, takes them in.
-  const addBlocked = index.error ? "The sessions here could not be opened, so nothing can be added. Close Creative, then try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
+  const addBlocked = index.error ? "The sessions here could not be opened, so nothing can be added. Close this, then press Try again." : !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so cards cannot be added. Ask for edit access." : null;
   const addCards = async (o: AddTo) => {
     const room = index.room, a = adding;
@@ -820,7 +820,7 @@ export function App() {
     <Home shelf={shelf} ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
       begin={begin ?? undefined} onBegun={() => setBegin(null)}
       unfinished={unfinishedIn(cards.unsent, cards.unsaved)}
-      room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => { setHandoffProblem(undefined); setLinked(null); }} state={list} error={index.error} now={now} refused={refused}
+      room={index.room} live={activityOn && !welcomeOn} problem={handoffProblem} onDismissProblem={() => { setHandoffProblem(undefined); setLinked(null); }} state={list} error={index.error} onRetry={index.retry} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}
       onOpen={(opening, via, seed, note) => {
