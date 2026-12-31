@@ -676,10 +676,10 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
           <div class="bb-foot">
-            {searchingTabs ? <><KeyHint keys={["Up", "Down"]}>select</KeyHint><KeyHint keys={["Enter"]}>switch tab</KeyHint></> : scope ? <><KeyHint keys={["Enter"]}>{`${text.trim() || sel >= 0 ? "search" : "open"} ${scope.name}`}</KeyHint><KeyHint keys={["Alt+Enter"]}>open beside</KeyHint></> : <>
+            {searchingTabs ? <><KeyHint keys={["Up", "Down"]}>select</KeyHint><KeyHint keys={["Enter"]}>switch tab</KeyHint></> : scope ? <><KeyHint keys={["Enter"]}>{`${text.trim() || sel >= 0 ? "search" : "open"} ${scope.name}`}</KeyHint>{!s.private && <KeyHint keys={["Alt+Enter"]}>open beside</KeyHint>}</> : <>
               {rows.some((r) => r.scope?.tab) ? <KeyHint keys={["Tab"]}>{`search ${rows.find((r) => r.scope?.tab)?.scope?.name}`}</KeyHint> : (rows[sel] ?? rows[0])?.complete && <KeyHint keys={["Tab"]}>complete</KeyHint>}
               <KeyHint keys={["Enter"]}>{enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</KeyHint>
-              <KeyHint keys={["Alt+Enter"]}>open beside</KeyHint>
+              {!s.private && <KeyHint keys={["Alt+Enter"]}>open beside</KeyHint>}
               <KeyHint keys={["Mod+Enter"]}>ask the agent</KeyHint>
             </>}
           </div>

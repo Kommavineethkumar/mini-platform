@@ -1500,7 +1500,12 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     } catch (e) { if (current()) quietToast((e as Error).message); }
     finally { pending.delete(key); }
   }
-  const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url, ...(settings.peek().labsSameTab ? { inside: true } : {}) } });
+  /** A Browser of its own beside this one, with its own copy of the page: asked for by address alone, the shell hands it to the
+   *  Browser that is open, which goes to it in place. A private tab's page never leaves for an ordinary one: it gets a private tab here. */
+  const beside = (url: string) => {
+    if (tab?.private) void openTab(url, { private: true, after: tab.id }).catch(toastErr);
+    else mini.ui.openView({ view: "main", slot: "pane", newInstance: true, params: { url, fresh: true } });
+  };
   const ask = (q: string, article?: Article & { url: string }) => {
     const params = askParams(q, article, activeTab.value);
     if (!params) { quietToast("Private pages are not shared with other apps."); return; }

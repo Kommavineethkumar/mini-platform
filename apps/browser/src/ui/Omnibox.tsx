@@ -491,9 +491,9 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");
             const ask = formatShortcut("Mod+Enter");
-            if (site) return <div class="sug-foot"><span><Kbd>{enter}</Kbd> {text.trim() || sel >= 0 ? "search" : "open"} {site.name}</span><span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open beside</span></div>;
+            if (site) return <div class="sug-foot"><span><Kbd>{enter}</Kbd> {text.trim() || sel >= 0 ? "search" : "open"} {site.name}</span>{!tab?.private && <span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open beside</span>}</div>;
             const byTab = rows.find((r) => r.site?.tab)?.site;
-            const all = [query.trim() && `${formatShortcut("Tab")} ${byTab ? `search ${byTab.name}` : "complete"}`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${formatShortcut("Shift+Enter")} search`, `${ask} ask the agent`, onJob && `${formatShortcut("Mod+Shift+Enter")} let Mini do it in the background`].filter(Boolean).join(" · ");
+            const all = [query.trim() && `${formatShortcut("Tab")} ${byTab ? `search ${byTab.name}` : "complete"}`, `${enter} ${word}`, !tab?.private && `${formatShortcut("Alt+Enter")} open beside`, `${formatShortcut("Shift+Enter")} search`, `${ask} ask the agent`, onJob && `${formatShortcut("Mod+Shift+Enter")} let Mini do it in the background`].filter(Boolean).join(" · ");
             return <div class="sug-foot" title={all}><span><Kbd>{enter}</Kbd> {word}</span>{byTab ? <span><Kbd>{formatShortcut("Tab")}</Kbd> search {byTab.name}</span> : <span><Kbd>{ask}</Kbd> ask the agent</span>}</div>;
           })()}
         </div>
