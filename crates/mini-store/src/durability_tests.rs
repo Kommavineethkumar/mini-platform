@@ -268,6 +268,42 @@ fn a_file_that_is_no_database_is_refused_with_its_reason_and_stays() {
     assert_eq!(std::fs::read(&path).unwrap(), vec![7u8; 8192]);
 }
 
+/// A backup reads these a page at a time, and takes a short page for the last one.
+#[test]
+fn a_damaged_request_visit_or_activity_row_is_passed_over_and_the_pages_go_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("mini.db")).unwrap();
+    let os = mini_seal::osstore::MemoryKeyStore::new();
+    let keys = mini_seal::Keyring::create(&dir.path().join("keys"), &mini_seal::CreateOptions::new(&protect::STORES), &os).unwrap().unlocked;
+    s.protection().install(&keys).unwrap();
+    for n in 0..5i64 {
+        let actor = HistoryActor { kind: "user".into(), run: None, app: None, profile: None };
+        s.history_insert(&HistoryEntry { id: format!("h{n}"), url: "https://a.example".into(), title: "A".into(), visited_at: n, actor, workspace: None }).unwrap();
+        let event = json!({ "id": format!("a{n}"), "at": n, "actor": { "kind": "user" }, "kind": "test", "summary": "Did", "result": "ok" });
+        s.activity_insert(&serde_json::from_value(event).unwrap()).unwrap();
+        let request = json!({ "id": format!("r{n}"), "kind": "action", "status": "allowed", "actor": { "kind": "user" }, "summary": "May it", "risk": "low", "routedTo": "user", "createdAt": n, "expiresAt": 99 });
+        s.request_insert(&serde_json::from_value(request).unwrap()).unwrap();
+    }
+    s.conn()
+        .execute_batch(
+            "UPDATE history SET title = substr(title, 1, 30) WHERE id = 'h3';
+             UPDATE activity SET json = substr(json, 1, 30) WHERE id = 'a3';
+             UPDATE requests SET json = substr(json, 1, 30) WHERE id = 'r3';",
+        )
+        .unwrap();
+    let visits = |before| s.history_query_page(&HistoryQuery { limit: 2, ..Default::default() }, before).unwrap().into_iter().map(|h| h.id).collect::<Vec<_>>();
+    assert_eq!((visits(None), visits(Some((2, "h2")))), (vec!["h4".into(), "h2".into()], vec!["h1".to_string(), "h0".into()]));
+    let found = s.history_query(&HistoryQuery { q: Some("example".into()), limit: 9, ..Default::default() }).unwrap();
+    assert_eq!(found.len(), 4);
+    let rows = |before| s.activity_query_page(&ActivityQuery { limit: 2, ..Default::default() }, before).unwrap().into_iter().map(|a| a.id).collect::<Vec<_>>();
+    assert_eq!((rows(None), rows(Some((2, "a2")))), (vec!["a4".into(), "a2".into()], vec!["a1".to_string(), "a0".into()]));
+    assert_eq!(s.request_list(None, 10).unwrap().into_iter().map(|r| r.id).collect::<Vec<_>>(), ["r4", "r2", "r1", "r0"]);
+
+    s.protection().set_locked("test");
+    assert!(s.request_list(None, 10).is_err(), "locked is not damaged");
+    assert!(s.history_query_page(&HistoryQuery { limit: 2, ..Default::default() }, None).is_err());
+}
+
 /// The other program of the test below: it opens the database, looks, and closes it, as `mini doctor` does.
 #[test]
 fn another_program_looks() {

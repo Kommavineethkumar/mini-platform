@@ -617,6 +617,7 @@ impl Store {
         let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
         let mut scanned = 0usize;
         loop {
+            let mut damaged = false;
             let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
             let l = page as i64;
             let full = if let Some((c_at, c_id)) = &cursor {
@@ -668,8 +669,11 @@ impl Store {
                 cursor = Some((*at, id.clone()));
             }
             for (id, at, kind, run, app, url, title, profile, workspace) in raw {
-                let url = opener.open(&hist_aad(&id, "url"), &url)?;
-                let title = opener.open(&hist_aad(&id, "title"), &title)?;
+                let read = opener.open(&hist_aad(&id, "url"), &url).and_then(|url| Ok((url, opener.open(&hist_aad(&id, "title"), &title)?)));
+                let Some((url, title)) = self.unless_damaged(read)? else {
+                    damaged = true;
+                    continue;
+                };
                 // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
                 if !sql_filtered
                     && !tokens
@@ -696,7 +700,8 @@ impl Store {
                 }
             }
             scanned += n;
-            if tokens.is_empty() || sql_filtered || n < page || scanned > 100_000 {
+            // A page is short only when nothing comes after it: a damaged row in it is made up for from the next one.
+            if (tokens.is_empty() || sql_filtered) && !damaged || n < page || scanned > 100_000 {
                 return Ok(out);
             }
         }

@@ -176,9 +176,9 @@ pub(crate) fn write_setting(tx: &Connection, store: &Store, app: Option<&str>, k
 }
 
 impl Store {
-    /// `None` for a value here that the disk damaged. A restore is what brings such a value back, so it may stop neither that
-    /// nor the rest. While Mini is locked nothing can be read, and that is an error.
-    pub(crate) fn unless_damaged(&self, read: MiniResult<Value>) -> MiniResult<Option<Value>> {
+    /// `None` for a value here that the disk damaged. A backup must still be made of everything else, and a restore is what brings
+    /// such a value back, so it may stop neither. While Mini is locked nothing can be read, and that is an error.
+    pub(crate) fn unless_damaged<T>(&self, read: MiniResult<T>) -> MiniResult<Option<T>> {
         match read {
             Ok(value) => Ok(Some(value)),
             Err(e) if !self.protection.is_ready() && !self.protection.is_off() => Err(e),
