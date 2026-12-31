@@ -57,7 +57,7 @@ export function clearArgs(choice: { store: string; kinds: readonly DataKind[]; r
 }
 
 const list = (words: string[]) => words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
-const RANGE_WORDS: Record<HistoryRange, string> = { hour: " from the last hour", today: " from today", all: "" };
+const RANGE_WORDS: Record<HistoryRange, string> = { hour: " from the last hour", today: " from today", week: " from the last 7 days", all: "" };
 
 /** What a finished clear says: "Cleared cookies and cached files from the last hour." */
 export function clearDone(kinds: readonly DataKind[], range: HistoryRange, site?: string): string {

@@ -183,9 +183,20 @@ describe("what Clear will clear", () => {
     expect(root.querySelector('[data-testid="clear-summary"]')).toBeNull();
   });
 
+  it("clears the last 7 days", async () => {
+    await show(<ClearDataPanel onClose={() => {}} />);
+    await choose("Last 7 days");
+    const from = Date.now() - 7 * 86_400_000;
+    await press("Clear");
+    const since = (clearData.mock.lastCall?.[0] as { since?: number }).since ?? 0;
+    expect(Math.abs(since - from)).toBeLessThan(5_000);
+    expect(root.textContent).toContain("from the last 7 days.");
+  });
+
   it("clearSummary names the kinds in order, the place and the time, or what is missing", () => {
     expect(clearSummary(["storage", "cookies"], "today")).toBe("Clears cookies and sign-ins and site data on every site, from today.");
     expect(clearSummary(["cookies", "cache", "storage"], "all", "example.com")).toBe("Clears cookies and sign-ins, cached files and site data on example.com, from all time.");
+    expect(clearSummary(["cookies"], "week")).toBe("Clears cookies and sign-ins on every site, from the last 7 days.");
     expect(clearSummary([], "hour")).toBe("Tick at least one kind of data to clear.");
     expect(clearSummary(["cache"], "hour", null)).toBe("Type the site to clear.");
   });
