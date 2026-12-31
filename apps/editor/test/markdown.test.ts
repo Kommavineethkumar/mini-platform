@@ -91,6 +91,38 @@ describe("renderMarkdown", () => {
   });
 });
 
+describe("what READMEs are written with", () => {
+  it("a badge is a link, and the words of a link can hold brackets and code", () => {
+    expect(md("[![Build](https://x.io/b.svg)](https://x.io/ci) ok")).toBe('<p><a href="https://x.io/ci">Build</a> ok</p>');
+    expect(md("[a [b] c](https://x.io) [`f[0]`](https://x.io/f)")).toBe('<p><a href="https://x.io">a [b] c</a> <a href="https://x.io/f"><code>f[0]</code></a></p>');
+    expect(md("![](https://x.io/b.svg) [no] (https)")).toBe('<p><a href="https://x.io/b.svg">b.svg</a> [no] (https)</p>');
+  });
+  it("addresses named at the foot of the page, which the page does not show", () => {
+    expect(md("## [1.2.0] - May\n\nSee [the Docs][d], [d] and [Guide][].\n\n[1.2.0]: https://x.io/v1\n[D]: <https://x.io/d> \"T\"\n[guide]: https://x.io/g"))
+      .toBe('<h2><a href="https://x.io/v1">1.2.0</a> - May</h2><p>See <a href="https://x.io/d">the Docs</a>, <a href="https://x.io/d">d</a> and <a href="https://x.io/g">Guide</a>.</p>');
+    expect(md("[bad]\n\n[bad]: javascript:alert(1)")).toBe("<p>bad</p>");
+    // Only what gives an address goes; words, code and footnotes stay.
+    expect(md("[Anna]: yes\n\n[^1]: https://x.io")).toBe('<p>[Anna]: yes</p><p>[^1]: <a href="https://x.io">https://x.io</a></p>');
+    expect(md("```\n[d]: https://x.io\n```\n[d]")).toBe("<pre><code>[d]: https://x.io</code></pre><p>[d]</p>");
+  });
+  it("line breaks that were asked for, and signs written by name", () => {
+    expect(md("one  \ntwo\\\nthree\nfour  ")).toBe("<p>one<br>two<br>three\nfour</p>");
+    expect(md("| a<br>b |\n|---|")).toBe("<table><thead><tr><th>a<br>b</th></tr></thead><tbody></table>".replace("<tbody>", "<tbody>"));
+    expect(md("&copy; 5&nbsp;km &lt;b&gt; &#39; &nope; AT&T `&lt;`")).toBe("<p>© 5\u00a0km &lt;b> ' &amp;nope; AT&amp;T <code>&amp;lt;</code></p>");
+  });
+  it("lists set in by Tabs keep every level, and code keeps its own Tabs", () => {
+    expect(md("- a\n\t- b\n\t\t- c\n- d")).toBe("<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>");
+    expect(parseMarkdown("```go\nif x {\n\ty()\n}\n```")[0]).toEqual({ t: "code", lang: "go", text: "if x {\n\ty()\n}" });
+    expect(md("1. a\n\n\t```\n\tx\n\t\ty\n\t```\n2. b")).toBe("<ol><li>a<pre><code>x\n\ty</code></pre></li><li>b</li></ol>");
+  });
+  it("code set in by four spaces, with the lines it came from", () => {
+    expect(parseMarkdown("Run:\n\n    npm i\n\n      npm *t*\n\nend", true)).toEqual([
+      { t: "para", children: ["Run:"], line: 1, end: 1 }, { t: "code", lang: "", text: "npm i\n\n  npm *t*", line: 3, end: 5 }, { t: "para", children: ["end"], line: 7, end: 7 },
+    ]);
+    expect(md("a\n    b")).toBe("<p>a\nb</p>");
+  });
+});
+
 describe("parseInline", () => {
   it("leaves unmatched markers and escaped characters as text", () => {
     expect(parseInline("a * b ` c ** d")).toEqual(["a * b ` c ** d"]);
