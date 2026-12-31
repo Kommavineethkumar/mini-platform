@@ -3,7 +3,7 @@
 import { addressParts } from "@mini/types";
 import type { Context } from "@mini/types";
 import type { MeWorkspace, Milestone, OrgTask, Project, ProjectHealth, ProjectStatus, ProjectSummary, ProjectUpdate } from "./types";
-import { bare, fmtDate } from "./util";
+import { bare, byWords, fmtDate } from "./util";
 
 export const HEALTH: ProjectHealth[] = ["on_track", "at_risk", "off_track"];
 export const HEALTH_LABEL: Record<ProjectHealth, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
@@ -259,7 +259,7 @@ export function sortMilestones<T extends Pick<Milestone, "dueDate" | "status" | 
   return [...list].sort((a, b) => {
     if ((a.status === "closed") !== (b.status === "closed")) return a.status === "closed" ? 1 : -1;
     const ad = a.dueDate ?? "9999-12-31", bd = b.dueDate ?? "9999-12-31";
-    return (a.status === "closed" ? bd.localeCompare(ad) : ad.localeCompare(bd)) || a.title.localeCompare(b.title);
+    return (a.status === "closed" ? bd.localeCompare(ad) : ad.localeCompare(bd)) || byWords(a.title, b.title);
   });
 }
 
@@ -303,7 +303,7 @@ export const nextDate = (r: Pick<ProjectRow, "status" | "targetDate" | "nextMile
 
 export type RowSort = "attention" | "date" | "name" | "progress";
 export function sortRows(rows: ProjectRow[], by: RowSort = "attention"): ProjectRow[] {
-  const byName = (a: ProjectRow, b: ProjectRow) => a.workspaceName.localeCompare(b.workspaceName) || Number(a.kind === "workspace") - Number(b.kind === "workspace") || a.name.localeCompare(b.name);
+  const byName = (a: ProjectRow, b: ProjectRow) => byWords(a.workspaceName, b.workspaceName) || Number(a.kind === "workspace") - Number(b.kind === "workspace") || byWords(a.name, b.name);
   const attention = (r: ProjectRow) => HEALTH_ORDER[needsAttention(r) ? r.health : "on_track"];
   return [...rows].sort((a, b) => {
     if (by === "name") return byName(a, b);

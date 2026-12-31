@@ -146,6 +146,11 @@ describe("projects that are closed", () => {
     expect(filterRows(rows, { scope: "overdue" })).toEqual([]);
     expect(sortRows(rows)[0]?.key).toBe("p_desk");
   });
+  it("counts numbers in names as a person does", () => {
+    const named = (names: string[]) => names.map((name) => ({ ...rows[0]!, name, workspaceName: "One" }));
+    expect(sortRows(named(["Sprint 10", "Sprint 100", "Sprint 2", "Sprint 1"]), "name").map((r) => r.name)).toEqual(["Sprint 1", "Sprint 2", "Sprint 10", "Sprint 100"]);
+    expect(sortMilestones(["Phase 10", "Phase 9"].map((title) => ({ title, status: "open", dueDate: null }))).map((m) => m.title)).toEqual(["Phase 9", "Phase 10"]);
+  });
   it("counts what each chip would show under the same search and workspace", () => {
     expect(scopeCounts(rows, {})).toEqual({ all: 3, mine: 2, attention: 1, overdue: 0 });
     expect(scopeCounts(rows, { workspace: "ws_sup" })).toEqual({ all: 1, mine: 1, attention: 1, overdue: 0 });

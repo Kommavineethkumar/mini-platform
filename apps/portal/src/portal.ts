@@ -22,7 +22,7 @@ import { normMyFederation, normOrgFederation } from "./federation";
 import type { ExportPreview, IdentityMap, ImportReceipt, MoveBundle } from "./projectmove";
 import { isAccessRemoved } from "./projectaccess";
 import { normList, normOpened, normPreview, normRecord } from "./partnerShare";
-import { activityDays, bare } from "./util";
+import { activityDays, bare, byWords } from "./util";
 import { impactApi } from "./policyImpact";
 import { answersApi } from "./answerHere";
 import { savedRequiredTemplates } from "./templatepreview";
@@ -986,7 +986,12 @@ export async function decideRunHandoff(targetAccount: string, offer: RunHandoff,
 
 export const snapshotStorage = (o: string) => req<{ usedBytes: number; limitBytes: number | null; remainingBytes: number | null }>("GET", `/orgs/${enc(o)}/snapshot-storage`);
 
-export const me = (targetAccount?: string) => req<Me>("GET", "/me", undefined, targetAccount);
+/** The portal orders projects letter by letter, so "Sprint 10" came before "Sprint 2". */
+const inOrder = <T extends { name: string }>(rows: T[]): T[] => (Array.isArray(rows) ? [...rows].sort((a, b) => byWords(String(a?.name ?? ""), String(b?.name ?? ""))) : rows);
+export const me = async (targetAccount?: string): Promise<Me> => {
+  const m = await req<Me>("GET", "/me", undefined, targetAccount);
+  return Array.isArray(m?.orgs) ? { ...m, orgs: m.orgs.map((o) => (Array.isArray(o?.workspaces) ? { ...o, workspaces: o.workspaces.map((w) => ({ ...w, projects: inOrder(w.projects) })) } : o)) } : m;
+};
 export const org = async (o: string) => { const r: any = await req("GET", `/orgs/${enc(o)}`); return (r?.org ?? r) as Org; };
 export const patchOrg = (o: string, body: { name?: string; color?: string | null; logoSvg?: string | null; sharedBots?: boolean | null }) => req("PATCH", `/orgs/${enc(o)}`, body);
 
@@ -1123,7 +1128,7 @@ const changed = <T extends { description?: string | null }>(body: T, base?: obje
 type WorkspacePatch = { name?: string; slug?: string; description?: string; leadUserId?: string | null };
 export const patchWorkspace = (ws: string, body: WorkspacePatch, base?: WorkspacePatch) => req<any>("PATCH", `/workspaces/${enc(ws)}`, changed(body, base)).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
-export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
+export const projects = async (ws: string) => inOrder(asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects"));
 export const createProject = (ws: string, body: { name: string; slug: string } & Pick<ProjectPatch, "status"> & { description?: string; targetDate?: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch, base?: Record<string, unknown>) => req<any>("PATCH", `/projects/${enc(p)}`, changed(body, base)).then((r): Project => r?.project ?? r);
 

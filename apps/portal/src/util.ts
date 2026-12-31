@@ -8,6 +8,9 @@ export function bare(id: string | undefined | null): string {
   return i >= 0 ? id.slice(i + 1) : id;
 }
 
+/** Names as a person counts: "Sprint 2" comes before "Sprint 10". */
+export const byWords: (a: string, b: string) => number = new Intl.Collator(undefined, { numeric: true }).compare;
+
 type WorkspaceLabelInput = { id: string; name: string; slug?: string | undefined };
 
 /** Use the same complete-group rule as the Mine list, and only existing, valid workspace short names. */

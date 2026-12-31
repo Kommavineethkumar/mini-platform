@@ -12,7 +12,7 @@ import { inTurn } from "./teamItems";
 import type { MeWorkspace, Milestone, Project } from "./types";
 import type { BoardTask } from "./portal";
 import { holdsSecret } from "./useShared";
-import { bare, plural, slugify } from "./util";
+import { bare, byWords, plural, slugify } from "./util";
 
 export const TASKS_MAX = 200;
 export const MILESTONES_MAX = 50;
@@ -37,7 +37,7 @@ export function projectsToLike(rows: readonly ProjectRow[]): { row: ProjectRow; 
   return named.map(({ row, id, name }) => {
     const twice = named.some((o) => o.id !== id && o.name.toLowerCase() === name.toLowerCase());
     return { row, id, label: twice ? `${name} (${line(row.workspaceName, MAX.name)})` : name };
-  }).sort((a, b) => Number(isClosed(a.row)) - Number(isClosed(b.row)) || a.label.localeCompare(b.label));
+  }).sort((a, b) => Number(isClosed(a.row)) - Number(isClosed(b.row)) || byWords(a.label, b.label));
 }
 
 // ---------------------------------------------------------------- dates

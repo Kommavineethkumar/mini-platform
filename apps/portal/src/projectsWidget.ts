@@ -6,7 +6,7 @@
 // Pure apart from the reads passed in. What teammates wrote is checked field by field and drawn as text.
 import { deriveHealth, dueText, isClosed, isDay, isHealth, isStatus, isoDay, needsAttention, rollupProjects, HEALTH_KIND, HEALTH_LABEL, type ProjectRow } from "./projects";
 import type { MeWorkspace, OrgTask, Project, ProjectSummary } from "./types";
-import { bare, plural } from "./util";
+import { bare, byWords, plural } from "./util";
 import { notConnected, oneLine, section, type PortalWidget } from "./widgets";
 
 export const PROJECTS_TITLE = "Projects";
@@ -133,7 +133,7 @@ export function projectsCard(rows: ProjectRow[], o: CardFacts): PortalWidget {
   }
   const rank = (f: Fact) => (f.tint === "danger" ? 0 : f.tint ? 1 : 2);
   const found = rows.map((r) => ({ r, f: projectFact(r, today, r.countsFrom === "server" || !o.uncounted) }))
-    .sort((a, b) => rank(a.f) - rank(b.f) || (a.f.day ?? "9999-12-31").localeCompare(b.f.day ?? "9999-12-31") || a.r.name.localeCompare(b.r.name));
+    .sort((a, b) => rank(a.f) - rank(b.f) || (a.f.day ?? "9999-12-31").localeCompare(b.f.day ?? "9999-12-31") || byWords(a.r.name, b.r.name));
   const tinted = found.filter((x) => x.f.tint), n = tinted.length;
   const items = found.slice(0, MAX_ROWS).map(({ r, f }) => ({
     id: r.key, title: r.name, ...(f.text ? { subtitle: f.text } : {}), ...(f.tint ? { tint: f.tint } : {}), icon: "folder", private: true, open: section("projects", { project: r.key }),

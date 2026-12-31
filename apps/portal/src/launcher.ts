@@ -20,7 +20,7 @@ import { foundBy, foundWords } from "./profile";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus, looksOnly } from "./projects";
 import { TEAM_PLACES, inTurn, isProject, isWith, itemAt, itemWords, placesOf, teamItems, type NamedPlace, type TeamItem } from "./teamItems";
 import type { MeWorkspace } from "./types";
-import { bare, plural } from "./util";
+import { bare, byWords, plural } from "./util";
 import { oneLine } from "./widgets";
 
 export const LAUNCHER_SEARCH = "portal.launcher.search.v1";
@@ -60,7 +60,7 @@ const line = (v: unknown, max: number): string => { const t = oneLine(v, max); r
 const words = (q: string): string[] => q.toLowerCase().split(/\s+/).filter(Boolean);
 /** A name that starts with what was typed comes before one that only has it. */
 const nearest = (q: string) => (a: { name: string }, b: { name: string }): number =>
-  Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name);
+  Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || byWords(a.name, b.name);
 
 const screen = (sections: LauncherSection[], empty: { title: string; text?: string }): LauncherAnswer =>
   ({ screen: "list", placeholder: "Find a project, board, note or person", search: "app", sections: sections.filter((s) => s.items.length), empty });
