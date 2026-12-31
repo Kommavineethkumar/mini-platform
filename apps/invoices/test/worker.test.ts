@@ -368,6 +368,13 @@ describe("the person's details", () => {
     expect((await run("invoices.setup.v1", {})).clients).toMatchObject([{ name: "Lindgren" }]);
     expect(await refusal("invoices.client.forget.v1", { client: "x" })).toBe("That client is not kept here.");
   });
+  it("brings a forgotten client back once, also when an invoice kept them again meanwhile", async () => {
+    await run("invoices.create.v1", { client: "Lindgren", clientAddress: "1 Quay", lines: [{ what: "Logo", price: 100 }] });
+    const f = await run("invoices.client.forget.v1", { client: "Lindgren" });
+    await run("invoices.create.v1", { client: "lindgren", clientAddress: "2 Quay", lines: [{ what: "Logo", price: 100 }] });
+    await undo(f);
+    expect((await run("invoices.setup.v1", {})).clients).toMatchObject([{ name: "lindgren", address: "2 Quay" }]);
+  });
   it("keeps the last twelve changes to take back, no more", async () => {
     for (let i = 0; i < 15; i++) await create(`Client ${i}`);
     expect([...host.kv.keys()].filter((k) => k.startsWith("undo:"))).toHaveLength(12);
