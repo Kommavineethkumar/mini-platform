@@ -1194,7 +1194,12 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.tap?.wipe(); this.pictures?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
+      if (wipe) {
+        this.tap?.wipe();
+        // In its turn: xterm may still hold output from before it, which would be drawn on the new screen a second time. The CAN ends a
+        // title or colour that was cut off there, which would swallow the start of the new screen.
+        this.term.write("\x18", () => { if (this.disposed) return; this.pictures?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); });
+      }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
