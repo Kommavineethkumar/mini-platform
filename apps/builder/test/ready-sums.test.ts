@@ -3,6 +3,7 @@
 import type { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
+import branches from "../src/core/ready/pages/branches";
 import purchases from "../src/core/ready/pages/purchases";
 import { day } from "./readyDesk";
 import { drawn, type Kept } from "./readyHands";
@@ -27,4 +28,19 @@ it("Purchases: a budget that is used to the cent is not over", () => team(purcha
   kept.buys?.add({ what: "Lamp", budget, cost: 0.01, askedBy: "Tom Reed", state: "Waiting" });
   await drawn();
   expect(all("#waiting .bad")).toEqual(["Office: $0 left in " + new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }) + ", $0.01 over after this"]);
+}));
+
+// 0.3 kg in, 0.1 and 0.2 out: it stood as "-0" in red, to be counted, and was not among what runs low.
+it("Branch stock: what is used up by weight is none left", () => team(branches, async (kept, all, win) => {
+  const branch = kept.branches?.add({ name: "Shop" })?.id, item = kept.items?.add({ item: "Ham", kind: "", low: 0 })?.id;
+  const write = async (what: string, amount: number) => { kept.moves?.add({ line: what, what, item, amount, branch, who: "", on: `${day(0)}T10:00` }); await drawn(); };
+  for (const [what, amount] of [["Came in", 0.3], ["Went out", 0.1], ["Went out", 0.2]] as const) await write(what, amount);
+  expect(all("#sheet tr")).toEqual(["Ham0"]);
+  expect(all("#sheet .minus")).toEqual([]);
+  // The other way round a hair was left, so nobody was told to order it.
+  await write("Came in", 0.1); await write("Came in", 0.2); await write("Went out", 0.3);
+  expect(all("#sheet .low")).toEqual(["0"]);
+  await write("Counted", 0);
+  (win.document.querySelector('[data-view="past"]') as unknown as HTMLElement).click(); await drawn();
+  expect(all("#past li")[0]).not.toContain("than written down");
 }));
