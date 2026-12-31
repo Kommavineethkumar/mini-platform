@@ -5326,6 +5326,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(ROUND_ID, next)).then(() => retried(ROUND_ID, ROUND_FAILED), failed(ROUND_FAILED, ROUND_ID));
   }, [failed, retried, track]);
+  // The end of the session is the end of its writing round and its tables too: whoever ended it finishes them, so the recap that opens
+  // for everyone has every card, and not only the ones each person could see until then.
+  const ranLive = useRef<LiveSession | null>(null);
+  useEffect(() => {
+    const s = ready && live ? live.snapshot() : undefined, before = ranLive.current;
+    ranLive.current = s?.phase === "live" ? live : null;
+    if (!s || !live || before !== live || s.phase !== "ended" || s.state?.host.id !== s.me.id) return;
+    const { room: r, me: self } = ctxRef.current;
+    if (!r || r.readOnly) return;
+    if (roundLive && round) setRound(finished(round, self, roomNow()));
+    if (bo.live && bo.b) writeBreakout(BREAKOUT_ID, bringTablesBack(bo.b, self, roomNow()), BREAKOUT_FAILED);
+  }, [running, ended, ready, live]);
   const setPlan = useCallback((next: Plan) => {
     const { room: r } = ctxRef.current;
     if (!r) return;
