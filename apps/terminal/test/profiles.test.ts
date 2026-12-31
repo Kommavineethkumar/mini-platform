@@ -22,6 +22,10 @@ describe("profiles", () => {
   });
   it("splits argument lines with quotes", () => {
     expect(splitArgs(`-l -c "npm run dev" 'a b' x\\ y`)).toEqual(["-l", "-c", "npm run dev", "a b", "x\\", "y"]);
+    // Quotes inside a word, as a shell takes them, and the folders of Windows.
+    expect(splitArgs(`--rcfile="/my files/rc" -o ProxyCommand='ssh -W %h:%p jump' ""`)).toEqual(["--rcfile=/my files/rc", "-o", "ProxyCommand=ssh -W %h:%p jump", ""]);
+    expect(splitArgs(String.raw`-File "C:\Program Files\x.ps1" "say \"hi\""`)).toEqual(["-File", String.raw`C:\Program Files\x.ps1`, 'say "hi"']);
+    expect(splitArgs(`a "b c`)).toEqual(["a", '"b', "c"]);
   });
   it("turns a profile into spawn options; the caller's folder wins", () => {
     const [, p] = readProfiles([{ id: "f", name: "Fish", shell: "fish", args: ["-l"], cwd: "~/x", env: { A: "1" } }]);
