@@ -1,6 +1,6 @@
 // Where a capture goes in a note that is there already: under a heading or at the end, joining the quote before it when both
 // come from the same place. Pure. Apart from capture.ts, whose rules Notes' worker shares: nothing here runs in the worker.
-import { MAX_TEXT, provenanceLine } from "../core";
+import { MAX_TEXT, closeCode, provenanceLine } from "../core";
 import { headingsOf, type Heading } from "../outline/headings";
 import { endBeforeList } from "../sources/list";
 import { citesOf } from "../sources/parse";
@@ -36,7 +36,7 @@ export function joinedText(current: string, c: Capture, mode: CaptureMode, line:
 export function addedText(current: string, c: Capture, mode: CaptureMode, line: string, under?: number): string {
   const next = under === undefined ? undefined : headingsOf(current).find((h) => h.at > under)?.at;
   const at = next ?? endBeforeList(current), head = current.slice(0, at), tail = current.slice(at);
-  const added = joinedText(head, c, mode, line) ?? appendedText(head, appendBlock(c, mode, line));
+  const added = joinedText(head, c, mode, line) ?? appendedText(closeCode(head), appendBlock(c, mode, line));
   const all = tail.trim() ? `${added}\n\n${tail}` : added;
   if (all.length > MAX_TEXT) throw new Error(TOO_LONG);
   return all;

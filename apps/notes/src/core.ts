@@ -1218,9 +1218,12 @@ const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
  * Asked for each line of a text in turn: whether it is in, or marks, a fenced block of code. One in a quote (code kept from the
  * Editor, code/block.ts) counts as well, and ends with its quote.
  */
-export function codeReader(): (line: string) => boolean {
+export const codeReader = (): ((line: string) => boolean) => fences().code;
+
+/** `open`: the marks that would end the block the last line asked for is still in. One in a quote ends with its quote, so it needs none. */
+function fences(): { code: (line: string) => boolean; open: () => string } {
   let fence: string | null = null, quoted = false;
-  return (line) => {
+  return { open: () => (fence && !quoted ? fence : ""), code: (line) => {
     const quote = /^\s{0,3}(?:>\s?)+/.exec(line)?.[0] ?? "";
     if (fence && quoted && !quote) fence = null;
     const [, mark, rest] = (fence && !quoted ? line : line.slice(quote.length)).match(FENCE) ?? [];
@@ -1230,7 +1233,16 @@ export function codeReader(): (line: string) => boolean {
     }
     if (mark) { fence = mark; quoted = !!quote; }
     return !!mark;
-  };
+  } };
+}
+
+/** The text with a block of code that was never ended ended, so that what is put under it is no code. As it is when none is open. */
+export function closeCode(markdown: string): string {
+  if (!markdown.includes("```") && !markdown.includes("~~~")) return markdown;
+  const reader = fences();
+  for (const line of markdown.split(/\r?\n/)) reader.code(line);
+  const marks = reader.open(), nl = markdown.includes("\r\n") ? "\r\n" : "\n";
+  return marks ? `${markdown}${markdown.endsWith("\n") ? "" : nl}${marks}` : markdown;
 }
 
 /** Each line with whether it is inside (or delimits) a fenced code block: nothing in there is a task, a tag or a link. */
