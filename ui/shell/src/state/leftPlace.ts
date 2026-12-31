@@ -15,7 +15,7 @@ export function placeGone(before: ContextsTree | null | undefined, was: Context 
   if (!was?.account || !now.accounts.some((a) => a.id === was.account)) return null;
   const find = (t: ContextsTree | null | undefined) => {
     const ws = t?.accounts.find((a) => a.id === was.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === was.workspace);
-    return { ws, project: ws?.projects.find((p) => p.id === was.project) };
+    return { ws, project: ws?.projects?.find((p) => p.id === was.project) };
   };
   const old = find(before), here = find(now);
   if (old.ws && !here.ws) return old.ws.name;
