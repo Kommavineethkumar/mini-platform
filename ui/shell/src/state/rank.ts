@@ -477,7 +477,9 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
   matches = matches.filter(({ s }) => s.each >= Math.min(best, START) * FLOOR && !(solid && s.loose));
   // Of two actions that fit equally, the one that opens something goes before one that only answers or asks what to act on ("trash":
   // Open Trash, not Move a file to Trash). The stable sort preserves source order for equal scores within a kind.
-  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k || opens(b.item) - opens(a.item));
+  // Of two actions that several words fit equally, the one that says little else goes first ("delete note": Delete a note, not Delete a credit note).
+  const says = (i: PaletteItem) => (tokens.length > 1 && i.kind === "action" ? i.title.split(/\s+/).length : 0);
+  matches.sort((a, b) => b.s.total - a.s.total || a.k - b.k || opens(b.item) - opens(a.item) || says(a.item) - says(b.item));
   let mentions = 0;
   const listed = matches.filter(({ s }) => !s.loose || ++mentions <= LOOSE_MAX).map((m) => m.item);
   let actions = LIST_MAX - listed.filter((i) => i.kind !== "action").length;
