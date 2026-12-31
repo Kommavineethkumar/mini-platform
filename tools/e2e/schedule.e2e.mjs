@@ -96,7 +96,7 @@ try {
     await frame.getByRole("button", { name: "New event" }).click();
     await dialog.waitFor();
     // All of today, so it is running whatever the time of the run.
-    await fill({ title: "Live retro", kind: "Review", date: day(0), starts: "00:00", ends: "23:45" });
+    await fill({ title: "Live retro", kind: "Review", date: day(0), starts: "00:00", ends: "23:59" });
     await openMore();
     await dialog.getByRole("checkbox", { name: /Live in Mini/ }).check();
     await dialog.getByRole("button", { name: "Create event" }).click();
