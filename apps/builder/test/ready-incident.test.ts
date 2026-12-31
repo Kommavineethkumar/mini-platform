@@ -39,3 +39,17 @@ describe("Incidents", () => {
     });
   });
 });
+
+describe("Incidents that ended on the Board", () => {
+  it("keeps how long it took when what was learned is written down days later", { timeout: 60_000 }, async () => {
+    const began = new Date(Date.now() - 5 * 86_400_000), ended = +began + 45 * 60_000;
+    const at = `${began.toLocaleDateString("sv")}T${began.toLocaleTimeString("sv").slice(0, 5)}`;
+    await use(incident, async (by) => {
+      await by.open("incidents", "i9");
+      expect(by.text("#facts")).toMatch(/It took4[45] min/);
+      await by.press("Write it down");
+      await by.fill({ well: "Two people were on it at once." });
+      expect(by.text("#facts")).toMatch(/It took4[45] min/);
+    }, { "tb:incidents:i9": { id: "i9", createdAt: +began, updatedAt: ended, title: "The printer is off", level: "Slow or odd", start: at, state: "Over", end: null } });
+  });
+});

@@ -132,7 +132,11 @@ const HOLDS = { incidents: "lead", todos: "who" };
 const MOMENTS = { updates: { at: "datetime-local" } };
 const QUIET = { incidents: ["state", "well", "better", "review"], updates: ["incident", "state"], todos: ["incident", "done"], helps: ["incident"] };
 const CHECK = {
-  incidents: (v) => (v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.end && v.end < v.start ? "It cannot be over before it began." : ""),
+  incidents: (v) => {
+    // Ended by its task on the Board, it was over when it was changed last. That moment is written down before this change takes its place.
+    if (!v.end && editing.opened && isOver(editing.opened)) v.end = endOf(editing.opened);
+    return v.every != null && !(v.every >= 1 && v.every <= 1440) ? "Give the minutes between two updates as a number from 1 to 1440." : v.end && v.end < v.start ? "It cannot be over before it began." : "";
+  },
 };
 const STAGES = ["Looking into it", "Found the cause", "Fix is in place", "Over"];
 
@@ -238,7 +242,7 @@ function drawNow() {
   $("acts").replaceChildren(
     ...[!isOver(i) && changer(i.cause ? "Change why it happened" : "Write why it happened", "", "incidents", i.id, () => { edit("incidents", { id: i.id }); only("cause"); }, "cause"),
       !isOver(i) && i.lead && me() && !isMe(i.lead) && changer("Lead it from here", "quiet", "incidents", i.id, () => tell(i, `${me()} leads from here. Before that it was ${i.lead}.`, i.state, me(), { lead: me() }), "lead"), button("Copy for customers", "quiet", () => copyText("For customers", () => forCustomers(i)), "customers"),
-      button("Copy everything", "quiet", () => copyText(i.title, () => asText(i)), "copy"), ...talk("incidents", i), changer("Change", "quiet", "incidents", i.id, () => edit("incidents", { id: i.id }), "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
+      button("Copy everything", "quiet", () => copyText(i.title, () => asText(i)), "copy"), ...talk("incidents", i), changer("Change", "quiet", "incidents", i.id, () => { edit("incidents", { id: i.id }); if (!isOver(i)) $("editor-fields").querySelector('[name="end"]').closest(".label").hidden = true; }, "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
   $("post").hidden = isOver(i);
   if (document.activeElement !== $("post-who") && !$("post-who").value) $("post-who").value = me();
   $("post-who").hidden = teammates().some((p) => p.me);
