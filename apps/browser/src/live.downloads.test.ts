@@ -5,8 +5,8 @@ vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.f
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { DOWNLOAD_QUIET_MS, clearDownloads, downloads, downloadsUnseen, failDownloadsFor, followSavedDownloads, letDownloadsGo, loadDownloads, noteDownload, removeDownload } from "./live";
-import type { Download } from "./core/downloads";
+import { DOWNLOAD_QUIET_MS, RUNNING_EVERY_MS, RUNNING_FOR_MS, clearDownloads, downloads, downloadsUnseen, failDownloadsFor, followSavedDownloads, letDownloadsGo, loadDownloads, noteDownload, removeDownload } from "./live";
+import { canOpenLink, statusLine, storable, type Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
 
@@ -93,6 +93,60 @@ describe("two windows that download", () => {
     expect((saved as Download[]).find((d) => d.id === "big")?.state).toBe("completed");
     await followSavedDownloads();
     expect(downloads.value.find((d) => d.id === "big")).toMatchObject({ state: "completed", path: "/dl/big.bin" });
+  });
+});
+
+describe("a download running in another window", () => {
+  let saved: unknown;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(mini.kv.get).mockImplementation(async () => saved);
+    vi.mocked(mini.kv.set).mockImplementation(async (_k, v) => { saved = v; });
+    downloads.value = [];
+  });
+  afterEach(() => {
+    downloads.value = [];
+    vi.mocked(mini.kv.get).mockImplementation(async () => null); vi.mocked(mini.kv.set).mockImplementation(async () => undefined);
+    vi.useRealTimers();
+  });
+  const theirs = (at: number) => storable([{ ...row("big", "wv9", "started"), startedAt: at }]);
+
+  it("reads as downloading there, is not offered again or cleared, and fails only once that window is gone", async () => {
+    saved = theirs(Date.now());
+    await loadDownloads();
+    const now = () => downloads.value[0] as Download;
+    expect(statusLine(now(), Date.now())).toBe("Downloading in another window");
+    expect(canOpenLink(now())).toBe(false);
+    clearDownloads(downloads.value);
+    expect(downloads.value).toHaveLength(1);
+    // It is heard of again, and goes on past the first time.
+    await vi.advanceTimersByTimeAsync(RUNNING_FOR_MS - 5000);
+    saved = theirs(1);
+    await followSavedDownloads();
+    await vi.advanceTimersByTimeAsync(RUNNING_FOR_MS - 5000);
+    expect(canOpenLink(now())).toBe(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statusLine(now(), Date.now())).toBe("Failed. Try the link again");
+    expect(canOpenLink(now())).toBe(true);
+  });
+
+  it("is said to fail at once when that window says so", async () => {
+    saved = theirs(1);
+    await loadDownloads();
+    saved = [{ ...row("big", "wv9", "failed"), endedAt: 5 }];
+    await followSavedDownloads();
+    expect(canOpenLink(downloads.value[0] as Download)).toBe(true);
+  });
+
+  it("the window that runs it keeps saying so, also when nothing arrives, until it ends", async () => {
+    saved = [];
+    noteDownload({ downloadId: "slow", state: "started", url: "https://a.example/slow" }, { wvId: "wv1" });
+    await vi.advanceTimersByTimeAsync(RUNNING_FOR_MS * 2);
+    expect(Date.now() - ((saved as Download[])[0]?.runningAt ?? 0)).toBeLessThanOrEqual(RUNNING_EVERY_MS);
+    noteDownload({ downloadId: "slow", state: "completed", url: "https://a.example/slow" }, { wvId: "wv1" });
+    await vi.advanceTimersByTimeAsync(RUNNING_EVERY_MS * 2);
+    expect((saved as Download[])[0]).toMatchObject({ state: "completed" });
+    expect((saved as Download[])[0]).not.toHaveProperty("runningAt");
   });
 });
 

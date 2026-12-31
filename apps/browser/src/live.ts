@@ -23,6 +23,28 @@ let dismissalWrite: Promise<boolean> | undefined;
 let historyWrite: Promise<boolean> | undefined;
 /** The rows this view has seen in the saved list: one of them that is not there any more was taken out in another window. */
 const wereSaved = new Set<string>();
+/** A window says this often that its downloads still run. One not heard of for the longer time is gone (a hidden window's timers may run only once a minute). */
+export const RUNNING_EVERY_MS = 10_000;
+export const RUNNING_FOR_MS = 75_000;
+let runningTimer: ReturnType<typeof setInterval> | undefined;
+function sayStillRunning() {
+  runningTimer ??= setInterval(() => {
+    if (downloads.peek().some((d) => d.state === "started" && !d.private)) return void saveDownloadHistory();
+    clearInterval(runningTimer); runningTimer = undefined;
+  }, RUNNING_EVERY_MS);
+}
+let goneTimer: ReturnType<typeof setTimeout> | undefined;
+/** The rows running in another window fail here once that window has said nothing for too long. */
+function watchOtherWindows() {
+  clearTimeout(goneTimer); goneTimer = undefined;
+  const last = downloads.peek().flatMap((d) => d.runningAt ?? []);
+  if (last.length) goneTimer = setTimeout(() => {
+    if (downloads.peek().some((d) => d.runningAt && !stillRuns(d))) downloads.value = downloads.peek().map((d) => stillRuns(d) ? d : notRunning(d));
+    watchOtherWindows();
+  }, Math.max(0, Math.min(...last) + RUNNING_FOR_MS - Date.now()));
+}
+const stillRuns = (d: { runningAt?: number }) => d.runningAt !== undefined && Math.abs(Date.now() - d.runningAt) < RUNNING_FOR_MS;
+const notRunning = <T extends { runningAt?: number }>({ runningAt: _at, ...d }: T) => d as T;
 /** The rows whose download this view was told of itself. Any other row is a copy of what a window saved, and the saved one is newer. */
 const heardHere = new Set<string>();
 
@@ -86,6 +108,7 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   const previousRows = new Set(before);
   const row = next.find(d => !previousRows.has(d))!;
   heardHere.add(row.id);
+  if (row.state === "started" && !row.private) sayStillRunning();
   if (row.downloadId && quietTimers.has(row.downloadId)) {
     if (row.state === "started") waitForWord(row.downloadId);
     else { clearTimeout(quietTimers.get(row.downloadId)); quietTimers.delete(row.downloadId); }
@@ -101,7 +124,7 @@ export const clearDownloads = (reviewed?: readonly Download[]) => {
   const seen = reviewed === undefined ? undefined : new Set(reviewed);
   const removed = new Set<string>();
   const next = current.filter(d => {
-    if (d.state === "started" || (seen && !seen.has(d))) return true;
+    if (d.state === "started" || d.runningAt || (seen && !seen.has(d))) return true;
     if (!d.private) removed.add(d.id);
     return false;
   });
@@ -296,14 +319,14 @@ function isSavedDownload(value: unknown): value is SavedDownload {
   return typeof d.id === "string" && d.id.length > 0 && typeof d.name === "string" &&
     (d.state === "started" || d.state === "completed" || d.state === "failed" || d.state === "cancelled") &&
     Number.isFinite(d.startedAt) &&
-    [d.endedAt, d.receivedBytes, d.totalBytes].every(v => v === undefined || Number.isFinite(v)) &&
+    [d.endedAt, d.receivedBytes, d.totalBytes, d.runningAt].every(v => v === undefined || Number.isFinite(v)) &&
     [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename].every(v => v === undefined || typeof v === "string") &&
     [d.private, d.blocked, d.nameCleaned].every(v => v === undefined || typeof v === "boolean");
 }
 
 function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
   if (raw == null) return [];
-  return Array.isArray(raw) && raw.every(isSavedDownload) ? raw : undefined;
+  return Array.isArray(raw) && raw.every(isSavedDownload) ? raw.map((d) => stillRuns(d) ? d : notRunning(d)) : undefined;
 }
 
 function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly Download[]): Download[] {
@@ -315,13 +338,14 @@ function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly D
 }
 
 /**
- * A download still running in another window reads as failed here, as the saved list keeps no running row. When that window saves
- * how it ended, the row here takes it. Gives back `rows` itself when there is nothing new.
+ * A download of another window is a copy of what that window saved: when it says that it still runs, or how it ended, the row here
+ * takes it. Gives back `rows` itself when there is nothing new.
  */
 function settledElsewhere(rows: Download[], saved: readonly SavedDownload[]): Download[] {
   const stale = (d: Download) => d.state === "failed" && !d.private && !heardHere.has(d.id);
-  const ended = new Map(saved.filter((d) => d.state !== "failed").map((d) => [d.id, d]));
-  if (!ended.size || !rows.some((d) => stale(d) && ended.has(d.id))) return rows;
+  const here = new Map(rows.filter(stale).map((d) => [d.id, d]));
+  const ended = new Map(saved.filter((d) => here.has(d.id) && (d.state !== "failed" || d.runningAt !== here.get(d.id)?.runningAt)).map((d) => [d.id, d]));
+  if (!ended.size) return rows;
   return rows.map((d) => {
     const now = stale(d) ? ended.get(d.id) : undefined;
     return (now && missingSavedDownloads([now], [])[0]) ?? d;
@@ -356,6 +380,7 @@ export async function loadDownloads(): Promise<boolean> {
     if (!saved.length) return true;
     const live = settledElsewhere(downloads.value, saved);
     downloads.value = retainDownloads([...live, ...missingSavedDownloads(saved, live)]);
+    watchOtherWindows();
     return true;
   } catch { return false; }
 }
@@ -373,6 +398,7 @@ export async function followSavedDownloads(): Promise<void> {
   const rows = settledElsewhere(downloads.peek(), saved);
   if (rows.some(gone)) downloads.value = rows.filter((d) => !gone(d));
   else if (rows !== downloads.peek()) downloads.value = rows;
+  watchOtherWindows();
 }
 
 // ---------------------------------------------------------------- prompts
