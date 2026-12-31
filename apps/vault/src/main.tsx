@@ -720,8 +720,8 @@ export function App() {
       if (item) setVault(current => current.status === "unlocked" ? { ...current, items: [...current.items.filter(i => i.id !== item.id), item] } : current);
       return { id: made.id, name: item?.name ?? name };
     },
-    // For good: it was only a copy, and the card says that it goes.
-    remove: async id => { await waitingOn(mini.vault.delete(id, { forever: true })); forgetItem(id); tellOthers(); },
+    // For good: it was only a copy, and the card says that it goes. Deleted somewhere else first, it is as gone.
+    remove: async id => { try { await waitingOn(mini.vault.delete(id, { forever: true })); } catch (error) { if ((error as { code?: unknown } | null)?.code !== "not_found") throw error; } forgetItem(id); tellOthers(); },
     copy: copyText,
     save: saveChange,
     isLocked: async () => (await mini.vault.status()).locked,
