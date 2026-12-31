@@ -27,6 +27,10 @@ export interface FindHost {
   text: unknown;
   body: RefObject<HTMLElement>;
   parts?: FindParts;
+  /** Only the first part of the file is on the page, so that is all that is looked through. */
+  cut?: boolean;
+  /** What is on the page draws only the rows in sight, and has a box of its own that looks through all of them (tables/): this is it. */
+  own?: string;
   /** Where focus goes when the bar closes. */
   back: () => void;
 }
@@ -39,19 +43,21 @@ export interface FindInFile {
   open: () => void;
   /** `file` is being opened from a search for `words` that are in its text: show them, and leave focus in the list. */
   at: (file: string, words: string) => void;
+  /** With a box of its own (`own`): the words the open file was found by, to begin with there. */
+  begin: string;
 }
 
 /** How long the typing rests before the parts that are not on the page are looked through. */
 const REST_MS = 150;
 
 export function useFindInFile(host: FindHost): FindInFile {
-  const { file, readable, shown, text, body, parts } = host;
+  const { file, readable, shown, text, body, parts, own } = host;
   const [asked, setAsked] = useState<{ file: string; words: string }>();
   const [at, setAt] = useState(0);
   const [found, setFound] = useState<readonly Range[]>([]);
   const field = useRef<HTMLInputElement>(null);
   const focusNext = useRef(false);
-  const live = !!asked && asked.file === file && readable;
+  const live = !!asked && asked.file === file && readable && !own;
   const words = live ? asked.words : "";
 
   // Another file was opened: what was looked for in the last one is not carried over.
@@ -120,6 +126,7 @@ export function useFindInFile(host: FindHost): FindInFile {
 
   const open = () => {
     if (!file || !readable) return;
+    if (own) { const box = body.current?.querySelector<HTMLInputElement>(own); box?.focus({ preventScroll: true }); box?.select(); return; }
     if (live) { field.current?.focus({ preventScroll: true }); field.current?.select(); return; }
     focusNext.current = true;
     setAsked({ file, words: "" });
@@ -147,7 +154,7 @@ export function useFindInFile(host: FindHost): FindInFile {
   const before = all && parts ? all.each.slice(0, parts.at).reduce((n, m) => n + m, 0) : 0;
   const total = all && parts ? all.each.reduce((n, m, i) => n + (i === parts.at ? mine : m), 0) : found.length;
   const counting = !!parts && !all && !!words.trim() && !found.length;
-  const said = !live ? "" : counting ? "Looking…" : foundWords(words, before + Math.min(at, Math.max(0, mine - 1)), total) + (all && !total && all.cut ? " in the rows shown" : "") + (all?.unread ? `, ${all.unread === 1 ? "1 sheet" : `${all.unread} sheets`} not read` : "");
+  const said = !live ? "" : counting ? "Looking…" : foundWords(words, before + Math.min(at, Math.max(0, mine - 1)), total) + (!total && !!words.trim() && (all?.cut || host.cut) ? " in the rows shown" : "") + (all?.unread ? `, ${all.unread === 1 ? "1 sheet" : `${all.unread} sheets`} not read` : "");
   const bar = live ? <search class="find-bar" aria-label="Find in file" data-mini-region="preview/find" data-mini-region-label="Find in file"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
     <label class="find-field"><Icon name="search" size={14} /><input ref={field} value={words} aria-label="Find in this file" placeholder="Find in this file" autoComplete="off" spellcheck={false}
@@ -161,5 +168,5 @@ export function useFindInFile(host: FindHost): FindInFile {
     <IconButton icon="down" label="Next match" disabled={!total} onClick={() => step(1)} />
     <IconButton icon="x" label="Close find" onClick={close} />
   </search> : null;
-  return { can: !!file && readable, bar, open, at: (path, query) => { if (query.trim()) setAsked({ file: path, words: query.trim() }); } };
+  return { can: !!file && readable, bar, open, begin: own && asked?.file === file ? asked?.words ?? "" : "", at: (path, query) => { if (query.trim()) setAsked({ file: path, words: query.trim() }); } };
 }
