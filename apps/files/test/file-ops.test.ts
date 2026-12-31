@@ -143,6 +143,16 @@ describe("Trash", () => {
     await expect(worker["files.trash.restore.v1"]({ id: other.item.id }, f.ctx)).resolves.toMatchObject({ path: "Docs2/c.txt" });
   });
 
+  it("says which file is in the way when a folder it was in is a file now, and what to do", async () => {
+    const f = fakeCtx({ "A/B/c.txt": "c" });
+    const { item } = await worker["files.trash.v1"]({ path: "A/B/c.txt" }, f.ctx);
+    f.files.set("A", { content: "x", kind: "file", mtime: 1 });
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).rejects.toMatchObject({ code: "invalid_input", message: "“c.txt” cannot go back: A is a file now, not a folder. Rename that file, then put this back. It is still in Trash." });
+    expect(trashed(f)).toHaveLength(1);
+    await worker["files.rename.v1"]({ path: "A", name: "A.txt" }, f.ctx);
+    await expect(worker["files.trash.restore.v1"]({ id: item.id }, f.ctx)).resolves.toMatchObject({ path: "A/B/c.txt" });
+  });
+
   it("does not take a trashed item along with another file that has its name now", async () => {
     const f = fakeCtx({ "a.txt": "old", "in/x.txt": "x" });
     const { item } = await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
