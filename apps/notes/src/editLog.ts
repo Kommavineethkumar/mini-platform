@@ -45,7 +45,10 @@ export class EditLog {
     if (last && last.after === before && (word === "goes on" || (!word && last.letters && letters && now - last.at < STEP_MS))) { last.after = after; last.at = now; return; }
     done.push({ before, after, at: now, letters: letters && !word });
     let room = STEPS_CHARS, from = done.length - 1;
-    while (from > 0 && done.length - from < STEPS && (room -= done[from]?.after.length ?? 0) > 0) from--;
+    for (; from > 0 && done.length - from < STEPS; from--) {
+      room -= done[from]?.after.length ?? 0;
+      if (room <= 0) break;
+    }
     done.splice(0, from);
     this.notes.delete(this.note);
     this.notes.set(this.note, this.kept);
