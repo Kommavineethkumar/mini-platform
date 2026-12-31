@@ -1321,21 +1321,36 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
 /** `formatWhen` after other words: "Next tomorrow 17:00", not "Next Tomorrow 17:00". A day's or month's name keeps its capital. */
 export const midLine = (when: string): string => when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
 
-export type TzSource = "given" | "device" | "assumed-utc";
+export type TzSource = "given" | "device" | "computer";
 
 const clampOffset = (v: number) => Math.max(-840, Math.min(840, Math.round(v)));
 
 /**
  * Which time zone a routine (or a day's digest) uses: the one the caller gave, else the device's, which the Recipes view
- * (and the Agent, for the calls it makes) record, else UTC, said out loud so the person is told it is a guess. A routine
- * made by the agent must never fire at UTC hours without anyone knowing.
+ * (and the Agent, for the calls it makes) record, else the clock of the computer Mini runs on. Never UTC by itself: a routine
+ * made before Recipes was ever opened runs at the hour the person said.
  */
 export function resolveTz(given: unknown, stored: unknown): { tz: number; source: TzSource } {
   if (typeof given === "number" && Number.isFinite(given)) return { tz: clampOffset(given), source: "given" };
   const dev = stored && typeof stored === "object" ? (stored as { tzOffsetMinutes?: unknown }).tzOffsetMinutes : undefined;
   if (typeof dev === "number" && Number.isFinite(dev)) return { tz: clampOffset(dev), source: "device" };
-  return { tz: 0, source: "assumed-utc" };
+  return { tz: deviceTzOffset(), source: "computer" };
 }
+
+/** What a view recorded of the person's clock, else this computer's own (the worker runs on it). */
+export interface PersonClock { tzOffsetMinutes: number; timeZone?: string; source: Exclude<TzSource, "given"> }
+export function personClock(stored: unknown): PersonClock {
+  const { tz, source } = resolveTz(undefined, stored);
+  const zone = source === "computer" ? deviceZone() : (stored as { timeZone?: unknown }).timeZone;
+  return { tzOffsetMinutes: tz, ...(validZone(zone) ? { timeZone: zone } : {}), source: source === "computer" ? "computer" : "device" };
+}
+
+/** Said when nobody gave a time zone and no view recorded one, so that whoever made the routine can put a wrong clock right. */
+export const byComputerClock = (c: Pick<PersonClock, "timeZone" | "tzOffsetMinutes">): string => {
+  const off = Math.abs(c.tzOffsetMinutes), min = off % 60;
+  const name = c.timeZone ?? (off ? `UTC${c.tzOffsetMinutes < 0 ? "-" : "+"}${Math.floor(off / 60)}${min ? `:${pad(min)}` : ""}` : "UTC");
+  return `No time zone was given, so the times go by this computer's clock (${name}). If the person is somewhere else, change the routine's timeZone.`;
+};
 
 /** Offset of the device's local time from UTC, in minutes east (India +330). */
 export const deviceTzOffset = (at = Date.now()) => -new Date(at).getTimezoneOffset();
