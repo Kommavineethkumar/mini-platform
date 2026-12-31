@@ -4182,7 +4182,6 @@ export function App() {
           weekStart={weekStart} weekdays={open.days?.[0] ? { first: open.days[0].value, earlier: hasBefore(open.days, open.day), left: timesLeft(open.days, open.day) } : undefined}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           sharedEvent={!editing.private && scope.kind !== "personal"}
-          preserveProjectClockDates={!editing.private && scope.kind === "project"}
           occurrenceAt={open.at}
           label={<LabelField labels={labels} now={labels.of(editing.id)} onPick={(label) => putLabel(editing, label)} />}
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}

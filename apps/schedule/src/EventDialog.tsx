@@ -32,7 +32,7 @@ import { PeopleHere } from "./teammates";
 import { escapeIsDialogs } from "./TalkView";
 import { clockThere } from "./seriesClock";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clockZone, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, eventProblem, isJoinLink, minuteOfDay, timeOn, type Person, type ScheduleEvent, type Span, type WeekStart } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clockZone, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, eventProblem, isJoinLink, minuteOfDay, startOfDay, timeOn, type Person, type ScheduleEvent, type Span, type WeekStart } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 /** Which dates of a series a change or a delete is about. */
@@ -99,7 +99,6 @@ export interface EventDialogProps {
   /** The existing event is stored in the shared calendar rather than on this device. */
   sharedEvent?: boolean;
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
-  preserveProjectClockDates?: boolean;
   /** A queued comparison or a refusal leaves the dialog open. `on`: the weekdays of a weekly event that is on several, as digits (onDays.ts). */
   onSave: (value: ScheduleEvent, visibility: Visibility, on?: string) => Promise<QueuedEditCheck | undefined> | Promise<void>;
   /** `one`: only the occurrence that was opened; `later`: that one and every one after it; `all`: the event, or the whole series. */
@@ -233,7 +232,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, onlyOwn = false, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, notesFor, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, onlyOwn = false, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, notesFor, apps = null, follows, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -390,10 +389,11 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
 
   const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
     (d.date === initial.date || (!!base && initial.repeat === "none" && d.repeat === "none" && dayKey(base.start) !== dayKey(base.end)));
-  const keepsClockDates = (d: Draft) => !!base && mode === "edit" && preserveProjectClockDates &&
-    initial.visibility === "everyone" && d.visibility === initial.visibility &&
-    initial.repeat === "none" && d.repeat === "none" &&
-    (initial.start !== "00:00" || initial.end !== "00:00") && daysBetween(base.start, base.end) > 1;
+  // The form has one date, so an event that lasts longer than a day keeps the day it ends on while its times are changed: a stay from
+  // Friday 18:00 to Sunday 12:00 that begins at 17:00 still ends on Sunday. One of the lengths under the times ends that.
+  const [sized, setSized] = useState(false);
+  const keepsClockDates = (d: Draft) => !!base && mode === "edit" && !sized && d.lastDay === undefined && initial.lastDay === undefined &&
+    initial.repeat === "none" && d.repeat === "none" && base.end > atMinute(addDays(startOfDay(base.start), 1), minuteOfDay(base.start)) + MINUTE;
   const clockProblem = (d: Draft, value: Span) => {
     const movedDate = sharedEvent && d.visibility === initial.visibility && d.date !== initial.date && keepsTimes(d);
     if ((movedDate || keepsClockDates(d)) &&
@@ -766,10 +766,10 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             </>}
           </div>
           <div class="when-lines">
-            {(!readOnly || allDay) && <Checkbox label="All day" checked={allDay} disabled={readOnly} onChange={(on) => patch(asWhole(currentDraft.current, on))} />}
+            {(!readOnly || allDay) && <Checkbox label="All day" checked={allDay} disabled={readOnly} onChange={(on) => patch({ ...asWhole(currentDraft.current, on), ...(on && value && keepsClockDates(draft) ? { lastDay: dateInput(value.end - 1) } : {}) })} />}
             {when && <p class="when-said" aria-live="polite">{when}</p>}
             {!readOnly && !allDay && value && !clockError && <span class="lengths" role="group" aria-label="How long">{LENGTHS.map((m) =>
-              <button type="button" key={m} aria-pressed={minutes === m} aria-label={shortLength(m * MINUTE)} onClick={() => { ending.settle(); patch({ end: endAfter(currentDraft.current.start, m) ?? currentDraft.current.end }); }}>{lengthShort(m)}</button>)}</span>}
+              <button type="button" key={m} aria-pressed={minutes === m} aria-label={shortLength(m * MINUTE)} onClick={() => { ending.settle(); setSized(true); patch({ end: endAfter(currentDraft.current.start, m) ?? currentDraft.current.end }); }}>{lengthShort(m)}</button>)}</span>}
             {when && value && !allDay && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           </div>
           {(!moreOpen || readOnly || wayUp) && <WhereLine where={moreOpen && !readOnly ? "" : (draft.where ?? "").trim()} at={value && !clockError ? seenAt(value) : null} way={wayNow} hour12={hour12} />}
