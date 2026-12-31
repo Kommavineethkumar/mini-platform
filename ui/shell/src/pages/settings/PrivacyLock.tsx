@@ -31,7 +31,7 @@ export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: ()
       )}
       {stuck && (al.idleMinutes > 0 || al.onSleep) && <div role="note" data-lock-stuck="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>Mini locks by itself, and there is nothing to open it with yet. Save your recovery key or add a passphrase.</div>}
       <ErrorNote error={asking ? undefined : act.error} />
-      {asking && <ConfirmDialog title={LOCK_ASK.title} confirm={LOCK_ASK.confirm} busy={act.busy} error={act.error} onConfirm={() => void lock()} onClose={() => setAsking(false)}>
+      {asking && <ConfirmDialog title={LOCK_ASK.title} confirm={LOCK_ASK.confirm} danger busy={act.busy} error={act.error} onConfirm={() => void lock()} onClose={() => setAsking(false)}>
         <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>{LOCK_ASK.body} Save your recovery key or add a passphrase first, both on this page.</div>
       </ConfirmDialog>}
     </SettingGroup>

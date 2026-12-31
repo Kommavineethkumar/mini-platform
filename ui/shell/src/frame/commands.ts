@@ -290,7 +290,7 @@ export const COMMANDS: Record<string, () => void> = {
     const lock = () => { void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e)); };
     // With no passphrase and no saved recovery key nothing would open it again: said before, not on the lock screen.
     const now = protection.peek();
-    if (now && nothingToOpenWith(now)) askConfirm({ ...LOCK_ASK, run: lock }); else lock();
+    if (now && nothingToOpenWith(now)) askConfirm({ ...LOCK_ASK, danger: true, run: lock }); else lock();
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
   /** Mini ▸ Check for Updates…: open About and look for a newer Mini. */
