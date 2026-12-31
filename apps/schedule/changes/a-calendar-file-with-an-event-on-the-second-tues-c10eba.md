@@ -1,0 +1,1 @@
+minor: A calendar file with an event on the second Tuesday, the last Friday or the 1st and the 15th of a month brings in its coming dates, and an event over several days keeps the day it ends on when you change its times
