@@ -270,6 +270,45 @@ describe("changes not saved yet", () => {
     expect(desk.front?.notice).toEqual({ kind: "back", cells: 1 });
   });
 
+  it("go on waiting when the file changes once more, and with those typed since", async () => {
+    await desk.open("a.csv");
+    desk.typeAll([{ row: 0, col: 0, text: "plum" }, { row: 1, col: 0, text: "date" }, { row: 3, col: 0, text: "lime" }]);
+    desk.close();
+    await settle();
+    host.put("a.csv", `${CSV}kiwi,3\n`);
+    desk = fresh();
+    await desk.open("a.csv");
+    // Another app saves it again while the line about them is on screen.
+    host.put("a.csv", `${CSV}kiwi,4\n`);
+    await desk.look();
+    expect([cell(3, 1), desk.front?.notice]).toEqual(["4", { kind: "aside", cells: 3 }]);
+    // And once more, with something typed in between.
+    desk.typeAll([{ row: 1, col: 0, text: "sloe" }, { row: 4, col: 0, text: "leek" }]);
+    await settle();
+    host.put("a.csv", `${CSV}kiwi,5\n`);
+    desk.flush();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 4 });
+    await settle();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 4 });
+    await desk.putBack();
+    expect([0, 1, 3, 4, 5].map((r) => cell(r, 0))).toEqual(["plum", "sloe", "kiwi", "leek", "lime"]);
+  });
+
+  it("are no longer asked about when the file is as it was again", async () => {
+    await desk.open("a.csv");
+    desk.type(0, 0, "plum");
+    host.put("a.csv", `${CSV}kiwi,3\n`);
+    await desk.look();
+    expect(desk.front?.notice).toEqual({ kind: "changed" });
+    host.put("a.csv", CSV);
+    await desk.look();
+    expect([desk.front?.notice, left()]).toEqual([null, 1]);
+  });
+
   it("are asked about before closing when they are too many to keep", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "x".repeat(950 * 1024));
