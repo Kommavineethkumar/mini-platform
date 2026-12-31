@@ -1,27 +1,38 @@
-# What's new in Mini: 24 December 2026
+# What's new in Mini: 31 December 2026
 
-This page says what you can do in Mini after the changes that reached `main` on 24 December 2026 (UTC). It is grouped by app. It describes the code on `main`; no release was made that day, so a Mini you installed earlier does not have these yet.
+This page says what you can do in Mini after the changes that reached `main` up to 31 December 2026 (UTC). It is grouped by app, and most parts end with what came since 24 December. It describes the code on `main`, not a release, so the Mini you have installed may not have all of these yet.
 
 **Labs.** Some features are in Labs. They are off until you turn them on in **Settings › Advanced › Labs**, and you can turn them off again at any time. Each list below ends with the ones in Labs, with the name of the switch.
 
 **Team features** need a team workspace or project.
+
+## Since 24 December
+
+- **Ask two or three AI models at once:** Compare their answers side by side in the Agent and go on from the one you keep.
+- **See a table your way:** Tables shows the same rows as a board, a calendar, cards, charts or a summary.
+- **Turn a website into data you can use:** Save a table, a list or one value from a page in the Browser, and use it in the apps you make.
+- **Draw and mark up:** Use a pen and a highlighter on a board in Canvas and on the pages of a PDF in Reader.
+- **Record and read along:** Record a thought or a meeting in Voice, read along while you listen, and search what was said.
+- **Let the Board do the next step:** Set up automatic steps, plan work in periods of a week or two, and see in Insights how work is going.
+- **Make team apps that do more:** Apps you make in Builder now have reports, approvals, reminders, an archive and printing, and there are many more ready-made ones to start from.
+- **Bring your things in, and take your settings with you:** Mini sorts the files you bring from other apps, and can save your settings to a file or keep them as profiles.
 
 ## The biggest changes
 
 - **An inbox that starts with what waits on you.** You can reply, say "Looks good" or take on a task right in the row.
 - **See who is here, and discuss any shared item.** Go to what a teammate has open, talk beside a note, board or file, and ask for a look or for access.
 - **An Agent that shows its plan.** Choose Chat, Work or Vibe for each chat, approve a plan before a big job, and take back all its changes at once.
-- **Seventeen new apps in the Library.** Tables, Articles, People, Cookbook, Trips, Chores, Shared costs, Bills, Spending, Belongings, Habits, Flashcards, Keep in touch, Tests, Invoices, Watch and read, and Workouts.
+- **Twenty-one new apps in the Library.** Tables, Articles, People, Cookbook, Trips, Chores, Shared costs, Bills, Spending, Belongings, Habits, Flashcards, Keep in touch, Tests, Invoices, Countdowns, Watch and read, Workouts, Car and bike, QR codes, and Text tools.
 - **A Browser that watches pages and does jobs for you.** Say what to look for on a page, or type a job in the address bar and keep browsing.
 
 ## Contents
 
 - **[Mini itself](#mini-itself):** [Home page](#home-page), [Inbox](#inbox), [Working with your team](#working-with-your-team), [Workspaces and projects](#workspaces-and-projects), [Search and command bar](#search-and-command-bar), [Sidebar, panes and layout](#sidebar-panes-and-layout), [Island and menu bar](#island-and-menu-bar), [Settings and this computer](#settings-and-this-computer), [Keyboard and screen reader](#keyboard-and-screen-reader), [Phone](#phone)
 - **[The Agent](#the-agent):** [Agent](#agent), [What you can ask the Agent about your team](#what-you-can-ask-the-agent-about-your-team), [Voice](#voice), [Recipes](#recipes), [Builder](#builder)
-- **[Work and planning](#work-and-planning):** [Board](#board), [Schedule](#schedule), [Dashboard](#dashboard), [Check-ins](#check-ins), [Portal](#portal), [Creative](#creative), [Canvas](#canvas), [Focus](#focus)
+- **[Work and planning](#work-and-planning):** [Board](#board), [Schedule](#schedule), [Dashboard](#dashboard), [Check-ins](#check-ins), [Portal](#portal), [Creative](#creative), [Canvas](#canvas), [Focus](#focus), [Capital](#capital)
 - **[Reading, writing and files](#reading-writing-and-files):** [Notes](#notes), [Files](#files), [Reader](#reader), [Editor](#editor), [Tables](#tables), [Articles](#articles), [Moldable](#moldable)
-- **[Web and tools](#web-and-tools):** [Browser](#browser), [Vault](#vault), [Terminal](#terminal), [Tests](#tests)
-- **[Home and everyday life](#home-and-everyday-life):** [Cookbook](#cookbook), [Trips](#trips), [Chores](#chores), [Shared costs](#shared-costs), [Bills](#bills), [Spending](#spending), [Belongings](#belongings), [Habits](#habits), [Flashcards](#flashcards), [People](#people), [Keep in touch](#keep-in-touch), [Invoices](#invoices), [Watch and read](#watch-and-read), [Workouts](#workouts)
+- **[Web and tools](#web-and-tools):** [Browser](#browser), [Vault](#vault), [Terminal](#terminal), [Tests](#tests), [QR codes](#qr-codes), [Text tools](#text-tools)
+- **[Home and everyday life](#home-and-everyday-life):** [Cookbook](#cookbook), [Trips](#trips), [Chores](#chores), [Shared costs](#shared-costs), [Bills](#bills), [Spending](#spending), [Belongings](#belongings), [Habits](#habits), [Flashcards](#flashcards), [People](#people), [Keep in touch](#keep-in-touch), [Invoices](#invoices), [Countdowns](#countdowns), [Watch and read](#watch-and-read), [Workouts](#workouts), [Car and bike](#car-and-bike)
 - **[For people who build apps](#for-people-who-build-apps)**
 
 ## Mini itself
@@ -30,6 +41,10 @@ This page says what you can do in Mini after the changes that reached `main` on 
 
 - **A home page when nothing is open:** The first empty pane greets you, takes a question for the Agent, and shows what needs you, what is running, where you left off and your apps.
 - **Go home without closing anything:** Choose Home in the command bar to see the home page while your apps stay open, and just start typing there to ask a question.
+
+Also new since 24 December:
+
+- **Arrange Home:** Choose what Home shows, in which order, which apps stand on it and its cover, with the Arrange Home button.
 
 ### Inbox
 
@@ -45,6 +60,11 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **One catch-up when you come back:** After a break of 15 minutes or more, a single notice says how many things wait on you and how many are new.
 - **Plain words for what happened:** Rows say in a few words what a teammate did, and a request to read a note opens the note itself.
 - **A quieter bell:** Let the bell count only what waits on you. It is off until you turn it on in Settings, under Notifications.
+
+Also new since 24 December:
+
+- **Say if you are coming:** When a teammate puts you on an event or asks which time suits, answer it right in the inbox.
+- **Choose what each app sends you:** Decide which news from the apps your team made reaches your inbox.
 
 ### Working with your team
 
@@ -112,6 +132,11 @@ In Labs, off until you turn them on:
 - **Linked items:** Link a trip, its packing chore, its note and its bill, and open one from the other in the view's options. Belongings, dishes and events can be linked too.
 - **Arrange the command bar by asking:** Ask the Agent to pin an app, hide a row, give something a short name or add a command of your own.
 
+Also new since 24 December:
+
+- **Say what to open or do:** Speak a command instead of typing it. Mini shows what it heard first. It is on, and you can turn off Spoken commands in Settings › General.
+- **Keep a search:** Keep a search you use often and run it again in one press.
+
 ### Sidebar, panes and layout
 
 - **Every open app has its own row:** See all your open apps in the sidebar and press one to go back to it as you left it, or press Ctrl+` for the last app.
@@ -133,10 +158,14 @@ In Labs, off until you turn them on:
 - **A calmer window:** The layout menu, command bar and permission questions show the usual choices first and keep the rest behind "More".
 - **Changes still to send:** Team apps say how many of your changes wait while you are offline, and Mini tells you if you close an app that still has some.
 
+Also new since 24 December:
+
+- **Right now:** One button in the top bar opens everything that is running, waiting for you or coming up. Choose what the bar shows and in what order.
+
 ### Island and menu bar
 
 - **Chat with Mini from the menu bar:** Ask Mini or one of your bots, or carry on a recent chat, without opening the main window. On Windows and Linux it is in the system tray.
-- **Open it from any app:** Press Control Command M on a Mac, or Ctrl Alt J on Windows and Linux, and change the keys in Settings › Shortcuts.
+- **Open it from any app:** Press Control Command M on a Mac, or Ctrl Alt J on Windows and Linux, and change the keys in Settings › General › Shortcuts.
 - **See what is next at a glance:** The menu bar window shows your next event, your focus timer and your open tasks when there is something to say.
 - **Quick switches and your apps:** Open its control panel to pause work, turn on Do Not Disturb for a set time, or open a pinned app.
 - **Talk to Mini from the menu bar:** On a Mac or Windows, press the microphone in the menu bar window, speak, and hear the answer there. On Linux it opens Mini's main window to talk.
@@ -161,6 +190,16 @@ In Labs, off until you turn them on:
 - **Pick a folder instead of typing its path:** Press Browse… to choose the folder for a workspace.
 - **Add tools for the Agent:** Paste the address or command a service gives you, read what will run before it starts, and turn each tool on or off. Mini asks again when a tool changes.
 
+Also new since 24 December:
+
+- **Bring something in:** Give Mini files or a whole export from another app. It says what each one is and which app it goes to, and you decide.
+- **Profiles:** Keep your settings under names such as Work and Evening, and switch between them in one press, with Undo.
+- **Take your settings with you:** Save your settings to a file in Settings › General, and choose what comes back from it on another computer.
+- **See and undo setting changes:** Settings › General › Changes lists what was changed, and you can put it back.
+- **What each app may use:** See each app's permissions and how much space it takes in Settings › Privacy and security › Apps.
+- **Reminders that stay:** Have a reminder come again until you say it is done, and see the ones you missed while Mini was closed.
+- **See what Mini uses:** System Monitor shows how Mini ran over the last hour, day and week, and what takes up space. You can set limits and be told when one is passed.
+
 ### Keyboard and screen reader
 
 - **Use the sidebar without a mouse:** Press Ctrl+Shift+` to jump into the sidebar and back, and move through it with the arrow keys.
@@ -182,6 +221,10 @@ Everything here works on a phone that you paired with Mini.
 - **Post your check-in from your phone:** Start from a draft made from your own tasks, change the words and post it. It is there when a team project is open in front on your computer.
 - **Back and Next on your phone:** While you present in Canvas, see the slide you are on and change slides from your phone. To read your notes there too, turn on **Speaker notes** in Labs.
 - **Follow a teammate from your phone:** Have your computer open what a teammate opens, and stop it, from your paired phone.
+
+Also new since 24 December:
+
+- **Your own buttons:** Make pages of buttons in Remote that do one or several steps in any app, and press them on the computer or on your phone.
 
 In Labs, off until you turn it on:
 
@@ -218,6 +261,15 @@ In Labs, off until you turn it on:
 - **Reports with their sources:** Ask for a report from facts in several apps. A small number beside each fact leads to where it is from, and Update facts reads your apps again.
 - **When an AI model is busy or down:** The chat says what is wrong and when Mini tries again, and offers another model you have set up. You can choose a backup in Settings.
 
+Also new since 24 December:
+
+- **Compare answers:** Send one message to two or three models, read the answers side by side and go on from the one you keep.
+- **Search everything said:** Find any words from your chats and jump to the exact message.
+- **Highlight an answer:** Mark parts of an answer in four colours with notes, see them all on one page, and pin messages to the top of a chat.
+- **Try another direction:** Change an earlier message without losing what came after it, and see the whole chat on a map.
+- **A library for your prompts:** Keep prompts in folders with blanks to fill in, or begin with a ready-made one.
+- **Take a chat out:** Export a chat or one answer as a web page, PDF, picture, Markdown or text, with private details left out.
+
 ### What you can ask the Agent about your team
 
 - **Permission questions say exactly what will happen:** Each question names the thing it is about, such as which note is deleted or which amount is added, and small changes to your own lists can be allowed once for the whole task.
@@ -243,6 +295,11 @@ In Labs, off until you turn it on:
 - **Leave a message for a bot:** It answers when it is free, and you can read or play the answer later.
 - **Say who each task is for:** When you put tasks from a debrief on the Board, pick the teammate each one is for.
 
+Also new since 24 December:
+
+- **Recordings:** Record a thought or a meeting, read along while you listen, search and highlight what was said, and send a part to Notes or Board.
+- **Words and snippets:** Teach Voice how names are spelled, and say a short phrase to write a longer saved text.
+
 ### Recipes
 
 - **Share recipes with your team:** In a team workspace, share a recipe in the Shared tab so teammates can look it over, add their own copy, suggest changes and take newer versions.
@@ -260,6 +317,12 @@ In Labs, off until you turn it on:
 - **Say who runs a shared recipe:** Tell the team that you run it and when, and ask a teammate to cover for you until a day you choose.
 - **Keep recipes you have not finished:** A recipe you have not saved gets its own row in the sidebar and is still there after a restart.
 - **Know when a cover stops:** If a teammate who covers a recipe for you has trouble running it, you see that and can run yours again in one press.
+
+Also new since 24 December:
+
+- **Recipes as files:** Save a recipe as a file for someone, or open one and see each step before you save it.
+- **Every few months or once a year:** A routine can run every 2, 3 or 6 months, or on one day each year.
+- **When a watched page changes:** Choose "When it changes, do…" on a watched page in the Browser to pick a ready-made recipe.
 
 In Labs, off until you turn them on:
 
@@ -281,6 +344,17 @@ In Labs, off until you turn them on:
 - **Its own name and icon:** With an AI model connected, a new app gets an icon drawn for it, and you can change its name and icon at any time, even after it is in Mini.
 - **Pictures, files and printing:** Ask for an app that keeps photos and documents with a record, or prints one part of itself or saves it as a PDF.
 
+Also new since 24 December:
+
+- **Many more ready-made apps:** Start from an app for hiring, support, room booking, purchases, a front desk, contracts, building sites, hotels and more.
+- **Reports:** See charts and totals of an app's records, press a number for the records behind it, and share, print or save it.
+- **Ask for approval:** Ask people to approve a record, and see who has answered and what waits for you.
+- **Boards, calendars and saved views:** See the same records in another way, and keep a search and its filters for yourself or the team.
+- **Archive and history:** Put finished records away and bring them back, see who changed what, and go back to an earlier version of the app.
+- **Test and fix:** Look at your app at every size, in light and dark, and fix what is wrong with one press.
+- **Take an app to another workspace:** Move or copy an app you made to another of your workspaces.
+- **Hear from the people who use it:** They can report a problem or ask for a change from inside the app.
+
 In Labs, off until you turn them on:
 
 - **Make an app from this:** Turn a note, table, task, event, file or web page into an app from its More menu. Switch: **Make an app from this**.
@@ -298,6 +372,14 @@ In Labs, off until you turn them on:
 - **Save a view for the team:** Save the filters you set up, and everyone on that board can open them with one press.
 - **Send and copy tasks:** Copy a task to another board, send it to another app, or send a list to Board and add each line as its own task.
 - **Tick off steps:** Write a checklist in a task's notes and tick its steps one by one.
+
+Also new since 24 December:
+
+- **Automatic steps:** When something happens to a task, Board does the next step for you. Start from a ready-made one, and take back what it did.
+- **Work periods:** Put tasks in a week or two with a goal, and see what is left.
+- **Insights:** See what gets done over time, how long tasks take and which open tasks are the oldest.
+- **Calendar and table:** Drag tasks to another day, or change any cell of the table in place as in a spreadsheet.
+- **Covers:** Give a card a colour, a pattern or a small picture.
 
 In Labs, off until you turn them on:
 
@@ -325,6 +407,15 @@ In Labs, off until you turn them on:
 - **Share when you are busy:** Let others see when your Only me events are, and never what they are. It is off until you turn on Share when I'm busy in Schedule's More menu, and then it covers all of them.
 - **Send things to Schedule:** Send a note, a page or a task from another app and get a filled event form to check, with a way back to where it came from. You can also send an event to another app.
 
+Also new since 24 December:
+
+- **Labels:** Give events a name and a colour of your own, and show only some of them.
+- **Time to get there:** Add a place and how long the way takes, and Schedule says when to leave.
+- **Templates:** Keep an event you make often, and start the next one from it.
+- **Year view and printing:** See twelve months at once, and print a day, week, month or year or save it as a picture.
+- **Clashes:** See events that clash in the coming weeks, each with a free time to move one to.
+- **Put back a deleted event:** Events you delete stay in Recently deleted for 30 days.
+
 In Labs, off until you turn them on:
 
 - **Keep things ready for a meeting:** Keep notes and files ready on an event, follow the points while the meeting is on, plan a follow-up, and see all your next steps in one list. Switches: **Have things ready for a meeting**, **Get ready for what is next**, **While a meeting is on**, **After a meeting**, **Your next steps**, **Catch up on meetings**, **Earlier times of a meeting**.
@@ -349,6 +440,10 @@ In Labs, off until you turn them on:
 - **Team links and team dates:** Keep one list of links for everyone, and count down together to the days that matter.
 - **Go back to where you were:** Open the note, PDF or file you touched last, or the focus block that is on, with one press from the greeting.
 - **Who will be late:** Team today says who will be late for each of the team's meetings today.
+
+Also new since 24 December:
+
+- **Stack widgets:** Put several widgets in one spot. The one that matters now comes forward, and you can keep one in front.
 
 In Labs, off until you turn it on:
 
@@ -393,6 +488,14 @@ In Labs, off until you turn them on:
 - **Share your own app with your workspace:** Share an app you made with a workspace you work in without waiting for an admin, unless your organisation has turned this off.
 - **Set up your own Portal in a browser:** Open the link the server gives you, make your account and choose who may sign up. Later, add your company's logo and colour in the Portal app.
 
+Also new since 24 December:
+
+- **Ask a poll:** Ask a question in a conversation, with one or several choices, private votes if you like and a closing time.
+- **Send later, or save a message:** Choose when a message goes out, and keep one for yourself with a reminder.
+- **Announcements:** Admins can tell everyone something and see who confirmed that they read it.
+- **Say thanks:** Thank a teammate in a few words from their profile or a message.
+- **Work on a project with another workspace:** Offer a project to another workspace, and choose who takes part.
+
 ### Creative
 
 Creative runs brainstorms, retros and votes on a shared board.
@@ -408,6 +511,13 @@ Creative runs brainstorms, retros and votes on a shared board.
 - **Find a session by what it decided:** Search for words from a decision or an action and Mini finds the Creative session it came from.
 - **Start a session by typing:** Type "new brainstorm Pricing ideas" in Mini's command bar and Creative opens with the title and kind filled in.
 - **See when a session is on:** A session in the sidebar says when it starts and how long is left, and one press opens it even when Creative is closed.
+
+Also new since 24 December:
+
+- **Decisions and actions:** Search everything your sessions decided and left to do, in one list.
+- **Size the work:** Everyone picks a size for a card on their own, then you see them all at once.
+- **Make a report:** Choose what goes in and how it looks, then print a session or save it as a PDF or a web page.
+- **More on a card:** Add notes, a checklist and a cover, and see a session's cards on a timeline.
 
 In Labs, off until you turn them on:
 
@@ -437,6 +547,14 @@ In Labs, off until you turn them on:
 - **Put pictures on a board:** Send a picture from Files, a web page or a PDF page to a board, where it lands with its caption.
 - **See the task behind a frame:** On a team's board, a frame or shape linked to a task shows who has the task and where it stands, and a press opens it.
 
+Also new since 24 December:
+
+- **Draw by hand:** Use a pen, a highlighter and an eraser.
+- **Shapes, stickers and icons:** Search the library and drag a piece onto the board.
+- **Tables and stacks:** Type in a table on the board, and keep shapes in rows, columns or grids that make room by themselves.
+- **Bring in other boards:** Open boards from Excalidraw, draw.io and Mermaid.
+- **Earlier versions:** Go back through a board's versions, name the ones that matter and see what changed.
+
 In Labs, off until you turn them on:
 
 - **Live cards from your other apps:** Put a task, note, event or file on a board as a card that shows how it is now, by picking it, dragging it from the sidebar or pasting its link. Switch: **Cards from your other apps**.
@@ -458,6 +576,13 @@ In Labs, off until you turn them on:
 - **Park a thought:** Put a stray thought aside while you focus, and make it a task or a note when the block ends. Switch: **Park a thought**.
 - **Set a weekly focus goal:** Say how many hours you want to focus this week, and see how much is done and what is left. Switch: **A focus goal for the week**.
 
+### Capital
+
+- **Plan the week from what waits:** Drag things from your backlog onto a day and an hour, and see how full each day is.
+- **Work on an hour:** See what it is for and how much time is left, tick off small steps and write notes.
+- **Projects:** Put hours and backlog items under one name, and see the time they took and what is next.
+- **Look back:** Go over a week, a month or a year, and see where your hours went.
+
 ## Reading, writing and files
 
 ### Notes
@@ -468,6 +593,13 @@ In Labs, off until you turn them on:
 - **To-dos that follow the Board:** Turn a to-do into a Board task in one press, and see beside it in Preview where the task stands.
 - **Send a note where it is needed:** Send a note, or the words you selected, to another app, or publish it as a page that everyone in your organisation can read.
 - **Notes that agents can only read:** Mark a note so that the Agent can read it but not change it or move it to Trash.
+
+Also new since 24 December:
+
+- **Present a note as slides:** Show a note as slides with speaker notes, or save them as a PDF.
+- **Record into a note:** Record your voice, play it back, and have it written out when a speech model is set up on this computer.
+- **Read aloud:** Your computer's own voice reads the note, with each word marked.
+- **Writing mode:** See only the text, and set a goal in words or minutes.
 
 In Labs, off until you turn them on:
 
@@ -491,7 +623,7 @@ In Labs, off until you turn them on:
 In Labs, off until you turn them on:
 
 - **Share files with your team:** Put a copy of a file where your team can look at it, discuss it and save their own copy, and stop sharing whenever you like. You can also ask for a file, put shared files in groups and see who has opened one. Switch: **Shared files**.
-- **See what is in a file:** Look at pictures as pictures and Markdown as a page, read the words of Word, Excel and PowerPoint files, and play sound and video. Switches: **See files, not just names**, **See Word, Excel, sound and video**.
+- **See what is in a file:** Look through a folder's pictures as a grid, read the words of Word, Excel and PowerPoint files, and play sound and video. Switches: **See a folder's pictures as a grid**, **See Word, Excel, sound and video**.
 - **Pick several files:** Move, copy, rename or throw away many files at once, with one Undo for the whole job. Switch: **Pick several files**.
 - **Work with PDF files:** Join PDFs, take out, turn or reorder pages, and make a heavy PDF smaller, all on your own computer. Switches: **Arrange PDF pages**, **Make a PDF smaller**.
 - **Turn photos of papers into a PDF:** Photos of a contract, a form or receipts become one clean, straight PDF. Switch: **Photos of papers to a PDF**.
@@ -500,11 +632,19 @@ In Labs, off until you turn them on:
 - **Get pictures ready to send:** Crop, turn or resize a picture, or make small copies without the place where they were taken. Switches: **Crop and resize a picture**, **Pictures ready to send**.
 - **Take a file further:** Drag a file onto an open note, the Agent, Editor, Tables or Reader, or start a note, a task or an event from it. Switches: **Drag a file into another app**, **Make something from a file**.
 - **Make a table from a folder of papers:** Turn a folder of invoices, receipts or orders into a table with a row for each file, and press a cell to see where it came from. Switch: **Make a table from these files**.
+- **Look through files faster:** Press Space to see a file large, show a folder as icons or in columns, and begin on a start page. Switches: **Quick look and details**, **Icons, columns and groups in Files**, **A start page for Files**.
+- **Let a folder sort itself:** Set rules that move, copy or rename new files, and see and take back what was done. Switches: **Folder rules**, **History of what was done**.
+- **Collections:** Keep files from different folders together, with covers and notes. Switch: **Collections of files**.
 
 ### Reader
 
 - **Each open PDF in the sidebar:** Keep several PDFs open, each with its own row, and go back to one at the page where you left it.
 - **Review a PDF together live:** Comments and replies show up by themselves, and you can see who else is reading, on which page, and follow them.
+
+Also new since 24 December:
+
+- **Your library of PDFs:** See your PDFs with covers, put them in collections, and look back at when and how much you read.
+- **Draw on the pages:** Use a pen, a highlighter, shapes and notes on a PDF.
 
 In Labs, off until you turn them on:
 
@@ -521,6 +661,12 @@ In Labs, off until you turn them on:
 - **Colours for about 45 languages:** Python, Go, Java, YAML and many more kinds of file now show in colour, and each file keeps its own indentation.
 - **Clearer files, tabs and find:** Your open files have rows in the sidebar, find says which match you are on and how many there are, and changed words are marked when you compare.
 
+Also new since 24 December:
+
+- **Choose how code looks:** Pick one of six colour themes, the text size and the font. Focus reading leaves only the part you are in clear.
+- **Pick a colour in the code:** Press the small square before a colour to change it.
+- **Open pictures:** Look at a picture closely and go on to the next one in the folder.
+
 In Labs, off until you turn them on:
 
 - **Edit a file together:** Let teammates type in the same text file with you, each with a named cursor. The file stays with you, and only you save it. Switch: **Edit together**.
@@ -529,6 +675,7 @@ In Labs, off until you turn them on:
 - **Open more kinds of files:** Edit a CSV as a table, fold JSON as an outline, read very large logs and look inside a SQLite database. Switches: **Tables as a grid**, **Read JSON as an outline**, **Read a log file**, **Look inside a database file**.
 - **Write beside the preview:** Type Markdown on the left and watch the finished page follow on the right. Switch: **Write beside the preview**.
 - **Change code by saying so:** Select lines and say what should change, see the new lines beside the old ones, and keep only what you want. Switch: **Change code by saying so**.
+- **Find your way in code:** See a map of your code, its to-dos in one list, and who changed a line and why. Switches: **A map of your code**, **To-dos in your code**, **The story of a line**.
 
 ### Tables
 
@@ -545,6 +692,13 @@ New app. Add it from the Library.
 - **Bring back removed rows:** Open "Recently deleted" in a team's table to put back rows that anybody removed in the last 30 days.
 - **Rename a team's table:** Give a shared table another name for everyone, without taking it off and sharing it again.
 
+Also new since 24 December:
+
+- **Board, calendar, cards, charts and summary:** Pick another way to see a table. The file stays as it is.
+- **Lay the table out:** Move, hide and keep columns in sight, group rows with subtotals, and add colour rules.
+- **Save a view:** Keep the order, conditions and search under a name.
+- **Export or print:** Save a table as Excel, CSV, Markdown or JSON, or print it.
+
 ### Articles
 
 New app. Add it from the Library.
@@ -553,6 +707,11 @@ New app. Add it from the Library.
 - **Read pages without a connection:** Read page later in the Browser keeps the whole page in Articles, with its pictures.
 - **A reading list for your team:** Share an article with your team, see who has read it, and discuss it from the end of the article.
 - **Video channels and podcasts:** Follow them like any site, see how long each one is, and press Watch or Listen to open it in the Browser.
+
+Also new since 24 December:
+
+- **Look:** Choose the typeface, size, spacing, width and page colour you read in.
+- **Topics:** Put your sites and saved pages under topics, and read one at a time.
 
 In Labs, off until you turn it on:
 
@@ -589,6 +748,12 @@ In Labs, off until you turn it on:
 - **Open pages at a set time:** Give a tab group a time, and its pages wait for you as one group, already loaded.
 - **Have a few saved pages ready:** At the time you set, Mini picks a few from Read later, says why, and keeps their words so you can read offline.
 
+Also new since 24 December:
+
+- **Website data:** Save a table, a list or one value from a page, and use it in widgets and in apps you make, also when the page is closed.
+- **Turn a page into an API:** Mini notes what a page asks its site for, and can then do the same for you, your apps and the Agent after you say yes.
+- **What changed since your last visit:** Have pages mark what is new when you come back. It is off until you turn it on at the end of Watched pages.
+
 In Labs, off until you turn them on:
 
 - **Calmer websites:** Let Mini say no to cookie notices, show bright sites dark while Mini is dark, and fill in your name and address with one press. Switches: **Say no to cookie notices**, **Dark websites**, **Fill in your details**.
@@ -603,13 +768,25 @@ In Labs, off until you turn them on:
 
 - **Change a password:** Vault takes you to the site's own password page, gives you a new password and saves it on your login.
 - **Fill in a ready form:** Save Wi-Fi details, licences, memberships, codes, bank accounts and identity documents in a form that asks for the right things.
-- **Tidy up your vault:** See logins saved twice, sites saved without https, passwords not changed in over a year and other things worth a look, each with a button that helps.
+- **Password health:** See a score for your saved passwords and which are weak, old, used more than once or saved twice, each with a button that helps.
+
+Also new since 24 December:
+
+- **2FA codes in one place:** See all your codes on one screen, and add one from the QR code a site shows or from another authenticator app.
+- **Favourites and tags:** Put the logins you use most on top, and narrow the list by tag.
+- **Bring back a deleted item:** What you delete stays for 30 days, and earlier passwords of a login can be put back.
 
 ### Terminal
 
 - **Share a command with your team:** In a team workspace, share one command and what it printed after you check exactly what goes. Teammates can discuss it and suggest a command that works.
 - **Follow runbooks together:** In a team workspace, write a shared list of steps, or make one from commands you ran, then tick steps off, add notes and plan who does it next.
 - **Tell your sessions apart:** The sidebar shows the folder and the program for each session, and its plus starts a new one.
+
+Also new since 24 December:
+
+- **Themes:** Pick a theme or make your own, with another one for dark mode.
+- **Highlights:** Colour words such as errors and warnings, and be told when one shows up.
+- **Record a session:** Play back later what the terminal showed.
 
 In Labs, off until you turn them on:
 
@@ -623,6 +800,22 @@ In Labs, off until you turn them on:
 New app. Add it from the Library.
 
 - **Try a web API:** Add Tests from the Library, send a request, choose what the answer should be, and check it all again with one press.
+
+### QR codes
+
+New app. Add it from the Library.
+
+- **Make a code:** Turn a link, some text, your Wi-Fi, a contact, an event or a UPI payment into a QR code, and save it as a picture.
+- **Give it your own look:** Choose colours, shapes, a picture in the middle and words under it. Mini checks that phones can still read it.
+- **Read a code:** Open a picture of a code and see in plain words what it holds before anything opens.
+
+### Text tools
+
+New app. Add it from the Library.
+
+- **Tidy a long text:** Sort, clean, count and change a text, and see the result at once. Your text stays on this computer.
+- **Compare two texts:** Choose, change by change, which words to keep.
+- **Save your steps:** Keep the steps you use under a name and run them on another text.
 
 ## Home and everyday life
 
@@ -641,6 +834,12 @@ New app. Add it from the Library.
 - **Let the Agent plan your dinners:** Ask the Agent to plan your week around busy evenings, leave out foods you cannot eat, and put what is missing on the shopping list.
 - **Copy a week as text:** Send the week's dinners, with who cooks and who brings what, to someone who does not use Mini.
 - **Your notes while you cook:** What you wrote about a dish shows beside its steps, and a pasted shopping list keeps its lines.
+
+Also new since 24 December:
+
+- **See what you can cook now:** Keep a list of what is at home. Cookbook shows the dishes that fit and leaves those things off the shopping list.
+- **Hands-free cooking:** Have the steps read aloud, with a timer for each step that says how long.
+- **Photos and measures:** Add a photo to a dish, and see amounts in metric or US measures.
 
 ### Trips
 
@@ -664,6 +863,10 @@ New app. Add it from the Library.
 - **A journal for each day:** Once a trip begins, write a few words about a day, name its best moment and add photos. Add many at once, and each goes to the day it was taken.
 - **The trip as a page to keep:** Open one page with a cover, the best moments, where you slept and every day with its photos. Save it as one file that opens in any browser. Your journal stays on your computer, also when the trip is shared.
 
+Also new since 24 December:
+
+- **Tickets at hand:** Keep pictures of the tickets with a booking and open them large in one press.
+
 ### Chores
 
 New app. Add it from the Library.
@@ -674,6 +877,11 @@ New app. Add it from the Library.
 - **Ask for a hand:** Ask if anyone can do your turn, and a teammate can take it with "I'll do it".
 - **Say that you are on it:** Press "I'm on it" on a shared chore so that nobody else starts it too.
 - **See who does what:** Look at the next four weeks to see who has each chore on which day.
+
+Also new since 24 December:
+
+- **Chores that keep their day:** Set a chore for every Monday or every month on the 15th.
+- **The year:** See when each chore was really done.
 
 ### Shared costs
 
@@ -688,6 +896,10 @@ New app. Add it from the Library.
 - **Bring back a deleted cost:** In a shared group, open "Recently deleted" to see who deleted a cost or payment in the last 30 days and put it back.
 - **Add a cost from a message:** Select text such as "Dinner €48.20" in another Mini app and share it to Shared costs, and the form opens with what it could read filled in.
 
+Also new since 24 December:
+
+- **Insights:** See what a group spent over time, by kind and by person, and how each balance came about.
+
 ### Bills
 
 New app. Add it from the Library.
@@ -699,12 +911,23 @@ New app. Add it from the Library.
 - **Ask the team to pay for something:** Ask for a new subscription first, and teammates can say they would use it too.
 - **See the next 12 months:** See what the team pays in each coming month and which month costs the most.
 
+Also new since 24 December:
+
+- **Calendar:** See what each day, week and month comes to, and when a free trial ends.
+- **When you are paid:** Say your payday, and see what is due before it.
+
 ### Spending
 
 New app. Add it from the Library.
 
 - **Your month:** Write down what you spend in a few seconds, set a limit for the month, and see where the money goes.
 - **Ask what is left this month:** Ask the Agent what you have left this month, and it adds up Spending, Bills and your part of Shared costs without counting a payment twice.
+
+Also new since 24 December:
+
+- **Budgets:** See what is left of each one and whether it will last the month.
+- **Money in:** Write down money that came in, and see how it compares with what you spent.
+- **See changes over months:** Compare months by category, shop and day.
 
 ### Belongings
 
@@ -716,6 +939,10 @@ New app. Add it from the Library.
 - **Ask for a thing back:** Pick a day you need a shared thing back by, and the person who has it is told.
 - **Say that something is broken:** Say that a shared thing does not work, and nobody but the person who looks after it can take it until it works again.
 - **Copy the team's list as text:** Get everything the team shares as one message, place by place, to paste anywhere.
+
+Also new since 24 December:
+
+- **See things by place:** Look through each room or box, see what is in it and what it cost, and print the list.
 
 ### Habits
 
@@ -742,6 +969,12 @@ New app. Add it from the Library.
 - **Take a round in your own time:** Start a round with a last day, and everyone answers the same cards when it suits them.
 - **Ask for an answer:** Write only the front of a card, or paste a list of questions, and ask your teammates for the answers.
 
+Also new since 24 December:
+
+- **More ways to learn:** Match pairs against the clock, take a test, type the answer or hear a card read.
+- **Hide a word:** Leave a gap in a sentence to make a card from it.
+- **Progress:** See the days you studied, how well you know your cards and the ones you keep forgetting.
+
 ### People
 
 New app. Add it from the Library.
@@ -750,6 +983,10 @@ New app. Add it from the Library.
 - **See more about each person:** Add a photo, see what time it is for them, link family and coworkers, and press Text or Call beside a phone number.
 - **Ask the Agent about someone:** Ask for someone's number or address in a chat and it looks up that one person. You can turn this off in the More menu in People.
 
+Also new since 24 December:
+
+- **Groups:** Save a group by what people have in common, and copy or export all of them.
+
 ### Keep in touch
 
 New app. Add it from the Library.
@@ -757,13 +994,25 @@ New app. Add it from the Library.
 - **The people who matter to you:** Remember birthdays, when you last talked, and ideas for gifts.
 - **Write down what you promised:** Add a promise to a person, with a day if there is one, and tick it off when it is done.
 
+Also new since 24 December:
+
+- **Several numbers and addresses:** Keep each phone number and email address with its own label.
+
 ### Invoices
 
 New app. Add it from the Library.
 
 - **Send an invoice:** Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay.
 
+Also new since 24 December:
+
+- **Quotes:** Write a quote, note the answer, and make an invoice from it with one press.
+- **Invoices that repeat:** A draft is made for you each week, month, quarter or year. You check it and send it yourself.
+- **Credit notes and statements:** Take back all or a part of an invoice, and print what a client owes.
+
 ### Countdowns
+
+New app. Add it from the Library.
 
 - **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
 - **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
@@ -793,6 +1042,17 @@ New app. Add it from the Library.
 
 - **Write down your exercise:** Add your sets and runs in seconds, with what you did last time beside today.
 - **Look back and plan:** Save workout plans, and see how each exercise is going.
+
+Also new since 24 December:
+
+- **Warm-ups and rest times:** Mark a set as a warm-up so it counts for no best, and give each exercise its own rest time.
+
+### Car and bike
+
+New app. Add it from the Library.
+
+- **Fill-ups and repairs:** Write down what you filled up and what work was done, and see how far a litre goes and what a year cost.
+- **Papers that run out:** Keep the last day of your insurance, service and other papers, and see which one is next.
 
 ## For people who build apps
 
