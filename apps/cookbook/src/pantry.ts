@@ -4,7 +4,7 @@
 import type { History } from "./cooked";
 import { addDays, between, dayInWords, isDay } from "./days";
 import type { DishRow } from "./dish";
-import { foodKey, type GroupId, GROUPS, guessGroup, isBasic, shopName } from "./food";
+import { foodKey, type GroupId, GROUPS, guessGroup, isBasic, kept, shopName } from "./food";
 import { namedIn } from "./notEaten";
 import { capital, type Shopping, THING_MAX } from "./shopping";
 
@@ -27,10 +27,12 @@ const KIND = /^(?:(?:red|white|brown|yellow|green|black|basmati|jasmine|long gra
 /** Here the kind makes it another thing: black pepper is not the red one, and green beans are not beans in a tin. */
 const OF_ITS_OWN = new Set(["pepper", "bean", "tea", "pudding", "onion"]);
 
+const bareOf = kept((key: string): string => key.replace(KIND, ""));
+
 /** Whether what is at home will do for what a dish asks for. Two kinds of one thing do not: red wine is not white. */
 export function covers(have: string, need: string): boolean {
   if (isBasic(need, [have])) return true;
-  const h = foodKey(have), n = foodKey(need), hBare = h.replace(KIND, ""), nBare = n.replace(KIND, "");
+  const h = foodKey(have), n = foodKey(need), hBare = bareOf(h), nBare = bareOf(n);
   return hBare === nBare && (h === hBare || n === nBare) && !(OF_ITS_OWN.has(hBare) && guessGroup(have) !== guessGroup(need));
 }
 export const isHome = (name: string, things: readonly { name: string }[]): boolean => things.some((t) => covers(t.name, name));
@@ -81,17 +83,18 @@ function lacks(item: string, there: (name: string) => boolean): string[] {
  *  without ingredients says nothing, and one that names a food to leave out is not offered. */
 export function cookNow(rows: Iterable<DishRow>, basics: readonly string[], things: readonly Thing[], today: string, avoid: readonly string[] = [], made: ReadonlyMap<string, History> = new Map()): CookNow[] {
   const loved = (id: string): number => ({ loved: 1, good: 0, no: -1 })[made.get(id)?.verdict ?? "good"];
-  const there = (name: string): boolean => isBasic(name, basics) || isHome(name, things), soon = things.filter((t) => isSoon(t.use, today));
+  const there = kept((name) => isBasic(name, basics) || isHome(name, things)), soon = things.filter((t) => isSoon(t.use, today)).map((t) => ({ name: t.name, covers: kept((i) => covers(t.name, i)) }));
   return [...rows].filter((r) => r.items.length > 0 && !(avoid.length && namedIn(avoid, { name: r.name, ingredients: r.items, tags: r.tags }).length)).map((r) => ({
-    id: r.id, name: r.name, serves: r.serves, minutes: r.minutes, missing: [...new Set(r.items.flatMap((i) => lacks(i, there)))], soon: soon.filter((t) => r.items.some((i) => covers(t.name, i))).map((t) => t.name),
+    id: r.id, name: r.name, serves: r.serves, minutes: r.minutes, missing: [...new Set(r.items.flatMap((i) => lacks(i, there)))], soon: soon.filter((t) => r.items.some(t.covers)).map((t) => t.name),
   })).sort((a, b) => a.missing.length - b.missing.length || b.soon.length - a.soon.length || loved(b.id) - loved(a.id) || (a.minutes ?? 1e6) - (b.minutes ?? 1e6) || a.name.localeCompare(b.name));
 }
 
 /** What the person's dishes ask for most and is not at home: offered to be ticked, so that nobody types a whole kitchen. */
 export function maybeHome(rows: Iterable<DishRow>, basics: readonly string[], things: readonly { name: string }[], most: number): string[] {
   const count = new Map<string, { name: string; n: number }>();
+  const no = kept((i) => / (?:and|or|&) /.test(i) || i.length > 28 || guessGroup(i) === "other" || isBasic(i, basics) || isHome(i, things));
   for (const r of rows) for (const i of r.items) {
-    if (/ (?:and|or|&) /.test(i) || i.length > 28 || guessGroup(i) === "other" || isBasic(i, basics) || isHome(i, things)) continue;
+    if (no(i)) continue;
     const key = foodKey(i), was = count.get(key);
     count.set(key, { name: was?.name ?? capital(i), n: (was?.n ?? 0) + 1 });
   }
