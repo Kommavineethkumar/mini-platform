@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 // The ready-made apps for one person, used on days that go otherwise than planned (readyHands.ts).
 import { afterEach, expect, it, vi } from "vitest";
+import { withApp } from "../src/core/app/history";
+import type { AppDraft } from "../src/core/types";
+import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
+import { composePage } from "../src/core/ready/made";
 import meeting from "../src/core/ready/pages/meeting";
+import mood from "../src/core/ready/pages/mood";
 import notices from "../src/core/ready/pages/notices";
 import oncall from "../src/core/ready/pages/oncall";
 import palette from "../src/core/ready/pages/palette";
@@ -20,6 +26,7 @@ import sums from "../src/core/ready/pages/sums";
 import till from "../src/core/ready/pages/till";
 import wheel from "../src/core/ready/pages/wheel";
 import workout from "../src/core/ready/pages/workout";
+import { unzipStored } from "../src/core/zip";
 import { drawn, use } from "./readyHands";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -206,6 +213,40 @@ it("Till: one that stays open overnight begins the day with nothing taken, and k
     expect(by.text("#headline")).not.toContain("taken today");
     expect(by.text("#total")).toBe("$4.00");
   }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: null }], "app:sales": [] });
+});
+
+it("Till: what was sold in another window stays when this one sells, and so does the slip that is open here", async () => {
+  await use(till, async (by) => {
+    by.every(".good")[0]?.click();
+    const there = { id: "s", at: Date.now(), lines: [{ pid: "p", name: "Tea", price: 4, qty: 2, c: 1 }], off: 0, total: 8, pay: "card", given: null };
+    await by.elsewhere("products", [{ id: "p", name: "Tea", price: 4, c: 1, stock: 3 }]);
+    await by.elsewhere("sales", [there]);
+    expect(by.text("#headline")).toContain("$8.00 taken today");
+    expect(by.text("#total")).toBe("$4.00");
+    await by.send("#slip");
+    expect(by.stored("sales")).toMatchObject([{ id: "s" }, { total: 4 }]);
+    expect(by.stored("products")).toMatchObject([{ stock: 2 }]);
+  }, { "app:products": [{ id: "p", name: "Tea", price: 4, c: 1, stock: 5 }], "app:sales": [] });
+  // Mini says what another window kept only to an app that asks for it.
+  const told = (page: typeof till | typeof price) => { const { html, header } = composePage(page); return /"watch":true/.test(unzipStored(installPackage(withApp(draftOf("focus"), { html, header, turns: [], head: -1, snapshots: {} } as AppDraft)))["ui/index.html"] ?? ""); };
+  expect([told(till), told(price)]).toEqual([true, false]);
+});
+it("Workout timer and Mood calendar: what another window kept stays when this one keeps something", async () => {
+  on("2026-12-31T16:00:00");
+  await use(workout, async (by) => {
+    await by.elsewhere("sessions", [{ id: "b", name: "Arms", at: Date.now(), sec: 300, whole: true }]);
+    expect(by.text("#past")).toContain("Arms");
+    by.every('[data-view="timer"]')[0]?.click();
+    by.every("#go")[0]?.click();
+    vi.setSystemTime(new Date("2026-12-31T16:20:00"));
+    for (let i = 0; i < 30 && (by.stored("sessions") as object[]).length < 2; i++) await drawn();
+    expect(by.stored("sessions")).toMatchObject([{ name: "Short", sec: 25 }, { name: "Arms" }]);
+  }, { "app:view": "history", "app:routines": [{ id: "r", name: "Short", rounds: 1, warm: 0, between: 0, cool: 0, moves: [{ name: "Run", work: 20, rest: 0 }] }], "app:sessions": [] });
+  await use(mood, async (by) => {
+    await by.elsewhere("days", { "2026-12-30": { mood: 1, note: "Rain", tags: [] } });
+    await by.press("Good");
+    expect(by.stored("days")).toMatchObject({ "2026-12-30": { note: "Rain" }, "2026-12-31": { mood: 3 } });
+  });
 });
 it("Branch shifts and Site diary: quarter hours are not rounded away", async () => {
   on("2026-12-30T10:00:00");

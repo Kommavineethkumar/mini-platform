@@ -536,6 +536,15 @@ function draw() {
   drawLines();
   drawShelf();
 }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:products") return;
+  const mine = now();
+  products = load("products", []);
+  // The one that is open here stays, also when it was removed there or is not kept yet.
+  if (!now()) products.push(mine);
+  draw();
+});
 setCurrency(currency);
 draw();
 openView(view);

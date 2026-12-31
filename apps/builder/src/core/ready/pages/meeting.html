@@ -619,6 +619,13 @@ setInterval(() => { if (run && run.going && Date.now() - seen > 10000) keepRun()
 
 // A meeting goes on while the app is closed for a short while. After a long one it is paused where it was last seen.
 if (run && run.going && run.seen && Date.now() - run.seen > AWAY) { settle(run.seen); run.going = false; keepRun(); }
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:meetings") meetings = kept("meetings", []);
+  else if (e.key === "app:agendas") agendas = kept("agendas", STARTERS);
+  else return;
+  draw();
+});
 show(view);
 </script>
 </body>

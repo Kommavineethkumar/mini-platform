@@ -735,6 +735,13 @@ document.addEventListener("visibilitychange", () => {
   if (run && run.going) stayOn(true);
 });
 setInterval(() => { if (run && run.going) tick(); else if (!over) drawClock(); }, 200);
+// What was finished or made in another window is taken in, so that the next session here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:sessions") sessions = list("sessions", []);
+  else if (e.key === "app:routines") routines = list("routines", STARTERS);
+  else return;
+  draw();
+});
 
 show(view);
 </script>

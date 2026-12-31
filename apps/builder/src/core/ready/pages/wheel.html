@@ -514,6 +514,13 @@ document.addEventListener("keydown", (e) => {
   spin();
 });
 
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key === "app:picks") picks = kept("picks", []);
+  else if (e.key === "app:lists") { lists = kept("lists", []).filter((l) => l && Array.isArray(l.items)); if (editing) editing = lists.find((l) => l.id === editing.id) || editing; }
+  else return;
+  draw();
+});
 show(view);
 </script>
 </body>

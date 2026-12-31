@@ -492,6 +492,12 @@ document.addEventListener("keydown", (e) => {
   else if (key === "c") copy(set[on].hex, set[on].hex);
 });
 
+// What another window kept is taken in, so that the next change here does not write over it.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "app:saved") return;
+  saved = load("saved", []).filter((s) => s && isSet(s.colours));
+  draw();
+});
 show(view);
 </script>
 </body>
