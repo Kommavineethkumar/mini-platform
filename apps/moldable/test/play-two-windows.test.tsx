@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Play open in two windows over one storage.
 import { afterEach, describe, expect, it } from "vitest";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { Services } from "../src/services";
 import { Playground } from "../src/ui/Playground";
@@ -27,6 +28,20 @@ describe("Play in two windows", () => {
     await b.run("2 + 2");
     await a.run("3 + 3");
     expect(store.data.get("play:history")).toEqual(["3 + 3", "2 + 2", "1 + 1", "0"]);
+  });
+
+  it("a file opened in Play from Code leaves the script it takes the place of among the earlier ones", async () => {
+    const { services, store } = fakeServices();
+    let send = (_: { text: string }) => {};
+    const Host = () => { const [incoming, set] = useState<{ text: string } | null>(null); send = set; return <Playground services={services} inspect={none} openInPlay={none} openSpotter={none} incoming={incoming} announce={none} onOpenSurface={none} />; };
+    const ui = mount(<Host />);
+    drawn.push(ui);
+    await settle();
+    await act(() => { const el = must(ui.q("textarea")) as HTMLTextAreaElement; el.value = "// never run"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => send({ text: 'await fs.read("a.ts")' }));
+    await settle();
+    expect((ui.q("textarea") as HTMLTextAreaElement).value).toBe('await fs.read("a.ts")');
+    expect(store.data.get("play:history")).toEqual(["// never run"]);
   });
 
   it("a list that cannot be read now is not written over", async () => {
