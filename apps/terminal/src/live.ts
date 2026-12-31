@@ -1259,7 +1259,8 @@ export class LiveSession {
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
     if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); this.afterPull?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
-    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
+    // No cursor: nothing can be typed here any more. And a program that had taken the mouse is gone: a drag selects again.
+    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l\x1b[?1000l`);
     this.o.hooks.onExit(code, this.id);
   }
 
