@@ -4282,7 +4282,7 @@
      },
      "followMonth": {
       "type": "boolean",
-      "description": "With invoice: a month it names, like “December 2026”, moves on with each date. true without it"
+      "description": "With invoice: a month it names, like “December 2026”, moves on with each date; where it comes once a year, a year like “Hosting 2026” does too. true without it"
      }
     }
    },

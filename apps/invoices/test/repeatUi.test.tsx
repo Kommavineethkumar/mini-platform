@@ -218,3 +218,14 @@ it("shows the dates that will really come when weeks become months, and when one
   await press("Save changes");
   expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ state: "active", coming: ["2027-01-21", "2027-04-21", "2027-07-21"] }] });
 });
+
+it("keeps the year in the words of a yearly invoice up to date", async () => {
+  const { invoice } = await run("invoices.create.v1", { client: "Tern Films", date: "2026-12-01", lines: [{ what: "Hosting 2026", price: 120 }] });
+  await open({ invoice: invoice.id });
+  await press("More for 2026-001"); await press("Repeat this invoice…");
+  expect(page()).not.toContain("in the text up to date");
+  await type("Weeks, months, quarters or years", "year");
+  expect(page()).toContain("Keep the year in the text up to dateThe next one says “Hosting 2027”.");
+  await press("Repeat invoice");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ next: "2027-12-01", says: ["Hosting 2027"], lines: [{ what: "Hosting {year}" }] }] });
+});
