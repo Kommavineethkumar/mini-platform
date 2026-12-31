@@ -29,6 +29,7 @@ import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { sameKeeper } from "./keeper";
 import { useBeside, useShown } from "./motion";
+import { openInTables } from "./openInTables";
 import { asText, averageText, type BillOut, billsWord, type Decision, nextText, type PastPayment, type PriceChange, type Say, toComeText } from "./outlook";
 import type { PaymentOut } from "./payments";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
@@ -290,6 +291,11 @@ export function App() {
     say(`Exported ${f.name}`, format === "ics" ? { sub: "Open it with your calendar to add the payments." } : {});
   });
 
+  const toTables = () => attempt(async () => {
+    const done = list && await openInTables(list.bills, money, list.today);
+    if (done) say(done.text, done.sub ? { sub: done.sub } : {});
+  });
+
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
   async function saveBill(v: FormValues, bill?: BillOut) {
     if (bill && !Object.keys(v).length) { setDialog(null); return; }
@@ -494,6 +500,7 @@ export function App() {
         <MenuItem icon="image" onClick={pick(() => pickReceipt((ask) => mini.intents.send(ask), (m) => failed(new Error(m))))}>Add from a receipt</MenuItem>
         <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import bills</MenuItem>
         <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
+        {running && <MenuItem icon="grid" onClick={pick(toTables)}>Open in Tables</MenuItem>}
         {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}
       </Popover>}
       {dialog?.kind === "add" && <BillForm page={dialog.page} day={dialog.day} bills={all} onOpen={(b) => { setDialog(null); setOpenId(b.id); }} spending={spending} watches={watches} reminding={reminder.on} onRemind={() => setReminder({ ...reminder, on: true })} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
