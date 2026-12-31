@@ -96,6 +96,8 @@ describe("the panel", () => {
     expect(root.querySelector('[role="alert"]')).toBeNull(); // not before a press
     submit();
     expect(root.querySelector('[role="alert"]')?.textContent).toBe("Choose at least one day.");
+    // Said again with the days, for somebody who comes back to them.
+    expect(root.querySelector('[role="group"][aria-label="Days"]')?.getAttribute("aria-describedby")).toBe(root.querySelector('[role="alert"]')?.id);
     expect(onSnooze).not.toHaveBeenCalled();
     act(() => must(days()[6], "Sunday").click());
     act(() => must(days()[5], "Saturday").click());
@@ -144,6 +146,7 @@ describe("the panel", () => {
       type(labelled("Date"), "2026-12-01");
       submit();
       expect(root.querySelector('[role="alert"]')?.textContent).toBe("That time has already passed. Pick a later one.");
+      for (const name of ["Date", "Time"]) expect(labelled(name).getAttribute("aria-describedby")).toBe(root.querySelector('[role="alert"]')?.id);
       act(() => box().click());
       expect(root.querySelector('input[type="date"]')).toBeNull();
       expect(root.textContent).toContain("Back when the page changes.");

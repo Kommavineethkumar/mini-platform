@@ -6,7 +6,7 @@
 //     invoke={mini.invoke} onClose={() => setRemind(null)} onSet={(said) => toast(said)} />}
 import { useMemo, useState } from "preact/hooks";
 import { pickedAt, remindMe, remindTimes, type RemindWhat } from "@mini/types/remindMe";
-import { Checkbox, Dialog, ErrorNote, Button } from "./components";
+import { Checkbox, Dialog, ErrorNote, Button, useFieldId } from "./components";
 import { DateInput } from "./dateBox";
 import { BusyButton } from "./pending";
 import "./remindMe.css";
@@ -38,11 +38,14 @@ export function RemindMeDialog({ what, invoke, onClose, onSet, evening, morning 
   const first = new Date(times.find((t) => t.id === "morning")?.at ?? now + 86_400_000);
   const [day, setDay] = useState(`${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`), [time, setTime] = useState(`${pad(first.getHours())}:${pad(first.getMinutes())}`);
   const [keep, setKeep] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  // The day or the time that cannot be: the two boxes say so too, until either is another.
+  const [past, setPast] = useState(false), why = useFieldId("rm");
+  const wrong = past && chosen === "own" ? { "aria-invalid": true, "aria-describedby": why } : {};
   async function save() {
     if (busy) return;
     const at = chosen === "own" ? pickedAt(day, time, Date.now()) : times.find((t) => t.id === chosen)?.at ?? null;
-    if (at === null) { setError("Choose a day and a time that are still ahead."); return; }
-    setBusy(true); setError("");
+    if (at === null) { setPast(true); setError("Choose a day and a time that are still ahead."); return; }
+    setBusy(true); setPast(false); setError("");
     try { const made = await remindMe(invoke, { ...what, keep }, at); onSet?.(`Reminder set for ${remindSaid(made.at, Date.now())}`, made); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : "Mini could not set the reminder. Try again."); setBusy(false); }
   }
@@ -71,11 +74,11 @@ export function RemindMeDialog({ what, invoke, onClose, onSet, evening, morning 
           {row("own", "Another time", chosen === "own" ? "" : "Pick a day and time")}
         </div>
         {chosen === "own" && <div class="mini-remind-own">
-          <DateInput class="inp" aria-label="Day" value={day} onInput={setDay} />
-          <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+          <DateInput class="inp" aria-label="Day" value={day} {...wrong} onInput={(d) => { setDay(d); setPast(false); setError(""); }} />
+          <input class="inp" type="time" aria-label="Time" value={time} {...wrong} onInput={(e) => { setTime(e.currentTarget.value); setPast(false); setError(""); }} />
         </div>}
         <Checkbox checked={keep} onChange={setKeep} label="Keep reminding until done" sub="Said again after 10 minutes, then less often, four times at most." />
-        <ErrorNote error={error} />
+        <ErrorNote id={why} error={error} />
       </form>
     </Dialog>
   );
