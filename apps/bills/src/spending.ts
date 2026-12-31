@@ -132,16 +132,17 @@ export async function takeOut(ctx: WorkerCtx, id: string, dates: readonly string
 
 /**
  * After a change to a bill: what was written for its payments follows. One that is not paid after all is taken out, one that came
- * to something else is changed. Answers a sentence when there is something to say about it, and the payments that were taken out,
+ * to something else, or was paid on another day than `before` had it, is changed. Answers a sentence when there is something to say about it, and the payments that were taken out,
  * for the undo of the change to bring back.
  */
-export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ says?: string; out: string[] }> {
+export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash, before?: Bill | null): Promise<{ says?: string; out: string[] }> {
   const { done } = await marksOf(ctx, b.id), marks: Record<string, number | null> = {}, said = new Set<string>(), out: string[] = [];
   for (const [date, was] of Object.entries(done)) {
     const unpaid = byHand(b, date) && !paidOn(b, date), now = paymentOn(b, date), amount = now && toDecimal(now.amount, cash);
-    if (!unpaid && (amount === undefined || amount === was)) continue;
+    const moved = !!before && byHand(b, date) && paidOn(before, date) !== undefined && paidOn(b, date) !== undefined && paidOn(before, date) !== paidOn(b, date);
+    if (!unpaid && (amount === undefined || (amount === was && !moved))) continue;
     try {
-      const r = await updateThere(ctx, b.id, date, unpaid ? { remove: true } : { amount, currency: cash.code });
+      const r = await updateThere(ctx, b.id, date, unpaid ? { remove: true } : { amount, currency: cash.code, ...(moved ? { date: paidOn(b, date) } : {}) });
       if (r === "removed") { said.add(OUT_TOO); out.push(date); }
       if (r === "changed") said.add("Spending is changed too.");
       if (r === "kept") said.add(unpaid ? STAYS : "Spending stays as it is, because you changed the entry there.");

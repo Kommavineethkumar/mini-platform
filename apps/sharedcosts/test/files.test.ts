@@ -209,6 +209,19 @@ describe("its own file", () => {
     await bring(f.csv, { me: 2 });
     expect((await full()).people.map((p) => p.name)).toEqual(["Me", "Me (file)", "=Ana", "Lee, Carla"]);
   });
+  it("keeps how each cost was split and its currency for another person in the group, whoever has the cent left over", async () => {
+    await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Ana", "Sam", "Ben"], currency: "EUR" });
+    for (let day = 1; day <= 8; day++) await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Power", amount: 10.01 + day / 100, currency: "USD", rate: "0.9", date: `2026-12-0${day}`, category: "home" });
+    const f = await run("sharedcosts.export.v1", {}), was = await balances();
+    restore(); start();
+    await bring(f.csv, { me: 2 });
+    const { entries } = await full(), now = { Me: was.Sam, "Me (file)": was.Me, Ana: was.Ana, Ben: was.Ben };
+    expect(await balances()).toEqual(now);
+    for (const e of entries) expect(e).toMatchObject({ split: "equally", currency: "USD", category: "home" });
+    // And another name for a cost moves no cent.
+    for (const e of entries) await run("sharedcosts.cost.update.v1", { id: e.id, what: "Electricity" });
+    expect(await balances()).toEqual(now);
+  });
 });
 
 describe("taking an import back", () => {
@@ -292,6 +305,13 @@ describe("beside a team and Spending", () => {
     await spending.run("spending.update.v1", { id: one?.id, amount: 1 });
     expect(await undo(r.undo)).toEqual({ removed: 5, deletedGroup: r.group?.id, message: "Took back the group Goa trip with 4 costs and 1 payment. Your share stays in Spending, because you changed it there. Your share is taken out of Spending too." });
     expect(await spending.rows()).toHaveLength(1);
+  });
+  it("keeps a person whom a bill added since still names, also for something so cheap that no cent of it is theirs", async () => {
+    const { group } = await run("sharedcosts.group.add.v1", { name: "Goa", people: ["Ana"], currency: "EUR" });
+    const r = await bring(SPLITWISE, { me: 0, target: group.id }), sweet = await run("sharedcosts.cost.add.v1", { group: group.id, what: "Sweets", amount: 0.02, items: [{ what: "One", amount: 0.02, for: ["Me", "Ana", "Ben"] }] });
+    expect(sweet.entry.shares).toHaveLength(2);
+    await undo(r.undo);
+    expect((await full(group.id)).entries).toEqual([expect.objectContaining({ what: "Sweets", items: sweet.entry.items })]);
   });
   it("keeps a person that a deleted cost still needs", async () => {
     const r = await bring(SPLITWISE, { me: 0 }), group = r.group?.id ?? "";

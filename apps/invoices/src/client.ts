@@ -31,6 +31,14 @@ export function renamed(was: Client, to: Party): Client {
 /** Sent, and neither cancelled nor replaced: the only ones that anything is owed on. */
 export const countsFor = (r: Pick<Row, "sent" | "over">): boolean => !!r.sent && !r.over;
 
+/** One who was let go is kept again. Where they were written to since they are there already, and only get their earlier names back. */
+export function keptAgain(clients: readonly Client[], old: Client): Client[] {
+  const at = keptAt(clients, old.name), is = clients[at];
+  if (!is) return [...clients, old];
+  const names = [...new Map([...old.before ?? [], old.name, ...is.before ?? []].filter((n) => nameKey(n) !== nameKey(is.name)).map((n) => [nameKey(n), n])).values()];
+  return clients.map((c, i) => (i === at && names.length ? { ...c, before: names } : c));
+}
+
 export interface Invoiced { currency: string; year: number; all: number; count: number }
 /** What was invoiced this year and in all, tax included, for each currency by itself. */
 export function invoicedOf(rows: readonly Row[], today: string): Invoiced[] {

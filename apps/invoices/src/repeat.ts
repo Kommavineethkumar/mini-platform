@@ -137,12 +137,13 @@ export function filled(text: string, r: Pick<Repeat, "every" | "unit" | "day" | 
 }
 
 const MONTH_NAMES = new RegExp(`\\b(${MONTHS.join("|")})\\b(\\s+(20\\d\\d))?`, "g");
-/** The months and quarters written in `text` that are the one of `p`, as words that follow the date: "Rent December 2026" is "Rent {month} {year}". */
+/** The months and quarters written in `text` that are the one of `p`, as words that follow the date: "Rent December 2026" is "Rent {month} {year}". Where `p` is a year or more, a year that stands by itself is too: "Hosting 2026" is "Hosting {year}", and "2026-27" stays. */
 export function following(text: string, p: { start: string; end: string }): string {
   const month = wordFor("month", p), year = wordFor("year", p), quarter = wordFor("quarter", p), dates = wordFor("dates", p);
   return text.split(dates).join("{dates}")
     .replace(MONTH_NAMES, (all, name: string, after: string | undefined, its: string | undefined) => (name !== month || (its && its !== year) ? all : after ? "{month} {year}" : "{month}"))
-    .replace(new RegExp(`\\b${quarter}(\\s+)${year}\\b`, "g"), "{quarter}$1{year}");
+    .replace(new RegExp(`\\b${quarter}(\\s+)${year}\\b`, "g"), "{quarter}$1{year}")
+    .replace(daysBetween(p.start, p.end) >= 364 ? new RegExp(`(?<![\\w.,/–-]|\\d\\s[/–-]\\s)${year}(?![\\w/–-]|[.,]\\d|\\s[/–-]\\s\\d)`, "g") : /(?!)/, "{year}");
 }
 /** Which time the texts of an invoice of `on` are about, if they name one: a rent in advance, or the work of the month before. */
 export function periodIn(texts: readonly string[], r: Pick<Repeat, "every" | "unit" | "day">, on: string): Period | null {

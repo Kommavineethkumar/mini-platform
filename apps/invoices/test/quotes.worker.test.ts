@@ -48,6 +48,17 @@ describe("writing a quote", () => {
     await worker["invoices.quote.create.v1"]({ client: "C", lines: LINE, until: "2026-12-21", terms: "Other" }, host.ctxFor(AGENT));
     expect((await run("invoices.setup.v1", {})).quotes).toMatchObject({ count: 3, holdDays: 14, terms: "Half first", showHowToPay: true });
   });
+  it("forgets the days and terms of a quote that was taken back, unless another one has them since", async () => {
+    const usual = async () => { const { holdDays, terms } = (await run("invoices.setup.v1", {})).quotes; return [holdDays, terms]; };
+    const wrong = await run("invoices.quote.create.v1", { client: "A", lines: LINE, until: "2026-12-21", terms: "Hafl first" });
+    expect(await usual()).toEqual([1, "Hafl first"]);
+    await undo(wrong);
+    expect(await usual()).toEqual([30, ""]);
+    const first = await run("invoices.quote.create.v1", { client: "A", lines: LINE, terms: "Half first" });
+    await create("B", { until: "2027-01-03", terms: "All first" });
+    await undo(first);
+    expect(await usual()).toEqual([14, "All first"]);
+  });
   it("shares the clients with invoices, and drops one again that was only on a quote taken back", async () => {
     const made = await run("invoices.quote.create.v1", { client: "Tern Films", clientAddress: "1 Quay", currency: "USD", lines: LINE });
     expect((await run("invoices.create.v1", { client: "tern films" })).invoice).toMatchObject({ client: "Tern Films", clientAddress: "1 Quay", currency: "USD" });
@@ -210,6 +221,16 @@ describe("the invoice a quote becomes", () => {
     expect(await refusal("invoices.quote.status.v1", { id: q.id, status: "declined" })).toBe("Q-0001 became invoice 2026-002, so it stays as it is. Copy it for a new quote, or delete that invoice first.");
     expect((await run("invoices.quote.delete.v1", { id: q.id })).detail).toBe("Invoice 2026-002 stays. Its number stays used. The next quote is Q-0002.");
     expect(await invoices()).toHaveLength(3);
+  });
+  it("is said to be cancelled once it is", async () => {
+    const q = await sent(), { invoice } = await run("invoices.quote.invoice.v1", { id: q.id });
+    await run("invoices.sent.v1", { id: invoice.id });
+    expect(await run("invoices.quote.get.v1", { id: q.id })).not.toHaveProperty("invoiceCancelled");
+    const off = await run("invoices.cancel.v1", { id: invoice.id });
+    expect(await run("invoices.quote.list.v1", {})).toMatchObject({ toInvoice: 0, quotes: [{ invoice: { number: "2026-001" }, invoiceCancelled: true }] });
+    expect(await run("invoices.quote.invoice.v1", { id: q.id })).toMatchObject({ already: true, message: "Q-0001 became invoice 2026-001 already, which was cancelled. Copy that one for a new invoice." });
+    await undo(off);
+    expect(await run("invoices.quote.get.v1", { id: q.id })).not.toHaveProperty("invoiceCancelled");
   });
   it("is refused from a draft and a declined one, with what to do", async () => {
     const q = await create();

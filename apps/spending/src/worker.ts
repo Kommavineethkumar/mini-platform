@@ -18,7 +18,7 @@ import { type BudgetsOut, budgets, carriedFor, crossed } from "./budgetsOut";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
-import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, newOnes, planImport } from "./importPlan";
+import { addWords, besides, entriesWord, knownWords, leftWords, markOf, monthsOf, newOnes, planImport } from "./importPlan";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
 import { overview, type OverviewOut } from "./overview";
@@ -231,7 +231,7 @@ async function incomeOf(ctx: WorkerCtx, input: FilesInput, files: readonly FileR
   if (input.moneyIn !== undefined && typeof input.moneyIn !== "boolean") throw refuse("moneyIn must be true or false.");
   const rows = files.flatMap((f) => f.came);
   if (!rows.length) return null;
-  const months = monthsOf(rows), kept = await readIncome(ctx, months, book.cash);
+  const months = monthsOf(rows), kept = await readIncome(ctx, besides(months), book.cash);
   return { taken: input.moneyIn ?? (files.some((f) => f.own) || (await incomeMonths(ctx)).length > 0), months, kept, plan: planIncome(files, [...kept.values()].flat(), book) };
 }
 /** The rows left out: those of money that came in are not, when that is added. */
@@ -564,7 +564,7 @@ export default defineWorker<Actions>({
   async "spending.import.preview.v1"(input, ctx) {
     const { book } = await read(ctx);
     const files = filesOf(input, book.cash), reads = files.map((f) => f.read);
-    const [{ months }, words] = await Promise.all([read(ctx, monthsOf(allRows(files))), learned(ctx)]);
+    const [{ months }, words] = await Promise.all([read(ctx, besides(monthsOf(allRows(files)))), learned(ctx)]);
     const plan = planImport(reads, [...months.values()].flat(), book, words);
     const shown: Book = { ...book, categories: withNew(book.categories, plan.newCategories) };
     const about = files.map(({ name, read: f }): FileOut => ({ name, ...(f.from ? { from: f.from } : {}), rows: f.rows.length + f.left.length, dayFirst: f.dayFirst, dayExample: f.dayFirstUnclear, spentHasMinus: f.spentHasMinus, signsMixed: f.signsMixed }));
@@ -585,7 +585,7 @@ export default defineWorker<Actions>({
     const { book } = await read(ctx);
     const files = filesOf(input, book.cash), all = allRows(files);
     const months = monthsOf(all), words = await learned(ctx);
-    const { months: kept } = await read(ctx, months);
+    const { months: kept } = await read(ctx, besides(months));
     // Which categories are made is settled for all of it, as in the preview: the steps below each see only some of the rows.
     const whole = planImport(files.map((f) => f.read), [...kept.values()].flat(), book, words), allow = new Set(whole.newCategories.map((c) => c.name.toLowerCase()));
     const full = months.find((m) => whole.entries.filter((e) => monthOf(e.date) === m).length + (kept.get(m)?.length ?? 0) > MONTH_MAX);

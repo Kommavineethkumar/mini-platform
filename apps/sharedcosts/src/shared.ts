@@ -61,7 +61,7 @@ export const minorOf = (amount: number, code: string): number => Math.round(amou
 
 /** The group as the pure modules take it: people with their ids, and the currency. The person is "Me" in a form, whatever the others of a
  *  shared group call them. */
-export const within = (g: GroupFull): Pick<Group, "people" | "currency"> => ({ currency: g.currency, people: g.people.map((p) => ({ id: p.id, name: p.me ? ME : p.name, ...(p.me ? { me: true as const } : {}) })) });
+export const within = (g: GroupFull): Pick<Group, "people" | "currency"> => ({ currency: g.currency, people: g.people.map((p) => ({ id: p.id, name: p.me ? ME : p.name, ...(p.me ? { me: true as const } : {}), ...(p.hasLeft ? { hasLeft: true as const } : {}) })) });
 export const personCalled = (g: GroupFull, name: string | undefined): GroupFull["people"][number] | undefined => g.people.find((p) => p.name === name);
 
 /** The amount as it was paid, for a cost in another currency: "€50, 1 EUR = 90.5 INR". */

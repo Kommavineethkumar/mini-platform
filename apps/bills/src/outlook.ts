@@ -1,6 +1,6 @@
 // What the bills add up to and how it is said: rows, groups, sums, the months ahead, and the same as plain text. Pure. Amounts go
 // out as decimals in the app's currency.
-import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
+import { type Bill, byHand, cancelBy, cancelledOn, costsOf, DECIDE_DAYS, hasPrice, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
@@ -64,7 +64,7 @@ const oftenText = (t: Pick<Term, "every" | "unit" | "once">): string => (t.once 
 export function billOut(b: Bill, cash: Cash, today: string): BillOut {
   const money = (minor: number) => toDecimal(minor, cash);
   const cancelled = isCancelled(b), waiting = toPay(b, today), next = nextPayment(b, today), at = waiting[0] ?? next;
-  const off = b.terms[b.terms.length - 1]?.from ?? today, term = termNow(b, at?.date ?? today);
+  const off = cancelledOn(b) ?? today, term = termNow(b, at?.date ?? today);
   // One that is over shows what its last payments came to.
   const end = cancelled ? off : b.ends ?? today, last = at ?? (term.once ? paymentsIn(b, term.start, term.start) : paymentsIn(b, addDays(end, -400), end)).pop();
   const amount = last?.amount ?? term.amount;
@@ -78,7 +78,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     estimated: waiting.length ? waiting.some((p) => p.estimated) : !!at?.estimated,
     every: term.every, unit: term.unit, howOften: oftenText(term), waiting: waiting.length, waitingAmount: money(waiting.reduce((n, p) => n + p.amount, 0)),
     payMyself: b.manual !== undefined, changesEachTime: !!b.varies, lastDayOfMonth: (term.unit === "month" || term.unit === "year") && (term.day ?? dayOfMonth(term.start)) === 31,
-    freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(perYear(term, amount)), cancelled,
+    freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(perYear(term, b.varies || term.once ? amount : term.amount)), cancelled,
     ...(at ? { next: at.date } : {}), ...(b.paidWith ? { paidWith: b.paidWith } : {}), ...(b.note ? { note: b.note } : {}),
     ...(b.cancelDays === undefined ? {} : { cancelDaysBefore: b.cancelDays }), ...(b.tell === undefined ? {} : { tellAhead: b.tell }), ...(ahead ? { toldAhead: ahead } : {}), ...(stop ? { cancelBy: stop } : {}), ...(b.ends ? { ends: b.ends } : {}),
     ...(left.length && left.length < LEFT_MAX ? { paymentsLeft: left.length } : {}),

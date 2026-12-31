@@ -13,7 +13,7 @@ import { quote, readQuotes } from "./quoteStore";
 import { nextOf, type Repeat, rhythmText, type RepeatState, stateOfRepeat } from "./repeat";
 import { readRepeats, Repeats } from "./repeatStore";
 import { currenciesOf, daysOf, type Entry, firstDay, isPeriod, PERIODS, type StatementPeriod, statementOf, type StatementSheet, statementText } from "./statement";
-import { change, clients, type Draft, invoice, read, refuse, type Undoable } from "./store";
+import { change, clients, type Draft, invoice, read, refuse, type Undoable, usualOf } from "./store";
 import { sumsOf } from "./sums";
 import { plainWriter } from "./words";
 import type { ClientOut, Did, Undo } from "./worker";
@@ -63,6 +63,13 @@ export function unkeep(d: Draft, { was, now }: NonNullable<Undoable["kept"]>): v
   if (nameKey(was.name) !== nameKey(is.name) && d.clients.some((c) => c !== is && nameKey(c.name) === nameKey(was.name))) throw refuse(`${was.name} is another client now, so this can no longer be taken back.`, "conflict");
   const { before: _before, ...rest } = is;
   d.clients = d.clients.map((c) => (c === is ? { ...rest, ...partyOf(was), ...(was.before ? { before: was.before } : {}) } : c));
+}
+
+/** What a change left for the next invoice goes with it: a client's details and the usual tax are as they were, where nothing came after it. */
+export function unlast(d: Draft, { clients, usual }: NonNullable<Undoable["last"]>): void {
+  const now = (a: object, b: object): boolean => JSON.stringify(a) === JSON.stringify(b);
+  d.clients = d.clients.map((c) => clients.find((x) => x.now.id === c.id && now(x.now, c))?.was ?? c);
+  if (usual && now(usualOf(d.book), usual.now)) Object.assign(d.book, usual.was);
 }
 
 type Dated = { client: string; date: string };

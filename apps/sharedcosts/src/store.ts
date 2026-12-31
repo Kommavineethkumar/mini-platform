@@ -7,7 +7,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
 import { isDay, monthOf, MONTHS } from "./days";
-import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, type GroupPart, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
+import { andWords, type Cost, ENTRIES_MAX, type Entry, find, freeName, type Group, type GroupPart, isPayment, newestFirst, PEOPLE_MAX, type Person, readEntry, readGroup, readMonth, readPeople, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
 import { changesFrom, LIST_ROOM, roomOf, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
@@ -132,7 +132,9 @@ async function keepMine(ctx: WorkerCtx, id: string, before: Whole, after: Whole)
 /** Forgets shares of costs that a teammate deleted, once they are out of Spending. */
 export const forget = (ctx: WorkerCtx, id: string, costs: ReadonlySet<string>): Promise<void> => changeMine(ctx, id, (m) => ({ ...m, spent: new Map([...m.spent].filter(([k]) => !costs.has(k))) }));
 
-interface Trashed { at: number; entry: Entry }
+interface Trashed { at: number; entry: Entry; /** The currency its amounts are in, when the group has another one since. */ currency?: string; /** Those in it who were removed from the group since. */ people?: Person[] }
+/** Everyone whom an entry names. */
+export const inside = (e: Entry): string[] => (isPayment(e) ? [e.from, e.to] : [...[...e.paid, ...e.of].map(([p]) => p), ...(e.items?.flatMap((i) => i.for) ?? [])]);
 
 /** A group with all its entries, as read, and what a change makes of it. */
 export class Draft {
@@ -167,8 +169,9 @@ export class Draft {
       if (!group.team.unread) this.orphans.push(...[...mine.spent.keys()].filter((id) => !all.has(id)));
     }
     const items = (before[trashKey(group.id)] as { items?: unknown } | undefined)?.items;
-    this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown } | null) => { const entry = readEntry(t?.entry, group.people); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry }] : []; });
-    this.oddTrash = (Array.isArray(items) ? items : []).filter((t: { at?: unknown; entry?: unknown } | null) => typeof t?.at === "number" && t.at > now - KEEP_MS && !readEntry(t.entry, group.people));
+    const read = new Set<unknown>();
+    this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown; currency?: unknown; people?: unknown } | null) => { const gone = readPeople(t?.people).filter((p) => !group.people.some((x) => x.id === p.id)), entry = readEntry(t?.entry, [...group.people, ...gone]); if (entry) read.add(t); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry, ...(typeof t.currency === "string" ? { currency: t.currency } : {}), ...(gone.length ? { people: gone } : {}) }] : []; });
+    this.oddTrash = (Array.isArray(items) ? items : []).filter((t: { at?: unknown; entry?: unknown } | null) => typeof t?.at === "number" && t.at > now - KEEP_MS && !read.has(t));
   }
 
   get lostMine(): boolean { return lostMine(this.before[mineKey(this.group.id)]); }
@@ -214,8 +217,14 @@ export class Draft {
   }
   bin(e: Entry): void { this.trash.unshift({ at: this.now, entry: e }); this.trash.splice(TRASH_MAX); }
   unbin(id: string): Entry {
-    const i = this.entries.some((e) => e.id === id) ? -1 : this.trash.findIndex((t) => t.entry.id === id), [t] = i < 0 ? [] : this.trash.splice(i, 1);
+    const i = this.entries.some((e) => e.id === id) ? -1 : this.trash.findIndex((t) => t.entry.id === id), t = this.trash[i], { name, currency } = this.group;
     if (!t) throw refuse("That entry can no longer be brought back.", "not_found");
+    // 1,200 yen are not 1,200 dollars.
+    if (t.currency && t.currency !== currency) throw refuse(`That was written down in ${t.currency}, and “${name}” is in ${currency} now. Change its currency back to ${t.currency} first.`, "conflict");
+    if (this.group.people.length + (t.people?.length ?? 0) > PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people, and this brings back ${andWords((t.people ?? []).map((p) => p.name))}.`, "conflict");
+    this.trash.splice(i, 1);
+    // Without them it would not add up, so they are back in the group as well.
+    for (const { me: _me, ...p } of t.people ?? []) this.group = { ...this.group, people: [...this.group.people, { ...p, name: freeName(p.name, this.group.people.map((x) => x.name)) }] };
     return t.entry;
   }
 
@@ -231,6 +240,9 @@ export class Draft {
     }
     this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: lost && was ? was.sums : sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
     entries[groupKey(id)] = { v: 1, ...this.group, ...Object.fromEntries(this.lostParts.map((p) => [p, (this.stored as Values)[p]])) };
+    if (was && was.currency !== this.group.currency) for (const t of this.trash) t.currency ??= was.currency;
+    const out = was?.people.filter((p) => !this.group.people.some((x) => x.id === p.id)) ?? [];
+    if (out.length) for (const t of this.trash) { const its = new Set(inside(t.entry)), people = out.filter((p) => its.has(p.id) && !t.people?.some((x) => x.id === p.id)); if (people.length) t.people = [...(t.people ?? []), ...people]; }
     const items = this.trashed();
     if (items.length) entries[trashKey(id)] = { v: 1, items };
     else if (this.trashToo()) deleteKeys.push(trashKey(id));

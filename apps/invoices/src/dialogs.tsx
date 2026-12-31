@@ -10,7 +10,7 @@ import { moveRows } from "./InvoiceList";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { invoicesWord, MONTH_END } from "./words";
 import type { SetupInput, SetupOut, YearOut } from "./worker";
-import type { YearBy } from "./year";
+import { QUARTERS, type YearBy } from "./year";
 
 /** Runs the change of a dialog: a problem stays in it, beside what was typed. */
 export function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
@@ -138,15 +138,18 @@ export function ClientsDialog({ setup, desk, onOpen, onClose }: { setup: SetupOu
 
 // ------------------------------------------------------------------ a year
 
+/** "2026", "January to March 2026" */
+const span = (y: Pick<YearOut, "year" | "quarter">): string => (y.quarter ? `${QUARTERS[y.quarter - 1]} ${y.year}` : String(y.year));
+
 export function YearDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
-  const [year, setYear] = useState<number | undefined>(undefined), [by, setBy] = useState<YearBy>("invoiced"), [got, setGot] = useState<YearOut | null>(null), [unread, setUnread] = useState(""), { error, run } = useWork();
+  const [year, setYear] = useState<number | undefined>(undefined), [quarter, setQuarter] = useState(0), [by, setBy] = useState<YearBy>("invoiced"), [got, setGot] = useState<YearOut | null>(null), [unread, setUnread] = useState(""), { error, run } = useWork();
   useEffect(() => {
     let live = true;
-    api.call("invoices.year.v1", { ...(year ? { year } : {}), by }).then((r) => { if (live) { setGot(r); setUnread(""); } }, (e: unknown) => { if (live) setUnread(messageOf(e)); });
+    api.call("invoices.year.v1", { ...(year ? { year } : {}), ...(quarter ? { quarter } : {}), by }).then((r) => { if (live) { setGot(r); setUnread(""); } }, (e: unknown) => { if (live) setUnread(messageOf(e)); });
     return () => { live = false; };
-  }, [year, by]);
+  }, [year, quarter, by]);
   const save = (): void => run(async () => {
-    const { file } = await api.call("invoices.year.v1", { ...(got ? { year: got.year } : {}), by, file: true });
+    const { file } = await api.call("invoices.year.v1", { ...(got ? { year: got.year } : {}), ...(quarter ? { quarter } : {}), by, file: true });
     if (!file || !saveFile(file.name, file.text, "text/csv;charset=utf-8")) throw new Error("The file could not be saved from this window.");
     onClose();
     desk.say(`Saved ${file.name}.`);
@@ -158,10 +161,11 @@ export function YearDialog({ desk, onClose }: { desk: Desk; onClose: () => void 
         <ErrorNote error={error || unread} />
         <div class="year-pick">
           <Select label="Year" value={String(got?.year ?? "")} onChange={(v) => setYear(Number(v))} options={(got?.years ?? []).map((y) => ({ value: String(y), label: String(y) }))} width={textPx(110)} />
+          <Select label="Part of it" value={String(quarter)} onChange={(v) => setQuarter(Number(v))} options={["The whole year", ...QUARTERS].map((label, i) => ({ value: String(i), label }))} width={textPx(210)} />
           <Segmented kind="choice" label="What counts" value={by} onChange={setBy} items={[{ value: "invoiced", label: "By invoice date" }, { value: "paid", label: "By payment date" }]} />
         </div>
         <div class="year" aria-live="polite">
-          {got && !got.count && <p class="muted">{by === "paid" ? `Nothing was paid in ${got.year}.` : `No invoices are from ${got.year}.`}</p>}
+          {got && !got.count && <p class="muted">{by === "paid" ? `Nothing was paid ${got.quarter ? "from" : "in"} ${span(got)}.` : `No invoices are from ${span(got)}.`}</p>}
           {got?.totals.map((t) => {
             const money = (n: number): string => w.full(minorOf(n, t.currency), t.currency);
             return (

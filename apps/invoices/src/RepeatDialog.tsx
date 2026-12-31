@@ -21,7 +21,7 @@ export function RepeatDialog({ of, usual, onSaved, onClose }: { of: InvoiceOut; 
   }
   const day = chosen ? undefined : dayIn(of.date), step = rhythmOf(t, day), texts = [...of.lines.map((l) => l.what), of.note], period = wrongIn(t) ? null : periodIn(texts, step, of.date);
   /** A line that names the month of this invoice, as it would read on the next one. */
-  const moved = period && texts.map((x) => { const words = following(x, periodOf({ ...step, period }, of.date)); return words === x ? "" : filled(words, { ...step, period }, t.first); }).find(Boolean);
+  const words = period && texts.map((x) => { const its = following(x, periodOf({ ...step, period }, of.date)); return its === x ? "" : its; }).find(Boolean), moved = words && filled(words, { ...step, period }, t.first);
   async function save(): Promise<void> {
     const bad = wrongIn(t);
     if (bad || busy) { setWrong(bad); return; }
@@ -36,7 +36,7 @@ export function RepeatDialog({ of, usual, onSaved, onClose }: { of: InvoiceOut; 
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote error={error} />
         <RhythmFields value={t} onChange={put} today={today} day={day} firstLabel="First date" wrong={wrong} isNew />
-        {moved && <Checkbox checked={follow} onChange={setFollow} label="Keep the month in the text up to date" sub={`The next one says “${moved}”.`} />}
+        {moved && <Checkbox checked={follow} onChange={setFollow} label={`Keep the ${!/\{(month|quarter|dates)\}/.test(words) ? "year" : "month"} in the text up to date`} sub={`The next one says “${moved}”.`} />}
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

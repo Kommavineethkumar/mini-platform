@@ -3316,6 +3316,10 @@
           "paid": {
             "type": "boolean",
             "description": "false takes the mark away; it needs the date"
+          },
+          "paidOn": {
+            "type": "string",
+            "description": "The day they really paid it, YYYY-MM-DD, when they say it was not today. It can not be a day to come"
           }
         }
       },

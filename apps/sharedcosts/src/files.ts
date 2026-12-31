@@ -294,10 +294,11 @@ function ownCost(row: Row, own: NonNullable<Row["own"]>, base: Pick<Bare, "date"
     if (only) shares = { ...shares, paid: [[only[0], amount]] };
   }
   const order = (all: readonly Share[]): Share[] => group.people.flatMap((p) => all.filter(([id]) => id === p.id));
-  const cost: Bare = { ...base, amount, paid: order(shares.paid), split: shares.split, of: order(shares.of), ...(shares.items ? { items: shares.items } : {}), ...(other ? { other } : {}) };
-  const { monthly, category } = shares;
-  const whole = readEntry({ ...cost, id: "x", at: 0 }, group.people);
-  if (!whole || isPayment(whole) || !does(whole, group, nets)) return null;
+  const { monthly, category } = shares, same: Bare = { ...base, amount, paid: shares.paid, split: shares.split, of: shares.of, ...(shares.items ? { items: shares.items } : {}), ...(other ? { other } : {}) };
+  // Who takes a cent left over goes by the order of the people. In somebody else's file that is another one than here, and then it stays the file's.
+  const cost = [{ ...same, paid: order(same.paid), of: order(same.of) }, same].find((c) => { const e = readEntry({ ...c, id: "x", at: 0 }, group.people); return e && does(e, group, nets); });
+  const whole = cost && readEntry({ ...cost, id: "x", at: 0 }, group.people);
+  if (!whole || isPayment(whole)) return null;
   const { items: _items, ...plain } = cost;
   return { ...plain, ...(whole.items ? { items: whole.items } : {}), ...(monthly && Number.isInteger(monthly) && monthly >= 1 && monthly <= 31 ? { monthly } : {}), ...(category ? { category } : {}) };
 }

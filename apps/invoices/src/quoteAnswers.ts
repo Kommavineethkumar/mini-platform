@@ -14,6 +14,8 @@ export interface QuoteRowOut {
   sentOn?: string; answeredOn?: string; reason?: string; /** Days after its last one that it was accepted. */ daysLate?: number; replacedBy?: Link;
   /** The invoice that was made from it. */
   invoice?: Link;
+  /** That invoice was cancelled, so nothing is owed for the quote. */
+  invoiceCancelled?: true;
   /** The number of the invoice that was made from it and deleted since. */
   invoiceDeleted?: string;
 }
@@ -25,11 +27,11 @@ export interface QuoteOut extends QuoteRowOut, Pick<InvoiceOut, Shared> {
 }
 
 export function quoteRowOut(q: QuoteRow, invoices: readonly Row[], today: string): QuoteRowOut {
-  const { beforeTax, taxes, total } = rowOut({ ...q, due: q.until, payments: [], over: undefined }, today), late = lateBy(q), invoice = invoiceFrom(q, invoices);
+  const { beforeTax, taxes, total } = rowOut({ ...q, due: q.until, payments: [], over: undefined }, today), late = lateBy(q), invoice = invoiceFrom(q, invoices), over = invoice && invoices.find((r) => r.id === invoice.id)?.over;
   return {
     id: q.id, number: q.number, client: q.client, date: q.date, until: q.until, currency: q.currency, beforeTax, taxes, total, state: quoteState(q, today), stands: quoteStands(q, today),
     ...(q.sent ? { sentOn: q.sent } : {}), ...(q.answer ? { answeredOn: q.answer.on } : {}), ...(q.answer?.why ? { reason: q.answer.why } : {}), ...(late ? { daysLate: late } : {}), ...(q.over ? { replacedBy: q.over.by } : {}),
-    ...(invoice ? { invoice } : q.became ? { invoiceDeleted: q.became.number } : {}),
+    ...(invoice ? { invoice, ...(over && !over.by ? { invoiceCancelled: true as const } : {}) } : q.became ? { invoiceDeleted: q.became.number } : {}),
   };
 }
 

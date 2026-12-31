@@ -107,6 +107,16 @@ describe("a bill in one line", () => {
     expect(bill("Gym 40 dec")).toMatchObject({ amount: 40 });
     expect(bill("Netflix 5 jan 15")).toMatchObject({ name: "Netflix", amount: 15, next: "2027-01-05" });
   });
+  it("knows what comes twice a year, every few years, and every other Friday", () => {
+    for (const s of ["Insurance 300 semi-annual", "Insurance 300 semiannually", "Insurance 300 bi-annually", "Insurance 300 twice a year", "Insurance 300 2 times a year"]) expect(bill(s), s).toMatchObject({ name: "Insurance", amount: 300, howOften: "6 month" });
+    expect(bill("Filter 20 every five years")).toMatchObject({ name: "Filter", howOften: "5 year" });
+    expect(bill("Water 12 every 2nd month on the 30th")).toMatchObject({ name: "Water", amount: 12, howOften: "2 month", next: "2026-12-30" });
+    expect(bill("Cleaner 40 every other friday")).toMatchObject({ name: "Cleaner", howOften: "2 week", next: "2026-12-25" });
+  });
+  it("does not take what is paid several times a month for once a month", () => {
+    for (const s of ["Loan 50 twice a month", "Loan 50 semi-monthly on the 1st", "Milk 5 bimonthly", "Gym 9 3 times a week", "Rent 900 on the 1st and 15th", "Milk 2 every monday and friday"]) expect(help(s), s).toBe("Write a line for each payment, like “Music 11 monthly on the 5th”, or say how often in other words, like “every 2 months”.");
+    expect(bill("News 4 biweekly")).toMatchObject({ howOften: "2 week" });
+  });
   it("asks for an amount it could only take a part of", () => {
     for (const s of ["Rent 2 lakh", "Rent ₹1.5 lakh", "Flat 2.5 cr a year", "Rent 50 k", "Rent 50k", "Rent 5 thousand"]) expect(help(s, INR), s).toBe("Write the whole amount in figures, like 150000.");
     for (const s of ["Miete 1 234,56", "Miete € 1 234", "Miete €1 234.50 monthly", "Miete 1 234.50"]) expect(help(s, EUR), s).toBe("Write the amount without spaces, like 1234.50.");

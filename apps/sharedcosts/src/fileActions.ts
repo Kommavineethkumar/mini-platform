@@ -6,7 +6,7 @@ import { dayInWords, dayOf } from "./days";
 import { andWords, type Entry, type Group, GROUP_NAME_MAX, isPayment, NO_SUMS, type Person, worthOf } from "./group";
 import { type CostsFile, CSV_CHARS_MAX, groupNameOf, guessMe, matchPeople, planCosts, readCostsFile, REASONS, tooLong } from "./files";
 import { plainMoney } from "./money";
-import { change, createWith, type Draft, getMany, listGroups, myName, open, refuse } from "./store";
+import { change, createWith, type Draft, getMany, inside, listGroups, myName, open, refuse } from "./store";
 import { takeAway, WORDS } from "./spending";
 import type { Undo } from "./worker";
 import { countWord, paidWords, titleOf } from "./words";
@@ -164,7 +164,7 @@ export function fileActions(random: () => string) {
           return () => ({ removed: gone.length, deletedGroup: d.group.id, message: `Took back the group ${d.group.name} with ${entriesWord(gone)}.` });
         }
         d.takeAll(new Set(gone.map((e) => e.id)));
-        const used = new Set([...d.entries, ...d.trash.map((t) => t.entry)].flatMap((e) => (isPayment(e) ? [e.from, e.to] : [...e.paid, ...e.of].map(([p]) => p))));
+        const used = new Set([...d.entries, ...d.trash.map((t) => t.entry)].flatMap(inside));
         const people = d.group.people.filter((p) => used.has(p.id) || !file.people.includes(p.id));
         if (people.length >= 2) d.group = { ...d.group, people };
         return () => ({ removed: gone.length, message: `Took back ${entriesWord(gone)} from ${d.group.name}.${left}` });

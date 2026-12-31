@@ -315,6 +315,17 @@ describe("the list", () => {
     await press("Save");
     expect((await host.run<{ payments: unknown[] }>(worker, "bills.bill.v1", { name: "Rent" })).payments[0]).toEqual({ date: "2026-12-20", amount: 24_000, estimated: false, paid: true, paidOn: "2026-12-24" });
   });
+  it("takes the day a payment was really paid, never one to come", async () => {
+    await mount();
+    await press("Rent"); await press("Change the payment of 20 December 2026");
+    expect(document.querySelector('[aria-label="Paid on"]') ?? [...document.querySelectorAll("label")].find((l) => l.textContent === "Paid on")).toBeFalsy();
+    await act(async () => { document.querySelector<HTMLElement>('[role="switch"][aria-label="Paid"]')?.click(); });
+    await type("Paid on", "2026-12-28"); await press("Save");
+    expect(document.body.textContent).toContain("This day is still to come.");
+    await type("Paid on", "2026-12-21"); await press("Save");
+    expect((await host.run<{ payments: unknown[] }>(worker, "bills.bill.v1", { name: "Rent" })).payments[0]).toMatchObject({ date: "2026-12-20", paid: true, paidOn: "2026-12-21" });
+    expect(document.body.textContent).toContain("Paid 21 Dec");
+  });
   it("deletes with a way back", async () => {
     await mount();
     await press("Music"); await press("More for Music"); await press("Delete");
