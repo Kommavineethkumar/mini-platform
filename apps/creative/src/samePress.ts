@@ -3,11 +3,11 @@
 // a message about a change that is exactly what its person wanted. Each write asks here first, and again when it is refused.
 import { CollabConflictError } from "@mini/sdk";
 import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
-import { breakoutOn, type Breakout } from "./breakout";
+import type { Breakout } from "./breakout";
 import { gameDone, gameShown, type Game } from "./games";
 import type { Guide } from "./guide";
 import type { Item, Person } from "./model";
-import { roundOn, type Round } from "./round";
+import type { Round } from "./round";
 import type { Warmup } from "./warmup";
 
 /** Null: go on. "": it is so already, and there is nothing to say. Words: what a teammate did first, so this press did
@@ -21,18 +21,20 @@ export const SAME_PRESS_MS = 800;
 
 const first = (now: { by: { id: string; name: string } }, me: string, words: string): string => (now.by.id === me ? "" : `${now.by.name} ${words}`);
 
+/** Whether theirs is on. It may have begun a moment after this press, and still have come first. */
+const running = (now: { starts: number; ends: number }, at: number): boolean => now.starts <= at + NEAR_MS && at < now.ends;
 /** Whether an end asked for at `at` is there already. */
 const ended = (now: number, next: number, at: number, refused: boolean): boolean => next <= at + NEAR_MS && now <= (refused ? next + NEAR_MS : at);
 
 export const roundAlready = (next: Round, me: string, at: number): Already => (now, refused) => {
   if (now?.t !== "round") return null;
   if (now.starts === next.starts) return ended(now.ends, next.ends, at, refused) ? "" : null;
-  return roundOn(now, at) ? first(now, me, "started a writing round just before you, so yours was not started.") : null;
+  return running(now, at) ? first(now, me, "started a writing round just before you, so yours was not started.") : null;
 };
 export const tablesAlready = (next: Breakout, me: string, at: number): Already => (now, refused) => {
   if (now?.t !== "breakout") return null;
   if (now.starts === next.starts) return ended(now.ends, next.ends, at, refused) ? "" : null;
-  return breakoutOn(now, at) ? first(now, me, "started breakout groups just before you, so yours were not started.") : null;
+  return running(now, at) ? first(now, me, "started breakout groups just before you, so yours were not started.") : null;
 };
 /** `live`: whether the warm-up the room has is still on. */
 export const warmAlready = (next: Warmup, me: string, at: number): Already => (now, refused) => {

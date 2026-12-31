@@ -257,7 +257,7 @@ describe("keyboard on cards", () => {
     expect(room.batch).not.toHaveBeenCalled();
     await key(card("First idea"), k);
     await act(async () => { await Promise.resolve(); });
-    expect(room.batch).toHaveBeenCalledExactlyOnceWith([{ op: "del", id: "a1" }]);
+    expect(room.batch).toHaveBeenCalledExactlyOnceWith([{ op: "del", id: "a1", seen: true }]);
     expect(root.querySelector(".creative-undo")?.textContent).toContain("Card deleted");
     expect(document.activeElement).toBe(card("Second idea"));
   });

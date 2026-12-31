@@ -17,6 +17,8 @@ describe("a writing round", () => {
     expect(roundAlready(mine, "me", T + 400)(newRound(3, me, T), false)).toBe("");
     expect(roundAlready(mine, "me", T + 400)(finished(theirs, asha, T + 300), false)).toBeNull();
     expect(roundAlready(mine, "me", T + 400)(undefined, false)).toBeNull();
+    // Pressed a blink later than this one, and at the Portal first.
+    expect(roundAlready(mine, "me", T + 400)(newRound(3, asha, T + 405), true)).toContain("Asha started");
   });
   it("finished by two people is finished, and one that still runs can be finished to its last second", () => {
     const r = newRound(3, asha, T), end = T + 60_000, mine = finished(r, me, end);
