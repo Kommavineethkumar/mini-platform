@@ -67,6 +67,7 @@ describe("what another app hands over", () => {
   it("takes a list whole, else the lines with a price, else the name", () => {
     expect(sent({ title: "Acme", text: "Agreed with Mara on Friday.\nLogo design: 400\nFlyers 3 x 80" })).toEqual(["Logo design | 1 | 400", "Flyers | 3 | 80"]);
     expect(sent({ title: "Acme", text: "- Logo design: 400\n- Two rounds of changes" })).toEqual(["Logo design | 1 | 400", "Two rounds of changes | 1 | "]);
+    expect(sent({ title: "Acme", text: "Agreed with Mara.\nLogo design: 400\nDiscount: -50" })).toEqual(["Logo design | 1 | 400", "Discount: -50 | 1 | "]);
     expect(sent({ title: "Acme", text: "- Logo design\n- Two flyers" })).toEqual(["Logo design | 1 | ", "Two flyers | 1 | "]);
     expect(sent({ title: "Workshop with Acme", text: "Tuesday, December 29, 2026, 2 – 4 PM\n\n- Bring the slides\n- Room 4" })).toEqual(["Workshop with Acme | 1 | "]);
     expect(sent({ text: "Logo design for the new shop" })).toEqual(["Logo design for the new shop | 1 | "]);

@@ -43,7 +43,10 @@ const isBullet = (line: string): boolean => /^\s*(?:[-*+•]|\d{1,3}[.)])\s+\S/.
 const hasWords = (s: string): boolean => /\p{L}/u.test(s);
 const words = (s: string): string => s.replace(/\s+/g, " ").replace(/^[\s,;:|–—-]+|[\s,;:|(–—-]+$/g, "").slice(0, WHAT_MAX);
 
-export function readPasted(text: string, code: string): PastedLine[] {
+export const readPasted = (text: string, code: string): PastedLine[] => readAll(text, code).map((f) => f.line);
+
+/** `less`: it takes something off, so it has no price that can be read, and is still no idle word. */
+function readAll(text: string, code: string): { line: PastedLine; less: boolean }[] {
   /** The amount as it goes in the box, or null when it is no number. One in another currency keeps its sign, and the box then says so. */
   const amount = (raw: string | undefined): string | null => {
     const t = raw?.trim().replace(/\/-$/, "").replace(/[\u00a0\u202f]/g, " ");
@@ -79,10 +82,10 @@ export function readPasted(text: string, code: string): PastedLine[] {
     if (priced && !YEAR.test(priced[2] ?? "") && amount(priced[2] ?? priced[3]) !== null) return line(priced[1] ?? "", amount(priced[2] ?? priced[3]));
     return line(s, null);
   }
-  const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => ({ table: raw.includes("\t") && !raw.split("\t").some((c) => LESS_CELL.test(c.trim())), line: one(raw) }));
+  const found = text.slice(0, TEXT_MAX).split(/\r?\n/).filter((l) => l.trim()).map((raw) => { const table = raw.includes("\t"); return { table, less: table ? raw.split("\t").some((c) => LESS_CELL.test(c.trim())) : LESS.test(bare(raw)), line: one(raw) }; });
   const some = found.some((f) => f.line?.price);
   // A sum under the lines, and the names over the columns, are no work of their own.
-  return found.flatMap(({ table, line: l }) => (!l || isSum(l.what) || (some && table && !l.price && l.quantity === "1") ? [] : [l])).slice(0, LINES_MAX);
+  return found.flatMap(({ table, less, line: l }) => (!l || isSum(l.what) || (some && table && !less && !l.price && l.quantity === "1") ? [] : [{ line: l, less }])).slice(0, LINES_MAX);
 }
 
 /** Whether what is pasted into one box is meant for several: more than one line, or a row of a table. */
@@ -92,7 +95,7 @@ export const isSeveral = (text: string): boolean => text.includes("\t") || text.
 export function sentLines(params: unknown, code: string): PastedLine[] | null {
   const { intent, data } = (params ?? {}) as { intent?: unknown; data?: { text?: unknown; title?: unknown } | null };
   if (intent !== "share.text" || typeof data?.text !== "string") return null;
-  const title = typeof data.title === "string" ? words(data.title) : "", text = data.text.slice(0, TEXT_MAX), all = readPasted(text, code), priced = all.filter((l) => l.price);
+  const title = typeof data.title === "string" ? words(data.title) : "", text = data.text.slice(0, TEXT_MAX), found = readAll(text, code), all = found.map((f) => f.line), priced = found.some((f) => f.line.price) ? found.filter((f) => f.line.price || f.less).map((f) => f.line) : [];
   // A list by itself is what was done, the lines without a price too. An event's own words begin with when it is, so there the name says it.
   if (isBullet(text.trimStart())) return all;
   if (priced.length) return priced;
