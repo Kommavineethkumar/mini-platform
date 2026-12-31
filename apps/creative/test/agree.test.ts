@@ -24,6 +24,15 @@ describe("agree together", () => {
     expect(a.agreed).toEqual([cy, ben]);
   });
 
+  it("starts with nobody when a card is put on the table again, whatever was left from the last time and whatever the clocks say", () => {
+    const at = <T extends Entry<Item>>(e: T, taken: number, more = {}): Entry<Item> => ({ ...e, at: taken, ...more });
+    const again = [at(card("c1", "Lunch"), 1), at(call("c1", 900), 500), at(agree("c1", ben, 20), 400), at(agree("c1", cy, 30), 600)];
+    // Cy's computer is far behind, and still agreed after the card came back.
+    expect(agreementOf(again).agreed).toEqual([cy]);
+    // One that is still on its way counts for its own person.
+    expect(agreementOf([...again, at(agree("c1", dee, 40), 100, { pending: true })]).agreed).toEqual([cy, dee]);
+  });
+
   it("has nothing on the table once its card is gone or decided, and forgets decisions on deleted cards", () => {
     expect(agreementOf([card("c1", "Lunch"), call("c2")]).call).toBeNull();
     const a = agreementOf([card("c1", "Lunch"), call("c1"), sealed("c1", [ben]), sealed("gone", [ben])]);
