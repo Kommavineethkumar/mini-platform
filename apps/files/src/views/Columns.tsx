@@ -69,7 +69,8 @@ function Column({ host, folder, chosen, last }: { host: ColumnsHost; folder: str
           return <button type="button" key={row.path} data-flip-key={row.path === chosen ? undefined : row.path} {...(row.blocked || row.path === chosen ? undefined : host.drag(row.path))} {...into} class={`file-row${row.path === chosen ? " on-way" : ""}${row.blocked ? " blocked" : ""}${into?.class ? " add-over" : ""}`} aria-current={row.path === chosen ? "true" : undefined} disabled={row.blocked} title={row.blocked ? row.blockReason : row.name}
             onClick={() => { if (dir) host.enter(row.path); else host.file(row.path); }}>
             <span class={`ficon tone-${row.blocked ? "blocked" : fileTone(row)}`} aria-hidden="true"><Icon name={row.blocked ? "lock" : fileIcon(row)} size={14} />{dir && host.sign(row.path)}</span>
-            <bdi class="views-name"><span>{head}</span>{tail && <span>{tail}</span>}</bdi>{dir && host.signWords(row.path)}{host.marks(row)}
+            {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: a label counts in the name of the button around it, and two parts would be read as two words */}
+            <bdi class="views-name" aria-label={tail ? row.name : undefined}><span>{head}</span>{tail && <span>{tail}</span>}</bdi>{dir && host.signWords(row.path)}{host.marks(row)}
             {dir && <span class="views-more" aria-hidden="true"><Icon name="right" size={12} /></span>}
           </button>;
         })])}

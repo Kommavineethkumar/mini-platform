@@ -114,8 +114,9 @@ export function Part({ id, title, note, action, children, wide }: { id: string; 
 }
 /** A name whose end stays in sight when it is too long. */
 export function Name({ path }: { path: string }) {
-  const [head, tail] = splitName(leafOf(path) || "Workspace");
-  return <bdi class="start-name"><span>{head}</span>{tail && <span>{tail}</span>}</bdi>;
+  const name = leafOf(path) || "Workspace", [head, tail] = splitName(name);
+  // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a label counts in the name of the button around it, and two parts would be read as two words
+  return <bdi class="start-name" aria-label={tail ? name : undefined}><span>{head}</span>{tail && <span>{tail}</span>}</bdi>;
 }
 /** One line for a file or a folder: what it is, its name, and what is said about it. */
 export function FileLine({ path, kind = "file", words, end, lead, onOpen, title, fact }: { path: string; fact?: Fact; kind?: "dir" | "file"; words?: ComponentChildren; end?: ComponentChildren; lead?: ComponentChildren; onOpen: () => void; title?: string }) {
