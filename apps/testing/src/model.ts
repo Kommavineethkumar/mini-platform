@@ -326,7 +326,7 @@ export class Tests {
     this.keepOrder();
   }
   removeSet(id: string): void {
-    const i = this.state.sets.findIndex((s) => s.id === id), c = this.state.sets[i], book = this.state.books[id] ?? EMPTY_BOOK;
+    const i = this.state.sets.findIndex((s) => s.id === id), c = this.state.sets[i], book = this.state.books[id] ?? EMPTY_BOOK, watch = this.state.watches[id];
     if (!c) return;
     const rest = this.state.sets.filter((s) => s.id !== id), next = rest[Math.min(i, rest.length - 1)];
     clearTimeout(this.dirty.get(id) || undefined);
@@ -335,7 +335,7 @@ export class Tests {
     this.gone.add(id);
     this.put({ sets: rest, ...(this.state.set === id ? { set: next?.id, request: next?.requests[0]?.id, view: "request" as const } : {}) });
     this.keepOrder();
-    if (this.state.watches[id]) void this.watching.turnOff(id);
+    const off = watch ? this.watching.turnOff(id) : undefined;
     void dropCollection(this.host.cap, id).catch(() => {});
     this.say(`Deleted “${c.name}”`, () => {
       this.gone.delete(id);
@@ -345,6 +345,7 @@ export class Tests {
       const tabled = this.state.tables[id];
       if (tabled) void saveTable(this.host.cap, id, tabled).catch(() => {});
       if (this.state.pretends[id]) void savePretend(this.host.cap, id, this.pretend.of(id)).catch(() => {});
+      if (watch) void off?.then(() => this.watching.back(id, watch));
       if (book.runs.length || Object.keys(book.last).length) void changeBook(this.host.cap, c, () => book).catch(() => {});
     });
   }
