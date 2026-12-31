@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { BotTrigger, BotTriggerOutput, Conversation } from "../src/core/types";
 import { Responsibilities } from "../src/ui/BotStudio";
+import { hintSays } from "../src/ui/bot";
 import { firedWords } from "../src/ui/bots/firedWords";
 import { useCtl } from "../src/ui/common";
 import type { Controller } from "../src/ui/controller";
@@ -197,4 +198,19 @@ it("pauses and resumes them at once, also one whose time has no row, and tells t
   await v.press("Resume: Bills");
   expect(await v.on("trg_2")).toBe(true);
   expect(v.el.textContent).toContain("1 of 2 on");
+});
+
+it("does not say that a bot has no schedule when Recipes keeps one for it", async () => {
+  const v = await automation();
+  expect(v.card().textContent).toContain("No schedules yet");
+  const list = [{ id: "rt_1", label: "Scout", enabled: true, describe: "Weekdays at 09:00" }];
+  await act(() => v.c.set({ routines: { convId: v.scout, loading: false, available: true, list } }));
+  expect(v.card().textContent).toContain("1 schedule, kept in Recipes");
+  expect(v.card().textContent).not.toContain("No schedules yet");
+  await act(() => v.c.set({ routines: { convId: "conv_other", loading: false, available: true, list } }));
+  expect(v.card().textContent).toContain("No schedules yet");
+});
+
+it("says a time kept in minutes the way a person does", () => {
+  expect(["every 120 minutes", "every 60 minutes", "Every 2880 minutes", "Every 90 minutes", "Weekdays at 09:00", undefined].map(hintSays)).toEqual(["Every 2 hours", "Every hour", "Every 2 days", "Every 90 minutes", "Weekdays at 09:00", undefined]);
 });

@@ -13,7 +13,7 @@ import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
 import { nextRunAt } from "./bots/roster";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone } from "./bot";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botExtras, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, stampText, whenText, withConfig, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, hintSays } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -451,7 +451,7 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
         <span class="bd-text">
           <span class="bd-t">{t.label}</span>
           <span class="bd-s">{[
-            t.eventTopic ? `topic ${t.eventTopic}` : "", t.scheduleHint ?? "", t.timeZone ?? "",
+            t.eventTopic ? `topic ${t.eventTopic}` : "", hintSays(t.scheduleHint) ?? "", t.timeZone ?? "",
             t.filter ? `when ${Object.entries(t.filter).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",
             t.stopCondition ? `stops when: ${t.stopCondition}` : "",
             `missed: ${t.missedPolicy === "skip" ? "skip" : t.missedPolicy === "each" ? `run each (up to ${t.missedCap ?? 10})` : "run once"}`, `over limit: ${t.limitPolicy === "skip" ? "skip" : "wait"}`,
@@ -527,8 +527,10 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
 }
 
 /** The schedules a bot keeps (the builder above adds them): when each next runs, and the ways to change, stop and delete it. */
-function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
+function SchedulesCard({ c, s, conv, list, busy, edit }: { c: Controller; s: UiState; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
+  // The builder gives a new one to Recipes where it is installed: "none yet" would deny what was just created.
+  const inRecipes = s.routines?.convId === conv.id ? s.routines.list.length : 0;
   const card = useRef<HTMLElement>(null);
   useListMotion(card, schedules.map((t) => t.id));
   return (
@@ -536,7 +538,9 @@ function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Con
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <EmptyPanel size="compact" icon={null} title="No schedules yet" body={<>Create one so {conv.title} checks in on its own.</>} />}
+        : inRecipes
+          ? <EmptyPanel size="compact" icon={null} title={inRecipes === 1 ? "1 schedule, kept in Recipes" : `${inRecipes} schedules, kept in Recipes`} body={<>Run, pause or resume {inRecipes === 1 ? "it" : "them"} under Responsibilities.</>} />
+          : <EmptyPanel size="compact" icon={null} title="No schedules yet" body={<>Create one so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -741,7 +745,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
     <div ref={root} class="bot-studio">
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
-        <SchedulesCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        <SchedulesCard c={c} s={s} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
         <WakeupsCard c={c} conv={conv} />
         {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
           <section class="bs-card" aria-label="Responsibilities">
@@ -1519,7 +1523,7 @@ function OwnDuty({ c, conv, t, change }: { c: Controller; conv: Conversation; t:
         <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
         <span class="bd-text">
           <span class="bd-t">{t.prompt?.trim() || t.label}</span>
-          <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Paused"}</span>
+          <span class="bd-s">{t.enabled ? [hintSays(t.scheduleHint), next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Paused"}</span>
         </span>
         <span class="bd-acts">
           {t.enabled && <Button size="sm" kind="ghost" label={`Run now: ${t.label}`} disabled={!!busy} onClick={() => void act("run", () => c.runBotSchedule(conv.id, t.id))}>{busy === "run" ? "Running…" : "Run now"}</Button>}

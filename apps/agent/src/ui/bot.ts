@@ -625,6 +625,8 @@ function rareArgs(words: string, at: string, now: number): RareArgs | { daily: s
  * is written as five cron fields, which cannot say them.
  * Recipes reads the same words into its sheet (`parseSchedulePreset`, apps/recipes/src/core.ts): keep the two in step.
  */
+export function scheduleArgsFromHint(when: string | undefined): Exclude<ScheduleArgs, RareArgs> | undefined;
+export function scheduleArgsFromHint(when: string | undefined, now: number | undefined): ScheduleArgs | undefined;
 export function scheduleArgsFromHint(when: string | undefined, now?: number): ScheduleArgs | undefined {
   if (typeof when !== "string") return undefined;
   const s = when.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.;]$/, "");
@@ -720,6 +722,14 @@ export function expressionOf(when: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** A schedule's time as it is shown: a chat's `every 2h` is kept as "every 120 minutes", which nobody says. */
+export function hintSays(hint: string | undefined): string | undefined {
+  const minutes = Number(/^every (\d+) minutes$/i.exec(hint?.trim() ?? "")?.[1]);
+  if (!minutes || minutes % 60) return hint;
+  const [n, unit] = minutes % 1440 ? [minutes / 60, "hour"] : [minutes / 1440, "day"];
+  return n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
 }
 
 /** An expression as a person would type it ("Every weekday at 09:00"), where that reads back to the very same; else as it is. */
