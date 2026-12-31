@@ -171,6 +171,7 @@ const files = (some) => some?.length > 0 && make("div", "shots", some.map((p) =>
 const found = (id, ...words) => { const q = $(id).value.trim().toLowerCase().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)); return q.every((w) => words.join(" ").toLowerCase().includes(w)); };
 /** Draws the list on the left with its parts, and says which one is open. */
 function index(kind, all, partOf, words, none) {
+  listed[kind] = new Set(all.map((r) => r.id));
   const now = all.find((r) => r.id === load(`open ${kind}`, "")) || all[0], empty = $(`${kind}-none`);
   empty.hidden = all.length > 0;
   $(`${kind}-panes`).hidden = !all.length;
@@ -187,7 +188,14 @@ function index(kind, all, partOf, words, none) {
   if (view === kind) mini.viewing?.(kind, now.id);
   return now;
 }
-function openOne(kind, id) { save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0); }
+/** What each list shows now. One that is opened from elsewhere may be hidden by the search or by "Only mine": then the search is cleared and it stands in the list all the same. */
+const listed = {};
+let anyway = "";
+function openOne(kind, id) {
+  anyway = listed[kind]?.has(id) ? "" : id;
+  if (anyway && $(`find-${kind}`)) $(`find-${kind}`).value = "";
+  save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0);
+}
 const back = (kind, id) => { const el = button("Back", "quiet", () => { delete $(`${kind}-panes`).dataset.view; document.querySelector(`[data-key="open ${id}"]`)?.focus(); }, "back"); el.classList.add("back"); return el; };
 const stack = (title, sub, bad) => make("span", "grow", make("strong", "", title), sub && make("span", bad ? "bad" : "sub", sub));
 const facts = (all) => { const some = all.filter(([, v]) => v); return some.length > 0 && make("dl", "facts", some.flatMap(([k, v]) => [make("dt", "", k), make("dd", "", v)])); };
@@ -198,7 +206,7 @@ const shownHere = (j) => ["Booked", "Handed back"].includes(stageOf(j));
 function drawJobs() {
   drawWhose($("whose"));
   const every = rows("jobs").filter(carOf), here = every.filter((j) => !shownHere(j)), q = $("find-jobs").value.trim(), opened = load("open jobs", "");
-  const all = inOrder(every.filter((j) => (q ? found("find-jobs", j.what, j.details, plateOf(j), plain(plateOf(j)), carOf(j).kind, carOf(j).owner?.name, j.who, whenOf(j), stageOf(j)) : !shownHere(j) || j.id === opened) && (forMe(j.who) || (mine && !j.who && rank(j) < NOW)))), need = here.filter((j) => rank(j) < NOW).length;
+  const all = inOrder(every.filter((j) => (q ? found("find-jobs", j.what, j.details, plateOf(j), plain(plateOf(j)), carOf(j).kind, carOf(j).owner?.name, j.who, whenOf(j), stageOf(j)) : !shownHere(j) || j.id === opened) && (forMe(j.who) || j.id === anyway || (mine && !j.who && rank(j) < NOW)))), need = here.filter((j) => rank(j) < NOW).length;
   $("jobs-sum").textContent = here.length ? line(count(here.length, "car"), need && `${need} need${need === 1 ? "s" : ""} something now`) : "No car here";
   const j = index("jobs", all, stageOf, (x) => { const bad = late(x); return [stack(plateOf(x), line(bad && "Late", x.what, whenOf(x)), bad), face(x.who)]; },
     () => (q ? ["Nothing found", "Try other words.", ""] : here.length ? ["Nothing of yours", me() ? "No car waits for you at the moment." : "Type your name to see what is yours.", ""] : ["No car here", every.length ? "Look at Bookings for what is to come." : "When somebody calls, book the car in: what is to do, and when it comes.", adder("Book a car", "primary", "jobs", () => ask(null, "car"), "first job")]));

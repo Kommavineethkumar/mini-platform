@@ -177,6 +177,7 @@ function shots(files, what) {
 const found = (id, ...words) => { const q = $(id).value.trim().toLowerCase().split(/\s+/); return q.every((w) => words.join(" ").toLowerCase().includes(w)); };
 /** Draws the list on the left with its parts, and says which one is open. */
 function index(kind, all, partOf, words, none) {
+  listed[kind] = new Set(all.map((r) => r.id));
   const now = all.find((r) => r.id === load(`open ${kind}`, "")) || all[0], empty = $(`${kind}-none`);
   empty.hidden = all.length > 0;
   $(`${kind}-panes`).hidden = !all.length;
@@ -193,7 +194,14 @@ function index(kind, all, partOf, words, none) {
   if (view === kind) mini.viewing?.(kind, now.id);
   return now;
 }
-function openOne(kind, id) { save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0); }
+/** What each list shows now. One that is opened from elsewhere may be hidden by the search or by "Only mine": then the search is cleared and it stands in the list all the same. */
+const listed = {};
+let anyway = "";
+function openOne(kind, id) {
+  anyway = listed[kind]?.has(id) ? "" : id;
+  if (anyway && $(`find-${kind}`)) $(`find-${kind}`).value = "";
+  save(`open ${kind}`, id); $(`${kind}-panes`).dataset.view = "detail"; show(kind); scrollTo(0, 0);
+}
 const back = (kind, id) => { const el = button("Back", "quiet", () => { delete $(`${kind}-panes`).dataset.view; document.querySelector(`[data-key="open ${id}"]`)?.focus(); }, "back"); el.classList.add("back"); return el; };
 const stack = (title, sub, bad) => make("span", "grow", make("strong", "", title), sub && make("span", bad ? "bad" : "sub", sub));
 const facts = (all) => { const some = all.filter(([, v]) => v); return some.length > 0 && make("dl", "facts", some.flatMap(([k, v]) => [make("dt", "", k), make("dd", "", v)])); };
@@ -202,7 +210,7 @@ const go = (words, kind, id) => button(words, "press", () => openOne(kind, id), 
 // ---- Requests ----
 function drawRequests() {
   drawWhose($("whose"));
-  const every = rows("requests").filter((r) => homeOf(r)), all = inOrder(every.filter((r) => forMe(r.who) && found("find-requests", r.what, r.details, homeName(r), askedBy(r), r.who, r.comes))), left = all.filter(isOpen), late = left.filter((r) => rank(r) < 5).length;
+  const every = rows("requests").filter((r) => homeOf(r)), all = inOrder(every.filter((r) => (forMe(r.who) || r.id === anyway) && found("find-requests", r.what, r.details, homeName(r), askedBy(r), r.who, r.comes))), left = all.filter(isOpen), late = left.filter((r) => rank(r) < 5).length;
   $("requests-sum").textContent = left.length ? line(`${left.length} open`, late && `${late} need${late === 1 ? "s" : ""} something now`) : "Nothing open";
   const r = index("requests", all, stageOf, (x) => { const urgent = x.how === "Urgent" && isOpen(x); return [stack(x.what, line(urgent && "Urgent", homeName(x), stageOf(x) === "Visit agreed" ? line(nearWords(x.visit), x.between) : stageOf(x) === "Done" ? dateWords(x.closedOn) : x.told && `since ${nearly(x.told)}`), urgent), face(x.who)]; },
     () => (every.length ? ["Nothing found", mine && !$("find-requests").value ? (me() ? "Nothing waits for you at the moment." : "Type your name to see what is yours.") : "Try other words.", ""] : ["Nothing was asked for yet", "When a tenant calls, write down what is wrong and in which home.", adder("New request", "primary", "requests", () => newRequest(), "first request")]));
