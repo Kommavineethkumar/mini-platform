@@ -62,9 +62,11 @@ export const quickKept = (list: readonly SavedView[], id: ResultFilter): SavedVi
 /** Whether Mini can tell of it: what the person does themself is no news to them. */
 export const canTell = (p: Picked): boolean => p.actor !== "you" && p.result !== "answered";
 
+/** What is looked for without its own quotation marks, where it stands in Mini's. */
+export const unquoted = (q: string): string => q.trim().replace(/^["“”](.+?)["“”]?$/, "$1").trim();
 /** A name to start from, in the words of the filters: "Agent in Notes, did not work". */
 export function suggestName(p: Picked, whoLabel: string, appLabel: string, nameOf: (app: string) => string = (x) => x): string {
-  const q = p.q.trim();
+  const q = unquoted(p.q);
   const base = [p.actor !== "all" ? whoLabel : "", p.app ? (p.actor !== "all" ? `in ${appLabel}` : appLabel) : ""].filter(Boolean).join(" ");
   const result = QUICK.find((x) => x.id === p.result)?.label ?? "";
   const words = [base, q ? `“${q}”` : "", result ? (base || q ? result.toLowerCase().replace(/\bmini\b/, "Mini") : result) : "", p.without?.length ? `without ${p.without.map(nameOf).join(", ")}` : ""].filter(Boolean).join(", ");

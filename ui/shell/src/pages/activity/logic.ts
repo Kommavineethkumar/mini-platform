@@ -194,12 +194,19 @@ function wordsOf(e: ActivityEvent): string {
   return hay;
 }
 
-/** Whether a search for these words finds the event. */
+/** Whether a search for these words, as they stand, finds the event. */
 export const finds = (e: ActivityEvent, words: string): boolean => wordsOf(e).includes(words.trim().toLowerCase());
+/** These words as they stand, one after the other: how "More like this" asks, and a person who puts a line in quotation marks. */
+export const exactly = (words: string): string => (/\s/.test(words.trim()) ? `"${words.trim()}"` : words.trim());
+/** What a search looks for: each word, in any order and anywhere in the event, or the words between quotation marks as they stand. */
+export function lookedFor(q: string): string[] {
+  const words = q.trim().toLowerCase(), quoted = /^["“”](.+?)["“”]?$/.exec(words)?.[1]?.trim();
+  return quoted ? [quoted] : words.split(/\s+/).filter(Boolean);
+}
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
   const { since, until } = boundsOf(f, now);
-  const q = f.q.trim().toLowerCase();
+  const words = lookedFor(f.q);
   return events.filter((e) => {
     if (e.at < since || (until !== undefined && e.at >= until)) return false;
     if (f.after !== undefined && !isNews(e, f.after)) return false;
@@ -207,7 +214,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
     if (f.app && e.appId !== f.app) return false;
     if (f.without?.length && f.without.some((app) => e.appId === app || (e.actor.kind === "app" && e.actor.appId === app))) return false;
     if (f.result && !resultMatches(e, f.result)) return false;
-    if (q && !wordsOf(e).includes(q)) return false;
+    if (words.length && !words.every((w) => wordsOf(e).includes(w))) return false;
     return true;
   });
 }
@@ -362,6 +369,9 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> &
   // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
   const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
   if (reminded) return / timer is up$/.test(reminded) ? reminded : `Reminder: ${reminded}`;
+  // "Platform tools scheduled Tea (Every 6 minutes)", the same wait: only a time of the day says how it repeats.
+  const kept = e.kind === "schedule.set" && e.action === REMINDER_FIRE ? / scheduled (.+?)(?: \(Every (?:\d+ )?(?:minute|hour|day)s?\))?$/.exec(e.summary)?.[1] : undefined;
+  if (kept) return / timer is up$/.test(kept) ? `Timer set: ${kept.replace(/ is up$/, "")}` : `Reminder set: ${summaryShown(kept)}`;
   // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
   const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
   if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
