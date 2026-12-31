@@ -844,6 +844,8 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   });
 }
 
+/** The most visits the host gives in one answer. */
+const HOST_PART = 1000;
 /**
  * This view holds only the host's newest visits. Pages further back are listed from the Browser's own list, so for the ones that go
  * from it the host is asked for its rows of them, or it would keep what the person removed. `left` are the visits that stay.
@@ -856,12 +858,20 @@ async function olderHostVisits(removed: readonly HistoryEntry[], left: readonly 
   if (!older.length) return [];
   const times = older.map((h) => h.visitedAt);
   const from = times.reduce((a, b) => Math.min(a, b)) - SAME_VISIT_MS, to = times.reduce((a, b) => Math.max(a, b)) + SAME_VISIT_MS;
-  const rows = hostHistoryRows(await mini.request<unknown>("GET", `/api/v1/history?since=${from}&before=${to}&limit=1000`, undefined, { cache: "no-store" }));
-  if (!rows) throw new Error("Couldn’t read the older visits.");
+  const rows: HostHistoryRow[] = [];
+  for (let before = to; ; ) {
+    const part = hostHistoryRows(await mini.request<unknown>("GET", `/api/v1/history?since=${from}&before=${before}&limit=${HOST_PART}`, undefined, { cache: "no-store" }));
+    if (!part) throw new Error("Couldn’t read the older visits.");
+    rows.push(...part);
+    const oldest = part.at(-1)?.visitedAt;
+    if (part.length < HOST_PART || oldest === undefined) break;
+    // Again from the last millisecond, which may hold more than fitted; the ones read twice are one visit by their id.
+    before = oldest + 1 < before ? oldest + 1 : oldest;
+  }
   const ids = new Set(held.map((h) => h.id)), goes = sameVisitNear(older);
   // One of the Browser's own entries can stand for several visits; those of an entry that stays are kept.
   const stays = new Set(left.map((h) => `${h.visitedAt}\u0000${h.url}`));
-  return rows.map(fromHost).filter((h) => !ids.has(h.id) && (!h.workspace || h.workspace === mini.context?.workspace) && goes(h) && !stays.has(`${h.visitedAt}\u0000${h.url}`));
+  return [...new Map(rows.map((r) => [r.id, r])).values()].map(fromHost).filter((h) => !ids.has(h.id) && (!h.workspace || h.workspace === mini.context?.workspace) && goes(h) && !stays.has(`${h.visitedAt}\u0000${h.url}`));
 }
 
 export interface RangeClear {
