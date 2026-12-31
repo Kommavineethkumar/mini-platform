@@ -117,7 +117,9 @@ function event(text: string): Meaning {
   // Told in UTC, as most codes are, it is nobody's own time: what the clock here says then stands beside it.
   const here = zoneHere(), from = starts?.endsWith("Z") ? momentOf(starts, undefined, here) : null, to = ends?.endsWith("Z") ? momentOf(ends, undefined, here) : null;
   const clock = from?.time && `${from.day} ${from.time}` !== when(starts, undefined)?.replace(" UTC", "") ? `${from.day} ${from.time}${to?.time ? ` to ${to.day === from.day ? "" : `${to.day} `}${to.time}` : ""}` : undefined;
-  const form = again(body, { title: what, ...(place ? { place } : {}) }, { value: starts, zone: zone("DTSTART") }, { value: ends, zone: zone("DTEND") });
+  // The body is one event without what reminds of it, so what else is there is counted in the whole text.
+  const more = (own.match(/^BEGIN:(?:VEVENT|VTODO|VALARM)\b/gim)?.length ?? 0) > 1;
+  const form = more ? null : again(body, { title: what, ...(place ? { place } : {}) }, { value: starts, zone: zone("DTSTART") }, { value: ends, zone: zone("DTEND") });
   return { ...(form ? { kind: "event" as const, fields: form } : { kind: "text" as const, other: "event" as const, fields: { text } }), title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(starts, zone("DTSTART"))], ["Ends", when(ends, zone("DTEND"), starts)], ["On your clock", clock], ["Place", place], ["Note", get("DESCRIPTION")]), warnings: [] };
 }
 

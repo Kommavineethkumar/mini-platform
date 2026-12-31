@@ -72,6 +72,10 @@ describe("an event read from a code", () => {
       expect(m, text).toMatchObject({ kind: "text", other: "event", fields: { text } });
     }
   });
+  it("stays the text it is when there is more than one, or it reminds", () => {
+    const [a, b] = ["SUMMARY:A", "SUMMARY:B"].map((s) => `BEGIN:VEVENT\r\n${s}\r\nDTSTART:20270501T100000Z\r\nEND:VEVENT`), reminds = "BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM";
+    for (const text of [`BEGIN:VCALENDAR\r\n${a}\r\n${b}\r\nEND:VCALENDAR`, event("SUMMARY:A", "DTSTART:20270501T100000Z", reminds)]) expect(meaningOf(text), text).toMatchObject({ kind: "text", other: "event", fields: { text } });
+  });
   it("shows a time told in UTC on this clock too", () => {
     const was = process.env.TZ;
     try {
