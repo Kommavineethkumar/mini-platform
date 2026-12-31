@@ -248,6 +248,19 @@ describe("files", () => {
     await bringIn("old.csv", [{ name: "Second", kind: "film", next: 2 }, { name: "None", kind: "film" }, { name: "First", kind: "film", next: 1 }]);
     await mount(); expect(rows("Up next")).toEqual(["Mine", "First", "Second"]);
   });
+  it("saves all that was kept with the list, however much, and brings it back in parts that Mini takes", async () => {
+    await seed("Dune book\nHeat film");
+    for (let i = 0; i < 320; i++) await run("watchread.thoughts.add.v1", { name: ["Dune", "Heat", "Emma"][Math.floor(i / 140)], text: `Thought ${i} ${"x".repeat(200)}` }).catch(async () => { await seed("Emma book"); await run("watchread.thoughts.add.v1", { name: "Emma", text: `Thought ${i} ${"x".repeat(200)}` }); });
+    let saved: Blob | undefined; vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => { saved = b; return "blob:x"; }, revokeObjectURL: () => {} }));
+    await mount(); await press("More"); await press("Export your list"); await press("Save as a spreadsheet file"); await settle(80);
+    const file = await (saved as Blob).text();
+    expect([...file.matchAll(/^Thought (\d+) /gm)]).toHaveLength(320);
+    const parts: number[] = [], call = shell.call; shell.call = (a, i) => { if (a === "watchread.import.v1") parts.push(JSON.stringify(i).length); return call(a, i); };
+    const big = Array.from({ length: 6 }, (_, i) => ({ name: `Book ${i}`, kind: "book" as const, thoughts: Array.from({ length: 150 }, () => ({ text: "é".repeat(1000), on: "2026-12-01" })) }));
+    expect((await bringIn("old.csv", big)).added).toBe(6);
+    expect(parts).toHaveLength(2); expect((await run<{ titles: { name: string }[] }>("watchread.list.v1", { query: "Book" })).titles.map((t) => t.name).filter((n) => n.startsWith("Book "))).toEqual(big.map((b) => b.name));
+    shell.call = call;
+  });
   it("copies the list as text", async () => {
     await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Export your list");
     const writeText = vi.fn(async (_t: string) => {}); vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });

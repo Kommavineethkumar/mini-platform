@@ -2554,6 +2554,21 @@
                     "type": "string"
                   },
                   "description": "Days it was finished before"
+                },
+                "thoughts": {
+                  "type": "array",
+                  "description": "What the person kept from it: thoughts, and lines in its own words (quote), the first written first",
+                  "maxItems": 150,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {"type": "string", "maxLength": 2000},
+                      "on": {"type": "string", "description": "The day it was written down, as YYYY-MM-DD: today when left out"},
+                      "at": {"type": "string", "description": "Where in it, like “Page 143”", "maxLength": 60},
+                      "quote": {"type": "boolean", "description": "The words are its own, not the person's"}
+                    },
+                    "required": ["text"]
+                  }
                 }
               },
               "required": [
@@ -3109,6 +3124,11 @@
             "description": "Most to return (150 without it)",
             "minimum": 1,
             "maximum": 1000
+          },
+          "skip": {
+            "type": "integer",
+            "description": "Leave out this many of the first, to go on where an earlier answer ended",
+            "minimum": 0
           }
         }
       },

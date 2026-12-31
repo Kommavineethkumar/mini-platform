@@ -4,10 +4,11 @@
 // The column names of Goodreads and Letterboxd are written from what is known of their exports, not checked against a fresh one.
 import { readDay } from "./days";
 import { LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
+import { type KeptThought, readThoughtsCell, THOUGHTS_MAX, thoughtsCell } from "./thoughts";
 import { EPISODE_MAX, fold, type Kind, KINDS, LENGTHS, LINE_MAX, listNames, NAME_MAX, NOTES_MAX, PAGE_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS, YEARS_AHEAD } from "./title";
 
 /** A title from a file, ready for the worker. */
-export type Given = Partial<Omit<Title, "v" | "id" | "in" | "kind" | "name">> & { name: string; kind: Kind };
+export type Given = Partial<Omit<Title, "v" | "id" | "in" | "kind" | "name">> & { name: string; kind: Kind; /** What was kept from it, the first written first. */ thoughts?: KeptThought[] };
 
 // ---------------------------------------------------------------- CSV text
 
@@ -47,30 +48,31 @@ const toCsv = (rows: readonly (readonly (string | number | undefined)[])[]): str
 
 // ---------------------------------------------------------------- out
 
-const COLUMNS: [string, (r: Row) => string | number | undefined][] = [
+type Kept = ReadonlyMap<string, readonly KeptThought[]>;
+const COLUMNS: [string, (r: Row, kept: Kept) => string | number | undefined][] = [
   ["Title", (r) => r.name], ["Kind", (r) => r.kind], ["List", (r) => STATE_WORD[r.state]], ["By", (r) => r.by], ["Told by", (r) => r.from], ["Where", (r) => r.where], ["Year", (r) => r.year],
   ["Comes out", (r) => r.out], ["Until", (r) => r.until], ["Lists", (r) => r.lists?.map((l) => l.replace(/[\\;]/g, "\\$&")).join("; ")], ["Up next", (r) => r.next], ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
   ["Added", (r) => r.added], ["Started", (r) => r.began], ["Finished on", (r) => r.ended], ["Stopped halfway", (r) => r.stopped && "yes"], ["How it was", (r) => r.verdict && VERDICT_WORD[r.verdict]],
-  ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes],
+  ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes], ["Thoughts", (r, kept) => thoughtsCell(kept.get(r.id) ?? [])],
 ];
-/** "Up next" goes out as a place, 1 for the first, and not as the moment it was put there. */
-export function listCsv(rows: readonly Row[]): string {
+/** "Up next" goes out as a place, 1 for the first, and not as the moment it was put there. `kept`: the thoughts of each title, by its id, the first written first. */
+export function listCsv(rows: readonly Row[], kept: Kept = new Map()): string {
   const places = new Map([...rows].filter((r) => r.state === "waiting" && r.next).sort((a, b) => (a.next ?? 0) - (b.next ?? 0)).map((r, i) => [r.id, i + 1]));
-  return toCsv([COLUMNS.map(([name]) => name), ...rows.map((r) => COLUMNS.map(([, of]) => of({ ...r, next: places.get(r.id) } as Row)))]);
+  return toCsv([COLUMNS.map(([name]) => name), ...rows.map((r) => COLUMNS.map(([, of]) => of({ ...r, next: places.get(r.id) } as Row, kept)))]);
 }
 /** The names in a cell of this app's own file: a semicolon with a backslash in front belongs to a name. */
 const ownLists = (cell: string): string[] => [...cell.matchAll(/((?:\\[\\;]|[^;])*)(?:;|$)/g)].map((m) => (m[1] ?? "").replace(/\\([\\;])/g, "$1"));
 
 // ---------------------------------------------------------------- in
 
-type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out" | "until" | "lists" | "next";
+type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out" | "until" | "lists" | "next" | "thoughts";
 /** The names a column can have, the best first, as `keyOf` makes them. */
 const NAMES: Record<Column, string[]> = {
   name: ["title", "name", "film", "movie", "book", "booktitle", "originaltitle"], kind: ["kind", "type", "titletype", "mediatype", "category"], state: ["list", "exclusiveshelf", "status", "state", "shelf"],
   by: ["by", "author", "authors", "director", "directors", "creator"], from: ["toldby", "recommendedby", "from"], where: ["where", "service", "platform"], year: ["originalpublicationyear", "year", "releaseyear", "yearpublished"],
   length: ["length"], season: ["season"], episode: ["episode"], episodes: ["episodes", "numberofepisodes", "episodecount"], chapter: ["chapter"], chapters: ["chapters", "numberofchapters"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
   ended: ["finishedon", "watcheddate", "dateread", "datewatched", "datefinished", "finished", "enddate"], stopped: ["stoppedhalfway"], rating: ["myrating", "yourrating", "rating", "stars"], verdict: ["howitwas"],
-  next: ["upnext"], lists: ["lists", "bookshelves", "tags"], out: ["comesout", "releasedate"], until: ["until", "duedate", "dueback", "due"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
+  next: ["upnext"], lists: ["lists", "bookshelves", "tags"], out: ["comesout", "releasedate"], until: ["until", "duedate", "dueback", "due"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"], thoughts: ["thoughts"],
 };
 const keyOf = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -117,7 +119,7 @@ export function readList(text: string, fileName: string, said: Said, today: stri
   const cellOf = (cells: readonly string[], c: Column): string => { const v = (cells[at[c]] ?? "").trim(); return own && /^'+[=+\-@]/.test(v) ? v.slice(1) : v; };
   const ratings = data.map((r) => Number.parseFloat(cellOf(r, "rating").replace(",", "."))).filter(Number.isFinite), outOf = Math.max(5, ...ratings) > 5 ? 10 : 5;
   const out: ListRead = { source, items: [], left: [], asks, kind, state, notes: [] };
-  let joined = 0, noDay = 0, shortened = 0, rated = 0;
+  let joined = 0, noDay = 0, shortened = 0, rated = 0, thoughtsCut = 0;
   const shelves = new Map<string, number>(), shelf = new Shelf<Given>([]);
 
   data.forEach((cells, i) => {
@@ -166,10 +168,13 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     if (notes.length > NOTES_MAX) shortened++;
     if (notes) g.notes = notes.slice(0, NOTES_MAX).replace(/[\ud800-\udbff]$/, "").trim();
 
+    if (own && cell("thoughts")) { const { all, cut } = readThoughtsCell(cell("thoughts"), today); if (all.length) g.thoughts = all; thoughtsCut += cut; }
+
     // A diary has a row for each time: the last one counts, and the others are days it was finished before.
     const twin = shelf.find(g);
     if (!twin) { shelf.add(g); out.items.push(g); return; }
     joined++;
+    if (g.thoughts && !twin.thoughts) twin.thoughts = g.thoughts;
     if (twin.state === "finished" && g.state === "finished") {
       const days = [...new Set([...(twin.before ?? []), ...(g.before ?? []), twin.ended, g.ended].filter((d): d is string => !!d))].sort(), last = days.pop();
       if (g.ended && g.ended === last && g.verdict) twin.verdict = g.verdict;
@@ -185,6 +190,7 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     ...[...shelves].slice(0, 3).map(([s, n]) => `${plural(n, "title is", "titles are")} on a shelf called “${oneLine(s, 40)}”, so ${n === 1 ? "it goes" : "they go"} to “${STATE_WORD.waiting}”.`),
     noDay ? `${plural(noDay, "day")} could not be read for certain and ${noDay === 1 ? "is" : "are"} left empty.` : "",
     shortened ? `${plural(shortened, "note")} longer than ${NOTES_MAX} characters ${shortened === 1 ? "is" : "are"} cut there.` : "",
+    thoughtsCut ? `${plural(thoughtsCut, "thought is", "thoughts are")} longer than the app keeps, or past the ${THOUGHTS_MAX} of one title, and ${thoughtsCut === 1 ? "is" : "are"} cut there.` : "",
     unclosedAt ? `The file could be read only up to row ${unclosedAt}: a quotation mark there never closes.` : "",
   ].filter(Boolean);
   return out;

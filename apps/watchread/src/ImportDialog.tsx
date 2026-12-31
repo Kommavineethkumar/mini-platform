@@ -28,6 +28,7 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
   const read = useMemo(() => (file ? readList(file.text, file.name, said, today) : null), [file, said, today]), list = read && !("help" in read) ? read : null;
   const fresh = useMemo(() => { const there = new Shelf(rows); return list?.items.filter((g) => !there.find(g)) ?? []; }, [list, rows]);
   const undated = fresh.filter((g) => g.state === "finished" && !g.ended).length;
+  const kept = fresh.reduce((n, g) => n + (g.thoughts?.length ?? 0), 0);
   const known = (list?.items.length ?? 0) - fresh.length, room = TITLES_MAX - rows.length;
   const help = read && "help" in read ? read.help : fresh.length > room ? `Watch and read holds up to ${TITLES_MAX} titles, and there is room for ${room} more. Choose a shorter list.` : "";
 
@@ -75,6 +76,7 @@ export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: {
               <tbody>{fresh.slice(0, SHOWN).map((g, i) => <tr key={i}><td dir="auto">{g.name}</td><td>{KIND_WORD[g.kind].one}</td><td>{g.stopped ? "Stopped halfway" : g.ended ? `Finished ${dateText(g.ended, today)}` : STATE_WORD[g.state ?? "waiting"]}</td></tr>)}</tbody>
             </table>}
             {adds > SHOWN && <p class="muted">{`And ${adds - SHOWN} more.`}</p>}
+            {kept > 0 && adds > 0 && <p>{`${kept === 1 ? "1 thought or line" : `${kept} thoughts and lines`} you kept ${kept === 1 ? "comes" : "come"} along.`}</p>}
             {known > 0 && <p>{`${titles(known)} ${known === 1 ? "is already here, so it is" : "are already here, so they are"} not added again.`}</p>}
             {undated > 0 && <p>{`${titles(undated)} you finished ${undated === 1 ? "has" : "have"} no day in this file, so ${undated === 1 ? "it stands" : "they stand"} at the end of “${STATE_WORD.finished}”.`}</p>}
             {list.notes.map((n) => <p key={n}>{n}</p>)}

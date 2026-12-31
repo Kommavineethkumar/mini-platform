@@ -37,3 +37,37 @@ export const latestFirst = (all: readonly Thought[]): Thought[] => all.map((t, i
 export const holds = (t: Thought, query: string): boolean => { const all = fold(`${t.text}\n${t.at ?? ""}`); return fold(query).split(/\s+/).filter(Boolean).every((w) => all.includes(w)); };
 /** One title's as text, in the order they were written. */
 export const thoughtsText = (name: string, all: readonly Thought[]): string => [name, ...all.map((t) => `${t.quote ? `“${t.text}”` : t.text}${t.at ? ` (${t.at.charAt(0).toLowerCase()}${t.at.slice(1)})` : ""}`)].join("\n\n");
+
+// ---------------------------------------------------------------- in one cell of a file
+
+/** One as a file has it: its id is of this app alone. */
+export type KeptThought = Omit<Thought, "id">;
+const HEAD = /^\[(\d{4}-\d{2}-\d{2})( quote)?(?:, (.*))?\]$/, LOOKS = /^\\*\[\d{4}-\d{2}-\d{2}/;
+/** All of one title's, the first written first, each under a line of its own: "[2026-12-20 quote, Page 143]". A line of the text that looks like that gets a backslash in front. */
+export const thoughtsCell = (all: readonly KeptThought[]): string =>
+  all.map((t) => `[${t.on}${t.quote ? " quote" : ""}${t.at ? `, ${t.at}` : ""}]\n${t.text.split("\n").map((l) => (LOOKS.test(l) ? `\\${l}` : l)).join("\n")}`).join("\n\n");
+/** Read back. Words with no such line over them, typed in the spreadsheet, are one of today. `cut`: how many were too long, or too many. */
+export function readThoughtsCell(cell: string, today: string): { all: KeptThought[]; cut: number } {
+  const all: (KeptThought & { lines: string[] })[] = [];
+  for (const line of cell.replace(/\r\n?/g, "\n").split("\n")) {
+    const m = HEAD.exec(line.trimEnd()), at = (m?.[3] ?? "").trim();
+    if (m && isDay(m[1])) all.push({ text: "", on: m[1] > today ? today : m[1], ...(at ? { at: whole(at, AT_MAX) } : {}), ...(m[2] ? { quote: true as const } : {}), lines: [] });
+    else { if (!all.length) all.push({ text: "", on: today, lines: [] }); all[all.length - 1]?.lines.push(LOOKS.test(line) && line.startsWith("\\") ? line.slice(1) : line); }
+  }
+  let cut = 0;
+  const read = all.map(({ lines, ...t }) => { const text = lines.join("\n").trim(); if (text.length > THOUGHT_MAX) cut++; return { ...t, text: whole(text, THOUGHT_MAX) }; }).filter((t) => t.text);
+  return { all: read.slice(0, THOUGHTS_MAX), cut: cut + Math.max(0, read.length - THOUGHTS_MAX) };
+}
+/** The first `max` letters, never half an emoji. */
+const whole = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
+
+/** What a file or an assistant gave with a title, checked, in the order it was given. */
+export function thoughtsGiven(v: unknown, today: string, newId: (nth: number) => string): Thought[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > THOUGHTS_MAX) throw problem(`thoughts is a list of up to ${THOUGHTS_MAX} for one title.`);
+  return v.map((x: unknown, i): Thought => {
+    const { text, on, at, quote } = (isObj(x) ? x : {}) as { text?: unknown; on?: unknown; at?: unknown; quote?: unknown };
+    if (on !== undefined && (!isDay(on) || on > today)) throw problem("The day of a thought (on) is a date that has come, like 2026-11-02.");
+    return withThought({ id: newId(i), text: "", on: on ?? today }, { text, quote: quote === true, ...(at === undefined ? {} : { at }) });
+  });
+}

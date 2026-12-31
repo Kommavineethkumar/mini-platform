@@ -9,7 +9,7 @@ import type { Given } from "./listFile";
 import { asWritten, compareRows, KIND_WORD, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, upNextOf, type Year, yearsOf } from "./rows";
 import {
   asGiven, fieldsBack, findByName, fold, KINDS, LENGTHS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
-import { holds, latestFirst, readThoughts, type Thought, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
+import { holds, latestFirst, readThoughts, type Thought, thoughtsGiven, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
 
@@ -47,7 +47,7 @@ export type Actions = {
   "watchread.year.v1": { input: { year?: number }; output: YearAnswer };
   "watchread.goal.set.v1": { input: { year?: number; expected?: Record<string, unknown> } & Partial<Record<GoalKind, number>>; output: { year: number; goals: GoalStand[]; undo: Undo | null } };
   "watchread.lists.change.v1": { input: { list?: string; to?: string; restore?: string }; output: { list: string | null; count: number; undo: Undo | null } };
-  "watchread.thoughts.list.v1": { input: Which & { query?: string; limit?: number }; output: { thoughts: ThoughtOf[]; count: number } };
+  "watchread.thoughts.list.v1": { input: Which & { query?: string; limit?: number; skip?: number }; output: { thoughts: ThoughtOf[]; count: number } };
   "watchread.thoughts.add.v1": { input: Which & { text: string; at?: string; quote?: boolean; /** For Undo: one that was deleted, as it was. */ again?: { id?: string; on?: string } }; output: { thought: ThoughtOf; undo: Undo } };
   "watchread.thoughts.change.v1": { input: { id: string; thought: string; text?: string; at?: string; quote?: boolean; expected?: Record<string, unknown> }; output: { thought: ThoughtOf; undo: Undo | null } };
   "watchread.thoughts.delete.v1": { input: { id: string; thought: string }; output: { undo: Undo } };
@@ -147,15 +147,20 @@ async function changeEach(ctx: WorkerCtx, ids: readonly string[], make: (t: Titl
 }
 
 /** Adds what is not there yet, and says what was. */
-async function addNew(ctx: WorkerCtx, given: readonly TitleFields[], mark?: string): Promise<{ added: Title[]; already: Title[] }> {
+async function addNew(ctx: WorkerCtx, given: readonly (TitleFields & { thoughts?: unknown })[], mark?: string): Promise<{ added: Title[]; already: Title[] }> {
   const at = Date.now(), day = today(), all = await readAll(ctx), shelf = new Shelf<Title>(all), added: Title[] = [], already: Title[] = [];
-  const own = listsOf(all);
+  const own = listsOf(all), said: Record<string, unknown> = {};
   given.forEach((f, i) => {
     const t = newTitle(newId(at, i), Array.isArray(f.lists) ? { ...f, lists: asWritten(f.lists, own) } : f, day), there = shelf.find(t);
     if (there) { already.push(there); return; }
+    // Before anything is written: one that cannot be kept is said, and nothing is half there.
+    const kept = thoughtsGiven(f.thoughts, day, (nth) => `${at.toString(36)}${nth.toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`);
+    if (kept.length) said[SAID + t.id] = { v: 1, items: kept };
     shelf.add(t); added.push(mark ? { ...t, in: mark } : t);
   });
   if (all.length + added.length > TITLES_MAX) throw problem(`Watch and read holds up to ${TITLES_MAX} titles, and there are ${all.length}. Delete some you no longer need first.`, "conflict");
+  // What was kept goes first: without its title nobody sees it, and a title without it would look whole.
+  if (Object.keys(said).length) await ctx.cap("storage.kv", "setMany", { entries: said });
   if (added.length) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(added.map((t) => [keyOf(t), t])) });
   return { added, already };
 }
@@ -375,7 +380,8 @@ export default defineWorker<Actions>({
       found.sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
     }
     const hits = found.filter((t) => holds(t, query));
-    return { thoughts: hits.slice(0, most), count: hits.length };
+    const from = Number.isInteger(input?.skip) && (input?.skip as number) > 0 ? (input?.skip as number) : 0;
+    return { thoughts: hits.slice(from, from + most), count: hits.length };
   },
 
   async "watchread.thoughts.add.v1"(input, ctx) {

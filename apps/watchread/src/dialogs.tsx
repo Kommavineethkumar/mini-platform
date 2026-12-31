@@ -5,7 +5,7 @@ import { type Draft, draftOf, enterSaves, fieldsOf, TitleFieldsBox, type Usual }
 import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { copyText } from "@mini/kit/src/copyText";
-import { explain, saveFile, watchread } from "./api";
+import { allThoughts, explain, saveFile, watchread } from "./api";
 import { listCsv } from "./listFile";
 import { listText, type Row } from "./rows";
 import { thoughtsText } from "./thoughts";
@@ -54,17 +54,17 @@ export function ExportDialog({ rows, today, onSay, onClose }: { rows: readonly R
   /** Everything that was kept from the titles, title by title. */
   const saveThoughts = async () => {
     try {
-      const { thoughts } = await watchread.call("watchread.thoughts.list.v1", { limit: 1000 }), by = new Map<string, typeof thoughts>();
-      if (!thoughts.length) { setError("There is nothing kept yet. Open a title you are in the middle of, and press “Keep one”."); return; }
-      for (const t of thoughts) by.set(t.title, [t, ...(by.get(t.title) ?? [])]);
+      const by = await allThoughts();
+      if (!by.size) { setError("There is nothing kept yet. Open a title you are in the middle of, and press “Keep one”."); return; }
       save(saveFile(`Thoughts and lines ${today}.txt`, [...by.values()].map((all) => thoughtsText(all[0]?.name ?? "", all)).join("\n\n\n"), "text/plain"));
     } catch (e) { setError(explain(e)); }
   };
+  const saveList = async () => { try { save(saveFile(`Watch and read ${today}.csv`, listCsv(rows, await allThoughts()), "text/csv")); } catch (e) { setError(explain(e)); } };
   const copy = async () => { const ok = await copyText(text()); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
     <Dialog title="Export your list" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <div class="wr-ways">
-        <ListRow size="lg" wrap icon="download" title="Save as a spreadsheet file" sub="A CSV file with everything. Watch and read can bring it back in." onClick={() => save(saveFile(`Watch and read ${today}.csv`, listCsv(rows), "text/csv"))} />
+        <ListRow size="lg" wrap icon="download" title="Save as a spreadsheet file" sub="A CSV file with everything, your thoughts and lines too. Watch and read can bring it back in." onClick={() => void saveList()} />
         <ListRow size="lg" wrap icon="text" title="Save as a text file" sub="Easy to read and to send on. Without your notes." onClick={() => save(saveFile(`Watch and read ${today}.txt`, text(), "text/plain"))} />
         <ListRow size="lg" wrap icon="edit" title="Save your thoughts and lines" sub="A text file with all you kept from each title." onClick={() => void saveThoughts()} />
         <ListRow size="lg" wrap icon={copied ? "check" : "copy"} title={copied ? "Copied" : "Copy as text"} sub="The same text, to paste somewhere." onClick={() => void copy()} />
