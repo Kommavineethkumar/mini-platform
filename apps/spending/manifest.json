@@ -406,6 +406,27 @@
           "text": {
             "type": "string",
             "description": "The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any"
+          },
+          "moneyIn": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "more": {
+                "type": "number",
+                "description": "How much more came in than was spent. Below 0, how much less."
+              }
+            },
+            "required": [
+              "total",
+              "count",
+              "more"
+            ],
+            "description": "What came in, only in a month where some is written down. It is in none of the other sums."
           }
         },
         "required": [
@@ -1173,6 +1194,27 @@
           "text": {
             "type": "string",
             "description": "The whole answer in words: the sum, its parts, what was counted once and who owes what"
+          },
+          "moneyIn": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "more": {
+                "type": "number",
+                "description": "How much more came in than was spent. Below 0, how much less."
+              }
+            },
+            "required": [
+              "total",
+              "count",
+              "more"
+            ],
+            "description": "What came in this month, only where some is written down. It is in none of the other sums."
           }
         },
         "required": [
@@ -1961,6 +2003,57 @@
           },
           "more": {
             "type": "integer"
+          },
+          "moneyIn": {
+            "type": "object",
+            "description": "Money that came in with those words, only where there is some. It is in none of the other sums.",
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day, like 2026-12-03."
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Above 0, in the currency beside it."
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code."
+                    },
+                    "what": {
+                      "type": "string",
+                      "description": "What it was, like Salary. Can be empty."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "amount",
+                    "currency",
+                    "what"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "entries",
+              "count",
+              "total"
+            ]
           }
         },
         "required": [
@@ -2761,6 +2854,518 @@
       }
     },
     {
+      "id": "spending.income.add.v1",
+      "title": "Add money that came in",
+      "description": "Writes down income: pay, a sale, a gift, interest. Use this when the person says that they were paid or got money. It is kept apart from what they spend and changes no spending total and no budget. For a refund of something they bought, use spending.add.v1 with moneyBack. Give text the way they would type it (“50000 salary”, “1200 sold bike yesterday”), or amount with what and date.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "An amount, what it was, and perhaps a day at the end: 50000 salary 1 dec."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How much, above 0, in the app's currency, like 50000."
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What it was, like Salary."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it came in, like 2026-12-01. Without it, today."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string",
+                "description": "What it was, like Salary. Can be empty."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down money that came in"
+      }
+    },
+    {
+      "id": "spending.income.list.v1",
+      "title": "See money that came in",
+      "description": "Returns the income written down for a month or a year, what was spent in the same time, and how much more or less came in than was spent. Use this when the person asks what they earned or saved. Only what they wrote down or imported is known here.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "Like 2026-12. Without month and year, this month."
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1970,
+            "maximum": 9999,
+            "description": "A whole year in place of a month, like 2026."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6000,
+            "description": "Most payments to return (50 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "total": {
+            "type": "number",
+            "description": "What came in."
+          },
+          "count": {
+            "type": "integer"
+          },
+          "spent": {
+            "type": "number",
+            "description": "What was spent in the same time, by the entries in Spending."
+          },
+          "more": {
+            "type": "number",
+            "description": "How much more came in than was spent. Below 0, how much less."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string",
+                  "description": "What it was, like Salary. Can be empty."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what"
+              ]
+            },
+            "description": "Newest first."
+          },
+          "leftOut": {
+            "type": "integer",
+            "description": "How many are not in entries, by limit."
+          },
+          "byMonth": {
+            "type": "array",
+            "description": "For a year: each month with something in it, newest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "spent": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "month",
+                "total",
+                "spent"
+              ]
+            }
+          },
+          "text": {
+            "type": "string",
+            "description": "The sum in a sentence."
+          }
+        },
+        "required": [
+          "currency",
+          "total",
+          "count",
+          "spent",
+          "more",
+          "entries",
+          "leftOut",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.income.update.v1",
+      "title": "Change money that came in",
+      "description": "Changes the fields given of one payment that came in and leaves the others. Find the id with spending.income.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How much, above 0, in the app's currency, like 50000."
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What it was, like Salary."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it came in, like 2026-12-01."
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string",
+                "description": "What it was, like Salary. Can be empty."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Null when nothing changed."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes one payment that came in; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "spending.income.delete.v1",
+      "title": "Delete money that came in",
+      "description": "Deletes one payment that came in. spending.income.restore.v1 brings it back for 7 days. Find the id with spending.income.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string",
+                "description": "What it was, like Salary. Can be empty."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes one payment that came in; Undo brings it back"
+      }
+    },
+    {
+      "id": "spending.income.restore.v1",
+      "title": "Bring back money that came in",
+      "description": "Brings back a payment that came in and was deleted in the last 7 days, as it was.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string",
+                "description": "What it was, like Salary. Can be empty."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back a payment that came in"
+      }
+    },
+    {
       "id": "spending.linked.v1",
       "title": "See what an app wrote here",
       "description": "For an app that writes entries with a key: the currency amounts are in and, with prefix, the entries it wrote itself. It never sees any other entry.",
@@ -3004,6 +3609,28 @@
                 "type": "number"
               }
             }
+          },
+          "moneyIn": {
+            "type": "object",
+            "description": "Where money that came in is written down: the months, newest first, and the words of the latest. Left out while there is none.",
+            "properties": {
+              "months": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "words": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "months",
+              "words"
+            ]
           }
         },
         "required": [
@@ -3366,6 +3993,10 @@
                 "text"
               ]
             }
+          },
+          "moneyIn": {
+            "type": "boolean",
+            "description": "Whether rows of money that came in are added too, as income apart from the spending. Left out: yes for a file that Spending made and where income is written down already, otherwise no."
           }
         }
       },
@@ -3554,6 +4185,30 @@
                 "signsMixed"
               ]
             }
+          },
+          "moneyIn": {
+            "type": "object",
+            "description": "Only where a file has rows of money that came in: how many are not here yet, what they add up to, and whether they are added.",
+            "properties": {
+              "adds": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "number"
+              },
+              "alreadyHere": {
+                "type": "integer"
+              },
+              "taken": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "adds",
+              "total",
+              "alreadyHere",
+              "taken"
+            ]
           }
         },
         "required": [
@@ -3641,6 +4296,10 @@
                 "text"
               ]
             }
+          },
+          "moneyIn": {
+            "type": "boolean",
+            "description": "Whether rows of money that came in are added too, as income apart from the spending. Left out: yes for a file that Spending made and where income is written down already, otherwise no."
           }
         }
       },
@@ -3687,6 +4346,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          },
+          "moneyIn": {
+            "type": "integer",
+            "description": "How many payments that came in were added, when some were."
           }
         },
         "required": [
@@ -4077,6 +4740,28 @@
         ]
       },
       {
+        "id": "add-income",
+        "title": "Add money that came in",
+        "subtitle": "An amount and what it was, like 50000 salary",
+        "icon": "download",
+        "keywords": [
+          "income",
+          "salary",
+          "paid",
+          "earned",
+          "wages"
+        ],
+        "mode": "run",
+        "action": "spending.income.add.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "50000 salary",
+            "required": true
+          }
+        ]
+      },
+      {
         "id": "month",
         "title": "This month's spending",
         "subtitle": "The total, each category and the latest entries",
@@ -4139,40 +4824,77 @@
         },
         "value": "$1,240",
         "caption": "$760 left of $2,000, about $63 a day",
-        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0],
-        "values": [
-          "$380",
-          "$12",
-          "$0",
-          "$64",
-          "$28",
-          "$0",
-          "$9",
-          "$41",
-          "$0",
-          "$72",
-          "$35",
-          "$18",
-          "$0",
-          "$22",
-          "$96",
-          "$0",
-          "$54",
-          "$31",
-          "$8",
-          "$0",
-          "$120",
-          "$45",
-          "$62",
-          "$143",
-          "",
-          "",
-          "",
-          "",
-          "",
-          "",
-          ""
-        ], "today": 23},
+        "days": {
+          "text": "$120 less than by this day in November",
+          "from": "2026-12-01",
+          "bars": [
+            380,
+            12,
+            0,
+            64,
+            28,
+            0,
+            9,
+            41,
+            0,
+            72,
+            35,
+            18,
+            0,
+            22,
+            96,
+            0,
+            54,
+            31,
+            8,
+            0,
+            120,
+            45,
+            62,
+            143,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "values": [
+            "$380",
+            "$12",
+            "$0",
+            "$64",
+            "$28",
+            "$0",
+            "$9",
+            "$41",
+            "$0",
+            "$72",
+            "$35",
+            "$18",
+            "$0",
+            "$22",
+            "$96",
+            "$0",
+            "$54",
+            "$31",
+            "$8",
+            "$0",
+            "$120",
+            "$45",
+            "$62",
+            "$143",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            ""
+          ],
+          "today": 23
+        },
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
         },

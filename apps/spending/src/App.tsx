@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
-import { CategoriesDialog, CurrencyDialog, BudgetsView, EntryForm, ImportDialog, InsightsView } from "./later";
+import { CategoriesDialog, CurrencyDialog, BudgetsView, EntryForm, ImportDialog, InsightsView, MoneyInDialog } from "./later";
 import { CopiesDialog } from "./CopiesDialog";
 import { currencyOf } from "@mini/types/currencies";
 import { homeCurrency } from "@mini/types/region";
@@ -41,7 +41,7 @@ const A_FEW = 2;
 const SETTLE_MS = 120;
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
-type Panel = "so-far" | "categories" | "currency" | "import" | "copies";
+type Panel = "so-far" | "categories" | "currency" | "import" | "copies" | "money-in";
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
 function useToday(): string {
@@ -68,6 +68,9 @@ function Under({ box, children }: { box: RefObject<HTMLDivElement>; children: Co
   return <div ref={box}>{children}</div>;
 }
 
+/** The months in which something was spent or came in, newest first. */
+const writtenIn = (setup: SetupOut | null): string[] => [...new Set([...(setup?.months ?? []), ...(setup?.moneyIn?.months ?? [])])].sort().reverse();
+
 /** Before anything is written down: the keyboard goes to the entry line. */
 function First({ page, asked }: { page: RefObject<HTMLElement>; asked: number }) { useFirstField(page, asked); return null; }
 
@@ -89,6 +92,8 @@ export function App() {
   const [pick, setPick] = useState(0);
   const [place, setPlace] = useState<Place>("month"), [askWhole, setAskWhole] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  /** The month whose money in is shown, and one payment of it to open. */
+  const [cameIn, setCameIn] = useState<{ month: string; id?: string }>({ month: "" });
   const [brought, setBrought] = useState<BroughtFile[] | undefined>();
   const [editing, setEditing] = useState<EntryOut | null>(null);
   useBrought((take) => onBroughtFiles(mini, take), (files) => {
@@ -156,6 +161,7 @@ export function App() {
     if (isMonth(p.month)) setChosen(p.month === monthOf(dayOf(new Date())) ? null : p.month);
     if (typeof p.category === "string") setFilter(p.category);
     if (typeof p.entry === "string") setAsked(p.entry);
+    if (p.moneyIn === true || typeof p.moneyIn === "string") { setCameIn({ month: isMonth(p.month) ? p.month : monthOf(dayOf(new Date())), ...(typeof p.moneyIn === "string" ? { id: p.moneyIn } : {}) }); setPanel("money-in"); }
     const to = placeIn(p.place) ?? (typeof p.category === "string" || typeof p.entry === "string" ? "month" : null);
     if (to) setPlace(to);
     if (p.month !== undefined || to) setSearching(false);
@@ -198,7 +204,7 @@ export function App() {
   // The same words can be said again after the next panel.
   useEffect(() => { if (panel) setSaid(""); }, [panel]);
 
-  const blank = setup?.months.length === 0;
+  const blank = setup?.months.length === 0 && !setup.moneyIn;
   // A category stays chosen from month to month, so its months can be compared. One with nothing in it is only said so where a step led there.
   const only = filter !== null && (data?.byCategory.some((c) => c.name === filter && c.count > 0) || (stepped && setup?.categories.some((c) => c.name === filter))) ? filter : null;
   const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
@@ -220,9 +226,10 @@ export function App() {
   const showMonth = (m: string): void => { goTo(m); setFilter(null); setPlace("month"); };
   const showCategory = (name: string): void => { setFilterTo(name); setStepped(true); setPlace("month"); };
   const step = (m: string): void => { goTo(m); setStepped(true); };
+  const showMoneyIn = (m: string, id?: string): void => { setCameIn({ month: m, ...(id ? { id } : {}) }); setPanel("money-in"); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
   const desk: Desk = {
-    setup, money, today, tell, say: setSaid, fail, refresh, edit: setEditing,
+    setup, money, today, tell, say: setSaid, fail, refresh, edit: setEditing, moneyIn: showMoneyIn,
     remove: (e) => {
       spending.call("spending.delete.v1", { id: e.id }).then((r) => { tell(`Deleted ${amountOf(e)}${e.what ? ` for ${e.what}` : ` in ${e.category}`}.`, r.undo); return refresh(); }, fail);
     },
@@ -261,7 +268,7 @@ export function App() {
   }
   async function download(only?: string): Promise<void> {
     try {
-      const f = only ? await spending.call("spending.export.v1", { month: only }) : await everything(setup?.months ?? []);
+      const f = only ? await spending.call("spending.export.v1", { month: only }) : await everything(writtenIn(setup));
       if (saveFile(f.name, f.csv)) tell(`Saved ${entriesWord(f.rows)} as ${f.name}.`); else fail(new Error("The file could not be saved from this window."));
     } catch (e) { fail(e); }
   }
@@ -270,11 +277,11 @@ export function App() {
   const fromReceipt = (): void => pickReceipt((ask) => mini.intents.send(ask), (m) => fail(new Error(m)));
   const after = (run: () => void) => (): void => { setMenu(null); run(); };
 
-  const oldest = setup.months[setup.months.length - 1] ?? thisMonth, last = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth,
+  const written = writtenIn(setup), oldest = written[written.length - 1] ?? thisMonth, last = written[0] && written[0] > thisMonth ? written[0] : thisMonth,
     // Budgets can be looked at for the month to come.
     latest = place === "budgets" && last === thisMonth ? addMonths(thisMonth, 1) : last;
   /** The months to go to: those with entries, and the one it is. */
-  const every = [...new Set([thisMonth, month, ...setup.months])].sort().reverse();
+  const every = [...new Set([thisMonth, month, ...written])].sort().reverse();
   const entries = only ? data.entries.filter((e) => e.category === only) : data.entries;
   const onlyMinor = entries.reduce((n, e) => n + signedOf(e, money), 0), onlySum = only ? money.say(onlyMinor) : "", onlySaid = spokenMoney(money, onlyMinor);
 
@@ -311,7 +318,7 @@ export function App() {
             {more}
           </div>
           {place === "budgets" ? <div ref={monthBox}><BudgetsView desk={desk} month={month} version={version} askWhole={askWhole} onAsked={() => setAskWhole(false)} showEntries={showCategory} /></div> : <div ref={monthBox} class="month">
-            {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter}>{month === thisMonth && <BillsToCome desk={desk} />}</MonthSide>}
+            {(data.count > 0 || data.moneyIn || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter}>{month === thisMonth && <BillsToCome desk={desk} />}</MonthSide>}
             <div ref={entriesBox} class="list">
               {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><RollingFigures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0
@@ -333,12 +340,13 @@ export function App() {
           {place === "month" && <MenuItem icon="chart" onClick={after(() => { if (month < thisMonth) goTo(thisMonth); setPlace("budgets"); setAskWhole(true); })}>Monthly budget</MenuItem>}
           <MenuItem icon="tag" onClick={after(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={after(() => setPanel("currency"))}>Currency</MenuItem>
+          <MenuItem icon="plus" onClick={after(() => showMoneyIn(month))}>Money in</MenuItem>
           <MenuSep />
           {place === "month" && entries.length > 0 && <MenuItem icon="check" onClick={after(() => setPick(pick + 1))}>Select entries</MenuItem>}
           {data.count > 0 && <MenuItem icon="agent" onClick={after(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
           <MenuItem icon="image" onClick={after(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={after(() => setPanel("import"))}>Import a file</MenuItem>
-          {data.count > 0 && <MenuItem icon="download" onClick={after(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
+          {(data.count > 0 || data.moneyIn) && <MenuItem icon="download" onClick={after(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={after(() => void download())}>Export everything</MenuItem>
           {copies && <MenuItem icon="history" onClick={after(() => setPanel("copies"))}>Kept copies</MenuItem>}
         </Popover>
@@ -347,6 +355,7 @@ export function App() {
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "copies" && <CopiesDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "money-in" && <MoneyInDialog key={`${cameIn.month} ${cameIn.id ?? ""}`} desk={desk} month={cameIn.month} open={cameIn.id} version={version} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
       {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onTyped={(on) => { typed.current = on; }} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{

@@ -7,6 +7,7 @@ import type { MonthOut } from "./answers";
 import { toneOfCategory } from "./categoryLook";
 import { monthName } from "./days";
 import { shortWords } from "./budgets";
+import { moreWords } from "./income";
 import { compareWords, limitWords } from "./month";
 import { Sum, useChanged } from "./motion";
 import { type Desk, minorOf } from "./shared";
@@ -42,6 +43,7 @@ export function MonthSide({ desk, data, filter, setFilter, children }: { /** Wha
     <section class="side" aria-label={`${monthName(data.month, today)} in numbers`}>
       <p class="total"><b class="num"><Sum key={data.month} money={money} minor={total} /></b> <span class="muted">spent</span></p>
       {data.compared && <p class="side-line muted"><RollingFigures key={data.month} text={compareWords(minor(data.compared.now), minor(data.compared.before), data.month, today, money.say)} /></p>}
+      {data.moneyIn && <p class="side-line"><LinkButton size="inline" haspopup="dialog" onClick={() => desk.moneyIn(data.month)}>{moreWords(minor(data.moneyIn.total), minor(data.moneyIn.more), money.say)}</LinkButton></p>}
       {limit !== null && (
         <div class="limit" data-over={total > limit || undefined}>
           <div class="track" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, (total / limit) * 100))}%` }} /></div>

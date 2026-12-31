@@ -102,6 +102,11 @@ body { overflow: hidden; }
 .row-amount { color: var(--ink); font-variant-numeric: tabular-nums; }
 .days li[data-new] .mini-lr { background: var(--info-wash); }
 
+/* Money in: its dialog, and what a search found of it. */
+.money-in { display: grid; gap: var(--sp-3); }
+.money-in ul { list-style: none; }
+.found-in { margin-top: var(--sp-5); }
+
 /* ---------------------------------------------------------------- search, first run */
 .search { display: block; max-width: 720px; margin-top: var(--sp-4); }
 .search-bar { display: flex; align-items: center; gap: var(--sp-2); }

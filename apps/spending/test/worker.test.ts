@@ -496,8 +496,8 @@ describe("the launcher and the widget", () => {
     expect(await run("spending.launcher.find.v1", {})).toMatchObject({ items: [] });
   });
   it("declares its commands", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.title, c.mode, c.action])).toEqual([["Add spending", "run", "spending.add.v1"], ["This month's spending", "screen", "spending.launcher.month.v1"], ["Spending insights", "open", undefined]]);
-    expect(launcherCommandsOf(manifest)[2]).toMatchObject({ view: "main", input: { place: "insights" } });
+    expect(launcherCommandsOf(manifest).map((c) => [c.title, c.mode, c.action])).toEqual([["Add spending", "run", "spending.add.v1"], ["Add money that came in", "run", "spending.income.add.v1"], ["This month's spending", "screen", "spending.launcher.month.v1"], ["Spending insights", "open", undefined]]);
+    expect(launcherCommandsOf(manifest)[3]).toMatchObject({ view: "main", input: { place: "insights" } });
   });
   it("shows the month as a screen Mini can draw, with steps it may offer", async () => {
     expect(checkLauncherScreen(await run("spending.launcher.month.v1", {}))).toBeNull();

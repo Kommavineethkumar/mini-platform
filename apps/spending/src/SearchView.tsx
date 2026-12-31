@@ -1,8 +1,9 @@
 // Search over all months, or over some days and one category: the same list as a month's, with how many entries were found and what they
 // add up to.
-import { Button, DateField, EmptyPanel, Field, IconButton, Select } from "@mini/kit";
+import { Button, DateField, EmptyPanel, Field, IconButton, ListRow, Select } from "@mini/kit";
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { dayTitle, monthOf } from "./days";
 import { EntryList } from "./EntryList";
 import { entriesWord } from "./importPlan";
 import type { EntryOut } from "./answers";
@@ -62,9 +63,16 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
       {find && !!found?.count && <Button size="sm" kind="ghost" title="Choose several of these entries" onClick={() => setPick(pick + 1)}>Select</Button>}
       </div>
       {!found && !error && <EntryList desk={desk} entries={shown} />}
-      {find && found && (found.count > 0
+      {find && found && (found.count > 0 || !found.moneyIn) && (found.count > 0
         ? <EntryList desk={desk} entries={found.entries} further={most === MOST ? found.more : 0} onFurther={() => setWholeOf(asked)} pick={pick} />
         : <EmptyPanel size="compact" icon="search" title={q ? `Nothing found for “${q}”` : "Nothing found"} body={narrowed ? undefined : "Try fewer words, a category or an exact amount."} announce action={narrowed && q ? { label: "Look at any time and in all categories", onClick: () => { setTime("any"); setCategory(""); } } : undefined} />)}
+      {find && found?.moneyIn && (
+        <section class="found-in day" aria-label="Money in">
+          <h3 class="day-head mini-home-label"><span>Money in</span><span class="num">{desk.money.say(minorOf(found.moneyIn.total, desk.money))}</span></h3>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="mini-home-list">{found.moneyIn.entries.map((e) => <li key={e.id}><ListRow wrap title={e.what || "Money in"} sub={dayTitle(e.date, desk.today)} trail={<span class="num row-amount">{desk.money.say(minorOf(e.amount, desk.money))}</span>} onClick={() => desk.moneyIn(monthOf(e.date), e.id)} /></li>)}</ul>
+        </section>
+      )}
     </search>
   );
 }

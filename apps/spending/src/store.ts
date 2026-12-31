@@ -12,7 +12,7 @@ import { isMonth, monthOf, monthTitle } from "./days";
 import { BINS_MAX, STEP_BYTES, TRASH_BYTES, TRASH_MAX, TRASH_MS } from "./limits";
 import { bytesOf, MONTH, moreKeys, partKey, readParts, spread } from "./parts";
 
-const BOOK = "book";
+export const BOOK = "book";
 const TRASH = "trash";
 const IMPORTS = "imports";
 const BINS = "bins", BIN = "bin:";
@@ -32,7 +32,7 @@ export const isTooMuch = (e: unknown): boolean => (e as { detail?: { reason?: un
 
 type Values = Record<string, unknown>;
 
-async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
+export async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
   const out: Values = {};
   for (let i = 0; i < keys.length; i += KEYS_MAX) Object.assign(out, (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys: keys.slice(i, i + KEYS_MAX) })).values);
   return out;
@@ -48,10 +48,13 @@ function firstGuess(): string {
   try { return guessCurrency([], new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); }
 }
 
+/** The book as it is kept, among other values. */
+export const bookFrom = (values: Values): Book => readBook(values[BOOK], firstGuess());
+export const listKeys = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix })).keys ?? [];
+
 /** The months that have entries, newest first. */
 export async function listMonths(ctx: WorkerCtx): Promise<string[]> {
-  const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: MONTH });
-  return (r.keys ?? []).map((k) => k.slice(MONTH.length)).filter(isMonth).sort().reverse();
+  return (await listKeys(ctx, MONTH)).map((k) => k.slice(MONTH.length)).filter(isMonth).sort().reverse();
 }
 
 /** How many months are read at a time: the few when they hold a lot, as a script has only so much room, and the many when they hold little. */
@@ -81,6 +84,8 @@ export interface Imported {
   id: string; name: string; at: number; count: number; months: string[];
   /** Categories it brought, to take back with it while nothing else uses them. */
   made?: { id: string; name: string }[];
+  /** How many payments that came in it brought (income.ts), beside the `count` entries. */
+  came?: number;
 }
 /** `set`: the same for all that were deleted together. */
 interface Trashed { at: number; scale: number; entry: Entry; set?: string }
@@ -97,7 +102,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const listIn = (v: unknown, key: string): unknown[] => { const l = isObj(v) ? v[key] : undefined; return Array.isArray(l) ? l : []; };
 
 /** Something is kept here, and not all of the list in it was read. */
-const partly = (v: unknown, key: string, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v[key]) && v[key].length === read);
+export const partly = (v: unknown, key: string, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v[key]) && v[key].length === read);
 /** The same of the book, where a list of categories may be missing: then it has the built-in ones. */
 function bookPartly(v: unknown, book: Book): boolean {
   if (v === undefined || v === null) return false;
@@ -110,7 +115,7 @@ function readTrash(v: unknown): Trashed[] {
 }
 function readImports(v: unknown): Imported[] {
   return listIn(v, "files").filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number" && Array.isArray(f.months) && f.months.every(isMonth)
-    && (f.made === undefined || (Array.isArray(f.made) && f.made.every((c) => isObj(c) && typeof c.id === "string" && typeof c.name === "string"))));
+    && (f.came === undefined || isCount(f.came)) && (f.made === undefined || (Array.isArray(f.made) && f.made.every((c) => isObj(c) && typeof c.id === "string" && typeof c.name === "string"))));
 }
 
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;

@@ -28,6 +28,7 @@ import { planIn, setPlan } from "./plans";
 import { asWholes, intact } from "./split";
 import { FILE_BYTES, IMPORT_STEP, PART_BYTES } from "./limits";
 import { bytesOf } from "./parts";
+import { addIncome, cameIn, deleteIncome, fitsIncome, importIncome, type IncomeFields, type IncomeMonths, incomeMonths, type IncomeOut, incomeOut, type IncomeSaved, incomeSetup, listIncome, planIncome, readIncome, restoreIncome, takeBackIncome, updateIncome } from "./income";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 import { changeAll, deleteMany, idsOf, joinParts, largeWith, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry, whyOf } from "./tidy";
 
@@ -52,10 +53,13 @@ export interface SetupOut {
   /** The words of recent entries and the category chosen for each, newest first: what a new entry's category is guessed from. */
   learned: Learned;
   lastImport: { id: string; name: string; count: number; at: number } | null;
+  /** Where money that came in is written down, newest month first, and the words of the latest. Left out while there is none. */
+  moneyIn?: { months: string[]; words: string[] };
 }
 export interface FileInput { text: string; name?: string; dayFirst?: boolean; spentHasMinus?: boolean; theirCategories?: boolean }
+/** `moneyIn`: whether rows of money that came in are added too, apart from the entries. Left out: for a file that Spending made, and where some is written down already. */
 /** One file, or several at once in `files`. */
-export type FilesInput = FileInput | { files: FileInput[] };
+export type FilesInput = (FileInput | { files: FileInput[] }) & { moneyIn?: boolean };
 /** What one of the files is, and how it was read where it could be read in two ways. */
 export interface FileOut {
   name: string;
@@ -87,6 +91,8 @@ export interface PreviewOut {
   spentHasMinus: boolean;
   signsMixed: boolean;
   files: FileOut[];
+  /** Rows of money that came in, only where a file has some: how many are not here yet, what they add up to, and whether they are added. */
+  moneyIn?: { adds: number; total: number; alreadyHere: number; taken: boolean };
 }
 
 export type Actions = {
@@ -97,7 +103,7 @@ export type Actions = {
   "spending.insights.v1": { input: InsightsIn; output: InsightsOut };
   "spending.days.v1": { input: { year?: number }; output: DaysOut };
   "spending.insights.settle.v1": { input: { key: string; settled?: boolean }; output: { message: string; /** Left out where nothing changed. */ undo?: Undo } };
-  "spending.search.v1": { input: Find & { limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
+  "spending.search.v1": { input: Find & { limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number; /** What came in with those words, only where there is some. */ moneyIn?: { entries: IncomeOut[]; count: number; total: number } } };
   "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.split.v1": { input: { id: string; parts: PartIn[] }; output: { entries: EntryOut[]; message: string; undo: Undo } };
   "spending.split.undo.v1": { input: { id: string; expected?: Record<string, unknown> }; output: Saved };
@@ -105,6 +111,11 @@ export type Actions = {
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.delete.many.v1": { input: { ids: string[] }; output: { deleted: number; total: number; currency: string; message: string; /** Why only some of them went. */ stopped?: string; undo: Undo } };
   "spending.restore.v1": { input: { id?: string; together?: string }; output: { entry: EntryOut; message: string; /** How many came back, where several were deleted together. */ restored?: number; /** Left out where the entry was in Spending already. */ undo?: Undo } };
+  "spending.income.add.v1": { input: { text?: string } & IncomeFields; output: IncomeSaved };
+  "spending.income.list.v1": { input: { month?: string; year?: number; limit?: number }; output: IncomeMonths };
+  "spending.income.update.v1": { input: { id: string; expected?: Record<string, unknown> } & IncomeFields; output: Omit<IncomeSaved, "undo"> & { undo: Undo | null } };
+  "spending.income.delete.v1": { input: { id: string }; output: IncomeSaved };
+  "spending.income.restore.v1": { input: { id: string }; output: Omit<IncomeSaved, "undo"> & { undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
@@ -113,7 +124,7 @@ export type Actions = {
   "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean; expected?: Record<string, unknown> }; output: { category: CategorySetup; undo: Undo | null } };
   "spending.export.v1": { input: { month?: string; ids?: string[] }; output: { name: string; csv: string; rows: number } };
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
-  "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
+  "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo; /** How many payments that came in were added. */ moneyIn?: number } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "spending.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "spending.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
@@ -215,6 +226,16 @@ function filesOf(input: FilesInput | undefined, cash: Cash): Given[] {
   const told = new Set(given.filter((g) => g.read.daySettled).map((g) => g.read.dayFirst)), [dayFirst] = told;
   return given.map(({ name, read, again }) => ({ name, read: told.size === 1 && dayFirst !== undefined && read.dayFirstUnclear ? again(dayFirst) : read }));
 }
+/** What came in, by the files, and whether it is added too. Null where they have none. */
+async function incomeOf(ctx: WorkerCtx, input: FilesInput, files: readonly FileRead[], book: Book): Promise<{ taken: boolean; months: string[]; kept: Map<string, Entry[]>; plan: ReturnType<typeof planIncome> } | null> {
+  if (input.moneyIn !== undefined && typeof input.moneyIn !== "boolean") throw refuse("moneyIn must be true or false.");
+  const rows = files.flatMap((f) => f.came);
+  if (!rows.length) return null;
+  const months = monthsOf(rows), kept = await readIncome(ctx, months, book.cash);
+  return { taken: input.moneyIn ?? (files.some((f) => f.own) || (await incomeMonths(ctx)).length > 0), months, kept, plan: planIncome(files, [...kept.values()].flat(), book) };
+}
+/** The rows left out: those of money that came in are not, when that is added. */
+const leftOf = (files: readonly Given[], taken = false): (FileRead["left"][number] & { file: string })[] => files.flatMap((f) => f.read.left.filter((l) => !(taken && l.reason === "in")).map((l) => ({ ...l, file: f.name })));
 const allRows = (files: readonly Given[]): FileRead["rows"] => files.flatMap((f) => f.read.rows);
 const onDays = (files: readonly Given[], days: ReadonlySet<string>): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => days.has(r.date)) }));
 
@@ -276,8 +297,8 @@ export default defineWorker<Actions>({
   async "spending.month.v1"(input, ctx) {
     const now = today(), month = input?.month ?? monthOf(now);
     if (!isMonth(month)) throw refuse("month must be written like 2026-12.");
-    const { book, months } = await read(ctx, [month, previousMonth(month)]);
-    return monthOut(month, months.get(month) ?? [], months.get(previousMonth(month)) ?? [], book, now, howMany(input?.limit, MONTH_LIMIT), await carriedFor(ctx, book, month, now));
+    const { book, months } = await read(ctx, [month, previousMonth(month)]), income = (await readIncome(ctx, [month], book.cash)).get(month);
+    return monthOut(month, months.get(month) ?? [], months.get(previousMonth(month)) ?? [], book, now, howMany(input?.limit, MONTH_LIMIT), await carriedFor(ctx, book, month, now), income);
   },
 
   async "spending.budgets.v1"(input, ctx) {
@@ -315,7 +336,10 @@ export default defineWorker<Actions>({
       total += sum(hits);
       found.push(...hits.slice(0, Math.max(0, limit - found.length)));
     }, (m) => (from === undefined || m >= monthOf(from)) && (to === undefined || m <= monthOf(to)));
-    return { entries: found.map((e) => entryOut(e, book, whole)), count, total: toDecimal(total, book.cash), currency: book.cash.code, more: count - found.length };
+    // What came in has no category and no shop, so a search for one of those is for spending alone.
+    const inMonths = category !== undefined || shop !== undefined ? [] : (await incomeMonths(ctx)).filter((m) => (from === undefined || m >= monthOf(from)) && (to === undefined || m <= monthOf(to)));
+    const came = [...(await readIncome(ctx, inMonths, book.cash)).values()].flat().map((e) => ({ ...e, cat: "" })).filter((e) => (from === undefined || e.date >= from) && (to === undefined || e.date <= to) && words(e));
+    return { entries: found.map((e) => entryOut(e, book, whole)), count, total: toDecimal(total, book.cash), currency: book.cash.code, more: count - found.length, ...(came.length ? { moneyIn: { entries: came.slice(0, limit).map((e) => incomeOut(e, book)), count: came.length, total: toDecimal(sum(came), book.cash) } } : {}) };
   },
 
   async "spending.update.v1"(input, ctx) {
@@ -404,6 +428,12 @@ export default defineWorker<Actions>({
     });
   },
 
+  "spending.income.add.v1": (input, ctx) => addIncome(ctx, input),
+  "spending.income.list.v1": (input, ctx) => listIncome(ctx, input),
+  "spending.income.update.v1": (input, ctx) => updateIncome(ctx, input),
+  "spending.income.delete.v1": (input, ctx) => deleteIncome(ctx, input),
+  "spending.income.restore.v1": (input, ctx) => restoreIncome(ctx, input),
+
   async "spending.linked.v1"(input, ctx) {
     if (ctx.actor.kind !== "app") throw refuse("This is for an app that writes entries here. spending.search.v1 finds any entry.", "forbidden");
     const { book } = await read(ctx), app = ctx.actor.appId, prefix = input?.prefix, entries: LinkedOut[] = [];
@@ -434,11 +464,11 @@ export default defineWorker<Actions>({
 
   async "spending.setup.v1"(_input, ctx) {
     const months = await listMonths(ctx);
-    const [{ book }, words, last] = await Promise.all([read(ctx), learned(ctx, months), look(ctx, (d) => d.imports[0] ?? null)]);
+    const [{ book }, words, last] = await Promise.all([read(ctx), learned(ctx, months), look(ctx, (d) => d.imports[0] ?? null)]), moneyIn = await incomeSetup(ctx, book.cash);
     return {
       currency: { ...currencyOut(book), decided: book.decided, keptDecimals: book.cash.scale }, limit: book.limit === null ? null : toDecimal(book.limit, book.cash),
       categories: book.categories.map((c) => categorySetup(c, book.cash)), months, learned: words,
-      lastImport: last && { id: last.id, name: last.name, count: last.count, at: last.at },
+      lastImport: last && { id: last.id, name: last.name, count: last.count + (last.came ?? 0), at: last.at }, ...(moneyIn ? { moneyIn } : {}),
     };
   },
 
@@ -514,10 +544,21 @@ export default defineWorker<Actions>({
       return { name: "spending-selected.csv", csv: toCsv(some, book), rows: some.length };
     }
     // Written month by month, the newest read first: all entries of many years at once would be more than a script has room for.
-    const { book } = await read(ctx), months: string[] = [];
+    const { book } = await read(ctx), months: { m: string; csv: string }[] = [], inMonths = await incomeMonths(ctx), withIncome = inMonths.length > 0;
+    const income = await readIncome(ctx, inMonths.filter((m) => input?.month === undefined || m === input.month), book.cash);
     let rows = 0, size = 0;
-    await eachMonth(ctx, (_m, list) => { rows += list.length; const some = csvRows(list, book); months.unshift(some); size += some.length; if (size > FILE_BYTES) throw refuse("That is more than fits one file. Export it a month at a time.", "conflict"); }, (m) => input?.month === undefined || m === input.month);
-    return { name: input?.month === undefined ? "spending.csv" : `spending-${input.month}.csv`, csv: csvOf(months), rows };
+    const add = (m: string, list: readonly Entry[]): void => {
+      const came = income.get(m) ?? [], csv = csvRows(list, book, withIncome ? came : undefined);
+      income.delete(m);
+      rows += list.length + came.length;
+      months.push({ m, csv });
+      size += csv.length;
+      if (size > FILE_BYTES) throw refuse("That is more than fits one file. Export it a month at a time.", "conflict");
+    };
+    await eachMonth(ctx, add, (m) => input?.month === undefined || m === input.month);
+    // The months in which only money came in.
+    for (const m of [...income.keys()]) if (income.get(m)?.length) add(m, []);
+    return { name: input?.month === undefined ? "spending.csv" : `spending-${input.month}.csv`, csv: csvOf(months.sort((a, b) => (a.m < b.m ? -1 : 1)).map((x) => x.csv), withIncome), rows };
   },
 
   async "spending.import.preview.v1"(input, ctx) {
@@ -528,14 +569,15 @@ export default defineWorker<Actions>({
     const shown: Book = { ...book, categories: withNew(book.categories, plan.newCategories) };
     const about = files.map(({ name, read: f }): FileOut => ({ name, ...(f.from ? { from: f.from } : {}), rows: f.rows.length + f.left.length, dayFirst: f.dayFirst, dayExample: f.dayFirstUnclear, spentHasMinus: f.spentHasMinus, signsMixed: f.signsMixed }));
     const [first] = about;
-    const left = files.flatMap((f) => f.read.left.map((l) => ({ ...l, file: f.name })));
+    const came = await incomeOf(ctx, input, reads, book), left = leftOf(files, came?.taken);
     return {
-      adds: plan.entries.length, message: addWords(plan, today(), sayIn(book)), alreadyHere: plan.known, leftOut: left.length,
+      adds: plan.entries.length, message: came?.taken && came.plan.entries.length ? [plan.entries.length ? addWords(plan, today(), sayIn(book)) : "", `${cameIn(came.plan.entries.length)}, ${sayIn(book)(sum(came.plan.entries))} in all, to add too.`].filter(Boolean).join(" ") : addWords(plan, today(), sayIn(book)), alreadyHere: plan.known, leftOut: left.length,
       leftReasons: leftWords(left), leftRows: left.slice(0, LEFT_ROWS).map(({ file, ...l }) => ({ ...l, reason: leftWords([l])[0]?.slice(6) ?? "", ...(files.length > 1 ? { file } : {}) })),
       newCategories: plan.newCategories.map((c) => c.name), noRoom: plan.noRoom,
       hasTheirCategories: reads.some((f) => f.from !== undefined && !f.own) && (!!plan.newCategories.length || !!plan.noRoom.length || reads.some((f) => f.from !== undefined && !f.makes)),
       sample: plan.entries.slice(0, 5).map((e) => entryOut({ ...e, id: "", at: 0 }, shown)),
       dayFirst: first?.dayFirst ?? true, dayExample: first?.dayExample ?? null, spentHasMinus: first?.spentHasMinus ?? false, signsMixed: first?.signsMixed ?? false, files: about,
+      ...(came ? { moneyIn: { adds: came.plan.entries.length, total: toDecimal(sum(came.plan.entries), book.cash), alreadyHere: came.plan.known, taken: came.taken } } : {}),
     };
   },
 
@@ -548,6 +590,8 @@ export default defineWorker<Actions>({
     const whole = planImport(files.map((f) => f.read), [...kept.values()].flat(), book, words), allow = new Set(whole.newCategories.map((c) => c.name.toLowerCase()));
     const full = months.find((m) => whole.entries.filter((e) => monthOf(e.date) === m).length + (kept.get(m)?.length ?? 0) > MONTH_MAX);
     if (full) throw refuse(`${monthTitle(full)} would have more than ${MONTH_MAX} entries, the most a month holds. Nothing was added.`, "conflict");
+    const came = await incomeOf(ctx, input, files.map((f) => f.read), book), comes = came?.taken ? came.plan.entries.length : 0;
+    if (came && comes) fitsIncome(came.plan.entries, came.kept);
 
     const id = newId("i"), at = Date.now(), name = files.length === 1 ? files[0]?.name ?? "a file" : `${files.length} files`;
     const made: { id: string; name: string }[] = [];
@@ -576,8 +620,18 @@ export default defineWorker<Actions>({
       stopped = whyOf(e);
       break;
     }
-    const message = [stopped ? `Added ${added} of ${entriesWord(whole.entries.length)} from ${name}, then it stopped. ${stopped} Import it again for the rest.` : added ? `Added ${entriesWord(added)} from ${name}.` : "Nothing was added.", knownWords(alreadyHere)].filter(Boolean).join(" ");
-    return { id, added, alreadyHere, leftOut: files.reduce((n, f) => n + f.read.left.length, 0), months: touched, message, ...(added ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${entriesWord(added)} from ${name}`.slice(0, 80) } } : {}) };
+    let cameHere = 0;
+    // What came in goes in after the entries, noted first with the import, so that taking the import back takes it too.
+    if (came && comes && !stopped) try {
+      await change(ctx, [], (d) => { const was = d.imports.find((f) => f.id === id); d.imported({ ...(was ?? { id, name, at, count: 0, months: [] }), came: comes }); });
+      cameHere = await importIncome(ctx, files.map((f) => f.read), came.months, id, at);
+    } catch (e) {
+      if (!added) throw e;
+      stopped = whyOf(e);
+    }
+    const what = [added || !cameHere ? entriesWord(added) : "", cameHere ? cameIn(cameHere) : ""].filter(Boolean).join(" and ");
+    const message = [stopped ? `Added ${added} of ${entriesWord(whole.entries.length)} from ${name}, then it stopped. ${stopped} Import it again for the rest.` : added || cameHere ? `Added ${what} from ${name}.` : "Nothing was added.", knownWords(alreadyHere + (came?.taken ? came.plan.known : 0))].filter(Boolean).join(" ");
+    return { id, added, alreadyHere, leftOut: leftOf(files, came?.taken).length, months: cameHere ? [...new Set([...touched, ...monthsOf(came?.plan.entries ?? [])])].sort() : touched, message, ...(cameHere ? { moneyIn: cameHere } : {}), ...(added || cameHere ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${what} from ${name}`.slice(0, 80) } } : {}) };
   },
 
   async "spending.import.undo.v1"(input, ctx) {
@@ -587,6 +641,8 @@ export default defineWorker<Actions>({
     // What is taken back is counted off in the same write, so that a second try knows what is left.
     const { out, stopped } = await changeAll(ctx, (e) => e.from === id, (d, gone) => { d.takeAll(gone); d.imports = d.imports.map((f) => (f.id === id ? { ...f, count: Math.max(0, f.count - gone.length) } : f)); return gone.length; }), removed = out.reduce((n, x) => n + x, 0);
     if (stopped) throw refuse(`Took back ${removed} of ${entriesWord(file.count)} from ${file.name}, then it stopped. ${stopped} Take it back again for the rest.`, "conflict");
+    // While some of it cannot be taken back the import stays known, and is taken back again for the rest.
+    const cameBack = file.came ? await takeBackIncome(ctx, id) : 0;
     let categories = 0;
     // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a budget.
     if (!file.made?.length) await change(ctx, [], (d) => { d.imports = d.imports.filter((f) => f.id !== id); });
@@ -601,8 +657,8 @@ export default defineWorker<Actions>({
         return gone.length;
       });
     }
-    const stayed = file.count - removed;
-    return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}${categories ? ` ${categories === 1 ? "A category" : `${categories} categories`} it brought went too.` : ""}` };
+    const stayed = file.count + (file.came ?? 0) - removed - cameBack;
+    return { removed: removed + cameBack, message: `Took back ${[removed || !cameBack ? entriesWord(removed) : "", cameBack ? cameIn(cameBack) : ""].filter(Boolean).join(" and ")} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}${categories ? ` ${categories === 1 ? "A category" : `${categories} categories`} it brought went too.` : ""}` };
   },
 
   async "spending.linked.items.v1"(input, ctx) {
@@ -622,14 +678,15 @@ export default defineWorker<Actions>({
   async "spending.launcher.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);
     const { book, months } = await read(ctx, [month]);
-    return monthScreen(months.get(month) ?? [], book, now, await carriedFor(ctx, book, month, now));
+    return monthScreen(months.get(month) ?? [], book, now, await carriedFor(ctx, book, month, now), (await readIncome(ctx, [month], book.cash)).get(month));
   },
 
   async "spending.launcher.find.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.slice(0, 200).trim() : "", { book } = await read(ctx);
     const found: Entry[] = [], fits = matcher(query, book);
     if (query) await eachMonth(ctx, (_month, entries) => { found.push(...entries.filter(fits).slice(0, SEARCH_LIMIT - found.length)); return found.length >= SEARCH_LIMIT; });
-    return findScreen(found, book, today());
+    const came = query ? [...(await readIncome(ctx, await incomeMonths(ctx), book.cash)).values()].flat().map((e) => ({ ...e, cat: "" })).filter(fits).slice(0, SEARCH_LIMIT) : [];
+    return findScreen(found, book, today(), came);
   },
 
   async "spending.widget.month.v1"(_input, ctx) {

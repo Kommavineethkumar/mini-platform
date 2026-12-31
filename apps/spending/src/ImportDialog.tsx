@@ -1,20 +1,22 @@
 // Bringing in files from a bank or another money app: choose them, see what would be added and what is left out and why, then one
 // button. When a file can be read in two ways, the person chooses, and sees the result at once.
-import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton, Segmented } from "@mini/kit";
+import { BusyButton, Button, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, SettingRow, Toggle } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
 import { FileRefusal, refusalWords } from "@mini/bring/text";
 import { useRef, useState } from "preact/hooks";
 import { nameOf } from "./answers";
-import { FILE_MAX, type FileChoices } from "./csv";
+import { FILE_MAX, type FileChoices as FileWays } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
-import { type Desk, messageOf, signedOf, spending } from "./shared";
+import { type Desk, messageOf, minorOf, signedOf, spending } from "./shared";
 import { columnDecimals } from "@mini/sdk/view-money";
 import type { PreviewOut } from "./worker";
 
 type Chosen = { name: string; text: string }[];
+/** How the files are read, and whether what came in is added too. */
+type FileChoices = FileWays & { moneyIn?: boolean };
 const ACCEPT = `${TABLE_ACCEPT},.ofx,.qfx,.qif,application/x-ofx,application/vnd.intu.qfx,application/qif`;
 const FILES_MAX = 24;
 const NAMES_SHOWN = 8;
@@ -42,7 +44,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
   const last = setup.lastImport;
-  const filesWith = (list: Chosen, c: FileChoices) => ({ files: list.map((f) => ({ ...f, ...c })) });
+  const filesWith = (list: Chosen, { moneyIn, ...c }: FileChoices) => ({ files: list.map((f) => ({ ...f, ...c })), ...(moneyIn === undefined ? {} : { moneyIn }) });
 
   async function look(list: Chosen, c: FileChoices): Promise<void> {
     const mine = ++asked.current;
@@ -90,7 +92,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
     try { desk.tell((await spending.call("spending.import.undo.v1", { id })).message); await desk.refresh(); } catch (e) { desk.fail(e); }
   }
 
-  const adds = preview?.adds ?? 0, several = names.length > 1, these = several ? "these files" : "this file";
+  const came = preview?.moneyIn, adds = (preview?.adds ?? 0) + (came?.taken ? came.adds : 0), several = names.length > 1, these = several ? "these files" : "this file";
   const dated = preview?.files.find((f) => f.dayExample), mixed = preview?.files.find((f) => f.signsMixed);
   const from = [...new Set(preview?.files.flatMap((f) => f.from ?? []))];
   const decimals = columnDecimals(preview?.sample.map((e) => signedOf(e, money)) ?? [], money.cash);
@@ -126,6 +128,10 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
             {preview.noRoom.length > 0 && <p class="hint">{`There is no room for ${someNames(preview.noRoom)}. Their entries go to a category that is here.`}</p>}
           </div>
         )}
+        {chosen && came && came.adds > 0 && (
+          <SettingRow first title={came.adds === 1 ? "Add the payment that came in" : `Add the ${came.adds} payments that came in`} sub={`${money.say(minorOf(came.total, money))}. Kept apart from what you spend.`}
+            control={<Toggle on={came.taken} onChange={(on) => void look(chosen, { ...choices, moneyIn: on })} label="Add the money that came in" />} />
+        )}
         <p class="sr-only" role="status">{preview ? `${preview.message}${preview.leftOut ? ` ${leftOutWords(preview.leftOut)}.` : ""}` : ""}</p>
         {preview && (
           <div class="found">
@@ -137,7 +143,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** Files
               </table>
             )}
             {preview.newCategories.length > 0 && !preview.hasTheirCategories && <p>{`${preview.newCategories.length === 1 ? "New category" : "New categories"}: ${preview.newCategories.join(", ")}.`}</p>}
-            {preview.alreadyHere > 0 && <p>{knownWords(preview.alreadyHere)}</p>}
+            {knownWords(preview.alreadyHere + (came?.taken ? came.alreadyHere : 0)) && <p>{knownWords(preview.alreadyHere + (came?.taken ? came.alreadyHere : 0))}</p>}
             {preview.leftOut > 0 && (
               <Disclosure title={leftOutWords(preview.leftOut)} sub={preview.leftReasons.join(" ")}>
                 {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}

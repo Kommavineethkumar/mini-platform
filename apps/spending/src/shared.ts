@@ -28,6 +28,8 @@ export interface Desk {
   edit: (e: EntryOut) => void;
   remove: (e: EntryOut) => void;
   again: (e: EntryOut) => void;
+  /** Shows the money that came in during a month, or one payment of it by its id. */
+  moneyIn: (month: string, id?: string) => void;
 }
 
 /** Hands the person a file to save. False when this window cannot. */

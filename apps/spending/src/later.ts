@@ -10,7 +10,8 @@ export const InsightsView = laterPart(() => import("./InsightsView").then((m) =>
 export const CategoriesDialog = laterPart(() => import("./BookDialogs").then((m) => m.CategoriesDialog));
 export const CurrencyDialog = laterPart(() => import("./BookDialogs").then((m) => m.CurrencyDialog));
 export const ImportDialog = laterPart(() => import("./ImportDialog").then((m) => m.ImportDialog));
+export const MoneyInDialog = laterPart(() => import("./MoneyInDialog").then((m) => m.MoneyInDialog));
 
 // Tests draw these and look at once; read one by one, since some lead to each other. One that a test cannot read says so when it is
 // drawn. Left out of the build.
-if (import.meta.env.MODE === "test") for (const part of [CategoriesDialog, CurrencyDialog, BudgetsView, EntryForm, ImportDialog, InsightsView]) await part.ready().catch(() => {});
+if (import.meta.env.MODE === "test") for (const part of [CategoriesDialog, CurrencyDialog, BudgetsView, EntryForm, ImportDialog, InsightsView, MoneyInDialog]) await part.ready().catch(() => {});

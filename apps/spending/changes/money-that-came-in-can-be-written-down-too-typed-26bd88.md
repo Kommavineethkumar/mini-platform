@@ -1,0 +1,1 @@
+minor: Money that came in can be written down too, typed, from the menu or from your bank's file: the month then says how much more came in than was spent. It is kept apart, so budgets and totals of what you spend stay as they are

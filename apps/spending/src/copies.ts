@@ -69,7 +69,8 @@ function fresh(c: Inside, here: Here, book: Book): Inside {
   return { ...c, entries: c.entries.filter((e) => !has(e)), categories: c.categories.filter((x) => !book.categories.some((k) => k.id === x.id)), limits: new Map([...c.limits].filter(([id]) => !limitOf(id))) };
 }
 
-const whatOf = (from: string): string => { const m = monthIn(from); return m ? `Entries in ${monthTitle(m)}` : from === "book" ? "Your categories and budgets" : "Something from Spending"; };
+const incomeIn = (from: string): string | null => { const m = from.startsWith("income:") ? from.slice(7) : ""; return isMonth(m) ? m : null; };
+const whatOf = (from: string): string => { const m = monthIn(from), came = incomeIn(from); return came ? `Money in, ${monthTitle(came)}` : m ? `Entries in ${monthTitle(m)}` : from === "book" ? "Your categories and budgets" : "Something from Spending"; };
 function howMany(c: Inside): string {
   const { size: limits } = c.limits, categories = c.categories.length;
   return [c.entries.length ? entriesWord(c.entries.length) : "", categories ? `${categories} ${categories === 1 ? "category" : "categories"}` : "", limits ? `${limits} ${limits === 1 ? "budget" : "budgets"}` : ""].filter(Boolean).join(" and ");
@@ -96,7 +97,7 @@ export async function listCopies(ctx: WorkerCtx): Promise<CopyOut[]> {
   const [values, { book }] = await Promise.all([valuesOf(ctx, keys), read(ctx)]), here = await allEntries(ctx, book.cash);
   return keys.map((key) => {
     const { from, at } = madeOf(key), all = readCopy(from, values[key], book), back = fresh(all, here, book);
-    return { id: key.slice(ASIDE.length), what: whatOf(from), at, back: size(back), says: says(all, back) };
+    return { id: key.slice(ASIDE.length), what: whatOf(from), at, back: size(back), says: incomeIn(from) ? "What can be read in it stayed in Spending. The rest cannot be read by this version of Mini." : says(all, back) };
   }).sort((a, b) => b.at - a.at);
 }
 

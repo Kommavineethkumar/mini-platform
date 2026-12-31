@@ -6,6 +6,7 @@ import { bookIn, type Entry } from "./book";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, dayOf, daysInMonth, monthName, monthOf } from "./days";
 import { entriesWord } from "./importPlan";
+import { type IncomeSum, moreWords, readIncome, sumOf } from "./income";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { eachMonth, read } from "./store";
 import { AROUND, BILLS_APP, type BillPayment, type Item, join, type Joined, type Once, SHARED_APP, type SharedLine } from "./together";
@@ -28,6 +29,8 @@ export interface OverviewOut extends MoneyOut {
   otherCurrencies: MoneyOut[];
   owed: { lines: string[]; balances: { currency: string; youOwe: number; owedToYou: number }[] };
   notIncluded: string[];
+  /** What came in this month, only where some is written down. It changes none of the sums above. */
+  moneyIn?: IncomeSum;
   text: string;
 }
 
@@ -132,6 +135,8 @@ export async function overview(ctx: WorkerCtx, asked: string | undefined): Promi
   }
   const lines = (owing?.groups ?? []).flatMap((g) => g.payments.map((p) => `${g.name}: ${p.text}`));
 
+  const came = (await readIncome(ctx, [month], book.cash)).get(month) ?? [], inTotal = sum(came);
+
   // ---- words
   const name = monthName(month, today), once = j.once.map((o) => onceWords(o, say));
   const head = left === null
@@ -140,6 +145,7 @@ export async function overview(ctx: WorkerCtx, asked: string | undefined): Promi
   const list = (title: string, rows: readonly string[]): string => (rows.length ? `${title}\n${rows.map((r) => `- ${r}`).join("\n")}` : "");
   const text = [
     head,
+    came.length ? `${moreWords(inTotal, inTotal - j.spent, say)}.` : "",
     list("How it adds up:", [...sums(j, say), ...(j.toCome.length ? [`Bills still to come: ${say(j.coming)}${named(j.toCome, say)}`] : []), ...(left === null ? [] : [`${say(limit ?? 0)} less ${say(j.spent)}${j.coming ? ` less ${say(j.coming)}` : ""} is ${say(left)}`])]),
     list("Counted once:", once.slice(0, UNSURE)),
     list("Perhaps the same, and counted as two:", j.maybe.slice(0, UNSURE).map((m) => `${m.what} in ${m.where} and ${quoted(m.entry)} in Spending, ${say(m.amount)}`)),
@@ -151,6 +157,6 @@ export async function overview(ctx: WorkerCtx, asked: string | undefined): Promi
     month, limit: limit === null ? null : toDecimal(limit, home), left: left === null ? null : toDecimal(left, home), ...moneyOut(j, home, say),
     otherCurrencies: rest.map((o) => moneyOut(o.j, o.cash, o.say)),
     owed: { lines: lines.slice(0, ITEMS), balances: [...balances].map(([currency, b]) => ({ currency, youOwe: b.youOwe / 1000, owedToYou: b.owedToYou / 1000 })) },
-    notIncluded, text,
+    notIncluded, ...(came.length ? { moneyIn: sumOf(came, j.spent, book.cash) } : {}), text,
   };
 }
