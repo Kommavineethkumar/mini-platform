@@ -227,6 +227,35 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
 });
 
 describe("a board bot's reply across two Canvas sessions", () => {
+  it("answers once when the person has the board and the same bot on two computers", async () => {
+    const net = relay(FEEDBACK_ROOM), opts = { validate: validNote, presenceMs: 0, notifySetConfirmation: true };
+    const calls: string[] = [];
+    const computer = async (name: string) => {
+      const c = fakeCollab(teamScope("member", ME), net), room = await c.collab.room<Note, never>(FEEDBACK_ROOM, opts);
+      const kv: Kv = { ...c.kv, get: async <V,>(key: string) => (await c.kv.get(key)) as V | undefined };
+      await c.kv.set(boardBotsKey(room.scope.key, "canvas"), [reviewer]);
+      const mini = { on: () => () => {}, call: vi.fn(async () => { calls.push(name); return { fired: true, status: "done", text: `From the ${name}` }; }) };
+      function Probe() {
+        const state = useCollabRoom<Note, never>(room);
+        useBoardBots({ on: true, room, mini, entries: state.entries, me: ME, kv, frameName: () => "Frame 1" });
+        return null;
+      }
+      const el = document.createElement("div");
+      await act(() => render(<Probe />, el));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      return { room, close: () => { render(null, el); room.close(); } };
+    };
+    const desk = await computer("desk"), laptop = await computer("laptop");
+    try {
+      await act(async () => { await desk.room.update(T, newThread(FRAME, ME, "@Reviewer have a look", Date.now()), { ifSeq: 0 }); });
+      const replies = () => laptop.room.entries().filter((e) => e.value.kind === "reply").map((e) => e.value.text);
+      await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); expect(replies()).toEqual(["From the desk"]); });
+      await act(async () => { await laptop.room.update("r:cccccccccccc", newReply(T, ME, "@Reviewer and now?", Date.now()), { ifSeq: 0 }); });
+      await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); expect(replies()).toContain("From the laptop"); });
+      expect(calls).toEqual(["desk", "laptop"]);
+    } finally { desk.close(); laptop.close(); }
+  });
+
   it.each(["confirmed", "refused"] as const)("shows the exact queued tagged reply to a teammate reopening Comments only when %s", async outcome => {
     const net = relay(FEEDBACK_ROOM);
     const local = fakeCollab(teamScope("member", ME), net);

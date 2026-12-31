@@ -365,6 +365,8 @@ export interface BoardBotsDeps {
   write(id: string, note: Reply): Promise<ReplyReceipt>;
   /** A note as the room has it now. */
   get(id: string): Note | undefined;
+  /** Whether the comment was written on this device. The person's other computer has it too, and the bots there would answer it a second time. */
+  here?(id: string): boolean;
   kv?: { get<T = unknown>(key: string): Promise<T | null | undefined>; set(key: string, value: unknown): Promise<unknown> } | undefined;
   now(): number;
   sleep(ms: number): Promise<void>;
@@ -372,7 +374,7 @@ export interface BoardBotsDeps {
 
 /**
  * One board's bots, on this device. `observe` is handed the comments room's entries on every change; a comment of mine,
- * stored (not pending), written since `since`, that tags a board bot, fires it once.
+ * written here and stored (not pending), written since `since`, that tags a board bot, fires it once.
  */
 export class BoardBotsEngine {
   bots: BoardBot[] = [];
@@ -422,7 +424,7 @@ export class BoardBotsEngine {
     const out: { entry: NoteEntry; thread: ThreadId; bot: BoardBot }[] = [];
     for (const e of entries) {
       const v = e.value;
-      if (e.pending === true || v.author?.id !== this.me.id || v.created < this.since) continue;
+      if (e.pending === true || v.author?.id !== this.me.id || v.created < this.since || this.deps.here?.(e.id) === false) continue;
       const thread = (v.kind === "thread" ? e.id : v.thread) as ThreadId;
       for (const bot of taggedBots(v.text, this.bots, this.people)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
     }

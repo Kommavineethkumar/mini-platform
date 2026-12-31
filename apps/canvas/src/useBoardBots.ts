@@ -58,6 +58,8 @@ export function useBoardBots(o: {
   const [, bump] = useState(0);
   const [listing, setListing] = useState<{ engine: BoardBotsEngine; bots: MyBot[] | null; error: string | null }>();
   const listRequest = useRef(0);
+  // What is written here is on its way for a moment before it is stored; what arrives from elsewhere never is.
+  const written = useRef(new Set<string>());
   const engine = useMemo(() => {
     if (!on || !room || !m) return null;
     const scopeKey = room.scope.key;
@@ -65,6 +67,7 @@ export function useBoardBots(o: {
       call: (a, i) => m.call(a, i),
       write: (id, note) => room.update(id, note, { ifSeq: 0 }),
       get: (id) => room.get(id)?.value,
+      here: (id) => written.current.has(id),
       kv,
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -78,7 +81,10 @@ export function useBoardBots(o: {
   useEffect(() => {
     if (!engine || !room) return;
     const off = engine.onChange(() => bump((n) => n + 1));
-    const offReplies = room.subscribe("change", ({ entries, removed }) => engine.repliesChanged(entries, removed));
+    const offReplies = room.subscribe("change", ({ entries, removed }) => {
+      for (const e of entries) if (e.pending) written.current.add(e.id);
+      engine.repliesChanged(entries, removed);
+    });
     const offReplaced = room.subscribe("replaced", () => engine.repliesReplaced());
     void engine.load().catch(() => {});
     return () => { off(); offReplies(); offReplaced(); engine.close(); };
