@@ -4,7 +4,7 @@ import { newDraft } from "../src/form";
 import { printedOf } from "../src/print/sheets";
 import { readStretch, readTyped } from "../src/stretch";
 import { chipsOf, opensAs, typedDraft } from "../src/typeEvent";
-import { addedSaid } from "../src/undo";
+import { addedSaid, movedSaid } from "../src/undo";
 import { barsOf, fromTo, isWholeDays, movedDays, wholeSaid, wholeSpan } from "../src/wholeDays";
 import { atMinute, dayKey, eventProblem, type Occurrence, type ScheduleEvent } from "../src/model";
 
@@ -97,6 +97,8 @@ describe("an event with hours that goes on for days", () => {
     expect(fromTo(camp, true)).toBe("9 AM – Sat, Jan 2, 10 AM");
     expect(fromTo({ start: camp.start, end: at(2027, 1, 1, 9) }, false)).toBe("09:00 – Fri, Jan 1, 09:00");
     expect(fromTo({ start: at(2026, 12, 31, 23), end: at(2027, 1, 1, 1) }, true)).toBe("11 PM – 1 AM");
+    expect(movedSaid({ start: camp.start, end: at(2027, 1, 1, 10) }, camp, false, NOW, true)).toBe("Now ends on Sat, Jan 2, 2027 at 10 AM");
+    expect(movedSaid({ start: at(2026, 12, 31, 22), end: at(2026, 12, 31, 23) }, { start: at(2026, 12, 31, 22), end: at(2027, 1, 1, 0) }, false, NOW, true)).toBe("Now ends at 12 AM");
     expect(addedSaid(camp, NOW, true)).toBe("Added to Thu, Dec 31, 9 AM – Sat, Jan 2, 10 AM");
   });
   it("and on paper, on each of its days", () => {

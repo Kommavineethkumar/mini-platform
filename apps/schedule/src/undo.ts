@@ -138,7 +138,8 @@ export function movedSaid(from: Span, to: Span, series: boolean, now: number, ho
     return `Changed every ${day(from.start)}${day(from.start) === day(to.start) ? "" : ` to ${day(to.start)}`}: ${times}`;
   }
   if (series) return `Changed every time it repeats: ${times}`;
-  if (from.start === to.start) return `Now ends at ${clock(to.end, hour12)}`;
+  // An end at midnight still belongs to the day it closes.
+  if (from.start === to.start) return `Now ends ${dayKey(to.end - 1) === dayKey(to.start) ? "" : `on ${dayWords(to.end, now)} `}at ${clock(to.end, hour12)}`;
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
 }
 

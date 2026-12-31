@@ -47,7 +47,7 @@ export function readyChoices(events: readonly Stored[], now: number, mine: (o: O
 
 /** "Now, until 11:00", "Today, 10:00 – 11:00", "Tomorrow, …", "Tue, Feb 6, …". */
 export function readyWhen(o: Occurrence, now: number, hour12: boolean): string {
-  const { start, end } = o.value, today = startOfDay(now), day = startOfDay(start);
+  const { start } = o.value, today = startOfDay(now), day = startOfDay(start);
   const times = fromTo(o.value, hour12);
   if (start <= now) return `On now, ${times}`;
   if (day === today) return `Today, ${times}`;
