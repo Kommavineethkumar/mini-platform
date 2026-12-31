@@ -2,7 +2,7 @@
 import { sayDaysOf } from "@mini/sdk/days";
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { plural, type TripRow } from "./core";
+import { NO_DATES, plural, type TripRow } from "./core";
 import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
 import { planText, type TripEvent } from "./plan";
 import { enterSaves, useSaving } from "./parts";
@@ -29,7 +29,7 @@ export function TripForm({ trip, today, planned = 0, due = 0, name: start = "", 
   const line = today && !trip && dated === "yes" && !ownFrom && !ownTo ? readTripLine(name, today) : null, read = line?.ok && line.from && line.to ? { ...line, from: line.from, to: line.to } : null;
   const from = read?.from ?? ownFrom, to = read?.to ?? ownTo;
   const take = () => { if (read) { setName(read.name); setFrom(read.from); setTo(read.to); } };
-  const [when, setWhen] = useState(trip && !trip.from ? (trip.when === "Dates open" ? "" : trip.when) : "");
+  const [when, setWhen] = useState(trip && !trip.from ? (trip.when === NO_DATES ? "" : trip.when) : "");
   const [places, setPlaces] = useState(trip?.places ?? "");
   const [note, setNote] = useState(trip?.note ?? "");
   /** Until the person says, the plan goes along when the whole trip moves, and stays when only its start does. */

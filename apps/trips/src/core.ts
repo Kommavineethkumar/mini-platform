@@ -522,9 +522,12 @@ export const isTheirs = (r: Pick<TripRow, "shared">): boolean => !!r.shared && !
 /** Whether a trip can be the one that is on or comes next. */
 export const isAhead = (r: Pick<TripRow, "shared" | "status"> | undefined): boolean => !!r && r.status !== "past" && !isTheirs(r);
 
+/** How a trip that has no days and says nothing about them reads. Kept nowhere: it is only shown. */
+export const NO_DATES = "No dates yet";
+
 export function rowOf(t: Trip, today: string): TripRow {
   const base = { id: t.id, name: t.name, ...some({ places: t.places, note: t.note, shared: t.team && sharedRow(t.team) }) };
-  if (!t.from || !t.to) return { ...base, status: "open", when: t.when ?? "Dates open" };
+  if (!t.from || !t.to) return { ...base, status: "open", when: t.when ?? NO_DATES };
   const days = daysBetween(t.from, t.to) + 1;
   const dated = { ...base, dates: rangeText(t.from, t.to, today), from: t.from, to: t.to, days };
   if (today < t.from) return { ...dated, status: "ahead", when: capital(aheadText(t.from, today)) };

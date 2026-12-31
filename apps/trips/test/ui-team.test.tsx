@@ -845,7 +845,7 @@ describe("linked to something in another app", () => {
     const host = createTestHost({ manifest }), head = { v: 1, id: lisbon, name: "Surprise for Asha" };
     host.kv.set(`trip:${lisbon}`, head);
     await open(team.person("u2", "Ben"), host);
-    expect(await named(host, { keys: [lisbon, `mine:${lisbon}`] })).toEqual([{ key: `mine:${lisbon}`, title: "Surprise for Asha", kind: "Trip", detail: "Dates open" }]);
+    expect(await named(host, { keys: [lisbon, `mine:${lisbon}`] })).toEqual([{ key: `mine:${lisbon}`, title: "Surprise for Asha", kind: "Trip", detail: "No dates yet" }]);
     await act(async () => { shell.opener?.(lisbon); });
     await says("That trip is not shared with you here, or not any more.");
     expect(shell.linkable.filter(Boolean)).toEqual([]);

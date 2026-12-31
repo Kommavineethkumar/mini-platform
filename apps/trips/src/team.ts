@@ -5,7 +5,7 @@
 // out (`s.<user>`) and what they did of the things that everyone does for themselves (`e.<user>`), so two people who write at the same moment do not touch the same entry. A person's own packing list never goes there.
 // What a teammate's Mini wrote is read here as carefully as what was stored: anything may be missing, too long or made up. Pure.
 import {
-  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, clip, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip, TODO_MAX,
+  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, clip, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NO_DATES, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip, TODO_MAX,
   type Booking, type Bring, type Contents, type DateIdea, type PackItem, type PlanItem, type Teammate, type Todo, type Trip, type TripTeam,
 } from "./core";
 import { isDay, localDay } from "./days";
@@ -229,7 +229,7 @@ const SHOWN: Record<string, readonly string[]> = { t: ["name", "from", "to", "pl
 /** What the form of an entry shows of it, to be compared: the same for the thing as it is kept and as the view got it. */
 export function shownOf(id: string, thing: object): string {
   const x = thing as Obj, kind = id.charAt(0), who = x.who ?? (kind === "b" && !x.open ? x.by : undefined);
-  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== "Dates open" ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, kind === "b" ? (x.freeSeats ?? freeSeats(x as unknown as Booking) ?? null) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) : null, kind === "j" && !(x.all ?? x.everyone) ? !!x.done : null]);
+  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== NO_DATES ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, kind === "b" ? (x.freeSeats ?? freeSeats(x as unknown as Booking) ?? null) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) : null, kind === "j" && !(x.all ?? x.everyone) ? !!x.done : null]);
 }
 /** The thing that an entry stands for. */
 export const thingOf = ({ trip, contents: c }: Whole, id: string): object | undefined => (id === "t" ? trip : [...c.plan, ...c.bookings, ...c.bring, ...c.todo].find((x) => x.id === id.slice(2)));
