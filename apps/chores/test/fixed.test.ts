@@ -13,14 +13,14 @@ import { misfit, type Schema } from "./schema";
 /** A Thursday. */
 const TODAY = "2026-12-24";
 const chore = (rhythm: string, x: object = {}): Chore => newChore("c1", { name: "Bins", rhythm, ...x }, TODAY);
-const after = (rhythm: string, lastDone: string, today = lastDone) => nextDue(newChore("c1", { name: "Bins", rhythm, lastDone }, today), today);
+const dueAfter = (rhythm: string, lastDone: string, today = lastDone) => nextDue(newChore("c1", { name: "Bins", rhythm, lastDone }, today), today);
 
 describe("every Monday", () => {
   it("is due on Monday whatever day it was done", () => {
     // Monday 21 December, and the days round it.
-    expect(["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-24", "2026-12-25"].map((d) => after("every Monday", d))).toEqual(["2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28"]);
+    expect(["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-24", "2026-12-25"].map((d) => dueAfter("every Monday", d))).toEqual(["2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28", "2026-12-28"]);
     // From Saturday on, it was next Monday's that was done early.
-    expect(["2026-12-26", "2026-12-27"].map((d) => after("every Monday", d))).toEqual(["2027-01-04", "2027-01-04"]);
+    expect(["2026-12-26", "2026-12-27"].map((d) => dueAfter("every Monday", d))).toEqual(["2027-01-04", "2027-01-04"]);
   });
   it("is first due on the Monday to come when nobody knows when it was done, and late after it", () => {
     const c = chore("every Monday");
@@ -40,8 +40,8 @@ describe("every Monday", () => {
 });
 
 it("every 2 weeks goes by the week it was done in", () => {
-  expect(["2026-12-21", "2026-12-23", "2026-12-24"].map((d) => after("every 2 weeks on Monday", d))).toEqual(["2027-01-04", "2027-01-04", "2027-01-04"]);
-  expect(after("every 2 weeks on Monday", "2026-12-27")).toBe("2027-01-11");
+  expect(["2026-12-21", "2026-12-23", "2026-12-24"].map((d) => dueAfter("every 2 weeks on Monday", d))).toEqual(["2027-01-04", "2027-01-04", "2027-01-04"]);
+  expect(dueAfter("every 2 weeks on Monday", "2026-12-27")).toBe("2027-01-11");
 });
 
 describe("a day of the month", () => {
@@ -53,7 +53,7 @@ describe("a day of the month", () => {
     expect(rowOf(c, "2027-06-01").rhythm).toBe("every month on the last day");
   });
   it("takes a few days early for the one to come, and late for the one before", () => {
-    expect([after("every month on the 1st", "2026-12-28"), after("every month on the 1st", "2026-12-20"), after("every month on the 1st", "2027-01-03"), after("every 3 months on the 15th", "2026-12-20")]).toEqual(["2027-02-01", "2027-01-01", "2027-02-01", "2027-03-15"]);
+    expect([dueAfter("every month on the 1st", "2026-12-28"), dueAfter("every month on the 1st", "2026-12-20"), dueAfter("every month on the 1st", "2027-01-03"), dueAfter("every 3 months on the 15th", "2026-12-20")]).toEqual(["2027-02-01", "2027-01-01", "2027-02-01", "2027-03-15"]);
   });
   it("begins a season on its day, not on the first", () => {
     const c = newChore("c1", { name: "Lawn", rhythm: "every Monday", months: [4, 5, 6], lastDone: "2026-06-29" }, TODAY);
