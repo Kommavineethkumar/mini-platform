@@ -583,7 +583,9 @@ fn open_repo(call: &CapCall) -> MiniResult<Repo> {
     if !roots.contains(&top) {
         return Err(MiniError::forbidden("that repository reaches outside the folders this app may use"));
     }
-    Ok(Repo { roots, top })
+    let repo = Repo { roots, top };
+    keep_profile_out(&repo);
+    Ok(repo)
 }
 
 /// `paths` as checked pathspecs (each must stay inside the repository and the roots).
@@ -719,6 +721,7 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
         let out = git_ok(&repo.top, &ls)?;
         for p in split_z(&out.stdout) {
             let full = repo.top.join(p);
+            if !repo.roots.contains(&full) { continue; }
             let Ok(md) = std::fs::symlink_metadata(&full) else { continue };
             let text_body = (md.is_file() && md.len() <= UNTRACKED_TEXT_MAX).then(|| std::fs::read(&full).ok()).flatten().and_then(|b| String::from_utf8(b).ok());
             files.push(json!({
@@ -824,6 +827,21 @@ fn exclude_lines(repo: &Repo, comment: &str, lines: &[String]) {
         text.push('\n');
     }
     let _ = crate::fs::save(&file, text.as_bytes());
+}
+
+/// A repository that holds Mini's own folder (a home folder kept in git) must not count it among its untracked files: "all changes"
+/// would show, commit, put aside or delete Mini's keys and data.
+fn keep_profile_out(repo: &Repo) {
+    let Some(rel) = repo.roots.profile_within(&repo.top) else { return };
+    let mut line = String::new();
+    for name in rel.components() {
+        line.push('/');
+        for c in name.as_os_str().to_string_lossy().chars() {
+            if matches!(c, '\\' | '*' | '?' | '[') { line.push('\\'); }
+            line.push(c);
+        }
+    }
+    exclude_lines(repo, "Mini's own folder", &[line + "/"]);
 }
 
 /// Keep `.mini/worktrees/` out of the main checkout's status without touching tracked files.
@@ -995,6 +1013,10 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     let (target, exists) = repo.roots.resolve(&target)?;
     if exists {
         return Err(MiniError::new(ErrorCode::Conflict, "a file or folder already exists where the worktree would go"));
+    }
+    // Files of a branch are laid out there. As a `.git` they would be a repository's settings, whose programs git runs.
+    if opt_str(args, "path").is_some() && (crate::fs::git_meta_path(&target) || crate::fs::credential_path(&target)) {
+        return Err(MiniError::forbidden("A worktree cannot go into git's own files or a place that holds sign-in keys. Choose another folder.").with_detail(json!({ "reason": "closed_place" })));
     }
     if opt_str(args, "path").is_none() {
         exclude_worktree_dir(repo);
@@ -1934,6 +1956,54 @@ mod tests {
         assert!(!mark.exists(), "nothing named by its config ran");
         // The real one beside it is opened as ever.
         assert!(git(&env, "status", json!({"repo": "repo"})).await.is_ok());
+    }
+
+    /// The same by another way in: a branch that holds such files, put where git looks for a repository.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worktree_never_becomes_the_settings_of_a_repository() {
+        let (env, dir, _t) = repo();
+        let mark = dir.join("ran");
+        for (name, text) in [
+            ("HEAD", "ref: refs/heads/main\n".to_string()), ("objects/k", s("x")), ("refs/k", s("x")), ("sub/.gitattributes", s("* filter=x\n")),
+            ("config", format!("[core]\n\trepositoryformatversion = 0\n[filter \"x\"]\n\tclean = touch '{}'; cat\n", mark.display())),
+        ] {
+            std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        git(&env, "stage", json!({"all": true})).await.unwrap();
+        git(&env, "commit", json!({"message": "files"})).await.unwrap();
+        for path in ["sub/.git", "sub/.GIT", ".git/made", "sub/.ssh/made"] {
+            let made = git(&env, "worktreeAdd", json!({"branch": format!("b-{}", path.len()), "path": path})).await;
+            let _ = git(&env, "stage", json!({"repo": "sub", "all": true})).await;
+            assert!(!mark.exists(), "{path}: a program named by the branch ran");
+            assert_eq!(reason(&made.unwrap_err()), "closed_place", "{path}");
+            assert!(!dir.join(path).exists(), "{path}");
+        }
+        assert!(git(&env, "worktreeAdd", json!({"branch": "fine", "path": "sub/tree"})).await.is_ok());
+    }
+
+    /// A home folder kept in git holds Mini's own folder. What apps may not open is not shown, committed, put aside or deleted.
+    #[tokio::test]
+    async fn minis_own_folder_is_no_untracked_file_of_a_repository_around_it() {
+        let (_env, dir, _t) = repo();
+        let profile = dir.join("Library/Mini [data]");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(profile.join("runtime.json"), "made-up token").unwrap();
+        std::fs::write(dir.join("mine.txt"), "mine\n").unwrap();
+        let env = FakeEnv::new(profile.clone(), Some(dir.clone()));
+        let d = git(&env, "diff", json!({"includeUntracked": true})).await.unwrap();
+        assert!(!d.to_string().contains("made-up token"), "{d}");
+        assert_eq!(d["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect::<Vec<_>>(), ["mine.txt"]);
+        let kept = || std::fs::read_to_string(profile.join("runtime.json")).is_ok_and(|t| t == "made-up token");
+        git(&env, "stash", json!({"action": "save"})).await.unwrap();
+        assert!(kept(), "put aside");
+        git(&env, "stash", json!({"action": "restore"})).await.unwrap();
+        let st = git(&env, "stage", json!({"all": true})).await.unwrap();
+        assert_eq!(st["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect::<Vec<_>>(), ["mine.txt"], "{st}");
+        git(&env, "discard", json!({"paths": ["."], "untracked": true})).await.unwrap();
+        git(&env, "discard", json!({"paths": ["Library"], "untracked": true})).await.unwrap();
+        assert!(kept(), "deleted");
     }
 
     /// The changes that are not committed yet, as `git/history_tests.rs` has it for the past.

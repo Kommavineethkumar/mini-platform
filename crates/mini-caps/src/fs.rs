@@ -145,7 +145,7 @@ fn lower_parts(path: &Path) -> Vec<String> {
     path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 
-fn credential_path(path: &Path) -> bool {
+pub(crate) fn credential_path(path: &Path) -> bool {
     let parts = lower_parts(path);
     CREDENTIAL_PLACES.iter().any(|place| parts.windows(place.len()).any(|w| w.iter().map(String::as_str).eq(place.iter().copied())))
 }
@@ -169,7 +169,7 @@ fn is_dot_git(name: &str) -> bool {
 }
 
 /// `path` is git's metadata folder (or the `.git` file of a worktree or submodule) or something inside it.
-fn git_meta_path(path: &Path) -> bool {
+pub(crate) fn git_meta_path(path: &Path) -> bool {
     path.components().any(|c| matches!(c, std::path::Component::Normal(n) if is_dot_git(&n.to_string_lossy())))
 }
 
