@@ -55,6 +55,11 @@ describe("answering a gap card", () => {
     expect(judge("Italy", france).verdict).toBe("wrong");
     expect(judge("Paris", france).verdict).not.toBe("right");
   });
+  it("asks for a second word in a card that has a gap already, with the sentence whole on the back", () => {
+    const back = "The capital of France is Paris\nSince 987";
+    expect(readWritten({ front: "The capital of [...] is {{c1::Paris}}", back }).cards).toEqual([{ front: "The capital of [...] is [...]", back, gap: true }]);
+    expect(readWritten({ front: "x[0] is the {{c1::first}} one", back: "It counts from 0" }).cards[0]?.back).toBe("x[0] is the first one\nIt counts from 0");
+  });
   it("finds every place, also with a line under the sentence, and takes no other card for one", () => {
     expect(gapWords({ front: "[...] and [...]", back: "Lima and Quito\nTwo and more" })).toEqual([[0, 4], [9, 14]]);
     expect(answerOf({ front: "x[0] is the [...] one", back: "x[0] is the first one" })).toBe("first");

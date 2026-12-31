@@ -40,7 +40,9 @@ export function readWritten(p: Pair): Written {
   if (numbersIn(front).length > GAPS_MAX) return wrong(`Keep it to ${GAPS_MAX} gaps. Write the rest as another card.`);
   // A back that only repeats the sentence, or the words in a gap, says nothing more.
   const whole = withoutGaps(front), extra = back === whole || inGaps.includes(back) ? "" : back.startsWith(`${whole}\n`) ? back.slice(whole.length + 1) : back;
-  const cards = (gapped(front, tidy(extra)) ?? []).map((c) => ({ ...c, front: tidy(c.front), back: tidy(c.back) })), bad = cards.map(pairProblem).find(Boolean);
+  // Another word hidden in a card that has a gap already: its sentence is on the back, and not with that gap in it.
+  const there = gapWords({ front: whole, back }).length > 0;
+  const cards = (gapped(front, tidy(extra)) ?? []).map((c) => ({ ...c, front: tidy(c.front), back: there ? back : tidy(c.back) })), bad = cards.map(pairProblem).find(Boolean);
   return bad ? wrong(bad, pairProblem({ front: whole, back: "-" }) ? "front" : "back") : { cards, gaps: true, problem: null, side: "front" };
 }
 
