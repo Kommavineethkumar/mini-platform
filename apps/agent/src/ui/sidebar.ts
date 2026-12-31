@@ -49,14 +49,16 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
     const waits = c.lastStatus === "waiting" || (going && own?.conversationId === c.id && own.status === "waiting");
     // A run that failed while nobody looked says so until its chat is opened; the dot alone read as an answer to come back to.
     const failed = c.lastStatus === "error" && !going && !!c.unread && c.id !== openId;
+    // A bot that stopped itself says so on the row, whether or not something new was said: rows show no subtitle unless asked to.
+    const stopped = !!(c.bot && c.botHealth?.circuitOpen);
     const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
       kind: "chat",
       title: c.title || "New chat",
-      ...(c.bot && c.botHealth?.circuitOpen ? { subtitle: botStateLine({ why: "circuit" }) } : {}),
+      ...(stopped ? { subtitle: botStateLine({ why: "circuit" }) } : {}),
       lastActiveAt: c.updatedAt,
-      state: { active: c.id === openId, agent: going, unread: interrupted || waits || (!!c.unread && c.id !== openId) },
+      state: { active: c.id === openId, agent: going, unread: interrupted || waits || (!!c.unread && c.id !== openId), ...(stopped && !going ? { badge: "Stopped" } : {}) },
       actions: [
         ...(c.pinned ? placeActions(place(c), more(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
