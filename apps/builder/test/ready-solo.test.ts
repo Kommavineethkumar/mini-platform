@@ -4,8 +4,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import notices from "../src/core/ready/pages/notices";
 import oncall from "../src/core/ready/pages/oncall";
 import price from "../src/core/ready/pages/price";
+import purchases from "../src/core/ready/pages/purchases";
 import retro from "../src/core/ready/pages/retro";
 import room from "../src/core/ready/pages/room";
+import runsheet from "../src/core/ready/pages/runsheet";
 import samples from "../src/core/ready/pages/samples";
 import shifts from "../src/core/ready/pages/shifts";
 import sitelog from "../src/core/ready/pages/sitelog";
@@ -122,6 +124,27 @@ it("Price calculator: where the comma stands before the parts of one, a field sh
       expect((by.stored("products") as { stuff: { qty: number }[] }[])[0]?.stuff[0]?.qty).toBe(1.126);
     }, { "app:products": [{ id: "p", name: "Bread", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 1, off: 0, stuff: [{ name: "Flour, kg", qty: 1.125, price: 2 }], others: [] }], "app:current": "p" });
   } finally { vi.restoreAllMocks(); }
+});
+
+// 100.10 less 50 is 50.099999999999994 to a computer: what cost exactly the rest stood in red as "$0 over".
+it("Purchases and Event day: what costs exactly what is left fits, to the cent", async () => {
+  on("2026-12-31T10:00:00");
+  await use(purchases, async (by) => {
+    const b = by.kept.budgets!.add({ name: "Kitchen", owner: "Tom Reed", monthly: 100.1 });
+    by.kept.buys!.add({ what: "Cups", budget: b.id, cost: 50, paid: 50, askedBy: "Ana", state: "Arrived", month: "2026-12", none: true });
+    by.kept.buys!.add({ what: "Plates", budget: b.id, cost: 50.1, askedBy: "Ana", state: "Waiting" });
+    await drawn();
+    expect(by.text("#waiting")).toContain("$50.10 left in December 2026, $0 left after this");
+    expect(by.every("#waiting .bad")).toHaveLength(0);
+  });
+  await use(runsheet, async (by) => {
+    const e = by.kept.events!.add({ name: "Fair", day: "2027-02-01", budget: 100.1 });
+    by.kept.bookings!.add({ event: e.id, what: "Tents", name: "Ana", price: 50, state: "Booked" });
+    by.kept.bookings!.add({ event: e.id, what: "Sound", name: "Ben", price: 50.1, state: "Offer in" });
+    await by.open("events", e.id);
+    expect(by.text("#bookings")).toContain("$0 left with it");
+    expect(by.text("#bookings")).not.toContain("more than is left");
+  });
 });
 
 const ROOM = { id: "r", name: "Kitchen", w: 400, h: 300, on: "a", openings: [], layouts: [{ id: "a", name: "First", items: ["x", "y"].map((id) => ({ id, kind: "own", name: `Box ${id}`, w: 100, d: 60, x: 0, y: 0, turn: 0 })) }] };

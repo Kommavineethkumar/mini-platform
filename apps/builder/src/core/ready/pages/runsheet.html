@@ -159,7 +159,9 @@ const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE
 // Kept with the events, one for everybody.
 const currency = () => once("currency", () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD"));
 const money = (n) => written(n || 0, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) });
-const costOf = (list) => Math.round(list.reduce((n, x) => n + (x.price || 0), 0) * 100) / 100;
+/** Whole cents: 100.10 less 50 is 50.10, and not a hair under it. */
+const cents = (n) => Math.round(n * 100) / 100;
+const costOf = (list) => cents(list.reduce((n, x) => n + (x.price || 0), 0));
 /** When something ends: after its minutes, or else when the next one starts. */
 const endOf = (x, all) => (x.minutes ? ms(x.at) + x.minutes * 60000 : ms(all.find((y) => y.at > x.at)?.at || x.at));
 
@@ -247,7 +249,7 @@ function drawBefore(e) {
   $("memory-name").textContent = `From ${last?.name}`;
   $("memories").replaceChildren(...taught.map((p) => make("li", "item todo", make("div", "grow", make("span", "", p.what), make("p", "sub", line(p.kind, p.who))), named(adder("Put it on the list", "", "todos", () => add("todos", { event: e.id, what: p.what, due: soon(e, 7) }), `teach ${p.id}`), `Put it on the list: ${p.what}`))));
 
-  const some = bookingsOf(e), booked = bookedOf(e), cost = costOf(booked), left$ = e.budget != null ? e.budget - cost : null, paid = costOf(booked.filter((x) => x.paid));
+  const some = bookingsOf(e), booked = bookedOf(e), cost = costOf(booked), left$ = e.budget != null ? cents(e.budget - cost) : null, paid = costOf(booked.filter((x) => x.paid));
   $("currency").hidden = !some.length && e.budget == null;
   $("currency").value = currency();
   $("currency").disabled = rows("events").some((x) => !may("edit", "events", x.id));
