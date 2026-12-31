@@ -324,7 +324,7 @@ describe("recording with two editors on the board", () => {
   });
 });
 
-it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reach teammates (%s)", async result => {
+it.each(["queued", "confirmed"] as const)("says whether teammates have what Board history copied (%s)", async result => {
   const open = net.driver;
   let intercept = false, requests = 0;
   let release!: () => void;
@@ -359,11 +359,10 @@ it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reac
     expect(history()).not.toBeNull();
     await act(() => { release(); });
     if (result === "queued") {
-      await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not confirm the copy"));
-      expect(document.body.textContent).not.toContain(copied);
-      expect(history()).not.toBeNull();
+      // Kept on this device until the portal has it: said to be there, and that the others do not see it yet.
+      await vi.waitFor(() => expect(document.body.textContent).toContain(`${copied} The others see it when you are back online.`));
+      expect(history()).toBeNull();
       expect(mine.ids()).toEqual(original);
-      await act(() => { copy.click(); });
     } else {
       await vi.waitFor(() => expect(document.body.textContent).toContain(copied));
       expect(history()).toBeNull();
