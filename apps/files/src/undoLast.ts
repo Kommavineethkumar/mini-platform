@@ -7,12 +7,21 @@ import { parentPath } from "./policy";
 export type Change =
   | { kind: "trash"; id: string; from: string; /** It was the open file, so undoing opens it again. */ wasOpen: boolean }
   | { kind: "move" | "rename"; from: string; to: string }
-  /** Files added from this computer: undoing moves them to Trash. */
-  | { kind: "add"; paths: readonly string[] }
+  /** Files added from this computer, or one made here: undoing moves them to Trash. `as`: only while it is as it was made. */
+  | { kind: "add"; paths: readonly string[]; as?: AsMade }
   /** Files put back from a kept folder (keepfolder/): one step, taken back by its id. `paths` are the ones it touched. */
   | { kind: "putBack"; id: string; paths: readonly string[] }
   /** A job over several items (pick/useJobs.ts), which keeps what takes it back itself. */
   | { kind: "job"; id: number };
+
+/** What a new file, folder or copy was like (worker.ts `files.trash.v1`), so one written in since is not taken away. */
+export interface AsMade { expectedState?: string; expectedRevision?: string }
+/** The same, from the undo that Files' own action answers with. Undefined when it can't be told. */
+export function asMade(undo: { action: string; input: Record<string, unknown> } | undefined): AsMade | undefined {
+  if (undo?.action !== "files.trash.v1") return undefined;
+  const { expectedState, expectedRevision } = undo.input;
+  return typeof expectedState === "string" ? { expectedState } : typeof expectedRevision === "string" ? { expectedRevision } : undefined;
+}
 
 export interface HeldChange { change: Change; workspace: string | undefined; at: number }
 
@@ -50,7 +59,7 @@ export interface UndoSteps {
   restore: (id: string) => Promise<{ path: string; from: string }>;
   move: (path: string, to: string) => Promise<{ path: string; from: string }>;
   rename: (path: string, name: string) => Promise<{ path: string; from: string }>;
-  trash: (path: string) => Promise<{ item: { id: string; from: string } }>;
+  trash: (path: string, as?: AsMade) => Promise<{ item: { id: string; from: string } }>;
 }
 
 const UNSURE = "Files could not confirm the undo. Check the folder before trying again.";
@@ -65,12 +74,12 @@ const isGone = (error: unknown) => (error as { code?: unknown } | null)?.code ==
  * Take added files away again, to Trash and one at a time. `gone` hears each one, so one that fails does not hide the ones before it.
  * One that was deleted or moved some other way does not hold up the rest, and is answered. With none of them there, the disk may only be away: that fails.
  */
-export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void): Promise<string[]> {
+export async function takeAway(paths: readonly string[], steps: Pick<UndoSteps, "trash">, gone: (path: string) => void, as?: AsMade): Promise<string[]> {
   const missing: string[] = [];
   let first: unknown;
   for (const path of paths) {
     let out: Awaited<ReturnType<UndoSteps["trash"]>>;
-    try { out = await steps.trash(path); }
+    try { out = await steps.trash(path, as); }
     catch (error) { if (!isGone(error)) throw error; first ??= error; missing.push(path); continue; }
     if (out?.item?.from !== path) throw new Error(UNSURE);
     gone(path);
