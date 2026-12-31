@@ -39,7 +39,9 @@ export function dayLoads(occurrences: Occurrence[], days: number[], me: Person |
   return days.filter((d) => worksOn(d, hours)).map((day) => {
     const of = workSpans(day, hours).reduce((n, s) => n + s.end - s.start, 0), booked = of - freeLeft(busy, day, day, hours);
     const amount = shortLength(booked);
-    const words = booked < MINUTE ? "Nothing booked" : booked >= of ? "Fully booked" : booked <= MOSTLY_FREE && day >= today ? "Mostly free" : `${amount} booked`;
+    // An early or late event is in sight under these words, so "nothing" would be about something else than the day.
+    const early = booked < MINUTE && busy.some((s) => s.start < addDays(day, 1) && s.end > day);
+    const words = early ? "Working hours free" : booked < MINUTE ? "Nothing booked" : booked >= of ? "Fully booked" : booked <= MOSTLY_FREE && day >= today ? "Mostly free" : `${amount} booked`;
     return { day, booked, of, words, said: booked < MINUTE ? "nothing booked in working hours" : `${amount} of ${shortLength(of)} booked in working hours` };
   });
 }

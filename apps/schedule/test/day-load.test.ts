@@ -46,6 +46,11 @@ describe("how full a day is", () => {
     expect(loads.map((l) => l.words)).toEqual(["Nothing booked", "3 hr booked", "Nothing booked", "Nothing booked", "Nothing booked"]);
     expect(weekSaid(loads, [], me, now, undefined, away)).toBe("Tuesday is the fullest day; Wednesday is open.");
   });
+  it("does not say nothing is booked over an event before or after working hours", () => {
+    const { words, loads } = at([stored("dinner", { start: on(6, 19), end: on(6, 21) })], on(5, 9));
+    expect(words).toEqual(["Nothing booked", "Working hours free", "Nothing booked", "Nothing booked", "Nothing booked"]);
+    expect(loads[1]?.said).toBe("nothing booked in working hours");
+  });
   it("calls a light day mostly free while it is still ahead, and says the amount once it is over", () => {
     const events = [stored("early", { start: on(5, 9), end: on(5, 10) }), stored("later", { start: on(7, 9), end: on(7, 11) })];
     expect(at(events, on(6, 9)).words.slice(0, 3)).toEqual(["1 hr booked", "Nothing booked", "Mostly free"]);
