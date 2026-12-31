@@ -104,4 +104,21 @@ describe("in Settings", () => {
     expect(JSON.parse(await must(blobs[0]).text())).toEqual({ quicklinks: [DOCS, MAIL] });
     expect(said()).toBe("Your 2 quicklinks are in mini-quicklinks.json.");
   });
+
+  it("follows a list changed somewhere else, so the next edit does not save the old one over it", async () => {
+    mount([DOCS]);
+    // Settings brought back from a file, or the agent: the page reads the host again and hands the new list on.
+    mount([DOCS, MAIL]);
+    expect(names()).toEqual(["Docs", "Mail"]);
+    await act(async () => { must(button("Remove Docs")).click(); });
+    expect(save).toHaveBeenLastCalledWith("palette.quicklinks", [MAIL]);
+  });
+  it("keeps a row that is not finished when the list changes under it", async () => {
+    mount([DOCS]);
+    await act(async () => { must([...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Add quicklink"))).click(); });
+    const input = must([...root.querySelectorAll<HTMLInputElement>(".ql-t")].at(-1));
+    act(() => { input.value = "Half"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    mount([DOCS, MAIL]);
+    expect(names()).toEqual(["Docs", "Mail", "Half"]);
+  });
 });

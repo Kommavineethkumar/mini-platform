@@ -65,6 +65,22 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     if (doc.hasFocus() && doc.activeElement === pending.opener && nameField.current?.isConnected) nameField.current.focus();
   }, [rows]);
 
+  // Changed somewhere else while the page is open (settings brought back from a file, another window, the agent): the list follows, or the
+  // next edit here would save the old one over it. A row that is not finished here stays.
+  const given = JSON.stringify(parseQuicklinks(value));
+  const lastGiven = useRef(given);
+  useEffect(() => {
+    if (given === lastGiven.current) return;
+    lastGiven.current = given;
+    if (given === stored.current) return;
+    const next = parseQuicklinks(value).map((l) => { const same = JSON.stringify(l), was = rows.find((r) => JSON.stringify(link(r)) === same); return was ?? held(l); });
+    const open = rows.filter((r) => !next.includes(r) && !kept.current?.has(r.key));
+    stored.current = given;
+    kept.current = new Map(next.map((r) => [r.key, link(r)]));
+    setUndo(undefined); setStatus(""); setTyping(undefined);
+    setRows([...next, ...open]);
+  }, [given]);
+
   // What an import added can be taken out again, until something else is changed.
   const [undo, setUndo] = useState<ReadonlySet<string>>();
   /** `said`: what to say once it is saved, in place of how many there are. Answers whether it is. */
