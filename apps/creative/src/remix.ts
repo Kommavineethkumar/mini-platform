@@ -44,8 +44,8 @@ export const CARRY_TEXT: Record<Carry, { title: string; sentence: string }> = {
   none: { title: "Just the lanes", sentence: "A clean board of the same kind, with credit kept." },
 };
 
-/** A card a person wrote. Cards an app wrote stay behind, since no person can be credited for them. */
-const personCard = (v: CardView): boolean => v.card.by !== undefined && v.card.fromApp === undefined;
+/** A card a person wrote, also one written while names were off. Cards an app wrote stay behind, since no person can be credited for them. */
+const personCard = (v: CardView): boolean => (v.card.by !== undefined || v.card.anon === true) && v.card.fromApp === undefined;
 
 /** The cards a person wrote, lane by lane, in the order the board shows them. */
 export function writtenCards(board: Board): CardView[] {
@@ -88,7 +88,7 @@ export function makersOf(board: Board): Person[] {
 }
 
 /**
- * The cards of the new session, each with a fresh id. The writer, the words and the label stay, so the people who
+ * The cards of the new session, each with a fresh id. The writer (nobody, for a card written while names were off), the words, the picture, link or file and the label stay, so the people who
  * wrote them are still credited on every card. A remix of the same kind keeps each card's lane, and comes with the session's own lanes (duplicate.ts `copyLanes`); a remix of another
  * kind starts every card in the new kind's first lane, ready to be sorted again.
  */
@@ -96,7 +96,7 @@ export function remixCards(views: readonly CardView[], from: Kind, to: Kind, new
   const first = LANES[to][0]?.id ?? "";
   return views.map((v) => {
     const lane = from === to ? v.card.lane : first;
-    const card: Card = { t: "card", text: v.card.text, lane, ...(v.card.by ? { by: v.card.by } : {}), at: v.card.at, ...withRecord(v.card) };
+    const card: Card = { t: "card", text: v.card.text, lane, ...(v.card.by ? { by: v.card.by } : { anon: true }), at: v.card.at, ...(v.card.media ? { media: v.card.media } : {}), ...withRecord(v.card) };
     if (v.card.label) card.label = v.card.label;
     return { id: newId(), card };
   });
