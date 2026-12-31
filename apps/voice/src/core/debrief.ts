@@ -196,7 +196,10 @@ export function draftAgain(id: string, c: HandoffContent): Draft {
 
 // ------------------------------------------------------------------ edits (each returns a new draft)
 
-const wordRe = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu");
+/** Written without spaces between words, so a name has no edge to look for. */
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** The name as a word of its own. The vowel sign after a Hindi or Tamil letter belongs to its word, so that is not where it ends. */
+const wordRe = (w: string) => { const it = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); return new RegExp(NO_SPACES.test(w) ? it : `(?<![\\p{L}\\p{N}\\p{M}_])${it}(?![\\p{L}\\p{N}\\p{M}_])`, "giu"); };
 
 /** In how many places of the draft a name stands: its title and its lines, or in the transcript alone. */
 export function countTerm(d: Draft, name: string): { draft: number; transcript: number } {

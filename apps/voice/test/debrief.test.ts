@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, sentences, taskTitle,
+  buildDraft, buildPreview, countTerm, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, sentences, taskTitle,
   type Member,
 } from "../src/core/debrief";
 import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
@@ -72,6 +72,13 @@ describe("debrief draft", () => {
     const d = buildDraft({ id: "d", transcript: "It went well. Her address is meena@example.com for the invoice.", today: "2026-11-21", project: PROJECT });
     expect(d.excerpts.map((x) => [x.text, x.flagged])).toEqual([["It went well.", false], ["Her address is meena@example.com for the invoice.", true]]);
     expect(handoffNotes(d)).not.toContain("meena");
+  });
+  it("corrects a name in any script, and never inside a longer word", () => {
+    const heard = (transcript: string) => buildDraft({ id: "d", transcript, today: "2026-11-21" });
+    // राम is the start of रामा: the sign after it belongs to the same word.
+    expect(renameTerm(heard("राम और रामा आए।"), "राम", "श्याम").summary.map((l) => l.text)).toEqual(["श्याम और रामा आए।"]);
+    expect(renameTerm(heard("告诉小王明天来。"), "小王", "小黄").summary.map((l) => l.text)).toEqual(["告诉小黄明天来。"]);
+    expect(countTerm(heard("告诉小王明天来。"), "小王")).toEqual({ draft: 1, transcript: 1 });
   });
   it("names a task by what is to be done, not by how it was said", () => {
     const said: [string, string][] = [
