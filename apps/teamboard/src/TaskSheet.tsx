@@ -378,6 +378,25 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
   }, [sheet, task, assignee, labels, milestoneId, risk, values, unfinishedTaskText, saving]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
+  // A teammate took away the status or the detail that is being changed here: it has no place to be saved, and the rest still has.
+  const hadBoard = useRef(data.board);
+  useLayoutEffect(() => {
+    const was = hadBoard.current, now = data.board;
+    if (was === now || !sheet.open || savingTask.current || was.id !== now.id) return;
+    hadBoard.current = now;
+    const lost: string[] = [], picked = currentColumn.current;
+    if (picked !== task.column && !now.columns.some((c) => c.id === picked)) {
+      columnReview.current = task.column; setColumn(task.column);
+      const name = was.columns.find((c) => c.id === picked)?.name;
+      lost.push(name ? `“${name}” is no longer a status on this board. Pick another one if you still want to move the task.` : "The status you picked is no longer on this board.");
+    }
+    for (const d of visibleFields(was.fields)) {
+      if (now.fields.some((f) => f.id === d.id) || !Object.keys(fieldsPatch([d], base.current.fields, currentValues.current)).length) continue;
+      const words = currentValues.current[d.id];
+      lost.push(`“${d.name}” is no longer on this board, so it can’t be saved.${typeof words === "string" && words.trim() && (d.type === "text" || d.type === "longtext" || d.type === "url") ? ` What you wrote there: ${words}` : ""}`);
+    }
+    if (lost.length) setError(lost.join(" "));
+  }, [data.board, task.column]);
   const [deletion, setDeletion] = useState<{
     scope: string; generation: number; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
   }>();

@@ -712,10 +712,10 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [],
   };
   const saved = vi.fn(), closed = vi.fn();
   document.body.append(root);
-  const show = (next: Task = current) => {
+  const show = (next: Task = current, now: Partial<typeof board.board> = {}) => {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
-      projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current] };
+      projectId: first.projectId, ...(fields ? { fields } : {}), ...now }, can: { ...board.can, write: writable }, tasks: [current] };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
@@ -1409,4 +1409,22 @@ it.each(["there", "not there"] as const)("is done when the board, asked again, h
   expect(fx.api.task).toHaveBeenCalledOnce();
   expect(fx.closed).toHaveBeenCalledTimes(second === "there" ? 1 : 0);
   expect(root.textContent?.includes("Board could not confirm these notes.") ?? false).toBe(second !== "there");
+});
+
+it("says when the status and the detail being changed were taken off the board, keeps the words in sight, and saves the rest", async () => {
+  const fx = await sharedTitleFixture(true, [], [AREA, SIZE]);
+  const opened: Task = { ...fx.first, column: "todo", fields: { area: "North", size: "Small" } };
+  await fx.show(opened);
+  const status = must(root.querySelector<HTMLSelectElement>("#ts-col")), columns = [...status.options].map((o) => ({ id: o.value, name: o.text }));
+  await act(() => { status.value = "doing"; status.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(() => { editTaskText(must([...root.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === "North")), "South wing"); editTaskText(fx.title(), "My title"); });
+  await fx.show(opened, { columns: columns.filter((c) => c.id !== "doing"), fields: [SIZE] });
+  expect(status.value).toBe("todo");
+  expect(root.textContent).toContain(`“${columns.find((c) => c.id === "doing")?.name}” is no longer a status on this board.`);
+  expect(root.textContent).toContain("“Area” is no longer on this board, so it can’t be saved. What you wrote there: South wing");
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledOnce();
+  expect(must(fx.updateTask.mock.calls[0])[1]).toMatchObject({ title: "My title" });
+  expect(Object.keys(must(fx.updateTask.mock.calls[0])[1]).sort()).toEqual(["base", "title"]);
+  expect(fx.closed).toHaveBeenCalledOnce();
 });
