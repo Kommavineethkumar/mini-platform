@@ -96,6 +96,12 @@ describe("reading a password export", () => {
     expect(plan(text, [login("v1", "https://shop.example/admin", "ava")]).logins).toHaveLength(7);
   });
 
+  it("keeps what only the second of two equal rows has: its 2FA key, its notes and its folder", () => {
+    const p = plan("folder,name,login_uri,login_username,login_password,login_totp,notes\nWork,Mail,https://a.example,ava,one,,Old phone\nHome,Mail,https://a.example,ava,one,JBSWY3DPEHPK3PXP,Backup code 12\nHome,Mail,https://a.example,ava,one,,Old phone\n");
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://a.example", username: "ava", password: "one", totpSecret: "JBSWY3DPEHPK3PXP", notes: "Old phone\nBackup code 12", tags: ["Work", "Home"] }]);
+    expect(p.skipped.map(s => s.reason)).toEqual(["repeat", "repeat"]);
+  });
+
   it("skips a row with a field the vault would refuse as too long", () => {
     const p = plan(`name,url,username,password\nLong,https://a.example,ava,${"x".repeat(16 * 1024 + 1)}\n${"n".repeat(501)},https://b.example,ava,ok\nFine,https://c.example,ava,ok\n`);
     expect(p.logins.map(l => l.name)).toEqual(["Fine"]);
