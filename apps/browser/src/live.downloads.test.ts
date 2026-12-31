@@ -5,7 +5,7 @@ vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.f
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { DOWNLOAD_QUIET_MS, downloads, downloadsUnseen, failDownloadsFor, followSavedDownloads, letDownloadsGo, loadDownloads, noteDownload } from "./live";
+import { DOWNLOAD_QUIET_MS, clearDownloads, downloads, downloadsUnseen, failDownloadsFor, followSavedDownloads, letDownloadsGo, loadDownloads, noteDownload, removeDownload } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -53,6 +53,46 @@ describe("the list in two windows", () => {
     expect(downloads.value).toBe(before);
     vi.mocked(mini.kv.get).mockImplementation(async () => null); vi.mocked(mini.kv.set).mockImplementation(async () => undefined);
     vi.useRealTimers();
+  });
+});
+
+describe("two windows that download", () => {
+  let saved: unknown;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(mini.kv.get).mockImplementation(async () => saved);
+    vi.mocked(mini.kv.set).mockImplementation(async (_k, v) => { saved = v; });
+    downloads.value = [];
+  });
+  afterEach(() => {
+    vi.mocked(mini.kv.get).mockImplementation(async () => null); vi.mocked(mini.kv.set).mockImplementation(async () => undefined);
+    vi.useRealTimers();
+  });
+  const ids = () => (saved as Download[]).map((d) => d.id);
+
+  it("removing or clearing rows in one keeps what the other has downloaded since", async () => {
+    saved = [row("x1", "", "completed"), row("x2", "", "completed")];
+    await loadDownloads();
+    saved = [{ ...row("theirs", "", "completed"), startedAt: 9 }, ...(saved as Download[])];
+    removeDownload("x1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids()).toEqual(["theirs", "x2"]);
+    clearDownloads(downloads.value);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids()).toEqual(["theirs"]);
+  });
+
+  it("a download first seen while the other was still at it ends here as it ended there", async () => {
+    saved = [row("big", "", "failed")];
+    await loadDownloads();
+    expect(downloads.value[0]?.state).toBe("failed");
+    saved = [{ ...row("big", "", "completed"), path: "/dl/big.bin" }];
+    // This window's own next download does not write the old state back.
+    noteDownload({ downloadId: "own", state: "completed", filename: "own.bin", url: "https://a.example/own" }, { wvId: "wv1", now: 5 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((saved as Download[]).find((d) => d.id === "big")?.state).toBe("completed");
+    await followSavedDownloads();
+    expect(downloads.value.find((d) => d.id === "big")).toMatchObject({ state: "completed", path: "/dl/big.bin" });
   });
 });
 

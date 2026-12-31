@@ -671,9 +671,10 @@ it("waits for a dismissal already saving when Downloads reopens", async () => {
   const read = vi.spyOn(mini.kv, "get");
   live.removeDownload(completed.id);
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  expect(read).not.toHaveBeenCalledWith("browser.downloads");
+  const reads = () => read.mock.calls.filter(([key]) => key === "browser.downloads").length;
+  expect(reads()).toBe(1); // the dismissal's own look at what other windows saved
   await act(async () => { finish(); await delayed; });
-  await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
+  await vi.waitFor(() => expect(reads()).toBe(2));
   expect(live.downloads.value).toEqual([]);
   expect(storage.get("browser.downloads")).toEqual([]);
 });
