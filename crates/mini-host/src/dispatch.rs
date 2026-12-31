@@ -17,6 +17,10 @@ use std::time::Duration;
 pub const REQUEST_TTL_MS: i64 = 10 * 60 * 1000;
 pub const UI_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long an action that a view answers waits for a window to be there at all: one that is just opening, or whose connection
+/// dropped for a moment.
+const WINDOW_WAIT: Duration = Duration::from_secs(3);
+
 /// How long an open view may take over an action: what the action itself says it can need (`timeoutMs`, as for a worker), and
 /// [`UI_TIMEOUT`] for the rest. A wait for a page that was given two minutes was cut off after half of one.
 fn ui_timeout(declared_ms: Option<u64>) -> Duration {
@@ -2779,8 +2783,22 @@ async fn execute(
             }
         }
         Handler::Ui => {
-            let (waiting, rx) = UiWait::register(state, invocation, &app.id);
+            let (waiting, mut rx) = UiWait::register(state, invocation, &app.id);
             crate::apps::refuse_removed(state, app)?;
+            // Nobody hears a `mini serve` that no browser has opened: said at once, not after the whole time an open view has.
+            let heard = tokio::select! {
+                // The app was stopped meanwhile.
+                biased;
+                r = &mut rx => return r.unwrap_or_else(|_| Err(MiniError::internal("The app view closed before answering."))),
+                heard = state.listeners.hears(&app.id, WINDOW_WAIT) => heard,
+            };
+            if !heard {
+                return Err(MiniError::new(
+                    ErrorCode::Timeout,
+                    format!("{} did not answer within {} s. Is its view open? No Mini window is open now: open Mini and try again.", app.manifest.name, WINDOW_WAIT.as_secs()),
+                )
+                .with_detail(json!({ "reason": "no_window" })));
+            }
             state.emit(
                 Event::new(
                     "action.ui_invoke",
