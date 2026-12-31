@@ -4,6 +4,7 @@ import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
 import frontdesk from "../src/core/ready/pages/frontdesk";
+import homes from "../src/core/ready/pages/homes";
 import incident from "../src/core/ready/pages/incident";
 import jobs from "../src/core/ready/pages/jobs";
 import runsheet from "../src/core/ready/pages/runsheet";
@@ -126,6 +127,21 @@ describe("Incidents", () => {
       await press("The shop is down");
       await press("Tell everybody");
       expect(kept.updates.all().map((u) => [u.incident, u.text]).sort()).toEqual([[mail.id, "The queue is long"], [shop.id, "Nobody can pay"]].sort());
+    });
+  });
+});
+
+describe("Homes", () => {
+  it("does not remind of an inspection in a home that is no longer looked after", async () => {
+    await use(homes, async ({ kept, said }) => {
+      const texts = () => (said("reminders") as { text: string }[]).map((r) => r.text);
+      for (const home of ["Mill Lane 4", "Shore Street 9"]) { const h = kept.homes.add({ home, tenant: "Rosa Lind", lead: "Tom Reed" }); kept.checks.add({ name: `Regular: ${home}`, home: h.id, kind: "Regular", day: inDays(3), who: "Tom Reed" }); }
+      await drawn();
+      expect(texts()).toEqual(["Inspection today: Mill Lane 4", "Inspection today: Shore Street 9"]);
+      const gone = kept.homes.all().find((h) => h.home === "Mill Lane 4") as { id: string };
+      kept.homes.update(gone.id, { closed: true });
+      await drawn();
+      expect(texts()).toEqual(["Inspection today: Shore Street 9"]);
     });
   });
 });

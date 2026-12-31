@@ -397,7 +397,7 @@ const reminders = (own) => {
   const at = (date) => +new Date(`${date}T08:30`);
   return [
     ...own("requests").filter((r) => isMe(r.who)).flatMap((r) => [r.state === "Visit agreed" && r.visit && { at: at(r.visit), text: `${r.comes || "Somebody"} comes today: ${line(r.what, homeName(r), r.between)}` }, r.state === "Waiting" && r.again && { at: at(r.again), text: `Ask again today: ${line(r.what, r.waits)}` }]),
-    ...own("checks").filter((c) => !c.doneOn && isMe(c.who)).map((c) => ({ at: at(c.day), text: `Inspection today: ${homeName(c)}` })),
+    ...own("checks").filter((c) => !c.doneOn && isMe(c.who) && !homeOf(c)?.closed).map((c) => ({ at: at(c.day), text: `Inspection today: ${homeName(c)}` })),
     ...own("homes").filter((h) => h.until && !h.closed && isMe(h.lead)).map((h) => ({ at: at(addDays(h.until, -60)), text: `The rental ends in 60 days: ${h.home}` })),
   ].filter(Boolean);
 };
