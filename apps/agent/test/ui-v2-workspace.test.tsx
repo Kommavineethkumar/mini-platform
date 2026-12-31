@@ -217,6 +217,11 @@ describe("2 · Composer: slash commands and templates", () => {
     await settle();
     expect(c.state.error).toContain("read, ask or full");
     expect(input().value).toBe("/mode sideways"); // kept so it can be corrected
+    const memory = vi.spyOn(c, "openMemory").mockResolvedValue();
+    await type(input(), "/memory staging server");
+    await key(input(), "Enter");
+    await settle();
+    expect(memory).toHaveBeenCalledWith(undefined, "staging server");
     expect(send).toHaveBeenCalledTimes(1);
   });
 
