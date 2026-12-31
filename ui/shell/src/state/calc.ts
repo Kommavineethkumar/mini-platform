@@ -1,13 +1,14 @@
 // Inline calculator and unit converter for the palette (P3). Pure: no DOM, no eval.
-// Math: + - * / × ÷ ^ ** mod, parentheses, percentages ("15%", "20% of 150", "1420 + 18%"), a few functions and
-// constants. Units: "5 km to mi", "10kg in lb", "72 f to c", "512 mb to gib", "90 min to h"; a bare "5 km" converts
+// Math: + - * / x × ÷ ^ ** mod, "12 plus 5", money ("20% of $150"), parentheses, percentages ("15%", "20% of 150", "1420 + 18%"), a few functions and
+// constants. Units: "5 km to mi", "10kg in lb", "72 f to c", "512 mb to gib", "90 min to h", "5 ft 10 in", "2h 45m in minutes"; a bare "5 km" converts
 // to the usual counterpart. Number bases: "0xff", "0b101010", "255 in hex", "0xff to dec". Time zones (Intl only):
 // "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25",
 // "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December", "days until Friday",
 // "what day is next Friday".
 // Shares: "18% tip on 64", "64 split 3 ways", "20% off 80", "what percent is 12 of 80".
 // Lengths of time: "2h 45m + 1h 30m", "from 9:40 to 17:15", "9:40 + 1h 30m".
-import { canonicalZone, resolveZone, type Zone } from "@mini/types/zones";
+import { canonicalZone, type Zone } from "@mini/types/zones";
+import { placeZone } from "./placeZones";
 import { dateOrder } from "./quickAdd";
 
 export interface CalcResult {
@@ -171,11 +172,14 @@ def("length", 0.0254, "in", "inch", "inches");
 def("length", 0.3048, "ft", "foot", "feet");
 def("length", 0.9144, "yd", "yard", "yards");
 def("length", 1609.344, "mi", "mile", "miles");
+def("length", 1852, "nmi", "nautical mile", "nautical miles");
 def("mass", 0.001, "mg", "milligram", "milligrams");
 def("mass", 1, "g", "gram", "grams");
 def("mass", 1000, "kg", "kilo", "kilos", "kilogram", "kilograms", "kgs");
 def("mass", 28.349523125, "oz", "ounce", "ounces");
 def("mass", 453.59237, "lb", "lbs", "pound", "pounds");
+def("mass", 6350.29318, "st", "stone", "stones");
+def("mass", 1e6, "t", "tonne", "tonnes", "metric ton");
 def("data", 1, "B", "byte", "bytes");
 def("data", 1e3, "KB", "kilobyte", "kilobytes");
 def("data", 1e6, "MB", "megabyte", "megabytes");
@@ -198,6 +202,7 @@ def("volume", 0.01478676478125, "tbsp", "tablespoon", "tablespoons");
 def("volume", 0.0295735295625, "fl oz", "floz");
 def("volume", 0.2365882365, "cup", "cups");
 def("volume", 0.473176473, "pint", "pints");
+def("volume", 0.946352946, "qt", "quart", "quarts");
 def("volume", 3.785411784, "gal", "gallon", "gallons");
 def("speed", 1 / 3.6, "km/h", "kmh", "kph", "kmph");
 def("speed", 0.44704, "mph");
@@ -217,12 +222,12 @@ def("temp", 0, "°F", "f", "fahrenheit", "°f", "degf");
 def("temp", 0, "K", "k", "kelvin");
 
 /** The usual counterpart when no target is typed ("5 km"). */
-const DEFAULT_TO: Record<string, string> = { km: "mi", mi: "km", m: "ft", ft: "m", cm: "in", in: "cm", kg: "lb", lb: "kg", g: "oz", oz: "g", "°C": "°F", "°F": "°C", K: "°C", cup: "ml", tbsp: "ml", tsp: "ml", gal: "L", pint: "ml", mph: "km/h", "km/h": "mph", acre: "ha", "ft²": "m²", "m²": "ft²", kcal: "kJ", MB: "MiB", GB: "GiB", GiB: "GB", MiB: "MB", ms: "s", s: "ms", min: "h", h: "min" };
+const DEFAULT_TO: Record<string, string> = { km: "mi", mi: "km", m: "ft", ft: "m", cm: "in", in: "cm", kg: "lb", lb: "kg", g: "oz", oz: "g", "°C": "°F", "°F": "°C", K: "°C", cup: "ml", tbsp: "ml", tsp: "ml", gal: "L", pint: "ml", qt: "L", st: "kg", t: "lb", nmi: "km", mph: "km/h", "km/h": "mph", acre: "ha", "ft²": "m²", "m²": "ft²", kcal: "kJ", MB: "MiB", GB: "GiB", GiB: "GB", MiB: "MB", ms: "s", s: "ms", min: "h", h: "min" };
 
 export const unitOf = (name: string): Unit | undefined => U[name.toLowerCase()];
 /** The other units of what `label` measures, in the order they are written above. */
 export const unitsLike = (label: string): string[] => { const u = unitOf(label); return u ? [...new Set(Object.values(U).filter((x) => x.dim === u.dim && x.label !== u.label).map((x) => x.label))] : []; };
-export const isMetric = (label: string): boolean => /^(?:mm|cm|m|km|mg|g|kg|ml|L|km\/h|m\/s|m²|km²|ha|kJ|kWh|°C|K)$/.test(label);
+export const isMetric = (label: string): boolean => /^(?:mm|cm|m|km|mg|g|kg|t|ml|L|km\/h|m\/s|m²|km²|ha|kJ|kWh|°C|K)$/.test(label);
 
 function toCelsius(v: number, u: string) { return u === "°F" ? (v - 32) * 5 / 9 : u === "K" ? v - 273.15 : v; }
 function fromCelsius(c: number, u: string) { return u === "°F" ? c * 9 / 5 + 32 : u === "K" ? c + 273.15 : c; }
@@ -235,30 +240,64 @@ export function convert(v: number, from: string, to: string): number | null {
   return (v * a.f) / b.f;
 }
 
-const UNIT_WORD = "(?:sq(?:uare)?\\s+(?:m|ft|km|mi|met(?:re|er)s?|feet|foot|miles?|kilomet(?:re|er)s?)|fl\\s+oz|km\\/h|m\\/s|(?:m|ft|km|mi)[2²]|[a-zµ°]+)";
+const UNIT_WORD = "(?:sq(?:uare)?\\s+(?:m|ft|km|mi|met(?:re|er)s?|feet|foot|miles?|kilomet(?:re|er)s?)|fl\\s+oz|nautical\\s+miles?|km\\/h|m\\/s|(?:m|ft|km|mi)[2²]|[a-zµ°]+)";
 const UNIT_RE = new RegExp(`^(.*?)\\s*(${UNIT_WORD})(?:\\s+(?:to|in|as|into|->|=)\\s+(${UNIT_WORD}))?\\s*$`, "i");
 /** "square feet", "sq m" and "fl oz" by the one word each is known by. */
-const oneUnit = (t: string): string => t.toLowerCase().replace(/^sq(?:uare)?\s+/, "sq").replace(/^sq(?:f(?:ee|oo)t)$/, "sqft").replace(/^sqkilomet(?:re|er)s?$/, "sqkm").replace(/^sqmet(?:re|er)s?$/, "sqm").replace(/^sqmiles?$/, "sqmi").replace(/^fl\s+oz$/, "fl oz");
+const oneUnit = (t: string): string => t.toLowerCase().replace(/^sq(?:uare)?\s+/, "sq").replace(/^sq(?:f(?:ee|oo)t)$/, "sqft").replace(/^sqkilomet(?:re|er)s?$/, "sqkm").replace(/^sqmet(?:re|er)s?$/, "sqm").replace(/^sqmiles?$/, "sqmi").replace(/^fl\s+oz$/, "fl oz").replace(/^nautical\s+/, "nautical ");
+
+const N = "(\\d{1,6}(?:\\.\\d+)?)", FT = "(?:ft|foot|feet|['’′])", IN = "(?:in|inch|inches|[\"”″]|'')", AS = "(?:\\s+(?:to|in|as|into|->|=)\\s+([a-z]+))";
+/** A size said in two units: "5 ft 10 in", "5'10\"", "11 lb 4 oz", "2h 45m in minutes". Hours are read only with a unit to say them in. */
+const PAIRS: { re: RegExp; big: string; small: string; per: number; to: string | null }[] = [
+  { re: new RegExp(`^${N}\\s*${FT}\\s*(?:and\\s+)?${N}\\s*${IN}?${AS}?$`, "i"), big: "ft", small: "in", per: 12, to: "cm" },
+  { re: new RegExp(`^${N}\\s*(?:lbs?|pounds?)\\s*(?:and\\s+)?${N}\\s*(?:oz|ounces?)${AS}?$`, "i"), big: "lb", small: "oz", per: 16, to: "kg" },
+  { re: new RegExp(`^${N}\\s*(?:st|stones?)\\s*(?:and\\s+)?${N}\\s*(?:lbs?|pounds?)?${AS}?$`, "i"), big: "st", small: "lb", per: 14, to: "kg" },
+  { re: new RegExp(`^${N}\\s*(?:h|hrs?|hours?)\\s*(?:and\\s+)?${N}\\s*(?:m|mins?|minutes?)?${AS}?$`, "i"), big: "h", small: "min", per: 60, to: null },
+];
+const sp = (l: string) => (l.startsWith("°") ? l : ` ${l}`);
+
+function parsePair(q: string): CalcResult | null {
+  for (const { re, big, small, per, to } of PAIRS) {
+    const m = re.exec(q);
+    if (!m) continue;
+    const toLabel = m[3] ? unitOf(m[3])?.label : to, a = Number(m[1]), b = Number(m[2]);
+    // "5 ft 14 in" is not how a size is said, and "5 ft 10" with a point in the first number is a slip.
+    if (!toLabel || b >= per || !Number.isInteger(a)) return null;
+    const n = a + b / per, out = convert(n, big, toLabel);
+    if (out === null) return null;
+    return { kind: "unit", value: out, display: `${formatNumber(out)}${sp(toLabel)}`, copy: `${formatNumber(out, false)}${sp(toLabel)}`, detail: `${formatNumber(a)} ${big} ${formatNumber(b)} ${small} to ${toLabel}`, unit: { n, from: big, to: toLabel } };
+  }
+  return null;
+}
+/** Feet and hours as people say them: 5.84 ft is "5 ft 10 in". Null when the decimal is whole, or too small or large to say so. */
+export function inTwo(v: number, label: "ft" | "h"): string | null {
+  const per = label === "ft" ? 12 : 60;
+  if (!(v >= 1 && v < 1000) || Number.isInteger(Number(v.toFixed(6)))) return null;
+  const parts = Math.round(v * per), rest = parts % per;
+  return `${Math.floor(parts / per)} ${label}${rest ? ` ${rest} ${label === "ft" ? "in" : "min"}` : ""}`;
+}
 
 function parseConversion(q: string): CalcResult | null {
+  const pair = parsePair(q.trim());
+  if (pair) return pair;
   const m = UNIT_RE.exec(q.trim());
   if (!m) return null;
   const [, numPart = "", fromRaw = "", toRaw] = m;
   if (!numPart.trim()) return null;
   const from = unitOf(oneUnit(fromRaw));
   if (!from) return null;
+  // "1st" is a place in a row and "5 t" a slip as often as a weight, so these two need the unit to go to.
+  if (!toRaw && /^s?t$/i.test(fromRaw)) return null;
   const toLabel = toRaw ? unitOf(oneUnit(toRaw))?.label : DEFAULT_TO[from.label];
   if (!toLabel) return null;
   const n = evaluate(numPart);
   if (n === null) return null;
   const out = convert(n, from.label, toLabel);
   if (out === null) return null;
-  const sp = (l: string) => (l.startsWith("°") ? l : ` ${l}`);
   return {
     kind: "unit", value: out,
     display: `${formatNumber(out)}${sp(toLabel)}`,
     copy: `${formatNumber(out, false)}${sp(toLabel)}`,
-    detail: `${formatNumber(n)}${sp(from.label)} in ${toLabel}`,
+    detail: `${formatNumber(n)}${sp(from.label)} ${toLabel === "in" ? "to" : "in"} ${toLabel}`,
     unit: { n, from: from.label, to: toLabel },
   };
 }
@@ -314,9 +353,9 @@ function parseTz(s: string, now: Date, local: string): CalcResult | null {
   const m = TZ_RE.exec(s);
   if (!m) return null;
   const when = m[1].toLowerCase().replace(/\s+/g, ""), fromRaw = m[2].trim();
-  const to = resolveZone(m[3]);
+  const to = placeZone(m[3]);
   if (!to) return null;
-  const from: Zone | null = fromRaw ? resolveZone(fromRaw) : { zone: local, label: "local" };
+  const from: Zone | null = fromRaw ? placeZone(fromRaw) : { zone: local, label: "local" };
   if (!from) return null;
   let utc: number;
   if (when === "now") utc = now.getTime();
@@ -667,7 +706,7 @@ const DATE_START = /^(?:today|tomorrow|yesterday|how many|how long|number of|day
 function plainAsk(s: string): string {
   const t = s.replace(/\s*[?=]+$/, "");
   const clock = /^(?:what(?:['’]?s|\s+is)\s+the\s+(?:current\s+)?time|what\s+time\s+is\s+it|(?:the\s+|current\s+)?time)(?:\s+(?:right\s+)?now)?\s+(?:in|at)\s+(.+)$/i.exec(t) ?? /^(.+?)\s+time(?:\s+(?:right\s+)?now)?$/i.exec(t);
-  if (clock && resolveZone(clock[1])) return `now in ${clock[1]}`;
+  if (clock && placeZone(clock[1])) return `now in ${clock[1]}`;
   // "15 percent of 80" is "15% of 80".
   return t.replace(/(\d)\s*per\s?cent(?=\s+\S)/gi, "$1%").replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
 }
@@ -680,9 +719,49 @@ function goesOn(s: string, before: number | undefined): string {
   return /\bans\b/i.test(s) && /[-+*/×÷^%−]|\b(?:in|to|sqrt|of)\b/i.test(s) ? s.replace(/\bans\b/gi, n) : s;
 }
 
+const DIGIT_ZERO = [0x0660, 0x06f0, 0x0966, 0x09e6, 0x0c66, 0xff10];
+/** The characters of a sum as a keyboard elsewhere writes them: full-width and Arabic or Indian digits, and a comma for the decimal point ("2,5"). */
+function plainDigits(q: string): string {
+  const s = q.replace(/[٠-٩۰-۹०-९০-৯౦-౯０-９]/g, (c) => { const n = c.charCodeAt(0); return String(n - (DIGIT_ZERO.filter((z) => z <= n).pop() ?? n)); })
+    .replace(/[（）＋－＊／＝％．，]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  // "1,420" is a thousand and more, so only a comma that cannot group thousands is a decimal point.
+  return s.includes(",") ? s.replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{1,2}|\d{4,})(?![\d.,])/g, (_, a: string, b: string) => `${a.replace(/\./g, "")}.${b}`) : s;
+}
+
+const SAID: readonly [RegExp, string][] = [
+  [/(?<=[\d)%]\s+)plus(?=\s+[\d(.])/gi, "+"], [/(?<=[\d)%]\s+)minus(?=\s+[\d(.])/gi, "-"], [/(?<=[\d)%]\s+)(?:times|multiplied\s+by)(?=\s+[\d(.])/gi, "*"],
+  [/(?<=[\d)%]\s+)divided\s+by(?=\s+[\d(.])/gi, "/"], [/(?<=[\d)]\s+)to\s+the\s+power\s+of(?=\s+[\d(.])/gi, "^"], [/(?<=[\d)])\s+squared\b/gi, "^2"], [/(?<=[\d)])\s+cubed\b/gi, "^3"],
+  [/^(?:the\s+)?square\s+root\s+of\s+(?=[\d(.])/i, "sqrt "], [/^half\s+of\s+(?=[\d(.])/i, "50% of "], [/^(?:a\s+)?third\s+of\s+(?=[\d(.])/i, "1/3 of "], [/^(?:a\s+)?quarter\s+of\s+(?=[\d(.])/i, "25% of "],
+];
+const COINS = /[$€£¥₹]/g;
+/** A date or a phone number: numbers with dashes or slashes that nobody means as a sum. */
+const NOT_A_SUM = /^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}([/-])\d{1,2}\1\d{4}|\d{4}\/\d{1,2}\/\d{1,2}|\+?(?=(?:\D*\d){10,15}$)\d{1,4}(?:-\d{2,4}){2,3})$/;
+
+/** Arithmetic as people type it: "6 x 7", "12 plus 5", "20% of $150". `s` is what the person reads back beside the answer. */
+function parseSum(s: string): CalcResult | null {
+  if (!/\d|\bpi\b|π/i.test(s) || NOT_A_SUM.test(s)) return null;
+  let sum = s.replace(/(?<=[\d)%]\s*)[–—](?=\s*[\d(.$€£¥₹])/g, "-").replace(/(?<=(?:[1-9]|\d\d|\.\d|[)%]|\d\s)\s*)x(?=\s*[\d(.$€£¥₹])/gi, "*");
+  const coins = sum.match(COINS) ?? [];
+  let coin = coins[0] ?? "";
+  if (coin) {
+    // One currency, only in front of numbers. Money by money is how many times ("$1200 / $300"); money times money is nothing.
+    if (new Set(coins).size > 1 || /[$€£¥₹](?!\s*[\d.])/.test(sum)) return null;
+    if (/^[$€£¥₹]\s*[\d.,]+\s*[/÷]\s*[$€£¥₹]\s*[\d.,]+$/.test(sum)) coin = "";
+    else if (/[/÷^]\s*[$€£¥₹]/.test(sum) || sum.split(/[-+−]/).some((term) => (term.match(COINS)?.length ?? 0) > 1)) return null;
+    sum = sum.replace(/[$€£¥₹]\s*/g, "");
+  }
+  for (const [re, by] of SAID) sum = sum.replace(re, by);
+  if (!looksLikeMath(sum)) return null;
+  const v = evaluate(sum);
+  if (v === null) return null;
+  return coin ? { kind: "math", value: v, display: amount(v, coin), copy: amount(v, coin, false), detail: s }
+    : { kind: "math", value: v, display: formatNumber(v), copy: formatNumber(v, false), detail: s };
+}
+
 /** The palette's calculator row for `q`, or null when `q` is not a calculation, a conversion, a time or a date. */
 export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null {
-  const s = plainAsk(goesOn(q.trim().replace(/^=\s*/, ""), opts.before));
+  if (q.length > 300) return null;
+  const s = plainAsk(goesOn(plainDigits(q.trim()).replace(/^=\s*/, ""), opts.before));
   if (!s || s.length > 200) return null;
   const base = parseBase(s);
   if (base) return base;
@@ -693,12 +772,7 @@ export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null 
     const when = parseDate(s, new Date(Date.UTC(w.y, w.mo - 1, w.d)), opts.locale) ?? parseTz(s, now, zone);
     if (when) return when;
   }
-  const shared = parseShare(s) ?? parseSpan(s);
-  if (shared) return shared;
-  const unit = parseConversion(s);
-  if (unit) return unit;
-  if (!looksLikeMath(s)) return null;
-  const v = evaluate(s);
-  if (v === null) return null;
-  return { kind: "math", value: v, display: formatNumber(v), copy: formatNumber(v, false), detail: s };
+  // "12 divided by 5" is a sum; "64 divided by 4 people" shares it out.
+  const said = /^[\d\s().,]+divided\s+by[\d\s().,]+$/i.test(s) ? parseSum(s) : null;
+  return said ?? parseShare(s) ?? parseSpan(s) ?? parseConversion(s) ?? parseSum(s);
 }

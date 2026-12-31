@@ -50,6 +50,8 @@ export const EVENT_MINUTES = 60;
 export const FOCUS_LIMITS = { min: 15, max: 180, usual: 25 };
 const EVENT_LEAST = 5;
 const MINUTE = 60_000, DAY_MINUTES = 1440;
+/** The longest a reminder can wait between one time and the next, in minutes. */
+const EVERY_MOST = 7 * DAY_MINUTES;
 /** Schedule takes an event within a year. */
 const AHEAD_DAYS = 365;
 
@@ -195,6 +197,10 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
     return `${to ? `${hour === 1 ? 12 : hour - 1}:45` : `${hour}:${/^half/i.test(how) ? "30" : "15"}`} o'clock`;
   })) { /* each of them */ }
 
+  // "At 17h30", "at 0530", "at 1730 hours": the clock with all its hours, so nothing about it is a guess.
+  if (rules.explicit) while (cut("(\\bat\\s+|@\\s*)(?:([01]?\\d|2[0-3])\\s?h([0-5]\\d)?|([01]\\d|2[0-3])([0-5]\\d)(?:\\s*(?:h|hrs|hours))?)(?![\\w:.-])", ([lead, h, m = "00", h4, m4], all) =>
+    (h4 === undefined || HOUR_ENDS.test(after(all)) ? `${lead}${(h ?? h4 ?? "").padStart(2, "0")}:${m4 ?? m}` : null))) { /* each of them */ }
+
   if (rules.repeat) {
     const on = (days: readonly number[], part?: string) => { out.repeat = { daily: "", days: [...days] }; if (part) out.part = part.toLowerCase(); return CUT; };
     const PART = "(?:\\s+(morning|afternoon|evening|night)s?)?", ONE = `(?:${WEEKDAY})s?`;
@@ -208,9 +214,10 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
         const named = list.split(/[^a-z]+/i).filter((w) => w && !/^(?:and|every)$/i.test(w));
         return /^on$/i.test(lead) && !named.every((w) => /days$/i.test(w)) ? null : on(named.map(weekdayOf), part);
       });
-    if (!out.repeat) cut(`\\bevery\\s+(?:(\\d{1,3})\\s*)?(?:(${HOUR})|(${MIN})|(days?))${WORD_END}`, ([n, h, m]) => {
-      const many = n === undefined ? 1 : Number(n);
+    if (!out.repeat) cut(`\\bevery\\s+(?:(\\d{1,3}|other)\\s*)?(?:(${HOUR})|(${MIN})|(days?))${WORD_END}`, ([n, h, m]) => {
+      const many = n === undefined ? 1 : /^other$/i.test(n) ? 2 : Number(n);
       if (many < 1) return null;
+      if (many * (h ? 60 : m ? 1 : DAY_MINUTES) > EVERY_MOST) { out.repeat = "other"; return CUT; }
       out.repeat = !h && !m && many === 1 ? { daily: "" } : { every: `${many}${h ? "h" : m ? "m" : "d"}` };
       return CUT;
     }) || cut(`\\bevery\\s+(morning|afternoon|evening|night)${WORD_END}`, ([p]) => { out.part = p?.toLowerCase() ?? null; out.repeat = { daily: "" }; return CUT; })
@@ -488,8 +495,15 @@ const QUESTION = /^(?:how|what|what['’]?s|why|when|who|where|which|is|are|was|
 
 const TIMER = new RegExp(`^(?:(?:set|start)\\s+)?(?:an?\\s+)?(?:${DURATION}[\\s-]+)?timer(?![\\w'’-])\\s*:?`, "i");
 
+const SET_A = "^(?:(?:set|start)\\s+)?(?:an?\\s+)?", TIMER_NAME = "((?!focus\\b)\\p{L}[\\p{L}'’-]*(?:\\s+\\p{L}[\\p{L}'’-]*){0,2})\\s+timer";
+/** "Pasta timer 9 min" and "9 min pasta timer", which name it first. */
+const NAMED_TIMER = new RegExp(`${SET_A}${TIMER_NAME}(?:\\s+for)?\\s+${DURATION}$`, "iu"), NAMED_LAST = new RegExp(`${SET_A}${DURATION}[\\s-]+${TIMER_NAME}$`, "iu");
 /** "timer 5 min tea": a reminder that many minutes from now, named after what follows or after itself. */
 function timerFrom(line: string, r: Reading): QuickReminder | null {
+  const first = NAMED_TIMER.exec(line), last = first ? null : NAMED_LAST.exec(line), name = first?.[1] ?? last?.[DURATION_GROUPS + 2];
+  if (name) return timerFrom(`timer ${line.match(new RegExp(DURATION, "i"))?.[0] ?? ""} ${name}`, r);
+  // "Timer 10" is ten minutes.
+  if (/\btimer\s+(?:for\s+)?[1-9]\d{0,2}$/i.test(line)) return timerFrom(`${line} min`, r);
   const m = TIMER.exec(line);
   if (!m) return null;
   let minutes = minutesOf(m.slice(1, DURATION_GROUPS + 2)), rest = line.slice(m[0].length);
@@ -526,13 +540,21 @@ function focusFrom(line: string): QuickFocus | null {
   return { kind: "focus", title: named(title) ? title : "", minutes: within, notes: said === within ? [] : [`A focus block lasts ${FOCUS_LIMITS.min} to ${FOCUS_LIMITS.max} minutes.`] };
 }
 
+/** What stands where a time would and is none ("at 25:00", "13 pm", "in 0 min"), with the word that led to it. A real time is not one: it was left in the words for a reason ("before 5pm"). */
+const REAL = "(?:(?:0?[1-9]|1[0-2])(?::[0-5]\\d)?\\s*[ap]m|(?:[01]?\\d|2[0-3]):[0-5]\\d(?!\\s*[ap]m))\\b";
+const NO_TIME = new RegExp(`(?:\\b(?:at|from|around|about|after)\\s+|@\\s*)?${BEFORE}(?!${REAL})(\\d{1,2}:\\d{2}(?:\\s*[ap]m\\b)?|\\d{1,2}\\s*[ap]m\\b)(?![\\w:%/]|[.,]\\d)|\\bin\\s+(0\\s*(?:${MIN}|${HOUR}|seconds?|secs?|days?))${WORD_END}`, "i");
+
 function reminderFrom(line: string, r: Reading): QuickReminder | null {
   const m = REMIND.exec(line);
   if (!m) return null;
   const notes: string[] = [];
   const w = readWhen(line.slice(m[0].length), r, { explicit: true, length: false, clock: true, relative: "anywhere", repeat: true });
+  // A time that does not exist is asked for again, and never turned into nine in the morning.
+  const none = w.soon === null && !w.clocks.length ? NO_TIME.exec(w.text) : null;
+  if (none) w.text = `${w.text.slice(0, none.index)}${CUT}${w.text.slice(none.index + none[0].length)}`;
   const title = titleOf(w.text, w.kept, "to|about|that|for|of");
   if (!named(title) || unusable(line, w)) return null;
+  if (none) notes.push(none[1] ? `${none[1]} is not a time of day.` : "Choose a time later than now.");
   const timed = w.soon !== null || w.clocks.length > 0 || !!w.day || !!w.part || w.cycle !== null || (w.repeat !== null && w.repeat !== "other");
   // "Reminder settings" is a search; "remind me to …" never is.
   if (!timed && !m[1] && !m[2]) return null;
@@ -552,17 +574,20 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   }
   if (w.repeat && w.repeat !== "other") {
     if ("repeats" in w.repeat) return null;
-    if ("every" in w.repeat) return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
+    if ("every" in w.repeat) {
+      if (w.clocks.length) notes.push("It counts from now, so the time of day is not kept.");
+      return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
+    }
     const minute = w.clocks[0] ?? partAt(w.part);
     const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, days = readDays(w.repeat.days);
     let day = startOfDay(r.now);
     if (days) while (!days.includes(new Date(day).getDay()) || atMinute(day, minute) <= r.now) day = addDays(day, 1);
-    return { kind: "reminder", title, at: atMinute(day, minute), needsTime: false, repeat: { daily, ...(days ? { days } : {}) }, notes };
+    return { kind: "reminder", title, at: atMinute(day, minute), needsTime: !!none?.[1], repeat: { daily, ...(days ? { days } : {}) }, notes };
   }
   if (w.repeat === "other") notes.push("Mini can repeat a reminder every few hours, every day or on days of the week, every month or every year, so this one is once.");
   const when = momentOf(w, r.now, notes, { guess: true, soonest: true });
   if (!when) return { kind: "reminder", title, at: Math.ceil((r.now + MINUTE) / (60 * MINUTE)) * 60 * MINUTE, needsTime: true, repeat: null, notes };
-  return { kind: "reminder", title, ...when, repeat: null, notes };
+  return { kind: "reminder", title, ...when, needsTime: when.needsTime || !!none, repeat: null, notes };
 }
 
 function taskFrom(line: string, r: Reading): QuickTask | null {

@@ -342,3 +342,58 @@ describe("calculate: lengths of time", () => {
     expect(calculate("90 min to h")?.kind).toBe("unit");
   });
 });
+
+describe("calculate: sums as people type them", () => {
+  const said = (q: string) => calculate(q)?.display;
+  it("reads x, a long dash and the words of a sum", () => {
+    for (const [q, a] of [["6 x 7", "42"], ["6x7", "42"], ["1920x1080", "2,073,600"], ["10 – 3", "7"], ["6 plus 7", "13"], ["60 minus 7", "53"], ["6 times 7", "42"], ["12 divided by 5", "2.4"], ["2 to the power of 8", "256"], ["9 squared", "81"], ["square root of 81", "9"], ["half of 90", "45"]] as const) expect(said(q), q).toBe(a);
+    expect(said("64 divided by 4 people")).toBe("16 each");
+    expect(calculate("0x5")?.kind).toBe("base");
+    for (const q of ["half of the team", "2 x", "x 5", "plus 5", "notes 6 x 7", "version 2 x 3"]) expect(calculate(q), q).toBeNull();
+  });
+  it("works with money in one currency", () => {
+    expect(calculate("20% of $150")).toMatchObject({ kind: "math", display: "$30.00", copy: "30.00" });
+    for (const [q, a] of [["$20 + $30", "$50.00"], ["$1,200 / 3", "$400.00"], ["€15 * 4", "€60.00"], ["($20 + $30) * 2", "$100.00"], ["£80 + 20%", "£96.00"], ["$1200 / $300", "4"], ["¥1000 * 3", "¥3,000"]] as const) expect(said(q), q).toBe(a);
+    for (const q of ["$5 + €3", "$20 * $3", "20 / $4", "$", "$20", "$HOME/2"]) expect(calculate(q), q).toBeNull();
+  });
+  it("takes a comma that cannot group thousands for the decimal point, and digits of other scripts", () => {
+    for (const [q, a] of [["1,5 * 2", "3"], ["1.234,56 + 1", "1,235.56"], ["1,234 + 1", "1,235"], ["1,234,567 + 1", "1,234,568"], ["９＋３", "12"], ["٣ + ٤", "7"], ["५ * २", "10"]] as const) expect(said(q), q).toBe(a);
+    expect(said("2,5 km to m")).toBe("2,500 m");
+  });
+  it("leaves a date or a phone number alone", () => {
+    for (const q of ["2026-12-31", "2027-02-30", "12/25/2026", "25-12-2026", "2026/12/31", "555-123-4567", "1-800-555-0199"]) expect(calculate(q), q).toBeNull();
+    expect(said("2026 - 12")).toBe("2,014");
+    expect(said("3/4")).toBe("0.75");
+  });
+});
+
+describe("calculate: sizes and lengths said in two units", () => {
+  const said = (q: string) => calculate(q)?.display;
+  it("converts them", () => {
+    expect(calculate("5 ft 10 in")).toMatchObject({ kind: "unit", display: "177.8 cm", detail: "5 ft 10 in to cm" });
+    for (const q of ["5'10\" in cm", "5’10”", "5 feet 10 inches to cm", "5ft 10in in cm", "5'10"]) expect(said(q), q).toBe("177.8 cm");
+    expect(said("11 stone 4 to lb")).toBe("158 lb");
+    expect(said("2 lb 8 oz in oz")).toBe("40 oz");
+    expect(said("3h 20m in minutes")).toBe("200 min");
+    expect(calculate("178 cm")?.detail).toBe("178 cm to in");
+    for (const q of ["5 ft 14 in", "5 ft 10 in kg", "2h 45m", "5.5 ft 3 in"]) expect(calculate(q), q).toBeNull();
+  });
+  it("knows a few more units, and never takes 1st for a weight", () => {
+    for (const [q, a] of [["10 nautical miles to km", "18.52 km"], ["2 tonnes in kg", "2,000 kg"], ["1 quart to ml", "946.352946 ml"], ["5 stone in lb", "70 lb"]] as const) expect(said(q), q).toBe(a);
+    for (const q of ["1st", "21st", "5 t"]) expect(calculate(q), q).toBeNull();
+  });
+});
+
+describe("calculate: the time in more places", () => {
+  const at = (q: string) => calculate(q, { now: new Date("2026-03-10T15:30:00Z"), zone: "America/New_York" })?.display;
+  it("knows cities that share another's clock, countries with one clock, and accents", () => {
+    for (const [q, a] of [["time in boston", "11:30 AM Boston"], ["time in japan", "12:30 AM Japan, next day"], ["time in uk", "3:30 PM UK"], ["time in Kyiv", "5:30 PM Kyiv"], ["time in São Paulo", "12:30 PM São Paulo"], ["time in Zürich", "4:30 PM Zürich"], ["münchen time", "4:30 PM München"], ["5pm in hyderabad", "2:30 AM Hyderabad, next day"]] as const) expect(at(q), q).toBe(a);
+  });
+  it("does not guess for a country with several clocks", () => {
+    for (const q of ["time in australia", "time in canada", "time in usa", "time in nowhere", "nice time", "goa time off"]) expect(at(q), q).toBeUndefined();
+  });
+  it("names only zones that exist", async () => {
+    const { ZONES } = await import("./placeZones");
+    for (const z of ZONES) expect(() => new Intl.DateTimeFormat("en", { timeZone: z }), z).not.toThrow();
+  });
+});
