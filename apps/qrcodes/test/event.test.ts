@@ -76,6 +76,15 @@ describe("an event read from a code", () => {
     const [a, b] = ["SUMMARY:A", "SUMMARY:B"].map((s) => `BEGIN:VEVENT\r\n${s}\r\nDTSTART:20270501T100000Z\r\nEND:VEVENT`), reminds = "BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM";
     for (const text of [`BEGIN:VCALENDAR\r\n${a}\r\n${b}\r\nEND:VCALENDAR`, event("SUMMARY:A", "DTSTART:20270501T100000Z", reminds)]) expect(meaningOf(text), text).toMatchObject({ kind: "text", other: "event", fields: { text } });
   });
+  it("stays the text it is when the clocks change in it and the form would say another time", () => {
+    const was = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      // The second half past one of the night; from ten to half past ten, a day later, in 23 and a half hours; and half an hour over the change.
+      for (const [from, to] of [["20271107T063000Z", "20271107T080000Z"], ["20270314T030000Z", "20270315T023000Z"], ["20271107T054500Z", "20271107T061500Z"]]) expect(again(event("SUMMARY:A", `DTSTART:${from}`, `DTEND:${to}`)), from).toBe("text");
+      expect(again(event("SUMMARY:A", "DTSTART:20271107T020000Z", "DTEND:20271107T080000Z"))).toEqual({ title: "A", day: "2027-11-06", starts: "22:00", ends: "03:00", zone: "America/New_York" });
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  });
   it("shows a time told in UTC on this clock too", () => {
     const was = process.env.TZ;
     try {

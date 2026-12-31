@@ -85,6 +85,9 @@ export function daysOf(starts: { value?: string; zone?: string }, ends: { value?
     return { day: from.day, allDay: true, ...(last > from.day ? { lastDay: last } : {}) };
   }
   if (to && (to.at === undefined || from.at === undefined || to.at < from.at || to.at - from.at >= 24 * HOUR)) return null;
+  // On a night the clocks change, the same words can stand for another moment.
+  const says = (day: string, time?: string): number | undefined => (time ? instantOf(zone, wallOf(day, time)) : undefined);
+  if (says(from.day, from.time) !== from.at || (to?.time && says(to.time < from.time ? addDays(from.day, 1) : from.day, to.time) !== to.at)) return null;
   return { day: from.day, starts: from.time, ...(to && to.at !== from.at ? { ends: to.time } : {}), zone };
 }
 
