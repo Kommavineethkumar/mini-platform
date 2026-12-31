@@ -11,9 +11,12 @@ export const SORTS: [Sort, string][] = [["name", "Name"], ["recent", "Recently c
 /** The time as Mini sent it, or undefined for anything that is not a moment in time. */
 export const changedAt = (value: unknown): number | undefined => typeof value === "number" && Number.isFinite(value) && value > 0 && value < 8.64e15 ? value : undefined;
 
-/** "today", "3 weeks ago", "14 months ago". A clock that was set back reads as today, never as a time to come. */
+/** Midnight of its day on this computer's own calendar. */
+const dayStart = (at: number): number => { const d = new Date(at); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+/** "today", "1 day ago", "3 weeks ago", "14 months ago", by the calendar: last night is not today. A clock that was set back reads as today, never as a time to come. */
 export function changedAgo(at: number, now = Date.now()): string {
-  const days = Math.floor((now - at) / DAY);
+  // Rounded, as a day on which the clocks change has 23 or 25 hours.
+  const days = Math.round((dayStart(now) - dayStart(at)) / DAY);
   if (days < 1) return "today";
   const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
   if (days < 14) return say(days, "day");

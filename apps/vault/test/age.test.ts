@@ -11,6 +11,10 @@ describe("when an item was last changed", () => {
     const cases: [number, string][] = [[0, "today"], [1, "1 day ago"], [13, "13 days ago"], [14, "2 weeks ago"], [59, "8 weeks ago"], [61, "2 months ago"], [427, "14 months ago"], [800, "2 years ago"]];
     for (const [days, words] of cases) expect(changedAgo(now - days * DAY, now), `${days} days`).toBe(words);
   });
+  it("goes by the calendar: what was changed last night is not from today", () => {
+    const at = new Date(2026, 11, 31, 22).getTime();
+    expect([changedAgo(at, new Date(2026, 11, 31, 23, 59).getTime()), changedAgo(at, new Date(2027, 0, 1, 0, 5).getTime()), changedAgo(at, new Date(2027, 0, 1, 9).getTime())]).toEqual(["today", "1 day ago", "1 day ago"]);
+  });
   it("never names a time to come, and reads no time from anything that is not one", () => {
     expect(changedAgo(now + 5 * DAY, now)).toBe("today");
     expect([changedAt(1_700_000_000_000), changedAt(0), changedAt(-1), changedAt("1"), changedAt(Number.NaN), changedAt(1e20), changedAt(undefined)]).toEqual([1_700_000_000_000, undefined, undefined, undefined, undefined, undefined, undefined]);
