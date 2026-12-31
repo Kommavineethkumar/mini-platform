@@ -1,5 +1,6 @@
 // What "Tidy up" finds in tables as people send them, and above all what it leaves alone.
 import { describe, expect, it } from "vitest";
+import { withCells } from "../src/file/index";
 import { answer } from "../src/ask/index";
 import { apart, atFirst, examples, fixOf, look, marks, say, size, unadded, uncounted } from "../src/tidy/index";
 import { seen } from "../src/tidy/dates";
@@ -117,6 +118,16 @@ describe("figures", () => {
   });
   it("keeps the comma of a column that has one, in the way of much of Europe", async () => {
     expect(changes(await only(await column("Betrag", [...times(6, "450,5", "12,50"), "1.200,50", "1 300,25", "€ 7,10"]), "numbers"))).toEqual(["1.200,50 > 1200,50", "1 300,25 > 1300,25", "€ 7,10 > 7,10"]);
+  });
+  it("does not let one 8,40 turn every 1,200 into 1.2", async () => {
+    const s = await column("Amount", [...times(5, "1,200", "3,450"), "8,40"]), [f] = await only(s, "numbers");
+    expect([s.columns[1]?.kind, s.key(0, 1), s.key(1, 1), s.key(10, 1)]).toEqual(["number", 1200, 3450, null]);
+    expect(changes([f])).toEqual(["1,200 > 1200", "3,450 > 3450", "8,40 > 8.40"]);
+    expect([0, 1, 10].map((r) => fixed(s, f).key(r, 1))).toEqual([1200, 3450, 8.4]);
+    // Typed into a file of whole thousands, it changes no other cell either; as many of its kind as of theirs do settle it.
+    const t = await column("Amount", times(6, "1,200", "3,450"));
+    expect(withCells(t, new Map([["3:1", "8,40"]])).key(0, 1)).toBe(1200);
+    expect((await column("Betrag", ["1,200", "8,40", "2,75"])).key(0, 1)).toBe(1.2);
   });
   it("puts those that no answer counts first, and reads them as they were meant", async () => {
     const s = await column("Amount", [...times(20, "450", "1200.75"), "₹450/-", "1,200.-", "'99", "٤٥٠", "3\u200b1"]), [f] = await look(s);

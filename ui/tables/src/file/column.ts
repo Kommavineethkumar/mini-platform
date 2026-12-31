@@ -21,6 +21,8 @@ export class Tally {
   /** Filled with "-" or "n/a": no evidence either way. */
   nothing = 0;
   points = 0; commas = 0; onlyPoint = 0; onlyComma = 0;
+  /** Cells that are a whole number of thousands one way and have three decimals the other: "1,200" is the first of them, "1.200" the second. */
+  pointGroups = 0; commaGroups = 0;
   yes = 0;
   days = 0; months = 0; onlyDay = 0; onlyMonth = 0; timed = 0;
   codes = 0;
@@ -65,6 +67,7 @@ export class Tally {
       if (a) { this.points += way; this.pointDecimals[Math.min(TOP, a.decimals)] += way; if (!b) this.onlyPoint += way; }
       if (b) { this.commas += way; this.commaDecimals[Math.min(TOP, b.decimals)] += way; if (!a) this.onlyComma += way; }
       if (marked && s.length > 7) { if (LAKHS.test(s)) this.lakhs += way; else if (THREES.test(s)) this.threes += way; }
+      if (a && b && a.n !== b.n) { if (a.decimals < b.decimals) this.pointGroups += way; else this.commaGroups += way; }
       this.sign(any.sign, any.form, any.before, any.unit, way);
       if (!any.n && !any.sign) this.noughts += way;
       return;
@@ -99,7 +102,7 @@ export class Tally {
 
   copy(): Tally {
     const t = new Tally();
-    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "noughts", "lakhs", "threes", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
+    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "pointGroups", "commaGroups", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "noughts", "lakhs", "threes", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
     t.pointDecimals.set(this.pointDecimals); t.commaDecimals.set(this.commaDecimals);
     for (const [k, v] of this.signs) t.signs.set(k, { ...v });
     return t;
@@ -132,6 +135,15 @@ export const sameHow = (a: How, b: How): boolean => a.kind === b.kind && a.comma
 /** What settles "1.234" and "03/04/2026" where a column has no cell that can only be read one way. */
 export interface Habits { comma: boolean; dayFirst: boolean }
 
+/**
+ * Whether the cells that can only be read one way make the comma the decimal mark (1) or the point (-1). 0: they do not settle it.
+ * One "8,40" among many of "1,200" is the odd one, and does not turn all the others into 1.2.
+ */
+export function commaSays(t: Tally): number {
+  const n = t.onlyComma - t.onlyPoint;
+  return Math.abs(n) < (n > 0 ? t.pointGroups : t.commaGroups) ? 0 : Math.sign(n);
+}
+
 /** Words that end the name of a column whose numbers name things rather than count them. */
 const NAMES_THINGS = /^(?:ids?|zip|postcode|pincode|pin|phones?|mobile|tel|telephone|fax|codes?|no|nr|num|number|ref|reference|sku|serial|account|isbn|issn|ean|upc|gstin|key|index|lat|latitude|lng|lon|long|longitude|year)$/i;
 const ONLY_NAMED = /^(?:(?:fiscal |financial |birth |start |end )?(?:year|month|week|quarter|weekday)|day of (?:the )?(?:week|month|year)|(?:sl|sr|s)\.? ?no\.?|row|line|age)$/i;
@@ -148,7 +160,7 @@ const PLAIN: Look = { prefix: "", suffix: "", decimals: 0, percent: false };
 
 /** What the counted cells make of the column. `runs`: its numbers go up one by one, so they number the rows. */
 export function settle(name: string, t: Tally, habits: Habits, runs: boolean): { column: Column; how: How } {
-  const comma = t.onlyComma !== t.onlyPoint ? t.onlyComma > t.onlyPoint : habits.comma;
+  const says = commaSays(t), comma = says ? says > 0 : habits.comma;
   const dayFirst = t.onlyDay !== t.onlyMonth ? t.onlyDay > t.onlyMonth : habits.dayFirst;
   const made = (kind: Kind, look: Look, adds: boolean, unit = "", timed = false): { column: Column; how: How } =>
     ({ column: { name, kind, adds, look, ...(timed ? { timed } : {}) }, how: { kind, comma: kind === "number" && comma, dayFirst: kind === "date" && dayFirst, unit } });

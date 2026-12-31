@@ -52,7 +52,7 @@ export async function numbersIn(column: Column, f: Figures, turn?: () => Promise
   if (namesThings(column.name) || (column.kind === "number" ? !column.adds : column.kind !== "text")) return null;
   const { list, counts, worded } = f, read: (Reading | null)[] = [], signs = new Set<string>();
   if (column.kind === "text" && !list.slice(0, 200).some((s) => reading(s))) return null;
-  let filled = 0, numbers = 0, plain = 0, now = 0, points = 0, commas = 0, any = false;
+  let filled = 0, numbers = 0, plain = 0, now = 0, points = 0, commas = 0, groups = 0, any = false;
   for (let i = 0; i < list.length; i++) {
     const s = (list[i] ?? "").trim(), n = counts[i] ?? 0;
     if (turn && (i & 255) === 255) { await turn(); if (column.kind === "text" && numbers < filled * 0.5 && i > 2000) return null; }
@@ -69,11 +69,13 @@ export async function numbersIn(column: Column, f: Figures, turn?: () => Promise
     read[i] = r; numbers += words;
     if (r.sign) signs.add(moneyOf(r.sign) || r.sign);
     if (PLAIN.test(list[i] ?? "")) plain += words;
-    if (r.point && !r.comma) points += n; else if (r.comma && !r.point) commas += n;
+    if (r.point && !r.comma) points += n; else if (r.comma && !r.point) commas += n; else if (r.point && r.comma && Math.abs(r.point.n) > Math.abs(r.comma.n)) groups += n;
   }
   // Words with a few figures among them are words.
   if (!any || (column.kind === "text" && (numbers < filled * 0.9 || now < filled * 0.5 || filled < 4))) return null;
-  const both = points > 0 && commas > 0, mostlyPlain = plain >= numbers * 0.6, money = moneyOf(column.name), out: Numbers = { mended: [], unclear: [] };
+  // As the sheet reads them (`commaSays`): one "8,40" among many of "1,200" does not make the comma the decimal mark.
+  const byPoint = read.some((r, i) => !!r?.point && !!r.comma && r.point.n !== r.comma.n && f.key(i) === r.point.n);
+  const both = points > 0 && commas > 0, mostlyPlain = plain >= numbers * 0.6, inCommas = commas > points && !(column.kind === "number" ? byPoint : commas < groups), money = moneyOf(column.name), out: Numbers = { mended: [], unclear: [] };
   for (const [i, r] of read.entries()) {
     if (turn && (i & 255) === 255) await turn();
     if (!r) continue;
@@ -82,7 +84,7 @@ export async function numbersIn(column: Column, f: Figures, turn?: () => Promise
     // Written plainly and read as it is: nothing to put right.
     if (!worded && !differ && r.point?.text === raw && commas <= points) continue;
     const key = column.kind === "number" ? f.key(i) : null;
-    const asComma = !r.point || (differ && (key === null ? commas > points : key === r.comma?.n)), one = asComma ? r.comma : r.point;
+    const asComma = !r.point || (differ && (key === null ? inCommas : key === r.comma?.n)), one = asComma ? r.comma : r.point;
     if (!one) continue;
     const unread = column.kind === "text" ? (readNumber(raw) ?? readNumber(raw, true)) === null : key !== one.n;
     // Nothing in a column of words is counted, whichever of its cells made it one.
@@ -95,7 +97,7 @@ export async function numbersIn(column: Column, f: Figures, turn?: () => Promise
     }
     if (r.sign && (signs.size > 1 || (money && moneyOf(r.sign) !== money))) continue;
     if (!mostlyPlain && !unread) continue;
-    const text = commas > points ? one.text.replace(".", ",") : one.text, to = r.sign && !mostlyPlain ? (r.before ? r.form + text : text + r.form) : text;
+    const text = inCommas ? one.text.replace(".", ",") : one.text, to = r.sign && !mostlyPlain ? (r.before ? r.form + text : text + r.form) : text;
     if (to !== raw) out.mended.push({ word: i, to, uncounted });
   }
   return out.mended.length || out.unclear.length ? out : null;
