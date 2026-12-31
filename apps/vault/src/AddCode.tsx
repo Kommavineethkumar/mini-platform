@@ -1,7 +1,7 @@
 // Put a site's 2FA setup on a login: the link, the key or a picture of the QR code is read here, on this computer, shown in words, and offered to the login it fits.
 import { Button, FilePicker, Icon, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
 import { itemLine, type Item } from "./core";
 import { AddMany } from "./AddMany";
@@ -29,7 +29,7 @@ export function AddCode({ draft: { text, chosen, parts, finished }, onDraft, log
   const [busy, setBusy] = useState(false);
   /** The picture being read. */
   const [picture, setPicture] = useState("");
-  const reading = useRef(0);
+  const reading = useRef(0), problemId = useId();
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; input.current?.focus({ preventScroll: true }); return () => { alive.current = false; }; }, []);
@@ -92,7 +92,7 @@ export function AddCode({ draft: { text, chosen, parts, finished }, onDraft, log
   return <form class="code-form" noValidate onSubmit={e => void save(e)}
     onPaste={e => { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith("image/")); if (files.length && !finished) { e.preventDefault(); void look(files); } }}>
     {!parts.length && <label class="field">Setup link or key
-      <div class="input-action"><input ref={input} type={shown ? "text" : "password"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="otpauth://… or a key" value={text} aria-invalid={!!problem && !setup}
+      <div class="input-action"><input ref={input} type={shown ? "text" : "password"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="otpauth://… or a key" value={text} aria-invalid={!!problem && !setup} aria-describedby={problem && !setup ? problemId : undefined}
         onInput={e => { reading.current++; setPicture(""); const value = e.currentTarget.value; take(value); if (isExport(value)) setProblem(addPart(value)); }} onPaste={() => setTimeout(() => { const value = input.current?.value ?? ""; const now = readSetup(value); if (value.trim() && !isExport(value) && !now.ok) setProblem(now.why); }, 0)} />
       {text && <button type="button" class="inline-btn" aria-label={shown ? "Hide the key" : "Show the key"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>}</div>
       <small>On the site, choose an authenticator app and look for “Can’t scan it?” or “Enter the key by hand”.</small></label>}
@@ -108,7 +108,7 @@ export function AddCode({ draft: { text, chosen, parts, finished }, onDraft, log
       </fieldset>
       {login?.hasTotp && <p class="reuse-note"><Icon name="warn" size={13} /><span>{login.name} has 2FA codes already. Saving replaces its key, and the codes it makes now stop.</span></p>}
     </>}
-    {problem && <p class="error" role="alert">{problem}</p>}
+    {problem && <p id={problemId} class="error" role="alert">{problem}</p>}
     {!parts.length && <div class="form-actions"><Button kind="primary" type="submit" busy={busy}>{pick === NEW ? "Go on to the new login" : login?.hasTotp ? "Replace its key" : login ? `Add to ${login.name}` : "Add code"}</Button></div>}
   </form>;
 }

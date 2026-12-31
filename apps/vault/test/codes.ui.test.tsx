@@ -115,6 +115,9 @@ it("puts a key on the login it fits, and asks for the replace in words", async (
   await start(); await press("Add code");
   await typeKey("not a key!"); await send();
   expect(host.querySelector(".code-form [role=alert]")?.textContent).toContain("not a setup key");
+  // Back in the field, a screen reader says again what is wrong with it, and no more once it is put right.
+  const field = must(host.querySelector(".code-form .input-action input")), wrong = () => document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent;
+  expect([field.getAttribute("aria-invalid"), wrong()]).toEqual(["true", expect.stringContaining("not a setup key")]);
   const link = `otpauth://totp/Forum:ava?secret=${KEY}&issuer=Forum`;
   await typeKey(link);
   expect(host.querySelector(".code-read")?.textContent).toContain("Forum · ava");
