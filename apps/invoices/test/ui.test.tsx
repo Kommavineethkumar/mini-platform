@@ -566,6 +566,17 @@ describe("behind More", () => {
     await press("Save as CSV");
     expect(files).toEqual(["invoices-2026.csv"]);
   });
+  it("opens on the year that just ended while the new one is empty, and stays on a year that is chosen", async () => {
+    await sent("Tern", "2026-12-20", 100);
+    host.clock.set(new Date(2027, 0, 2, 10));
+    await open();
+    await press("More"); await press("Total for a year");
+    expect((control("Year") as HTMLSelectElement).value).toBe("2026");
+    expect(document.querySelector(".year")?.textContent).toBe("1 invoice in eurosInvoiced€100.00");
+    await type("Year", "2027");
+    await settle();
+    expect(document.querySelector(".year")?.textContent).toBe("No invoices are from 2027.");
+  });
   it("says one day and more days right in the details", async () => {
     await sent("Tern", "2026-12-20", 100);
     await open();
