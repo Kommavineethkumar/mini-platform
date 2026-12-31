@@ -153,12 +153,12 @@ try {
   const hostSentA = aOnV2.at(-1);
   const bDuring = v2.framesOf(B).length - v2BBefore;
   const gapsV2 = intervals(v2.framesOf(B, pauseT + 500));
-  // v2 saw A's frames for the new page; nobody acked them -> window of 2, then silence
+  // v2 saw A's frames for the new page; nobody acked them -> one window, then silence
   await sleep(1500);
   const aOnV2After = v2.framesOf(A, pauseT + 4000);
-  // The host's ack window (FRAME_WINDOW=2) holds Chrome's acks, and Chrome itself keeps up to 2 frames in flight, so up to 4 frames can still
+  // The host's ack window (RAW_FRAME_WINDOW=4) holds Chrome's acks, and Chrome itself keeps up to 2 frames in flight, so up to 6 frames can still
   // reach the sockets before the page goes quiet; what matters is that it then stays quiet while nobody acks.
-  check(aOnV2After.length >= 1 && aOnV2After.length <= 4 && aOnV2After.length === aOnV2.length, "while v1 is stalled A emits a window's worth (<= 4) of frames on v2 and then none: nobody acks for it", { framesOfA_onV2: aOnV2After.map((f) => [f.seq, f.gen, f.mime]) });
+  check(aOnV2After.length >= 1 && aOnV2After.length <= 6 && aOnV2After.length === aOnV2.length, "while v1 is stalled A emits a window's worth (<= 6) of frames on v2 and then none: nobody acks for it", { framesOfA_onV2: aOnV2After.map((f) => [f.seq, f.gen, f.mime]) });
   check(bDuring > 100, "page B (v2) streams on through v1's stall", { Bframes: bDuring, secs: 8.5, p95IntervalMs: pct(gapsV2, 0.95), maxIntervalMs: +Math.max(...gapsV2).toFixed(1) });
   // resume v1's socket
   const lagBefore = v1.lagged.length; const resumeAt = now();
