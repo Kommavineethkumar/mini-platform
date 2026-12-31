@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Banner, Button, Chip, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp, useMenuGroups } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
-import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
+import { bookmarkAddressTaken, findBookmark, folderNamed } from "../core/bookmarks";
 import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
@@ -1256,6 +1256,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     let problem: BookmarkSaveProblem | undefined;
+    const folderId = uid("f");
+    let filed = choice.folder;
     await mutateBookmarks((s) => {
       if (!bookmarkAskInScope(ask)) { problem = "context-changed"; return s; }
       const edited = ask.edit?.bookmark;
@@ -1268,11 +1270,14 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing"
           : edited && choice.url && bookmarkAddressTaken(s, edited.id, choice.url) ? "address-taken" : undefined;
       if (problem) return s;
-      return edited ? bm.edit(s, edited.id, choice) : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
+      // The new folder and the bookmark in it are one change, so neither is kept without the other.
+      const made = choice.newFolder ? folderNamed(s, folderId, choice.newFolder) : { state: s, folder: choice.folder };
+      filed = made.folder;
+      return edited ? bm.edit(made.state, edited.id, { ...choice, folder: filed }) : bm.add(made.state, { id: uid("b"), url: ask.url, title: choice.title, folder: filed, at: Date.now(), private: !!ask.private });
     });
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     if (problem) return problem;
-    const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    const folder = filed ? bookmarks.value.folders.find((f) => f.id === filed)?.name ?? null : null;
     if (!ask.edit && !ask.private) noteTrailSaved(activeTab.peek(), tabs.peek().tabs, ask.url);
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));

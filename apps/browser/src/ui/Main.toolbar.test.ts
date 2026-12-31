@@ -1300,6 +1300,36 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
   }
 });
 
+it("the star files a page in a new folder, or in the one that has the name already", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  try {
+    bookmarks.value = { folders: [], items: [] };
+    await mini.kv.set(key, bookmarks.value);
+    const star = async (url: string, folder: string) => {
+      await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+      await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); });
+      const dialog = () => root.querySelector('[role="dialog"][aria-label="Add bookmark"]');
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      const select = must(dialog()?.querySelector("select"));
+      await act(() => { select.value = must([...select.options].find((o) => o.textContent === "New folder…")).value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      const field = must(dialog()?.querySelectorAll("input")[1]);
+      await act(() => { field.value = folder; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { must([...must(dialog()).querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")).click(); });
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+    };
+    await star("https://ferry.fixture.example/", "Islands");
+    await star("https://hotel.fixture.example/", "islands");
+    const saved = await mini.kv.get(key) as { folders: { id: string; name: string }[]; items: { url: string; folder: string }[] };
+    expect(saved.folders.map((f) => f.name)).toEqual(["Islands"]);
+    expect(saved.items.map((b) => [b.url, b.folder])).toEqual([["https://ferry.fixture.example/", saved.folders[0]?.id], ["https://hotel.fixture.example/", saved.folders[0]?.id]]);
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
 it("retains the Add Bookmark draft when another view saves that page first", async () => {
   const key = "browser.bookmarks";
   const original = await mini.kv.get(key);
