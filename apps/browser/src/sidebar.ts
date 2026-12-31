@@ -31,7 +31,7 @@ import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
 import { pageSetAsk } from "./pageSetAsk";
 import { askTeamGroup, shareGroupRows } from "./teamGroups";
-import { closableGroups, closedList, closeGroupTabs, closeTab, closeTabOutcome, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closableGroups, closeActions, closedList, closeGroupTabs, closeTab, closeTabOutcome, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
@@ -697,7 +697,10 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     // The place in the page holds a few of its words: those of a private tab are never written down.
     const hidden = snoozing && tabs.peek().tabs.find((t) => t.id === snoozing.id)?.private;
     const spot = snoozing && !hidden && pages.peek()[snoozing.id]?.wvId ? await spotNow((s) => evalIn(snoozing.id, s)) : null;
-    const run = () => dispatch(...plan.actions.map((x) => (x.type === "snooze" && spot ? { ...x, spot } : x)));
+    // The tab in front goes away: what comes in its place is chosen as for a closed one, never a page that another window shows.
+    const leaving = snoozing && tabs.peek().tabs.find((t) => t.id === snoozing.id);
+    const next = leaving ? closeActions(leaving).filter((x) => x.type !== "close") : [];
+    const run = () => dispatch(...next, ...plan.actions.map((x) => (x.type === "snooze" && spot ? { ...x, spot } : x)));
     const saved = await (snoozing ? withSnoozeUndo(snoozing.id, run) : run());
     // The batched write can replay on a newer group than the query we just planned against.
     if (name === "sidebar.action" && a.action === "pin" && a.requireUngrouped === true) {

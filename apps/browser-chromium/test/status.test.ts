@@ -40,7 +40,8 @@ describe("the pack's status line", () => {
 });
 
 it("names warming and failed downloads in the live title summary", () => {
-  expect(statusLine({ ...base, download: { phase: "warming", received: 0, total: 0 } })).toContain("Warming");
+  expect(statusLine({ ...base, download: { phase: "warming", received: 0, total: 0 } })).toBe("Warming");
+  expect(statusLine({ ...base, download: { phase: "downloading", received: 0, total: 0 } })).toBe("Downloading");
   expect(statusLine({ ...base, download: { phase: "error", received: 0, total: 0, error: "Disk full" } })).toBe("Download failed: Disk full");
 });
 

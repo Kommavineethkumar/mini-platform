@@ -181,3 +181,22 @@ it("reports an unconfirmed Undo and lets the user reopen a retained entry", asyn
   } finally { blockedWrite.mockRestore(); }
   expect((await reopenClosed()).map(row => row.id)).toEqual([id]);
 });
+
+it("a view whose tab was closed in another window goes on to an ordinary tab, not to a private one", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const now = Date.now(), url = "mini://newtab";
+  await dispatch(
+    { type: "replace", state: { tabs: [], groups: [], activeId: null, rev: tabs.peek().rev } },
+    { type: "open", id: "t_gone_plain", url, now: now - 2000 },
+    { type: "open", id: "t_gone_secret", url, private: true, now: now - 1000 },
+    { type: "open", id: "t_gone_front", url, now },
+  );
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    expect(tabs.peek().activeId).toBe("t_gone_front");
+    // What a refresh gives once another window has closed it (state.ts `combineTabs`).
+    await act(async () => { const s = tabs.peek(); tabs.value = { ...s, tabs: s.tabs.filter((t) => t.id !== "t_gone_front"), activeId: null }; await wait(); });
+    expect(tabs.peek().activeId).toBe("t_gone_plain");
+  } finally { render(null, root); root.remove(); }
+});

@@ -22,7 +22,8 @@ vi.mock("./pages", async (orig) => ({
 }));
 
 import { dispatch, tabs } from "./state";
-import { closeTab, closedList } from "./tabActions";
+import { closePrivateTabs, closeTab, closedList, showAnotherTab } from "./tabActions";
+import { owners } from "./pages";
 import { CLOSE_MEASURE } from "./closeTiming";
 
 const open = (id: string, now: number, extra: Record<string, unknown> = {}) =>
@@ -95,4 +96,29 @@ it("records a mini:tab-close measure saying whether a next tab was shown", async
   const last = closeTab("solo-a");
   await tick(); gate.release?.(); await last;
   await vi.waitFor(() => expect((performance.getEntriesByName(CLOSE_MEASURE).at(-1) as PerformanceMeasure | undefined)?.detail).toEqual({ next: "none" }));
+});
+
+it("shows an ordinary tab of this window when another window closed the one in front, not its own page or a private one", async () => {
+  await open("mine", 1000); await open("theirs", 3000); await open("secret", 4000, { private: true });
+  owners.value = { theirs: { instance: "i2", at: Date.now() } };
+  try {
+    tabs.value = { ...tabs.peek(), activeId: null };
+    await showAnotherTab();
+    expect(tabs.peek().activeId).toBe("mine");
+    // Nothing of this window is left: a start page, not the card that says the page is open elsewhere.
+    tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.filter((t) => t.id !== "mine"), activeId: null };
+    store.clear();
+    await showAnotherTab();
+    expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)).toMatchObject({ url: "mini://newtab", private: false });
+  } finally { owners.value = {}; }
+});
+
+it("goes from the last private tab to a page of this window when all private tabs are closed", async () => {
+  await open("mine", 1000); await open("theirs", 3000); await open("secret", 4000, { private: true });
+  owners.value = { theirs: { instance: "i2", at: Date.now() } };
+  try {
+    await closePrivateTabs();
+    expect(tabs.peek().tabs.map((t) => t.id)).toEqual(["mine", "theirs"]);
+    expect(tabs.peek().activeId).toBe("mine");
+  } finally { owners.value = {}; }
 });

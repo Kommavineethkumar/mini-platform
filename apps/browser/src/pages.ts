@@ -1538,7 +1538,8 @@ export function retryPage(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return Promise.resolve();
   const hadWv = !!pages.value[tabId]?.wvId;
-  setPage(tabId, { failed: undefined, failedEngine: undefined });
+  // Asked for again, the address has yet to answer: a slow site is told of once more, and Stop brings the card back.
+  setPage(tabId, { failed: undefined, failedEngine: undefined, ...(hadWv ? { unanswered: true } : {}) });
   if (hadWv) {
     // navigate reports failures only for the webview and load it started. Do not publish its error again after a newer load.
     return navigate(tabId, t.url, { record: false }).catch(() => {});
@@ -2420,7 +2421,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
     // The address already open stays open while it is asked for again, so only another one waits for an answer.
-    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), beforeFailed: info.beforeFailed ?? (failed && url !== tab.url ? { failed, failedEngine } : undefined), loadStart: Date.now(), progress: undefined });
+    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), beforeFailed: info.beforeFailed ?? (failed && url !== tab.url ? { failed, failedEngine } : undefined), loadStart: Date.now(), progress: undefined });
     loadBegan.set(tabId, Date.now());
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
@@ -2745,6 +2746,9 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
   if (op !== "stop") { void readOnGoing(tabId).catch(() => false); pageLeftBy(tabId, "browser"); }
   const info = pages.value[tabId];
+  // Reload of an address that has no page open asks for that address, as Try again does. The engine would load the page before it once
+  // more, or nothing at all; and where the page crashed there is no engine page left to ask, and the tab would say "loading" for ever.
+  if (op === "reload" && isWebUrl(tabs.value.tabs.find((t) => t.id === tabId)?.url ?? "") && (info?.failed || info?.stopped)) return retryPage(tabId);
   if (op === "stop" && info?.loading && info.unanswered) {
     // A tab that never showed a page has nothing to go back to, so a card with Try again takes the empty page's place.
     setPage(tabId, { stopped: true, ...(info.loadCompletion && info.wvId ? {} : { failed: STOPPED_BY_YOU }) });
@@ -2816,6 +2820,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
   // A page of the Browser itself with nothing before it: Back has nowhere to go, and that is no problem to tell of.
+  else if (tab && isWebUrl(tab.url) && mode.value === "native") throw new MiniApiError("not_found", `This page isn’t open, so there is nothing to go ${op} to.`);
   else if (!tab || isWebUrl(tab.url)) throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 
@@ -3365,7 +3370,8 @@ function onEvent(e: WebviewEvent) {
       loadVersion.delete(e.id);
       pendingLoads.delete(e.id);
       sentBounds.delete(e.id); sentVis.delete(e.id);
-      const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
+      // What Back and Forward led to went with the page.
+      const { wvId: _w, ...rest } = { ...(pages.value[tabId] ?? { loading: false }), canBack: false, canForward: false };
       loads.drop(tabId);
       // Pre-mended (STA-03): a crash soon after an earlier one in this tab is told as "crashed twice" (core/pageFailure.ts).
       if (e.reason === "crashed") noteCrash(tabId);

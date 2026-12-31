@@ -6,7 +6,7 @@ import { accentHex } from "./pinAccent";
 import { readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { defaultLatest, mayWait, OPEN_ENDED_MS } from "./snoozeChange";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
-import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
+import { getSingleReplace, groupsInUse, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { backWords } from "./groupFrom";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
@@ -282,7 +282,8 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     out.push(p.moved ? { id: `${MORE_PLACE_MOVED}${p.id}`, label: `Forget the moved place ${name}` } : { id: `${MORE_PLACE_OPEN}${p.id}`, label: `Back to ${name}` });
   }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
-  else {
+  // A private tab is gone when Mini closes, so it could not come back at the time.
+  else if (!t.private) {
     for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
     if (mayWait(t)) out.push({ id: SNOOZE_CHANGE, label: "Snooze until it changes" });
   }
@@ -290,7 +291,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (!t.private) {
     if (isWebUrl(t.url)) out.push({ id: READ_LATER_ACTION, label: "Read later" });
     out.push({ id: "group:new", label: "Add to new group" });
-    for (const g of s.groups.filter((x) => x.id !== t.group).slice(0, 5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
+    for (const g of groupsInUse(s).filter((x) => x.id !== t.group).slice(-5)) out.push({ id: `group:${g.id}`, label: `Move to ${cut(g.name, 24)}` });
     if (t.group) out.push({ id: "group:none", label: "Remove from group" });
     out.push({ id: "copyLink", label: "Copy link" });
     // The same test the planner uses, so a row is never offered for an address the action then refuses (too long, not on the web).
@@ -471,6 +472,7 @@ interface CachedTabEntry {
   ownerIcon: string | undefined;
   group: Group | undefined;
   groupsRef: readonly Group[];
+  groupsInUse: readonly Group[];
   parent: string | undefined;
   openerPrivate: boolean | undefined;
   originalId: string | undefined;
@@ -509,6 +511,7 @@ interface HoistedEnv {
   readonly stateActiveId: string | null;
   readonly groupsRef: readonly Group[];
   readonly hasGroups: boolean;
+  readonly groupsInUse: readonly Group[];
   readonly owners: EntryEnv["owners"];
   readonly mute: EntryEnv["mute"];
   readonly loading: ReadonlySet<string> | undefined;
@@ -544,6 +547,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     stateActiveId: s.activeId,
     groupsRef: s.groups,
     hasGroups: s.groups.length > 0,
+    groupsInUse: groupsInUse(s),
     owners: env.owners,
     mute: env.mute,
     loading: env.loading && env.loading.size > 0 ? env.loading : undefined,
@@ -635,6 +639,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.ownerIcon === ownerIcon &&
     prev.group === g &&
     prev.groupsRef === h.groupsRef &&
+    prev.groupsInUse === h.groupsInUse &&
     prev.parent === parent &&
     prev.openerPrivate === opener?.private &&
     prev.originalId === original?.id &&
@@ -674,7 +679,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine, ownerIcon,
-    group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
+    group: g, groupsRef: h.groupsRef, groupsInUse: h.groupsInUse, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
     inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, openLinks: h.openLinks, reopenGroup, copyAll, copyGroup, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
@@ -1371,7 +1376,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
         else {
           act.groupId = str(a.groupId, "groupId", 120);
           if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
-          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, s.groups.map((g) => g.name)); act.autoNamed = true; }
+          if (!s.groups.some((g) => g.id === act.groupId)) { act.name = suggestGroupName(t, groupsInUse(s).map((g) => g.name)); act.autoNamed = true; }
         }
       }
       if (a.order !== undefined) {
@@ -1510,10 +1515,12 @@ function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
     : { actions: [activate], effects: [{ kind: "place", id: t.id, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] };
 }
 
+const PRIVATE_NO_SNOOZE = "Private tabs can’t be snoozed: they are gone when Mini closes.";
 /** `quiet`: the shell snoozes several picked tabs at once and says so itself, so this one raises no notice of its own. */
 function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false, repeat?: SnoozeRepeat | null, change?: { latest: boolean }): Plan {
+  if (t.private) throw new CommandError("conflict", PRIVATE_NO_SNOOZE);
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
-  if (change && !mayWait(t)) throw new CommandError("conflict", t.private ? "Mini never looks at the pages of private tabs by itself. Snooze it to a time instead." : "Only a page on the web can come back when it changes. Snooze this tab to a time instead.");
+  if (change && !mayWait(t)) throw new CommandError("conflict", "Only a page on the web can come back when it changes. Snooze this tab to a time instead.");
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now, ...(repeat !== undefined ? { repeat } : {}), ...(change ? { change } : {}) }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
 }
 
@@ -1559,6 +1566,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
   if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
+  if (action === SNOOZE_PICK && t.private) throw new CommandError("conflict", PRIVATE_NO_SNOOZE);
   if (action === SNOOZE_PICK) return { actions: [], effects: [{ kind: "askSnooze", id: t.id }] };
   if (action === SNOOZE_STOP) return t.snoozeRepeat ? { actions: [{ type: "stopRepeat", id: t.id }], effects: [{ kind: "stoppedRepeat", id: t.id }] } : { actions: [], effects: [] };
   if (action === SNOOZE_CHANGE) return snoozePlan(t, defaultLatest(env.now), env, false, undefined, { latest: true });
@@ -1570,7 +1578,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith("group:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
     const g = action.slice(6);
-    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id, autoNamed: true }); }
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, groupsInUse(s).map((g) => g.name)), tabId: t.id, autoNamed: true }); }
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });

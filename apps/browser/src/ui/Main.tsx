@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Banner, Button, Chip, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp, useMenuGroups } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
-import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
+import { bookmarkAddressTaken, findBookmark, folderNamed } from "../core/bookmarks";
 import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
@@ -27,7 +27,7 @@ import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs"
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { PAGE_NOT_OPEN, PAGE_OPENING, usePageNotOpen, usePageOpening } from "../pageNotOpen";
-import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
+import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, pageTitle, securityOf } from "../core/url";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
@@ -59,7 +59,7 @@ import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, followSavedDownloads, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
+import { activate, closedCount, closedList, closePrivateTabs, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs, showAnotherTab } from "../tabActions";
 import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { goBackFrom, groupBackWords } from "../groupBack";
@@ -342,6 +342,7 @@ const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefi
     ? rewriteFor(tab.id, reader.article) : undefined;
 
 /** Said about one page, so it goes when that page does. */
+const READER_WAITS = "Wait for the page to load before opening Reader.";
 const NOT_ARTICLE = "This page doesn't look like an article, so there's nothing to simplify.";
 
 type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
@@ -596,6 +597,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
   const tab = activeTab.value;
   useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
+  // What went wrong with one tab says nothing of another: the words go once a tab other than the one they were said over is in front.
+  const noteOver = useRef<string>();
+  useEffect(() => { noteOver.current = tab?.id; }, [note]);
+  useEffect(() => { if (noteOver.current !== tab?.id) setNote((n) => (typeof n === "string" ? null : n)); }, [tab?.id]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
@@ -611,6 +616,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     else startDrafts.current.delete(current.id);
   };
   const info = activeShellPage.value;
+  // The wait it asked for is over.
+  useEffect(() => { if (!info?.loading) setNote((n) => (n === READER_WAITS ? null : n)); }, [info?.loading]);
   toPage.current = (soft) => { if (!findOpen.current && occlusionHolders().length === 0 && !(soft && keyOnControl())) focusSurface(info?.wvId); };
   // Sites that wait while you focus (Labs): the card stands in place of the page, its Reader included.
   const waits = waitingHere.value;
@@ -736,13 +743,17 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       lastSub = b;
       try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ }
     }));
+    let hadTab = false;
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.
       if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
       const open = s.tabs.filter((t) => !t.snoozedUntil);
       if (open.length === 0) { void openTab(homeUrl()).catch((e: unknown) => quietToast((e as Error).message)); return; }
-      if (!s.activeId || !open.some((t) => t.id === s.activeId)) {
+      if (s.activeId && open.some((t) => t.id === s.activeId)) hadTab = true;
+      // The tab this view showed was closed in another window: not that window's page, nor a private one, comes in its place.
+      else if (hadTab) void untracked(showAnotherTab);
+      else {
         const pick = [...open].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
       }
@@ -1101,7 +1112,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   async function reopenClosed() {
     try {
       const e = await reopenClosedTab();
-      quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
+      quietToast(e ? `Reopened ${pageTitle(e).slice(0, 50)}` : "No closed tabs to reopen");
     } catch {
       quietToast("Couldn’t confirm a closed tab reopened. Check your open tabs before trying again.");
     }
@@ -1152,6 +1163,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       e.preventDefault(); stepHistory(e.key === "ArrowLeft" ? "back" : "forward"); return;
     }
     const mod = e.metaKey || e.ctrlKey;
+    // ⇧⌘G only while the find bar is up: elsewhere it is the shell's.
+    if (!e.altKey && ((e.key === "F3" && !mod) || (mod && e.key.toLowerCase() === "g" && (!e.shiftKey || showFind)))) {
+      e.preventDefault(); if (!e.repeat) findAgain(e.shiftKey); return;
+    }
     if (!mod) return;
     // Mod+Shift+L is the shell's Look panel (the SDK forwards it from this frame); it is no longer "focus the address bar".
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
@@ -1256,6 +1271,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     let problem: BookmarkSaveProblem | undefined;
+    const folderId = uid("f");
+    let filed = choice.folder;
     await mutateBookmarks((s) => {
       if (!bookmarkAskInScope(ask)) { problem = "context-changed"; return s; }
       const edited = ask.edit?.bookmark;
@@ -1268,11 +1285,14 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing"
           : edited && choice.url && bookmarkAddressTaken(s, edited.id, choice.url) ? "address-taken" : undefined;
       if (problem) return s;
-      return edited ? bm.edit(s, edited.id, choice) : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
+      // The new folder and the bookmark in it are one change, so neither is kept without the other.
+      const made = choice.newFolder ? folderNamed(s, folderId, choice.newFolder) : { state: s, folder: choice.folder };
+      filed = made.folder;
+      return edited ? bm.edit(made.state, edited.id, { ...choice, folder: filed }) : bm.add(made.state, { id: uid("b"), url: ask.url, title: choice.title, folder: filed, at: Date.now(), private: !!ask.private });
     });
     if (!bookmarkAskInScope(ask)) return "context-changed" as const;
     if (problem) return problem;
-    const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    const folder = filed ? bookmarks.value.folders.find((f) => f.id === filed)?.name ?? null : null;
     if (!ask.edit && !ask.private) noteTrailSaved(activeTab.peek(), tabs.peek().tabs, ask.url);
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));
@@ -1287,7 +1307,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (!t || !isWebUrl(t.url)) return;
     if (readerFor(t.id)) { setReader(t.id, null); closeRewrite(t.id); return; }
     const p = pages.value[t.id];
-    if (p?.loading) { readerSays("Wait for the page to load before opening Reader."); return; }
+    if (p?.loading) { readerSays(READER_WAITS); return; }
     setNote((n) => (n === readerSaid.current ? null : n));
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
@@ -1311,21 +1331,31 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     }
   }
 
-  function openFind() {
+  /** The words searched for last in this view, for Find next once the bar is closed. Never a private tab's. */
+  const lastFind = useRef("");
+  /** Find next and Find previous (F3, ⌘G): the next match of the words in the bar, or, with no bar up, of the ones searched for last. */
+  function findAgain(backwards: boolean) {
+    const words = showFind ? findInput.current?.value : "";
+    if (words) { void runFind(words, backwards); return; }
+    if (openFind() && lastFind.current) typeFind(lastFind.current);
+  }
+  /** Whether the find bar is up now. */
+  function openFind(): boolean {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
     // A saved copy open on the Read later page is an article, and brings Reader's own finder.
-    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
-    if (!findIsCurrent()) return;
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return false; }
+    if (!findIsCurrent()) return false;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
-      return;
+      return false;
     }
     if (findView === "rewrite") {
       quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
-      return;
+      return false;
     }
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
+    return true;
   }
   /** Find in all tabs (ui/FindInTabs.tsx), from the word in the find bar when that is open. */
   function openFindInTabs() {
@@ -1373,6 +1403,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
+    if (text && !tab.private) lastFind.current = text;
     try {
       // With the Reader in front, find searches the article shown, not the page behind it.
       const look = (t: string) => (local ? local(t, backwards) : findIn(tab.id, t, backwards));
@@ -1712,7 +1743,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canJob = !standalone && !tab?.private && !tab?.agent;
   const openAnswerPage = (u: string) => void openTab(u, { after: activeTab.peek()?.id }).catch(toastErr);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab), links: teamLinks.value, linked: pageLinksBeside(tab), jobs: canJob,
+    tabs: tabs.value.tabs, groups: tabs.value.groups, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab), links: teamLinks.value, linked: pageLinksBeside(tab), jobs: canJob,
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1869,7 +1900,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
         case "menu:agentStorage": runCommand("browser.agentStorage"); break;
-        case "menu:closePrivate": await dispatch({ type: "closePrivate" }); break;
+        case "menu:closePrivate": await closePrivateTabs(); break;
         case "menu:closeUnpinned": await closeUnpinnedWithUndo(); break;
         case "menu:closeDuplicates": await closeDuplicatesWithUndo(); break;
         default:
@@ -2073,8 +2104,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
-          <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
-          <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
+          <IconButton icon="up" label="Previous match" shortcut="Mod+Shift+G" onClick={() => stepFind(true)} disabled={!find.count} />
+          <IconButton icon="down" label="Next match" shortcut="Mod+G" onClick={() => stepFind()} disabled={!find.count} />
           <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <Button size="sm" kind="ghost" class="find-all" title={`Find in all tabs (${formatShortcut("Mod+Alt+F")})`} onClick={openFindInTabs}>In all tabs</Button>
@@ -2462,7 +2493,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           </>}
           {/* It cannot be undone, so it never waits inside a group. */}
           {summary.hasPrivate && <MenuSep />}
-          {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
+          {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void closePrivateTabs(); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}

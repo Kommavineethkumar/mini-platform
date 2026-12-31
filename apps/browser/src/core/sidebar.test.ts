@@ -143,6 +143,18 @@ describe("entries", () => {
   });
 });
 
+describe("snooze and private tabs", () => {
+  it("a private tab offers no snooze and refuses one: it is gone when Mini closes, so it could never come back", () => {
+    let s = open(emptyTabs(), "a");
+    s = apply(s, { type: "open", id: "p", url: "https://p.example/", private: true, now: 2 });
+    const p = s.tabs.find((t) => t.id === "p")!;
+    expect(tabActions(p, s).filter((x) => x.id.startsWith("snooze"))).toEqual([]);
+    for (const action of ["snooze:tonight", "snooze:pick", "snooze:change"])
+      expect(() => planCommand(s, "sidebar.action", { id: "p", action }, { now: 5000, uid: (x) => x })).toThrowError(/Private tabs can’t be snoozed/);
+    expect(() => planCommand(s, "sidebar.snooze", { id: "p", until: 5_000_000 }, { now: 5000, uid: (x) => x })).toThrowError(/Private tabs can’t be snoozed/);
+  });
+});
+
 describe("diffing against what the host holds", () => {
   it("sends only changed entries and the ids that vanished", () => {
     let s = open(open(emptyTabs(), "a"), "b");
@@ -542,6 +554,34 @@ describe("Copy as Markdown link", () => {
     it("gives nothing for a page that is not on the web", () => {
       for (const u of ["javascript:alert(1)", "about:blank", "", undefined]) expect(markdownLink("T", u)).toBe("");
     });
+  });
+});
+
+describe("Move to a group (tab menu)", () => {
+  const moves = (s: TabsState, id: string) => (buildEntries(s, { now: 5000 }).find((e) => e.id === id)?.actions ?? []).filter((x) => x.label.startsWith("Move to ")).map((x) => x.label.slice(8));
+  /** Groups 0, 1, 2…, each with one tab of its own. */
+  const many = (n: number) => {
+    let s = open(emptyTabs(), "loose");
+    for (let i = 0; i < n; i++) s = r(open(s, `t${i}`), { type: "createGroup", id: `g${i}`, name: `Group ${i}`, tabId: `t${i}` });
+    return s;
+  };
+
+  it("offers the groups that have tabs, not those whose tabs were closed or moved out", () => {
+    let s = many(6);
+    expect(moves(s, "loose")).toEqual(["Group 1", "Group 2", "Group 3", "Group 4", "Group 5"]);
+    for (const i of [0, 1, 2]) s = r(s, { type: "close", id: `t${i}` });
+    s = r(s, { type: "moveTo", id: "t3", groupId: null });
+    expect(moves(s, "loose")).toEqual(["Group 4", "Group 5"]);
+    expect(moves(s, "t4")).toEqual(["Group 5"]);
+  });
+
+  it("gives a new group the plain name again once the one that had it is gone", () => {
+    let s = r(open(emptyTabs(), "a"), { type: "createGroup", id: "g1", name: "B", tabId: "a" });
+    s = open(s, "b");
+    const named = () => planCommand(s, "sidebar.action", { id: "b", action: "group:new" }, env).actions[0];
+    expect(named()).toMatchObject({ type: "createGroup", name: "B 2" });
+    s = r(s, { type: "close", id: "a" });
+    expect(named()).toMatchObject({ type: "createGroup", name: "B" });
   });
 });
 

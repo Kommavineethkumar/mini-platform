@@ -350,6 +350,16 @@ describe("answering the sidebar", () => {
     expect([...handlers.keys()].sort()).toEqual(["sidebar.action", "sidebar.activate", "sidebar.close", "sidebar.move", "sidebar.snooze"]);
   });
 
+  it("snoozing the tab in front goes on to a tab of this view, not to the page another window shows", async () => {
+    await open("mine"); await open("theirs"); await open("front");
+    P.owners.value = { theirs: { instance: "other", at: Date.now() } };
+    const now = Date.now();
+    await S.dispatch({ type: "touch", id: "mine", now: now - 9000 }, { type: "touch", id: "theirs", now: now + 1 });
+    await cmd("sidebar.snooze", { id: "front", until: now + 3_600_000 });
+    expect(S.tabs.value.tabs.find((t) => t.id === "front")?.snoozedUntil).toBe(now + 3_600_000);
+    expect(S.tabs.value.activeId).toBe("mine");
+  });
+
   it("activate shows that tab (and brings a snoozed one back)", async () => {
     await open("a"); await open("b");
     await S.dispatch({ type: "snooze", id: "a", until: Date.now() + 3_600_000, now: Date.now() });
@@ -430,14 +440,14 @@ describe("answering the sidebar", () => {
       expect(tab("b")).toBeUndefined();
     });
 
-    it("reads the place in the page it was at, and nothing of a private one", async () => {
+    it("reads the place in the page it was at; a private one is refused, and nothing of it is read", async () => {
       await open("a"); await open("b"); await open("c", { private: true });
       P.pages.value = { ...P.pages.value, b: { wvId: "wv_b", loading: false }, c: { wvId: "wv_c", loading: false } };
       wv.eval.mockClear();
       const read = () => (wv.eval.mock.calls as unknown[][]).map((c) => c[0]);
       await cmd("sidebar.snooze", { id: "b", until: until() });
       expect(read()).toContain("wv_b");
-      await cmd("sidebar.snooze", { id: "c", until: until() });
+      await expect(cmd("sidebar.snooze", { id: "c", until: until() })).rejects.toMatchObject({ code: "conflict" });
       expect(read()).not.toContain("wv_c");
     });
     it("Undo takes the last snooze back: open and in front again, or away until the time before", async () => {

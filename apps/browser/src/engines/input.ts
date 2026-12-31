@@ -138,6 +138,8 @@ export function agentStorageShortcut(e: ModsLike & { key: string; code?: string;
 export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boolean {
   if (inspectShortcut(e) || agentStorageShortcut(e) || markdownLinkShortcut(e) || sendPageShortcut(e) || findInTabsShortcut(e) || newTabInGroupShortcut(e) || readLaterShortcut(e)) return true;
   if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) return true;
+  // Find next (with Shift, Find previous). ⌘G and Ctrl+G stay the page's: some sites use them.
+  if (e.key === "F3" && !e.metaKey && !e.ctrlKey && !e.altKey) return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
   return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? "")) || (e.shiftKey && !e.altKey && (e.code === "KeyP" || e.key.toLowerCase() === "p"));
 }
