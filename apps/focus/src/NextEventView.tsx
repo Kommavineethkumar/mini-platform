@@ -26,8 +26,8 @@ async function askSchedule(at: number, current: () => boolean): Promise<unknown>
 
 /**
  * Today's events of the place in front. `turn` names the block that runs, or that none does, and is undefined until the timer
- * has been read: Schedule is asked when it changes, when Focus is shown again, and as the next event starts. Never on a timer
- * of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
+ * has been read: Schedule is asked when it changes, when Focus is shown again, on another day, and as the next event starts.
+ * Never on a timer of its own. Without Schedule, or when it does not answer, there are no events and nothing is said about it.
  */
 export function useDayEvents(turn: string | undefined): Day {
   const [read, setRead] = useState<{ place: TaskPlace; day: Day }>();
@@ -39,8 +39,9 @@ export function useDayEvents(turn: string | undefined): Day {
     const answer = await askSchedule(Date.now(), current);
     if (current()) setRead({ place, day: { events: eventsOf(answer, !personalPlace(place)), kept: personalPlace(place) ? NONE_KEPT : keptOf(answer) } });
   };
-  const on = turn !== undefined;
-  useEffect(() => { if (on) void load(); }, [turn]);
+  // Left open overnight, also while the computer slept, it would still have yesterday's. Focus reads its timer again by the minute.
+  const on = turn !== undefined, today = askFor(Date.now()).from;
+  useEffect(() => { if (on) void load(); }, [turn, today]);
   useEffect(() => {
     if (!on) return;
     const offVisible = mini.on("visibility", (v: boolean) => { if (v) void load(); });
